@@ -1,0 +1,493 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/ai/intelligence/1.0.0",
+  "title": "intelligence",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "local_key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "heading": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "category": {
+            "enum": [
+              "macro",
+              "policy",
+              "global_market",
+              "index",
+              "flows",
+              "industry",
+              "company",
+              "technical",
+              "strategy",
+              "prediction",
+              "rumor",
+              "other"
+            ]
+          },
+          "importance": {
+            "enum": [
+              "S",
+              "A",
+              "B",
+              "C",
+              "D"
+            ]
+          },
+          "anchor_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 1,
+            "maxItems": 50
+          },
+          "entity_refs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 0,
+            "maxItems": 50
+          },
+          "claims": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "local_key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "statement": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "anchor_refs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "minItems": 1,
+                  "maxItems": 50
+                },
+                "entity_refs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "minItems": 0,
+                  "maxItems": 50
+                },
+                "claim_type": {
+                  "enum": [
+                    "numeric",
+                    "event",
+                    "quote",
+                    "other"
+                  ]
+                },
+                "quantity": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                      "maxLength": 80
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "unit": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scope": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "data_as_of": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "event_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "importance": {
+                  "enum": [
+                    "S",
+                    "A",
+                    "B",
+                    "C",
+                    "D"
+                  ]
+                }
+              },
+              "required": [
+                "local_key",
+                "statement",
+                "anchor_refs",
+                "entity_refs",
+                "claim_type",
+                "quantity",
+                "unit",
+                "scope",
+                "data_as_of",
+                "event_at",
+                "importance"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 50
+          },
+          "views": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "local_key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "statement": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "entity_ref": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "entity_text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "direction": {
+                  "enum": [
+                    "bullish",
+                    "bearish",
+                    "neutral",
+                    "unclear"
+                  ]
+                },
+                "anchor_refs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "minItems": 1,
+                  "maxItems": 50
+                },
+                "rationale": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "target_value": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                      "maxLength": 80
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "unit": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "window_start": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "window_end": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "horizon_text": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "conditions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "minItems": 0,
+                  "maxItems": 20
+                },
+                "invalidation": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "minItems": 0,
+                  "maxItems": 20
+                },
+                "prediction_candidate": {
+                  "type": "boolean"
+                },
+                "rule_candidate": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "metric": {
+                          "enum": [
+                            "close_return",
+                            "close_level",
+                            "intraperiod_high",
+                            "intraperiod_low",
+                            "direction"
+                          ]
+                        },
+                        "operator": {
+                          "enum": [
+                            "gte",
+                            "lte",
+                            "gt",
+                            "lt",
+                            "eq"
+                          ]
+                        },
+                        "target": {
+                          "type": "string",
+                          "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                          "maxLength": 80
+                        },
+                        "baseline": {
+                          "enum": [
+                            "explicit",
+                            "last_close_before_mention",
+                            "unspecified"
+                          ]
+                        },
+                        "explicit_baseline": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+                              "maxLength": 80
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "calendar": {
+                          "enum": [
+                            "trading_days",
+                            "calendar_days",
+                            "unspecified"
+                          ]
+                        },
+                        "horizon_count": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "horizon_end": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "price_basis": {
+                          "enum": [
+                            "unadjusted",
+                            "adjusted",
+                            "index",
+                            "unspecified"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "metric",
+                        "operator",
+                        "target",
+                        "baseline",
+                        "explicit_baseline",
+                        "calendar",
+                        "horizon_count",
+                        "horizon_end",
+                        "price_basis"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "local_key",
+                "statement",
+                "entity_ref",
+                "entity_text",
+                "direction",
+                "anchor_refs",
+                "rationale",
+                "target_value",
+                "unit",
+                "window_start",
+                "window_end",
+                "horizon_text",
+                "conditions",
+                "invalidation",
+                "prediction_candidate",
+                "rule_candidate"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "local_key",
+          "heading",
+          "summary",
+          "category",
+          "importance",
+          "anchor_refs",
+          "entity_refs",
+          "claims",
+          "views"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 100
+    }
+  },
+  "required": [
+    "items"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,77 @@
+[
+  {
+    "name": "task complete",
+    "valid": true,
+    "event": {
+      "schema_version": "1",
+      "epoch": "00000000-0000-4000-8000-000000000001",
+      "event_id": "101",
+      "occurred_at": "2026-12-13T09:00:00Z",
+      "object_id": "00000000-0000-4000-8000-000000000002",
+      "topic": "task.completed",
+      "payload": {
+        "task_id": "00000000-0000-4000-8000-000000000002",
+        "state": "SUCCESS",
+        "attempt_no": 1,
+        "progress": 1,
+        "reason": null
+      }
+    }
+  },
+  {
+    "name": "transcript",
+    "valid": true,
+    "event": {
+      "schema_version": "1",
+      "epoch": "00000000-0000-4000-8000-000000000001",
+      "event_id": "102",
+      "occurred_at": "2026-12-13T09:00:00Z",
+      "object_id": "00000000-0000-4000-8000-000000000002",
+      "topic": "transcript.segment.created",
+      "payload": {
+        "content_id": "00000000-0000-4000-8000-000000000002",
+        "version_id": "00000000-0000-4000-8000-000000000001",
+        "anchor_id": "00000000-0000-4000-8000-000000000001",
+        "start_ms": 0,
+        "end_ms": 30000
+      }
+    }
+  },
+  {
+    "name": "invalid numeric cursor",
+    "valid": false,
+    "event": {
+      "schema_version": "1",
+      "epoch": "00000000-0000-4000-8000-000000000001",
+      "event_id": 103,
+      "occurred_at": "2026-12-13T09:00:00Z",
+      "object_id": "00000000-0000-4000-8000-000000000002",
+      "topic": "task.completed",
+      "payload": {
+        "task_id": "00000000-0000-4000-8000-000000000002",
+        "state": "SUCCESS",
+        "attempt_no": 1,
+        "progress": 1,
+        "reason": null
+      }
+    }
+  },
+  {
+    "name": "invalid missing anchor",
+    "valid": false,
+    "event": {
+      "schema_version": "1",
+      "epoch": "00000000-0000-4000-8000-000000000001",
+      "event_id": "102",
+      "occurred_at": "2026-12-13T09:00:00Z",
+      "object_id": "00000000-0000-4000-8000-000000000002",
+      "topic": "transcript.segment.created",
+      "payload": {
+        "content_id": "00000000-0000-4000-8000-000000000002",
+        "version_id": "00000000-0000-4000-8000-000000000001",
+        "start_ms": 0,
+        "end_ms": 30000
+      }
+    }
+  }
+]

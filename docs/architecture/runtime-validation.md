@@ -1,0 +1,26 @@
+# FLOW 专项验证 V0.5
+
+> V1.0 状态同步：ARCH-57～70 已确认；全部实现参数、数据库扩展和真实运行仍须 POC。以下为 V0.5 契约技术内容。
+
+全部为待执行 POC/集成验收，离线结构验证不代表通过。继承 CAP-01～12、DB-01～12、AI-01～14 以及 Procrastinate/Embedding POC。
+
+| ID | 场景 | 通过条件 |
+|---|---|---|
+| FLOW-01 | 空库 + 迁移/Procrastinate | PG17+pgvector、业务扩展、队列迁移均成功；版本回滚策略明确 |
+| FLOW-02 | outbox 崩溃三窗口 | T1 前、defer 后标记前、标记后 job 丢失；最终可执行，无重复产物 |
+| FLOW-03 | attempt lease/fence | kill worker、旧 heartbeat/迟到结果；旧 worker 不能发布 |
+| FLOW-04 | 5路实时录制/ASR | 录制独立、队列资源隔离、P95 目标90s条件可测；故障无静默丢稿 |
+| FLOW-05 | DAG fanout/fanin | 多P、空可选、迟到分片、缺口、依赖失败；不无限等待，不伪装完成 |
+| FLOW-06 | 并发预算/unknown | 日月原子预留、请求可能已发不盲目重试，恢复对账 |
+| FLOW-07 | cancel/pause/rerun | 控制与写入竞态，历史保留，已发费用结算，录制不受影响 |
+| FLOW-08 | occurrence | 双 Scheduler、重启、错过日报周报、改时区/配置，唯一 occurrence |
+| FLOW-09 | REST contract | OpenAPI正式校验、代码生成、前端 mock、实际 FastAPI schema/DTO 兼容 |
+| FLOW-10 | 幂等与版本冲突 | 同键重放同响应、异请求409、并发人工修订412、唯一直播切换 |
+| FLOW-11 | SSE commit ordering | 两事务反序提交、rollback、多个事件同事务；无跳过已提交事件 |
+| FLOW-12 | SSE replay/reset | 断网、慢客户端、prune、恢复 epoch、unknown schema，快照一致 |
+| FLOW-13 | 媒体访问与清理 | Range/HLS、reader hold、共享引用、路径校验、410 |
+| FLOW-14 | 安全 | cookie/CSRF/Host/Origin、凭证脱敏、API 访问权限、prompt injection |
+| FLOW-15 | 限流/公平/背压 | provider quota跨进程、研究不饿死、批任务老化、Retry-After |
+| FLOW-16 | 72小时与恢复演练 | 容器重启、备份恢复、任务/事件/未知费用一致性，运行指标记录 |
+
+建议故障注入矩阵按「故障时点、外部副作用、业务事实、恢复动作、验收断言」记录真实测试；mock 验证不等同供应商计费/权限验证。离线脚本 `scripts/validate_runtime_contracts.py` 仅校验 YAML/JSON、OpenAPI内部引用、操作ID、路径参数、DAG无环、状态与旧DDL一致、事件样本；独立 OpenAPI validator、真实迁移、业务状态机/并发和浏览器测试仍需执行。测试集 `tests/contracts/runtime-scenarios.yaml` 为待实现用例，非已跑通过。

@@ -1,0 +1,61 @@
+version: '0.5'
+timezone: Asia/Shanghai
+status: candidate_except_confirmed_report_times
+occurrence_key:
+- schedule_id
+- scheduled_for_utc
+schedules:
+- kind: live_poll
+  trigger: interval
+  seconds: 30
+  misfire: coalesce
+- kind: publication_poll
+  trigger: interval
+  seconds: 300
+  misfire: coalesce
+- kind: auth_check
+  trigger: interval
+  seconds: 1800
+  misfire: coalesce
+- kind: outbox_reconcile
+  trigger: interval
+  seconds: 30
+  misfire: coalesce
+- kind: lease_recovery
+  trigger: interval
+  seconds: 30
+  misfire: coalesce
+- kind: budget_resume
+  trigger: interval
+  seconds: 60
+  misfire: coalesce
+- kind: prediction_due
+  trigger: interval
+  seconds: 900
+  misfire: coalesce
+- kind: media_retention
+  trigger: interval
+  seconds: 3600
+  misfire: coalesce
+- kind: disk_guard
+  trigger: interval
+  seconds: 15
+  misfire: coalesce
+- kind: event_prune
+  trigger: cron
+  cron: 0 3 * * *
+  misfire: coalesce
+- kind: daily_report
+  trigger: cron
+  cron: 0 23 * * *
+  misfire: bounded_backfill
+  max_backfill_days: 7
+- kind: weekly_report
+  trigger: cron
+  cron: 0 23 * * 0
+  misfire: bounded_backfill
+  max_backfill_days: 7
+- kind: backup
+  trigger: cron
+  cron: 0 4 * * *
+  misfire: coalesce

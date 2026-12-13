@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/tools/tool-result/1.0.0",
+  "title": "tool-result",
+  "type": "object",
+  "properties": {
+    "status": {
+      "enum": [
+        "ok",
+        "partial",
+        "no_data",
+        "denied",
+        "rate_limited",
+        "error",
+        "unknown"
+      ]
+    },
+    "tool_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "request_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "minItems": 0,
+      "maxItems": 50
+    },
+    "data": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "minItems": 0,
+      "maxItems": 30
+    },
+    "retryable": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "status",
+    "tool_name",
+    "request_ref",
+    "evidence_refs",
+    "data",
+    "limitations",
+    "retryable"
+  ],
+  "additionalProperties": false
+}

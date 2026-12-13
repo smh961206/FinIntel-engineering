@@ -1,0 +1,54 @@
+# REST API / 前后端契约 V0.5
+
+> V1.0 状态同步：ARCH-57～70 已确认；全部实现参数、数据库扩展和真实运行仍须 POC。以下为 V0.5 契约技术内容。
+
+`openapi.yaml` 使用 OpenAPI 3.1.1，base `/api/v1`；`api-endpoints.md` 是生成的操作清单。定义所有核心功能域的首轮接口，供应商特定返回、文档 kind-specific payload 以及工作流详细 DTO 待后续实际实现补齐。本文件不宣称服务已存在。TypeScript 客户端建议 `openapi-typescript` + 类型化 fetch wrapper，版本/生成行为需 POC；CI 比对生成差异，不能把 Python ORM 暴露为 API。
+
+## 公共规则
+
+- UUID / 证券代码 / SSE bigint 均字符串；UTC RFC3339 datetime，金融 NUMERIC 序列化十进制字符串，bytes/ms 安全整数范围内非负；超过 JS 安全范围应升级为字符串协议，不能四舍五入。缺失 null 不等于0。日期区间 `[from,to)`；源发表时间不等于入库时间。
+- GET 列表使用不透明签名 keyset cursor，排序固定 `(time DESC,id DESC)`（无业务时间用 created_at），时间空值统一 NULLS LAST；cursor 绑定排序/过滤条件和快照上界，改筛选重新开始。搜索结果 cursor 绑定检索快照/索引代次，过期返回409并重查；新数据不会导致同页重复，但跨请求非数据库长事务快照，版本变化需重新查询。limit默认50，max100。分页不返回虚假总量；可选单独 count 后续扩展。
+- 同源 session cookie（HttpOnly/SameSite Strict，HTTPS Secure）；默认宿主机 loopback、检查 Host/Origin 防 DNS rebinding；非 loopback 必须显式启用安全局域网访问、密码及 HTTPS 或受信私有代理。`GET /session` 发短 pre-auth session 和 CSRF token；loopback无密码模式仍建立 local session。登录需要 CSRF、限流，成功轮换 session；所有变更检查 CSRF 与 origin，SSE 同样校验 session，媒体访问也授权。不能把 Cookie/API Key/密钥、signed media URL、任意路径或未脱敏堆栈返回 UI。API key 仅写入，配置返回 secret_configured。二维码短时授权图片不得公开缓存。登录授权与被监控账号分离。
+- `POST` 长任务返回202 + Location + `{task_id,state,status_url,resource_id,resource_url}`；state 只代表持久登记后的真实任务状态。用户点击取消返回已接收控制请求，非即时终态。任务查询包含结果版本/资源 URL、缺失信息与可取消性。服务端控制研究暂停/恢复，页面关闭不取消。短读请求 GET 或只读复杂检索 POST 同步返回；登录、搜索不是异步任务。下载大文件不阻塞 API 业务事件循环。
+- 所有有副作用的 POST（除登录特殊流程）要求 `Idempotency-Key`；相同 actor scope + operationId + key + 同规范化请求 HMAC digest 返回相同已持久回执（含 Location），不同请求返回409；数据库同事务记录命令及回执，不能先登记 key 再独立创建任务。API ledger 初始保留7天候选；长期 task idempotency 保留；过期不保证客户端命令去重。客户端重试必须沿用同 key；不把随机 key 用作领域唯一性。敏感请求 digest 使用 server secret HMAC，不保存密码/API key/plaintext；敏感响应不进通用回执缓存。登录/logout 有专门 session 轮换处理，logout 幂等 no-op。
+- PATCH/版本 publish/merge 等使用 `If-Match` 强 ETag，格式服务端生成并与资源版本同事务比较，冲突412；同一 idempotency key 重放先核对已记录命令（包括原 If-Match），再处理当前版本。`resource_revisions` 提案支持原 DDL 缺少 revision 的资源；只读不可变 version 用 hash ETag。没有 If-Match 返回400，过期 version 返回412；版本写入需要 base_version_id 及业务约束，不覆盖原始 ASR/OCR、文章、证据。atomic creator/live-platform route 同事务 disable 旧账号、enable 新账号；进行中录制先显式受控封存，不因设置变更重复启动。
+- 错误格式 `application/problem+json`，字段 type/title/status/detail/code/request_id/retryable/field_errors。HTTP 400 参数/协议、401 无认证、403 权限/CSRF、404 不存在、409 状态/幂等冲突、410 媒体已清理、412 ETag冲突、422 Schema/业务验证、429 限流、503 服务未就绪；429/503 Retry-After。业务任务执行失败通过 Task 状态展示，不用 HTTP 500 代表已登记任务后续失败。安全日志只记 request_id、operationId、脱敏错误码。
+
+## 关键 API 模块
+
+| 域 | 交互 |
+|---|---|
+| auth/session | 本地会话、密码登录、平台二维码会话和撤销 |
+| creators/accounts | 博主、账号绑定、唯一直播平台切换、历史回溯 |
+| live/contents/publications | 直播状态、作品/发布、链接导入、重复审核/解除归并 |
+| documents/anchors/media | 逐字稿分片、时间轴、不可变版本、人工修订、原文定位、播放/清理 |
+| intelligence/events/claims | 事件、情报、证据、核验、历史时点 |
+| views/predictions | 观点筛选、预测规则/到期验证 |
+| knowledge/research | 混合搜索、会话、消息、研究控制和结果 |
+| reports/tasks | 日周报、专题、任务列表、attempt、重跑及取消 |
+| prompts/glossary/providers | 模板版本/测试/发布回滚、词库、供应商测试 |
+| settings | 预算、账本、调度、存储、备份恢复、通知、导出 |
+| events | 初始化 snapshot、持久 stream |
+
+## 示例：提交深度研究
+
+```http
+POST /api/v1/conversations/00000000-0000-4000-8000-000000000001/messages
+Idempotency-Key: example-research-001
+X-CSRF-Token: <session-bound-token>
+Content-Type: application/json
+
+{"body":"对比最近30天各博主对科创50的观点","mode":"deep","include_live":false}
+```
+
+202 表示 durable task 已创建；Location 指向 `/api/v1/tasks/{id}`。客户端通过 task.result_resource_url / research id 查询研究详情；SSE 负责实时提醒，不是唯一存储。mode/scope/cutoff 在服务端冻结，客户端不能传任意工具/API 参数。knowledge 模式仍可能使用已配置云 LLM 生成，禁止联网搜索和专业数据工具。
+
+## 媒体访问
+
+`GET /media/{media_id}/file` 支持 Range 200/206/416；仅在有效授权、媒体 READY、路径归属于 data root 且非 symlink escape 时提供；Nginx internal location 或受控文件流。HLS playlist 只能引用服务器生成的媒体 segment ID，`/media/{media_id}/segments/{segment_id}` 验证归属及状态；禁止任意文件名。流开始先获取短时 reader hold，续期及结束释放；清理流程必须协调 hold；expired=410，missing 明确区分。导出任务冻结选择，已清理原媒体列入 missing_media_ids，不因缺文件伪称完整。下载文件名安全编码，限制 Range 与体积、并发；不公开真实磁盘目录。
+
+## UI 集成
+
+TanStack Query 管理服务器数据，Zustand 仅管理标签页/布局/主题；全局 SSE coordinator 按 topic invalidate 或依据 version/sequence 局部 patch；独立浏览器标签协调共享连接（BroadcastChannel/leader 可选 POC，回退每页一连接），绝不为每个应用内标签页建立 EventSource。来源引用打开冻结版本/anchor，媒体清理只改变播放可用性。分页和新事件不强行跳转阅读位置；重试应复用 idempotency key。前端用 MSW 或契约 mock 生成请求、响应和异常 fixtures；构建阶段校验 openapi 及生成 TypeScript，不允许使用 any 规避核心 DTO。API 兼容变更新增可选字段/新 endpoint；破坏性变更提升协议版本。
+
+参考：[OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html)。

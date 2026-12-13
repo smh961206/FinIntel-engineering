@@ -1,0 +1,50 @@
+status: planned_not_executed
+cases:
+- poc: FLOW-02
+  name: after_defer_before_mark
+  given: same dispatch_generation delivered twice
+  assertion: one publish; no duplicate billing claim
+- poc: FLOW-03
+  name: late_worker
+  given: old lease expired; newer fence claimed
+  assertion: old result cannot publish or heartbeat
+- poc: FLOW-05
+  name: late_segment
+  given: barrier released partial; segment arrives
+  assertion: new revision, old report preserved
+- poc: FLOW-06
+  name: unknown_paid_call
+  given: request sent, response lost
+  assertion: unknown reservation; no blind resubmit
+- poc: FLOW-07
+  name: cancel_running
+  given: cancel while provider call in flight
+  assertion: no new call, usage settled; final state after fence
+- poc: FLOW-08
+  name: report_misfire
+  given: restart after 23:00
+  assertion: unique occurrence; original cutoff retained
+- poc: FLOW-10
+  name: idempotency_conflict
+  given: same key, different canonical body
+  assertion: 409 and no new task
+- poc: FLOW-10
+  name: edit_race
+  given: human revision published before AI returns
+  assertion: stale AI result not promoted
+- poc: FLOW-11
+  name: commit_order
+  given: concurrent events reverse work completion
+  assertion: committed cursor order; no loss
+- poc: FLOW-12
+  name: epoch_reset
+  given: restore older database
+  assertion: reset, new snapshot, no old cursor
+- poc: FLOW-13
+  name: media_reader
+  given: retention while playback hold active
+  assertion: physical deletion deferred
+- poc: FLOW-15
+  name: quota_backpressure
+  given: five active rooms plus deep research
+  assertion: quota respected and no research starvation

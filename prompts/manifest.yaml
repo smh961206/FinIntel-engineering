@@ -1,0 +1,413 @@
+version: 1.0.0
+status: proposal
+layers:
+- prompts/layers/global.md
+- prompts/layers/finance.md
+input_schema: schemas/ai/prompt-input.schema.json
+templates:
+- code: PT-001
+  name: 通用逐字稿校对
+  version: 1.0.0
+  path: prompts/tasks/pt-001.md
+  required_payload_keys:
+  - segments
+  output_schema: schemas/ai/transcript-correction.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-002
+  name: 财经专有名词校对
+  version: 1.0.0
+  path: prompts/tasks/pt-002.md
+  required_payload_keys:
+  - segments
+  output_schema: schemas/ai/transcript-correction.schema.json
+  model_role: fast
+  allowed_tools:
+  - resolve_security
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-003
+  name: 直播增量时间轴
+  version: 1.0.0
+  path: prompts/tasks/pt-003.md
+  required_payload_keys:
+  - base_version_ref
+  - current_entries
+  - new_segments
+  - watermark
+  output_schema: schemas/ai/timeline-delta.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-004
+  name: 最终时间轴重建
+  version: 1.0.0
+  path: prompts/tasks/pt-004.md
+  required_payload_keys:
+  - ordered_segments
+  - coverage
+  output_schema: schemas/ai/timeline-final.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-005
+  name: 财经情报提取
+  version: 1.0.0
+  path: prompts/tasks/pt-005.md
+  required_payload_keys:
+  - content_units
+  output_schema: schemas/ai/intelligence.schema.json
+  model_role: fast
+  allowed_tools:
+  - resolve_security
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-006
+  name: 广告闲聊识别
+  version: 1.0.0
+  path: prompts/tasks/pt-006.md
+  required_payload_keys:
+  - segments
+  output_schema: schemas/ai/content-filter.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-007
+  name: 财经实体消歧
+  version: 1.0.0
+  path: prompts/tasks/pt-007.md
+  required_payload_keys:
+  - mentions
+  output_schema: schemas/ai/entity-resolution.schema.json
+  model_role: fast
+  allowed_tools:
+  - resolve_security
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-008
+  name: 事实核验计划
+  version: 1.0.0
+  path: prompts/tasks/pt-008.md
+  required_payload_keys:
+  - claim_ref
+  - claim
+  - verification_mode
+  output_schema: schemas/ai/verification-plan.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools:
+  - search_web
+  - fetch_webpage
+  - get_stock_quote
+  - get_index_history
+  - get_etf_shares
+  - get_margin_data
+  - get_financial_report
+  - get_company_filings
+  - get_economic_data
+  - search_knowledge
+  - get_transcript
+  - get_creator_views
+  - resolve_security
+  - calculate
+  thinking: disabled
+- code: PT-009
+  name: 证据核验结论
+  version: 1.0.0
+  path: prompts/tasks/pt-009.md
+  required_payload_keys:
+  - claim_ref
+  - claim
+  - verification_mode
+  output_schema: schemas/ai/verification-result.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-010
+  name: 直播完整总结
+  version: 1.0.0
+  path: prompts/tasks/pt-010.md
+  required_payload_keys:
+  - content_meta
+  - timeline
+  - coverage
+  - intelligence
+  output_schema: schemas/ai/report.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-011
+  name: 视频完整总结
+  version: 1.0.0
+  path: prompts/tasks/pt-011.md
+  required_payload_keys:
+  - content_meta
+  - timeline
+  - coverage
+  - intelligence
+  output_schema: schemas/ai/report.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-012
+  name: 图文图表分析
+  version: 1.0.0
+  path: prompts/tasks/pt-012.md
+  required_payload_keys:
+  - images
+  - ocr_results
+  - caption
+  output_schema: schemas/ai/image-analysis.schema.json
+  model_role: vision
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-013
+  name: 文章结构化分析
+  version: 1.0.0
+  path: prompts/tasks/pt-013.md
+  required_payload_keys:
+  - content_meta
+  - paragraphs
+  - image_observations
+  output_schema: schemas/ai/report.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-014
+  name: 博主观点与预测提取
+  version: 1.0.0
+  path: prompts/tasks/pt-014.md
+  required_payload_keys:
+  - content_units
+  output_schema: schemas/ai/views.schema.json
+  model_role: fast
+  allowed_tools:
+  - resolve_security
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-015
+  name: 预测验证解释
+  version: 1.0.0
+  path: prompts/tasks/pt-015.md
+  required_payload_keys:
+  - prediction_ref
+  - prediction
+  - calculation
+  output_schema: schemas/ai/prediction-review.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-016
+  name: 跨博主观点对比
+  version: 1.0.0
+  path: prompts/tasks/pt-016.md
+  required_payload_keys:
+  - topic
+  - creator_views
+  output_schema: schemas/ai/comparison.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-017
+  name: 财经日报
+  version: 1.0.0
+  path: prompts/tasks/pt-017.md
+  required_payload_keys:
+  - period
+  - coverage
+  - events
+  - views
+  output_schema: schemas/ai/report.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-018
+  name: 财经周报
+  version: 1.0.0
+  path: prompts/tasks/pt-018.md
+  required_payload_keys:
+  - period
+  - coverage
+  - events
+  - views
+  output_schema: schemas/ai/report.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-019
+  name: 专题研究报告
+  version: 1.0.0
+  path: prompts/tasks/pt-019.md
+  required_payload_keys:
+  - question
+  - research_plan
+  - calculation_refs
+  - coverage
+  output_schema: schemas/ai/report.schema.json
+  model_role: research
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-020
+  name: 知识库问答
+  version: 1.0.0
+  path: prompts/tasks/pt-020.md
+  required_payload_keys:
+  - question
+  - retrieval_results
+  output_schema: schemas/ai/answer.schema.json
+  model_role: fast
+  allowed_tools:
+  - search_knowledge
+  - get_transcript
+  - get_creator_views
+  - resolve_security
+  - calculate
+  allowed_modes:
+  - knowledge
+  planning_tools: []
+  thinking: disabled
+- code: PT-021
+  name: 联网综合问答
+  version: 1.0.0
+  path: prompts/tasks/pt-021.md
+  required_payload_keys:
+  - question
+  - retrieval_results
+  output_schema: schemas/ai/answer.schema.json
+  model_role: fast
+  allowed_tools:
+  - search_knowledge
+  - get_transcript
+  - get_creator_views
+  - resolve_security
+  - calculate
+  - search_web
+  - fetch_webpage
+  allowed_modes:
+  - web
+  planning_tools: []
+  thinking: disabled
+- code: PT-022
+  name: 深度财经研究
+  version: 1.0.0
+  path: prompts/tasks/pt-022.md
+  required_payload_keys:
+  - question
+  - research_plan
+  - calculation_refs
+  output_schema: schemas/ai/answer.schema.json
+  model_role: research
+  allowed_tools:
+  - search_knowledge
+  - get_transcript
+  - get_creator_views
+  - resolve_security
+  - calculate
+  - search_web
+  - fetch_webpage
+  - get_stock_quote
+  - get_index_history
+  - get_etf_shares
+  - get_margin_data
+  - get_financial_report
+  - get_company_filings
+  - get_economic_data
+  allowed_modes:
+  - deep
+  planning_tools: []
+  thinking: enabled
+- code: PT-023
+  name: 深度研究规划
+  version: 1.0.0
+  path: prompts/tasks/pt-023.md
+  required_payload_keys:
+  - question
+  - scope
+  output_schema: schemas/ai/research-plan.schema.json
+  model_role: research
+  allowed_tools: []
+  allowed_modes:
+  - deep
+  planning_tools:
+  - search_web
+  - fetch_webpage
+  - get_stock_quote
+  - get_index_history
+  - get_etf_shares
+  - get_margin_data
+  - get_financial_report
+  - get_company_filings
+  - get_economic_data
+  - search_knowledge
+  - get_transcript
+  - get_creator_views
+  - resolve_security
+  - calculate
+  thinking: enabled
+- code: PT-024
+  name: 财经事件聚合候选
+  version: 1.0.0
+  path: prompts/tasks/pt-024.md
+  required_payload_keys:
+  - intelligence_items
+  - candidate_events
+  output_schema: schemas/ai/event-match.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled

@@ -1,0 +1,11 @@
+# Codex 首次实施入口
+
+1. 将 ZIP 解压到独立 Git 仓库，提交**仅文档基线**；先审阅已批准的 ARCH-01～84 与 `docs/development/roadmap.md`。
+2. 安装离线检查依赖并运行 README 三个脚本；不启动真实服务。
+3. 首个任务 **POC-00**：记录宿主机架构、Docker/Compose、CPU/RAM/磁盘、网络和允许的测试范围；建立 POC 日志、fixture 和可复现命令，确认三方仓库 commit/许可。若不具备 Docker 则明确阻塞，不造结果。
+4. 下一任务 POC-01（本地合成流 FFmpeg）与 POC-02（PG17 + 队列）可并行；真实平台授权、DeepSeek 等必须另行明确授权和费用上限。
+
+可直接复制给 Codex：
+> 阅读 AGENTS.md、README.md、START-HERE.md 及 backlog.yaml。只执行 POC-00，先运行现有离线契约检查，建立开发环境和风险报告。不要调用真实平台或付费 API，不要实施完整产品；记录实际命令、退出码、阻塞和下一任务。遵循已批准 ARCH-01～84，保留全部 POC 验证要求。完成后更新 progress.yaml。
+
+部署模板有意引用未来入口、lockfile 和构建目录。不得为使 Compose 通过而创建永远返回成功的健康接口或假冒业务实现。

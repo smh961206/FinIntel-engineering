@@ -1,0 +1,115 @@
+[
+  {
+    "schema": "MessageWrite",
+    "valid": true,
+    "data": {
+      "body": "比较科创50历史观点",
+      "mode": "deep",
+      "include_live": false
+    }
+  },
+  {
+    "schema": "MessageWrite",
+    "valid": false,
+    "data": {
+      "body": "test",
+      "mode": "arbitrary",
+      "include_live": true
+    }
+  },
+  {
+    "schema": "Accepted",
+    "valid": true,
+    "data": {
+      "task_id": "00000000-0000-4000-8000-000000000001",
+      "state": "QUEUED",
+      "status_url": "/api/v1/tasks/00000000-0000-4000-8000-000000000001",
+      "resource_id": "00000000-0000-4000-8000-000000000002",
+      "resource_url": "/api/v1/research-runs/00000000-0000-4000-8000-000000000002"
+    }
+  },
+  {
+    "schema": "Accepted",
+    "valid": false,
+    "data": {
+      "task_id": "00000000-0000-4000-8000-000000000001",
+      "state": "QUEUED"
+    }
+  },
+  {
+    "schema": "BudgetWrite",
+    "valid": true,
+    "data": {
+      "currency": "CNY",
+      "daily_limit": "20.00",
+      "monthly_limit": "300.00"
+    }
+  },
+  {
+    "schema": "BudgetWrite",
+    "valid": false,
+    "data": {
+      "currency": "CNY",
+      "daily_limit": -20,
+      "monthly_limit": "300.00"
+    }
+  },
+  {
+    "schema": "ScheduleWrite",
+    "valid": true,
+    "data": {
+      "active": true,
+      "timezone": "Asia/Shanghai",
+      "cron": "0 23 * * *"
+    }
+  },
+  {
+    "schema": "ScheduleWrite",
+    "valid": false,
+    "data": {
+      "active": true,
+      "timezone": "Asia/Shanghai",
+      "cron": "0 23 * * *",
+      "interval_seconds": 30
+    }
+  },
+  {
+    "schema": "RevisionWrite",
+    "valid": true,
+    "data": {
+      "base_version_id": "00000000-0000-4000-8000-000000000001",
+      "body": "校对稿",
+      "reason": "人工确认"
+    }
+  },
+  {
+    "schema": "RevisionWrite",
+    "valid": false,
+    "data": {
+      "body": "缺少版本",
+      "reason": "人工修改"
+    }
+  },
+  {
+    "schema": "Problem",
+    "valid": true,
+    "data": {
+      "type": "about:blank",
+      "title": "Revision conflict",
+      "status": 412,
+      "code": "VERSION_CONFLICT",
+      "request_id": "req-1",
+      "retryable": false
+    }
+  },
+  {
+    "schema": "AccountWrite",
+    "valid": true,
+    "data": {
+      "platform": "bilibili",
+      "profile_url": "https://space.bilibili.com/1",
+      "live_enabled": false,
+      "publication_enabled": true
+    }
+  }
+]

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/tools/fetch_webpage/1.0.0",
+  "title": "fetch_webpage",
+  "type": "object",
+  "properties": {
+    "source_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    }
+  },
+  "required": [
+    "source_ref"
+  ],
+  "additionalProperties": false
+}

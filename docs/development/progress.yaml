@@ -1,0 +1,108 @@
+version: '1.0'
+note: No implementation tasks executed in design phase. Static lint separate.
+tasks:
+  POC-00:
+    status: not_started
+    evidence: []
+  POC-01:
+    status: not_started
+    evidence: []
+  POC-02:
+    status: not_started
+    evidence: []
+  POC-03:
+    status: not_started
+    evidence: []
+  POC-04:
+    status: not_started
+    evidence: []
+  POC-05:
+    status: not_started
+    evidence: []
+  POC-06:
+    status: not_started
+    evidence: []
+  POC-07:
+    status: not_started
+    evidence: []
+  M0-01:
+    status: not_started
+    evidence: []
+  M0-02:
+    status: not_started
+    evidence: []
+  M0-03:
+    status: not_started
+    evidence: []
+  M0-04:
+    status: not_started
+    evidence: []
+  M0-05:
+    status: not_started
+    evidence: []
+  M0-06:
+    status: not_started
+    evidence: []
+  M1-01:
+    status: not_started
+    evidence: []
+  M1-02:
+    status: not_started
+    evidence: []
+  M1-03:
+    status: not_started
+    evidence: []
+  M1-04:
+    status: not_started
+    evidence: []
+  M2-01:
+    status: not_started
+    evidence: []
+  M2-02:
+    status: not_started
+    evidence: []
+  M2-03:
+    status: not_started
+    evidence: []
+  M2-04:
+    status: not_started
+    evidence: []
+  M2-05:
+    status: not_started
+    evidence: []
+  M3-01:
+    status: not_started
+    evidence: []
+  M3-02:
+    status: not_started
+    evidence: []
+  M3-03:
+    status: not_started
+    evidence: []
+  M3-04:
+    status: not_started
+    evidence: []
+  M4-01:
+    status: not_started
+    evidence: []
+  M4-02:
+    status: not_started
+    evidence: []
+  M4-03:
+    status: not_started
+    evidence: []
+  M4-04:
+    status: not_started
+    evidence: []
+  M5-01:
+    status: not_started
+    evidence: []
+  M5-02:
+    status: not_started
+    evidence: []
+  M5-03:
+    status: not_started
+    evidence: []
+  M5-04:
+    status: not_started
+    evidence: []

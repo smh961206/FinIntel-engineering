@@ -1,0 +1,870 @@
+version: '0.5'
+status: candidate
+join_policies:
+  success: all required children succeed or reuse success
+  terminal_available: wait for terminal or checkpoint deadline; require explicit coverage/missing manifest; no usable
+    input -> blocked/failed, not success
+  finally: Run once after all relevant work stops, regardless of success; release only this run’s safely releasable
+    holds, retry compensation separately.
+dynamic_scope: materialize child IDs and sealed expected set; empty optional fanout is explicit no-op; late arrivals
+  trigger new revision; compensation always releases releasable holds
+workflows:
+  live_segment:
+    trigger: audio_segment.sealed
+    nodes:
+    - id: register_segment
+      queue: capture
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: asr
+      queue: realtime_asr
+      requires:
+      - register_segment
+      join: success
+      scope: once
+      on_failure: block
+    - id: correct
+      queue: realtime_analysis
+      requires:
+      - asr
+      join: success
+      scope: once
+      on_failure: block
+    - id: classify_entities
+      queue: realtime_analysis
+      requires:
+      - correct
+      join: success
+      scope: once
+      on_failure: block
+    - id: timeline_delta
+      queue: realtime_analysis
+      requires:
+      - classify_entities
+      join: success
+      scope: serialized_session
+      on_failure: block
+    - id: extract_claims_views
+      queue: realtime_analysis
+      requires:
+      - timeline_delta
+      join: success
+      scope: once
+      on_failure: block
+    - id: verify_important
+      queue: verification
+      requires:
+      - extract_claims_views
+      join: success
+      scope: per_claim
+      on_failure: partial
+    - id: index_versions
+      queue: indexing
+      requires:
+      - correct
+      - timeline_delta
+      - extract_claims_views
+      join: terminal_available
+      scope: once
+      on_failure: partial
+  live_final:
+    trigger: live_session.closed
+    nodes:
+    - id: seal_manifest
+      queue: capture
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: coverage_barrier
+      queue: batch_analysis
+      requires:
+      - seal_manifest
+      join: terminal_available
+      scope: bounded_segment_join
+      on_failure: block
+    - id: final_timeline
+      queue: batch_analysis
+      requires:
+      - coverage_barrier
+      join: success
+      scope: once
+      on_failure: partial
+    - id: reconcile_claims_views
+      queue: batch_analysis
+      requires:
+      - final_timeline
+      join: success
+      scope: once
+      on_failure: partial
+    - id: event_match
+      queue: batch_analysis
+      requires:
+      - reconcile_claims_views
+      join: success
+      scope: once
+      on_failure: partial
+    - id: standard_report
+      queue: batch_analysis
+      requires:
+      - coverage_barrier
+      - final_timeline
+      - reconcile_claims_views
+      - event_match
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: verify_all
+      queue: verification
+      requires:
+      - reconcile_claims_views
+      join: success
+      scope: per_claim
+      on_failure: partial
+    - id: verification_barrier
+      queue: verification
+      requires:
+      - verify_all
+      join: terminal_available
+      scope: bounded_claim_join
+      on_failure: partial
+    - id: supplement_report
+      queue: batch_analysis
+      requires:
+      - standard_report
+      - verification_barrier
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: index_report
+      queue: indexing
+      requires:
+      - supplement_report
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: index_initial_report
+      queue: indexing
+      requires:
+      - standard_report
+      join: terminal_available
+      scope: once
+      on_failure: partial
+  publication_video:
+    trigger: publication.discovered:video
+    nodes:
+    - id: resolve
+      queue: capture
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: download
+      queue: capture
+      requires:
+      - resolve
+      join: success
+      scope: per_part
+      on_failure: block
+    - id: fingerprint
+      queue: capture
+      requires:
+      - download
+      join: success
+      scope: once
+      on_failure: block
+    - id: dedup
+      queue: capture
+      requires:
+      - fingerprint
+      join: success
+      scope: once
+      on_failure: block
+    - id: extract_audio
+      queue: capture
+      requires:
+      - dedup
+      join: success
+      scope: per_part
+      on_failure: block
+    - id: asr
+      queue: batch_analysis
+      requires:
+      - extract_audio
+      join: success
+      scope: per_segment
+      on_failure: block
+    - id: correct
+      queue: batch_analysis
+      requires:
+      - asr
+      join: success
+      scope: per_segment
+      on_failure: block
+    - id: visual_analysis
+      queue: batch_analysis
+      requires:
+      - dedup
+      join: success
+      scope: per_selected_image
+      on_failure: partial
+    - id: coverage_barrier
+      queue: batch_analysis
+      requires:
+      - correct
+      - visual_analysis
+      join: terminal_available
+      scope: bounded_segment_join
+      on_failure: block
+    - id: final_timeline
+      queue: batch_analysis
+      requires:
+      - coverage_barrier
+      join: success
+      scope: once
+      on_failure: partial
+    - id: extract_claims_views
+      queue: batch_analysis
+      requires:
+      - final_timeline
+      join: success
+      scope: once
+      on_failure: partial
+    - id: event_match
+      queue: batch_analysis
+      requires:
+      - extract_claims_views
+      join: success
+      scope: once
+      on_failure: partial
+    - id: report
+      queue: batch_analysis
+      requires:
+      - coverage_barrier
+      - event_match
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: verify_all
+      queue: verification
+      requires:
+      - extract_claims_views
+      join: success
+      scope: per_claim
+      on_failure: partial
+    - id: supplement
+      queue: batch_analysis
+      requires:
+      - report
+      - verify_all
+      join: terminal_available
+      scope: bounded_claim_join
+      on_failure: partial
+    - id: index
+      queue: indexing
+      requires:
+      - supplement
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: index_initial_report
+      queue: indexing
+      requires:
+      - report
+      join: terminal_available
+      scope: once
+      on_failure: partial
+  publication_images:
+    trigger: publication.discovered:image_text
+    nodes:
+    - id: resolve
+      queue: capture
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: persist_source
+      queue: capture
+      requires:
+      - resolve
+      join: success
+      scope: once
+      on_failure: block
+    - id: fingerprint
+      queue: capture
+      requires:
+      - persist_source
+      join: success
+      scope: once
+      on_failure: block
+    - id: dedup
+      queue: capture
+      requires:
+      - fingerprint
+      join: success
+      scope: once
+      on_failure: block
+    - id: ocr
+      queue: batch_analysis
+      requires:
+      - dedup
+      join: success
+      scope: per_image
+      on_failure: partial
+    - id: vision
+      queue: batch_analysis
+      requires:
+      - ocr
+      join: terminal_available
+      scope: per_image
+      on_failure: partial
+    - id: analyze
+      queue: batch_analysis
+      requires:
+      - dedup
+      - vision
+      join: terminal_available
+      scope: once
+      on_failure: block
+    - id: extract_claims_views
+      queue: batch_analysis
+      requires:
+      - analyze
+      join: success
+      scope: once
+      on_failure: block
+    - id: event_match
+      queue: batch_analysis
+      requires:
+      - extract_claims_views
+      join: success
+      scope: once
+      on_failure: partial
+    - id: report
+      queue: batch_analysis
+      requires:
+      - analyze
+      - event_match
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: verify_all
+      queue: verification
+      requires:
+      - extract_claims_views
+      join: success
+      scope: per_claim
+      on_failure: partial
+    - id: supplement
+      queue: batch_analysis
+      requires:
+      - report
+      - verify_all
+      join: terminal_available
+      scope: bounded_claim_join
+      on_failure: partial
+    - id: index
+      queue: indexing
+      requires:
+      - supplement
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: index_initial_report
+      queue: indexing
+      requires:
+      - report
+      join: terminal_available
+      scope: once
+      on_failure: partial
+  publication_article:
+    trigger: publication.discovered:article
+    nodes:
+    - id: resolve
+      queue: capture
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: persist_source
+      queue: capture
+      requires:
+      - resolve
+      join: success
+      scope: once
+      on_failure: block
+    - id: fingerprint
+      queue: capture
+      requires:
+      - persist_source
+      join: success
+      scope: once
+      on_failure: block
+    - id: dedup
+      queue: capture
+      requires:
+      - fingerprint
+      join: success
+      scope: once
+      on_failure: block
+    - id: ocr
+      queue: batch_analysis
+      requires:
+      - dedup
+      join: success
+      scope: per_image
+      on_failure: partial
+    - id: vision
+      queue: batch_analysis
+      requires:
+      - ocr
+      join: terminal_available
+      scope: per_image
+      on_failure: partial
+    - id: analyze
+      queue: batch_analysis
+      requires:
+      - dedup
+      - vision
+      join: terminal_available
+      scope: once
+      on_failure: block
+    - id: extract_claims_views
+      queue: batch_analysis
+      requires:
+      - analyze
+      join: success
+      scope: once
+      on_failure: block
+    - id: event_match
+      queue: batch_analysis
+      requires:
+      - extract_claims_views
+      join: success
+      scope: once
+      on_failure: partial
+    - id: report
+      queue: batch_analysis
+      requires:
+      - analyze
+      - event_match
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: verify_all
+      queue: verification
+      requires:
+      - extract_claims_views
+      join: success
+      scope: per_claim
+      on_failure: partial
+    - id: supplement
+      queue: batch_analysis
+      requires:
+      - report
+      - verify_all
+      join: terminal_available
+      scope: bounded_claim_join
+      on_failure: partial
+    - id: index
+      queue: indexing
+      requires:
+      - supplement
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: index_initial_report
+      queue: indexing
+      requires:
+      - report
+      join: terminal_available
+      scope: once
+      on_failure: partial
+  publication_text:
+    trigger: publication.discovered:text_or_repost
+    nodes:
+    - id: resolve
+      queue: capture
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: persist_source
+      queue: capture
+      requires:
+      - resolve
+      join: success
+      scope: once
+      on_failure: block
+    - id: fingerprint
+      queue: capture
+      requires:
+      - persist_source
+      join: success
+      scope: once
+      on_failure: block
+    - id: dedup
+      queue: capture
+      requires:
+      - fingerprint
+      join: success
+      scope: once
+      on_failure: block
+    - id: analyze
+      queue: batch_analysis
+      requires:
+      - dedup
+      join: terminal_available
+      scope: once
+      on_failure: block
+    - id: extract_claims_views
+      queue: batch_analysis
+      requires:
+      - analyze
+      join: success
+      scope: once
+      on_failure: block
+    - id: event_match
+      queue: batch_analysis
+      requires:
+      - extract_claims_views
+      join: success
+      scope: once
+      on_failure: partial
+    - id: report
+      queue: batch_analysis
+      requires:
+      - analyze
+      - event_match
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: verify_all
+      queue: verification
+      requires:
+      - extract_claims_views
+      join: success
+      scope: per_claim
+      on_failure: partial
+    - id: supplement
+      queue: batch_analysis
+      requires:
+      - report
+      - verify_all
+      join: terminal_available
+      scope: bounded_claim_join
+      on_failure: partial
+    - id: index
+      queue: indexing
+      requires:
+      - supplement
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: index_initial_report
+      queue: indexing
+      requires:
+      - report
+      join: terminal_available
+      scope: once
+      on_failure: partial
+  verify_claim:
+    trigger: claim.verify_requested
+    nodes:
+    - id: freeze_claim
+      queue: verification
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: plan
+      queue: verification
+      requires:
+      - freeze_claim
+      join: success
+      scope: once
+      on_failure: block
+    - id: fetch_evidence
+      queue: verification
+      requires:
+      - plan
+      join: success
+      scope: bounded_tool_loop
+      on_failure: partial
+    - id: conclude
+      queue: verification
+      requires:
+      - fetch_evidence
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: publish
+      queue: verification
+      requires:
+      - conclude
+      join: terminal_available
+      scope: once
+      on_failure: block
+  research:
+    trigger: message.accepted
+    nodes:
+    - id: freeze_mode
+      queue: research
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: retrieve
+      queue: research
+      requires:
+      - freeze_mode
+      join: success
+      scope: once
+      on_failure: block
+    - id: plan
+      queue: research
+      requires:
+      - retrieve
+      join: success
+      scope: once
+      on_failure: block
+    - id: execute_steps
+      queue: research
+      requires:
+      - plan
+      join: success
+      scope: bounded_tool_loop
+      on_failure: partial
+    - id: answer
+      queue: research
+      requires:
+      - retrieve
+      - execute_steps
+      join: terminal_available
+      scope: once
+      on_failure: partial
+    - id: publish
+      queue: research
+      requires:
+      - answer
+      join: terminal_available
+      scope: once
+      on_failure: block
+  periodic_report:
+    trigger: report.occurrence
+    nodes:
+    - id: freeze_period
+      queue: batch_analysis
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: collect_versions
+      queue: batch_analysis
+      requires:
+      - freeze_period
+      join: success
+      scope: once
+      on_failure: block
+    - id: aggregate
+      queue: batch_analysis
+      requires:
+      - collect_versions
+      join: success
+      scope: once
+      on_failure: block
+    - id: report
+      queue: batch_analysis
+      requires:
+      - aggregate
+      join: success
+      scope: once
+      on_failure: block
+    - id: index
+      queue: indexing
+      requires:
+      - report
+      join: success
+      scope: once
+      on_failure: block
+  prediction_check:
+    trigger: prediction.due
+    nodes:
+    - id: freeze_rule
+      queue: verification
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: fetch_data
+      queue: verification
+      requires:
+      - freeze_rule
+      join: success
+      scope: once
+      on_failure: block
+    - id: calculate
+      queue: verification
+      requires:
+      - fetch_data
+      join: success
+      scope: once
+      on_failure: block
+    - id: explain
+      queue: verification
+      requires:
+      - calculate
+      join: success
+      scope: once
+      on_failure: partial
+    - id: publish
+      queue: verification
+      requires:
+      - calculate
+      - explain
+      join: terminal_available
+      scope: once
+      on_failure: block
+  retention:
+    trigger: maintenance.retention
+    nodes:
+    - id: scan
+      queue: maintenance
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: claim_delete
+      queue: maintenance
+      requires:
+      - scan
+      join: success
+      scope: once
+      on_failure: block
+    - id: unlink
+      queue: maintenance
+      requires:
+      - claim_delete
+      join: success
+      scope: once
+      on_failure: block
+    - id: confirm
+      queue: maintenance
+      requires:
+      - unlink
+      join: success
+      scope: once
+      on_failure: block
+  backup:
+    trigger: maintenance.backup
+    nodes:
+    - id: snapshot
+      queue: maintenance
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: hold_files
+      queue: maintenance
+      requires:
+      - snapshot
+      join: success
+      scope: once
+      on_failure: block
+    - id: dump
+      queue: maintenance
+      requires:
+      - hold_files
+      join: success
+      scope: once
+      on_failure: block
+    - id: copy
+      queue: maintenance
+      requires:
+      - dump
+      join: success
+      scope: once
+      on_failure: block
+    - id: verify
+      queue: maintenance
+      requires:
+      - copy
+      join: success
+      scope: once
+      on_failure: block
+    - id: release_holds
+      queue: maintenance
+      requires:
+      - verify
+      join: finally
+      scope: compensation
+      on_failure: retry_cleanup
+  export:
+    trigger: export.requested
+    nodes:
+    - id: freeze_selection
+      queue: maintenance
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: hold_files
+      queue: maintenance
+      requires:
+      - freeze_selection
+      join: success
+      scope: once
+      on_failure: block
+    - id: render
+      queue: maintenance
+      requires:
+      - hold_files
+      join: success
+      scope: once
+      on_failure: block
+    - id: seal
+      queue: maintenance
+      requires:
+      - render
+      join: success
+      scope: once
+      on_failure: block
+    - id: release_holds
+      queue: maintenance
+      requires:
+      - seal
+      join: finally
+      scope: compensation
+      on_failure: retry_cleanup
+  reindex:
+    trigger: index.requested
+    nodes:
+    - id: freeze_versions
+      queue: indexing
+      requires: []
+      join: success
+      scope: once
+      on_failure: block
+    - id: chunk
+      queue: indexing
+      requires:
+      - freeze_versions
+      join: success
+      scope: once
+      on_failure: block
+    - id: embed
+      queue: indexing
+      requires:
+      - chunk
+      join: success
+      scope: once
+      on_failure: block
+    - id: activate
+      queue: indexing
+      requires:
+      - embed
+      join: success
+      scope: once
+      on_failure: block

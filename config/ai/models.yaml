@@ -1,0 +1,64 @@
+version: 1.0.0
+status: proposal
+verified_docs_at: '2026-12-13'
+provider: deepseek
+base_url: https://api.deepseek.com
+secret_ref: DEEPSEEK_API_KEY
+roles:
+  fast:
+    model_id: deepseek-flash
+    transport: chat_completions
+    thinking: disabled
+  vision:
+    model_id: deepseek-flash
+    transport: chat_completions
+    thinking: disabled
+  research:
+    model_id: deepseek-flash
+    transport: chat_completions
+    thinking: enabled
+    optional_escalation: deepseek-v4-pro
+  asr:
+    path: /v1/tools/asr
+    max_seconds: 120
+    max_bytes: 8388608
+    streaming: false
+  ocr:
+    path: /v1/tools/ocr
+    purpose: text_recognition
+  search:
+    path: /v1/tools/search
+  fetch:
+    path: /v1/tools/fetch
+  embedding:
+    model_id: BAAI/bge-small-zh-v1.5
+    dimensions: 512
+    status: poc_candidate
+    device: cpu
+limits:
+  realtime:
+    tool_rounds: 0
+    input_tokens: 12000
+    output_tokens: 2500
+    deadline_seconds: 45
+  verification_realtime:
+    tool_rounds: 3
+    tool_calls: 5
+    deadline_seconds: 90
+  verification_final:
+    tool_rounds: 6
+    tool_calls: 12
+    deadline_seconds: 180
+  research:
+    tool_rounds: 10
+    tool_calls: 24
+    deadline_seconds: 600
+  answer:
+    tool_rounds: 3
+    tool_calls: 6
+    deadline_seconds: 90
+retry:
+  schema_repair_attempts: 1
+  unknown_paid_request: reconcile_before_retry
+model_builtin_search: false
+pricing: runtime_versioned_config_no_hardcoded_rates

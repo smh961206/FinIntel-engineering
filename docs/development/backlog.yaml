@@ -1,0 +1,529 @@
+version: '1.0'
+status: implementation_plan_not_started
+first_task: POC-00
+tasks:
+- id: POC-00
+  title: 环境与上游审计
+  depends_on: []
+  deliverable: 环境报告、固定三个参考仓库 commit/许可/依赖清单、离线契约运行记录
+  acceptance:
+  - SEC-10
+  - DEP-01
+  approval: offline
+  status: not_started
+- id: POC-01
+  title: 本地合成流录制与断流
+  depends_on:
+  - POC-00
+  deliverable: FFmpeg/FFprobe、5路分片/时间映射、播放和恢复样本
+  acceptance:
+  - CAP-03
+  - CAP-04
+  - CAP-06
+  - AT-002
+  - AT-003
+  approval: offline
+  status: not_started
+- id: POC-02
+  title: PG17及Procrastinate
+  depends_on:
+  - POC-00
+  deliverable: 临时真实库执行 DDL/扩展；队列迁移、原子投递与故障恢复报告
+  acceptance:
+  - QUEUE-01
+  - DB-01
+  - DB-06
+  - FLOW-01
+  - FLOW-02
+  - FLOW-03
+  approval: offline
+  status: not_started
+- id: POC-03
+  title: 双平台授权和采集能力
+  depends_on:
+  - POC-00
+  - POC-01
+  deliverable: 扫码、重启会话、直播/动态/视频/图文/文章/链接分页能力矩阵
+  acceptance:
+  - CAP-01
+  - CAP-02
+  - CAP-07
+  - CAP-11
+  - AT-018
+  approval: explicit_platform_authorization
+  status: not_started
+- id: POC-04
+  title: DeepSeek ASR与Provider能力
+  depends_on:
+  - POC-01
+  - POC-00
+  deliverable: 真实接口模型、格式、耗时、价格/限流、OCR/Vision、结构化输出验证
+  acceptance:
+  - CAP-05
+  - AI-01
+  - AI-02
+  - AI-03
+  - FLOW-04
+  approval: explicit_paid_budget
+  status: not_started
+- id: POC-05
+  title: 本地跨平台指纹验证
+  depends_on:
+  - POC-01
+  deliverable: 授权或合成样本：重编码、剪辑、视觉差异、精确及近似阈值报告
+  acceptance:
+  - CAP-08
+  - CAP-09
+  - DB-03
+  - AT-033
+  - AT-035
+  approval: offline
+  status: not_started
+- id: POC-06
+  title: Embedding和中文检索
+  depends_on:
+  - POC-02
+  deliverable: 真实CPU模型、检索评测、模型维度、RRF/HNSW选择记录
+  acceptance:
+  - EMBED-01
+  - DB-10
+  - AI-10
+  approval: offline
+  status: not_started
+- id: POC-07
+  title: 外部搜索及金融数据能力
+  depends_on:
+  - POC-00
+  deliverable: DeepSeek/Brave/Tushare/Longbridge/SEC 权限、字段、时间及单位、费用报告
+  acceptance:
+  - AI-07
+  - AI-08
+  - AI-09
+  - AT-022
+  approval: explicit_provider_authorization_and_budget
+  status: not_started
+- id: M0-01
+  title: Monorepo与锁依赖
+  depends_on:
+  - POC-00
+  deliverable: 实际 backend/apps/web、uv/pnpm lock、lint/test/build命令、CI
+  acceptance:
+  - DEP-01
+  - SEC-10
+  approval: offline
+  status: not_started
+- id: M0-02
+  title: 数据库迁移及角色
+  depends_on:
+  - M0-01
+  - POC-02
+  deliverable: Alembic、owner/app/backup 最小权限、队列迁移及测试
+  acceptance:
+  - DB-01
+  - DB-12
+  - SEC-07
+  - FLOW-01
+  approval: offline
+  status: not_started
+- id: M0-03
+  title: 配置、安全会话与部署
+  depends_on:
+  - M0-01
+  - M0-02
+  deliverable: Pydantic Settings、secret files、同源session/CSRF、Compose Fake与health
+  acceptance:
+  - DEP-02
+  - DEP-03
+  - SEC-01
+  - SEC-02
+  - SEC-09
+  approval: offline
+  status: not_started
+- id: M0-04
+  title: 任务运行时和SSE骨架
+  depends_on:
+  - M0-02
+  deliverable: Task/Attempt、Outbox、Lease/Fence、Snapshot/epoch、Fake API
+  acceptance:
+  - DB-06
+  - DB-07
+  - FLOW-02
+  - FLOW-03
+  - FLOW-11
+  - FLOW-12
+  approval: offline
+  status: not_started
+- id: M0-05
+  title: 前端Shell与客户端
+  depends_on:
+  - M0-03
+  - M0-04
+  deliverable: OpenAPI正式验证、生成类型、UI导航/标签/主题、MSW
+  acceptance:
+  - FLOW-09
+  - UI-001
+  - UI-002
+  - UI-003
+  - UI-028
+  - UI-031
+  - UI-032
+  approval: offline
+  status: not_started
+- id: M0-06
+  title: AI Runtime基础与费用
+  depends_on:
+  - M0-02
+  - M0-04
+  deliverable: Provider Fake、Prompt Compiler、Schema+语义验证、预算预留与对账
+  acceptance:
+  - AI-04
+  - AI-05
+  - AI-12
+  - DB-09
+  - FLOW-06
+  - AT-015
+  approval: offline
+  status: not_started
+- id: M1-01
+  title: 博主与双平台授权
+  depends_on:
+  - M0-03
+  - M0-05
+  - POC-03
+  deliverable: Creator/PlatformAccount、唯一直播平台、授权状态及扫码UI
+  acceptance:
+  - DB-02
+  - CAP-01
+  - AT-018
+  - AT-029
+  - AT-031
+  - UI-007
+  approval: offline
+  status: not_started
+- id: M1-02
+  title: 直播状态机与录制
+  depends_on:
+  - M1-01
+  - POC-01
+  - M0-04
+  deliverable: Collector Supervisor、录制Lease、分片、gap、播放器
+  acceptance:
+  - AT-001
+  - AT-002
+  - AT-003
+  - AT-012
+  - CAP-02
+  - CAP-03
+  - CAP-04
+  - CAP-06
+  - FLOW-13
+  - UI-004
+  - UI-006
+  approval: offline
+  status: not_started
+- id: M1-03
+  title: 实时ASR及校对
+  depends_on:
+  - M1-02
+  - M0-06
+  - POC-04
+  deliverable: 30秒分片、ASR、版本校对、乱序与缺口补偿
+  acceptance:
+  - AT-004
+  - DB-05
+  - CAP-05
+  - AI-02
+  - FLOW-04
+  - UI-008
+  approval: offline
+  status: not_started
+- id: M1-04
+  title: 实时增量时间轴与工作台
+  depends_on:
+  - M1-03
+  - M0-05
+  deliverable: PT-003、版本操作、回看、逐字稿、SSE联动
+  acceptance:
+  - AI-06
+  - FLOW-05
+  - UI-005
+  - UI-030
+  - AT-005
+  approval: offline
+  status: not_started
+- id: M2-01
+  title: 增量作品及链接采集
+  depends_on:
+  - M1-01
+  - M0-04
+  deliverable: 双平台新作、历史回溯、分P与文章/图文解析
+  acceptance:
+  - AT-006
+  - AT-007
+  - AT-029
+  - CAP-07
+  - SEC-05
+  approval: offline
+  status: not_started
+- id: M2-02
+  title: 指纹、归并及阶段复用
+  depends_on:
+  - M2-01
+  - POC-05
+  - M0-06
+  deliverable: 发布快照、候选审核、原子归并/撤销、复用签名
+  acceptance:
+  - AT-032
+  - AT-033
+  - AT-034
+  - AT-035
+  - AT-036
+  - AT-037
+  - AT-038
+  - CAP-08
+  - CAP-09
+  - DB-03
+  - UI-009
+  - UI-010
+  - UI-011
+  - UI-012
+  approval: offline
+  status: not_started
+- id: M2-03
+  title: 视频图文文章流水线
+  depends_on:
+  - M2-02
+  - M1-03
+  - POC-04
+  deliverable: 媒体输入、OCR/视觉/正文、转写、时间轴、锚点
+  acceptance:
+  - AT-008
+  - AT-030
+  - UI-023
+  - AI-03
+  approval: offline
+  status: not_started
+- id: M2-04
+  title: 媒体生命周期与导出基础
+  depends_on:
+  - M1-02
+  - M2-02
+  deliverable: Blob/Artifact/Hold、7天、清理补偿、磁盘保护、受控访问
+  acceptance:
+  - AT-013
+  - AT-014
+  - AT-021
+  - AT-028
+  - CAP-10
+  - DB-08
+  - SEC-03
+  - UI-013
+  - UI-014
+  - UI-021
+  approval: offline
+  status: not_started
+- id: M2-05
+  title: 内容中心及人工版本
+  depends_on:
+  - M2-03
+  - M2-04
+  - M0-05
+  deliverable: 逻辑作品/平台发布视图、详情、版本diff、锚点及重跑
+  acceptance:
+  - AT-011
+  - AT-023
+  - DB-04
+  - FLOW-10
+  - UI-017
+  - UI-020
+  approval: offline
+  status: not_started
+- id: M3-01
+  title: Prompt IDE及评测
+  depends_on:
+  - M0-06
+  - M2-05
+  deliverable: 模板树、测试、版本发布、rollback、schema、A/B评测
+  acceptance:
+  - AT-011
+  - AI-04
+  - AI-05
+  - AI-14
+  - UI-018
+  - UI-019
+  - UI-026
+  approval: offline
+  status: not_started
+- id: M3-02
+  title: 财经情报与事件聚合
+  depends_on:
+  - M1-04
+  - M2-03
+  - M0-06
+  deliverable: 实体词库、情报、claim、事件聚合、独立观点
+  acceptance:
+  - AT-010
+  - AT-016
+  - AI-06
+  - AT-038
+  approval: offline
+  status: not_started
+- id: M3-03
+  title: 事实核验与金融工具
+  depends_on:
+  - M3-02
+  - POC-07
+  - M0-06
+  deliverable: 工具权限、证据时点、Decimal、数据不足、实时/最终核验
+  acceptance:
+  - AT-009
+  - AT-019
+  - AT-022
+  - AI-07
+  - AI-08
+  - AI-09
+  - SEC-06
+  - UI-024
+  - UI-027
+  approval: offline
+  status: not_started
+- id: M3-04
+  title: 预测追踪及完整总结
+  depends_on:
+  - M3-03
+  - M3-02
+  deliverable: 条件预测、到期验证、最终时间轴及报告修订
+  acceptance:
+  - AT-005
+  - AT-016
+  - AT-017
+  - AI-09
+  - AI-13
+  approval: offline
+  status: not_started
+- id: M4-01
+  title: 知识库混合检索
+  depends_on:
+  - M2-05
+  - M3-02
+  - POC-06
+  deliverable: 中文分词、索引/RRF、版本引用、历史索引重建
+  acceptance:
+  - DB-10
+  - AI-10
+  - AT-025
+  - UI-015
+  approval: offline
+  status: not_started
+- id: M4-02
+  title: 三模式AI研究
+  depends_on:
+  - M4-01
+  - M3-03
+  - M0-04
+  deliverable: 会话、研究计划、工具进度、取消/恢复、引用与草稿
+  acceptance:
+  - AT-025
+  - AT-026
+  - AI-11
+  - FLOW-07
+  - UI-016
+  approval: offline
+  status: not_started
+- id: M4-03
+  title: 定时报告与预测调度
+  depends_on:
+  - M3-04
+  - M4-01
+  - M0-04
+  deliverable: schedule/occurrence、日报周报、补充版本、定时预测
+  acceptance:
+  - AT-017
+  - AT-027
+  - FLOW-08
+  - UI-025
+  approval: offline
+  status: not_started
+- id: M4-04
+  title: 批量导出与移动端
+  depends_on:
+  - M4-02
+  - M4-03
+  - M2-04
+  deliverable: Markdown/JSON/媒体导出、报告阅读、移动问答
+  acceptance:
+  - AT-020
+  - UI-001
+  - UI-022
+  - UI-023
+  - UI-032
+  approval: offline
+  status: not_started
+- id: M5-01
+  title: 备份与恢复演练
+  depends_on:
+  - M4-04
+  - M0-03
+  deliverable: 一致性快照、媒体Manifest、隔离恢复、密钥与epoch验证
+  acceptance:
+  - AT-024
+  - DB-11
+  - SEC-08
+  - DEP-04
+  approval: offline
+  status: not_started
+- id: M5-02
+  title: 可观测性及安全回归
+  depends_on:
+  - M4-04
+  - M5-01
+  deliverable: 告警、日志脱敏、安全测试、SSRF/注入/权限/供应链扫描
+  acceptance:
+  - SEC-01
+  - SEC-02
+  - SEC-03
+  - SEC-04
+  - SEC-05
+  - SEC-06
+  - SEC-07
+  - SEC-08
+  - SEC-09
+  - SEC-10
+  - FLOW-14
+  - UI-029
+  approval: offline
+  status: not_started
+- id: M5-03
+  title: 多架构与性能长跑
+  depends_on:
+  - M5-02
+  - M4-03
+  deliverable: amd64/arm64、5路、延迟及资源、72h、故障注入
+  acceptance:
+  - CAP-12
+  - FLOW-15
+  - FLOW-16
+  - AI-13
+  - DEP-05
+  - DEP-06
+  - NFR-01
+  - NFR-02
+  - NFR-03
+  - NFR-04
+  - NFR-05
+  - NFR-06
+  - NFR-07
+  approval: offline
+  status: not_started
+- id: M5-04
+  title: 全量验收和发布
+  depends_on:
+  - M5-03
+  - M3-01
+  deliverable: 全部适用AT/UI/POC追踪、回滚演练、人工审核发布
+  acceptance:
+  - DEP-07
+  - AT-001..038
+  - UI-001..032
+  approval: offline
+  status: not_started

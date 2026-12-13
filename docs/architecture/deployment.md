@@ -1,0 +1,23 @@
+# Docker 部署与发布架构 V1.0
+
+## 拓扑
+六类常驻：web(Nginx)、api、collector、worker、scheduler、db。migrate 与 recover 是一次性任务，不属于常驻服务。仅 web 发布宿主机 127.0.0.1:8080；DB、API、浏览器调试、指标不发布端口。db 使用内部网络，api/collector/worker 所需出站独立网络；Docker 网络分离本身不等于域名出站限制。web 不挂载媒体目录，API 执行授权、Range/HLS。默认无外部通知、无自动采集、Fake 模型，真实功能经明确配置及 POC 开启。
+
+启动：DB health→migrate（单一迁移进程，advisory lock，扩展预装）→recover（恢复、心跳/孤儿进程/费用及媒体检查）→API/Collector/Worker/Scheduler→web。Compose 支持 service_healthy 和 service_completed_successfully，见 https://docs.docker.com/compose/how-tos/startup-order/ 。长期重启不重新执行所有一次性任务；每个角色启动也要自行检查 schema/执行权与恢复门闩。更新前停止新任务并封存录制、等待或标记未知外部费用、备份及检查；不假定 depends_on 会自动恢复依赖。
+
+## 模板与实施约束
+`compose.yaml` 是实际 YAML 结构的设计模板，引用尚未存在的 Python package、前端 lockfile、Docker build 和 health CLI；不是现成应用。`deploy/docker/backend.Dockerfile` 多目标，collector 附浏览器及FFmpeg，runtime 附 FFmpeg/pg_dump 需要验证 PG 客户端版本（必须 >=17），worker 管理8队列并发池。实际选定镜像/依赖版本后锁 digest，测试 linux/amd64 和 linux/arm64；Docker Desktop 与 Linux 宿主都验证挂载权限、sandbox、文件原子 rename、HLS。模板镜像变量是候选，生产构建前固定 digest。镜像中不带 .env、真实凭证、data；无 root 应用进程、cap_drop ALL、no-new-privileges、只读根、tmpfs；浏览器沙箱需要专项 seccomp/内核支持 POC，不可通过关闭 sandbox 绕过。
+
+## 持久卷与权限
+PG 用 named volume `/var/lib/postgresql/data`（PG17）；媒体、模型、exports、backups 用本地 bind 目录，secret files 单独。api 只读媒体及导出，collector 读写媒体，worker 读写媒体/模型/导出/备份，scheduler 不需要媒体写权限；backup 操作由 maintenance worker，restore 由明确授权的 offline operator。部署时预建目录并给 UID/GID 10001 最小权限；Docker Desktop 文件共享需实测。备份目录应在不同磁盘/设备；默认路径只是开发候选。数据库 owner/migrator 与 DML app 分离，backup 只读角色，所有服务启动检查权限，业务迁移显式授予必要权限；生产前评估细分 collector/worker/api 角色。DB 初始化脚本仅在空卷运行，变更 secret 不自动修改已有数据库角色密码。
+
+## 容量与停机
+建议8核/16GiB、150–250GB起步按实际码率估算；5路录制 CPU/磁盘实测，容器限制候选随 POC 调整。运行录像 7 天（从封存起），未转写/锁定/导出依赖不强删，磁盘阈值 80/90/95% + 10/5/2GiB；紧急状态受控停止采集而非耗尽。SIGTERM: API停止新写、scheduler停投递、worker停止认领并 checkpoint，collector先封存FFmpeg并保存gap；超过 grace 依靠持久恢复，不保证外部调用被撤回。数据库最后停止。
+
+## 发布操作（实现完成后才可执行）
+1. 生成并安全保存密钥；`docker compose config --quiet`（勿公开展开后的 secret paths）；检查镜像、卷权限与宿主资源。
+2. 构建锁定版本镜像；空 PG 环境执行迁移、回滚/恢复演练；全量离线集成测试。
+3. `docker compose up -d --build`（真实 adapter/付费仍关闭）；检查 `docker compose ps`、health及业务快照；仅经明确授权开启实际服务。
+4. 升级：停止新请求/采集、封存、确认一致备份、运行 reviewed migrate/recover、更新镜像；失败回到兼容版本或隔离恢复，禁止自动破坏性 downgrade。日常停止 `docker compose stop`，禁止默认 `down -v`。
+
+此环境未提供 Docker CLI，未执行 compose config/build/up，以上是待 POC 部署流程。

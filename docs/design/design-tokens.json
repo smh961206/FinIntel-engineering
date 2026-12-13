@@ -1,0 +1,119 @@
+{
+  "version": "1.0",
+  "status": "approved",
+  "unit": "px",
+  "color": {
+    "light": {
+      "canvas": "#FFFFFF",
+      "sidebar": "#F7F8FA",
+      "surface": "#FFFFFF",
+      "surfaceMuted": "#F3F4F6",
+      "border": "#E4E7EC",
+      "text": "#18181B",
+      "textSecondary": "#52525B",
+      "textMuted": "#62626D",
+      "accent": "#2563EB",
+      "accentHover": "#1D4ED8",
+      "accentSoft": "#EFF6FF",
+      "accentForeground": "#FFFFFF",
+      "focus": "#2563EB",
+      "success": "#15803D",
+      "warning": "#92400E",
+      "danger": "#B91C1C",
+      "info": "#1D4ED8",
+      "marketUp": "#B91C1C",
+      "marketDown": "#15803D"
+    },
+    "dark": {
+      "canvas": "#141416",
+      "sidebar": "#19191D",
+      "surface": "#1C1C20",
+      "surfaceMuted": "#25252A",
+      "border": "#38383F",
+      "text": "#F4F4F5",
+      "textSecondary": "#C4C4CC",
+      "textMuted": "#A1A1AA",
+      "accent": "#60A5FA",
+      "accentHover": "#93C5FD",
+      "accentSoft": "#1E304C",
+      "accentForeground": "#101827",
+      "focus": "#93C5FD",
+      "success": "#4ADE80",
+      "warning": "#FBBF24",
+      "danger": "#F87171",
+      "info": "#93C5FD",
+      "marketUp": "#F87171",
+      "marketDown": "#4ADE80"
+    }
+  },
+  "typography": {
+    "fontFamily": "system-ui, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif",
+    "monoFamily": "ui-monospace, SFMono-Regular, Consolas, monospace",
+    "size": {
+      "caption": 12,
+      "body": 14,
+      "reading": 16,
+      "section": 18,
+      "page": 24,
+      "metric": 28
+    },
+    "lineHeight": {
+      "caption": 1.5,
+      "body": 1.6,
+      "reading": 1.85,
+      "heading": 1.3
+    },
+    "weight": {
+      "normal": 400,
+      "medium": 500,
+      "semibold": 600
+    },
+    "numericVariant": "tabular-nums"
+  },
+  "space": [
+    0,
+    4,
+    8,
+    12,
+    16,
+    20,
+    24,
+    32,
+    40,
+    48,
+    64
+  ],
+  "radius": {
+    "small": 4,
+    "control": 6,
+    "panel": 8,
+    "dialog": 12,
+    "pill": 999
+  },
+  "size": {
+    "header": 56,
+    "tabs": 36,
+    "statusbar": 28,
+    "sidebarExpanded": 220,
+    "sidebarCollapsed": 56,
+    "controlCompact": 32,
+    "controlDefault": 36,
+    "controlTouch": 44,
+    "tableRowCompact": 36,
+    "tableRowDefault": 44,
+    "detailMin": 360,
+    "detailMax": 480,
+    "readingMax": 880
+  },
+  "breakpoint": {
+    "mobile": 0,
+    "tablet": 768,
+    "desktop": 1024,
+    "wide": 1440
+  },
+  "motion": {
+    "fastMs": 120,
+    "normalMs": 180,
+    "reduceMotion": true
+  }
+}

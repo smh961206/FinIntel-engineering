@@ -1,0 +1,71 @@
+version: '0.5'
+states:
+- PENDING
+- QUEUED
+- RUNNING
+- WAITING_DEPENDENCY
+- WAITING_BUDGET
+- WAITING_AUTH
+- RETRY_WAITING
+- PARTIAL_SUCCESS
+- FAILED
+- CANCELLED
+- SUCCESS
+terminal:
+- SUCCESS
+- PARTIAL_SUCCESS
+- FAILED
+- CANCELLED
+transitions:
+  PENDING:
+  - WAITING_DEPENDENCY
+  - QUEUED
+  - FAILED
+  - CANCELLED
+  WAITING_DEPENDENCY:
+  - QUEUED
+  - FAILED
+  - CANCELLED
+  WAITING_BUDGET:
+  - QUEUED
+  - FAILED
+  - CANCELLED
+  WAITING_AUTH:
+  - QUEUED
+  - FAILED
+  - CANCELLED
+  RETRY_WAITING:
+  - QUEUED
+  - FAILED
+  - CANCELLED
+  QUEUED:
+  - RUNNING
+  - WAITING_DEPENDENCY
+  - WAITING_BUDGET
+  - WAITING_AUTH
+  - CANCELLED
+  - FAILED
+  RUNNING:
+  - SUCCESS
+  - PARTIAL_SUCCESS
+  - FAILED
+  - CANCELLED
+  - WAITING_DEPENDENCY
+  - WAITING_BUDGET
+  - WAITING_AUTH
+  - RETRY_WAITING
+  SUCCESS: []
+  PARTIAL_SUCCESS: []
+  FAILED: []
+  CANCELLED: []
+control_flags:
+- none
+- pause_requested
+- paused
+- cancel_requested
+rules:
+- Terminal states immutable; rerun creates new task ID and rerun generation.
+- Pause only research; paused maps to WAITING_DEPENDENCY with explicit control reason, resume uses QUEUED when all
+  gates permit.
+- CANCELLED only after no active attempt can publish; external in-flight usage still reconciled.
+- Each attempt fence monotonically increases under task row lock; stale heartbeat cannot revive attempt.

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/tools/get_economic_data/1.0.0",
+  "title": "get_economic_data",
+  "type": "object",
+  "properties": {
+    "series_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "end_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "knowledge_cutoff": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "series_key",
+    "start_date",
+    "end_date",
+    "knowledge_cutoff"
+  ],
+  "additionalProperties": false
+}

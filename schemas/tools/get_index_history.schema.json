@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/tools/get_index_history/1.0.0",
+  "title": "get_index_history",
+  "type": "object",
+  "properties": {
+    "entity_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "end_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "frequency": {
+      "enum": [
+        "day",
+        "week",
+        "month"
+      ]
+    }
+  },
+  "required": [
+    "entity_ref",
+    "start_date",
+    "end_date",
+    "frequency"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/tools/calculate/1.0.0",
+  "title": "calculate",
+  "type": "object",
+  "properties": {
+    "operation": {
+      "enum": [
+        "percent_change",
+        "sum",
+        "difference",
+        "etf_flow_estimate",
+        "valuation_percentile",
+        "correlation",
+        "prediction_check"
+      ]
+    },
+    "input_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "minItems": 1,
+      "maxItems": 50
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "baseline": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+              "maxLength": 80
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "method": {
+          "anyOf": [
+            {
+              "enum": [
+                "arithmetic",
+                "population_rank",
+                "pearson",
+                "prior_nav",
+                "current_nav",
+                "explicit_rule"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rule_ref": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "baseline",
+        "method",
+        "rule_ref"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "operation",
+    "input_refs",
+    "options"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/ai/verification-result/1.0.0",
+  "title": "verification-result",
+  "type": "object",
+  "properties": {
+    "claim_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "mode": {
+      "enum": [
+        "as_of",
+        "retrospective"
+      ]
+    },
+    "verdict": {
+      "enum": [
+        "confirmed",
+        "partially_confirmed",
+        "contradicted",
+        "conflicting",
+        "outdated",
+        "insufficient",
+        "not_verifiable"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "supporting_evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "minItems": 0,
+      "maxItems": 50
+    },
+    "opposing_evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "minItems": 0,
+      "maxItems": 50
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "minItems": 0,
+      "maxItems": 30
+    }
+  },
+  "required": [
+    "claim_ref",
+    "mode",
+    "verdict",
+    "reason",
+    "supporting_evidence_refs",
+    "opposing_evidence_refs",
+    "limitations"
+  ],
+  "additionalProperties": false
+}

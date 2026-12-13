@@ -1,0 +1,31 @@
+# 自动化测试及发布验收 V1.0
+
+## 测试层次
+| 层 | 工具 | 数据 | 门槛 |
+|---|---|---|---|
+| 离线契约 | jsonschema / PyYAML / 完整 OAS validator候选 | 现有 schemas、YAML、合成样本 | 静态检查全部通过 |
+| 单元 | pytest, pytest-asyncio, Hypothesis候选 | 固定时钟、fixture、Fake provider | 核心不变量和错误分支明确断言 |
+| DB集成 | pytest + disposable PG17 pgvector / Testcontainers候选 | 真实事务和迁移 | DB-01～12、并发及回滚 |
+| 队列集成 | Procrastinate真实 worker / fake upstream | 多进程、kill/restart | FLOW、queue POC |
+| 前端 | Vitest、Testing Library、MSW | API/SSE契约样本 | 组件状态、权限、事件与冲突 |
+| 浏览器 E2E | Playwright | 本地 Fake 全链路 | UI-001～032、双主题多尺寸 |
+| 故障注入 | pytest subprocess / 本地网络故障 fixture | 假直播、故障API、临时磁盘 | 无静默丢数据、未知费用对账 |
+| 真实供应商 POC | 专项脚本 + 人工授权 | 合法测试账号、真实媒体、固定预算 | 按 POC 矩阵记录通过/失败/阻塞 |
+| 长期运行 | Compose + 指标快照 | 5路本地合成，另做允许的真实采集 | 72h、资源/延迟/丢失区间/恢复 |
+
+## 测试规则
+- 默认单元、契约、E2E 全部离线；Fake Provider 支持可编程延迟、超时、429、401、Schema错、乱序、重复事件、请求已发响应丢失及费用记录；测试使用隔离目录、临时 DB、虚拟时钟和固定 seed，不读取真实账号与付费 key。
+- 实际 PostgreSQL 17/pgvector 不能用 SQLite mock 代替；验证空库、runtime extension、版本升级、锁竞争、并发预算、SSE提交顺序、恢复epoch、旧Worker fence。真实队列 POC 失败后走 ADR，不静默换框架。
+- OpenAPI 3.1.1 使用独立规范验证器（如 openapi-spec-validator，版本须验证）并生成 TypeScript 客户端；服务运行后比较 `/openapi.json` 的路径/方法/DTO/状态、安全、媒体与 SSE 契约；动态事件 JSON Schema 单独验证。Pydantic 与 schema 语义不能只做类型比较。
+- 性能统计注明硬件、并发、网络、分片、样本数、预热、P50/P95/P99、错误率及缺失数据；目标 NFR-01～07，禁止把模拟吞吐视为真实模型时延。72h 在实际完成后报告，不加速时钟冒充。
+- UI E2E：1440/1024/768/390 px、深浅色、200%缩放、键盘、回看不抢焦点、SSE reset、预算等待、人工版本冲突、跨平台双来源、移动阅读。视觉快照须人工审核，禁止无条件更新 snapshot。测试报告不可包含真实凭证/完整敏感逐字稿。
+- 单元覆盖率候选：总体 branch ≥80%、核心安全/预算/版本/时间口径 ≥90%，仅作回归指标，关键断言全覆盖优先。测试 skipped/xfail 要有问题ID、理由、期限；不能作为发布通过证据。
+
+## 故障注入必测
+Outbox 提交前/投递后/确认前；FFmpeg断流/kill；旧 fence 回写；付费 HTTP 发送前/发送后未知；ASR迟到；API 幂等冲突/旧 ETag；磁盘接近满；备份同时清理；SSE prune、断线、慢消费者；恢复到旧 epoch；浏览器重启后 Cookie 失效。每项记录初始状态、注入时刻、可观察副作用、恢复动作、最终DB与文件断言。
+
+## CI 设计
+现阶段运行 `scripts/ci_contracts.sh`。CI workflow 候选在 `deploy/ci/contracts.workflow.yaml`（不自动启用）。Foundation 后增加 Ruff/mypy/pytest、pnpm lint/typecheck/test/build、真实PG、Playwright、SBOM/secret scan；ARM64/AMD64 分别构建及 smoke。真实平台/付费不进入默认 CI，手动授权独立环境。GitHub Actions及依赖固定 commit/digest 后才启用生产CI。
+
+## 发布 DoD
+所有适用的 PRD AT-001～038、UI-001～032、历史 POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。

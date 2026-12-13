@@ -1,0 +1,50 @@
+version: '1.0'
+status: candidate_final_round
+runtime:
+  mode: fake
+  capture_enabled: false
+  paid_calls_enabled: false
+  timezone: Asia/Shanghai
+  schema_required: true
+access:
+  bind: 127.0.0.1
+  password_required: false
+  remote_enabled: false
+  session_idle_seconds: 1800
+  session_max_seconds: 43200
+  allowed_hosts:
+  - localhost
+  - 127.0.0.1
+budget:
+  currency: CNY
+  daily_limit: '0'
+  monthly_limit: '0'
+media:
+  retention_days: 7
+  asr_temp_hours: 24
+  keep_images: true
+  keep_text: true
+  protect_pending: true
+  disk_warn_percent: 80
+  disk_pause_percent: 90
+  disk_critical_percent: 95
+  disk_warn_gib: 10
+  disk_pause_gib: 5
+  disk_critical_gib: 2
+backup:
+  daily_keep: 7
+  weekly_keep: 4
+  include_av: false
+  rpo_hours_target: 24
+  rto_hours_target: 2
+logging:
+  level: INFO
+  format: json
+  log_payloads: false
+  retention_days: 30
+contracts:
+  queues: config/runtime/queues.yaml
+  schedules: config/runtime/schedules.yaml
+  workflows: config/workflows/dags.yaml
+  models: config/ai/models.yaml
+  tools: config/ai/tools.yaml

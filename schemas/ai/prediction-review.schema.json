@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/ai/prediction-review/1.0.0",
+  "title": "prediction-review",
+  "type": "object",
+  "properties": {
+    "prediction_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "calculation_ref": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "suggested_outcome": {
+      "enum": [
+        "fulfilled",
+        "partially_fulfilled",
+        "not_fulfilled",
+        "condition_not_met",
+        "pending",
+        "unverifiable"
+      ]
+    },
+    "explanation": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "minItems": 0,
+      "maxItems": 50
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 4000
+      },
+      "minItems": 0,
+      "maxItems": 30
+    }
+  },
+  "required": [
+    "prediction_ref",
+    "calculation_ref",
+    "suggested_outcome",
+    "explanation",
+    "evidence_refs",
+    "limitations"
+  ],
+  "additionalProperties": false
+}

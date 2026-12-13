@@ -1,0 +1,57 @@
+# 任务调度、持久化队列及工作流 V0.5
+
+状态：ARCH-01～84 已确认（V1.0 定稿）、全部 POC 保留。本文与 `config/runtime/queues.yaml`、`task-states.yaml`、`config/workflows/dags.yaml` 配套，优先遵守已确认 PRD/数据库/AI 不变量；不是可直接运行的队列配置；数据库扩展已获设计批准但未执行。Procrastinate SDK 细节按锁定版本 POC 确定。
+
+## 1. 职责与部署
+
+- API 接收命令、查询/返回任务状态；Collector 管理浏览器授权、平台监听与录制进程；Scheduler 管理 occurrence、依赖释放、outbox、恢复扫描；Worker 执行有限时长业务阶段。FFmpeg 长直播不占用普通队列槽位。下载/音频提取由 capture 队列交给具备媒体权限的执行进程，不在 API 中进行。
+- 六类 Compose 服务不变；worker 可用独立进程组分别监听实时 ASR、实时分析、核验、批处理、研究、索引、维护。多个逻辑队列共享 PG，必要时同一 worker 镜像多副本，不能仅靠优先级解决长任务占槽。
+- `tasks`/`task_attempts` 为业务事实；队列 job payload 仅 `{task_id,dispatch_generation}`，不放 cookie、API key、媒体 URL 或大文本。队列内部 schema 与业务 schema 分开，框架迁移与 Alembic 分别管理；恢复从业务状态重建队列唤醒，不能把供应商 job status 当产品状态。
+- 业务 at-least-once 投递，结果至多一次晋升；不承诺付费供应商 exactly-once。禁止两层独立自动重试叠加：队列只处理传输/worker 崩溃，业务 retry policy 负责外部调用，POC 固化其边界。
+
+## 2. Task/Attempt/DAG
+
+Task.kind 对应 DAG node，input_manifest 冻结内容/媒体/原文版本、配置、模型、prompt、词库、schema、scope、依赖、时点；动态分片/claim 子任务按确定性 key 建立。idempotency_key = canonical JSON hash(workflow_key/version, scope, node, sorted semantic input IDs/hashes, config signature, rerun_generation)；hash 不能替代精确复用校验；金额/外部请求单独 request_key。显式重跑生成新 task ID，记录 rerun_of，按冻结配置或用户显式选择最新版；不重跑无关上游、不覆写历史版本。纯复用阶段生成成功任务及产物引用，无付费调用。
+
+DAG 定义采用 `requires` 边，`join=success` 要求所有必要依赖 SUCCESS（或经验证的复用）；`terminal_available` 在所有必要子任务达到终态或到达 checkpoint deadline 后释放，必须检查可用输入并生成缺失清单。PARTIAL_SUCCESS 不自动等同 SUCCESS。若无可用原文/必要输入缺失则失败或阻塞；不能用空数组伪装完成。动态 fanout 先持久化子任务集合、随后 seal barrier；空可选集合明确记录 no-op。barrier 不占 Worker 等待槽，Scheduler 检查 `workflow_barriers` 后投递下游。迟到分片/核验生成新修订 workflow，旧 barrier 和版本保持不变；多次迟到合并待处理批次，避免修订风暴。全局依赖图创建时验证无环，扩展子节点前再验证依赖合法性。
+
+实时：seal 30秒 audio -> ASR -> correction -> tag/entity -> session-serialized delta -> claim/view -> priority verification -> indexing。实时处理可合并兼容轻任务，但不得丢弃 stage contract；同场 timeline 只允许一个发布者，其他分片处理可并行。上下文缺口超过90秒候选可前进，记录缺口，迟到后修订。下播封存后覆盖检查初始等待窗口 180秒候选，若已有可用稿，生成 partial standard report；预算耗尽连报告模型也不能调用，保持 WAITING_BUDGET 并显示已产物；核验独立，完成后补充报告。未处理音视频 hold 继续生效。
+
+视频：resolve -> download per part -> fingerprint -> dedup -> audio/ASR/correct + optional vision -> coverage -> final timeline -> claims/views/events -> report 与 verify 并行 -> supplement -> index。图文/文章：源快照/图片顺序 -> 指纹/归并 -> OCR/vision -> 分析 -> 情报/观点/事件 -> 报告/核验 -> 索引。文字动态/转发：原文/转发观点与来源关系分别保存，复用仅等价部分。详细机器 DAG 共14类，未将长录制本身当普通 DAG node。研究 plan/tool bounded loop 持久 checkpoint；预测计算/解释分离；导出、备份、清理有补偿。维护任务的 release_holds 为 finally 语义，不能因上游失败永久持锁；未知外部结果与未完成核心分析的 hold 仍保留。
+
+## 3. 调度与投递事务
+
+T1 在同一 PG 事务内登记业务数据、task、依赖、outbox，适用时更新 monitor cursor/occurrence；不存在满足依赖的 task 则 WAITING_DEPENDENCY，无执行消息。就绪 transition 设置 QUEUED 并递增 dispatch_generation，与 outbox dedup_key=task_id:generation 同事务提交。`available_at` 是下一次可运行时间，不能被轮询覆盖。所有短事务以统一锁顺序运行：creator -> content/document -> task -> budget rows(日后月，按规范排序) -> media references/blob -> event_cursor 最后；不同模块只取必要锁，若锁序实际不兼容先重评 ADR，禁止外部 IO 持锁。数据库 deadlock/serialization failure 重试整个幂等短事务。
+
+T2 dispatcher 使用 `FOR UPDATE SKIP LOCKED` 批量认领到期未投递 outbox，设置 lease_token/lease_until 并提交；调用 Procrastinate defer（候选 queueing lock `task:id:generation`，如框架可安全与 PG 事务同连可进一步优化）；T3 依据 lease_token 标记 published_at。若 defer 成功但 T3 崩溃，过期后重投，业务认领拒绝重复。queueing lock 仅减少重复等待，不当作业务唯一性。若投递记录成功但 job 丢失/被清理，reconciler 发现 QUEUED 超时且无有效尝试，重新生成 dispatch_generation 与 outbox；旧 job 被 fence/generation 拒绝。禁止在任务尚 RUNNING 时盲目投递新 generation。
+
+T4 Worker 短事务锁定 task，检查 state=QUEUED、generation、available_at、依赖、control、权限/配置与资源门槛；从已有 attempt 的 max(fence)+1 分配新 fence，创建 RUNNING attempt 与 lease，task 变 RUNNING。重复消息若任务终态、已有有效尝试或 generation 不匹配则 ack/no-op。按实际处理阶段取得 provider slots；预算不足则转 WAITING_BUDGET 并释放执行槽。对每个模型/工具外部请求再原子预留日/月预算，提交后发送请求；严格区别是否已发送。
+
+T5 以独立连接 heartbeat（10s候选）更新当前 attempt，验证 fence/generation；lease 60s 候选，数据库时间为准。heartbeat 失败超出租约安全边界时停止发起新外部请求，丢弃迟到的发布尝试。恢复扫描先锁 task+attempt，确认 lease 过期，将旧 attempt 标为 LOST（非 RUNNING）并提升授权 fence/下一次认领分配更大 token，业务 task RETRY_WAITING/等待对账；不能由旧 heartbeat 恢复租约。文件 staging 路径含 run/attempt token，旧尝试不得覆盖正式文件。录制 lease 仍遵守 ARCH-19 孤儿进程检查。
+
+T6 结果提交：锁 task/attempt 检查有效 fence、lease 未过期、取消/暂停 flag、输入版本及目标 revision；验证 schema+领域语义；插入不可变版本与引用、投影、任务完成状态、下游 outbox、费用账本（已知时）与持久事件同事务。旧输入或人工修改后的结果保留历史候选，不自动晋升。若付费请求已完成但业务提交失败，保存可校验结果 checkpoint 再重放事务，不重新发付费请求；无法确认则进入 unknown 对账。队列 ack 最后执行；ack 丢失不影响业务结果。记录 attempt 成功/失败与费用独立，不能因任务取消抹掉已发请求费用。
+
+## 4. 状态、控制及重试
+
+`task-states.yaml` 与原 DDL 11个业务状态一致。终态 SUCCESS/PARTIAL_SUCCESS/FAILED/CANCELLED 不可再次变 RUNNING；人工 retry/rerun 建新任务。等待不是失败：预算、授权、依赖恢复后由 Scheduler 重新准入；暂停只用于研究，control=paused、WAITING_DEPENDENCY、reason=user_paused（原枚举无 PAUSED，新增独立控制字段）；resume 检查预算、权限等，再投递。取消为请求，不是即时撤销；禁止后续工具与正式结果晋升，待有效 attempt 确认停止或被 fence 后才 CANCELLED；已经发送请求需要费用对账。停止一条研究任务不停止录制或其他共享子任务，fanout cancellation 按独占/共享引用判定。
+
+| 错误 | 行为 |
+|---|---|
+| AUTH_EXPIRED | WAITING_AUTH，刷新凭证后重新准入，不能判定下播 |
+| RATE_LIMITED | 退避，遵守 Retry-After 及 provider scope；不占槽睡眠 |
+| NETWORK before request sent | 业务 RETRY_WAITING，5/30/120秒带抖动，最多4 attempts 候选 |
+| NETWORK after request may have been sent | reservation unknown；无 provider idempotency/status 则不得自动重付费；对账/人工 |
+| INVALID_SCHEMA | 最多一次受控修复（仍计费/预算），失败或部分结果 |
+| INVALID_INPUT/PERMISSION_DENIED | 终止或等待用户修正，不无限重试 |
+| stale fence/base version | 不提交正式结果，必要时新修订；不得覆盖人工版本 |
+| DISK_LOW | capture 受控暂停，媒体和 DB 保护，阈值滞回后恢复 |
+
+## 5. 并发及背压
+
+初始逻辑并发：ASR 8且每场2，实时分析3且每场 timeline 1，核验3，批分析2，下载2，研究1，索引1，维护1，录制5独立。值是 POC 候选，不等于供应商允许的并发或总机器容量。对同一 API key/provider/capability 建共享并发 slot；未知额度不默认无限。按请求、token、音频秒数实际限额实现 token bucket/sliding window；跨进程状态由 PG slot/共享限频状态实现（具体字段/算法下一步迁移细化），quota 与日/月预算取最严。外部调用超时释放 slot 之前确认请求不会继续占用本地执行权，unknown 费用独立。队列调度先按实时优先，再博主轮询；老化提升批处理在其资源池内的优先级；研究独立槽，避免直播无限饿死研究，也不能抢占实时保留槽。实时 backlog 触发合并待总结批次、延迟非关键核验、警告；不丢弃音频/原文，不静默变更模型或预算。监控 ASR backlog 秒数、 oldest age、queue wait P95、实际分析 lag、lease loss、retry/unknown cost、disk guard。
+
+## 6. 数据库适配
+
+上一轮 `schema.sql` 保持原样。`database/runtime-extension-v0.5.sql` 为新增草案：task generation/control/revision/result/checkpoint 相关字段、attempt lease、outbox lease token、event epoch、resource revision、API idempotency、workflow run/barrier、runtime slot。须用户确认和真实 PG17 验证后转为 Alembic；原73表不是新增后的最终表数。索引和约束不能单独保证外部副作用 exactly-once。工作流 checkpoint manifest、slot 限频 token accounting、资源 revision/ETag 投影和 session 持久化方式仍需实现阶段明确 DTO/迁移；任何不可执行状态不应由伪造数据补足。
+
+参考：Procrastinate [API](https://procrastinate.readthedocs.io/en/stable/reference.html)、[queueing locks](https://procrastinate.readthedocs.io/en/main/howto/advanced/queueing_locks.html)、[external connection](https://procrastinate.readthedocs.io/en/main/howto/production/external_connection.html)。

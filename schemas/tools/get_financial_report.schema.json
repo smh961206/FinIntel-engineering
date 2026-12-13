@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/tools/get_financial_report/1.0.0",
+  "title": "get_financial_report",
+  "type": "object",
+  "properties": {
+    "entity_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "period_end": {
+      "type": "string",
+      "format": "date"
+    },
+    "metric_names": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "minItems": 1,
+      "maxItems": 30
+    },
+    "knowledge_cutoff": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "entity_ref",
+    "period_end",
+    "metric_names",
+    "knowledge_cutoff"
+  ],
+  "additionalProperties": false
+}

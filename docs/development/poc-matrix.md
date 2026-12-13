@@ -1,0 +1,79 @@
+# POC 注册及证据矩阵 V1.0
+
+CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详细阈值见原采集、数据库、AI评测、runtime-validation 文档。QUEUE-01、EMBED-01 为之前保留的独立门槛；SEC、DEP 是本轮新增推荐验收。所有状态初始为 NOT_RUN，真实调用需另行授权。报告须包含环境、依赖版本、授权/预算范围、命令、样本数、实际结果、限制及结论。
+
+| ID | 验证内容 | 负责任务 | 初始状态 |
+|---|---|---|---|
+| CAP-01 | 扫码授权 | POC-03, M1-01 | NOT_RUN |
+| CAP-02 | 直播检测 | POC-03, M1-02 | NOT_RUN |
+| CAP-03 | 5路录制 | POC-01, M1-02 | NOT_RUN |
+| CAP-04 | 断流恢复 | POC-01, M1-02 | NOT_RUN |
+| CAP-05 | ASR分片 | POC-04, M1-03 | NOT_RUN |
+| CAP-06 | 浏览器播放 | POC-01, M1-02 | NOT_RUN |
+| CAP-07 | 增量发现 | POC-03, M2-01 | NOT_RUN |
+| CAP-08 | 指纹 | POC-05, M2-02 | NOT_RUN |
+| CAP-09 | 并发归并 | POC-05, M2-02 | NOT_RUN |
+| CAP-10 | 媒体清理 | M2-04 | NOT_RUN |
+| CAP-11 | 采集安全 | POC-03 | NOT_RUN |
+| CAP-12 | 72小时 | M5-03 | NOT_RUN |
+| DB-01 | DDL/迁移 | POC-02, M0-02 | NOT_RUN |
+| DB-02 | 双平台身份 | M1-01 | NOT_RUN |
+| DB-03 | 并发归并 | POC-05, M2-02 | NOT_RUN |
+| DB-04 | 版本冲突 | M2-05 | NOT_RUN |
+| DB-05 | 转写分片 | M1-03 | NOT_RUN |
+| DB-06 | 持久任务 | POC-02, M0-04 | NOT_RUN |
+| DB-07 | SSE排序 | M0-04 | NOT_RUN |
+| DB-08 | 媒体依赖 | M2-04 | NOT_RUN |
+| DB-09 | 预算并发 | M0-06 | NOT_RUN |
+| DB-10 | 中文检索 | POC-06, M4-01 | NOT_RUN |
+| DB-11 | 备份恢复 | M5-01 | NOT_RUN |
+| DB-12 | 最小权限 | M0-02 | NOT_RUN |
+| AI-01 | Provider能力/价格 | POC-04 | NOT_RUN |
+| AI-02 | ASR与校对 | POC-04, M1-03 | NOT_RUN |
+| AI-03 | OCR/Vision | POC-04, M2-03 | NOT_RUN |
+| AI-04 | Prompt编译发布 | M0-06, M3-01 | NOT_RUN |
+| AI-05 | Schema及语义验证 | M0-06, M3-01 | NOT_RUN |
+| AI-06 | 时间轴乱序 | M1-04, M3-02 | NOT_RUN |
+| AI-07 | 工具权限/注入 | POC-07, M3-03 | NOT_RUN |
+| AI-08 | 核验时点 | POC-07, M3-03 | NOT_RUN |
+| AI-09 | 金融数据及计算 | POC-07, M3-03, M3-04 | NOT_RUN |
+| AI-10 | RAG/Embedding | POC-06, M4-01 | NOT_RUN |
+| AI-11 | 深研恢复取消 | M4-02 | NOT_RUN |
+| AI-12 | 预算对账 | M0-06 | NOT_RUN |
+| AI-13 | 5路全链路/迟到日报 | M3-04, M5-03 | NOT_RUN |
+| AI-14 | A/B真实评测 | M3-01 | NOT_RUN |
+| FLOW-01 | PG/队列迁移 | POC-02, M0-02 | NOT_RUN |
+| FLOW-02 | Outbox故障窗口 | POC-02, M0-04 | NOT_RUN |
+| FLOW-03 | Lease/Fence | POC-02, M0-04 | NOT_RUN |
+| FLOW-04 | 实时隔离 | POC-04, M1-03 | NOT_RUN |
+| FLOW-05 | DAG动态依赖 | M1-04 | NOT_RUN |
+| FLOW-06 | 预算/unknown | M0-06 | NOT_RUN |
+| FLOW-07 | 暂停取消重跑 | M4-02 | NOT_RUN |
+| FLOW-08 | 定时补跑 | M4-03 | NOT_RUN |
+| FLOW-09 | OpenAPI/类型 | M0-05 | NOT_RUN |
+| FLOW-10 | API幂等及版本 | M2-05 | NOT_RUN |
+| FLOW-11 | SSE提交顺序 | M0-04 | NOT_RUN |
+| FLOW-12 | SSE回放/epoch | M0-04 | NOT_RUN |
+| FLOW-13 | 媒体Range/HLS | M1-02 | NOT_RUN |
+| FLOW-14 | API安全 | M5-02 | NOT_RUN |
+| FLOW-15 | 并发限流公平 | M5-03 | NOT_RUN |
+| FLOW-16 | 72h及恢复 | M5-03 | NOT_RUN |
+| SEC-01 | loopback/Host/CORS | M0-03, M5-02 | NOT_RUN |
+| SEC-02 | session/CSRF/TLS | M0-03, M5-02 | NOT_RUN |
+| SEC-03 | 媒体授权/路径 | M2-04, M5-02 | NOT_RUN |
+| SEC-04 | 平台授权/沙箱 | M5-02 | NOT_RUN |
+| SEC-05 | SSRF/DNS/重定向 | M2-01, M5-02 | NOT_RUN |
+| SEC-06 | 工具注入/预算 | M3-03, M5-02 | NOT_RUN |
+| SEC-07 | 数据库角色 | M0-02, M5-02 | NOT_RUN |
+| SEC-08 | 备份密钥/恢复 | M5-01, M5-02 | NOT_RUN |
+| SEC-09 | 秘密扫描/日志脱敏 | M0-03, M5-02 | NOT_RUN |
+| SEC-10 | 上游许可/SBOM/漏洞 | POC-00, M0-01, M5-02 | NOT_RUN |
+| DEP-01 | 环境与锁定镜像 | POC-00, M0-01 | NOT_RUN |
+| DEP-02 | Compose 假服务启动与健康 | M0-03 | NOT_RUN |
+| DEP-03 | 文件/密钥权限及网络 | M0-03 | NOT_RUN |
+| DEP-04 | 升级/恢复/停机演练 | M5-01 | NOT_RUN |
+| DEP-05 | AMD64及ARM64构建 | M5-03 | NOT_RUN |
+| DEP-06 | 5路/72h资源与性能 | M5-03 | NOT_RUN |
+| DEP-07 | 最终发布核对 | M5-04 | NOT_RUN |
+| QUEUE-01 | Procrastinate可靠执行/并发/事务/恢复；失败走ADR评估备选 | POC-02 | NOT_RUN |
+| EMBED-01 | BGE-small-zh-v1.5候选评测，词汇/数字/CPU/版本/检索召回 | POC-06 | NOT_RUN |

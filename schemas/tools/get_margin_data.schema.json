@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/tools/get_margin_data/1.0.0",
+  "title": "get_margin_data",
+  "type": "object",
+  "properties": {
+    "entity_ref": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "end_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "metric": {
+      "enum": [
+        "financing_balance",
+        "financing_buy",
+        "securities_lending_balance",
+        "total_balance"
+      ]
+    }
+  },
+  "required": [
+    "entity_ref",
+    "start_date",
+    "end_date",
+    "metric"
+  ],
+  "additionalProperties": false
+}

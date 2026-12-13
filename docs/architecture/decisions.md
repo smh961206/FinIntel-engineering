@@ -1,0 +1,94 @@
+# 架构决策登记 V1.0
+
+ARCH-01～14 已确认；ARCH-08/13 具体选型须 POC；ARCH-15～28 已确认；采集/录制/去重等 POC 保留；ARCH-29～42 已确认，数据库 POC 保留；ARCH-43～56 已确认，AI POC 保留；ARCH-57～70 已确认，全部 POC 保留；ARCH-71～84 已确认，全部 POC 保留。
+
+| ID | 状态 | 方案 |
+|---|---|---|
+| ARCH-01 | 已确认 | 模块化单体、独立进程、Docker Compose |
+| ARCH-02 | 已确认 | Python 3.12 + FastAPI + Pydantic v2 |
+| ARCH-03 | 已确认 | React + TypeScript + Vite，SPA |
+| ARCH-04 | 已确认 | Tailwind + shadcn/ui + Lucide；统一设计令牌 |
+| ARCH-05 | 已确认 | React Router + TanStack Query + Zustand |
+| ARCH-06 | 已确认 | TanStack Table + ECharts + Monaco；安全 Markdown |
+| ARCH-07 | 已确认 | PostgreSQL 17 + pgvector + pg_trgm；SQLAlchemy 2 + psycopg 3 + Alembic |
+| ARCH-08 | 已确认 / POC 门槛 | Procrastinate PostgreSQL 队列 + 持久调度/补偿；如 POC 不达标评审 Celery+Redis |
+| ARCH-09 | 已确认 | REST/OpenAPI + SSE；持久事件及重连补偿 |
+| ARCH-10 | 已确认 | Playwright Chromium 授权 + 平台 adapter + FFmpeg 独立录制 |
+| ARCH-11 | 已确认 | 本地文件卷 + PG 元数据，暂不引入对象存储 |
+| ARCH-12 | 已确认 | 显式工作流 + 轻量 Agent runtime + provider/tool registry，DeepSeek 优先 |
+| ARCH-13 | 已确认 / POC 门槛 | 中文混合检索 + 本地 embedding 候选 BGE-small-zh-v1.5 |
+| ARCH-14 | 已确认 | uv/pnpm 锁版本、Docker Compose、自动化测试与日志脱敏；单仓库 |
+| ARCH-15 | 已确认 / 保留相关 POC | 平台能力矩阵 + 统一 Adapter DTO/错误模型，官方授权优先 |
+| ARCH-16 | 已确认 / 保留相关 POC | 按需隔离 Chromium 扫码，短时会话，加密 storage state，凭证与目标独立 |
+| ARCH-17 | 已确认 / 保留相关 POC | 直播30秒/作品5分钟轮询建议，错峰、限频、退避、游标补偿 |
+| ARCH-18 | 已确认 / 保留相关 POC | 平台/会话/录制/AI 状态分离，120秒明确下播、5分钟候选恢复窗口 |
+| ARCH-19 | 已确认 / 保留相关 POC | 独立 RecorderSupervisor、唯一录制 lease/fencing、分段封存与重启恢复 |
+| ARCH-20 | 已确认 / 保留相关 POC | 原始分段 MKV 候选、60秒目标、stream copy 优先、兼容 HLS 派生 |
+| ARCH-21 | 已确认 / 保留相关 POC | 同一源音频旁路候选、30秒 PCM WAV、非流式 ASR、阻塞隔离 POC |
+| ARCH-22 | 已确认 / 保留相关 POC | PTS/采样数/run 映射、gap 与分片级时间戳、按序聚合与迟到修订 |
+| ARCH-23 | 已确认 / 保留相关 POC | 增量分页及历史回溯、平台 ID 幂等、多 P、链接导入安全 |
+| ARCH-24 | 已确认 / 保留相关 POC | 分层本地指纹、候选审核；未评测近似阈值不自动合并 |
+| ARCH-25 | 已确认 / 保留相关 POC | 分阶段分析复用、并发归并、可逆关联、旧版本引用及索引刷新 |
+| ARCH-26 | 已确认 / 保留相关 POC | 音视频7天从采集完成起、依赖/共享引用保护、临时分片24h候选 |
+| ARCH-27 | 已确认 / 保留相关 POC | 磁盘阈值/绝对空间/滞回、受控暂停与自动恢复，默认值待 POC |
+| ARCH-28 | 已确认 / 保留相关 POC | 平台、录制、ASR、去重、清理和安全 POC/验收门槛 |
+
+| ARCH-29 | 已确认 / 保留相关 POC | 单库 finintel schema；UUID、UTC timestamptz、numeric；Alembic 管理 |
+| ARCH-30 | 已确认 / 保留相关 POC | Creator/PlatformAccount/Publication/Content 独立；复合FK及唯一直播平台 |
+| ARCH-31 | 已确认 / 保留相关 POC | 物理 Blob + 逻辑 Artifact + 分片/依赖/墓碑 |
+| ARCH-32 | 已确认 / 保留相关 POC | 可逆归并，冻结原始发布快照与旧ID；阶段复用 |
+| ARCH-33 | 已确认 / 保留相关 POC | 稳定 Document + 不可变 Version + 当前指针；人工修改追加版本 |
+| ARCH-34 | 已确认 / 保留相关 POC | 永久来源 Anchor 与冻结证据；事实/观点/事件/预测分离 |
+| ARCH-35 | 已确认 / 保留相关 POC | 版本化财经实体、事件、核验、预测结果；历史时点对齐 |
+| ARCH-36 | 已确认 / 保留相关 POC | 业务 Task/Attempt/DAG + 事务 Outbox；队列 POC 保留 |
+| ARCH-37 | 已确认 / 保留相关 POC | SSE 提交顺序游标及断线快照补偿 |
+| ARCH-38 | 已确认 / 保留相关 POC | 费用预留与追加账本，日/月双预算锁定 |
+| ARCH-39 | 已确认 / 保留相关 POC | 中文预分词/GIN/trgm/结构查询 + 模型隔离向量/RRF；POC后索引 |
+| ARCH-40 | 已确认 / 保留相关 POC | 媒体7天引用保护、文件/DB补偿、磁盘保护 |
+| ARCH-41 | 已确认 / 保留相关 POC | pg_dump + 一致媒体清单 + 独立密钥备份、恢复演练 |
+| ARCH-42 | 已确认 / 保留相关 POC | DDL/ORM/迁移/一致性测试；真实PG17验证门槛 |
+
+| ARCH-43 | 已确认 / 保留相关 POC | 轻量 Agent Runtime + 确定性工作流；无自主数据库/外部写操作 |
+| ARCH-44 | 已确认 / 保留相关 POC | 能力级 Provider Registry；DeepSeek Flash/Vision 优先，Pro 按需，供应商能力 POC |
+| ARCH-45 | 已确认 / 保留相关 POC | Prompt Compiler 分层、可信指令与不可信数据分离、版本冻结 |
+| ARCH-46 | 已确认 / 保留相关 POC | JSON Schema 2020-12 + Pydantic/领域语义校验；引用由 host 分配 |
+| ARCH-47 | 已确认 / 保留相关 POC | 实时增量上下文、串行 Delta 提交、水位、缺口、迟到修订 |
+| ARCH-48 | 已确认 / 保留相关 POC | 最终全局重建、分层总结、版本化部分完成与补充报告 |
+| ARCH-49 | 已确认 / 保留相关 POC | 受控 Tool Registry、模式权限交集、只读工具/调用限额 |
+| ARCH-50 | 已确认 / 保留相关 POC | 事实核验计划与结论分离、证据快照、as_of/事后口径 |
+| ARCH-51 | 已确认 / 保留相关 POC | 专业金融数据 adapter + Decimal/注册计算函数；预测程序验证 |
+| ARCH-52 | 已确认 / 保留相关 POC | RAG 中文混合检索、RRF、版本锚点与可选重排；Embedding POC |
+| ARCH-53 | 已确认 / 保留相关 POC | 知识库/联网/深研模式冻结；有限研究计划、检查点及取消 |
+| ARCH-54 | 已确认 / 保留相关 POC | 费用按次预留/结算、未知费用对账、任务优先级和模型路由 |
+| ARCH-55 | 已确认 / 保留相关 POC | Prompt A/B、合成样本、真实财经评测、硬性安全回归门槛 |
+| ARCH-56 | 已确认 / 保留相关 POC | AI-01～14 POC；模板与 Schema 版本化交付，不等于真实 API 已验证 |
+
+| ARCH-57 | 已确认 / 保留相关 POC | 业务 Task/Attempt 为权威；Procrastinate 为可替换执行器，Outbox 至少一次 |
+| ARCH-58 | 已确认 / 保留相关 POC | 显式版本化 DAG，动态 fan-out/有界 fan-in，部分结果不伪装成功 |
+| ARCH-59 | 已确认 / 保留相关 POC | 短事务认领、heartbeat、单调 fencing；旧 Worker 禁止发布 |
+| ARCH-60 | 已确认 / 保留相关 POC | 业务层统一重试、取消与暂停；未知外部费用先对账 |
+| ARCH-61 | 已确认 / 保留相关 POC | 独立队列并发池，按供应商限流、博主公平及批任务老化 |
+| ARCH-62 | 已确认 / 保留相关 POC | 持久 schedule occurrence，时区与补跑策略，报告可补充修订 |
+| ARCH-63 | 已确认 / 保留相关 POC | REST /api/v1 + OpenAPI 3.1.1，资源式 DTO、任务异步回执 |
+| ARCH-64 | 已确认 / 保留相关 POC | 稳定游标分页、幂等写入、版本条件更新、Problem Details |
+| ARCH-65 | 已确认 / 保留相关 POC | 全局 SSE 持久事件，字符串游标、版本校验及快照恢复 |
+| ARCH-66 | 已确认 / 保留相关 POC | AI 草稿事件独立语义，正式结果来自已提交版本 |
+| ARCH-67 | 已确认 / 保留相关 POC | 同源会话/CSRF、媒体受控 Range/HLS、凭证不外泄 |
+| ARCH-68 | 已确认 / 保留相关 POC | 前端生成客户端及契约 Mock，页面刷新不控制后台 |
+| ARCH-69 | 已确认 / 保留相关 POC | 恢复扫描、业务一致性与调度观测；保留数据库扩展提案 |
+| ARCH-70 | 已确认 / 保留相关 POC | FLOW-01～16 专项 POC/测试，开放接口和真实并发验证 |
+
+| ARCH-71 | 已确认 / 保留相关 POC | 部署拓扑：六类常驻服务 + migrate/recover 一次性任务；仅 loopback 发布端口 |
+| ARCH-72 | 已确认 / 保留相关 POC | 容器构建：锁依赖与镜像 digest；非root应用、只读根、最小挂载；双架构验证 |
+| ARCH-73 | 已确认 / 保留相关 POC | 配置：Pydantic Settings、配置文件默认、DB版本化覆盖、secret files；默认真实调用禁用 |
+| ARCH-74 | 已确认 / 保留相关 POC | 凭证：平台与供应商分离密钥；AES-256-GCM、版本化密钥轮换、独立备份 |
+| ARCH-75 | 已确认 / 保留相关 POC | 访问安全：同源、Host/Origin、会话/CSRF、密码保护；远程必须 TLS+认证 |
+| ARCH-76 | 已确认 / 保留相关 POC | 外部输入：SSRF/DNS/重定向、媒体沙箱、安全Markdown、工具权限、注入防御 |
+| ARCH-77 | 已确认 / 保留相关 POC | 供应链：锁定上游commit、许可与NOTICE、SBOM、漏洞审核及镜像扫描 |
+| ARCH-78 | 已确认 / 保留相关 POC | 观测：结构化日志、低基数指标、关联ID、脱敏、健康及告警 |
+| ARCH-79 | 已确认 / 保留相关 POC | 灾难恢复：一致快照+Manifest、独立密钥、隔离恢复、epoch、未知费用对账 |
+| ARCH-80 | 已确认 / 保留相关 POC | 测试体系：单元、契约、真实PG、Fake provider、E2E、故障注入、真实POC分层 |
+| ARCH-81 | 已确认 / 保留相关 POC | POC优先：先授权/平台/录制/ASR、队列、数据库、Embedding，失败记录并评审 |
+| ARCH-82 | 已确认 / 保留相关 POC | 开发路线：阶段门槛、任务DAG、需求追踪、可验收的小步交付 |
+| ARCH-83 | 已确认 / 保留相关 POC | Codex规范：AGENTS.md、ADR、变更评审、证据报告、禁止伪造通过 |
+| ARCH-84 | 已确认 / 保留相关 POC | 发布门槛：安全、迁移、备份演练、72h、双架构目标、人工授权及回归 |
