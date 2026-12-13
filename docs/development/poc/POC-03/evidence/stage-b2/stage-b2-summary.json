@@ -63,6 +63,17 @@
     "file": "src/stream.py",
     "reuse": "logic_reference_only_no_source_copy"
   },
+  "content_interface_reference": {
+    "document": "capture-interface-reference.md",
+    "douyin_post_list": "PARTIAL_PASS_REAL_THREE_PAGES_CURSOR_PINNED",
+    "douyin_video_detail": "PARTIAL_PASS_TWO_REAL_VIDEO_DETAILS",
+    "douyin_image_text_article": "NOT_TESTED",
+    "bilibili_space_video_list": "PARTIAL_PASS_FIVE_RECENT_VIDEO_IDS",
+    "bilibili_dynamic_major": "CANDIDATE_ONLY_ARCHIVE_DRAW_OPUS",
+    "bilibili_article_detail": "NOT_TESTED",
+    "shared_page_reuse": "research_lead_only_unverified_license",
+    "source_code_copied": false
+  },
   "request_budget": {
     "bilibili_window4_total_requests": 306,
     "bilibili_business_requests": 47,
@@ -86,6 +97,8 @@
   },
   "quality_gates": {
     "image": "finintel-poc03@sha256:30e7b48de53a5c1b1bbb92da5a330ff1f7f0af76d54f7548e8c51cf5f85cfbf0",
+    "final_runtime_image": "finintel-poc03@sha256:68490f60389998f9cad12cb775fa580ec61f955a101395f994042470f7fc3b6b",
+    "final_security_scan_image": "finintel-poc03@sha256:7d5673ec2cfcd40d07bf31ff4674be0c0da9eb52cf1dafc76509ca4b683d6f87",
     "architecture": "linux/arm64",
     "high_critical_findings": 0,
     "isolated_no_network_container": "PASS",
@@ -93,7 +106,10 @@
     "ruff_format": "PASS",
     "mypy_strict": "PASS",
     "pytest": "49 passed, 11 subtests passed",
+    "host_pytest": "46 passed, 3 skipped, 11 subtests passed",
+    "container_restart_budget": "300 consumed; 1 of 16 concurrent requests allowed; server hits=300",
     "original_offline_contracts": "PASS",
+    "original_offline_contracts_evidence": "contract-regression-final.txt",
     "architecture_decisions": "84 confirmed, 0 proposed",
     "real_platform_access_during_offline_regression": false
   },

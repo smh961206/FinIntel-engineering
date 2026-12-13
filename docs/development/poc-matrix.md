@@ -10,7 +10,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | CAP-04 | 断流恢复 | POC-01, M1-02 | PASS（linux/arm64真实容器stop/start、SIGKILL、源中断与manifest恢复） |
 | CAP-05 | ASR分片 | POC-04, M1-03 | NOT_RUN |
 | CAP-06 | 浏览器播放 | POC-01, M1-02 | PASS（POC-01 MP4/Range/Chrome seek） |
-| CAP-07 | 增量发现 | POC-03, M2-01 | PARTIAL_PASS（抖音3页/游标/置顶/2条视频详情PASS；用户截图确认文章/图文入口，自动解析未完成） |
+| CAP-07 | 增量发现 | POC-03, M2-01 | PARTIAL_PASS（抖音post/detail真实验证列表、3页/游标/置顶及2条视频详情；B站空间视频PASS子集；图文/文章及B站major.opus自动解析未完成） |
 | CAP-08 | 指纹 | POC-05, M2-02 | NOT_RUN |
 | CAP-09 | 并发归并 | POC-05, M2-02 | NOT_RUN |
 | CAP-10 | 媒体清理 | M2-04 | NOT_RUN（含Spool容量/高水位/磁盘写满） |

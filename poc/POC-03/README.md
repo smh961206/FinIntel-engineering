@@ -76,6 +76,10 @@ Stage B1 只在本地验证请求预算组件，不改变上述真实平台结�
 `docs/development/poc/POC-03/stage-b1-report.md`、ADR-015 提案和 Stage B2/B3
 复测授权清单。真实平台复测保持 `BLOCKED_AWAITING_NEW_EXPLICIT_AUTHORIZATION`。
 
+内容列表、详情、分页和图文/文章候选接口及许可证门禁见
+`docs/development/poc/POC-03/evidence/stage-b2/capture-interface-reference.md`；
+这些是 POC 候选契约，不代表 M1/M2 已实现或平台 API 已稳定兼容。
+
 用户补充的真实页面截图进一步确认：B站投稿页存在 104 条图文，抖音主页存在文章和图文卡片，
 两个目标直播间当前均未直播/未开播。截图只证明 UI 和离线状态，不替代自动解析与媒体录制。
 

@@ -4,6 +4,7 @@
   "platform_version": "WEB_UNPINNED_2026-12-13",
   "browser_version": "160.0.8195.19",
   "supplemental_evidence": "../runtime/user-supplied/observations.json",
+  "interface_evidence": "../../stage-b2/capture-interface-reference.md",
   "rows": [
     {"capability": "official_login_page", "status": "PASS"},
     {"capability": "qr_authorization_state_machine", "status": "PASS"},

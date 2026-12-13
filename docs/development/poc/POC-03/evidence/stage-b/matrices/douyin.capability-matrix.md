@@ -5,7 +5,8 @@
 - 授权账号：用户本人在隔离 Chromium 中主动扫码
 - 平台页面版本：网页持续加载，未暴露可稳定识别的构建号
 - 浏览器：Chromium `160.0.8195.19`，sandbox 开启
-- 证据：`../runtime/douyin-*.json`、`../runtime/user-supplied/observations.json`
+- 证据：`../runtime/douyin-*.json`、`../runtime/user-supplied/observations.json`、
+  `../../stage-b2/capture-interface-reference.md`
 
 | 能力 | 状态 | 实测结果 | 限制 |
 |---|---|---|---|
@@ -33,4 +34,4 @@
 |---:|---:|---:|---:|---:|
 | 6 | 8 | 0 | 2 | 1 |
 
-本矩阵中的 PASS 仅适用于列出的单次真实页面版本和授权范围。图文、文章、直播媒体、Cookie 失效及请求预算门禁未通过。
+本矩阵中的 PASS 仅适用于列出的单次真实页面版本和授权范围。`aweme/post` 的 3 页列表、游标和置顶，以及 2 条 `aweme/detail` 视频详情已有真实证据；图文、文章、完整直播录制、Cookie 失效及请求预算门禁未通过。

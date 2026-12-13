@@ -38,7 +38,8 @@ ADR-013 协议验证仍为 **BLOCKED**。
 
 ## 安全与参考实现
 
-- 最终 linux/arm64 镜像：`finintel-poc03@sha256:30e7b48de53a5c1b1bbb92da5a330ff1f7f0af76d54f7548e8c51cf5f85cfbf0`
+- 最终 linux/arm64 运行镜像索引：`finintel-poc03@sha256:68490f60389998f9cad12cb775fa580ec61f955a101395f994042470f7fc3b6b`
+- 最终安全扫描镜像索引：`finintel-poc03@sha256:7d5673ec2cfcd40d07bf31ff4674be0c0da9eb52cf1dafc76509ca4b683d6f87`
 - Docker Scout High/Critical：0
 - 无网络、只读根、UID/GID `10001:10001` 容器回归：PASS
 - 容器内 pytest：`49 passed, 11 subtests passed`；Ruff、format、mypy strict 均为 0
@@ -46,6 +47,15 @@ ADR-013 协议验证仍为 **BLOCKED**。
 - 媒体达到 20 MiB 后自动停止并要求清理
 - 未执行平台写操作
 - 参考 `ihmily/DouyinLiveRecorder` commit `add187f8…` 的流选择语义，只参考逻辑，不复制源码或依赖
+
+## 内容获取接口参考
+
+抖音作品列表 `/aweme/v1/web/aweme/post/`、视频详情
+`/aweme/v1/web/aweme/detail/`，以及 B站空间视频
+`/x/space/wbi/arc/search`、动态 `/x/polymer/web-dynamic/v1/feed/space`
+的可观察字段已整理到 `capture-interface-reference.md`。抖音 3 页列表、游标、
+置顶和 2 条视频详情已有真实证据；图文、文章和 B站动态详情仍为候选或未验证，
+不得将分享页描述或用户截图外推为自动解析 PASS。
 
 ## 清理
 
@@ -57,5 +67,8 @@ B站媒体拒绝场景未产生媒体文件。仓库只保留脱敏 JSON、PTS/f
 
 - `offline-container/`
 - `host-code-checks.txt`
-- `security/`
+- `security/final-runtime/`
+- `budget-container/`
 - `contract-regression.txt`
+- `contract-regression-final.txt`
+- `capture-interface-reference.md`

@@ -102,6 +102,24 @@ Fake Transport 只返回显式合成 DTO，并记录 operation、参数和本地
 - 三个参考仓库 commit、license 和阻断项见 `evidence/reference-audit.json`。
 - 本任务没有引入任何三个仓库源码或依赖。
 
+### 5.1 内容获取接口候选
+
+用户提供的 ChatGPT 分享页只作为接口线索，不具有官方规范或已确认许可证地位。
+真实证据支持以下范围：
+
+- 抖音 `/aweme/v1/web/aweme/post/` 返回 `aweme_list`、`has_more`、`max_cursor`；
+  3 页、最近 5 条、置顶和游标均有真实证据。
+- 抖音 `/aweme/v1/web/aweme/detail/` 对 2 条真实视频返回 `aweme_detail` 和视频元数据；
+  图文和文章详情仍未验证。
+- B站 `/x/space/wbi/arc/search` 返回最近 5 个视频 ID；
+  `/x/polymer/web-dynamic/v1/feed/space` 的 `major.archive`、`major.draw`、
+  `major.opus` 仅为候选映射，当前没有可验收的完整真实详情。
+- `aweme_type` 原值可保存，但在取得真实文章响应前不得硬编码类型含义。
+
+完整字段、许可证门禁和未测范围见
+`evidence/stage-b2/capture-interface-reference.md`。这些发现只属于 Adapter 候选契约，
+不修改正式 OpenAPI、数据库模型或 M1/M2 业务实现。
+
 ## 6. 验收状态
 
 | ID | 状态 | 说明 |
@@ -167,10 +185,13 @@ Fake 结果只验证本地接口和错误路径，不替代任何真实平台能
 - `evidence/stage-b2/runtime/bilibili-live-api.json`
 - `evidence/stage-b2/runtime/`
 - `evidence/stage-b2/budget/`
+- `evidence/stage-b2/budget-container/`
 - `evidence/stage-b2/offline-container/`
+- `evidence/stage-b2/container/`
 - `evidence/stage-b2/host-code-checks.txt`
-- `evidence/stage-b2/security/`
+- `evidence/stage-b2/security/final-runtime/`
 - `evidence/stage-b2/contract-regression.txt`
+- `evidence/stage-b2/capture-interface-reference.md`
 
 ## 10. 阶段B实机结果
 
@@ -267,3 +288,8 @@ CDN 重定向到 `18803b4d1109f2c02fdf2e62a7e4cc5d.v.smtcdns.net` 后由预算�
 | 60 秒 MKV + 6 秒 TS Spool | NOT TESTED |
 
 流选择语义参考 `ihmily/DouyinLiveRecorder` 的 MIT commit `add187f8…/src/stream.py`，仅参考逻辑，不复制源码或依赖。真实 CDN、编码和单流获取为 PASS 子集；不得外推为完整 ADR-013 录制通过。
+
+最终无网络容器回归为 `49 passed, 11 subtests passed`。最终 linux/arm64
+测试镜像与安全扫描镜像使用同一平台镜像层和配置；安全扫描
+High/Critical 为 0。跨容器预算门禁在 299 次预占后只允许最后 1 次请求，
+15 次并发请求被拒绝，本地服务总命中数为 300。

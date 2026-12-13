@@ -1,0 +1,24 @@
+Requirement already satisfied: PyYAML==6.0.4 in ./.venv-poc-00/lib/python3.12/site-packages (from -r /Users/shenminghui/FinIntel-engineering/poc/POC-00/requirements.lock (line 4)) (6.0.4)
+Requirement already satisfied: attrs==26.1.0 in ./.venv-poc-00/lib/python3.12/site-packages (from -r /Users/shenminghui/FinIntel-engineering/poc/POC-00/requirements.lock (line 5)) (26.1.0)
+Requirement already satisfied: jsonschema==4.26.0 in ./.venv-poc-00/lib/python3.12/site-packages (from -r /Users/shenminghui/FinIntel-engineering/poc/POC-00/requirements.lock (line 6)) (4.26.0)
+Requirement already satisfied: jsonschema-specifications==2025.9.1 in ./.venv-poc-00/lib/python3.12/site-packages (from -r /Users/shenminghui/FinIntel-engineering/poc/POC-00/requirements.lock (line 7)) (2025.9.1)
+Requirement already satisfied: referencing==0.37.0 in ./.venv-poc-00/lib/python3.12/site-packages (from -r /Users/shenminghui/FinIntel-engineering/poc/POC-00/requirements.lock (line 8)) (0.37.0)
+Requirement already satisfied: rpds-py==2026.9.1 in ./.venv-poc-00/lib/python3.12/site-packages (from -r /Users/shenminghui/FinIntel-engineering/poc/POC-00/requirements.lock (line 9)) (2026.9.1)
+Requirement already satisfied: typing_extensions==4.16.0 in ./.venv-poc-00/lib/python3.12/site-packages (from -r /Users/shenminghui/FinIntel-engineering/poc/POC-00/requirements.lock (line 10)) (4.16.0)
+No broken requirements found.
+PASS: 32 schemas meta-validated; 24 templates; 14 tools; 16 valid + 2 invalid schema fixtures; 9 semantic fixtures schema-checked only (NOT semantic execution).
+OpenAPI internal lint: 107 paths, 121 operations, 111 component schemas
+API DTO samples: 12
+DAG static checks: 14 workflows, 116 nodes, 8 queues
+Task state enum matches baseline DDL: 11 states
+SSE schemas: 32 topics, 4 event samples + reset
+Schedule definitions: 13; confirmed daily/weekly times preserved
+Architecture decisions: 84 confirmed, 0 proposed
+Planned runtime scenarios: 12 (NOT executed)
+PASS: offline lint only; no official OAS validation, SQL execution, queue, browser or live tests.
+Compose structural lint: 6 resident + 2 one-shot services; loopback, secret scopes, startup and safe defaults checked (NOT docker compose config)
+Backlog DAG: 35 tasks, no cycles; 150 acceptance/POC IDs mapped; 14 ADRs; progress={in_progress: 1, not_started: 28, passed: 6}
+PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.
+Docker Compose version v5.8.1
+Docker daemon: 29.10.1 linux/aarch64 CPUs=8 Memory=8319705088
+PASS: offline contracts and Compose syntax; no service or external platform call executed

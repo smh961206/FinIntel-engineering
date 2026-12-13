@@ -164,10 +164,15 @@ tasks:
       - docs/development/poc/POC-03/evidence/stage-b2/runtime/douyin-flv-pts.txt
       - docs/development/poc/POC-03/evidence/stage-b2/runtime/bilibili-live-failure.json
       - docs/development/poc/POC-03/evidence/stage-b2/douyin-live-reference-audit.md
+      - docs/development/poc/POC-03/evidence/stage-b2/capture-interface-reference.md
+      - docs/development/poc/POC-03/evidence/stage-b2/container/container-summary.json
+      - docs/development/poc/POC-03/evidence/stage-b2/budget-container/final-result.json
       - docs/development/poc/POC-03/evidence/stage-b2/contract-regression.txt
+      - docs/development/poc/POC-03/evidence/stage-b2/contract-regression-final.txt
       - docs/development/poc/POC-03/evidence/stage-b2/host-code-checks.txt
       - docs/development/poc/POC-03/evidence/stage-b2/offline-container/container-summary.json
       - docs/development/poc/POC-03/evidence/stage-b2/security/image-critical-high.sarif.json
+      - docs/development/poc/POC-03/evidence/stage-b2/security/final-runtime/image-critical-high.sarif.json
     stage_a:
       status: passed_offline_fake_container
       platform_adapters: bilibili_and_douyin
@@ -211,11 +216,15 @@ tasks:
       douyin_codecs: h264_960x540_60fps_aac_48000_stereo
       douyin_first_10_seconds_decode: passed
       final_image: finintel-poc03@sha256:30e7b48de53a5c1b1bbb92da5a330ff1f7f0af76d54f7548e8c51cf5f85cfbf0
+      final_runtime_image: finintel-poc03@sha256:68490f60389998f9cad12cb775fa580ec61f955a101395f994042470f7fc3b6b
+      final_security_scan_image: finintel-poc03@sha256:7d5673ec2cfcd40d07bf31ff4674be0c0da9eb52cf1dafc76509ca4b683d6f87
       high_critical_findings: 0
       isolated_no_network_container: passed
       code_checks: ruff_format_mypy_passed
       tests: pytest_49_plus_11_subtests_in_container
+      request_budget_restart_gate: 300_consumed_one_of_16_allowed_server_hits_300
       original_offline_contracts: passed
+      content_interface_reference: partial_pass_cap07
       mkv_stream_copy: not_tested
       reference_commit: add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a
     acceptance:
@@ -230,6 +239,7 @@ tasks:
       - Bilibili media download remained BLOCKED because observed CDN hosts were outside the explicit budget scope; zero media bytes were read and no signature URL was retained.
       - Bilibili returned five recent video IDs; user screenshots show image-text count 104, but automated image-text/article detail parsing was not completed.
       - Douyin observed three publication response pages, cursor, pinned items and two real video detail schemas; user screenshots confirm article/image-text UI presence without automated article DTO.
+      - Douyin post/detail and Bilibili space-video candidates now have a documented interface reference; image-text, article, Bilibili major.opus and publication cursor restart remain NOT_TESTED/PARTIAL_PASS.
       - Conservative all-XHR request totals exceeded 300 for both platforms and some failed attempts were not fully accounted; request-budget gate is FAIL and no further platform calls were made.
       - The final linux/arm64 image has zero High/Critical findings; linux/amd64 and long-duration platform behavior remain for M5-03/M5-04.
       - Stage B1 fixed pre-request budget control offline; it did not reset or reinterpret the historical Stage B real-platform budget failure.

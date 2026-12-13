@@ -6,7 +6,8 @@
 - 平台页面版本：未暴露可稳定识别的构建号
 - 浏览器：Chromium `160.0.8195.19`，sandbox 开启
 - 证据：`../runtime/bilibili-*.json`、`../runtime/user-supplied/observations.json`、
-  `../../stage-b2/runtime/bilibili-live-api.json`
+  `../../stage-b2/runtime/bilibili-live-api.json`、
+  `../../stage-b2/capture-interface-reference.md`
 
 | 能力 | 状态 | 实测结果 | 限制 |
 |---|---|---|---|
@@ -34,4 +35,4 @@
 |---:|---:|---:|---:|---:|
 | 5 | 7 | 1 | 3 | 1 |
 
-本矩阵中的 PASS 仅适用于列出的单次真实页面版本和授权范围。B站官方直播接口已确认 LIVE 并返回媒体描述，但媒体 CDN 未获批准，真实录制、文章、分 P、字幕及历史预算门禁仍未通过。
+本矩阵中的 PASS 仅适用于列出的单次真实页面版本和授权范围。B站官方直播接口已确认 LIVE 并返回媒体描述，但媒体 CDN 未获批准，真实录制、文章、分 P、字幕及历史预算门禁仍未通过。空间视频列表已有真实子集；动态 `major.archive/draw/opus` 只是候选映射，不能替代文章或图文详情验收。
