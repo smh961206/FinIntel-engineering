@@ -9,13 +9,16 @@ architectures:
 reference_rule: >-
   部署文件使用多架构 manifest digest；架构子 digest 只用于追踪，不能替代顶层引用。
 images:
-  - role: python_runtime
-    tag: python:3.12.12-slim-trixie
-    manifest_digest: sha256:f3fa41d74a768c2fce8016b98c191ae8c1bacd8f1152870a3f9f87d350920b7c
+  - role: python_os_runtime
+    tag: ubuntu:24.04
+    manifest_digest: sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     platforms:
-      linux/amd64: sha256:42f1689d6d6b906c7e829f9d9ec38491550344ac9adc01e464ff9a08df1ffb48
-      linux/arm64: sha256:cd795213030eae659331ce321244fe32491bfab0f6d60bf30aab48f649809ea0
+      linux/amd64: sha256:b7521181b30c566b297c6b60a0a59124213353c05552c67c76285ffef2866486
+      linux/arm64: sha256:0441d7a15b4d567b3e581c598cea45bd2f38cb2834c3b706550c8bebf075064f
     actual_arm64_build: true
+    final_runtime:
+      python: "3.12.3"
+      libexpat1: "2.6.1-2ubuntu0.9"
   - role: uv_builder
     tag: ghcr.io/astral-sh/uv:0.9.27
     manifest_digest: sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
@@ -31,13 +34,17 @@ images:
       linux/arm64: sha256:5e22e6fb4448236070fdb260662e49fd58779876855baf95388534475c3dcd11
     actual_arm64_build: true
   - role: nginx_runtime_base
-    tag: nginxinc/nginx-unprivileged:1.30.6-alpine
-    manifest_digest: sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+    tag: alpine:3.25
+    manifest_digest: sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
     platforms:
-      linux/amd64: sha256:e2a8fca8aa356d66159aaf8a877a9c126773635adf210503eefaaeaffeed6ad7
-      linux/arm64: sha256:4d831b13e3a78d153ba888f43a784a519944cb8f65a0fad07219a42e5db59456
+      linux/amd64: sha256:9a02d613f3a6d99870f9a9dd74a8cd2fe7cd1e61ff8d0b44381464e26b8b8d0d
+      linux/arm64: sha256:ca854714302d4ae20c984954864dd1e314230ddbf2164d78300429d975f9c306
     actual_arm64_build: true
-    final_runtime_version: nginx/1.30.9
+    final_runtime:
+      nginx_package: 1.30.9-r0
+      nginx: nginx/1.30.9
+      musl: 1.2.6-r7
+      busybox: 1.38.0-r9
   - role: postgresql_pgvector
     tag: pgvector/pgvector:pg17
     manifest_digest: sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
@@ -57,35 +64,60 @@ images:
       chromium: "160.0.8195.19"
 final_images:
   backend:
-    local_id: sha256:f3b1c4da9610aa4f4821cf57a11f3debfb58ad592633659eb88af2228da5064c
+    local_id: sha256:e56bb02e396899c7d1d66b548c7f3c74022cc8f4adaa179e5780a2e9c3b447f5
     platform: linux/arm64
-    size_bytes: 1139149752
+    size_bytes: 364653417
     components:
-      python: "3.12.12"
-      ffmpeg: "7.1.6"
-      psql: "17.12"
+      python: "3.12.3"
       procrastinate: "3.12.0"
     scan:
-      high: 7
+      high: 0
       critical: 0
+      medium: 39
+      low: 5
   collector:
-    local_id: sha256:6ed913e75aeb65d04552a6324b8aa9d0667b7f79e9379a5f95a903c24762fd57
+    local_id: sha256:9f283e1789b0eb93801ba6845bb97d9c67c97bca5fd12aaab5274ab5d26f7c36
     platform: linux/arm64
-    size_bytes: 3996712328
+    size_bytes: 3926028821
+    components:
+      playwright: "1.66.0"
+      chromium: "160.0.8195.19"
+      ffmpeg: "6.1.1"
     scan:
-      high: 11
-      critical: 1
-  web:
-    local_id: sha256:9b407201317b8d3ec58e62dfd8c60fd1bd2b7a76bcb461cd4427edf999919bb4
-    platform: linux/arm64
-    size_bytes: 113852972
-    scan:
-      high: 2
+      high: 0
       critical: 0
-scan_status: BLOCKED
+      medium: 207
+      low: 17
+  web:
+    local_id: sha256:d1d10c3912e8e13ec0316c0bcfe1127ab7321f9de8d7e340efb7d609fc80e066
+    platform: linux/arm64
+    size_bytes: 20612309
+    scan:
+      high: 0
+      critical: 0
+      medium: 0
+      low: 0
+scan_status: PASSED_CURRENT_POLICY
 scan_note: >-
-  Docker Scout 对本地实际 arm64 镜像的 high/critical 扫描未归零；SEC-10 继续阻断。
+  Docker Scout 对本地实际 arm64 镜像的完整扫描中 high/critical 已归零；
+  策略门禁通过。Medium/Low 保留在完整报告中。
 unverified:
   - linux/amd64 的构建、运行、浏览器 sandbox 与扫描
   - GitHub Actions 远程 runner
   - 完整 Compose 启动与 migrate/recover
+superseded_images:
+  python_base: python:3.12.12-slim-trixie@sha256:f3fa41d74a768c2fce8016b98c191ae8c1bacd8f1152870a3f9f87d350920b7c
+  nginx_base: nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+  backend_runtime: sha256:f3b1c4da9610aa4f4821cf57a11f3debfb58ad592633659eb88af2228da5064c
+  collector_runtime: sha256:6ed913e75aeb65d04552a6324b8aa9d0667b7f79e9379a5f95a903c24762fd57
+  web_runtime: sha256:9b407201317b8d3ec58e62dfd8c60fd1bd2b7a76bcb461cd4427edf999919bb4
+rejected_candidates:
+  python_alpine:
+    reference: python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7
+    reason: >-
+      Docker Scout 为 0 Critical/High，但 pyexpat 实际内嵌 expat 2.9.0，
+      命中四条基线 High 的受影响范围；属于扫描器未覆盖的运行组件。
+  nginx_alpine:
+    reference: nginx:1.30.9-alpine@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5
+    reason: >-
+      Alpine 3.24 基础层仍包含 musl/busybox High，并新增 zlib CVE-2026-4738 Critical。

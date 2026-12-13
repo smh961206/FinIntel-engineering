@@ -1,7 +1,7 @@
 {
   "tool": "Docker Scout 1.28.0",
   "platform": "linux/arm64",
-  "images": {
+  "baseline": {
     "backend": {
       "high": 7,
       "critical": 0,
@@ -18,5 +18,27 @@
       "report": "docs/development/supply-chain/reports/image-scans/web-arm64.sarif.json"
     }
   },
-  "gate": "BLOCKED"
+  "final": {
+    "backend": {
+      "high": 0,
+      "critical": 0,
+      "medium": 39,
+      "low": 5
+    },
+    "collector": {
+      "high": 0,
+      "critical": 0,
+      "medium": 207,
+      "low": 17
+    },
+    "web": {
+      "high": 0,
+      "critical": 0,
+      "medium": 0,
+      "low": 0
+    }
+  },
+  "scan_manifest": "docs/development/supply-chain/reports/image-scans/current/scan-manifest.json",
+  "gate_result": "docs/development/supply-chain/reports/security-gate-result.json",
+  "gate": "PASSED"
 }

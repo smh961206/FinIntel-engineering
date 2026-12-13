@@ -8,7 +8,7 @@ M0-01 可复现命令与结果摘要
 2. 质量门禁
    make check
    exit 0
-   backend: Ruff 通过，Ruff format 通过，mypy strict 通过，pytest 6 passed
+   backend: Ruff 通过，Ruff format 通过，mypy strict 通过，pytest 14 passed
    frontend: ESLint 通过，Prettier 通过，TypeScript 通过，Vitest 1 passed
    contracts:
      validate_ai_contracts.py exit 0
@@ -31,29 +31,34 @@ M0-01 可复现命令与结果摘要
 5. 镜像构建
    FININTEL_BUILD_PLATFORM=linux/arm64 make images
    exit 0
-   backend local id sha256:f3b1c4da9610aa4f4821cf57a11f3debfb58ad592633659eb88af2228da5064c
-   collector local id sha256:6ed913e75aeb65d04552a6324b8aa9d0667b7f79e9379a5f95a903c24762fd57
-   web local id sha256:9b407201317b8d3ec58e62dfd8c60fd1bd2b7a76bcb461cd4427edf999919bb4
+   backend local id sha256:e56bb02e396899c7d1d66b548c7f3c74022cc8f4adaa179e5780a2e9c3b447f5
+   collector local id sha256:9f283e1789b0eb93801ba6845bb97d9c67c97bca5fd12aaab5274ab5d26f7c36
+   web local id sha256:d1d10c3912e8e13ec0316c0bcfe1127ab7321f9de8d7e340efb7d609fc80e066
 
 6. ARM64 冒烟
    make smoke-images
    exit 0
    backend: FinIntel API 0.168.0 3.12.0
    collector: Playwright 1.66.0, Chromium 160.0.8195.19, sandbox launch ok
-   runtime: FFmpeg 7.1.6, psql 17.12
+   collector media: H.264/AAC, HLS→MKV, PCM16 WAV, Chromium seek
    web: read-only Nginx 1.30.9 health and CSP checks passed
 
-7. 镜像扫描
-   docker scout cves --platform linux/arm64 --only-severity critical,high \
-     --format sarif --output docs/development/supply-chain/reports/image-scans/backend-arm64.sarif.json \
-     local://finintel-backend:linux-arm64
-   result: 7 HIGH, 0 CRITICAL
+7. 镜像扫描与策略门禁
+   make scan-images
+   exit 0
+   complete unfiltered SARIF and digest-bound scan manifest generated
 
-   equivalent collector scan
-   result: 11 HIGH, 1 CRITICAL
+   make security-gate
+   exit 0
+   backend: 0 CRITICAL, 0 HIGH
+   collector: 0 CRITICAL, 0 HIGH
+   web: 0 CRITICAL, 0 HIGH
+   exceptions used: 0
+   VEX applied: 0
 
-   equivalent web scan
-   result: 2 HIGH, 0 CRITICAL
+8. 完整发布门禁
+   make release-check
+   exit 0
 
 未执行:
    linux/amd64 build/run

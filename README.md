@@ -2,9 +2,9 @@
 
 **这是已建立基础工程、但尚未实现完整产品的开发仓库。** PRD V1.2.7、UI/UX V1.0，
 ARCH-01～84 全部确认。POC-00、POC-01 和 POC-02 已完成对应离线/容器门禁；
-M0-01 已建立 `backend/`、`apps/web/`、锁文件、质量命令、SBOM、许可证清单和固定 SHA
-的 CI；正式迁移、业务 API、认证、真实平台与 AI 调用仍未实现。M0-01 也因镜像
-high/critical 漏洞保持 SEC-10 阻断。
+M0-01 已建立 `backend/`、`apps/web/`、锁文件、质量命令、SBOM、许可证清单、固定 SHA
+的 CI 和独立镜像安全门禁；当前 arm64 最终镜像为 0 Critical/0 High。正式迁移、业务 API、
+认证、真实平台与 AI 调用仍未实现，AMD64 仍未实际运行。
 
 ## 从这里开始
 - [AGENTS.md](AGENTS.md)：Codex 持久开发规则。
@@ -24,6 +24,8 @@ high/critical 漏洞保持 SEC-10 阻断。
 make bootstrap
 make check
 make supply-chain
+make security-gate   # 使用当前完整扫描结果与策略
+make release-check   # 构建、冒烟、完整扫描和最终门禁
 ```
 `make check` 运行 Ruff、mypy strict、pytest、ESLint、Prettier、TypeScript、Vitest、
 Python 构建、Vite 构建和三组离线契约检查。完整 OAS validator、SQL 执行和运行时集成测试

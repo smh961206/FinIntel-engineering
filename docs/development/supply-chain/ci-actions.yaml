@@ -24,5 +24,5 @@ actions:
     license: MIT
   - repository: aquasecurity/trivy-action
     version: v0.36.0
-    commit: a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
+    commit: ed142fd0673e97e23eac54620cfb913e5ce36c25
     license: Apache-2.0

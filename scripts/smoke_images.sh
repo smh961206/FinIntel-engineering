@@ -14,8 +14,8 @@ for image in \
   "finintel-web:${tag_suffix}"
 do
   actual_platform=$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')
-  if [ "$actual_platform" != "linux/arm64" ]; then
-    echo "FAIL: $image expected linux/arm64, got $actual_platform" >&2
+  if [ "$actual_platform" != "$platform" ]; then
+    echo "FAIL: $image expected $platform, got $actual_platform" >&2
     exit 1
   fi
 done
@@ -24,9 +24,9 @@ docker run --rm \
   --network none \
   --cap-drop ALL \
   --security-opt no-new-privileges \
-  --entrypoint python \
+  --entrypoint sh \
   "finintel-backend:${tag_suffix}" \
-  -c 'from importlib.metadata import version; from finintel.main import app; assert version("procrastinate") == "3.12.0"; print(app.title, version("fastapi"), version("procrastinate"))'
+  -c 'python -c "from importlib.metadata import version; from finintel.main import app; import pyexpat; assert version(\"procrastinate\") == \"3.12.0\"; print(app.title, version(\"fastapi\"), version(\"procrastinate\"), pyexpat.EXPAT_VERSION)" && ldd /usr/bin/python3 | grep -q libexpat.so.1 && ! command -v uv && ! command -v ffmpeg && ! command -v psql'
 
 docker run --rm \
   --network none \
@@ -41,8 +41,8 @@ docker run --rm \
   --cap-drop ALL \
   --security-opt no-new-privileges \
   --entrypoint sh \
-  "finintel-backend:${tag_suffix}" \
-  -c 'ffmpeg -version >/dev/null && psql --version | grep -E " 17\\."'
+  "finintel-collector:${tag_suffix}" \
+  -c 'ffmpeg -version >/dev/null && ! command -v pip && ! command -v virtualenv && ! dpkg-query -s gstreamer1.0-plugins-bad >/dev/null 2>&1 && ! dpkg-query -s libgstreamer-plugins-bad1.0-0 >/dev/null 2>&1'
 
 docker rm -f "$web_container" >/dev/null 2>&1 || true
 docker run --rm -d \
@@ -74,4 +74,5 @@ until curl --fail --silent "http://127.0.0.1:${host_port}/healthz" | grep -qx "o
 done
 
 curl --fail --silent --head "http://127.0.0.1:${host_port}/" | grep -qi "content-security-policy"
-echo "PASS: linux/arm64 backend, collector Chromium, FFmpeg, PostgreSQL client and read-only web smoke"
+docker exec "$web_container" sh -c '! command -v curl && command -v wget >/dev/null'
+echo "PASS: ${platform} backend import, collector Chromium/FFmpeg and read-only web smoke"

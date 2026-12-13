@@ -29,8 +29,13 @@ CC-BY/CC0 及未修改动态链接的 LGPL-3.0 依赖。未知或未审查许可
 
 - 基础镜像顶层多架构 digest 与 amd64/arm64 子 digest 见 `images.yaml`。
 - 实际构建与冒烟只在本机 Apple M2 `linux/arm64` 执行。
-- `reports/image-scans/*.sarif.json` 是 Docker Scout 对实际 arm64 交付镜像的
-  high/critical 扫描结果。发现项不会因文件存在而被视为通过。
+- `make scan-images` 使用 Docker Scout 1.28.0 生成完整未过滤 SARIF，并写入绑定镜像
+  Digest、架构、扫描器版本和报告 SHA-256 的 `scan-manifest.json`。
+- `make security-gate` 按 `config/security/vulnerability-policy.yaml` 判定：
+  Critical 和可修复 High 阻塞；无修复 High 只能使用逐项、30 天内、绑定精确镜像的
+  项目负责人批准例外。
+- `config/security/vex/approved/` 的 VEX 必须具备审核信息、精确组件/版本/镜像范围和
+  可校验证据哈希；`proposed/` 不生效。
 - `linux/amd64` 未在本任务实际运行；GitHub Actions 配置预留 amd64 构建与冒烟，
   但本提交没有 CI 运行结果，不能据此宣称已验证。
 
@@ -39,5 +44,8 @@ CC-BY/CC0 及未修改动态链接的 LGPL-3.0 依赖。未知或未审查许可
 第三方源码复用门禁继续阻断：`douyin-monitor` 无 LICENSE，`bili-video` 的旧依赖
 漏洞体系被禁止复用。本项目未复制三者源码或依赖体系。
 
-最终 arm64 镜像仍存在 high/critical 项，因此 SEC-10 未通过。详见
-`docs/development/M0-01-report.md` 的分类、修复动作及遗留项。
+最终 arm64 镜像的完整扫描、镜像 Digest 绑定与独立策略门禁结果见
+`reports/security-gate-result.json`。当前三个镜像均为 0 Critical、0 High，未使用风险
+例外或 VEX。历史处置过程和镜像精简前后对比见 `docs/development/M0-01/report.md`、
+`docs/development/M0-01/cve-disposition.md` 与
+`docs/development/M0-01/remediation-comparison.md`。

@@ -1,0 +1,12 @@
+$ backend/.venv/bin/pytest backend/tests/test_security_gate.py
+8 passed
+
+Covered:
+- Critical always blocks.
+- High with a fixed version blocks even when an exception is supplied.
+- A proposed exception has no effect.
+- An exact approved, unexpired, digest/architecture-bound High exception passes.
+- An expired exception blocks.
+- An exception for a different image digest blocks.
+- An approved VEX statement with reviewed hashed evidence passes.
+- Repository policy and empty exception document parse under strict models.

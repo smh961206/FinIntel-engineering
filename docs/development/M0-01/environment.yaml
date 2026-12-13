@@ -1,7 +1,7 @@
-version: "1.0"
-captured_at: "2026-12-13T20:20:00+08:00"
+version: "1.1"
+captured_at: "2026-12-13T21:05:00+08:00"
 timezone: Asia/Shanghai
-baseline_commit: 4648f2802a297e24396f72604ff0878dfa747bef
+baseline_commit: 07642f673c6a7077d35aa7f48e742899e656da1c
 host:
   platform: macOS-26.7.3-arm64
   machine: arm64
@@ -13,16 +13,17 @@ docker:
   compose: 5.8.1
   buildx: 0.39.0
 toolchains:
-  python: 3.12.12
+  host_python: 3.12.12
+  backend_runtime_python: 3.12.3
   uv: 0.9.27
   node: 22.22.0
   pnpm: 10.28.2
   typescript: 6.0.3
   nginx_runtime: 1.30.9
-  postgresql_client: 17.12
   playwright: 1.66.0
   chromium: 160.0.8195.19
-  ffmpeg_runtime: 7.1.6
+  ffmpeg_collector: 6.1.1
+  docker_scout: 1.28.0
 lockfiles:
   backend:
     path: backend/uv.lock
@@ -32,27 +33,38 @@ lockfiles:
     sha256: 97773724cc810e8e55ea2c222a3c7dc8931b59270b6112ab7ba2671ab361678b
 images:
   backend:
-    local_id: sha256:f3b1c4da9610aa4f4821cf57a11f3debfb58ad592633659eb88af2228da5064c
+    local_id: sha256:e56bb02e396899c7d1d66b548c7f3c74022cc8f4adaa179e5780a2e9c3b447f5
     platform: linux/arm64
-    size_bytes: 1139149752
+    size_bytes: 364653417
   collector:
-    local_id: sha256:6ed913e75aeb65d04552a6324b8aa9d0667b7f79e9379a5f95a903c24762fd57
+    local_id: sha256:9f283e1789b0eb93801ba6845bb97d9c67c97bca5fd12aaab5274ab5d26f7c36
     platform: linux/arm64
-    size_bytes: 3996712328
+    size_bytes: 3926028821
   web:
-    local_id: sha256:9b407201317b8d3ec58e62dfd8c60fd1bd2b7a76bcb461cd4427edf999919bb4
+    local_id: sha256:d1d10c3912e8e13ec0316c0bcfe1127ab7321f9de8d7e340efb7d609fc80e066
     platform: linux/arm64
-    size_bytes: 113852972
+    size_bytes: 20612309
 image_scans:
   backend:
-    high: 7
+    high: 0
     critical: 0
+    medium: 39
+    low: 5
   collector:
-    high: 11
-    critical: 1
-  web:
-    high: 2
+    high: 0
     critical: 0
+    medium: 207
+    low: 17
+  web:
+    high: 0
+    critical: 0
+    medium: 0
+    low: 0
+security_gate:
+  policy: config/security/vulnerability-policy.yaml
+  result: docs/development/supply-chain/reports/security-gate-result.json
+  passed: true
+  exceptions_used: 0
 architectures:
   linux/arm64:
     built: true

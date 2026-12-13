@@ -1,12 +1,12 @@
 $ make check
 PASS: all GitHub Actions references are pinned to 40-character commit SHAs
 All checks passed!
-15 files already formatted
+20 files already formatted
 ESLint: passed
 Prettier: passed
-mypy: Success: no issues found in 14 source files
+mypy: Success: no issues found in 19 source files
 TypeScript: passed
-pytest: 6 passed
+pytest: 14 passed
 Vitest: 1 passed
 uv lock --check: passed
 uv build: source distribution and wheel built
@@ -25,3 +25,9 @@ Two consecutive generations produced identical SHA-256 report hashes
 
 $ docker compose --env-file .env.example config --quiet
 exit 0
+
+$ make scan-images
+PASS: scanned 3 images with Docker Scout 1.28.0 for linux/arm64
+
+$ make security-gate
+PASS: security gate cleared 3 linux/arm64 images

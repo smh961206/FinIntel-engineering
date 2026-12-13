@@ -1,6 +1,7 @@
 SHELL := /bin/sh
+PLATFORM ?= $(if $(FININTEL_BUILD_PLATFORM),$(FININTEL_BUILD_PLATFORM),linux/arm64)
 
-.PHONY: bootstrap lint typecheck test build contracts audit licenses sbom supply-chain ci-pins check ci images smoke-images
+.PHONY: bootstrap lint typecheck test build contracts audit licenses sbom supply-chain ci-pins check ci images compose-config smoke-images smoke-media scan-images security-gate release-check
 
 bootstrap:
 	cd backend && uv sync --locked --all-extras --dev
@@ -49,7 +50,29 @@ check: ci-pins lint typecheck test build contracts
 ci: check supply-chain
 
 images:
-	./scripts/build_images.sh
+	FININTEL_BUILD_PLATFORM=$(PLATFORM) ./scripts/build_images.sh
+
+compose-config:
+	docker compose --env-file .env.example config --quiet
 
 smoke-images:
-	./scripts/smoke_images.sh
+	FININTEL_BUILD_PLATFORM=$(PLATFORM) ./scripts/smoke_images.sh
+
+smoke-media:
+	FININTEL_BUILD_PLATFORM=$(PLATFORM) ./scripts/smoke_collector_media.sh
+
+scan-images:
+	cd backend && uv run --frozen python -m finintel.security.scan_images --repo-root .. --platform $(PLATFORM)
+
+security-gate:
+	cd backend && uv run --frozen python -m finintel.security.gate --repo-root .. --platform $(PLATFORM)
+
+release-check:
+	$(MAKE) check
+	$(MAKE) supply-chain
+	$(MAKE) compose-config
+	$(MAKE) images
+	$(MAKE) smoke-images
+	$(MAKE) smoke-media
+	$(MAKE) scan-images
+	$(MAKE) security-gate

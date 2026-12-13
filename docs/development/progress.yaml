@@ -1,5 +1,5 @@
-version: '1.7'
-note: POC-00, POC-01 and POC-02 completed; ADR-013 accepted; POC-03 Stage A is offline-ready and blocked pending explicit platform authorization; M0-01 remains blocked by SEC-10.
+version: '1.8'
+note: POC-00, POC-01 and POC-02 completed; ADR-013 accepted; POC-03 Stage A is offline-ready and blocked pending explicit platform authorization; M0-01 passed on linux/arm64 with zero Critical/High findings.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -154,7 +154,7 @@ tasks:
     status: not_started
     evidence: []
   M0-01:
-    status: blocked
+    status: passed
     evidence:
       - backend/pyproject.toml
       - backend/uv.lock
@@ -166,9 +166,16 @@ tasks:
       - deploy/docker/web.Dockerfile
       - docs/development/M0-01/report.md
       - docs/development/M0-01/environment.yaml
+      - docs/development/M0-01/cve-disposition.md
+      - docs/development/M0-01/remediation-comparison.md
+      - docs/development/M0-01/adr-014-proposal.md
       - docs/development/M0-01/evidence/commands.txt
       - docs/development/M0-01/evidence/MANIFEST.sha256
       - docs/development/M0-01/evidence/image-scan-summary.json
+      - docs/development/M0-01/evidence/alpine-python-expat.txt
+      - docs/development/M0-01/evidence/security-gate-tests.txt
+      - config/security/vulnerability-policy.yaml
+      - config/security/vulnerability-exceptions.yaml
       - docs/development/supply-chain/images.yaml
       - docs/development/supply-chain/ci-actions.yaml
       - docs/development/supply-chain/reports/python-audit.json
@@ -180,21 +187,32 @@ tasks:
       - docs/development/supply-chain/reports/image-scans/backend-arm64.sarif.json
       - docs/development/supply-chain/reports/image-scans/collector-arm64.sarif.json
       - docs/development/supply-chain/reports/image-scans/web-arm64.sarif.json
+      - docs/development/supply-chain/reports/image-scans/post-remediation/backend-arm64.sarif.json
+      - docs/development/supply-chain/reports/image-scans/post-remediation/collector-arm64.sarif.json
+      - docs/development/supply-chain/reports/image-scans/post-remediation/web-arm64.sarif.json
+      - docs/development/supply-chain/reports/image-scans/current/scan-manifest.json
+      - docs/development/supply-chain/reports/image-scans/current/backend-linux-arm64.sarif.json
+      - docs/development/supply-chain/reports/image-scans/current/collector-linux-arm64.sarif.json
+      - docs/development/supply-chain/reports/image-scans/current/web-linux-arm64.sarif.json
+      - docs/development/supply-chain/reports/security-gate-result.json
     acceptance:
       DEP-01: passed_for_linux_arm64_build_run_and_manifest_pin_scope
-      SEC-10: blocked_for_high_critical_images_and_upstream_code_reuse
+      SEC-10: passed_for_current_arm64_images_zero_critical_high
     verification:
       make_check: passed
+      make_release_check: passed
       offline_contracts: 3_passed
       dependency_audit: passed_zero_known_vulnerabilities
       sbom_and_license: passed
       arm64_build_and_smoke: passed
+      arm64_media_regression: passed
+      arm64_security_gate: passed_zero_critical_high
       amd64_build_and_smoke: not_run
       github_actions: configured_not_run
     limitations:
-      - Final arm64 images still report backend 7 high, collector 11 high/1 critical, and web 2 high.
-      - Debian expat/perl/speex, Ubuntu GStreamer, and Alpine musl/busybox fixes are not available in the current repositories; collector embedded Python SBOM records also require upstream/base triage.
+      - Final arm64 images report zero Critical/High; backend still has 39 Medium/5 Low, collector 207 Medium/17 Low. These remain in unfiltered reports.
       - douyin-monitor lacks a LICENSE and bili-video retains vulnerable production dependencies; no third-party source or dependency system was reused.
+      - PostgreSQL client tools were removed from the generic runtime; backup/recovery must provide a separately reviewed PG17 maintenance image in M5-01.
       - linux/amd64 was not built or run; only child digests were recorded.
       - No formal business API, authentication, production migration, real platform collection, AI call, or full Compose startup was implemented.
   M0-02:

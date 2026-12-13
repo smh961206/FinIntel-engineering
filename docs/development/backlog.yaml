@@ -111,7 +111,7 @@ tasks:
   - DEP-01
   - SEC-10
   approval: offline
-  status: blocked
+  status: passed
 - id: M0-02
   title: 数据库迁移及角色
   depends_on:
