@@ -1,5 +1,8 @@
 version: "1.0"
 status: BLOCKED_AWAITING_NEW_EXPLICIT_AUTHORIZATION
+superseded_by:
+  stage_b2: ../stage-b1-supplement/stage-b2-authorization-template.yaml
+  stage_b3: ../stage-b1-supplement/stage-b3-authorization-template.yaml
 approval:
   approved_by: null
   approval_reference: null

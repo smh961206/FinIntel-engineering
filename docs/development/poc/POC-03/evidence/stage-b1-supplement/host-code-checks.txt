@@ -1,0 +1,9 @@
+Command:
+./scripts/poc03_code_checks.sh
+
+Exit: 0
+Ruff: PASS
+Ruff format: PASS
+mypy strict: PASS
+pytest: 53 passed, 5 skipped, 15 subtests passed.
+The five skipped tests require Chromium and are executed in the network=none container gate.

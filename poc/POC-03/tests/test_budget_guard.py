@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +14,7 @@ from urllib.parse import urlsplit
 
 import pytest
 from finintel_poc03.budget_guard import (
+    CHROMIUM_NETWORK_SAFETY_ARGS,
     AllowedOrigin,
     BudgetDenied,
     BudgetedHttpClient,
@@ -36,10 +38,12 @@ class _ServerState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.hits: Counter[str] = Counter()
+        self.headers: dict[str, list[dict[str, str]]] = {}
 
-    def record(self, path: str) -> None:
+    def record(self, path: str, headers: dict[str, str]) -> None:
         with self.lock:
             self.hits[path] += 1
+            self.headers.setdefault(path, []).append(headers)
 
 
 class _TestServer(ThreadingHTTPServer):
@@ -52,7 +56,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         server = cast(_TestServer, self.server)
-        server.state.record(path)
+        server.state.record(path, {key.lower(): value for key, value in self.headers.items()})
         if path == "/ok":
             self._send(HTTPStatus.OK, b"ok", content_type="text/html")
         elif path == "/fail":
@@ -68,12 +72,43 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(HTTPStatus.FOUND)
             self.send_header("Location", f"http://localhost:{port}/ok")
             self.end_headers()
+        elif path == "/cross-redirect":
+            port = server.server_address[1]
+            self.send_response(HTTPStatus.FOUND)
+            self.send_header("Location", f"http://localhost:{port}/credential-target")
+            self.end_headers()
+        elif path == "/credential-target":
+            self._send(HTTPStatus.OK, b"credential target")
+        elif path == "/range":
+            payload = b"0123456789abcdef"
+            range_header = self.headers.get("Range", "")
+            start_text, end_text = range_header.removeprefix("bytes=").split("-", 1)
+            start = int(start_text)
+            end = min(int(end_text), len(payload) - 1)
+            body = payload[start : end + 1]
+            self.send_response(HTTPStatus.PARTIAL_CONTENT)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(payload)}")
+            self.end_headers()
+            self.wfile.write(body)
         elif path == "/media":
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/octet-stream")
             self.end_headers()
             for _ in range(8):
                 self.wfile.write(b"x" * 8)
+        elif path == "/media-slow":
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            try:
+                for _ in range(40):
+                    self.wfile.write(b"y" * 8)
+                    self.wfile.flush()
+                    time.sleep(0.03)
+            except BrokenPipeError:
+                return
         elif path == "/media-large":
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/octet-stream")
@@ -289,6 +324,47 @@ def test_redirect_outside_scope_is_blocked_before_target(
     assert server.state.hits["/ok"] == 0
 
 
+def test_cross_origin_redirect_does_not_forward_credentials(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    server, origin = local_server
+    port = server.server_address[1]
+    first = AllowedOrigin.parse(origin, allow_insecure_http_for_test=True)
+    second = AllowedOrigin.parse(
+        f"http://localhost:{port}",
+        allow_insecure_http_for_test=True,
+    )
+    policy = BudgetPolicy(
+        authorization_id="cross-origin-fixture",
+        approval_reference="tests:cross-origin",
+        allowed_origins=(first, second),
+        login_origins=(),
+        business_origins=(first, second),
+        valid_from=0,
+        valid_until=1_000,
+        total_request_limit=10,
+        business_request_limit=10,
+        login_request_limit=10,
+        navigation_request_limit=10,
+        static_request_limit=10,
+        media_request_limit=10,
+        media_byte_limit=100,
+    )
+    guard = _guard(tmp_path, policy)
+
+    with pytest.raises(BudgetDenied) as denied:
+        BudgetedHttpClient(guard).get(
+            f"{origin}/cross-redirect",
+            category=RequestCategory.BUSINESS_API,
+            headers={"Authorization": "Bearer MUST_NOT_FORWARD"},
+        )
+
+    assert denied.value.reason == DenialReason.TARGET_NOT_ALLOWED
+    assert server.state.hits["/cross-redirect"] == 1
+    assert server.state.hits["/credential-target"] == 0
+
+
 def test_new_context_and_process_instance_share_persistent_budget(
     tmp_path: Path,
     local_server: tuple[_TestServer, str],
@@ -330,7 +406,7 @@ def test_other_resource_with_static_suffix_is_not_unknown(
     tmp_path: Path,
     local_server: tuple[_TestServer, str],
 ) -> None:
-    _, origin = local_server
+    _server, origin = local_server
     guard = _guard(tmp_path, _policy(origin))
     request = cast(
         Request,
@@ -508,6 +584,139 @@ def test_media_download_stops_at_byte_limit(
     assert result.limit_reached is True
     assert destination.stat().st_size == 25
     assert guard.evidence()["usage"]["media_bytes"] == 25
+
+
+def test_range_media_download_counts_requested_bytes(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    server, origin = local_server
+    guard = _guard(
+        tmp_path,
+        _policy(origin, total=10, media_requests=4, media_bytes=100),
+    )
+    destination = tmp_path / "range.bin"
+
+    result = BudgetedMediaDownloader(guard).download(
+        f"{origin}/range",
+        destination,
+        byte_range=(2, 5),
+    )
+
+    assert result.bytes_written == 4
+    assert destination.read_bytes() == b"2345"
+    assert server.state.headers["/range"][0]["range"] == "bytes=2-5"
+    assert guard.evidence()["usage"]["media_bytes"] == 4
+
+
+def test_concurrent_media_streams_share_one_byte_budget(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    server, origin = local_server
+    guard = _guard(
+        tmp_path,
+        _policy(origin, total=10, media_requests=10, media_bytes=40),
+    )
+
+    def download(index: int) -> tuple[int, str | None]:
+        try:
+            result = BudgetedMediaDownloader(guard, chunk_bytes=8).download(
+                f"{origin}/media",
+                tmp_path / f"concurrent-{index}.bin",
+            )
+            return result.bytes_written, None
+        except BudgetDenied as exc:
+            return 0, exc.reason.value
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        outcomes = list(executor.map(download, range(4)))
+    written = [item[0] for item in outcomes]
+
+    sizes = {path.name: path.stat().st_size for path in tmp_path.glob("concurrent-*.bin")}
+    assert sum(written) <= 40
+    assert sum(sizes.values()) == 40
+    assert server.state.hits["/media"] == 4
+    assert guard.evidence()["usage"]["media_bytes"] == 40
+
+
+def test_revocation_interrupts_inflight_media_download(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    _, origin = local_server
+    guard = _guard(
+        tmp_path,
+        _policy(origin, total=10, media_requests=4, media_bytes=1_000),
+    )
+    destination = tmp_path / "interrupted.bin"
+    errors: list[DenialReason] = []
+
+    def download() -> None:
+        try:
+            BudgetedMediaDownloader(guard, chunk_bytes=8).download(
+                f"{origin}/media-slow",
+                destination,
+            )
+        except BudgetDenied as exc:
+            errors.append(exc.reason)
+
+    thread = threading.Thread(target=download)
+    thread.start()
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        if destination.exists() and destination.stat().st_size >= 16:
+            break
+        time.sleep(0.02)
+    guard.revoke()
+    thread.join(timeout=5)
+
+    assert thread.is_alive() is False
+    assert errors == [DenialReason.GUARD_CLOSED]
+    assert 0 < destination.stat().st_size < 320
+
+
+def test_expiry_interrupts_inflight_media_download(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    _, origin = local_server
+    now = [100.0]
+    policy = _policy(
+        origin,
+        total=10,
+        media_requests=4,
+        media_bytes=1_000,
+        valid_until=120,
+    )
+    ledger = SQLiteBudgetLedger(tmp_path / "budget.sqlite3")
+    ledger.create_authorization(policy, now=now[0])
+    guard = RequestBudgetGuard(ledger, policy.authorization_id, clock=lambda: now[0])
+    destination = tmp_path / "expired.bin"
+    errors: list[DenialReason] = []
+
+    def download() -> None:
+        try:
+            BudgetedMediaDownloader(guard, chunk_bytes=8).download(
+                f"{origin}/media-slow",
+                destination,
+            )
+        except BudgetDenied as exc:
+            errors.append(exc.reason)
+
+    thread = threading.Thread(target=download)
+    thread.start()
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        if destination.exists() and destination.stat().st_size >= 16:
+            break
+        time.sleep(0.02)
+    now[0] = 121.0
+    thread.join(timeout=5)
+
+    assert thread.is_alive() is False
+    assert errors == [DenialReason.AUTHORIZATION_EXPIRED]
+    assert 0 < destination.stat().st_size < 320
 
 
 def test_known_media_length_over_limit_is_not_read_or_written(
@@ -704,6 +913,80 @@ def test_playwright_api_context_redirect_is_preflighted(
         playwright.stop()
 
 
+def test_playwright_api_context_has_no_hidden_retry(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    server, origin = local_server
+    guard = _guard(tmp_path, _policy(origin, total=3, business=3))
+    playwright = sync_playwright().start()
+    try:
+        browser = guarded_browser_launch(playwright)
+    except PlaywrightError as exc:
+        playwright.stop()
+        pytest.skip(f"Playwright Chromium unavailable: {type(exc).__name__}")
+    try:
+        context = guarded_browser_context(browser, guard)
+        response = BudgetedPlaywrightApiClient(context.request, guard).get(
+            f"{origin}/fail",
+            category=RequestCategory.BUSINESS_API,
+        )
+        assert response.status == 500
+        assert server.state.hits["/fail"] == 1
+        assert guard.evidence()["usage"]["business_requests"] == 1
+        context.close()
+    finally:
+        browser.close()
+        playwright.stop()
+
+
+def test_playwright_cross_origin_redirect_fails_closed(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    server, origin = local_server
+    port = server.server_address[1]
+    first = AllowedOrigin.parse(origin, allow_insecure_http_for_test=True)
+    second = AllowedOrigin.parse(
+        f"http://localhost:{port}",
+        allow_insecure_http_for_test=True,
+    )
+    policy = BudgetPolicy(
+        authorization_id="browser-cross-origin",
+        approval_reference="tests:browser-cross-origin",
+        allowed_origins=(first, second),
+        login_origins=(),
+        business_origins=(first, second),
+        valid_from=0,
+        valid_until=1_000,
+        total_request_limit=10,
+        business_request_limit=10,
+        login_request_limit=10,
+        navigation_request_limit=10,
+        static_request_limit=10,
+        media_request_limit=10,
+        media_byte_limit=100,
+    )
+    guard = _guard(tmp_path, policy)
+    playwright = sync_playwright().start()
+    try:
+        browser = guarded_browser_launch(playwright)
+    except PlaywrightError as exc:
+        playwright.stop()
+        pytest.skip(f"Playwright Chromium unavailable: {type(exc).__name__}")
+    try:
+        context = guarded_browser_context(browser, guard)
+        page = context.new_page()
+        with pytest.raises(PlaywrightError):
+            page.goto(f"{origin}/cross-redirect", wait_until="load")
+        assert guard.closed_reason == DenialReason.TARGET_NOT_ALLOWED
+        assert server.state.hits["/cross-redirect"] == 1
+        assert server.state.hits["/credential-target"] == 0
+    finally:
+        browser.close()
+        playwright.stop()
+
+
 def test_new_playwright_context_does_not_reset_persistent_budget(
     tmp_path: Path,
     local_server: tuple[_TestServer, str],
@@ -735,3 +1018,11 @@ def test_new_playwright_context_does_not_reset_persistent_budget(
     finally:
         browser.close()
         playwright.stop()
+
+
+def test_chromium_network_background_channels_are_disabled() -> None:
+    args = " ".join(CHROMIUM_NETWORK_SAFETY_ARGS)
+    assert "--disable-background-networking" in args
+    assert "--disable-features=NetworkPrediction,Prerender2,SpeculationRulesPrefetch" in args
+    assert "--disable-preconnect" in args
+    assert "--disable-sync" in args

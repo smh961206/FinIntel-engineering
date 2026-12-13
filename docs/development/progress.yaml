@@ -1,5 +1,5 @@
-version: '2.1'
-note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 budget guard passed offline and Stage B2 captured a bounded real Douyin FLV stream while Bilibili live remained blocked; full ADR-013 media and remaining acceptance gates are unresolved; M0-01, M0-02 and M0-03 passed on linux/arm64; M0-04 is integrated with M0-03 and passed the real Nginx/PG17/Procrastinate Compose E2E plus its original 42-test scope.
+version: '2.2'
+note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 budget guard and supplemental offline gates passed; ADR-015 awaits formal user approval; Stage B2/B3 real tests require separate new authorizations; full ADR-013 and remaining acceptance gates are unresolved; M0-01 through M0-04 passed on linux/arm64.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -122,6 +122,8 @@ tasks:
       - docs/development/poc/POC-03/stage-b1-report.md
       - docs/development/poc/POC-03/adr-015-proposal.md
       - docs/development/poc/POC-03/stage-b2-b3-plan.md
+      - docs/development/poc/POC-03/stage-b2-authorization-checklist.md
+      - docs/development/poc/POC-03/stage-b3-authorization-checklist.md
       - docs/development/poc/POC-03/real-authorization-checklist-stage-b2-b3.md
       - docs/development/poc/POC-03/evidence/stage-a-summary.json
       - docs/development/poc/POC-03/evidence/container-summary.json
@@ -156,6 +158,10 @@ tasks:
       - docs/development/poc/POC-03/evidence/stage-b1/fault-injection-matrix.md
       - docs/development/poc/POC-03/evidence/stage-b1/container-restart/final-result.json
       - docs/development/poc/POC-03/evidence/stage-b1/security/image-critical-high.sarif.json
+      - docs/development/poc/POC-03/evidence/stage-b1-supplement/summary.json
+      - docs/development/poc/POC-03/evidence/stage-b1-supplement/checks.md
+      - docs/development/poc/POC-03/evidence/stage-b1-supplement/container/pytest.txt
+      - docs/development/poc/POC-03/evidence/stage-b1-supplement/security/image-critical-high.sarif.json
       - docs/development/poc/POC-03/evidence/stage-b2/report.md
       - docs/development/poc/POC-03/evidence/stage-b2/stage-b2-summary.json
       - docs/development/poc/POC-03/evidence/stage-b2/runtime/douyin-live-capture.json
@@ -202,6 +208,19 @@ tasks:
       high_critical_findings: 0
       tests: pytest_45_plus_11_subtests_in_container
       historical_stage_b_budget_fail_preserved: true
+      supplement:
+        status: passed_real_test_readiness_checks_offline
+        image_digest: sha256:7105206aa0e490218bbc0729cab3306e24aad8e28f8a0c5bc9132744534c89f3
+        host_tests: pytest_53_passed_5_skipped
+        container_tests: pytest_58_passed_15_subtests
+        hidden_retry: passed
+        redirect_hop_checks: passed
+        cross_origin_credentials: passed_deny_before_target
+        browser_background_network: passed_disabled
+        ffmpeg_direct_connection: passed_absent_formal_gate_retained
+        unknown_length_range_concurrent_media: passed
+        expiry_revocation_inflight_termination: passed
+        high_critical_findings: 0
     stage_b2:
       status: partial_pass_bilibili_live_api_observed_media_domain_blocked_douyin_flv_captured
       bilibili_room: https://live.bilibili.com/7777
@@ -227,6 +246,16 @@ tasks:
       content_interface_reference: partial_pass_cap07
       mkv_stream_copy: not_tested
       reference_commit: add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a
+      reauthorization_status: required_separate_stage_b2
+    stage_b2_reauthorization:
+      status: blocked_awaiting_new_explicit_authorization
+      reuse_previous_authorization: false
+      target_scope: two_platform_real_live_and_adr013
+      checklist: docs/development/poc/POC-03/stage-b2-authorization-checklist.md
+    stage_b3:
+      status: blocked_awaiting_new_explicit_authorization
+      scope: bilibili_parts_subtitles_pagination_douyin_image_text_article_incremental_auth_failure
+      checklist: docs/development/poc/POC-03/stage-b3-authorization-checklist.md
     acceptance:
       CAP-01: partial_pass_real_login_encrypted_state_restart_identity_expiry_not_tested
       CAP-02: partial_pass_bilibili_7777_official_live_api_observed_media_cdn_not_authorized_douyin_real_flv_bounded_capture
@@ -246,6 +275,8 @@ tasks:
       - Stage B2 reused both encrypted sessions; Douyin returned a real FLV stream with H.264/AAC, captured to the 20 MiB safety limit.
       - The 20 MiB FLV tail is truncated at the limit; whole-file decode, five-minute capture, 60-second MKV stream copy and real ASR are not asserted.
       - Real Cookie expiry, permission denial, linux/amd64 and 72-hour platform behavior remain for later authorized work/M5.
+      - ADR-015 remains proposed pending user approval; POC SQLite is not a product business database.
+      - Stage B2 and B3 must each obtain a new explicit authorization; previous windows are exhausted and must not be reused.
   POC-04:
     status: not_started
     evidence: []

@@ -76,6 +76,12 @@ Stage B1 只在本地验证请求预算组件，不改变上述真实平台结�
 `docs/development/poc/POC-03/stage-b1-report.md`、ADR-015 提案和 Stage B2/B3
 复测授权清单。真实平台复测保持 `BLOCKED_AWAITING_NEW_EXPLICIT_AUTHORIZATION`。
 
+真实测试前补充门禁覆盖隐藏重试、逐跳重定向、跨域凭证隔离、浏览器后台网络、
+FFmpeg 出口约束、Range、并发媒体和在途撤销/过期。Stage B2、B3 使用彼此独立的授权：
+
+- `docs/development/poc/POC-03/stage-b2-authorization-checklist.md`
+- `docs/development/poc/POC-03/stage-b3-authorization-checklist.md`
+
 内容列表、详情、分页和图文/文章候选接口及许可证门禁见
 `docs/development/poc/POC-03/evidence/stage-b2/capture-interface-reference.md`；
 这些是 POC 候选契约，不代表 M1/M2 已实现或平台 API 已稳定兼容。

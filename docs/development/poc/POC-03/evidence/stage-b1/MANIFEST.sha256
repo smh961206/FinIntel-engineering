@@ -22,5 +22,5 @@ edc30689f9fd3dc494be14b82b3b560778897cff7435d2cc81d54f1829d5038d  ./offline-cont
 44448ee6a8d53b6423d67ed2244d9b4b7719a48dca3dfed41193599fecf458ad  ./security/image-critical-high.sarif.json
 c987f6c23813ee3acdc06ab1d0cb28e35a5e5cd6d7321e32762975fda76821b7  ./security/image-identity.txt
 1c984d2cb735646e9a95f8d27ea498c49243d32bacbf051609892ec6741c99e3  ./security/result.txt
-1285c8dc6414e0ae38405356d86b877bf4524c720fe36f42c3fbf5801f548118  ./stage-b2-b3-authorization-template.yaml
+c6a36cf02a0e7b9346bdb37424d9aff63d088318404e1c73468b078d09e2cc0a  ./stage-b2-b3-authorization-template.yaml
 eff9e9157181d1b41e91a123d15154ae5e7613f9907111fa8539322ec4824902  ./test-summary.json

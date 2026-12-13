@@ -289,7 +289,29 @@ CDN 重定向到 `18803b4d1109f2c02fdf2e62a7e4cc5d.v.smtcdns.net` 后由预算�
 
 流选择语义参考 `ihmily/DouyinLiveRecorder` 的 MIT commit `add187f8…/src/stream.py`，仅参考逻辑，不复制源码或依赖。真实 CDN、编码和单流获取为 PASS 子集；不得外推为完整 ADR-013 录制通过。
 
-最终无网络容器回归为 `49 passed, 11 subtests passed`。最终 linux/arm64
-测试镜像与安全扫描镜像使用同一平台镜像层和配置；安全扫描
-High/Critical 为 0。跨容器预算门禁在 299 次预占后只允许最后 1 次请求，
-15 次并发请求被拒绝，本地服务总命中数为 300。
+## 13. Stage B1 架构收敛与后续复测准备
+
+ADR-015 已收敛为待用户正式确认的提案：
+
+- POC 继续使用 SQLite 持久预算账本。
+- 正式 FinIntel 使用 PostgreSQL 事务化预算账本，不新增 SQLite 业务数据库。
+- 所有外部请求必须在发送前完成授权、分类额度、总额度及频率检查。
+- 正式 FFmpeg 媒体访问必须保持在受控网络出口和流式字节预算内。
+- 历史 `777/300`、`574/300` 超限记录永久保留，不得重新分类抹除。
+
+离线补充门禁验证了隐藏重试、逐跳重定向、跨域凭证隔离、浏览器后台网络、Service
+Worker/Worker/WebRTC/WebTransport/WebSocket、Range、未知长度、并发媒体流、累计字节、
+授权过期/撤销及在途媒体终止。Stage B 代码当前没有 FFmpeg/subprocess 直接网络路径；
+正式 Recorder 的 FFmpeg 出口仍是单独门禁。
+
+Stage B2 和 B3 必须分别申请新授权，旧授权不得延续：
+
+- `stage-b2-authorization-checklist.md`：两平台真实直播与 ADR-013 兼容验证。
+- `stage-b3-authorization-checklist.md`：分 P、字幕、分页、图文文章、增量与授权失效恢复。
+
+本指令不构成真实平台访问授权。POC-03 继续保持 `IN_PROGRESS`。
+
+历史 Stage B2 无网络容器回归保留为 `49 passed, 11 subtests passed`。本轮补充门禁
+使用 linux/arm64 镜像 `sha256:7105206a…`，容器 pytest 为
+`58 passed, 15 subtests passed`，High/Critical 为 0。跨容器预算门禁在 299 次预占后
+只允许最后 1 次请求，15 次并发请求被拒绝，本地服务总命中数为 300。

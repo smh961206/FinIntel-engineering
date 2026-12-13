@@ -1,0 +1,40 @@
+version: "1.0"
+stage: B3
+status: BLOCKED_AWAITING_NEW_EXPLICIT_AUTHORIZATION
+approval:
+  approved_by: null
+  approval_reference: null
+  approved_at: null
+targets:
+  bilibili_creator_url: null
+  douyin_creator_url: null
+limits:
+  recent_publications: 5
+  videos: 2
+  image_text: 2
+  articles: 2
+  total_requests: null
+  login_requests: null
+  business_requests: null
+  navigation_requests: null
+  static_resources: null
+  media_requests: null
+  media_bytes: null
+  media_hosts: []
+  test_duration_hours: null
+  media_retention_hours: null
+content:
+  bilibili_video_parts: null
+  bilibili_subtitles: null
+  bilibili_articles: null
+  douyin_image_text: null
+  douyin_articles: null
+  incremental_cursor: null
+  revocable_test_identity: null
+security:
+  manual_qr_only: true
+  encrypted_storage_state: true
+  platform_write_operations: false
+  bypass_captcha_access_control_or_drm: false
+  disable_tls_verification: false
+  automatic_authorization_extension: false

@@ -6,6 +6,13 @@
 
 阶段B旧授权、旧请求额度和旧目标范围均不自动延续。以下字段必须由用户重新填写并明确批准后，才能创建预算授权或访问真实平台。
 
+Stage B2 和 Stage B3 必须分别申请独立授权，使用不同 authorization ID 和有效期：
+
+- [Stage B2 授权清单](stage-b2-authorization-checklist.md)
+- [Stage B3 授权清单](stage-b3-authorization-checklist.md)
+
+本文件仅保留两阶段共同的安全底线。
+
 ## 1. 平台与目标
 
 - [ ] B站目标账号/空间/直播间：

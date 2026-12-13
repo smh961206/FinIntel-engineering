@@ -279,6 +279,27 @@ Evidence:
 - docs/development/poc/POC-03/evidence/stage-b2/security/final-runtime/
 - docs/development/poc/POC-03/evidence/stage-b2/budget-container/
 
+POC-03 Stage B1 supplemental offline gate (2026-12-14 Asia/Shanghai)
+
+Scope: local HTTP and synthetic Playwright only; no real platform access.
+Host: Ruff/format/mypy PASS; pytest 53 passed, 5 skipped, 15 subtests passed.
+Container: network=none; pytest 58 passed, 15 subtests passed.
+Image: finintel-poc03:stage-b1-supplement2 sha256:7105206aa0e490218bbc0729cab3306e24aad8e28f8a0c5bc9132744534c89f3.
+Docker Scout High+Critical findings: 0.
+
+Additional checks:
+- Playwright route.fetch and APIRequestContext explicitly max_retries=0.
+- HTTP Client has no hidden redirect handler; explicit retries and redirect hops reserve each request.
+- Cross-origin redirects are denied before target connection; Authorization/Cookie not forwarded.
+- Unknown-length media, Range and four concurrent media streams share one atomic byte budget.
+- Revocation and expiry interrupt in-flight media streams.
+- Browser background networking/preconnect/sync disabled; Service Worker/Worker/WebRTC/WebTransport/Beacon/WebSocket blocked.
+- Stage B code contains no direct FFmpeg/subprocess network path; formal FFmpeg egress remains a required gate.
+- Test server hits: total quota 300; concurrent final slot total 300; explicit retry 3; Range body 4 bytes; concurrent media total 40 bytes.
+
+Evidence:
+- docs/development/poc/POC-03/evidence/stage-b1-supplement/
+
 POC-03 Stage B1 request-budget guard update (2026-12-13)
 
 [Scope]
@@ -355,3 +376,13 @@ Evidence:
 
 NOT RUN in Stage B1: real platform requests, real live media, real Cookie expiry/permission denial,
 AI cost ledger, financial tool quota, production PostgreSQL audit migration or AMD64 runtime.
+
+POC-03 final merged baseline regression (2026-12-14)
+
+HEAD before POC-03 archive commit: 0df7081
+M0-03 and M0-04 are integrated; no independent-worktree result is substituted.
+./scripts/poc00_offline_check.sh: exit 0
+32 schemas, 24 templates, 14 tools, 16 valid + 2 invalid schema fixtures.
+OpenAPI internal lint, 14 workflows, 32 SSE topics and 84 confirmed ARCH decisions passed.
+Backlog: 35 tasks, 14 ADRs, progress={in_progress:1, not_started:27, passed:7}.
+Docker Compose config --quiet: exit 0.

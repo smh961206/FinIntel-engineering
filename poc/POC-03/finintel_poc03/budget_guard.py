@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NoReturn, cast
 from urllib.error import HTTPError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import (
@@ -246,6 +246,20 @@ def _normalized_target(url: str) -> tuple[Any, str, str]:
     fingerprint_input = f"{parsed.scheme.lower()}://{host}:{port}{parsed.path or '/'}"
     fingerprint = hashlib.sha256(fingerprint_input.encode()).hexdigest()
     return parsed, host, fingerprint
+
+
+def _origin_key(url: str) -> tuple[str, str, int]:
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() not in DEFAULT_PORTS:
+        raise BudgetDenied(DenialReason.TARGET_NOT_ALLOWED)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        raise BudgetDenied(DenialReason.TARGET_NOT_ALLOWED)
+    try:
+        port = parsed.port or DEFAULT_PORTS[parsed.scheme.lower()]
+    except ValueError as exc:
+        raise BudgetDenied(DenialReason.TARGET_NOT_ALLOWED) from exc
+    return parsed.scheme.lower(), host, port
 
 
 class SQLiteBudgetLedger:
@@ -866,6 +880,52 @@ class RequestBudgetGuard:
             self.closed_reason = DenialReason.STORAGE_FAILURE
             raise BudgetDenied(DenialReason.STORAGE_FAILURE) from exc
 
+    @property
+    def is_closed(self) -> bool:
+        return self.closed_reason is not None
+
+    def check_active(self, *, allow_inflight_after_quota_close: bool = False) -> None:
+        if self.closed_reason is not None and not (
+            allow_inflight_after_quota_close
+            and self.closed_reason
+            in {
+                DenialReason.TOTAL_QUOTA_EXHAUSTED,
+                DenialReason.CATEGORY_QUOTA_EXHAUSTED,
+                DenialReason.MEDIA_BYTES_EXHAUSTED,
+            }
+        ):
+            raise BudgetDenied(DenialReason.GUARD_CLOSED)
+        snapshot = self.ledger.snapshot(self.authorization_id)
+        if snapshot.get("status") == "NOT_FOUND":
+            self.close(DenialReason.AUTHORIZATION_NOT_FOUND)
+            raise BudgetDenied(DenialReason.AUTHORIZATION_NOT_FOUND)
+        now = self.clock()
+        reason: DenialReason | None = None
+        if bool(snapshot["revoked"]):
+            reason = DenialReason.AUTHORIZATION_REVOKED
+        elif now < float(snapshot["valid_from"]):
+            reason = DenialReason.AUTHORIZATION_NOT_YET_VALID
+        elif now >= float(snapshot["valid_until"]):
+            reason = DenialReason.AUTHORIZATION_EXPIRED
+        if reason is not None:
+            self.close(reason)
+            raise BudgetDenied(reason)
+
+    def deny_request(
+        self,
+        *,
+        url: str,
+        category: RequestCategory,
+        reason: DenialReason,
+    ) -> NoReturn:
+        _, host, fingerprint = _normalized_target(url)
+        self._deny_and_close(
+            category=category,
+            host=host,
+            request_fingerprint=fingerprint,
+            reason=reason,
+        )
+
     def _policy_categories(
         self,
     ) -> dict[str, tuple[AllowedOrigin, ...]]:
@@ -881,7 +941,7 @@ class RequestBudgetGuard:
         request_fingerprint: str,
         reason: DenialReason,
         close: bool = True,
-    ) -> None:
+    ) -> NoReturn:
         if close:
             self.closed_reason = reason
         self.ledger.record_denial(
@@ -953,12 +1013,6 @@ class RequestBudgetGuard:
             if category == RequestCategory.MEDIA:
                 route.abort("blockedbyclient")
                 return
-            parsed = urlsplit(request.url)
-            if category == RequestCategory.LOGIN or parsed.path.startswith(
-                ("/passport/", "/login/", "/webcast/")
-            ):
-                route.continue_()
-                return
             current_url = request.url
             for redirect_count in range(11):
                 if redirect_count:
@@ -969,13 +1023,24 @@ class RequestBudgetGuard:
                             category=category,
                         )
                     )
-                response = route.fetch(url=current_url, max_redirects=0)
+                response = route.fetch(
+                    url=current_url,
+                    max_redirects=0,
+                    max_retries=0,
+                )
                 if response.status in {301, 302, 303, 307, 308}:
                     location = response.headers.get("location")
                     response.dispose()
                     if not location or request.method.upper() not in {"GET", "HEAD"}:
                         raise BudgetDenied(DenialReason.UNCONTROLLED_CHANNEL)
-                    current_url = urljoin(current_url, location)
+                    redirected_url = urljoin(current_url, location)
+                    if _origin_key(redirected_url) != _origin_key(current_url):
+                        self.deny_request(
+                            url=redirected_url,
+                            category=category,
+                            reason=DenialReason.TARGET_NOT_ALLOWED,
+                        )
+                    current_url = redirected_url
                     if redirect_count >= 10:
                         raise BudgetDenied(DenialReason.UNCONTROLLED_CHANNEL)
                     continue
@@ -1120,11 +1185,11 @@ class BudgetedHttpClient:
                     response_headers = {
                         key.lower(): value for key, value in response.headers.items()
                     }
-                    body = response.read(self.max_response_bytes + 1)
+                    body = self._read_bounded(response)
             except HTTPError as exc:
                 status = int(exc.code)
                 response_headers = {key.lower(): value for key, value in exc.headers.items()}
-                body = exc.read(self.max_response_bytes + 1)
+                body = self._read_bounded(exc)
             except OSError as exc:
                 raise BudgetedTransportError() from exc
             if len(body) > self.max_response_bytes:
@@ -1133,7 +1198,14 @@ class BudgetedHttpClient:
                 location = response_headers.get("location")
                 if not location:
                     raise ValueError("redirect response omitted Location")
-                current = urljoin(current, location)
+                redirected_url = urljoin(current, location)
+                if _origin_key(redirected_url) != _origin_key(current):
+                    self.guard.deny_request(
+                        url=redirected_url,
+                        category=category,
+                        reason=DenialReason.TARGET_NOT_ALLOWED,
+                    )
+                current = redirected_url
                 if redirect_count >= self.max_redirects:
                     raise ValueError("redirect limit exceeded")
                 continue
@@ -1144,6 +1216,18 @@ class BudgetedHttpClient:
                 redirect_count=redirect_count,
             )
         raise AssertionError("redirect loop exhausted")
+
+    def _read_bounded(self, stream: Any) -> bytes:
+        chunks: list[bytes] = []
+        remaining = self.max_response_bytes + 1
+        while remaining > 0:
+            self.guard.check_active(allow_inflight_after_quota_close=True)
+            chunk = stream.read(min(64 * 1024, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        return b"".join(chunks)
 
 
 class BudgetedPlaywrightApiClient:
@@ -1182,6 +1266,7 @@ class BudgetedPlaywrightApiClient:
                     current,
                     headers=dict(headers or {}),
                     max_redirects=0,
+                    max_retries=0,
                     timeout=self.timeout_ms,
                 )
             except PlaywrightError as exc:
@@ -1192,7 +1277,14 @@ class BudgetedPlaywrightApiClient:
                 response.dispose()
                 if not location:
                     raise ValueError("redirect response omitted Location")
-                current = urljoin(current, location)
+                redirected_url = urljoin(current, location)
+                if _origin_key(redirected_url) != _origin_key(current):
+                    self.guard.deny_request(
+                        url=redirected_url,
+                        category=category,
+                        reason=DenialReason.TARGET_NOT_ALLOWED,
+                    )
+                current = redirected_url
                 if redirect_count >= self.max_redirects:
                     raise ValueError("redirect limit exceeded")
                 continue
@@ -1290,8 +1382,19 @@ class BudgetedMediaDownloader:
         self.chunk_bytes = chunk_bytes
 
     def download(
-        self, url: str, destination: Path, *, headers: Mapping[str, str] | None = None
+        self,
+        url: str,
+        destination: Path,
+        *,
+        headers: Mapping[str, str] | None = None,
+        byte_range: tuple[int, int] | None = None,
     ) -> MediaDownloadResult:
+        request_headers = dict(headers or {})
+        if byte_range is not None:
+            start, end = byte_range
+            if start < 0 or end < start:
+                raise ValueError("invalid byte range")
+            request_headers["Range"] = f"bytes={start}-{end}"
         current = url
         for redirect_count in range(self.max_redirects + 1):
             self.guard.reserve(
@@ -1301,7 +1404,7 @@ class BudgetedMediaDownloader:
                     category=RequestCategory.MEDIA,
                 )
             )
-            request = UrlRequest(current, headers=dict(headers or {}), method="GET")
+            request = UrlRequest(current, headers=request_headers, method="GET")
             try:
                 response = _http_opener().open(request, timeout=self.timeout_s)
             except HTTPError as exc:
@@ -1309,7 +1412,14 @@ class BudgetedMediaDownloader:
                     location = exc.headers.get("Location")
                     if not location:
                         raise ValueError("media redirect omitted Location") from exc
-                    current = urljoin(current, location)
+                    redirected_url = urljoin(current, location)
+                    if _origin_key(redirected_url) != _origin_key(current):
+                        self.guard.deny_request(
+                            url=redirected_url,
+                            category=RequestCategory.MEDIA,
+                            reason=DenialReason.TARGET_NOT_ALLOWED,
+                        )
+                    current = redirected_url
                     if redirect_count >= self.max_redirects:
                         raise ValueError("media redirect limit exceeded") from exc
                     continue
@@ -1322,7 +1432,14 @@ class BudgetedMediaDownloader:
                     location = response.headers.get("Location")
                     if not location:
                         raise ValueError("media redirect omitted Location")
-                    current = urljoin(current, location)
+                    redirected_url = urljoin(current, location)
+                    if _origin_key(redirected_url) != _origin_key(current):
+                        self.guard.deny_request(
+                            url=redirected_url,
+                            category=RequestCategory.MEDIA,
+                            reason=DenialReason.TARGET_NOT_ALLOWED,
+                        )
+                    current = redirected_url
                     if redirect_count >= self.max_redirects:
                         raise ValueError("media redirect limit exceeded")
                     continue
@@ -1354,18 +1471,36 @@ class BudgetedMediaDownloader:
                 self.guard.close_for_media_limit(str(response.url))
                 raise BudgetDenied(DenialReason.MEDIA_BYTES_EXHAUSTED)
             self.guard.reserve_media_bytes(content_length)
-            body = response.read(content_length)
-            self.guard.release_media_bytes(content_length - len(body))
-            destination.write_bytes(body)
+            bytes_written = 0
+            reserved_remaining = content_length
+            with destination.open("wb") as handle:
+                while reserved_remaining > 0:
+                    try:
+                        self.guard.check_active(allow_inflight_after_quota_close=True)
+                    except BudgetDenied:
+                        self.guard.release_media_bytes(reserved_remaining)
+                        raise
+                    chunk = response.read(min(self.chunk_bytes, reserved_remaining))
+                    if not chunk:
+                        self.guard.release_media_bytes(reserved_remaining)
+                        break
+                    handle.write(chunk)
+                    handle.flush()
+                    bytes_written += len(chunk)
+                    reserved_remaining -= len(chunk)
+            snapshot = self.guard.evidence()
+            usage = cast(dict[str, int], snapshot["usage"])
+            limits = cast(dict[str, int], snapshot["limits"])
             return MediaDownloadResult(
                 path=destination,
-                bytes_written=len(body),
+                bytes_written=bytes_written,
                 redirect_count=redirect_count,
-                limit_reached=len(body) == int(limits["media_bytes"]),
+                limit_reached=int(usage["media_bytes"]) == int(limits["media_bytes"]),
             )
         bytes_written = 0
         with destination.open("wb") as handle:
             while remaining > 0:
+                self.guard.check_active(allow_inflight_after_quota_close=True)
                 reserve_size = min(self.chunk_bytes, remaining)
                 self.guard.reserve_media_bytes(reserve_size)
                 chunk = response.read(reserve_size)
@@ -1374,6 +1509,7 @@ class BudgetedMediaDownloader:
                     break
                 self.guard.release_media_bytes(reserve_size - len(chunk))
                 handle.write(chunk)
+                handle.flush()
                 bytes_written += len(chunk)
                 remaining -= len(chunk)
         limit_reached = remaining == 0

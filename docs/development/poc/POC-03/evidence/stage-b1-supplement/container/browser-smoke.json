@@ -1,0 +1,7 @@
+{
+  "browser": "Chromium via Playwright",
+  "observed_at": "2026-12-13T17:05:42.032440+00:00",
+  "page_text": "POC-03 sandbox",
+  "real_platform_url_opened": false,
+  "sandbox_disabled": false
+}

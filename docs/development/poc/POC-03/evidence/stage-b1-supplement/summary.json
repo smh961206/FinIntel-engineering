@@ -1,0 +1,62 @@
+{
+  "stage": "B1-supplement",
+  "real_platform_access": false,
+  "container_restart_reverified": true,
+  "host_tests": {
+    "passed": 53,
+    "skipped": 5,
+    "subtests_passed": 15
+  },
+  "container_tests": {
+    "passed": 58,
+    "subtests_passed": 15,
+    "failed": 0
+  },
+  "image": {
+    "tag": "finintel-poc03:stage-b1-supplement2",
+    "digest": "sha256:7105206aa0e490218bbc0729cab3306e24aad8e28f8a0c5bc9132744534c89f3",
+    "platform": "linux/arm64",
+    "high_critical_findings": 0
+  },
+  "checks": {
+    "playwright_hidden_retry": "PASS",
+    "api_request_context_hidden_retry": "PASS",
+    "http_hidden_retry": "PASS",
+    "redirect_each_hop": "PASS",
+    "cross_origin_credentials": "PASS_DENIED_BEFORE_TARGET",
+    "browser_background_network": "PASS_DISABLED",
+    "service_worker_and_workers": "PASS_DISABLED",
+    "webrtc_webtransport_beacon": "PASS_DISABLED",
+    "websocket": "PASS_BLOCKED",
+    "ffmpeg_direct_connection": "PASS_ABSENT_FORMAL_GATE_RETAINED",
+    "unknown_length_media": "PASS",
+    "concurrent_media_streams": "PASS",
+    "range_requests": "PASS",
+    "cumulative_media_bytes": "PASS",
+    "expiry_inflight_termination": "PASS",
+    "revocation_inflight_termination": "PASS",
+    "server_hit_accounting": "PASS"
+  },
+  "measured_test_server_results": {
+    "total_quota_server_hits": 300,
+    "concurrent_last_slot_server_hits": 300,
+    "explicit_retry_server_hits": 3,
+    "range_response_bytes": 4,
+    "concurrent_media_total_bytes": 40
+  },
+  "container_restart": {
+    "pre_restart_requests": 299,
+    "post_restart_concurrent_attempts": 16,
+    "allowed": 1,
+    "denied": 15,
+    "server_hits": 300,
+    "ledger_total_requests": 300
+  },
+  "historical_budget_failure": {
+    "bilibili": "777/300",
+    "douyin": "574/300",
+    "preserved": true
+  },
+  "poc03_status": "IN_PROGRESS",
+  "next": "SEPARATE_STAGE_B2_AND_B3_AUTHORIZATION_REQUIRED"
+}

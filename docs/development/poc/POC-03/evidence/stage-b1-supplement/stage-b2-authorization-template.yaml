@@ -1,0 +1,38 @@
+version: "1.0"
+stage: B2
+status: BLOCKED_AWAITING_NEW_EXPLICIT_AUTHORIZATION
+approval:
+  approved_by: null
+  approval_reference: null
+  approved_at: null
+targets:
+  bilibili_live_url: null
+  douyin_live_url: null
+limits:
+  live_sessions_per_platform: 1
+  live_recording_minutes: null
+  total_requests: null
+  login_requests: null
+  business_requests: null
+  navigation_requests: null
+  static_resources: null
+  media_requests: null
+  media_bytes: null
+  media_hosts: []
+  range_requests: null
+  concurrent_media_streams: null
+  test_duration_hours: null
+  media_retention_hours: null
+adr_013:
+  single_upstream_connection: null
+  mkv_stream_copy_60s: null
+  ts_spool_6s: null
+  independent_audio_worker: null
+  pcm16_16khz_mono_30s: null
+security:
+  manual_qr_only: true
+  encrypted_storage_state: true
+  platform_write_operations: false
+  bypass_captcha_access_control_or_drm: false
+  disable_tls_verification: false
+  automatic_authorization_extension: false

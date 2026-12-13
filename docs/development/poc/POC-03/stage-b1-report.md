@@ -21,6 +21,10 @@ Request Budget Guard 候选组件已实现，并在本地 HTTP 服务、合成�
 - POC-03 不得标记 PASSED。
 - Stage B2/B3 必须取得新的明确授权，原授权不延续。
 
+补充门禁进一步验证了隐藏自动重试、逐跳重定向、跨域凭证隔离、浏览器后台网络、
+FFmpeg 直接连接缺失、Range、并发媒体、累计字节和在途撤销/过期。详情见
+`evidence/stage-b1-supplement/checks.md`。
+
 ## 2. 实现
 
 ### 核心账本
@@ -63,9 +67,11 @@ Request Budget Guard 候选组件已实现，并在本地 HTTP 服务、合成�
 | Ruff | PASS |
 | Ruff format | PASS |
 | mypy strict | PASS |
-| Host pytest | 42 passed、3 skipped、11 subtests passed |
-| `network=none` 容器 pytest | 45 passed、11 subtests passed |
-| 最终镜像 High/Critical | 0 |
+| 基线 Host pytest | 42 passed、3 skipped、11 subtests passed |
+| 基线 `network=none` 容器 pytest | 45 passed、11 subtests passed |
+| 补充门禁 Host pytest | 53 passed、5 skipped、15 subtests passed |
+| 补充门禁 `network=none` 容器 pytest | 58 passed、15 subtests passed |
+| 补充门禁镜像 High/Critical | 0 |
 | 第301次请求到达服务器 | 0 |
 | 299已消耗后的16路并发 | 1 allowed、15 denied |
 | 跨容器重启 | 300实际命中、1 allowed、15 denied |
@@ -82,7 +88,8 @@ Request Budget Guard 候选组件已实现，并在本地 HTTP 服务、合成�
 - 环境代理被禁用，TLS 校验没有关闭。
 - 本地服务器容器、Worker 容器和内部网络均由脚本清理。
 - 最终镜像以 UID/GID 10001、只读根、`cap-drop=ALL`、`no-new-privileges` 和 Chromium sandbox 运行。
-- 最终镜像 digest：`sha256:ca543b4db13132a9dc3eb420ccec4dd6786c518f86e8e56a0647828b4960a720`。
+- 基线镜像 digest：`sha256:ca543b4db13132a9dc3eb420ccec4dd6786c518f86e8e56a0647828b4960a720`。
+- 补充门禁镜像 digest：`sha256:7105206aa0e490218bbc0729cab3306e24aad8e28f8a0c5bc9132744534c89f3`。
 
 ## 5. 限制
 
