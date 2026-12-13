@@ -1,6 +1,9 @@
 # SEC / DEP 专项验收
 
-执行状态见 `docs/development/progress.yaml` 与 `poc-matrix.md`。POC-00 已形成环境清单和依赖/上游审计，但 DEP-01 最终镜像锁、SEC-10 可复用供应链门禁及其余运行时安全测试仍未完成；本表条件不因静态检查自动通过。
+执行状态见 `docs/development/progress.yaml` 与 `poc-matrix.md`。M0-01 已完成
+arm64 依赖锁、基础镜像 digest、实际构建/冒烟、依赖审计、许可证清单、SBOM 和 CI 配置，
+DEP-01 按 arm64 范围有证据；SEC-10 仍因最终镜像 high/critical 漏洞和上游源码复用限制
+保持阻断。AMD64 仅记录 manifest 子 digest，未实际运行；本表条件不因静态检查自动通过。
 
 | ID | 可执行验收条件 |
 |---|---|

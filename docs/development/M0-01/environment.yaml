@@ -1,0 +1,63 @@
+version: "1.0"
+captured_at: "2026-12-13T20:20:00+08:00"
+timezone: Asia/Shanghai
+baseline_commit: 4648f2802a297e24396f72604ff0878dfa747bef
+host:
+  platform: macOS-26.7.3-arm64
+  machine: arm64
+  cpu_count: 8
+  memory_bytes: 17179869184
+docker:
+  client: 29.10.1
+  server: 29.10.1
+  compose: 5.8.1
+  buildx: 0.39.0
+toolchains:
+  python: 3.12.12
+  uv: 0.9.27
+  node: 22.22.0
+  pnpm: 10.28.2
+  typescript: 6.0.3
+  nginx_runtime: 1.30.9
+  postgresql_client: 17.12
+  playwright: 1.66.0
+  chromium: 160.0.8195.19
+  ffmpeg_runtime: 7.1.6
+lockfiles:
+  backend:
+    path: backend/uv.lock
+    sha256: 839243dd1f5c56cf0d9b7a04c9856d227b8e073243e8337ebe62af457011c7c8
+  web:
+    path: apps/web/pnpm-lock.yaml
+    sha256: 97773724cc810e8e55ea2c222a3c7dc8931b59270b6112ab7ba2671ab361678b
+images:
+  backend:
+    local_id: sha256:f3b1c4da9610aa4f4821cf57a11f3debfb58ad592633659eb88af2228da5064c
+    platform: linux/arm64
+    size_bytes: 1139149752
+  collector:
+    local_id: sha256:6ed913e75aeb65d04552a6324b8aa9d0667b7f79e9379a5f95a903c24762fd57
+    platform: linux/arm64
+    size_bytes: 3996712328
+  web:
+    local_id: sha256:9b407201317b8d3ec58e62dfd8c60fd1bd2b7a76bcb461cd4427edf999919bb4
+    platform: linux/arm64
+    size_bytes: 113852972
+image_scans:
+  backend:
+    high: 7
+    critical: 0
+  collector:
+    high: 11
+    critical: 1
+  web:
+    high: 2
+    critical: 0
+architectures:
+  linux/arm64:
+    built: true
+    smoke: true
+  linux/amd64:
+    built: false
+    smoke: false
+    note: "仅记录 manifest 子 digest，没有实际构建或运行证据"

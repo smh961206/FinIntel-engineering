@@ -25,7 +25,7 @@
 Outbox 提交前/投递后/确认前；FFmpeg断流/kill；旧 fence 回写；付费 HTTP 发送前/发送后未知；ASR迟到；API 幂等冲突/旧 ETag；磁盘接近满；备份同时清理；SSE prune、断线、慢消费者；恢复到旧 epoch；浏览器重启后 Cookie 失效。每项记录初始状态、注入时刻、可观察副作用、恢复动作、最终DB与文件断言。
 
 ## CI 设计
-现阶段运行 `scripts/ci_contracts.sh`。CI workflow 候选在 `deploy/ci/contracts.workflow.yaml`（不自动启用）。Foundation 后增加 Ruff/mypy/pytest、pnpm lint/typecheck/test/build、真实PG、Playwright、SBOM/secret scan；ARM64/AMD64 分别构建及 smoke。真实平台/付费不进入默认 CI，手动授权独立环境。GitHub Actions及依赖固定 commit/digest 后才启用生产CI。
+本地统一入口为 `make check`（Ruff/mypy/pytest、pnpm lint/format/typecheck/test/build、三组离线契约）和 `make supply-chain`（漏洞审计、许可证策略、SBOM）。`.github/workflows/ci.yml` 已固定 Actions commit，增加 secret scan、报告漂移检查与 linux/amd64 镜像构建/冒烟/扫描；该工作流尚未在远程 runner 实际运行。真实PG、Playwright完整业务流和真实平台/付费调用仍未进入默认 CI。`deploy/ci/contracts.workflow.yaml` 保留为历史候选，不替代已提交 workflow。
 
 ## 发布 DoD
 所有适用的 PRD AT-001～038、UI-001～032、历史 POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。

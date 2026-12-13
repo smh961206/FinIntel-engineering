@@ -20,4 +20,4 @@ PG 用 named volume `/var/lib/postgresql/data`（PG17）；媒体、模型、exp
 3. `docker compose up -d --build`（真实 adapter/付费仍关闭）；检查 `docker compose ps`、health及业务快照；仅经明确授权开启实际服务。
 4. 升级：停止新请求/采集、封存、确认一致备份、运行 reviewed migrate/recover、更新镜像；失败回到兼容版本或隔离恢复，禁止自动破坏性 downgrade。日常停止 `docker compose stop`，禁止默认 `down -v`。
 
-POC-00 确认 Docker Desktop、daemon、Compose 和 Buildx 可用，并完成 `docker compose config --quiet` 与最小 `hello-world` 容器 smoke；未构建项目镜像、未启动数据库/应用 Compose，以上仍是待后续 POC/基础工程执行的部署流程。
+POC-00 确认 Docker Desktop、daemon、Compose 和 Buildx 可用，并完成 `docker compose config --quiet` 与最小 `hello-world` 容器 smoke。M0-01 已实际构建并在 linux/arm64 冒烟 backend、Playwright collector 和只读 web 镜像，基础镜像使用 manifest digest；AMD64 仍未实际运行。镜像扫描仍有 high/critical，且 migrate/recover、正式应用入口和安全启动链尚未实现，因此不能执行完整 Compose 启动或发布。

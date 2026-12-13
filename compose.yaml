@@ -12,6 +12,7 @@ x-app: &app
     args: &build-args
       PYTHON_IMAGE: ${FININTEL_PYTHON_IMAGE:?copy .env.example and review}
       UV_IMAGE: ${FININTEL_UV_IMAGE:?set verified image}
+      PLAYWRIGHT_IMAGE: ${FININTEL_PLAYWRIGHT_IMAGE:?set verified image}
   init: true
   user: "10001:10001"
   read_only: true
@@ -107,7 +108,10 @@ services:
       context: .
       dockerfile: deploy/docker/backend.Dockerfile
       target: collector
-      args: *build-args
+      args:
+        PYTHON_IMAGE: ${FININTEL_PYTHON_IMAGE:?copy .env.example and review}
+        UV_IMAGE: ${FININTEL_UV_IMAGE:?set verified image}
+        PLAYWRIGHT_IMAGE: ${FININTEL_PLAYWRIGHT_IMAGE:?set verified image}
     command: [python, -m, finintel.entrypoints.collector.main]
     environment:
       <<: *app-env

@@ -1,0 +1,28 @@
+version: "1.0"
+captured_at: "2026-12-13"
+policy: "CI 引用固定到 commit SHA；不使用可移动的 major/minor tag"
+actions:
+  - repository: actions/checkout
+    version: v7.0.1
+    commit: 3d3c42e5aac5ba805825da76410c181273ba90b1
+    license: MIT
+  - repository: actions/setup-node
+    version: v7.2.0
+    commit: 8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+    license: MIT
+  - repository: actions/dependency-review-action
+    version: v5.0.1
+    commit: bbc44d14a204704ccc493733616cd1e93a0321ec
+    license: MIT
+  - repository: actions/upload-artifact
+    version: v7.0.2
+    commit: cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    license: MIT
+  - repository: astral-sh/setup-uv
+    version: v10.4.2
+    commit: 36300bab3f61b84e19f32b6bd26b7897f3c7e951
+    license: MIT
+  - repository: aquasecurity/trivy-action
+    version: v0.36.0
+    commit: a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
+    license: Apache-2.0

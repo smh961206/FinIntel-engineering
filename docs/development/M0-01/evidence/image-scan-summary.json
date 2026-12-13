@@ -1,0 +1,22 @@
+{
+  "tool": "Docker Scout 1.28.0",
+  "platform": "linux/arm64",
+  "images": {
+    "backend": {
+      "high": 7,
+      "critical": 0,
+      "report": "docs/development/supply-chain/reports/image-scans/backend-arm64.sarif.json"
+    },
+    "collector": {
+      "high": 11,
+      "critical": 1,
+      "report": "docs/development/supply-chain/reports/image-scans/collector-arm64.sarif.json"
+    },
+    "web": {
+      "high": 2,
+      "critical": 0,
+      "report": "docs/development/supply-chain/reports/image-scans/web-arm64.sarif.json"
+    }
+  },
+  "gate": "BLOCKED"
+}

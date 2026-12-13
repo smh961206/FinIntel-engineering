@@ -19,6 +19,7 @@ __pycache__/
 .venv-poc-00/
 .venv-poc-02/
 node_modules/
+/.pnpm-store/
 dist/
 coverage/
 playwright-report/

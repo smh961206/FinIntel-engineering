@@ -1,5 +1,5 @@
-version: '1.4'
-note: POC-00, POC-01 and POC-02 completed with offline evidence; POC-01 container gate passed on linux/arm64.
+version: '1.5'
+note: POC-00, POC-01 and POC-02 completed; M0-01 foundation is built but remains blocked by SEC-10 image vulnerabilities.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -119,8 +119,49 @@ tasks:
     status: not_started
     evidence: []
   M0-01:
-    status: not_started
-    evidence: []
+    status: blocked
+    evidence:
+      - backend/pyproject.toml
+      - backend/uv.lock
+      - apps/web/package.json
+      - apps/web/pnpm-lock.yaml
+      - Makefile
+      - .github/workflows/ci.yml
+      - deploy/docker/backend.Dockerfile
+      - deploy/docker/web.Dockerfile
+      - docs/development/M0-01/report.md
+      - docs/development/M0-01/environment.yaml
+      - docs/development/M0-01/evidence/commands.txt
+      - docs/development/M0-01/evidence/MANIFEST.sha256
+      - docs/development/M0-01/evidence/image-scan-summary.json
+      - docs/development/supply-chain/images.yaml
+      - docs/development/supply-chain/ci-actions.yaml
+      - docs/development/supply-chain/reports/python-audit.json
+      - docs/development/supply-chain/reports/node-audit.json
+      - docs/development/supply-chain/reports/python-licenses.csv
+      - docs/development/supply-chain/reports/node-licenses.json
+      - docs/development/supply-chain/reports/backend.cdx.json
+      - docs/development/supply-chain/reports/web.cdx.json
+      - docs/development/supply-chain/reports/image-scans/backend-arm64.sarif.json
+      - docs/development/supply-chain/reports/image-scans/collector-arm64.sarif.json
+      - docs/development/supply-chain/reports/image-scans/web-arm64.sarif.json
+    acceptance:
+      DEP-01: passed_for_linux_arm64_build_run_and_manifest_pin_scope
+      SEC-10: blocked_for_high_critical_images_and_upstream_code_reuse
+    verification:
+      make_check: passed
+      offline_contracts: 3_passed
+      dependency_audit: passed_zero_known_vulnerabilities
+      sbom_and_license: passed
+      arm64_build_and_smoke: passed
+      amd64_build_and_smoke: not_run
+      github_actions: configured_not_run
+    limitations:
+      - Final arm64 images still report backend 7 high, collector 11 high/1 critical, and web 2 high.
+      - Debian expat/perl/speex, Ubuntu GStreamer, and Alpine musl/busybox fixes are not available in the current repositories; collector embedded Python SBOM records also require upstream/base triage.
+      - douyin-monitor lacks a LICENSE and bili-video retains vulnerable production dependencies; no third-party source or dependency system was reused.
+      - linux/amd64 was not built or run; only child digests were recorded.
+      - No formal business API, authentication, production migration, real platform collection, AI call, or full Compose startup was implemented.
   M0-02:
     status: not_started
     evidence: []

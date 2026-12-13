@@ -1,0 +1,17 @@
+$ FININTEL_BUILD_PLATFORM=linux/arm64 make images
+exit 0
+finintel-backend:linux-arm64
+finintel-collector:linux-arm64
+finintel-web:linux-arm64
+
+$ make smoke-images
+FinIntel API 0.168.0 3.12.0
+chromium sandbox launch ok
+psql (PostgreSQL) 17.12 (Debian 17.12-0+deb13u1)
+PASS: linux/arm64 backend, collector Chromium, FFmpeg, PostgreSQL client and read-only web smoke
+
+Runtime detail:
+FFmpeg 7.1.6
+Playwright 1.66.0
+Chromium 160.0.8195.19
+Nginx 1.30.9

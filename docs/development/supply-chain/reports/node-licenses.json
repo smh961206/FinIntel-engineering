@@ -1,0 +1,1862 @@
+{
+  "Apache-2.0": [
+    {
+      "author": "Nicholas C. Zakas",
+      "description": "General purpose glob-based configuration matching.",
+      "homepage": "https://github.com/eslint/rewrite/tree/main/packages/config-array#readme",
+      "license": "Apache-2.0",
+      "name": "@eslint/config-array",
+      "versions": [
+        "0.23.7"
+      ]
+    },
+    {
+      "description": "Helper utilities for creating ESLint configuration",
+      "homepage": "https://github.com/eslint/rewrite/tree/main/packages/config-helpers#readme",
+      "license": "Apache-2.0",
+      "name": "@eslint/config-helpers",
+      "versions": [
+        "0.7.0"
+      ]
+    },
+    {
+      "author": "Nicholas C. Zakas",
+      "description": "Runtime-agnostic core of ESLint",
+      "homepage": "https://github.com/eslint/rewrite/tree/main/packages/core#readme",
+      "license": "Apache-2.0",
+      "name": "@eslint/core",
+      "versions": [
+        "1.2.1"
+      ]
+    },
+    {
+      "author": "Nicholas C. Zakas",
+      "description": "An object schema merger/validator",
+      "homepage": "https://github.com/eslint/rewrite/tree/main/packages/object-schema#readme",
+      "license": "Apache-2.0",
+      "name": "@eslint/object-schema",
+      "versions": [
+        "3.0.5"
+      ]
+    },
+    {
+      "author": "Nicholas C. Zakas",
+      "description": "Utilities for building ESLint plugins.",
+      "homepage": "https://github.com/eslint/rewrite/tree/main/packages/plugin-kit#readme",
+      "license": "Apache-2.0",
+      "name": "@eslint/plugin-kit",
+      "versions": [
+        "0.7.3"
+      ]
+    },
+    {
+      "author": "Nicholas C. Zakas",
+      "description": "The core of the humanfs library.",
+      "homepage": "https://github.com/humanwhocodes/humanfs#readme",
+      "license": "Apache-2.0",
+      "name": "@humanfs/core",
+      "versions": [
+        "0.19.2"
+      ]
+    },
+    {
+      "author": "Nicholas C. Zakas",
+      "description": "The Node.js bindings of the humanfs library.",
+      "homepage": "https://github.com/humanwhocodes/humanfs#readme",
+      "license": "Apache-2.0",
+      "name": "@humanfs/node",
+      "versions": [
+        "0.16.8"
+      ]
+    },
+    {
+      "author": "Nicholas C. Zakas",
+      "description": "The TypeScript types for the hfs project.",
+      "homepage": "https://github.com/humanwhocodes/humanfs#readme",
+      "license": "Apache-2.0",
+      "name": "@humanfs/types",
+      "versions": [
+        "0.15.0"
+      ]
+    },
+    {
+      "author": "Nicholas C. Zaks",
+      "description": "Universal module importer for Node.js",
+      "homepage": "https://github.com/humanwhocodes/module-importer#readme",
+      "license": "Apache-2.0",
+      "name": "@humanwhocodes/module-importer",
+      "versions": [
+        "1.0.1"
+      ]
+    },
+    {
+      "author": "Nicholas C. Zaks",
+      "description": "A utility to retry failed async methods.",
+      "homepage": "https://github.com/humanwhocodes/retry#readme",
+      "license": "Apache-2.0",
+      "name": "@humanwhocodes/retry",
+      "versions": [
+        "0.4.3"
+      ]
+    },
+    {
+      "description": "A library for obtaining browser versions with their maximum supported Baseline feature set and Widely Available status.",
+      "homepage": "https://github.com/web-platform-dx/baseline-browser-mapping#readme",
+      "license": "Apache-2.0",
+      "name": "baseline-browser-mapping",
+      "versions": [
+        "2.11.44"
+      ]
+    },
+    {
+      "author": "Lovell Fuller",
+      "description": "Node.js module to detect the C standard library (libc) implementation family and version",
+      "homepage": "https://github.com/lovell/detect-libc#readme",
+      "license": "Apache-2.0",
+      "name": "detect-libc",
+      "versions": [
+        "2.1.2"
+      ]
+    },
+    {
+      "author": "Toru Nagashima",
+      "description": "Constants and utilities about visitor keys to traverse AST.",
+      "homepage": "https://github.com/eslint/js/blob/main/packages/eslint-visitor-keys/README.md",
+      "license": "Apache-2.0",
+      "name": "eslint-visitor-keys",
+      "versions": [
+        "3.4.3",
+        "5.0.1"
+      ]
+    },
+    {
+      "homepage": "https://github.com/mmkal/expect-type#readme",
+      "license": "Apache-2.0",
+      "name": "expect-type",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "author": "Microsoft Corp.",
+      "description": "TypeScript is a language for application scale JavaScript development",
+      "homepage": "https://www.typescriptlang.org/",
+      "license": "Apache-2.0",
+      "name": "typescript",
+      "versions": [
+        "6.0.3"
+      ]
+    }
+  ],
+  "BSD-2-Clause": [
+    {
+      "description": "ECMAScript scope analyzer for ESLint",
+      "homepage": "https://github.com/eslint/js/blob/main/packages/eslint-scope/README.md",
+      "license": "BSD-2-Clause",
+      "name": "eslint-scope",
+      "versions": [
+        "9.1.3"
+      ]
+    },
+    {
+      "author": "Nicholas C. Zakas",
+      "description": "An Esprima-compatible JavaScript parser built on Acorn",
+      "homepage": "https://github.com/eslint/js/blob/main/packages/espree/README.md",
+      "license": "BSD-2-Clause",
+      "name": "espree",
+      "versions": [
+        "11.2.0"
+      ]
+    },
+    {
+      "description": "ECMAScript JS AST traversal functions",
+      "homepage": "https://github.com/estools/estraverse",
+      "license": "BSD-2-Clause",
+      "name": "estraverse",
+      "versions": [
+        "5.3.0"
+      ]
+    },
+    {
+      "description": "utility box for ECMAScript language tools",
+      "homepage": "https://github.com/estools/esutils",
+      "license": "BSD-2-Clause",
+      "name": "esutils",
+      "versions": [
+        "2.0.3"
+      ]
+    },
+    {
+      "author": "Gary Court",
+      "description": "An RFC 3986/3987 compliant, scheme extendable URI/IRI parsing/validating/resolving library for JavaScript.",
+      "homepage": "https://github.com/garycourt/uri-js",
+      "license": "BSD-2-Clause",
+      "name": "uri-js",
+      "versions": [
+        "4.4.1"
+      ]
+    }
+  ],
+  "BSD-3-Clause": [
+    {
+      "author": "Joel Feenstra",
+      "description": "A query library for ECMAScript AST using a CSS selector like query language.",
+      "homepage": "https://github.com/estools/esquery/",
+      "license": "BSD-3-Clause",
+      "name": "esquery",
+      "versions": [
+        "1.7.0"
+      ]
+    },
+    {
+      "author": "Valentin 7rulnik Semirulnik",
+      "description": "Generates and consumes source maps",
+      "homepage": "https://github.com/7rulnik/source-map-js",
+      "license": "BSD-3-Clause",
+      "name": "source-map-js",
+      "versions": [
+        "1.3.0"
+      ]
+    }
+  ],
+  "BlueOak-1.0.0": [
+    {
+      "description": "a single-path-portion glob matcher not subject to recursive backtracking ReDoS",
+      "license": "BlueOak-1.0.0",
+      "name": "@isaacs/nonrecursive-glob-match",
+      "versions": [
+        "1.1.0"
+      ]
+    },
+    {
+      "author": "Isaac Z. Schlueter",
+      "description": "a glob matcher in javascript",
+      "homepage": "https://github.com/isaacs/minimatch#readme",
+      "license": "BlueOak-1.0.0",
+      "name": "minimatch",
+      "versions": [
+        "11.0.13"
+      ]
+    }
+  ],
+  "CC-BY-4.0": [
+    {
+      "author": "Ben Briggs",
+      "description": "A smaller version of caniuse-db, with only the essentials!",
+      "homepage": "https://github.com/browserslist/caniuse-lite#readme",
+      "license": "CC-BY-4.0",
+      "name": "caniuse-lite",
+      "versions": [
+        "1.0.30001833"
+      ]
+    }
+  ],
+  "ISC": [
+    {
+      "author": "Kilian Valkhof",
+      "description": "Provides a list of electron-to-chromium version mappings",
+      "homepage": "https://github.com/Kilian/electron-to-chromium#readme",
+      "license": "ISC",
+      "name": "electron-to-chromium",
+      "versions": [
+        "1.5.506"
+      ]
+    },
+    {
+      "author": "Andrea Giammarchi",
+      "description": "A super light and fast circular JSON parser.",
+      "homepage": "https://github.com/WebReflection/flatted#readme",
+      "license": "ISC",
+      "name": "flatted",
+      "versions": [
+        "3.6.1"
+      ]
+    },
+    {
+      "author": "Gulp Team",
+      "description": "Extract the non-magic parent path from a glob string.",
+      "homepage": "https://github.com/gulpjs/glob-parent#readme",
+      "license": "ISC",
+      "name": "glob-parent",
+      "versions": [
+        "6.0.2"
+      ]
+    },
+    {
+      "author": "Isaac Z. Schlueter",
+      "description": "Minimal module to check if a file is executable.",
+      "homepage": "https://github.com/isaacs/isexe#readme",
+      "license": "ISC",
+      "name": "isexe",
+      "versions": [
+        "2.0.0"
+      ]
+    },
+    {
+      "author": "Isaac Z. Schlueter",
+      "description": "A cache object that deletes the least-recently-used items.",
+      "homepage": "https://github.com/isaacs/node-lru-cache#readme",
+      "license": "ISC",
+      "name": "lru-cache",
+      "versions": [
+        "5.1.1"
+      ]
+    },
+    {
+      "author": "Alexey Raspopov",
+      "description": "The tiniest and the fastest library for terminal output formatting with ANSI colors",
+      "homepage": "https://github.com/alexeyraspopov/picocolors#readme",
+      "license": "ISC",
+      "name": "picocolors",
+      "versions": [
+        "1.1.1"
+      ]
+    },
+    {
+      "author": "GitHub Inc.",
+      "description": "The semantic version parser used by npm.",
+      "homepage": "https://github.com/npm/node-semver#readme",
+      "license": "ISC",
+      "name": "semver",
+      "versions": [
+        "6.3.2",
+        "7.8.6"
+      ]
+    },
+    {
+      "author": "Isaac Z. Schlueter",
+      "description": "Like which(1) unix command. Find the first instance of an executable in the PATH.",
+      "homepage": "https://github.com/isaacs/node-which#readme",
+      "license": "ISC",
+      "name": "which",
+      "versions": [
+        "2.0.2"
+      ]
+    },
+    {
+      "author": "Isaac Z. Schlueter",
+      "description": "Yet Another Linked List",
+      "homepage": "https://github.com/isaacs/yallist#readme",
+      "license": "ISC",
+      "name": "yallist",
+      "versions": [
+        "3.1.1"
+      ]
+    }
+  ],
+  "MIT": [
+    {
+      "author": "The Babel Team",
+      "description": "Generate errors that contain a code frame that point to source locations.",
+      "homepage": "https://babel.dev/docs/en/next/babel-code-frame",
+      "license": "MIT",
+      "name": "@babel/code-frame",
+      "versions": [
+        "7.29.17"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "The compat-data to determine required Babel plugins",
+      "homepage": "https://github.com/babel/babel#readme",
+      "license": "MIT",
+      "name": "@babel/compat-data",
+      "versions": [
+        "7.29.17"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "Babel compiler core.",
+      "homepage": "https://babel.dev/docs/en/next/babel-core",
+      "license": "MIT",
+      "name": "@babel/core",
+      "versions": [
+        "7.29.19"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "Turns an AST into code.",
+      "homepage": "https://babel.dev/docs/en/next/babel-generator",
+      "license": "MIT",
+      "name": "@babel/generator",
+      "versions": [
+        "7.29.19"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "Helper functions on Babel compilation targets",
+      "homepage": "https://github.com/babel/babel#readme",
+      "license": "MIT",
+      "name": "@babel/helper-compilation-targets",
+      "versions": [
+        "7.29.17"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "A collection of JavaScript globals for Babel internal usage",
+      "homepage": "https://github.com/babel/babel#readme",
+      "license": "MIT",
+      "name": "@babel/helper-globals",
+      "versions": [
+        "7.29.17"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "Babel helper functions for inserting module loads",
+      "homepage": "https://babel.dev/docs/en/next/babel-helper-module-imports",
+      "license": "MIT",
+      "name": "@babel/helper-module-imports",
+      "versions": [
+        "7.29.17"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "Babel helper functions for implementing ES6 module transformations",
+      "homepage": "https://babel.dev/docs/en/next/babel-helper-module-transforms",
+      "license": "MIT",
+      "name": "@babel/helper-module-transforms",
+      "versions": [
+        "7.29.17"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "A utility package to parse strings",
+      "homepage": "https://babel.dev/docs/en/next/babel-helper-string-parser",
+      "license": "MIT",
+      "name": "@babel/helper-string-parser",
+      "versions": [
+        "7.29.17"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "Validate identifier/keywords name",
+      "homepage": "https://github.com/babel/babel#readme",
+      "license": "MIT",
+      "name": "@babel/helper-validator-identifier",
+      "versions": [
+        "7.29.17"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "Validate plugin/preset options",
+      "homepage": "https://github.com/babel/babel#readme",
+      "license": "MIT",
+      "name": "@babel/helper-validator-option",
+      "versions": [
+        "7.29.17"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "Collection of helper functions used by Babel transforms.",
+      "homepage": "https://babel.dev/docs/en/next/babel-helpers",
+      "license": "MIT",
+      "name": "@babel/helpers",
+      "versions": [
+        "7.29.19"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "A JavaScript parser",
+      "homepage": "https://babel.dev/docs/en/next/babel-parser",
+      "license": "MIT",
+      "name": "@babel/parser",
+      "versions": [
+        "7.29.19"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "Generate an AST from a string template.",
+      "homepage": "https://babel.dev/docs/en/next/babel-template",
+      "license": "MIT",
+      "name": "@babel/template",
+      "versions": [
+        "7.29.17"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "The Babel Traverse module maintains the overall tree state, and is responsible for replacing, removing, and adding nodes",
+      "homepage": "https://babel.dev/docs/en/next/babel-traverse",
+      "license": "MIT",
+      "name": "@babel/traverse",
+      "versions": [
+        "7.29.18"
+      ]
+    },
+    {
+      "author": "The Babel Team",
+      "description": "Babel Types is a Lodash-esque utility library for AST nodes",
+      "homepage": "https://babel.dev/docs/en/next/babel-types",
+      "license": "MIT",
+      "name": "@babel/types",
+      "versions": [
+        "7.29.18"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "High Performance In-Memory Cache for Node.js",
+      "homepage": "https://github.com/jaredwray/cacheable#readme",
+      "license": "MIT",
+      "name": "@cacheable/memory",
+      "versions": [
+        "2.2.0"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "Cacheable Utilities for Caching Libraries",
+      "homepage": "https://github.com/jaredwray/cacheable#readme",
+      "license": "MIT",
+      "name": "@cacheable/utils",
+      "versions": [
+        "2.5.0"
+      ]
+    },
+    {
+      "author": "Toru Nagashima",
+      "description": "Utilities for ESLint plugins.",
+      "homepage": "https://github.com/eslint-community/eslint-utils#readme",
+      "license": "MIT",
+      "name": "@eslint-community/eslint-utils",
+      "versions": [
+        "4.10.1"
+      ]
+    },
+    {
+      "author": "Toru Nagashima",
+      "description": "Regular expression parser for ECMAScript.",
+      "homepage": "https://github.com/eslint-community/regexpp#readme",
+      "license": "MIT",
+      "name": "@eslint-community/regexpp",
+      "versions": [
+        "4.12.4"
+      ]
+    },
+    {
+      "description": "ESLint JavaScript language implementation",
+      "homepage": "https://eslint.org",
+      "license": "MIT",
+      "name": "@eslint/js",
+      "versions": [
+        "10.0.1"
+      ]
+    },
+    {
+      "author": "Justin Ridgewell",
+      "description": "Generate source maps",
+      "homepage": "https://github.com/jridgewell/sourcemaps/tree/main/packages/gen-mapping",
+      "license": "MIT",
+      "name": "@jridgewell/gen-mapping",
+      "versions": [
+        "0.3.13"
+      ]
+    },
+    {
+      "author": "Justin Ridgewell",
+      "description": "Remap sequential sourcemaps through transformations to point at the original source code",
+      "homepage": "https://github.com/jridgewell/sourcemaps/tree/main/packages/remapping",
+      "license": "MIT",
+      "name": "@jridgewell/remapping",
+      "versions": [
+        "2.3.5"
+      ]
+    },
+    {
+      "author": "Justin Ridgewell",
+      "description": "Resolve a URI relative to an optional base URI",
+      "homepage": "https://github.com/jridgewell/resolve-uri#readme",
+      "license": "MIT",
+      "name": "@jridgewell/resolve-uri",
+      "versions": [
+        "3.1.3"
+      ]
+    },
+    {
+      "author": "Justin Ridgewell",
+      "description": "Encode/decode sourcemap mappings",
+      "homepage": "https://github.com/jridgewell/sourcemaps/tree/main/packages/sourcemap-codec",
+      "license": "MIT",
+      "name": "@jridgewell/sourcemap-codec",
+      "versions": [
+        "1.6.0"
+      ]
+    },
+    {
+      "author": "Justin Ridgewell",
+      "description": "Trace the original position through a source map",
+      "homepage": "https://github.com/jridgewell/sourcemaps/tree/main/packages/trace-mapping",
+      "license": "MIT",
+      "name": "@jridgewell/trace-mapping",
+      "versions": [
+        "0.3.31"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "Bigmap for Keyv",
+      "homepage": "https://github.com/jaredwray/keyv",
+      "license": "MIT",
+      "name": "@keyv/bigmap",
+      "versions": [
+        "1.3.1"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "Serialization for Keyv",
+      "homepage": "https://github.com/jaredwray/keyv",
+      "license": "MIT",
+      "name": "@keyv/serialize",
+      "versions": [
+        "1.1.1"
+      ]
+    },
+    {
+      "author": "Boshen and oxc contributors",
+      "description": "Types for Oxc AST nodes",
+      "homepage": "https://oxc.rs",
+      "license": "MIT",
+      "name": "@oxc-project/types",
+      "versions": [
+        "0.161.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-android-arm-eabi",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-android-arm64",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-darwin-arm64",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-darwin-x64",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-freebsd-x64",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-linux-arm-gnueabihf",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-linux-arm64-gnu",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-linux-arm64-musl",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-linux-ppc64-gnu",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-linux-s390x-gnu",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-linux-x64-gnu",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-linux-x64-musl",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-openharmony-arm64",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-wasm32-wasi",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-win32-arm64-msvc",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@rolldown/binding-win32-x64-msvc",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "description": "Plugin utilities for Rolldown",
+      "homepage": "https://github.com/rolldown/plugins/tree/main/packages/pluginutils#readme",
+      "license": "MIT",
+      "name": "@rolldown/pluginutils",
+      "versions": [
+        "1.1.2"
+      ]
+    },
+    {
+      "description": "TypeScript definitions for chai",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/chai",
+      "license": "MIT",
+      "name": "@types/chai",
+      "versions": [
+        "5.2.3"
+      ]
+    },
+    {
+      "description": "TypeScript definitions for deep-eql",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/deep-eql",
+      "license": "MIT",
+      "name": "@types/deep-eql",
+      "versions": [
+        "4.0.2"
+      ]
+    },
+    {
+      "description": "TypeScript definitions for estree",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/estree",
+      "license": "MIT",
+      "name": "@types/estree",
+      "versions": [
+        "1.0.11"
+      ]
+    },
+    {
+      "description": "TypeScript definitions for json-schema",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/json-schema",
+      "license": "MIT",
+      "name": "@types/json-schema",
+      "versions": [
+        "7.0.15"
+      ]
+    },
+    {
+      "description": "TypeScript definitions for react",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react",
+      "license": "MIT",
+      "name": "@types/react",
+      "versions": [
+        "19.3.3"
+      ]
+    },
+    {
+      "description": "TypeScript definitions for react-dom",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react-dom",
+      "license": "MIT",
+      "name": "@types/react-dom",
+      "versions": [
+        "19.3.0"
+      ]
+    },
+    {
+      "description": "TypeScript plugin for ESLint",
+      "homepage": "https://typescript-eslint.io/packages/eslint-plugin/",
+      "license": "MIT",
+      "name": "@typescript-eslint/eslint-plugin",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "description": "An ESLint custom parser which leverages TypeScript ESTree",
+      "homepage": "https://typescript-eslint.io/packages/parser/",
+      "license": "MIT",
+      "name": "@typescript-eslint/parser",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "description": "Standalone TypeScript project service wrapper for linting.",
+      "homepage": "https://typescript-eslint.io",
+      "license": "MIT",
+      "name": "@typescript-eslint/project-service",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "description": "TypeScript scope analyser for ESLint",
+      "homepage": "https://typescript-eslint.io/packages/scope-manager/",
+      "license": "MIT",
+      "name": "@typescript-eslint/scope-manager",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "description": "Utilities for collecting TSConfigs for linting scenarios.",
+      "homepage": "https://typescript-eslint.io",
+      "license": "MIT",
+      "name": "@typescript-eslint/tsconfig-utils",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "description": "Type utilities for working with TypeScript + ESLint together",
+      "homepage": "https://typescript-eslint.io",
+      "license": "MIT",
+      "name": "@typescript-eslint/type-utils",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "description": "Types for the TypeScript-ESTree AST spec",
+      "homepage": "https://typescript-eslint.io",
+      "license": "MIT",
+      "name": "@typescript-eslint/types",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "description": "A parser that converts TypeScript source code into an ESTree compatible form",
+      "homepage": "https://typescript-eslint.io/packages/typescript-estree/",
+      "license": "MIT",
+      "name": "@typescript-eslint/typescript-estree",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "description": "Utilities for working with TypeScript + ESLint together",
+      "homepage": "https://typescript-eslint.io/packages/utils/",
+      "license": "MIT",
+      "name": "@typescript-eslint/utils",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "description": "Visitor keys used to help traverse the TypeScript-ESTree AST",
+      "homepage": "https://typescript-eslint.io",
+      "license": "MIT",
+      "name": "@typescript-eslint/visitor-keys",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "author": "Evan You",
+      "description": "The default Vite plugin for React projects",
+      "homepage": "https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#readme",
+      "license": "MIT",
+      "name": "@vitejs/plugin-react",
+      "versions": [
+        "6.3.1"
+      ]
+    },
+    {
+      "description": "Vitest module mocker implementation",
+      "homepage": "https://github.com/vitest-dev/vitest/tree/main/packages/mocker",
+      "license": "MIT",
+      "name": "@vitest/mocker",
+      "versions": [
+        "5.1.2"
+      ]
+    },
+    {
+      "description": "Lightweight Jest compatible spy implementation",
+      "homepage": "https://vitest.dev/api/mock",
+      "license": "MIT",
+      "name": "@vitest/spy",
+      "versions": [
+        "5.1.2"
+      ]
+    },
+    {
+      "description": "ECMAScript parser",
+      "homepage": "https://github.com/acornjs/acorn",
+      "license": "MIT",
+      "name": "acorn",
+      "versions": [
+        "8.19.2"
+      ]
+    },
+    {
+      "description": "Modern, fast React.js JSX parser",
+      "homepage": "https://github.com/acornjs/acorn-jsx",
+      "license": "MIT",
+      "name": "acorn-jsx",
+      "versions": [
+        "5.3.2"
+      ]
+    },
+    {
+      "author": "Evgeny Poberezkin",
+      "description": "Another JSON Schema Validator",
+      "homepage": "https://github.com/ajv-validator/ajv",
+      "license": "MIT",
+      "name": "ajv",
+      "versions": [
+        "6.15.0"
+      ]
+    },
+    {
+      "author": "Jake Luer",
+      "description": "Error constructor for test and validation frameworks that implements standardized AssertionError specification.",
+      "homepage": "https://github.com/chaijs/assertion-error#readme",
+      "license": "MIT",
+      "name": "assertion-error",
+      "versions": [
+        "2.0.1"
+      ]
+    },
+    {
+      "description": "Match balanced character pairs, like \"{\" and \"}\"",
+      "homepage": "https://github.com/juliangruber/balanced-match#readme",
+      "license": "MIT",
+      "name": "balanced-match",
+      "versions": [
+        "4.0.4"
+      ]
+    },
+    {
+      "description": "Brace expansion as known from sh/bash",
+      "homepage": "https://github.com/juliangruber/brace-expansion#readme",
+      "license": "MIT",
+      "name": "brace-expansion",
+      "versions": [
+        "5.1.4"
+      ]
+    },
+    {
+      "author": "Andrey Sitnik",
+      "description": "Share target browsers between different front-end tools, like Autoprefixer, Stylelint and babel-env-preset",
+      "homepage": "https://github.com/browserslist/browserslist#readme",
+      "license": "MIT",
+      "name": "browserslist",
+      "versions": [
+        "4.29.6"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "High Performance Layer 1 / Layer 2 Caching with Keyv Storage",
+      "homepage": "https://github.com/jaredwray/cacheable#readme",
+      "license": "MIT",
+      "name": "cacheable",
+      "versions": [
+        "2.5.0"
+      ]
+    },
+    {
+      "author": "Jake Luer",
+      "description": "BDD/TDD assertion library for node.js and the browser. Test framework agnostic.",
+      "homepage": "http://chaijs.com",
+      "license": "MIT",
+      "name": "chai",
+      "versions": [
+        "6.3.0"
+      ]
+    },
+    {
+      "author": "Thorsten Lorenz",
+      "description": "Converts a source-map from/to  different formats and allows adding/changing properties.",
+      "homepage": "https://github.com/thlorenz/convert-source-map",
+      "license": "MIT",
+      "name": "convert-source-map",
+      "versions": [
+        "2.0.0"
+      ]
+    },
+    {
+      "author": "André Cruz",
+      "description": "Cross platform child_process#spawn and child_process#spawnSync",
+      "homepage": "https://github.com/moxystudio/node-cross-spawn",
+      "license": "MIT",
+      "name": "cross-spawn",
+      "versions": [
+        "7.1.2"
+      ]
+    },
+    {
+      "author": "Fredrik Nicol",
+      "description": "Strict TypeScript and Flow types for style based on MDN data",
+      "homepage": "https://github.com/frenic/csstype#readme",
+      "license": "MIT",
+      "name": "csstype",
+      "versions": [
+        "3.2.4"
+      ]
+    },
+    {
+      "author": "Josh Junon",
+      "description": "Lightweight debugging utility for Node.js and the browser",
+      "homepage": "https://github.com/debug-js/debug#readme",
+      "license": "MIT",
+      "name": "debug",
+      "versions": [
+        "4.4.3"
+      ]
+    },
+    {
+      "author": "Thorsten Lorenz",
+      "description": "node's assert.deepEqual algorithm except for NaN being equal to NaN",
+      "homepage": "https://github.com/thlorenz/deep-is#readme",
+      "license": "MIT",
+      "name": "deep-is",
+      "versions": [
+        "0.1.4"
+      ]
+    },
+    {
+      "author": "Guy Bedford",
+      "description": "Lexes ES modules returning their import/export metadata",
+      "homepage": "https://github.com/guybedford/es-module-lexer#readme",
+      "license": "MIT",
+      "name": "es-module-lexer",
+      "versions": [
+        "2.3.2"
+      ]
+    },
+    {
+      "author": "Luke Edwards",
+      "description": "A tiny (183B to 210B) and fast utility to ascend parent directories",
+      "homepage": "https://github.com/lukeed/escalade#readme",
+      "license": "MIT",
+      "name": "escalade",
+      "versions": [
+        "3.2.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Escape RegExp special characters",
+      "homepage": "https://github.com/sindresorhus/escape-string-regexp#readme",
+      "license": "MIT",
+      "name": "escape-string-regexp",
+      "versions": [
+        "4.0.0"
+      ]
+    },
+    {
+      "author": "Nicholas C. Zakas",
+      "description": "An AST-based pattern checker for JavaScript.",
+      "homepage": "https://eslint.org",
+      "license": "MIT",
+      "name": "eslint",
+      "versions": [
+        "10.17.0"
+      ]
+    },
+    {
+      "description": "ESLint rules for React Hooks",
+      "homepage": "https://react.dev/",
+      "license": "MIT",
+      "name": "eslint-plugin-react-hooks",
+      "versions": [
+        "7.1.1"
+      ]
+    },
+    {
+      "author": "Arnaud Barré",
+      "description": "Validate that your components can safely be updated with Fast Refresh",
+      "homepage": "https://github.com/ArnaudBarre/eslint-plugin-react-refresh#readme",
+      "license": "MIT",
+      "name": "eslint-plugin-react-refresh",
+      "versions": [
+        "0.5.8"
+      ]
+    },
+    {
+      "author": "Rich Harris",
+      "description": "Traverse an ESTree-compliant AST",
+      "homepage": "https://github.com/Rich-Harris/estree-walker#readme",
+      "license": "MIT",
+      "name": "estree-walker",
+      "versions": [
+        "3.0.3"
+      ]
+    },
+    {
+      "author": "Evgeny Poberezkin",
+      "description": "Fast deep equal",
+      "homepage": "https://github.com/epoberezkin/fast-deep-equal#readme",
+      "license": "MIT",
+      "name": "fast-deep-equal",
+      "versions": [
+        "3.1.3"
+      ]
+    },
+    {
+      "author": "James Halliday",
+      "description": "deterministic `JSON.stringify()` - a faster version of substack's json-stable-strigify without jsonify",
+      "homepage": "https://github.com/epoberezkin/fast-json-stable-stringify",
+      "license": "MIT",
+      "name": "fast-json-stable-stringify",
+      "versions": [
+        "2.1.0"
+      ]
+    },
+    {
+      "author": "Ramesh Nair",
+      "description": "Efficient implementation of Levenshtein algorithm  with locale-specific collator support.",
+      "homepage": "https://github.com/hiddentao/fast-levenshtein#readme",
+      "license": "MIT",
+      "name": "fast-levenshtein",
+      "versions": [
+        "2.0.6"
+      ]
+    },
+    {
+      "author": "thecodrr",
+      "description": "The fastest directory crawler & globbing alternative to glob, fast-glob, & tiny-glob. Crawls 1m files in < 1s",
+      "homepage": "https://github.com/thecodrr/fdir#readme",
+      "license": "MIT",
+      "name": "fdir",
+      "versions": [
+        "6.5.0"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "A lightweight cache for file metadata, ideal for processes that work on a specific set of files and only need to reprocess files that have changed since the last run",
+      "homepage": "https://github.com/jaredwray/cacheable#readme",
+      "license": "MIT",
+      "name": "file-entry-cache",
+      "versions": [
+        "11.1.5"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Find a file or directory by walking up parent directories",
+      "homepage": "https://github.com/sindresorhus/find-up#readme",
+      "license": "MIT",
+      "name": "find-up",
+      "versions": [
+        "5.0.0"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "A simple key/value storage using files to persist the data",
+      "homepage": "https://github.com/jaredwray/cacheable#readme",
+      "license": "MIT",
+      "name": "flat-cache",
+      "versions": [
+        "6.1.23"
+      ]
+    },
+    {
+      "description": "Native Access to MacOS FSEvents",
+      "homepage": "https://github.com/fsevents/fsevents",
+      "license": "MIT",
+      "name": "fsevents",
+      "versions": [
+        "2.3.3"
+      ]
+    },
+    {
+      "author": "Logan Smyth",
+      "description": "Allows users to use generators in order to write common functions that can be both sync or async.",
+      "homepage": "https://github.com/loganfsmyth/gensync",
+      "license": "MIT",
+      "name": "gensync",
+      "versions": [
+        "1.0.0-beta.2"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Global identifiers from different JavaScript environments",
+      "homepage": "https://github.com/sindresorhus/globals#readme",
+      "license": "MIT",
+      "name": "globals",
+      "versions": [
+        "17.15.0"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "Browser Compatible Object Hashing",
+      "homepage": "https://github.com/jaredwray/hashery#readme",
+      "license": "MIT",
+      "name": "hashery",
+      "versions": [
+        "1.5.1"
+      ]
+    },
+    {
+      "description": "Flow types for the Flow-ESTree spec produced by the hermes parser",
+      "homepage": "https://github.com/facebook/hermes#readme",
+      "license": "MIT",
+      "name": "hermes-estree",
+      "versions": [
+        "0.25.1"
+      ]
+    },
+    {
+      "description": "A JavaScript parser built from the Hermes engine",
+      "homepage": "https://github.com/facebook/hermes#readme",
+      "license": "MIT",
+      "name": "hermes-parser",
+      "versions": [
+        "0.25.1"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "Event Emitting and Middleware Hooks",
+      "homepage": "https://github.com/jaredwray/hookified#readme",
+      "license": "MIT",
+      "name": "hookified",
+      "versions": [
+        "1.15.1",
+        "2.2.0"
+      ]
+    },
+    {
+      "author": "kael",
+      "description": "Ignore is a manager and filter for .gitignore rules, the one used by eslint, gitbook and many others.",
+      "homepage": "https://github.com/kaelzhang/node-ignore#readme",
+      "license": "MIT",
+      "name": "ignore",
+      "versions": [
+        "5.3.2",
+        "7.0.17"
+      ]
+    },
+    {
+      "author": "Jens Taylor",
+      "description": "An incremental implementation of MurmurHash3",
+      "homepage": "https://github.com/jensyt/imurmurhash-js",
+      "license": "MIT",
+      "name": "imurmurhash",
+      "versions": [
+        "0.1.4"
+      ]
+    },
+    {
+      "author": "Jon Schlinkert",
+      "description": "Returns true if a string has an extglob.",
+      "homepage": "https://github.com/jonschlinkert/is-extglob",
+      "license": "MIT",
+      "name": "is-extglob",
+      "versions": [
+        "2.1.1"
+      ]
+    },
+    {
+      "author": "Jon Schlinkert",
+      "description": "Returns `true` if the given string looks like a glob pattern or an extglob pattern. This makes it easy to create code that only uses external modules like node-glob when necessary, resulting in much faster code execution and initialization time, and a better user experience.",
+      "homepage": "https://github.com/micromatch/is-glob",
+      "license": "MIT",
+      "name": "is-glob",
+      "versions": [
+        "4.0.3"
+      ]
+    },
+    {
+      "author": "Simon Lydell",
+      "description": "A regex that tokenizes JavaScript.",
+      "homepage": "https://github.com/lydell/js-tokens#readme",
+      "license": "MIT",
+      "name": "js-tokens",
+      "versions": [
+        "4.0.0"
+      ]
+    },
+    {
+      "author": "Mathias Bynens",
+      "description": "Given some data, jsesc returns the shortest possible stringified & ASCII-safe representation of that data.",
+      "homepage": "https://mths.be/jsesc",
+      "license": "MIT",
+      "name": "jsesc",
+      "versions": [
+        "3.1.0"
+      ]
+    },
+    {
+      "author": "Evgeny Poberezkin",
+      "description": "Traverse JSON Schema passing each schema object to callback",
+      "homepage": "https://github.com/epoberezkin/json-schema-traverse#readme",
+      "license": "MIT",
+      "name": "json-schema-traverse",
+      "versions": [
+        "0.4.1"
+      ]
+    },
+    {
+      "author": "James Halliday",
+      "description": "deterministic JSON.stringify() with custom sorting to get deterministic hashes from stringified results, with no public domain dependencies",
+      "homepage": "https://github.com/samn/json-stable-stringify",
+      "license": "MIT",
+      "name": "json-stable-stringify-without-jsonify",
+      "versions": [
+        "1.0.1"
+      ]
+    },
+    {
+      "author": "Aseem Kishore",
+      "description": "JSON for Humans",
+      "homepage": "http://json5.org/",
+      "license": "MIT",
+      "name": "json5",
+      "versions": [
+        "2.2.3"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "Simple key-value storage with support for multiple backends",
+      "homepage": "https://github.com/jaredwray/keyv",
+      "license": "MIT",
+      "name": "keyv",
+      "versions": [
+        "5.6.0"
+      ]
+    },
+    {
+      "author": "George Zahariev",
+      "description": "Light ECMAScript (JavaScript) Value Notation - human written, concise, typed, flexible",
+      "homepage": "https://github.com/gkz/levn",
+      "license": "MIT",
+      "name": "levn",
+      "versions": [
+        "0.4.1"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Get the first path that exists on disk of multiple paths",
+      "homepage": "https://github.com/sindresorhus/locate-path#readme",
+      "license": "MIT",
+      "name": "locate-path",
+      "versions": [
+        "6.0.0"
+      ]
+    },
+    {
+      "author": "Rich Harris",
+      "description": "Modify strings, generate sourcemaps",
+      "homepage": "https://github.com/Rich-Harris/magic-string#readme",
+      "license": "MIT",
+      "name": "magic-string",
+      "versions": [
+        "1.4.5"
+      ]
+    },
+    {
+      "description": "Tiny millisecond conversion utility",
+      "homepage": "https://github.com/vercel/ms#readme",
+      "license": "MIT",
+      "name": "ms",
+      "versions": [
+        "2.1.3"
+      ]
+    },
+    {
+      "author": "Andrey Sitnik",
+      "description": "A tiny (116 bytes), secure URL-friendly unique string ID generator",
+      "homepage": "https://github.com/ai/nanoid#readme",
+      "license": "MIT",
+      "name": "nanoid",
+      "versions": [
+        "3.3.20"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "napi-windows-process-start-time",
+      "versions": [
+        "0.1.0"
+      ]
+    },
+    {
+      "author": "Lauri Rooden",
+      "description": "Compare strings containing a mix of letters and numbers in the way a human being would in sort order.",
+      "homepage": "https://github.com/litejs/natural-compare-lite#readme",
+      "license": "MIT",
+      "name": "natural-compare",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "author": "Sergey Rubanov",
+      "description": "Node.js releases data",
+      "homepage": "https://github.com/chicoxyzzy/node-releases#readme",
+      "license": "MIT",
+      "name": "node-releases",
+      "versions": [
+        "2.0.69"
+      ]
+    },
+    {
+      "author": "Kevin Deng",
+      "description": "A lightweight JavaScript debugging utility, forked from debug, featuring TypeScript and ESM support.",
+      "homepage": "https://github.com/sxzz/obug#readme",
+      "license": "MIT",
+      "name": "obug",
+      "versions": [
+        "3.0.0"
+      ]
+    },
+    {
+      "author": "George Zahariev",
+      "description": "option parsing and help generation",
+      "homepage": "https://github.com/gkz/optionator",
+      "license": "MIT",
+      "name": "optionator",
+      "versions": [
+        "0.9.4"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Run multiple promise-returning & async functions with limited concurrency",
+      "homepage": "https://github.com/sindresorhus/p-limit#readme",
+      "license": "MIT",
+      "name": "p-limit",
+      "versions": [
+        "3.1.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Get the first fulfilled promise that satisfies the provided testing function",
+      "homepage": "https://github.com/sindresorhus/p-locate#readme",
+      "license": "MIT",
+      "name": "p-locate",
+      "versions": [
+        "5.0.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Check if a path exists",
+      "homepage": "https://github.com/sindresorhus/path-exists#readme",
+      "license": "MIT",
+      "name": "path-exists",
+      "versions": [
+        "4.0.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Get the PATH environment variable key cross-platform",
+      "homepage": "https://github.com/sindresorhus/path-key#readme",
+      "license": "MIT",
+      "name": "path-key",
+      "versions": [
+        "3.1.1"
+      ]
+    },
+    {
+      "author": "Jon Schlinkert",
+      "description": "Blazing fast and accurate glob matcher written in JavaScript, with no dependencies and full support for standard and extended Bash glob features, including braces, extglobs, POSIX brackets, and regular expressions.",
+      "homepage": "https://github.com/micromatch/picomatch",
+      "license": "MIT",
+      "name": "picomatch",
+      "versions": [
+        "4.0.7"
+      ]
+    },
+    {
+      "author": "Andrey Sitnik",
+      "description": "Tool for transforming styles with JS plugins",
+      "homepage": "https://postcss.org/",
+      "license": "MIT",
+      "name": "postcss",
+      "versions": [
+        "8.5.35"
+      ]
+    },
+    {
+      "author": "George Zahariev",
+      "description": "prelude.ls is a functionally oriented utility library. It is powerful and flexible. Almost all of its functions are curried. It is written in, and is the recommended base library for, LiveScript.",
+      "homepage": "http://preludels.com",
+      "license": "MIT",
+      "name": "prelude-ls",
+      "versions": [
+        "1.2.1"
+      ]
+    },
+    {
+      "author": "James Long",
+      "description": "Prettier is an opinionated code formatter",
+      "homepage": "https://prettier.io",
+      "license": "MIT",
+      "name": "prettier",
+      "versions": [
+        "3.10.2"
+      ]
+    },
+    {
+      "author": "Mathias Bynens",
+      "description": "A robust Punycode converter that fully complies to RFC 3492 and RFC 5891, and works on nearly all JavaScript platforms.",
+      "homepage": "https://mths.be/punycode",
+      "license": "MIT",
+      "name": "punycode",
+      "versions": [
+        "2.3.1"
+      ]
+    },
+    {
+      "author": "Jared Wray",
+      "description": "Task and Message Queues with Multiple Providers",
+      "homepage": "https://github.com/jaredwray/qified#readme",
+      "license": "MIT",
+      "name": "qified",
+      "versions": [
+        "0.10.1"
+      ]
+    },
+    {
+      "description": "React is a JavaScript library for building user interfaces.",
+      "homepage": "https://react.dev/",
+      "license": "MIT",
+      "name": "react",
+      "versions": [
+        "19.3.1"
+      ]
+    },
+    {
+      "description": "React package for working with the DOM.",
+      "homepage": "https://react.dev/",
+      "license": "MIT",
+      "name": "react-dom",
+      "versions": [
+        "19.3.1"
+      ]
+    },
+    {
+      "description": "Fast JavaScript/TypeScript bundler in Rust with Rollup-compatible API.",
+      "homepage": "https://rolldown.rs/",
+      "license": "MIT",
+      "name": "rolldown",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "description": "Cooperative scheduler for the browser environment.",
+      "homepage": "https://react.dev/",
+      "license": "MIT",
+      "name": "scheduler",
+      "versions": [
+        "0.28.0"
+      ]
+    },
+    {
+      "author": "Kevin Mårtensson",
+      "description": "Get the command from a shebang",
+      "homepage": "https://github.com/kevva/shebang-command#readme",
+      "license": "MIT",
+      "name": "shebang-command",
+      "versions": [
+        "2.0.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Regular expression for matching a shebang line",
+      "homepage": "https://github.com/sindresorhus/shebang-regex#readme",
+      "license": "MIT",
+      "name": "shebang-regex",
+      "versions": [
+        "3.0.0"
+      ]
+    },
+    {
+      "description": "Runtime agnostic JS utils",
+      "homepage": "https://github.com/unjs/std-env#readme",
+      "license": "MIT",
+      "name": "std-env",
+      "versions": [
+        "4.3.0"
+      ]
+    },
+    {
+      "description": "🔎 A simple, tiny and lightweight benchmarking library!",
+      "homepage": "https://github.com/tinylibs/tinybench#readme",
+      "license": "MIT",
+      "name": "tinybench",
+      "versions": [
+        "6.2.5"
+      ]
+    },
+    {
+      "author": "James Garbutt",
+      "description": "A minimal library for executing processes in Node",
+      "homepage": "https://github.com/tinylibs/tinyexec#readme",
+      "license": "MIT",
+      "name": "tinyexec",
+      "versions": [
+        "1.5.1"
+      ]
+    },
+    {
+      "author": "Superchupu",
+      "description": "A fast and minimal alternative to globby and fast-glob",
+      "homepage": "https://superchupu.dev/tinyglobby",
+      "license": "MIT",
+      "name": "tinyglobby",
+      "versions": [
+        "0.2.17"
+      ]
+    },
+    {
+      "author": "JoshuaKGoldberg",
+      "description": "Utility functions for working with TypeScript's API. Successor to the wonderful tsutils. 🛠️️",
+      "homepage": "https://github.com/JoshuaKGoldberg/ts-api-utils#readme",
+      "license": "MIT",
+      "name": "ts-api-utils",
+      "versions": [
+        "2.5.0"
+      ]
+    },
+    {
+      "author": "George Zahariev",
+      "description": "type-check allows you to check the types of JavaScript values at runtime with a Haskell like type syntax.",
+      "homepage": "https://github.com/gkz/type-check",
+      "license": "MIT",
+      "name": "type-check",
+      "versions": [
+        "0.4.0"
+      ]
+    },
+    {
+      "description": "Tooling which enables you to use TypeScript with ESLint",
+      "homepage": "https://typescript-eslint.io/packages/typescript-eslint/",
+      "license": "MIT",
+      "name": "typescript-eslint",
+      "versions": [
+        "8.75.0"
+      ]
+    },
+    {
+      "author": "Andrey Sitnik",
+      "description": "CLI tool to update caniuse-lite to refresh target browsers from Browserslist config",
+      "homepage": "https://github.com/browserslist/update-db#readme",
+      "license": "MIT",
+      "name": "update-browserslist-db",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
+      "author": "Evan You",
+      "description": "Native-ESM powered web dev build tool",
+      "homepage": "https://vite.dev",
+      "license": "MIT",
+      "name": "vite",
+      "versions": [
+        "8.4.2"
+      ]
+    },
+    {
+      "author": "Anthony Fu",
+      "description": "Next generation testing framework powered by Vite",
+      "homepage": "https://vitest.dev",
+      "license": "MIT",
+      "name": "vitest",
+      "versions": [
+        "5.1.2"
+      ]
+    },
+    {
+      "author": "Mathias Buus",
+      "description": "Node is running but you don't know why? why-is-node-running is here to help you.",
+      "homepage": "https://github.com/mafintosh/why-is-node-running",
+      "license": "MIT",
+      "name": "why-is-node-running",
+      "versions": [
+        "3.2.1"
+      ]
+    },
+    {
+      "author": "Jon Schlinkert",
+      "description": "Wrap words to a specified length.",
+      "homepage": "https://github.com/jonschlinkert/word-wrap",
+      "license": "MIT",
+      "name": "word-wrap",
+      "versions": [
+        "1.2.5"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Tiny queue data structure",
+      "homepage": "https://github.com/sindresorhus/yocto-queue#readme",
+      "license": "MIT",
+      "name": "yocto-queue",
+      "versions": [
+        "0.1.0"
+      ]
+    },
+    {
+      "author": "Colin McDonnell",
+      "description": "TypeScript-first schema declaration and validation library with static type inference",
+      "homepage": "https://zod.dev",
+      "license": "MIT",
+      "name": "zod",
+      "versions": [
+        "4.6.7"
+      ]
+    },
+    {
+      "author": "Dimitrios C. Michalakos",
+      "description": "Wrap zod validation errors in user-friendly readable messages",
+      "homepage": "https://github.com/causaly/zod-validation-error#readme",
+      "license": "MIT",
+      "name": "zod-validation-error",
+      "versions": [
+        "4.0.2"
+      ]
+    }
+  ],
+  "MPL-2.0": [
+    {
+      "description": "A CSS parser, transformer, and minifier written in Rust",
+      "homepage": "https://github.com/parcel-bundler/lightningcss#readme",
+      "license": "MPL-2.0",
+      "name": "lightningcss",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-android-arm64",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-darwin-arm64",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-darwin-x64",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-freebsd-x64",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-linux-arm-gnueabihf",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-linux-arm64-gnu",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-linux-arm64-musl",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-linux-x64-gnu",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-linux-x64-musl",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-win32-arm64-msvc",
+      "versions": [
+        "1.33.0"
+      ]
+    },
+    {
+      "license": "MPL-2.0",
+      "name": "lightningcss-win32-x64-msvc",
+      "versions": [
+        "1.33.0"
+      ]
+    }
+  ]
+}
