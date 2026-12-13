@@ -475,3 +475,15 @@ scripts/poc00_offline_check.sh: exit 0
 
 No real platform, paid AI, paid financial API, TLS bypass or push was executed.
 ADR-015 remains a formal architecture decision and does not grant new real-platform quota.
+
+ADR-015 shared authorization envelope follow-up (2026-12-14)
+
+- ADR-015 was revised again after the earlier no-budget/no-allowlist decision.
+- POC-03 Stage B2 and B3 now share one explicit authorization envelope.
+- This follow-up does not grant real-platform access; the envelope still requires user approval.
+- POC-03 host pytest: 66 passed, 5 skipped, 15 subtests passed; the skips require Chromium.
+- Ruff check/format and mypy strict passed for 34 source files.
+- Synthetic media gate passed.
+- New offline coverage includes bounded API redirects, cross-origin credential stripping,
+  900-second recording input, sequential media reconnect, and concurrent-upstream rejection.
+- Real API redirects, real reconnect/HLS, 15-minute capture and platform authorization remain unverified.

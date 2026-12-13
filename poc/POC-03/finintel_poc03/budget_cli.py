@@ -95,6 +95,18 @@ def revoke(args: argparse.Namespace) -> int:
     return 0
 
 
+def extend_media_scope(args: argparse.Namespace) -> int:
+    origins = tuple(AllowedOrigin.parse(value) for value in args.media_origin)
+    result = SQLiteBudgetLedger(args.db).extend_media_scope(
+        args.authorization_id,
+        origins,
+        approval_reference=args.approval_reference,
+        now=time.time(),
+    )
+    _write(result)
+    return 0
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="POC-03 persistent request budget ledger")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -128,6 +140,13 @@ def parse_args() -> argparse.Namespace:
     revoke_parser.add_argument("--db", required=True, type=Path)
     revoke_parser.add_argument("--authorization-id", required=True)
     revoke_parser.set_defaults(handler=revoke)
+
+    media_parser = subparsers.add_parser("extend-media-scope")
+    media_parser.add_argument("--db", required=True, type=Path)
+    media_parser.add_argument("--authorization-id", required=True)
+    media_parser.add_argument("--approval-reference", required=True)
+    media_parser.add_argument("--media-origin", action="append", required=True)
+    media_parser.set_defaults(handler=extend_media_scope)
     return parser.parse_args()
 
 

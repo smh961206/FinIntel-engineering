@@ -11,6 +11,10 @@
 - 正式 ADR：[ADR-015](../../../adr/ADR-015.md)
 - 历史提案：[adr-015-proposal.md](adr-015-proposal.md)
 
+> 2026-12-14 用户修订 ADR-015：平台采集不设请求预算和主机白名单。本报告及其
+> `evidence/stage-b1*` 只作为历史实现和离线故障注入证据保留，不是当前 Stage B2/B3
+> 的运行门槛。
+
 ## 1. 结论
 
 Request Budget Guard 候选组件已实现，并在本地 HTTP 服务、合成页面及真实容器重启场景完成验证。所有请求在发出前通过持久 SQLite 账本原子预留；第301次、并发最后额度、失败重试、逐跳重定向、过期、撤销、媒体字节和存储故障均按预期阻断。
@@ -20,7 +24,7 @@ Request Budget Guard 候选组件已实现，并在本地 HTTP 服务、合成�
 - 历史 Stage B 请求预算 FAIL 保持不变：B站 `777/300`、抖音 `574/300`。
 - 未访问 B站、抖音或任何外部平台。
 - POC-03 不得标记 PASSED。
-- Stage B2/B3 必须取得新的明确授权，原授权不延续。
+- Stage B2/B3 必须取得一份新的共同授权信封，原授权不延续。
 
 补充门禁进一步验证了隐藏自动重试、逐跳重定向、跨域凭证隔离、浏览器后台网络、
 FFmpeg 直接连接缺失、Range、并发媒体、累计字节和在途撤销/过期。详情见
@@ -104,4 +108,5 @@ FFmpeg 直接连接缺失、Range、并发媒体、累计字节和在途撤销/�
 
 - Stage B2/B3 计划：[stage-b2-b3-plan.md](stage-b2-b3-plan.md)
 - 新授权清单：[real-authorization-checklist-stage-b2-b3.md](real-authorization-checklist-stage-b2-b3.md)
-- 新授权批准前状态：`BLOCKED_AWAITING_NEW_EXPLICIT_AUTHORIZATION`
+- 当前共同授权：`poc03-common-20261214-01`，有效截止
+  `2026-12-14T06:24:08+08:00`

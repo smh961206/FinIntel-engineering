@@ -1,0 +1,4 @@
+ruff check: PASS
+ruff format --check: PASS
+mypy --strict: PASS
+changed Python files: 33

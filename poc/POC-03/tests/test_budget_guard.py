@@ -1030,3 +1030,31 @@ def test_chromium_network_background_channels_are_disabled() -> None:
     assert "--disable-features=NetworkPrediction,Prerender2,SpeculationRulesPrefetch" in args
     assert "--disable-preconnect" in args
     assert "--disable-sync" in args
+
+
+def test_media_scope_extension_requires_approval_and_stops_after_bytes(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    _server, origin = local_server
+    ledger = SQLiteBudgetLedger(tmp_path / "budget.sqlite3")
+    policy = _policy(origin)
+    ledger.create_authorization(policy, now=100)
+    media_origin = AllowedOrigin(scheme="https", host="media.example.invalid", port=443)
+    result = ledger.extend_media_scope(
+        policy.authorization_id,
+        (media_origin,),
+        approval_reference="explicit-local-domain-review",
+        now=100,
+    )
+    assert result["status"] == "MEDIA_SCOPE_EXTENDED"
+    origins = ledger.policy_origins(policy.authorization_id)["allowed_origins"]
+    assert media_origin in origins
+    ledger.reserve_media_bytes(policy.authorization_id, 1, now=100)
+    with pytest.raises(ValueError, match="after media bytes"):
+        ledger.extend_media_scope(
+            policy.authorization_id,
+            (AllowedOrigin(scheme="https", host="later.example.invalid", port=443),),
+            approval_reference="late-second-review",
+            now=100,
+        )

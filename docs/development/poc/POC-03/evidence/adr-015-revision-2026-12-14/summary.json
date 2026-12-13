@@ -1,0 +1,309 @@
+{
+  "approval_reference": "offline-synthetic-media-gate",
+  "audio_tasks": [
+    {
+      "channels": 1,
+      "completed_at": "2026-12-13T18:14:43.860280+00:00",
+      "duration_s": 30.0373125,
+      "intermediate_segment_seconds": 6,
+      "kind": "poc03_local_pcm16_task",
+      "path": "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/audio/audio-00000-00004.wav",
+      "provider_called": false,
+      "sample_count": 480597,
+      "sample_rate": 16000,
+      "sample_width_bytes": 2,
+      "sequence_end": 4,
+      "sequence_start": 0,
+      "sha256": "fa663b2a4fc3368f27f90573e178aaa628b76e39127a1c454684cb1991bec598",
+      "size_bytes": 961272,
+      "source_paths": [
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00000.ts",
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00001.ts",
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00002.ts",
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00003.ts",
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00004.ts"
+      ],
+      "task_id": "a6f09c1a0ea03e39e1a7eb9b71f814bb"
+    },
+    {
+      "channels": 1,
+      "completed_at": "2026-12-13T18:14:43.916129+00:00",
+      "duration_s": 29.9946875,
+      "intermediate_segment_seconds": 6,
+      "kind": "poc03_local_pcm16_task",
+      "path": "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/audio/audio-00005-00009.wav",
+      "provider_called": false,
+      "sample_count": 479915,
+      "sample_rate": 16000,
+      "sample_width_bytes": 2,
+      "sequence_end": 9,
+      "sequence_start": 5,
+      "sha256": "38476be58fd5ac6cf7f248a236de2bf5312117d781e69d542a11bd7447d2fabd",
+      "size_bytes": 959908,
+      "source_paths": [
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00005.ts",
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00006.ts",
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00007.ts",
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00008.ts",
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00009.ts"
+      ],
+      "task_id": "23029cd060794899699cdb00bf226914"
+    },
+    {
+      "channels": 1,
+      "completed_at": "2026-12-13T18:14:43.956762+00:00",
+      "duration_s": 11.9893125,
+      "intermediate_segment_seconds": 6,
+      "kind": "poc03_local_pcm16_task",
+      "path": "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/audio/audio-00010-00011.wav",
+      "provider_called": false,
+      "sample_count": 191829,
+      "sample_rate": 16000,
+      "sample_width_bytes": 2,
+      "sequence_end": 11,
+      "sequence_start": 10,
+      "sha256": "61c3e2061631811517a78c071a99dda4410943c978e515cd806303862c8144cb",
+      "size_bytes": 383736,
+      "source_paths": [
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00010.ts",
+        "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33/spool/spool-00011.ts"
+      ],
+      "task_id": "5f0f39c126953f0e31ec58bfe166f2eb"
+    }
+  ],
+  "audio_worker_errors": [],
+  "capture_cleanup": {
+    "delete_after_hours": 24,
+    "media_root": "/var/folders/th/xzt78fwx65jgzwx3pj169k2w0000gn/T/poc03-media-gate-zl921d2d/media/capture-20261213T181443Z-581f6a33",
+    "policy": "retain_local_media_for_24_hours_after_user_review"
+  },
+  "checks": {
+    "at_least_two_video_segments": true,
+    "audio_16khz_mono_pcm16": true,
+    "audio_regular_30s_segments": true,
+    "audio_worker_errors_absent": true,
+    "ffmpeg_transport_exit_ok": true,
+    "media_telemetry_recorded": true,
+    "segmenter_exit_code_zero": true,
+    "single_local_ffmpeg_upstream": true,
+    "spool_six_second_boundaries": true,
+    "video_keyframes_and_full_decode": true,
+    "video_stream_copy_60s_boundaries": true
+  },
+  "completed_at": "2026-12-13T18:14:45.008548+00:00",
+  "controlled_duration_stop": false,
+  "elapsed_s": 0.5315939581487328,
+  "external_asr_called": false,
+  "ffmpeg_exit_code": 0,
+  "fixture_generation_exit_code": 0,
+  "platform_source_host": "127.0.0.1",
+  "real_platform_access": false,
+  "recording_duration_limit_s": 65,
+  "remote_media_url_logged": false,
+  "request_telemetry": {
+    "accepted_loopback_connections": 1,
+    "bytes_transmitted": 5218954,
+    "completed_loopback_connections": 1,
+    "error_type": null,
+    "host_allowlist": null,
+    "redirect_count": 0,
+    "remote_media_url_logged": false,
+    "remote_requests": 1,
+    "request_limits": null,
+    "single_upstream_ok": true,
+    "source_host": "127.0.0.1"
+  },
+  "segmenter_exit_code": 0,
+  "single_upstream": {
+    "accepted_loopback_connections": 1,
+    "bytes_transmitted": 5218954,
+    "completed_loopback_connections": 1,
+    "error_type": null,
+    "host_allowlist": null,
+    "redirect_count": 0,
+    "remote_media_url_logged": false,
+    "remote_requests": 1,
+    "request_limits": null,
+    "single_upstream_ok": true,
+    "source_host": "127.0.0.1"
+  },
+  "source_capture": {
+    "file_name": "capture.mkv",
+    "sha256": "e0988dd929f1305fa1f79acee69d43444315fcb71132aad742bb67c55c330f3e",
+    "size_bytes": 5158686
+  },
+  "spool_segments": [
+    {
+      "duration_s": 6.021333,
+      "file_name": "spool-00000.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 6.021,
+      "reported_start_s": 0.0,
+      "sequence": 0,
+      "sha256": "581b0b0f731cb636fc52fb5107b234572def8421594a5965a86e8e0a04923f38",
+      "size_bytes": 500456
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00001.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 12.021,
+      "reported_start_s": 6.021,
+      "sequence": 1,
+      "sha256": "a08373da2ecc2def9105f2fcc2e511d327da397352f48101065ac57bc27fb641",
+      "size_bytes": 477144
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00002.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 18.021,
+      "reported_start_s": 12.021,
+      "sequence": 2,
+      "sha256": "33d5b0671de5c71a14d9ac306eb2b7aae93adf8f1b094ebcdc37358a9d747a88",
+      "size_bytes": 491244
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00003.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 24.021,
+      "reported_start_s": 18.021,
+      "sequence": 3,
+      "sha256": "d6497c134d878c8afb74ef3e48e362f2305b5179e80f2673c20e3b80afc8a020",
+      "size_bytes": 480904
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00004.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 30.021,
+      "reported_start_s": 24.021,
+      "sequence": 4,
+      "sha256": "38358d81c95ae39433c6382c2c1aacb70c5013579aab06e4180801d6eaa4e25f",
+      "size_bytes": 487860
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00005.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 36.021,
+      "reported_start_s": 30.021,
+      "sequence": 5,
+      "sha256": "442776b819065948204580e59fe83a05c83ce1f99ccacb62255e902d0e61fce3",
+      "size_bytes": 483912
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00006.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 42.021,
+      "reported_start_s": 36.021,
+      "sequence": 6,
+      "sha256": "a4bce516a73ca27efe33b21be4b1e263fbf7eac4ec87083df19d2c23e6f9957a",
+      "size_bytes": 480716
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00007.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 48.021,
+      "reported_start_s": 42.021,
+      "sequence": 7,
+      "sha256": "4d7431518a923c77cddfd43637b2ada6f91aef6156d05dfd6ab681cf63fb567c",
+      "size_bytes": 485792
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00008.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 54.021,
+      "reported_start_s": 48.021,
+      "sequence": 8,
+      "sha256": "c6d40e502246aa5416be1daf7df3a94275e19d0d907313980364bfd891b00e97",
+      "size_bytes": 484664
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00009.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 60.021,
+      "reported_start_s": 54.021,
+      "sequence": 9,
+      "sha256": "56463a464b6b719bcf698771676a48a11b1e546f093f3b514fd0af7110303ae7",
+      "size_bytes": 483724
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00010.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 66.021,
+      "reported_start_s": 60.021,
+      "sequence": 10,
+      "sha256": "9ac80251e033bfd10453a830262728282244b0d542af68f951f229eed5908e48",
+      "size_bytes": 482408
+    },
+    {
+      "duration_s": 6.000333,
+      "file_name": "spool-00011.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 72.021,
+      "reported_start_s": 66.021,
+      "sequence": 11,
+      "sha256": "d05b634c08530c1929c8866d35de4a02e230ed640d1aada7988aeb1debdef829",
+      "size_bytes": 480340
+    }
+  ],
+  "status": "PASS",
+  "synthetic_fixture": true,
+  "video_segments": [
+    {
+      "audio_channels": 1,
+      "audio_codec": "aac",
+      "audio_sample_rate_hz": "48000",
+      "decode_exit_code": 0,
+      "detail_paths": {
+        "decode": "../../docs/development/poc/POC-03/evidence/adr-015-revision-2026-12-14/ffprobe/video-00000.decode.log",
+        "ffprobe": "../../docs/development/poc/POC-03/evidence/adr-015-revision-2026-12-14/ffprobe/video-00000.ffprobe.json",
+        "packets": "../../docs/development/poc/POC-03/evidence/adr-015-revision-2026-12-14/ffprobe/video-00000.packets.json"
+      },
+      "duration_s": 60.031,
+      "file_name": "video-00000.mkv",
+      "first_pts_s": 0.021,
+      "frame_rate": "30/1",
+      "height": 360,
+      "keyframe_start": true,
+      "last_pts_s": 59.988,
+      "packet_probe_exit_code": 0,
+      "probe_exit_code": 0,
+      "sha256": "7ab98ba057c96fcd33235efc60a98abb74029621a00a972a1a9af5194fbc8846",
+      "size_bytes": 4304802,
+      "video_codec": "h264",
+      "width": 640
+    },
+    {
+      "audio_channels": 1,
+      "audio_codec": "aac",
+      "audio_sample_rate_hz": "48000",
+      "decode_exit_code": 0,
+      "detail_paths": {
+        "decode": "../../docs/development/poc/POC-03/evidence/adr-015-revision-2026-12-14/ffprobe/video-00001.decode.log",
+        "ffprobe": "../../docs/development/poc/POC-03/evidence/adr-015-revision-2026-12-14/ffprobe/video-00001.ffprobe.json",
+        "packets": "../../docs/development/poc/POC-03/evidence/adr-015-revision-2026-12-14/ffprobe/video-00001.packets.json"
+      },
+      "duration_s": 12.0,
+      "file_name": "video-00001.mkv",
+      "first_pts_s": 0.0,
+      "frame_rate": "30/1",
+      "height": 360,
+      "keyframe_start": true,
+      "last_pts_s": 11.967,
+      "packet_probe_exit_code": 0,
+      "probe_exit_code": 0,
+      "sha256": "afa2ed8b5ad0183e183c69038363f860ad873401c005fc6dd1f456abb0461b07",
+      "size_bytes": 854607,
+      "video_codec": "h264",
+      "width": 640
+    }
+  ]
+}

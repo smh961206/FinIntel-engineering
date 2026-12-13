@@ -1,0 +1,8 @@
+................................sssss...............................  [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests/test_budget_guard.py:820: Playwright Chromium unavailable: Error
+SKIPPED [1] tests/test_budget_guard.py:902: Playwright Chromium unavailable: Error
+SKIPPED [1] tests/test_budget_guard.py:931: Playwright Chromium unavailable: Error
+SKIPPED [1] tests/test_budget_guard.py:980: Playwright Chromium unavailable: Error
+SKIPPED [1] tests/test_budget_guard.py:1005: Playwright Chromium unavailable: Error
+63 passed, 5 skipped, 15 subtests passed in 22.40s

@@ -20,6 +20,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         gstreamer1.0-plugins-bad \
         libgstreamer-plugins-bad1.0-0 \
     && DEBIAN_FRONTEND=noninteractive apt-get autoremove -y \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 poc03 \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin poc03

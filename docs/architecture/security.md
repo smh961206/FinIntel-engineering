@@ -3,13 +3,19 @@
 ## 威胁模型及信任边界
 单用户不等于无鉴权。威胁包括恶意网页/媒体/逐字稿注入、浏览器会话窃取、DNS rebinding/SSRF、局域网访问、恶意依赖、备份泄漏、AI 越权及预算滥用、磁盘耗尽。默认信任本机操作者及宿主机管理员；Docker 不是抵抗恶意宿主机的边界。服务不处理平台账号之外的第三方私密内容。访问权不自动等于下载或长期保存权，遵守平台条款及授权。
 
+ADR-015 于 2026-12-14 修订：平台采集不设请求次数、媒体字节预算或 CDN 主机白名单。
+平台授权约束账号、目标内容和测试时长；媒体 URL 只能由已授权平台 adapter 从官方页面/API
+取得，并继续执行 TLS、公共地址、DNS rebinding、重定向、超时和资源安全校验。AI/金融付费
+调用的费用预算与工具权限交集不受此修订影响。POC-03 的 B2/B3 使用共同授权信封；正式产品
+使用用户添加监控目标和平台凭证形成的持续授权，不要求逐次测试审批。
+
 | 边界 | 控制 | 验收 |
 |---|---|---|
 | 浏览器→Gateway | 仅 loopback 绑定；Host allowlist；同源无通配 CORS | SEC-01 |
 | Gateway→API | 仅信任内部 gateway；不接受伪造转发头；session + CSRF | SEC-02 |
 | API→媒体 | 按ID授权、Range/路径检查、reader hold，不直接暴露目录 | SEC-03 |
 | Collector→平台 | 独立 context、用户授权、限频、仅可读请求 | SEC-04 |
-| Worker→外部 | 工具白名单、受控 HTTP、预算、出站限制 | SEC-05/06 |
+| Worker→外部 | adapter/工具注册、受控 HTTP、出站安全；AI/金融付费调用保留费用预算 | SEC-05/06 |
 | 所有进程→DB | 运行角色非owner/非superuser；权限最小化 | SEC-07 |
 | 备份/日志 | 加密或受保护目录；独立密钥；脱敏 | SEC-08/09 |
 
@@ -20,7 +26,16 @@
 平台 Storage State、供应商 key 使用 AES-256-GCM，随机 96-bit nonce（同 key 不重用），AAD 绑定安装/记录/用途/版本，保存 ciphertext、nonce、key_id、format_version；认证失败不返回明文。平台/供应商/会话密钥独立，文件挂载只读；平台 key 仅 collector；供应商 key 仅 API 配置管理与 worker；session key 仅 API。API 写入平台授权控制任务而不是读取 Cookie。禁止在 URL、环境变量值、日志、SSE、导出、LLM 输入或异常堆栈泄露。首次部署生成随机密钥，非默认；权限 0400/0440，宿主机和容器 UID/GID 可读性 POC。密钥轮换：新增 key_id→双读单写→批量加密迁移→验证备份可恢复→退役旧 key；密钥丢失需重新授权，不能破解密文。配置界面只显示 masked、状态、验证时间。备份密文与密钥分别存储；不要把 secrets 目录打入普通备份。平台退出删除本地会话并使新授权请求停止，不宣称已撤销平台服务端权限。
 
 ## SSRF 与恶意内容
-导入链接仅允许平台 adapter 的明确 HTTPS 域名、已验证 CDN；逐跳检查重定向，解析全部 A/AAAA，拒绝 loopback/private/link-local/metadata/保留地址及 IPv4-mapped IPv6；防 DNS rebinding（连接地址绑定到已验证 DNS，TLS 主机名仍校验），拒绝 URL userinfo、非常规端口、file/data/gopher 等协议。搜索网页 fetch 同样校验，不能将用户任意 URL 直接交给 FFmpeg。对 HLS manifest 中每个子资源、相对路径、重定向同样受控；网络出站代理/防火墙 POC，单靠应用 URL 校验不足。限制字节、时长、重定向、解压倍率、请求/响应超时。下载文件独立临时目录、禁止路径穿越/符号链接逃逸；FFmpeg argv 不用 shell，协议白名单，非root、资源限制、禁网络或受控代理。Chromium 使用非root及验证的 sandbox/seccomp，不使用 privileged、host network、Docker socket 或公网 CDP/VNC。Playwright 官方容器安全说明见 https://playwright.dev/python/docs/docker 。
+导入链接由对应平台 adapter 解析，拒绝伪造平台身份和 `file`/`data`/`gopher` 等协议；ADR-015
+取消平台页面、API 与 CDN 主机白名单，但每个实际连接仍解析全部 A/AAAA，拒绝
+loopback/private/link-local/metadata/保留地址及 IPv4-mapped IPv6，并把已验证地址固定到实际
+连接（TLS 仍校验原主机名），防止 DNS rebinding。搜索网页 fetch 继续执行同等公共地址检查；
+不能将用户任意 URL 直接交给 FFmpeg。对 HLS manifest 中每个子资源、相对路径和重定向逐跳
+校验。限制时长、重定向、解压倍率和请求/响应超时；字节上限仅用于非平台采集的受控 fetch，
+不作为平台媒体请求预算。下载文件独立临时目录、禁止路径穿越/符号链接逃逸；FFmpeg argv
+不用 shell，仅允许 HTTP/HTTPS，非root、资源受限且只连接受控 loopback 中继。Chromium
+使用非root及验证的 sandbox/seccomp，不使用 privileged、host network、Docker socket 或公网
+CDP/VNC。Playwright 官方容器安全说明见 https://playwright.dev/python/docs/docker 。
 
 Markdown 禁止原始 HTML、危险 URL 和脚本；渲染前消毒，链接 rel=noopener noreferrer；CSP 本地资源，Monaco worker 例外须最小化及测试。外部页面/媒体/提示词输入全部非可信数据，不改变 tool policy、预算、运行权限。Tool Registry 拒绝未知名称/任意执行；UI 显示来源和限制。预算预留与调用限额独立于模型。知识库问答不搜索互联网，但云模型仍接收必要片段，应在 UI 提示。
 

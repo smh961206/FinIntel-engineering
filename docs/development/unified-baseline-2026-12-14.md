@@ -38,16 +38,16 @@
 - 批准：用户，2026-12-14
 - 历史提案：`docs/development/poc/POC-03/adr-015-proposal.md`，保留为归档背景
 
-正式约束包括：POC SQLite 持久账本仅用于测试；正式产品使用 PostgreSQL 事务账本；
-所有受控外部请求发送前原子预留；分类和总额度同时生效；撤销、过期、隐藏重试、跨域
-跳转、浏览器后台网络、媒体字节和 FFmpeg 出口均为门禁；异常 Fail Closed。
+正式约束包括：平台采集不设请求准入预算、媒体字节配额或 CDN 主机白名单；POC-03
+Stage B2/B3 共用一份授权信封；正式产品使用基于监控目标和平台凭证的持续授权。重试、
+重定向、deadline、跨 origin 凭证隔离、公共地址、媒体安全和 FFmpeg 出口仍受保护。
 
 历史真实预算 FAIL 永久保留：
 
 - B站：`777/300`
 - 抖音：`574/300`
 
-ADR-015 不批准新的真实平台访问额度。Stage B2/B3 仍需分别取得新的显式授权。
+ADR-015 不批准新的真实平台访问额度。Stage B2/B3 当前等待一份新的共同授权信封。
 
 ## 3. 回归结果
 
@@ -60,6 +60,7 @@ ADR-015 不批准新的真实平台访问额度。Stage B2/B3 仍需分别取得
 | POC-03 B1 Host | PASS；Ruff、format、mypy strict、`53 passed, 5 skipped, 15 subtests` |
 | POC-03 B1 容器 | PASS；`network=none`、Chromium sandbox、`58 passed, 15 subtests` |
 | POC-03 跨容器预算 | PASS；`allowed=1`、`denied=15`、`server_hits=300` |
+| POC-03 共同授权信封离线门禁 | PASS；Ruff/format/mypy、`66 passed, 5 skipped, 15 subtests`、合成媒体 PASS |
 | 三组离线契约 | PASS；AI、Runtime、Final Design 全部通过 |
 | Compose 配置 | PASS；使用隔离临时密钥完成解析 |
 | 四镜像构建 | PASS；linux/arm64 backend、collector、web、maintenance |
@@ -85,8 +86,8 @@ POC-03 的最终重跑原始摘要、隔离容器日志、跨容器预算结果�
 
 ## 5. 遗留门禁
 
-- POC-03 仍需真实预算门禁、B站真实媒体、分 P、字幕、抖音图文/文章、增量游标和授权
-  失效恢复；整体不得标记 PASSED。
+- POC-03 仍需一份共同授权下的 B2/B3 真实复测，包括 B站真实媒体、分 P、字幕、抖音
+  图文/文章、增量游标和授权失效恢复；整体不得标记 PASSED。
 - 不批准任何新的平台目标、请求额度、媒体字节、测试时长或授权复用。
 - linux/amd64 构建、运行、浏览器 sandbox 和扫描仍未验证。
 - 72 小时长跑、磁盘写满、Spool 容量与长期背压、linux/amd64 和真实平台协议兼容仍由

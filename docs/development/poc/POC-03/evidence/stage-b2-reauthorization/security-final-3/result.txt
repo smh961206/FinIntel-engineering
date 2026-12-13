@@ -1,0 +1,1 @@
+critical_high_findings=0

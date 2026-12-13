@@ -319,6 +319,13 @@ class SQLiteBudgetLedger:
                     reason TEXT NOT NULL,
                     created_at REAL NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS scope_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    authorization_id TEXT NOT NULL,
+                    approval_reference TEXT NOT NULL,
+                    media_origins TEXT NOT NULL,
+                    created_at REAL NOT NULL
+                );
                 """
             )
             connection.close()
@@ -395,6 +402,85 @@ class SQLiteBudgetLedger:
             raise BudgetStorageError("authorization revocation failed") from exc
         if updated == 0:
             raise ValueError("authorization does not exist")
+
+    def extend_media_scope(
+        self,
+        authorization_id: str,
+        media_origins: tuple[AllowedOrigin, ...],
+        *,
+        approval_reference: str,
+        now: float,
+    ) -> dict[str, Any]:
+        if not approval_reference.strip():
+            raise ValueError("media scope approval_reference is required")
+        if not media_origins:
+            raise ValueError("at least one media origin is required")
+        try:
+            connection = self._connect()
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                """
+                SELECT a.allowed_origins, a.revoked, a.valid_from, a.valid_until,
+                       u.media_bytes
+                FROM authorizations a
+                JOIN usage u USING (authorization_id)
+                WHERE a.authorization_id=?
+                """,
+                (authorization_id,),
+            ).fetchone()
+            if row is None:
+                connection.rollback()
+                connection.close()
+                raise ValueError("authorization does not exist")
+            if int(row["revoked"]):
+                connection.rollback()
+                connection.close()
+                raise ValueError("authorization is revoked")
+            if now < float(row["valid_from"]) or now >= float(row["valid_until"]):
+                connection.rollback()
+                connection.close()
+                raise ValueError("authorization is not active")
+            if int(row["media_bytes"]) != 0:
+                connection.rollback()
+                connection.close()
+                raise ValueError("media scope cannot change after media bytes were consumed")
+            existing = tuple(
+                AllowedOrigin.from_dict(item)
+                for item in cast(list[dict[str, Any]], json.loads(str(row["allowed_origins"])))
+            )
+            merged = {
+                (origin.scheme, origin.host, origin.port): origin
+                for origin in (*existing, *media_origins)
+            }
+            merged_origins = tuple(merged[key] for key in sorted(merged))
+            encoded = json.dumps([origin.to_dict() for origin in merged_origins])
+            connection.execute(
+                "UPDATE authorizations SET allowed_origins=? WHERE authorization_id=?",
+                (encoded, authorization_id),
+            )
+            connection.execute(
+                """
+                INSERT INTO scope_events (
+                    authorization_id, approval_reference, media_origins, created_at
+                ) VALUES (?, ?, ?, ?)
+                """,
+                (
+                    authorization_id,
+                    approval_reference,
+                    json.dumps([origin.to_dict() for origin in media_origins]),
+                    now,
+                ),
+            )
+            connection.commit()
+            connection.close()
+        except sqlite3.Error as exc:
+            raise BudgetStorageError("media scope update failed") from exc
+        return {
+            "status": "MEDIA_SCOPE_EXTENDED",
+            "authorization_id": authorization_id,
+            "approval_reference": approval_reference,
+            "media_origins": [origin.to_dict() for origin in media_origins],
+        }
 
     def reserve(
         self,
