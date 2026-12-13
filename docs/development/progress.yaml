@@ -1,5 +1,5 @@
 version: '1.9'
-note: POC-00, POC-01 and POC-02 completed; ADR-013 accepted; POC-03 Stage A passed and Stage B executed with partial platform evidence but failed request-budget and live-media gates; M0-01 passed on linux/arm64 with zero Critical/High findings.
+note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage A passed and Stage B has partial platform evidence but failed request-budget/live-media gates; M0-01 and M0-02 passed on linux/arm64, with M0-02 covering 80 business tables, formal migrations, real PG17 invariants and zero Critical/High current images.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -243,8 +243,98 @@ tasks:
       - linux/amd64 was not built or run; only child digests were recorded.
       - No formal business API, authentication, production migration, real platform collection, AI call, or full Compose startup was implemented.
   M0-02:
-    status: not_started
-    evidence: []
+    status: passed
+    evidence:
+      - backend/alembic.ini
+      - backend/alembic/env.py
+      - backend/alembic/versions/m002_0001_bootstrap.py
+      - backend/alembic/versions/m002_0002_collection_media.py
+      - backend/alembic/versions/m002_0003_tasks_documents.py
+      - backend/alembic/versions/m002_0004_intelligence.py
+      - backend/alembic/versions/m002_0005_research_operations.py
+      - backend/alembic/versions/m002_0006_indexes_seed.py
+      - backend/alembic/versions/m002_0007_runtime_v05.py
+      - backend/alembic/versions/m002_0008_ddl_remediation.py
+      - backend/alembic/sql/runtime-remediation-v0.6.sql
+      - backend/alembic/sql/post_queue_grants.sql
+      - backend/src/finintel/db/__init__.py
+      - backend/src/finintel/db/base.py
+      - backend/src/finintel/db/session.py
+      - backend/src/finintel/db/repository.py
+      - backend/src/finintel/db/unit_of_work.py
+      - backend/src/finintel/db/invariants.py
+      - backend/src/finintel/db/maintenance.py
+      - backend/src/finintel/db/queue_schema.py
+      - backend/src/finintel/db/schema_report.py
+      - backend/src/finintel/db/migration_sql_loader.py
+      - backend/src/finintel/db/models/__init__.py
+      - backend/src/finintel/db/models/collection.py
+      - backend/src/finintel/db/models/tasks.py
+      - backend/src/finintel/db/models/documents.py
+      - backend/src/finintel/db/models/intelligence.py
+      - backend/src/finintel/db/models/operations.py
+      - backend/tests/test_database_metadata.py
+      - backend/tests/integration/test_postgres_invariants.py
+      - deploy/db/m002-test-compose.yaml
+      - deploy/docker/maintenance.Dockerfile
+      - scripts/db_m0_02.sh
+      - scripts/db_migrate.sh
+      - docs/adr/ADR-014.md
+      - docs/architecture/database/runtime-extension-v0.6.sql
+      - docs/architecture/database/integrity-v0.6.sql
+      - docs/architecture/database/data-dictionary.md
+      - docs/architecture/database/er-model.md
+      - docs/development/M0-02/report.md
+      - docs/development/M0-02/environment.yaml
+      - docs/development/M0-02/ddl-remediation.md
+      - docs/development/M0-02/image-remediation.md
+      - docs/development/M0-02/cve-disposition.md
+      - docs/development/M0-02/cve-disposition.json
+      - docs/development/M0-02/evidence/database-integration.txt
+      - docs/development/M0-02/evidence/schema-inventory.json
+      - docs/development/M0-02/evidence/make-check.txt
+      - docs/development/M0-02/evidence/supply-chain.txt
+      - docs/development/M0-02/evidence/maintenance-environment.txt
+      - docs/development/M0-02/evidence/smoke-images.txt
+      - docs/development/M0-02/evidence/smoke-media.txt
+      - docs/development/M0-02/evidence/security-gate.txt
+      - docs/development/M0-02/evidence/compose-config.txt
+      - docs/development/M0-02/evidence/MANIFEST.sha256
+      - docs/development/M0-02/evidence/image-scans/before-remediation/maintenance-base-linux-arm64.sarif.json
+      - docs/development/M0-02/evidence/image-scans/after-remediation/backend-linux-arm64.sarif.json
+      - docs/development/M0-02/evidence/image-scans/after-remediation/collector-linux-arm64.sarif.json
+      - docs/development/M0-02/evidence/image-scans/after-remediation/web-linux-arm64.sarif.json
+      - docs/development/M0-02/evidence/image-scans/after-remediation/maintenance-linux-arm64.sarif.json
+      - docs/development/M0-02/evidence/image-scans/after-remediation/scan-manifest.json
+      - docs/development/M0-02/evidence/image-scans/after-remediation/security-gate-result.json
+      - docs/development/supply-chain/images.yaml
+      - docs/development/supply-chain/reports/security-gate-result.json
+      - docs/development/supply-chain/reports/image-sboms/backend-linux-arm64.cdx.json
+      - docs/development/supply-chain/reports/image-sboms/collector-linux-arm64.cdx.json
+      - docs/development/supply-chain/reports/image-sboms/web-linux-arm64.cdx.json
+      - docs/development/supply-chain/reports/image-sboms/maintenance-linux-arm64.cdx.json
+    acceptance:
+      DB-01: passed_linux_arm64_empty_database_staged_migration_failure_recovery_and_drift_check
+      DB-12: passed_linux_arm64_owner_app_backup_isolation_and_secret_column_boundary
+      SEC-07: passed_linux_arm64_runtime_roles_no_ddl_extension_or_role_admin
+      FLOW-01: passed_linux_arm64_alembic_and_procrastinate_official_migration
+      SEC-10: passed_current_linux_arm64_images_zero_critical_high_without_exception_or_vex
+    verification:
+      make_check: passed
+      offline_contracts: 3_passed
+      make_test_db: passed_11_real_postgresql_invariants
+      make_supply_chain: passed
+      arm64_images_and_smoke: passed
+      arm64_chromium_ffmpeg_media_regression: passed
+      arm64_security_gate: passed_zero_critical_high_no_exceptions
+      image_sbom: passed
+      amd64_database_and_images: not_run
+      github_actions: configured_not_run
+    limitations:
+      - linux/amd64 PostgreSQL, image, Chromium Sandbox and scan were not run.
+      - No 72-hour, extension upgrade, real backup restore or product Worker/Recovery fault injection.
+      - PostgreSQL owner/app/backup are currently coarse service roles; finer role splitting remains M5-02.
+      - Procrastinate remains an executor only; product Scheduler/Worker/Recovery and unknown external-side-effect handling remain M0-04/M0-06.
   M0-03:
     status: not_started
     evidence: []

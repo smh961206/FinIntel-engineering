@@ -40,6 +40,7 @@
 "packageurl-python","0.17.6","MIT License","https://github.com/package-url/packageurl-python"
 "packaging","26.4","Apache-2.0 OR BSD-2-Clause","https://github.com/pypa/packaging"
 "pathspec","1.1.1","Mozilla Public License 2.0 (MPL 2.0)","https://python-path-specification.readthedocs.io/en/latest/index.html"
+"pgvector","0.5.1","MIT","https://github.com/pgvector/pgvector-python"
 "pip","26.3.1","MIT","https://pip.pypa.io/"
 "pip-licenses","5.5.5","MIT","https://github.com/raimon49/pip-licenses"
 "pip-requirements-parser","32.0.1","MIT","https://github.com/nexB/pip-requirements-parser"

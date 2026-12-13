@@ -11,7 +11,7 @@ ARCH-01～14 已确认；ARCH-08/13 具体选型须 POC；ARCH-15～28 已确认
 | ARCH-05 | 已确认 | React Router + TanStack Query + Zustand |
 | ARCH-06 | 已确认 | TanStack Table + ECharts + Monaco；安全 Markdown |
 | ARCH-07 | 已确认 | PostgreSQL 17 + pgvector + pg_trgm；SQLAlchemy 2 + psycopg 3 + Alembic |
-| ARCH-08 | 已确认 / POC 门槛 | Procrastinate PostgreSQL 队列 + 持久调度/补偿；如 POC 不达标评审 Celery+Redis |
+| ARCH-08 | 已确认 / 生产验证保留 | Procrastinate 3.12.0 PostgreSQL 队列 + 持久调度/补偿；M0-04 生产运行时门禁保留 |
 | ARCH-09 | 已确认 | REST/OpenAPI + SSE；持久事件及重连补偿 |
 | ARCH-10 | 已确认 | Playwright Chromium 授权 + 平台 adapter + FFmpeg 独立录制 |
 | ARCH-11 | 已确认 | 本地文件卷 + PG 元数据，暂不引入对象存储 |

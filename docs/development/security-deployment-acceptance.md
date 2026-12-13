@@ -2,8 +2,10 @@
 
 执行状态见 `docs/development/progress.yaml` 与 `poc-matrix.md`。M0-01 已完成
 arm64 依赖锁、基础镜像 digest、实际构建/冒烟、依赖审计、许可证清单、SBOM、完整未过滤
-扫描和独立安全策略门禁；最终三个运行镜像均为 0 Critical/0 High，当前 arm64 范围 SEC-10
-通过。AMD64 仅记录 manifest 子 digest，未实际运行；本表条件不因静态检查自动通过。
+扫描和独立安全策略门禁。M0-02 增加独立 PG17 client 维护镜像并重新构建四个最终镜像，
+当前四个 arm64 镜像均为 0 Critical/0 High，且无例外/VEX；数据库 owner/app/backup
+角色隔离已在真实 PG17 通过。AMD64 仅记录 manifest 子 digest，未实际运行；本表条件不因
+静态检查自动通过。
 
 | ID | 可执行验收条件 |
 |---|---|

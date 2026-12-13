@@ -1,7 +1,7 @@
 SHELL := /bin/sh
 PLATFORM ?= $(if $(FININTEL_BUILD_PLATFORM),$(FININTEL_BUILD_PLATFORM),linux/arm64)
 
-.PHONY: bootstrap lint typecheck test build contracts audit licenses sbom supply-chain ci-pins check ci images compose-config smoke-images smoke-media scan-images security-gate release-check
+.PHONY: bootstrap lint typecheck test test-db db-migrate db-check build contracts audit licenses sbom image-sbom supply-chain ci-pins check ci images compose-config smoke-images smoke-media scan-images security-gate release-check
 
 bootstrap:
 	cd backend && uv sync --locked --all-extras --dev
@@ -21,6 +21,15 @@ test:
 	cd backend && uv run --frozen pytest
 	pnpm --dir apps/web run test
 
+test-db:
+	./scripts/db_m0_02.sh
+
+db-migrate:
+	./scripts/db_migrate.sh
+
+db-check:
+	cd backend && uv run --frozen alembic -c alembic.ini check
+
 build:
 	cd backend && uv lock --check
 	cd backend && uv build
@@ -39,6 +48,9 @@ licenses:
 
 sbom:
 	./scripts/generate_sbom.sh
+
+image-sbom:
+	FININTEL_BUILD_PLATFORM=$(PLATFORM) ./scripts/generate_image_sbom.sh
 
 supply-chain: audit licenses sbom
 
@@ -69,9 +81,11 @@ security-gate:
 
 release-check:
 	$(MAKE) check
+	$(MAKE) test-db
 	$(MAKE) supply-chain
 	$(MAKE) compose-config
 	$(MAKE) images
+	$(MAKE) image-sbom
 	$(MAKE) smoke-images
 	$(MAKE) smoke-media
 	$(MAKE) scan-images

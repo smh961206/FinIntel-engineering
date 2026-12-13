@@ -1,6 +1,6 @@
-# M0-01 供应链基线
+# 供应链基线（M0-01 / M0-02）
 
-本目录记录 M0-01 实际引入的依赖、镜像、CI 工具、许可证和漏洞扫描证据。
+本目录记录 M0-01 与 M0-02 实际引入的依赖、镜像、CI 工具、许可证、SBOM 和漏洞扫描证据。
 
 ## 生成命令
 
@@ -14,6 +14,13 @@ make supply-chain
 - `reports/python-licenses.csv` 与 `reports/node-licenses.json`：许可证清单。
 - `reports/backend.cdx.json` 与 `reports/web.cdx.json`：CycloneDX 1.5 SBOM。
 - `reports/python-audit-requirements.lock`：带哈希的 Python 审计依赖闭包。
+
+`make image-sbom` 另行对四个最终 arm64 镜像生成 CycloneDX：
+
+- backend
+- collector
+- web
+- PG17 maintenance client
 
 许可证策略初始允许 MIT、Apache-2.0、BSD、ISC、MPL-2.0、PSF、BlueOak、
 CC-BY/CC0 及未修改动态链接的 LGPL-3.0 依赖。未知或未审查许可证使命令失败。
@@ -45,7 +52,7 @@ CC-BY/CC0 及未修改动态链接的 LGPL-3.0 依赖。未知或未审查许可
 漏洞体系被禁止复用。本项目未复制三者源码或依赖体系。
 
 最终 arm64 镜像的完整扫描、镜像 Digest 绑定与独立策略门禁结果见
-`reports/security-gate-result.json`。当前三个镜像均为 0 Critical、0 High，未使用风险
-例外或 VEX。历史处置过程和镜像精简前后对比见 `docs/development/M0-01/report.md`、
-`docs/development/M0-01/cve-disposition.md` 与
-`docs/development/M0-01/remediation-comparison.md`。
+`reports/security-gate-result.json`。当前四个镜像均为 0 Critical、0 High，未使用风险
+例外或 VEX。M0-02 维护客户端从官方 PostgreSQL server 镜像切换为最小 PG17 client，
+修复前 4 Critical/52 High 的原始 SARIF、逐 CVE 矩阵和前后对比见
+`docs/development/M0-02/`。M0-01 历史处置见对应报告，不由新结果覆盖。

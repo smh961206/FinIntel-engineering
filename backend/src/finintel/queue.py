@@ -1,4 +1,4 @@
-"""Procrastinate candidate executor configuration."""
+"""Accepted Procrastinate executor configuration with production gates."""
 
 from procrastinate import App, PsycopgConnector
 

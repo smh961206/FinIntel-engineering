@@ -1,0 +1,16 @@
+902e8453467e164164039dbb0fd339cedf13110476e9197749d1e3df6575d957  ./compose-config.txt
+04633009ecbd35cedc92383f9bd3b96cb800bdf9a777d921102398f6ef904b6b  ./database-integration.txt
+98cab02c56ccdc16e5115b9fb43422244d0324ec76504618a4391da3cce35f49  ./image-scans/after-remediation/backend-linux-arm64.sarif.json
+caa6f565b4a94b6863e61715626b0c49e69b1c8692ea468f3a237abdd01cc9ef  ./image-scans/after-remediation/collector-linux-arm64.sarif.json
+13c223f43b2a410547c14d034f8c2f37cb05debccec586f660baa02510eb1ca0  ./image-scans/after-remediation/maintenance-linux-arm64.sarif.json
+2ace34b2cc3a05e41f56a817686f462d954e07b8d91979e3d60900c4b6fce154  ./image-scans/after-remediation/scan-manifest.json
+d211df72be108730c5c63b9cdaa03576fe838cfa7832ff7a7b17759e60a77db2  ./image-scans/after-remediation/security-gate-result.json
+44448ee6a8d53b6423d67ed2244d9b4b7719a48dca3dfed41193599fecf458ad  ./image-scans/after-remediation/web-linux-arm64.sarif.json
+685de599ff05f911838860e8396fbe499ff261b3e21cefa5a73a476a152b1abc  ./image-scans/before-remediation/maintenance-base-linux-arm64.sarif.json
+d72043df5a11e966cdea102087283fe5b74479eab6a06026b54533d85e5a2a8b  ./maintenance-environment.txt
+9b052a3c72599b694a387c4a42617d153ab98aeb8e5ab994037e783517f1267d  ./make-check.txt
+7b911e7ae50b82e7175a30ef3256e4d486eedd8d247ab6308a5179cfdf42deca  ./schema-inventory.json
+e1e45c37eec945b9bde9582809f8e0a1d0369d2dd2026e8655e7fa1a82daebc4  ./security-gate.txt
+55bfcbebda202b3915eabd26b2f08da4a462305d91d361b0b01e46f70d51b179  ./smoke-images.txt
+df0ee7bf76bb8889d3f3aecad4e05c2c2249819577d7a5013a21e5f5018534b6  ./smoke-media.txt
+22ed2261c110538c2698237bec4a261bb3b323408ad17669cce61f9009fadb4a  ./supply-chain.txt

@@ -1,2 +1,16 @@
-# V1.0 数据库扩展状态
-ARCH-69 已确认，`runtime-extension-v0.5.sql` 原始字节保留，其 PROPOSAL 注释是历史编制状态。现已批准扩展设计，不代表 SQL 可直接生产执行。先在临时 PG17 安装扩展与基础 DDL，验证约束、并发、旧数据迁移和回滚，再按 Alembic revision 转写。禁止将 SQL 与 Alembic 双重执行。数据库安全权限及会话持久化（若采用）属于实施补充，需 ADR 审核；不能擅改既有 API/数据库契约。
+# V1.1 数据库扩展状态
+
+ARCH-69 已确认。`runtime-extension-v0.5.sql` 原始字节保留，作为 POC-02 和
+M0-02 可升级基线证据；它不是生产执行入口，也不能与 Alembic 双重应用。
+
+M0-02 已把 V0.5 转为正式 Alembic `m002_0007`，随后由 `m002_0008` 修复五组 DDL
+缺口并安装完整性触发器。最终设计版本为：
+
+- `runtime-extension-v0.6.sql`
+- `integrity-v0.6.sql`
+- 73 张基础表 + 7 张 runtime/修复表 = 80 张业务表
+- Procrastinate 3.12.0 的 4 张官方表位于独立 `procrastinate` schema
+
+真实 PG17 空库、失败恢复、重复升级、Schema drift、角色权限和核心事务不变量已通过
+linux/arm64 测试。linux/amd64、72 小时长跑、备份恢复和扩展升级仍为后续门禁，不得把
+本次迁移通过解释为生产恢复能力已验证。

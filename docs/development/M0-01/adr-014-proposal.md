@@ -1,6 +1,9 @@
 # ADR-014 建议草案：镜像漏洞处置、VEX 与限时风险例外
 
-- 状态：proposed，未批准
+> 历史提案。M0-02 已按用户指令归档为 [accepted ADR-014](../../adr/ADR-014.md)；
+> 本文保留 M0-01 提交时状态，不代表当前未批准。
+
+- 状态：superseded by accepted ADR-014
 - 关联：ARCH-72、ARCH-77、ARCH-84、SEC-10、DEP-01
 - 日期：2026-12-13
 

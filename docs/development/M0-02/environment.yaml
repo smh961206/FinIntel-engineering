@@ -1,0 +1,63 @@
+version: "1.0"
+task: M0-02
+captured_at: "2026-12-13"
+baselines:
+  requested_m0_01_closeout: 1ced117e36a0a55ae8c4052cb0e886956ab305cc
+  execution_parent_head: b1de6dda1e6652cb8f8767d1ec150c218d7de3b2
+  note: >-
+    并行 POC-03 在 M0-02 执行期间独立提交 ade2f6b 和 b1de6dd；M0-02 提交以其为父提交，
+    不把仍在工作树的 POC-03 后续文件纳入本任务。
+host:
+  os: macOS 26.7.3
+  architecture: arm64
+  machine: Apple M2
+  docker_engine: "29.10.1"
+  docker_server_arch: arm64
+  uv: "0.9.27"
+  python: "3.12.12"
+  psql: "17.12"
+python_dependencies:
+  sqlalchemy: "2.1.10"
+  alembic: "1.20.1"
+  psycopg: "3.3.10"
+  procrastinate: "3.12.0"
+  pgvector_python: "0.5.1"
+postgresql_test:
+  image: >-
+    pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+  server_version: "17.12 (Debian 17.12-1.pgdg13+1)"
+  vector: "1.0.0"
+  pg_trgm: "1.6"
+  alembic_revision: m002_0008
+  business_tables: 80
+  finintel_tables_including_alembic_version: 81
+  procrastinate_tables: 4
+images:
+  platform_verified: linux/arm64
+  platform_not_run: linux/amd64
+  backend:
+    digest: sha256:16882ffe92bbcae28af3437a056b2c7e5e1016a8ec7859d378de032e1dbfcc60
+    scan: {critical: 0, high: 0}
+  collector:
+    digest: sha256:7206a7efd2c0df118e98489c6b333ddda706b2d454b7f0327f8bef8143cbb139
+    scan: {critical: 0, high: 0}
+  web:
+    digest: sha256:40893d182d500ff9d35ef6eac1960802b81145fea4379a3649bc292e0a52c0c9
+    scan: {critical: 0, high: 0}
+  maintenance:
+    digest: sha256:ad581da1618ccbcd8aaa4f69f7412f05c1d1484980fe97d8020564f7a13afe08
+    scan: {critical: 0, high: 0}
+    client_versions:
+      psql: "17.12"
+      pg_dump: "17.12"
+      pg_restore: "17.12"
+security:
+  scanner: Docker Scout 1.28.0
+  policy: config/security/vulnerability-policy.yaml
+  approved_exceptions_used: 0
+  vex_statements_applied: 0
+unverified:
+  - linux/amd64 database, image and Chromium runtime
+  - 72-hour soak and extension upgrade
+  - pg_dump/pg_restore of a real backup set
+  - product Scheduler/Recovery/Worker fault injection (M0-04)

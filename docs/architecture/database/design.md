@@ -1,11 +1,22 @@
-# FinIntel 数据库与存储架构 V0.3
+# FinIntel 数据库与存储架构 V1.0
 
-状态：ARCH-01～42 已确认，数据库 DDL/ORM 等 POC 均未执行。上游 PRD V1.2.4 / UI-UX V1.0。`schema.sql` 是面向 PostgreSQL 17 的初始全量 DDL 草案，不是已经执行的迁移；`data-dictionary.md`、`er-model.md`、`er-full.dot` 与其对应。Procrastinate 内部表由库迁移管理，不手写或混入业务表。所有模块共享一个数据库，`finintel` schema；不引入多租户、分片、Redis、对象存储。
+状态：ARCH-01～42 已确认；M0-02 已在 PostgreSQL 17.12 + pgvector 1.0.0 +
+pg_trgm 1.6 上执行正式 ORM、分阶段 Alembic、角色隔离和真实不变量测试。
+上游 PRD V1.2.4 / UI-UX V1.0。`schema.sql` 保留 73 张基础表设计，
+`runtime-extension-v0.5.sql` 保留 POC 历史，正式 Runtime 扩展及 DDL 修复由
+`runtime-extension-v0.6.sql`、`integrity-v0.6.sql` 和 Alembic Revision 表达。
+`data-dictionary.md`、`er-model.md`、`er-full.dot` 已同步为 80 张业务表。
+Procrastinate 3.12.0 内部 4 张表由官方迁移管理，不手写或混入业务表。所有模块共享
+一个数据库 `finintel` schema；不引入多租户、分片、Redis、对象存储。
 
 ## 1. 数据类型与模型约束
 
 - UUID 作为业务主键，默认 `gen_random_uuid()`；平台ID及证券代码为 text，保留前导零，平台内容 ID 必要时包含平台类型命名空间。时间 `timestamptz`，应用统一 UTC 存储/比较，北京时间展示和报告/预算结算。媒体相对时间使用 bigint 毫秒，真实时间映射及精度单独保存。金额、比例和金融精确值 numeric + 单位，不用 float；未取得数据为 NULL，非 0。向量使用 vector。原文、文本和关键过滤字段关系化；供应商特有字段及结构化模型输出 JSONB，应用 Schema 验证；JSONB 不存明文凭证。
-- 表内唯一键、CHECK 和 FK 作为数据库最低防线；跨对象类型、状态合法迁移、同博主归并、无环 DAG、锚点与版本对应、临时文件安全路径、密钥管理属于应用事务不变量，不能假设已被 DDL 全覆盖。SQLAlchemy repository 必须集中执行。真实 PG 验证后必要时增加触发器、约束和索引。数据库 schema 名显式配置；runtime role 不拥有 DDL 或 extension 权限；migration role 独立；普通 API 不读取凭证密文。
+- 表内唯一键、CHECK 和 FK 作为数据库最低防线；M0-02 另以复合外键、部分唯一索引和
+  触发器固化同 workflow Barrier、DAG 无环、历史不可变、投递代次及媒体墓碑。跨对象
+  状态迁移、归并事务和临时文件安全路径仍属于应用事务不变量。SQLAlchemy repository
+  必须集中执行。数据库 schema 名显式配置；runtime role 不拥有 DDL 或 extension 权限；
+  migration role 独立；普通 API 只可读取凭证元数据，不可读取 `ciphertext`。
 - 业务对象软归档，历史文字版本、引用、证据保留；用户明确删除应走影响预览、依赖校验、索引同步及备份生命周期流程，不承诺已删除内容从历史备份即时消失。禁止全域 ON DELETE CASCADE。只对可重建索引执行受控物理删除。
 
 ## 2. 核心关系和生命周期
@@ -93,7 +104,19 @@ WHERE model_id = '<verified-model-uuid>'::uuid;
 | DB-11 | 备份恢复 | 隔离恢复、哈希/引用验证、密钥缺失时安全降级，无重复运行旧lease |
 | DB-12 | 安全与运维 | 业务role不能迁移/读取不必要凭证；日志无秘密，SQL注入/路径逃逸测试 |
 
-本轮未执行真实数据库或外部 API。DDL 仅完成静态结构核对；枚举状态、跨表不变量、完整 ORM、迁移脚本、查询性能及并发验证需后续实现与 POC。
+## 7.1 M0-02 实际结果
+
+- 空库按 8 个正式 Revision 从 `m002_0001` 升级至 `m002_0008`；最终 80 张业务表加
+  `alembic_version` 共 81 张 `finintel` 表，另有 4 张 Procrastinate 表。
+- Alembic `check` 无 ORM/Schema drift（仅忽略生成列 nullable 的 Alembic 已知比较项）。
+- 在 Runtime V0.5 基线注入非法 Attempt 后，升级 DDL 修复 Revision 原子失败；清理异常
+  数据后重试成功，重复 `upgrade head` 为 no-op。
+- owner/migrate、app、backup 角色隔离通过；app 不可 DDL/扩展/角色管理，不可读取凭证
+  ciphertext；backup 可读不可写。
+- 真实 PostgreSQL 专项覆盖直播平台唯一性、跨博主归属、版本指针、历史不可变、共享媒体、
+  投递代次/fence、预算并发与 unknown 对账保护、Outbox/SSE、DAG/Barrier、全文与向量维数。
+- linux/amd64 数据库产物未实际运行；Alembic、SQLAlchemy/psycopg 依赖本身为架构无关，
+  但 DEP-05 仍保留未验证。
 ## 8. 参考资料
 - PostgreSQL 17 GIN: https://www.postgresql.org/docs/17/textsearch-indexes.html
 - PostgreSQL 17 partial indexes: https://www.postgresql.org/docs/17/indexes-partial.html

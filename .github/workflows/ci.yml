@@ -90,6 +90,46 @@ jobs:
         with:
           fail-on-severity: high
 
+  database-integration:
+    needs: quality-and-supply-chain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.9.27"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install locked Python dependencies
+        run: uv sync --project backend --locked --all-extras --dev
+
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl --fail --silent --show-error \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | sudo tee /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc >/dev/null
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17=17.12-1.pgdg24.04+1
+
+      - name: Run empty-database migration, role and invariant tests
+        run: make test-db
+
+      - name: Upload database evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: database-integration-evidence
+          path: docs/development/M0-02/evidence
+          if-no-files-found: error
+
   amd64-images:
     needs: quality-and-supply-chain
     runs-on: ubuntu-24.04
@@ -140,6 +180,17 @@ jobs:
           exit-code: "1"
           format: sarif
           output: docs/development/supply-chain/reports/image-scans/web-amd64.sarif.json
+
+      - name: Scan maintenance client
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: finintel-maintenance:linux-amd64
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          format: sarif
+          output: docs/development/supply-chain/reports/image-scans/maintenance-amd64.sarif.json
 
       - name: Enforce high and critical image gate
         run: |

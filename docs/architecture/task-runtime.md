@@ -1,6 +1,10 @@
 # 任务调度、持久化队列及工作流 V0.5
 
-状态：ARCH-01～84 已确认（V1.0 定稿）、全部 POC 保留。本文与 `config/runtime/queues.yaml`、`task-states.yaml`、`config/workflows/dags.yaml` 配套，优先遵守已确认 PRD/数据库/AI 不变量；不是可直接运行的队列配置；数据库扩展已获设计批准但未执行。Procrastinate SDK 细节按锁定版本 POC 确定。
+状态：ARCH-01～84 已确认（V1.0 定稿）、全部 POC 保留。本文与
+`config/runtime/queues.yaml`、`task-states.yaml`、`config/workflows/dags.yaml` 配套，
+优先遵守已确认 PRD/数据库/AI 不变量；不是完整产品运行时。Procrastinate 3.12.0 已由
+ADR-002 收敛为正式执行器，M0-02 已落地数据库扩展与 DDL 修复；Scheduler/Recovery/
+Worker 生产级故障注入仍属于 M0-04。
 
 ## 1. 职责与部署
 
@@ -52,6 +56,12 @@ T6 结果提交：锁 task/attempt 检查有效 fence、lease 未过期、取消
 
 ## 6. 数据库适配
 
-上一轮 `schema.sql` 保持原样。`database/runtime-extension-v0.5.sql` 为新增草案：task generation/control/revision/result/checkpoint 相关字段、attempt lease、outbox lease token、event epoch、resource revision、API idempotency、workflow run/barrier、runtime slot。须用户确认和真实 PG17 验证后转为 Alembic；原73表不是新增后的最终表数。索引和约束不能单独保证外部副作用 exactly-once。工作流 checkpoint manifest、slot 限频 token accounting、资源 revision/ETag 投影和 session 持久化方式仍需实现阶段明确 DTO/迁移；任何不可执行状态不应由伪造数据补足。
+上一轮 `schema.sql` 保留 73 张基础表。`runtime-extension-v0.5.sql` 保留 POC 基线；
+M0-02 已通过正式 Alembic 与 `runtime-extension-v0.6.sql` 落地
+task generation/control/revision/result/checkpoint、attempt lease、outbox lease token、
+event epoch、resource revision、API idempotency、workflow run/barrier、runtime slot，
+并增加不可变投递代次表与规范化 Barrier 成员表。最终为 80 张业务表。索引和约束不能单独
+保证外部副作用 exactly-once；DTO、限频 token accounting、ETag 投影和产品 runtime 仍属于
+M0-03/M0-04。任何不可执行状态不应由伪造数据补足。
 
 参考：Procrastinate [API](https://procrastinate.readthedocs.io/en/stable/reference.html)、[queueing locks](https://procrastinate.readthedocs.io/en/main/howto/advanced/queueing_locks.html)、[external connection](https://procrastinate.readthedocs.io/en/main/howto/production/external_connection.html)。

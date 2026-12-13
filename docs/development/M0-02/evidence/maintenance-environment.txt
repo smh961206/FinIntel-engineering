@@ -1,0 +1,7 @@
+uid=10001(finintel) gid=10001(finintel) groups=10001(finintel)
+psql (PostgreSQL) 17.12 (Ubuntu 17.12-1.pgdg24.04+1)
+pg_dump (PostgreSQL) 17.12 (Ubuntu 17.12-1.pgdg24.04+1)
+pg_restore (PostgreSQL) 17.12 (Ubuntu 17.12-1.pgdg24.04+1)
+libpq5:arm64	19.0-2.pgdg24.04+1
+postgresql-client-17	17.12-1.pgdg24.04+1
+postgresql-client-common	297.pgdg24.04+1

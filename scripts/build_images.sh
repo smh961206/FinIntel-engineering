@@ -29,3 +29,10 @@ docker buildx build \
   --load \
   --file deploy/docker/web.Dockerfile \
   .
+
+docker buildx build \
+  --platform "$platform" \
+  --tag "finintel-maintenance:${tag_suffix}" \
+  --load \
+  --file deploy/docker/maintenance.Dockerfile \
+  .

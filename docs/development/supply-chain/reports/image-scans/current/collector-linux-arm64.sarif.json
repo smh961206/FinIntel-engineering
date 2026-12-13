@@ -1113,10 +1113,10 @@
               "shortDescription": {
                 "text": "CVE-2025-25467"
               },
-              "helpUri": "https://scout.docker.com/v/CVE-2025-25467?s=ubuntu&n=ffmpeg&ns=ubuntu&t=deb&osn=ubuntu&osv=24.04&vr=%3E%3D0",
+              "helpUri": "https://scout.docker.com/v/CVE-2025-25467?s=ubuntu&n=x264&ns=ubuntu&t=deb&osn=ubuntu&osv=24.04&vr=%3E%3D0",
               "help": {
                 "text": "Insufficient tracking and releasing of allocated used memory in libx264 git master allows attackers to execute arbitrary code via creating a crafted AAC file.\n",
-                "markdown": "> Insufficient tracking and releasing of allocated used memory in libx264 git master allows attackers to execute arbitrary code via creating a crafted AAC file.\n\n|                                                                                                          |\n|Package         pkg:deb/ubuntu/ffmpeg@7%3A6.1.1-3ubuntu5?os_distro=noble&os_name=ubuntu&os_version=24.04  |\n|Affected range  >=0                                                                                       |\n|Fixed version   not fixed                                                                                 |\n"
+                "markdown": "> Insufficient tracking and releasing of allocated used memory in libx264 git master allows attackers to execute arbitrary code via creating a crafted AAC file.\n\n|                                                                                                                   |\n|Package         pkg:deb/ubuntu/x264@2%3A0.164.3108%2Bgit31e19f9-1?os_distro=noble&os_name=ubuntu&os_version=24.04  |\n|Affected range  >=0                                                                                                |\n|Fixed version   not fixed                                                                                          |\n"
               },
               "properties": {
                 "affected_version": ">=0",
@@ -20737,59 +20737,6 @@
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2025-25467                                                                                     \nSeverity         :MEDIUM                                                                                             \nPackage          :pkg:deb/ubuntu/x264@2%3A0.164.3108%2Bgit31e19f9-1?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                                \nFixed version    :not fixed                                                                                          \nEPSS Score       :0.006980                                                                                           \nEPSS Percentile  :0.547960                                                                                           \n"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libx264-164/copyright"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/libx264-164:arm64.md5sums"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/status"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/aarch64-linux-gnu/libx264.so.164"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libx264-164/changelog.Debian.gz"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libx264-164/copyright"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "ruleId": "CVE-2025-25467",
-          "ruleIndex": 45,
-          "kind": "fail",
-          "level": "warning",
-          "message": {
             "text": "Vulnerability    :CVE-2025-25467                                                                            \nSeverity         :MEDIUM                                                                                    \nPackage          :pkg:deb/ubuntu/ffmpeg@7%3A6.1.1-3ubuntu5?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                       \nFixed version    :not fixed                                                                                 \nEPSS Score       :0.006980                                                                                  \nEPSS Percentile  :0.547960                                                                                  \n"
           },
           "locations": [
@@ -21175,6 +21122,59 @@
               "physicalLocation": {
                 "artifactLocation": {
                   "uri": "/usr/share/lintian/overrides/libswscale7"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "CVE-2025-25467",
+          "ruleIndex": 45,
+          "kind": "fail",
+          "level": "warning",
+          "message": {
+            "text": "Vulnerability    :CVE-2025-25467                                                                                     \nSeverity         :MEDIUM                                                                                             \nPackage          :pkg:deb/ubuntu/x264@2%3A0.164.3108%2Bgit31e19f9-1?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                                \nFixed version    :not fixed                                                                                          \nEPSS Score       :0.006980                                                                                           \nEPSS Percentile  :0.547960                                                                                           \n"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/libx264-164/copyright"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/libx264-164:arm64.md5sums"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/status"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libx264.so.164"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/libx264-164/changelog.Debian.gz"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/libx264-164/copyright"
                 }
               }
             }

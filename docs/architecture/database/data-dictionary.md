@@ -1,5 +1,8 @@
-# FinIntel 数据字典 V0.3
-状态：提案。与 `schema.sql` 同源生成；字段名和约束逐项对应。未标 NOT NULL 的字段可为空（未知不等于零）。`id` 为 UUID，所有时刻为 timestamptz；金额用 numeric；状态的完整转换规则在后续工作流阶段锁定。
+# FinIntel 数据字典 V1.0
+状态：已由 M0-02 正式 ORM/Alembic 落地。73 张基础表与 7 张 runtime/修复表合计
+80 张业务表；`procrastinate` schema 的 4 张框架表由官方迁移单独管理，不计入本数。
+未标 NOT NULL 的字段可为空（未知不等于零）。`id` 为 UUID，所有时刻为 timestamptz；
+金额用 numeric；状态的完整转换规则在后续工作流阶段锁定。
 
 ## creators — 真实博主，跨平台共享身份
 | 字段 | SQL 类型及约束 | 语义 |
@@ -366,6 +369,16 @@
 | `available_at` | `timestamptz NOT NULL DEFAULT now()` | 最早运行时间 |
 | `updated_at` | `timestamptz NOT NULL DEFAULT now()` | 最后变更时间 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
+| `dispatch_generation` | `bigint NOT NULL DEFAULT 0 CHECK >=0` | 当前投递代次 |
+| `control` | `text NOT NULL DEFAULT 'none'` | 暂停/取消控制标记 |
+| `control_reason` | `text` | 控制原因 |
+| `progress` | `numeric(7,6) CHECK BETWEEN 0 AND 1` | 进度报告 |
+| `revision` | `bigint NOT NULL DEFAULT 0` | 业务结果修订号 |
+| `rerun_of_task_id` | `uuid REFERENCES tasks(id)` | 显式重跑来源 |
+| `result_manifest` | `jsonb NOT NULL DEFAULT '{}'` | 正式结果清单 |
+| `workflow_key` / `workflow_version` | `text` | 工作流定义及版本 |
+| `deadline_at` | `timestamptz` | 截止/checkpoint时间 |
+| `workflow_run_id` | `uuid REFERENCES workflow_runs(id)` | 持久工作流实例 |
 
 ## task_attempts — 执行尝试，不覆盖历史
 | 字段 | SQL 类型及约束 | 语义 |
@@ -375,21 +388,28 @@
 | `attempt_no` | `integer NOT NULL CHECK (attempt_no>0)` | 尝试编号 |
 | `worker_id` | `text` | 执行者 |
 | `fence` | `bigint NOT NULL CHECK (fence>0)` | 执行代次 |
-| `state` | `text NOT NULL` | 执行状态 |
+| `state` | `text NOT NULL CHECK (state IN ('RUNNING','SUCCEEDED','FAILED','LOST','CANCELLED','ABORTED'))` | 执行状态 |
 | `started_at` | `timestamptz` | 开始时间 |
 | `heartbeat_at` | `timestamptz` | 执行心跳 |
 | `ended_at` | `timestamptz` | 结束时间 |
 | `error` | `jsonb` | 脱敏错误 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
+| `lease_expires_at` | `timestamptz` | 当前业务租约到期 |
+| `dispatch_generation` | `bigint NOT NULL DEFAULT 0` | 消费的投递代次 |
 
 表级约束：
 - `UNIQUE (task_id,attempt_no)`
+- `UNIQUE (task_id,fence)`
+- `FOREIGN KEY (task_id,dispatch_generation) REFERENCES task_dispatch_generations`
+- `CHECK (state<>'RUNNING' OR (heartbeat_at IS NOT NULL AND lease_expires_at IS NOT NULL))`
+- 部分唯一索引：每个 Task 最多一个 `RUNNING` Attempt
 
 ## task_dependencies — 任务DAG边
 | 字段 | SQL 类型及约束 | 语义 |
 |---|---|---|
 | `task_id` | `uuid NOT NULL REFERENCES tasks(id)` | 下游任务 |
 | `depends_on_id` | `uuid NOT NULL REFERENCES tasks(id)` | 上游任务 |
+| `join_policy` | `text NOT NULL DEFAULT 'success' CHECK IN ('success','terminal_available','finally')` | 依赖释放语义 |
 
 表级约束：
 - `PRIMARY KEY (task_id,depends_on_id)`
@@ -894,6 +914,7 @@
 | `payload` | `jsonb NOT NULL` | 不含秘密的必要ID |
 | `available_at` | `timestamptz NOT NULL DEFAULT now()` | 可领取时间 |
 | `lease_until` | `timestamptz` | 领取租约 |
+| `lease_token` | `uuid` | 投递回执 fencing token |
 | `attempts` | `integer NOT NULL DEFAULT 0 CHECK (attempts>=0)` | 尝试次数 |
 | `published_at` | `timestamptz` | 投递完成 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
@@ -903,6 +924,7 @@
 |---|---|---|
 | `singleton` | `boolean PRIMARY KEY DEFAULT true CHECK (singleton)` | 唯一计数器 |
 | `last_id` | `bigint NOT NULL DEFAULT 0 CHECK (last_id>=0)` | 已分配事件号 |
+| `epoch` | `uuid NOT NULL DEFAULT gen_random_uuid()` | 恢复时旋转的事件纪元 |
 
 ## domain_events — SSE持久事件，不与队列ACK混淆
 | 字段 | SQL 类型及约束 | 语义 |
@@ -953,6 +975,104 @@
 | `manifest` | `jsonb NOT NULL DEFAULT '{}'` | 数据库版本、文件哈希及外部备份位置 |
 | `finished_at` | `timestamptz` | 完成时间 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
+
+## task_dispatch_generations — 不可变投递代次登记
+| 字段 | SQL 类型及约束 | 语义 |
+|---|---|---|
+| `task_id` | `uuid NOT NULL REFERENCES tasks(id)` | 业务任务 |
+| `dispatch_generation` | `bigint NOT NULL CHECK >=0` | 曾发生的投递代次 |
+| `created_at` | `timestamptz NOT NULL DEFAULT now()` | 登记时间 UTC |
+
+表级约束：`PRIMARY KEY(task_id,dispatch_generation)`。Attempt 的
+`(task_id,dispatch_generation)` 必须引用此表，Task 当前代次变化不会破坏历史 Attempt。
+Task INSERT/UPDATE 触发器自动登记新代次。
+
+## resource_revisions — API资源级 ETag 修订
+| 字段 | SQL 类型及约束 | 语义 |
+|---|---|---|
+| `resource_type` | `text NOT NULL` | 资源类型 |
+| `resource_key` | `text NOT NULL` | 稳定资源键 |
+| `revision` | `bigint NOT NULL DEFAULT 0 CHECK >=0` | 单调整数版本 |
+| `updated_at` | `timestamptz NOT NULL DEFAULT now()` | 最后更新时间 |
+
+表级约束：`PRIMARY KEY(resource_type,resource_key)`。
+
+## api_idempotency — 写接口幂等回执
+| 字段 | SQL 类型及约束 | 语义 |
+|---|---|---|
+| `actor_scope` | `text NOT NULL` | 安装内操作者作用域 |
+| `operation_id` | `text NOT NULL` | 稳定操作标识 |
+| `idempotency_key` | `text NOT NULL` | 客户端幂等键 |
+| `request_digest` | `text NOT NULL` | keyed canonical request 摘要 |
+| `response_status` | `integer` | 已完成回执状态 |
+| `response_body` | `jsonb` | 脱敏回执 |
+| `location` | `text` | 可安全返回的资源位置 |
+| `expires_at` | `timestamptz NOT NULL` | 回执到期 |
+| `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 |
+
+表级约束：`PRIMARY KEY(actor_scope,operation_id,idempotency_key)`；响应状态和响应体必须同时
+为空或同时非空；持有原始请求与秘密的字段被禁止。
+
+## workflow_runs — 持久工作流/动态 fan-out 检查点
+| 字段 | SQL 类型及约束 | 语义 |
+|---|---|---|
+| `id` | `uuid PRIMARY KEY` | 工作流实例 |
+| `workflow_key` / `workflow_version` | `text NOT NULL` | 冻结工作流定义 |
+| `scope_key` | `text NOT NULL` | session/content/research/occurrence 作用域 |
+| `run_key` | `text NOT NULL UNIQUE` | 幂等运行键 |
+| `state` | `text NOT NULL` | 工作流状态 |
+| `manifest` | `jsonb NOT NULL DEFAULT '{}'` | 输入、检查点与覆盖信息 |
+| `created_at` / `updated_at` | `timestamptz NOT NULL` | UTC 时间 |
+
+`tasks(id,workflow_run_id)` 具有唯一约束，供 Barrier 成员复合外键使用。
+
+## workflow_barriers — 动态 fan-in 屏障
+| 字段 | SQL 类型及约束 | 语义 |
+|---|---|---|
+| `id` | `uuid PRIMARY KEY` | 屏障 |
+| `workflow_run_id` | `uuid NOT NULL REFERENCES workflow_runs(id)` | 所属运行 |
+| `barrier_key` | `text NOT NULL` | 工作流内稳定键 |
+| `sealed` | `boolean NOT NULL DEFAULT false` | child 集合已冻结 |
+| `deadline_at` | `timestamptz` | checkpoint 截止 |
+| `coverage_manifest` | `jsonb NOT NULL DEFAULT '{}'` | 可用/缺失输入清单 |
+| `released_at` | `timestamptz` | 下游释放时间 |
+
+表级约束：`UNIQUE(workflow_run_id,barrier_key)`、`UNIQUE(id,workflow_run_id)`；
+`released_at IS NULL OR sealed`。旧 `expected_task_ids uuid[]` 已由规范化成员表替代。
+
+## workflow_barrier_members — Barrier 与 Task 的同工作流成员
+| 字段 | SQL 类型及约束 | 语义 |
+|---|---|---|
+| `barrier_id` | `uuid NOT NULL` | 屏障 |
+| `workflow_run_id` | `uuid NOT NULL` | 共同工作流实例 |
+| `task_id` | `uuid NOT NULL` | child Task |
+| `role` | `text NOT NULL DEFAULT 'required'` | 成员语义 |
+| `position` | `integer NOT NULL CHECK >=0` | 稳定展示/回放顺序 |
+
+表级约束：`PRIMARY KEY(barrier_id,task_id)`、`UNIQUE(barrier_id,position)`；
+`(barrier_id,workflow_run_id)` 与 `(task_id,workflow_run_id)` 分别引用 Barrier 和 Task，
+数据库拒绝不存在或跨 workflow 的 child。
+
+## runtime_slots — 跨 Worker 共享并发槽
+| 字段 | SQL 类型及约束 | 语义 |
+|---|---|---|
+| `scope_key` | `text NOT NULL` | provider/capability 等限流作用域 |
+| `slot_no` | `integer NOT NULL CHECK >=0` | 槽号 |
+| `owner_attempt_id` | `uuid REFERENCES task_attempts(id)` | 当前拥有者 |
+| `fence` | `bigint NOT NULL DEFAULT 0 CHECK >=0` | 陈旧拥有者拒绝 token |
+| `expires_at` | `timestamptz` | 槽租约到期 |
+
+表级约束：`PRIMARY KEY(scope_key,slot_no)`。
+
+## 迁移期完整性触发器
+
+- `publication_versions`、`document_versions`、`source_anchors`、
+  `version_citations`、`evidence`、`usage_ledger`、`version_evidence` 拒绝普通
+  UPDATE/DELETE，历史只能追加。
+- `task_dependencies` 在写入前以递归查询拒绝直接或间接环。
+- `media_blobs` 拒绝物理 DELETE，保留 `deleting/deleted` 墓碑；活动 Hold、
+  Artifact 和下游 FK 继续阻止逻辑释放错误。
+- Task 投递代次触发器只向 `task_dispatch_generations` 追加，不修改历史 Attempt。
 
 ## 后置约束及索引
 ```sql

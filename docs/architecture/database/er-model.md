@@ -1,5 +1,8 @@
-# ER 模型 V0.3
+# ER 模型 V1.0
 箭头表示被引用表 → 引用表，具体可空性、基数及唯一键以 DDL/字典为准。为避免巨大图不可读，按领域展示；`er-full.dot` 包含所有表和跨域 FK 边（自引用见 DDL）。
+
+M0-02 正式库包含 73 张基础表与 7 张 runtime/修复表，共 80 张；以下展示业务关系，
+`procrastinate` 内部表由框架迁移单独维护。
 
 ## 采集与媒体
 ```mermaid
@@ -59,6 +62,11 @@ flowchart LR
   tasks["tasks"]
   task_attempts["task_attempts"]
   task_dependencies["task_dependencies"]
+  task_dispatch_generations["task_dispatch_generations"]
+  workflow_runs["workflow_runs"]
+  workflow_barriers["workflow_barriers"]
+  workflow_barrier_members["workflow_barrier_members"]
+  runtime_slots["runtime_slots"]
   media_holds["media_holds"]
   agent_runs["agent_runs"]
   agent_prompt_versions["agent_prompt_versions"]
@@ -73,6 +81,13 @@ flowchart LR
   prompt_templates --> prompt_versions
   tasks --> task_attempts
   tasks --> task_dependencies
+  tasks --> task_dispatch_generations
+  task_dispatch_generations --> task_attempts
+  workflow_runs --> tasks
+  workflow_runs --> workflow_barriers
+  workflow_barriers --> workflow_barrier_members
+  tasks --> workflow_barrier_members
+  task_attempts --> runtime_slots
   tasks --> media_holds
   task_attempts --> agent_runs
   agent_runs --> agent_prompt_versions

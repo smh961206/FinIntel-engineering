@@ -124,7 +124,7 @@ tasks:
   - SEC-07
   - FLOW-01
   approval: offline
-  status: not_started
+  status: passed
 - id: M0-03
   title: 配置、安全会话与部署
   depends_on:

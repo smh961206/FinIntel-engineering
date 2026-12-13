@@ -62,11 +62,24 @@ images:
     final_runtime:
       playwright: "1.66.0"
       chromium: "160.0.8195.19"
+  - role: postgresql_17_maintenance_client
+    tag: ubuntu:24.04
+    manifest_digest: sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    platforms:
+      linux/amd64: sha256:b7521181b30c566b297c6b60a0a59124213353c05552c67c76285ffef2866486
+      linux/arm64: sha256:0441d7a15b4d567b3e581c598cea45bd2f38cb2834c3b706550c8bebf075064f
+    actual_arm64_build: true
+    package_pins:
+      postgresql-client-17: 17.12-1.pgdg24.04+1
+      postgresql-client-common: 297.pgdg24.04+1
+      libpq5: 19.0-2.pgdg24.04+1
+    note: >-
+      最小维护客户端；不包含 PostgreSQL server、FFmpeg 或业务运行时。
 final_images:
   backend:
-    local_id: sha256:e56bb02e396899c7d1d66b548c7f3c74022cc8f4adaa179e5780a2e9c3b447f5
+    local_id: sha256:16882ffe92bbcae28af3437a056b2c7e5e1016a8ec7859d378de032e1dbfcc60
     platform: linux/arm64
-    size_bytes: 364653417
+    size_bytes: 365293087
     components:
       python: "3.12.3"
       procrastinate: "3.12.0"
@@ -76,9 +89,9 @@ final_images:
       medium: 39
       low: 5
   collector:
-    local_id: sha256:9f283e1789b0eb93801ba6845bb97d9c67c97bca5fd12aaab5274ab5d26f7c36
+    local_id: sha256:7206a7efd2c0df118e98489c6b333ddda706b2d454b7f0327f8bef8143cbb139
     platform: linux/arm64
-    size_bytes: 3926028821
+    size_bytes: 3926673066
     components:
       playwright: "1.66.0"
       chromium: "160.0.8195.19"
@@ -89,7 +102,7 @@ final_images:
       medium: 207
       low: 17
   web:
-    local_id: sha256:d1d10c3912e8e13ec0316c0bcfe1127ab7321f9de8d7e340efb7d609fc80e066
+    local_id: sha256:40893d182d500ff9d35ef6eac1960802b81145fea4379a3649bc292e0a52c0c9
     platform: linux/arm64
     size_bytes: 20612309
     scan:
@@ -97,10 +110,24 @@ final_images:
       critical: 0
       medium: 0
       low: 0
+  maintenance:
+    local_id: sha256:ad581da1618ccbcd8aaa4f69f7412f05c1d1484980fe97d8020564f7a13afe08
+    platform: linux/arm64
+    size_bytes: 283719754
+    components:
+      psql: "17.12"
+      pg_dump: "17.12"
+      pg_restore: "17.12"
+      libpq5: "19.0-2.pgdg24.04+1"
+    scan:
+      high: 0
+      critical: 0
+      medium: 23
+      low: 3
 scan_status: PASSED_CURRENT_POLICY
 scan_note: >-
-  Docker Scout 对本地实际 arm64 镜像的完整扫描中 high/critical 已归零；
-  策略门禁通过。Medium/Low 保留在完整报告中。
+  Docker Scout 对本地实际四个 arm64 镜像的完整扫描中 high/critical 已归零；
+  策略门禁通过且未使用 VEX 或风险例外。Medium/Low 保留在完整报告中。
 unverified:
   - linux/amd64 的构建、运行、浏览器 sandbox 与扫描
   - GitHub Actions 远程 runner
@@ -111,6 +138,9 @@ superseded_images:
   backend_runtime: sha256:f3b1c4da9610aa4f4821cf57a11f3debfb58ad592633659eb88af2228da5064c
   collector_runtime: sha256:6ed913e75aeb65d04552a6324b8aa9d0667b7f79e9379a5f95a903c24762fd57
   web_runtime: sha256:9b407201317b8d3ec58e62dfd8c60fd1bd2b7a76bcb461cd4427edf999919bb4
+  maintenance_server_image: >-
+    postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    (4 Critical、52 High；包含 server/Go 工具，已改用最小客户端镜像)
 rejected_candidates:
   python_alpine:
     reference: python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7

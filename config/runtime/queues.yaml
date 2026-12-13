@@ -1,5 +1,13 @@
-version: '0.5'
-status: candidate
+version: '1.0'
+status: accepted_with_production_gates
+executor:
+  name: procrastinate
+  version: 3.12.0
+  schema: procrastinate
+  production_gates:
+  - M0-04 Scheduler/Recovery/Worker fault injection
+  - 72-hour soak
+  - linux/amd64 runtime verification
 queues:
   capture:
     concurrency: 2

@@ -1,0 +1,108 @@
+./scripts/check_ci_pins.sh
+PASS: all GitHub Actions references are pinned to 40-character commit SHAs
+cd backend && uv run --frozen ruff check .
+All checks passed!
+cd backend && uv run --frozen ruff format --check .
+47 files already formatted
+pnpm --dir apps/web run lint
+
+> @finintel/web@0.1.0 lint /Users/shenminghui/FinIntel-engineering/apps/web
+> eslint . --max-warnings 0
+
+pnpm --dir apps/web run format:check
+
+> @finintel/web@0.1.0 format:check /Users/shenminghui/FinIntel-engineering/apps/web
+> prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+cd backend && uv run --frozen mypy src tests
+Success: no issues found in 37 source files
+pnpm --dir apps/web run typecheck
+
+> @finintel/web@0.1.0 typecheck /Users/shenminghui/FinIntel-engineering/apps/web
+> tsc --noEmit
+
+cd backend && uv run --frozen pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/shenminghui/FinIntel-engineering/backend
+configfile: pyproject.toml
+testpaths: tests
+plugins: platformdirs-4.14.10, anyio-4.16.0
+collected 29 items
+
+tests/integration/test_postgres_invariants.py sssssssssss                [ 37%]
+tests/test_database_metadata.py ....                                     [ 51%]
+tests/test_license_policy.py .                                           [ 55%]
+tests/test_main.py .                                                     [ 58%]
+tests/test_normalize_node_licenses.py .                                  [ 62%]
+tests/test_normalize_python_sbom.py .                                    [ 65%]
+tests/test_pnpm_sbom.py .                                                [ 68%]
+tests/test_queue.py .                                                    [ 72%]
+tests/test_security_gate.py ........                                     [100%]
+
+=========================== short test summary info ============================
+SKIPPED [1] tests/integration/test_postgres_invariants.py:103: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:170: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:229: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:284: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:386: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:512: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:620: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:694: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:795: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:876: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:903: real PostgreSQL integration DSNs are not configured
+======================== 18 passed, 11 skipped in 0.70s ========================
+pnpm --dir apps/web run test
+
+> @finintel/web@0.1.0 test /Users/shenminghui/FinIntel-engineering/apps/web
+> vitest run
+
+
+ RUN  v5.1.2 /Users/shenminghui/FinIntel-engineering/apps/web
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  21:58:38
+   Duration  171ms (import 59%, transform 23%, tests 12%, worker 6%)
+
+cd backend && uv lock --check
+Resolved 82 packages in 12ms
+cd backend && uv build
+Building source distribution...
+Building wheel from source distribution...
+Successfully built dist/finintel-0.1.0.tar.gz
+Successfully built dist/finintel-0.1.0-py3-none-any.whl
+pnpm --dir apps/web run build
+
+> @finintel/web@0.1.0 build /Users/shenminghui/FinIntel-engineering/apps/web
+> tsc --noEmit && vite build
+
+vite v8.4.2 building client environment for production...
+transforming...
+✓ 15 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  0.37 kB │ gzip:  0.24 kB
+dist/assets/index-s3oUNSqA.js  219.24 kB │ gzip: 68.70 kB │ map: 1,056.01 kB
+
+✓ built in 78ms
+cd backend && uv run --frozen python ../scripts/validate_ai_contracts.py
+PASS: 32 schemas meta-validated; 24 templates; 14 tools; 16 valid + 2 invalid schema fixtures; 9 semantic fixtures schema-checked only (NOT semantic execution).
+cd backend && uv run --frozen python ../scripts/validate_runtime_contracts.py
+OpenAPI internal lint: 107 paths, 121 operations, 111 component schemas
+API DTO samples: 12
+DAG static checks: 14 workflows, 116 nodes, 8 queues
+Task state enum matches baseline DDL: 11 states
+SSE schemas: 32 topics, 4 event samples + reset
+Schedule definitions: 13; confirmed daily/weekly times preserved
+Architecture decisions: 84 confirmed, 0 proposed
+Planned runtime scenarios: 12 (NOT executed)
+PASS: offline lint only; no official OAS validation, SQL execution, queue, browser or live tests.
+cd backend && uv run --frozen python ../scripts/validate_final_design.py
+Compose structural lint: 6 resident + 2 one-shot services; loopback, secret scopes, startup and safe defaults checked (NOT docker compose config)
+Backlog DAG: 35 tasks, no cycles; 150 acceptance/POC IDs mapped; 14 ADRs; progress={in_progress: 1, not_started: 29, passed: 5}
+PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.

@@ -1,5 +1,7 @@
--- FinIntel schema V0.3 — PROPOSAL, PostgreSQL 17; not applied or runtime-tested.
--- Run in an empty development database; queue library migrations are separate.
+-- FinIntel base schema V0.3, PostgreSQL 17: 73-table reviewed baseline.
+-- M0-02 production migrations import this immutable baseline in dependency
+-- order, then add runtime-extension-v0.6.sql / integrity-v0.6.sql safeguards.
+-- Do not execute this file directly in production; use Alembic.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
