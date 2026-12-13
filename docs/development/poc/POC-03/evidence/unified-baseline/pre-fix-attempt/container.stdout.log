@@ -1,0 +1,54 @@
+PASS: Chromium launched with sandbox enabled on local content only
+FAIL pytest exit=1
+..........................F.............................. [ 98%]
+.                                                                        [100%]
+=================================== FAILURES ===================================
+______________ test_revocation_interrupts_inflight_media_download ______________
+
+tmp_path = PosixPath('/tmp/pytest-of-poc03/pytest-0/test_revocation_interrupts_inf0')
+local_server = (<test_budget_guard._TestServer object at 0xffffab709310>, 'http://127.0.0.1:39451')
+
+    def test_revocation_interrupts_inflight_media_download(
+        tmp_path: Path,
+        local_server: tuple[_TestServer, str],
+    ) -> None:
+        _, origin = local_server
+        guard = _guard(
+            tmp_path,
+            _policy(origin, total=10, media_requests=4, media_bytes=1_000),
+        )
+        destination = tmp_path / "interrupted.bin"
+        errors: list[DenialReason] = []
+
+        def download() -> None:
+            try:
+                BudgetedMediaDownloader(guard, chunk_bytes=8).download(
+                    f"{origin}/media-slow",
+                    destination,
+                )
+            except BudgetDenied as exc:
+                errors.append(exc.reason)
+
+        thread = threading.Thread(target=download)
+        thread.start()
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            if destination.exists() and destination.stat().st_size >= 16:
+                break
+            time.sleep(0.02)
+        guard.revoke()
+        thread.join(timeout=5)
+
+        assert thread.is_alive() is False
+>       assert errors == [DenialReason.GUARD_CLOSED]
+E       AssertionError: assert [<DenialReaso...ion_revoked'>] == [<DenialReaso...uard_closed'>]
+E
+E         At index 0 diff: <DenialReason.AUTHORIZATION_REVOKED: 'authorization_revoked'> != <DenialReason.GUARD_CLOSED: 'guard_closed'>
+E         Use -v to get more diff
+
+tests/test_budget_guard.py:675: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_budget_guard.py::test_revocation_interrupts_inflight_media_download
+1 failed, 57 passed, 15 subtests passed in 27.15s
+
+FAIL: POC-03 checks

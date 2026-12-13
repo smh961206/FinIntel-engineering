@@ -1,0 +1,9 @@
+Command: UV_CACHE_DIR=/private/tmp/finintel-unified-uv-cache ./scripts/poc03_code_checks.sh
+Exit: 0
+
+Ruff: All checks passed
+Ruff format: 27 files already formatted
+mypy strict: Success, no issues in 27 source files
+pytest: 53 passed, 5 skipped, 15 subtests passed in 17.89s
+
+The five skips are Playwright-dependent tests covered by the isolated container run.

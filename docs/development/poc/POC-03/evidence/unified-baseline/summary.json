@@ -1,0 +1,40 @@
+{
+  "stage": "POC-03 Stage B1 unified baseline",
+  "real_platform_access": false,
+  "poc03_status": "IN_PROGRESS",
+  "host": {
+    "ruff": "passed",
+    "format": "passed",
+    "mypy_strict": "passed",
+    "pytest_passed": 53,
+    "pytest_skipped": 5,
+    "subtests_passed": 15
+  },
+  "container": {
+    "network": "none",
+    "read_only_root": true,
+    "chromium_sandbox": true,
+    "image": "finintel-poc03:unified-20261214-r2",
+    "image_id": "sha256:774abd4de624eb66915d5dcb921af734e645e803de26f1cc121afb8e50473802",
+    "pytest_passed": 58,
+    "subtests_passed": 15
+  },
+  "budget_container_restart": {
+    "pre_restart_requests": 299,
+    "post_restart_concurrent_attempts": 16,
+    "allowed": 1,
+    "denied": 15,
+    "server_hits": 300,
+    "ledger_total_requests": 300
+  },
+  "pre_fix_attempt": {
+    "preserved": true,
+    "reason": "Test accepted only guard_closed although authorization_revoked is also a valid terminal reason.",
+    "product_guard_relaxed": false
+  },
+  "historical_budget_failure": {
+    "bilibili": "777/300",
+    "douyin": "574/300",
+    "preserved": true
+  }
+}

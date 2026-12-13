@@ -121,3 +121,15 @@ POC-03 未提交并行文件全程留在原工作树，未执行 stash、reset �
   经 Nginx 验证协议。
 - Snapshot Creator/LiveSession/storage 聚合仍等待后续业务模块。
 - 未知外部副作用只做安全 hold，真实供应商对账仍属于 M0-06。
+
+## 9. 统一 master 基线复验
+
+`codex/m0-04-integration` 的最终提交 `a097806` 已经通过 `0df7081` 进入 master。
+2026-12-14 在 `ae75219` 之后的统一基线上执行 `git merge --ff-only
+codex/m0-04-integration`，结果为 `Already up to date`，没有重写或新增 M0-04 合并历史。
+
+统一基线重新执行了 `make check`、`make test-db`、`make test-compose`、M0-04 专项、
+POC-03 Stage B1 专项、三组离线契约、Compose 配置、四镜像构建和 Security Gate，全部
+通过。M0-04 真实 PG17/Procrastinate 套件仍为 `42 passed, 2 deselected`，四镜像
+linux/arm64 Security Gate 为 0 Critical、0 High。完整拓扑和结果见
+`docs/development/unified-baseline-2026-12-14.md`。

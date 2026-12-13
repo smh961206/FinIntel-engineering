@@ -672,7 +672,11 @@ def test_revocation_interrupts_inflight_media_download(
     thread.join(timeout=5)
 
     assert thread.is_alive() is False
-    assert errors == [DenialReason.GUARD_CLOSED]
+    assert len(errors) == 1
+    assert errors[0] in {
+        DenialReason.AUTHORIZATION_REVOKED,
+        DenialReason.GUARD_CLOSED,
+    }
     assert 0 < destination.stat().st_size < 320
 
 

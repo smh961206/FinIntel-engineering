@@ -1,34 +1,34 @@
- Container finintel-m003-fail-20261213230922-db-1 Running
- Network finintel-m003-fail-20261213230922_frontend Creating
- Network finintel-m003-fail-20261213230922_edge Creating
- Network finintel-m003-fail-20261213230922_egress Creating
- Container finintel-m003-fail-20261213230922-migrate-1 Creating
- Network finintel-m003-fail-20261213230922_frontend Created
- Network finintel-m003-fail-20261213230922_edge Created
- Network finintel-m003-fail-20261213230922_egress Created
- Container finintel-m003-fail-20261213230922-migrate-1 Created
- Container finintel-m003-fail-20261213230922-recover-1 Creating
- Container finintel-m003-fail-20261213230922-recover-1 Created
- Container finintel-m003-fail-20261213230922-worker-1 Creating
- Container finintel-m003-fail-20261213230922-scheduler-1 Creating
- Container finintel-m003-fail-20261213230922-api-1 Creating
- Container finintel-m003-fail-20261213230922-collector-1 Creating
- Container finintel-m003-fail-20261213230922-scheduler-1 Created
- Container finintel-m003-fail-20261213230922-worker-1 Created
- Container finintel-m003-fail-20261213230922-api-1 Created
- Container finintel-m003-fail-20261213230922-web-1 Creating
- Container finintel-m003-fail-20261213230922-collector-1 Created
- Container finintel-m003-fail-20261213230922-web-1 Created
- Container finintel-m003-fail-20261213230922-db-1 Waiting
- Container finintel-m003-fail-20261213230922-db-1 Healthy
- Container finintel-m003-fail-20261213230922-migrate-1 Starting
- Container finintel-m003-fail-20261213230922-migrate-1 Started
- Container finintel-m003-fail-20261213230922-migrate-1 Waiting
- Container finintel-m003-fail-20261213230922-migrate-1 Error service "migrate" didn't complete successfully: exit 1
- Container finintel-m003-fail-20261213230922-recover-1 not started: condition "service_completed_successfully" of service "migrate" not met
- Container finintel-m003-fail-20261213230922-scheduler-1 not started: condition "service_completed_successfully" of service "migrate" not met
- Container finintel-m003-fail-20261213230922-web-1 not started: condition "service_completed_successfully" of service "migrate" not met
- Container finintel-m003-fail-20261213230922-worker-1 not started: condition "service_completed_successfully" of service "migrate" not met
- Container finintel-m003-fail-20261213230922-collector-1 not started: condition "service_completed_successfully" of service "migrate" not met
- Container finintel-m003-fail-20261213230922-api-1 not started: condition "service_completed_successfully" of service "migrate" not met
+ Container finintel-m003-fail-20261214012216-db-1 Running
+ Container finintel-m003-fail-20261214012216-migrate-1 Creating
+ Network finintel-m003-fail-20261214012216_egress Creating
+ Network finintel-m003-fail-20261214012216_edge Creating
+ Network finintel-m003-fail-20261214012216_frontend Creating
+ Network finintel-m003-fail-20261214012216_frontend Created
+ Network finintel-m003-fail-20261214012216_edge Created
+ Container finintel-m003-fail-20261214012216-migrate-1 Created
+ Container finintel-m003-fail-20261214012216-recover-1 Creating
+ Network finintel-m003-fail-20261214012216_egress Created
+ Container finintel-m003-fail-20261214012216-recover-1 Created
+ Container finintel-m003-fail-20261214012216-api-1 Creating
+ Container finintel-m003-fail-20261214012216-scheduler-1 Creating
+ Container finintel-m003-fail-20261214012216-collector-1 Creating
+ Container finintel-m003-fail-20261214012216-worker-1 Creating
+ Container finintel-m003-fail-20261214012216-scheduler-1 Created
+ Container finintel-m003-fail-20261214012216-worker-1 Created
+ Container finintel-m003-fail-20261214012216-collector-1 Created
+ Container finintel-m003-fail-20261214012216-api-1 Created
+ Container finintel-m003-fail-20261214012216-web-1 Creating
+ Container finintel-m003-fail-20261214012216-web-1 Created
+ Container finintel-m003-fail-20261214012216-db-1 Waiting
+ Container finintel-m003-fail-20261214012216-db-1 Healthy
+ Container finintel-m003-fail-20261214012216-migrate-1 Starting
+ Container finintel-m003-fail-20261214012216-migrate-1 Started
+ Container finintel-m003-fail-20261214012216-migrate-1 Waiting
+ Container finintel-m003-fail-20261214012216-migrate-1 Error service "migrate" didn't complete successfully: exit 1
+ Container finintel-m003-fail-20261214012216-scheduler-1 not started: condition "service_completed_successfully" of service "migrate" not met
+ Container finintel-m003-fail-20261214012216-recover-1 not started: condition "service_completed_successfully" of service "migrate" not met
+ Container finintel-m003-fail-20261214012216-api-1 not started: condition "service_completed_successfully" of service "migrate" not met
+ Container finintel-m003-fail-20261214012216-web-1 not started: condition "service_completed_successfully" of service "migrate" not met
+ Container finintel-m003-fail-20261214012216-collector-1 not started: condition "service_completed_successfully" of service "migrate" not met
+ Container finintel-m003-fail-20261214012216-worker-1 not started: condition "service_completed_successfully" of service "migrate" not met
 service "migrate" didn't complete successfully: exit 1

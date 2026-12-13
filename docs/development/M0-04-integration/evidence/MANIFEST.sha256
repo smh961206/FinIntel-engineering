@@ -1,3 +1,3 @@
-76288cabe0e693d5e9ce8d1ad0b2777d18b1c6becce2ba18895d16fd2e0b49e5  acceptance-map.json
-b386ab54e5d31c5bf042ceae55dd85bbb1b62acf4050c60c6424b1d977f2db5d  code-checks.txt
-4ad53d1f7c01d91974716544d3282209d035d9bbe96beafa081979d3ea4a9aeb  compose-e2e.json
+76288cabe0e693d5e9ce8d1ad0b2777d18b1c6becce2ba18895d16fd2e0b49e5  ./acceptance-map.json
+b386ab54e5d31c5bf042ceae55dd85bbb1b62acf4050c60c6424b1d977f2db5d  ./code-checks.txt
+161d8e70ca7ce43fed158c3665948ce45ce7cb7c61c0493ff6cb292f49d48481  ./compose-e2e.json

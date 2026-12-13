@@ -390,6 +390,7 @@ Docker Compose config --quiet: exit 0.
 FinIntel unified baseline archive (2026-12-14 Asia/Shanghai)
 
 Pre-archive HEAD: ae75219
+ADR-015 formal archive commit: 20098f7
 Git topology:
 - M0-03 56b3e30 descends from POC-03 Stage B1 a6ab275.
 - M0-04 final a097806 descends from fce656a, which merges 56b3e30 and b893b3a.
