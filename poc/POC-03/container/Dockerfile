@@ -1,0 +1,30 @@
+ARG PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+
+FROM ${UV_IMAGE} AS uv-bin
+FROM ${PLAYWRIGHT_IMAGE}
+
+COPY --from=uv-bin /uv /uvx /usr/local/bin/
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_PROJECT_ENVIRONMENT=/app/.venv \
+    PATH=/app/.venv/bin:$PATH \
+    HOME=/home/poc03 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+
+RUN groupadd --gid 10001 poc03 \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin poc03
+
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md ./
+RUN uv sync --locked --no-install-project
+
+COPY --chown=10001:10001 finintel_poc03 ./finintel_poc03
+COPY --chown=10001:10001 fixtures ./fixtures
+COPY --chown=10001:10001 tests ./tests
+RUN uv sync --locked
+
+USER 10001:10001
+
+# Browser sandbox remains enabled. Never add --no-sandbox as a fallback.

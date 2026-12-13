@@ -1,0 +1,2 @@
+PASS: no shell=True, TLS bypass, browser sandbox disable, private key or API key pattern in executable code
+files_scanned=22

@@ -1,0 +1,16 @@
+{
+  "architecture": "arm64",
+  "base_playwright_digest": "sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0",
+  "base_uv_digest": "sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a",
+  "chromium": "160.0.8195.19",
+  "config_user": "10001:10001",
+  "created": "2026-12-13T12:38:46.161303375Z",
+  "id": "sha256:5dbda712381789788f385245e944757346f6f547937286b59e2db0254ae85cb5",
+  "image": "finintel-poc03:stage-a",
+  "os": "linux",
+  "playwright": "1.66.0",
+  "python": "3.12.3",
+  "repo_digests": [
+    "finintel-poc03@sha256:5dbda712381789788f385245e944757346f6f547937286b59e2db0254ae85cb5"
+  ]
+}

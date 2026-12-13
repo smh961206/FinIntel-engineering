@@ -1,0 +1,30 @@
+{
+  "capability_matrix_summary": {
+    "bilibili": {
+      "BLOCKED": 12,
+      "FAIL": 0,
+      "NOT_TESTED": 1,
+      "PARTIAL_PASS": 2,
+      "PASS": 0
+    },
+    "douyin": {
+      "BLOCKED": 11,
+      "FAIL": 0,
+      "NOT_TESTED": 2,
+      "PARTIAL_PASS": 2,
+      "PASS": 0
+    }
+  },
+  "container_image_id": "sha256:5dbda712381789788f385245e944757346f6f547937286b59e2db0254ae85cb5",
+  "evidence": [
+    "container-summary.json",
+    "offline-contract-results.json",
+    "browser-smoke.json",
+    "reference-audit.json",
+    "bilibili.capability-matrix.json",
+    "douyin.capability-matrix.json"
+  ],
+  "real_capability_status": "BLOCKED",
+  "status": "PASS_OFFLINE",
+  "tests": "25 passed, 11 subtests passed"
+}

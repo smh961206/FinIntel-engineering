@@ -21,7 +21,7 @@
 | AT-015 | 日/月预算耗尽 | M0-06 | NOT_RUN |
 | AT-016 | 查询历史观点 | M3-02, M3-04 | NOT_RUN |
 | AT-017 | 预测到期 | M3-04, M4-03 | NOT_RUN |
-| AT-018 | Cookie 失效 | POC-03, M1-01 | NOT_RUN |
+| AT-018 | Cookie 失效 | POC-03, M1-01 | BLOCKED（POC-03 Fake状态机PASS；真实Cookie失效未授权测试） |
 | AT-019 | 网页含恶意指令 | M3-03 | NOT_RUN |
 | AT-020 | 批量导出 | M4-04 | NOT_RUN |
 | AT-021 | 媒体过期后点击引用 | M2-04 | NOT_RUN |

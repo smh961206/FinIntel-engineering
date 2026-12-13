@@ -1,0 +1,32 @@
+POC-03 Stage A command ledger
+Date: 2026-12-13 Asia/Shanghai
+
+[host code checks]
+./scripts/poc03_code_checks.sh
+exit=0
+result=uv lock + Ruff + format + mypy + pytest 25 passed, 11 subtests passed
+
+[isolated container]
+./scripts/poc03_offline_check.sh /tmp/finintel-poc03-stage-a-final-v2
+exit=0
+image=sha256:5dbda712381789788f385245e944757346f6f547937286b59e2db0254ae85cb5
+runtime=linux/arm64 uid/gid 10001, read-only root, network none, cap-drop ALL, no-new-privileges
+browser=Playwright 1.66.0 / Chromium 160.0.8195.19 with sandbox enabled
+result=PASS Stage A offline checks
+
+[offline integration]
+python -m finintel_poc03.offline_runner
+exit=0
+bilibili_status=PASS_FAKE_CONTRACT_ONLY; real PASS rows=0
+douyin_status=PASS_FAKE_CONTRACT_ONLY; real PASS rows=0
+
+[real platform access]
+NOT EXECUTED
+reason=no explicit authorization for account/content/request limits
+real_platform_calls=0
+real_credentials_used=0
+paid_ai_calls=0
+
+[cleanup]
+docker run --rm ...; script removes named test container on exit
+result=no retained POC-03 container

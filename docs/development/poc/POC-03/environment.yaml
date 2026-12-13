@@ -1,0 +1,27 @@
+version: "1.0"
+captured_at: "2026-12-13T20:37:22+08:00"
+timezone: Asia/Shanghai
+start_head: 07642f6
+host:
+  platform: macOS-arm64
+  docker_platform: linux/arm64
+container:
+  image: finintel-poc03:stage-a
+  image_id: sha256:5dbda712381789788f385245e944757346f6f547937286b59e2db0254ae85cb5
+  base_playwright_digest: sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+  base_uv_digest: sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+  python: "3.12.3"
+  playwright: "1.66.0"
+  chromium: "160.0.8195.19"
+  user: "10001:10001"
+  root_filesystem: read_only
+  network: none
+  cap_drop: ALL
+  no_new_privileges: true
+  chromium_sandbox: enabled
+authorization:
+  stage_a_offline_fake: true
+  real_platform_access: false
+  real_credentials_used: false
+  paid_ai_calls: false
+  stage_b_status: BLOCKED_PENDING_EXPLICIT_AUTHORIZATION

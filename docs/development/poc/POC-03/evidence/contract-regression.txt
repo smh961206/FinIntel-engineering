@@ -1,0 +1,13 @@
+PASS: 32 schemas meta-validated; 24 templates; 14 tools; 16 valid + 2 invalid schema fixtures; 9 semantic fixtures schema-checked only (NOT semantic execution).
+OpenAPI internal lint: 107 paths, 121 operations, 111 component schemas
+API DTO samples: 12
+DAG static checks: 14 workflows, 116 nodes, 8 queues
+Task state enum matches baseline DDL: 11 states
+SSE schemas: 32 topics, 4 event samples + reset
+Schedule definitions: 13; confirmed daily/weekly times preserved
+Architecture decisions: 84 confirmed, 0 proposed
+Planned runtime scenarios: 12 (NOT executed)
+PASS: offline lint only; no official OAS validation, SQL execution, queue, browser or live tests.
+Compose structural lint: 6 resident + 2 one-shot services; loopback, secret scopes, startup and safe defaults checked (NOT docker compose config)
+Backlog DAG: 35 tasks, no cycles; 150 acceptance/POC IDs mapped; 13 ADRs; progress={blocked: 2, not_started: 30, passed: 3}
+PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.

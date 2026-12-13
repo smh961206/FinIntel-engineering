@@ -109,3 +109,29 @@ Evidence:
 - scripts/poc01_container_gate.sh
 
 NOT RUN in POC-01: linux/amd64 runtime, final release image pin, disk-full/spool write blocking, real platform streams, real ASR, 72h.
+
+POC-03 Stage A update (2026-12-13)
+
+[POC-03 offline host checks] exit=0
+PASS: uv lock; Ruff check/format; mypy strict; pytest 25 passed + 11 subtests.
+PASS: Bilibili and Douyin Fake adapter contracts; auth state machine; AES-256-GCM storage state; error/rate-limit/cursor/link policies.
+
+[POC-03 isolated container] exit=0
+Image: finintel-poc03:stage-a sha256:5dbda712381789788f385245e944757346f6f547937286b59e2db0254ae85cb5
+Runtime: linux/arm64; UID/GID 10001; read-only root; network=none; cap-drop ALL; no-new-privileges.
+Playwright 1.66.0 / Chromium 160.0.8195.19 launched with sandbox enabled on static local content only.
+PASS: container Ruff/mypy/pytest and both platform matrices generated.
+
+[POC-03 real platform Stage B] BLOCKED
+No explicit authorization for account ownership, content scope, request count/concurrency, duration, media bytes or retention.
+No official login page, real Cookie/credential, platform request or paid AI call was used.
+CAP-01, CAP-02, CAP-07 and AT-018 remain BLOCKED.
+CAP-11 is PARTIAL_PASS only for offline link/secret/browser controls; real credential and permission checks remain untested.
+
+Evidence:
+- docs/development/poc/POC-03/report.md
+- docs/development/poc/POC-03/real-authorization-checklist.md
+- docs/development/poc/POC-03/evidence/
+- scripts/poc03_offline_check.sh
+
+NOT RUN in POC-03: real Bilibili/Douyin authorization, QR login, session restart, Cookie expiry, identity, live media/protocol, content discovery, pagination, short-link resolution, actual platform latency/version, M1/M2.

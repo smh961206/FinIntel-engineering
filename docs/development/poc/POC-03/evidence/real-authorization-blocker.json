@@ -1,0 +1,19 @@
+{
+  "generated_at": "2026-12-13T12:39:05.886506+00:00",
+  "missing_authorization": [
+    "allowed_platforms",
+    "account_ownership_confirmation",
+    "allowed_creator_room_content_scope",
+    "max_requests_and_concurrency",
+    "max_test_duration",
+    "max_media_bytes",
+    "retention_and_deletion",
+    "manual_qr_login_confirmation"
+  ],
+  "real_credentials_used": false,
+  "real_platform_calls": false,
+  "reason": "No explicit platform authorization was supplied for account ownership, content scope, request limits, duration, media bytes, or retention.",
+  "stage_a_status": "PASS_OFFLINE",
+  "stage_b_status": "BLOCKED",
+  "task": "POC-03"
+}
