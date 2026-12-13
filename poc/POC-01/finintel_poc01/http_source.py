@@ -265,9 +265,13 @@ class SourceRequestHandler(BaseHTTPRequestHandler):
         return guessed or "application/octet-stream"
 
 
-def start_http_server(root: Path) -> tuple[SourceHTTPServer, threading.Thread]:
+def start_http_server(
+    root: Path,
+    host: str = "127.0.0.1",
+    port: int = 0,
+) -> tuple[SourceHTTPServer, threading.Thread]:
     state = SourceServerState(root)
-    server = SourceHTTPServer(("127.0.0.1", 0), state)
+    server = SourceHTTPServer((host, port), state)
     thread = threading.Thread(target=server.serve_forever, name="poc01-http", daemon=True)
     thread.start()
     return server, thread

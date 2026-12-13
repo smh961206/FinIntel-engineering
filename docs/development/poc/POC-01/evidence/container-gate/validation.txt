@@ -1,0 +1,82 @@
+POC-01 container gate validation
+Date: 2026-12-13 Asia/Shanghai
+
+[image build]
+docker build --platform linux/arm64 --pull=false --file poc/POC-01/container/Dockerfile --tag finintel-poc01:99d7037-dev poc/POC-01
+exit=0
+image_id=sha256:bd55c49bd5b7e155079a96c49e811b4ce5344dca434b0252619f0eb2d01adbbe
+python=3.12.16
+ffmpeg=7.1.6-0+deb13u1
+procps=2:4.0.4-9
+user=10001:10001
+
+[read-only capability smoke]
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001 ...
+exit=0
+result=python/ffmpeg/ffprobe run as UID/GID 10001
+
+[source container smoke]
+five HLS publishers in Docker internal network
+exit=0
+health=ready
+
+[collector normal-stop smoke]
+SIGTERM via docker stop --time 30
+exit=0
+container_exit_code=0
+single upstream FFmpeg connection=1
+6-second spool files=5
+audio task produced after graceful tail drain
+
+[full container restore matrix]
+docker stop/start Collector with source continuously running
+exit=0
+container exit=0
+PID namespace runtime epoch changed
+run index advanced without overwrite
+
+docker kill --signal=SIGKILL Collector
+docker_exit=137
+oom=false
+restart recovered old namespace as STALE_FOREIGN_NAMESPACE
+new run continued under same live session
+
+source paused while Collector stopped
+source_unavailable=16.63s
+source pause/unpause exit=0
+PTS gap=24.667s
+
+[gate execution]
+PYTHONPATH=poc/POC-01 python3 -m finintel_poc01.container_gate --image finintel-poc01:99d7037-dev --output /tmp/finintel-poc01-container-gate-final-20261213 --main-segment-wait 65 --audio-test-duration 48
+media/fault process exit=1
+cause=post-media summary evaluator indexed a string; all phases printed PASS before evaluator failure
+
+correction:
+- gate_passed() traversal bug fixed
+- existing generated phases/main validation re-evaluated without rerunning media tests
+- result passed=true
+- unit regression added for gate_passed
+
+[enhanced audio fault rerun]
+worker fault window moved to overlap first 30-second task
+block=7.817s availability
+kill=6.477s availability
+backlog=8.429s availability
+main video PID unchanged in all modes
+single upstream source URL count=1 in all modes
+exit=0
+
+[media assertions]
+main runs=0,1,2,3,4,5 (unique)
+gaps=2.067,4.067,6.467,6.067,24.667 seconds
+overlaps=0
+MKV hashes=all match
+MKV ffprobe=all pass
+MKV full decode=all pass
+manifest/DB/disk=all consistent
+audio task hashes=all match
+audio format=16kHz mono PCM16
+audio sample counts=all match
+audio RecordingRun mapping=all present
+final ACTIVE processes=0
+residual POC containers/volumes/networks=0

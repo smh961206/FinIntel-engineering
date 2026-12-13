@@ -1,0 +1,71 @@
+{
+  "active_processes_after_final_stop": [],
+  "process_records": [
+    {
+      "id": "8900b09b-9b14-4ab6-8460-28f49b8edb8b",
+      "kind": "video",
+      "marker": "/data/recordings/container-normal-restart/run-101071c4",
+      "pgid": 16,
+      "pid": 16,
+      "run_id": "d23f541f-af19-4b52-b82d-473fdf448d39",
+      "runtime_epoch": "pidns:dd6aef9fa154:ac500e96-4fa9-4f06-9a05-8a74e6325405:4026532698:125080",
+      "started_epoch": 1797163309.5501888,
+      "status": "STOPPED"
+    },
+    {
+      "id": "85e5ad98-d24a-482b-99ff-c77c7fda2e36",
+      "kind": "video",
+      "marker": "/data/recordings/container-normal-restart/run-2ddda195",
+      "pgid": 98,
+      "pid": 98,
+      "run_id": "2b84cd54-f9b1-4aef-b076-29aafe25fe7d",
+      "runtime_epoch": "pidns:dd6aef9fa154:ac500e96-4fa9-4f06-9a05-8a74e6325405:4026532698:131766",
+      "started_epoch": 1797163377.1829934,
+      "status": "STOPPED"
+    },
+    {
+      "id": "de8ce05d-dc30-429c-a5e1-445bbf62b86a",
+      "kind": "video",
+      "marker": "/data/recordings/container-normal-restart/run-e97ff7ac",
+      "pgid": 165,
+      "pid": 165,
+      "run_id": "0a996182-bb6e-4fce-a5a3-1b7ca583184e",
+      "runtime_epoch": "pidns:dd6aef9fa154:ac500e96-4fa9-4f06-9a05-8a74e6325405:4026532698:138760",
+      "started_epoch": 1797163447.5357454,
+      "status": "STALE_FOREIGN_NAMESPACE"
+    },
+    {
+      "id": "658cd8f8-fe47-4b30-a9c9-f5c0a5fbacbf",
+      "kind": "video",
+      "marker": "/data/recordings/container-normal-restart/run-455319c4",
+      "pgid": 244,
+      "pid": 244,
+      "run_id": "b1751ca1-5b66-43d4-938f-57daca58e8a2",
+      "runtime_epoch": "pidns:dd6aef9fa154:ac500e96-4fa9-4f06-9a05-8a74e6325405:4026532698:140647",
+      "started_epoch": 1797163467.4531205,
+      "status": "STOPPED"
+    },
+    {
+      "id": "2c5f9e48-4ef5-4cb3-9642-c23878bea127",
+      "kind": "video",
+      "marker": "/data/recordings/container-normal-restart/run-8a169215",
+      "pgid": 270,
+      "pid": 270,
+      "run_id": "ebe5e184-a160-43c9-bda7-8dd90a0a9b33",
+      "runtime_epoch": "pidns:dd6aef9fa154:ac500e96-4fa9-4f06-9a05-8a74e6325405:4026532698:147830",
+      "started_epoch": 1797163539.4833608,
+      "status": "STOPPED"
+    },
+    {
+      "id": "82115f7f-b4dd-4279-b572-a0f83611812a",
+      "kind": "video",
+      "marker": "/data/recordings/container-normal-restart/run-49532229",
+      "pgid": 308,
+      "pid": 308,
+      "run_id": "cf34c499-a121-4cd3-bf44-863768c376e4",
+      "runtime_epoch": "pidns:dd6aef9fa154:ac500e96-4fa9-4f06-9a05-8a74e6325405:4026532698:150860",
+      "started_epoch": 1797163571.5778046,
+      "status": "STOPPED"
+    }
+  ]
+}

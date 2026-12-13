@@ -1,0 +1,24 @@
+{
+  "conclusion": "6-second intermediate spool adds under 9 seconds in tested block/exit/backlog cases; no need to shorten for 30-90 second overall target",
+  "fault_runs": {
+    "backlog": [
+      8428.635671,
+      701.338042
+    ],
+    "block": [
+      7817.330296,
+      480.096167
+    ],
+    "kill": [
+      6477.013003,
+      480.437084
+    ]
+  },
+  "intermediate_segment_target_s": 6,
+  "main_full_30s_tasks": {
+    "count": 7,
+    "max_ms": 6661.041794,
+    "median_ms": 6422.557406,
+    "min_ms": 4473.953419
+  }
+}

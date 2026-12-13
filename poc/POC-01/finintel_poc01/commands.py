@@ -29,7 +29,11 @@ def _http_input(source_url: str) -> list[str]:
     ]
 
 
-def source_command(spec: ChannelSpec, source_dir: Path) -> list[str]:
+def source_command(
+    spec: ChannelSpec,
+    source_dir: Path,
+    duration_s: int = SOURCE_DURATION_SECONDS,
+) -> list[str]:
     border_a = (
         "[0:v]"
         f"drawbox=x=0:y=0:w=640:h=48:color={spec.border_color}:t=fill,"
@@ -47,14 +51,11 @@ def source_command(spec: ChannelSpec, source_dir: Path) -> list[str]:
         "-f",
         "lavfi",
         "-i",
-        f"testsrc2=size=640x360:rate=30:duration={SOURCE_DURATION_SECONDS}",
+        f"testsrc2=size=640x360:rate=30:duration={duration_s}",
         "-f",
         "lavfi",
         "-i",
-        (
-            f"sine=frequency={spec.frequency_hz}:sample_rate=48000:"
-            f"duration={SOURCE_DURATION_SECONDS}"
-        ),
+        (f"sine=frequency={spec.frequency_hz}:sample_rate=48000:duration={duration_s}"),
         "-filter_complex",
         border_a,
         "-map",
@@ -145,6 +146,79 @@ def video_command(source_url: str, output_dir: Path, progress_path: Path) -> lis
     ]
 
 
+def spool_video_command(
+    source_url: str,
+    output_dir: Path,
+    progress_path: Path,
+    spool_dir: Path,
+    spool_segment_seconds: int,
+) -> list[str]:
+    return [
+        "ffmpeg",
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        "-loglevel",
+        "warning",
+        "-progress",
+        str(progress_path),
+        "-stats_period",
+        "1",
+        *_http_input(source_url),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-c",
+        "copy",
+        "-copyts",
+        "-f",
+        "segment",
+        "-segment_time",
+        str(VIDEO_SEGMENT_SECONDS),
+        "-segment_time_delta",
+        "0.05",
+        "-segment_format",
+        "matroska",
+        "-segment_list",
+        str(output_dir / "segments.csv"),
+        "-segment_list_type",
+        "csv",
+        "-segment_list_flags",
+        "+live",
+        "-reset_timestamps",
+        "0",
+        "-break_non_keyframes",
+        "0",
+        str(output_dir / "video-%05d.mkv"),
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-c",
+        "copy",
+        "-f",
+        "segment",
+        "-segment_time",
+        str(spool_segment_seconds),
+        "-segment_time_delta",
+        "0.05",
+        "-segment_format",
+        "mpegts",
+        "-segment_list",
+        str(spool_dir / "segments.csv"),
+        "-segment_list_type",
+        "csv",
+        "-segment_list_flags",
+        "+live",
+        "-reset_timestamps",
+        "0",
+        "-break_non_keyframes",
+        "0",
+        str(spool_dir / "spool-%05d.ts"),
+    ]
+
+
 def audio_command(source_url: str, output_dir: Path, progress_path: Path) -> list[str]:
     return [
         "ffmpeg",
@@ -186,6 +260,38 @@ def audio_command(source_url: str, output_dir: Path, progress_path: Path) -> lis
         "-reset_timestamps",
         "0",
         str(output_dir / "audio-%05d.wav"),
+    ]
+
+
+def audio_from_spool_command(
+    concat_list: Path,
+    output_path: Path,
+) -> list[str]:
+    return [
+        "ffmpeg",
+        "-hide_banner",
+        "-nostdin",
+        "-y",
+        "-loglevel",
+        "warning",
+        "-f",
+        "concat",
+        "-safe",
+        "0",
+        "-i",
+        str(concat_list),
+        "-map",
+        "0:a:0",
+        "-vn",
+        "-af",
+        "aresample=16000",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-c:a",
+        "pcm_s16le",
+        str(output_path),
     ]
 
 

@@ -17,9 +17,15 @@ from .validation import sha256_file
 
 
 class SourceFarm:
-    def __init__(self, root: Path, base_url: str) -> None:
+    def __init__(
+        self,
+        root: Path,
+        base_url: str,
+        source_duration_s: int = SOURCE_DURATION_SECONDS,
+    ) -> None:
         self.root = root
         self.base_url = base_url.rstrip("/")
+        self.source_duration_s = source_duration_s
         self.root.mkdir(parents=True, exist_ok=True)
         self.processes: dict[str, subprocess.Popen[bytes]] = {}
         self.log_handles: dict[str, Any] = {}
@@ -30,7 +36,7 @@ class SourceFarm:
             source_dir.mkdir(parents=True, exist_ok=True)
             log_handle = (source_dir / "publisher.stderr.log").open("ab", buffering=0)
             process = subprocess.Popen(
-                source_command(spec, source_dir),
+                source_command(spec, source_dir, self.source_duration_s),
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=log_handle,
@@ -86,7 +92,7 @@ class SourceFarm:
                         "audio_sample_rate": 48000,
                         "gop_frames": 60,
                         "source_segment_s": 2,
-                        "duration_s": SOURCE_DURATION_SECONDS,
+                        "duration_s": self.source_duration_s,
                         "seed": None,
                         "deterministic_note": (
                             "lavfi testsrc2 has no seed option in FFmpeg 9.1; "

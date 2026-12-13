@@ -1,5 +1,5 @@
-version: '1.3'
-note: POC-00 and POC-02 completed; POC-01 synthetic media evidence is complete but container restart gate remains.
+version: '1.4'
+note: POC-00, POC-01 and POC-02 completed with offline evidence; POC-01 container gate passed on linux/arm64.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -26,7 +26,7 @@ tasks:
       - douyin-monitor has no LICENSE file; no source may be copied.
       - bili-video production dependencies contain critical/high advisories and auto-follow defaults on.
   POC-01:
-    status: in_progress
+    status: passed
     evidence:
       - poc/POC-01/README.md
       - poc/POC-01/pyproject.toml
@@ -35,6 +35,7 @@ tasks:
       - docs/development/poc/POC-01/report.md
       - docs/development/poc/POC-01/environment.yaml
       - docs/development/poc/POC-01/adr-proposal.md
+      - docs/adr/ADR-013.md
       - docs/development/poc/POC-01/evidence/summary.json
       - docs/development/poc/POC-01/evidence/segment-table.csv
       - docs/development/poc/POC-01/evidence/performance-summary.json
@@ -46,21 +47,29 @@ tasks:
       - docs/development/poc/POC-01/evidence/acceptance-assertions.txt
       - docs/development/poc/POC-01/evidence/security-scan.txt
       - docs/development/poc/POC-01/evidence/process-cleanup.txt
+      - docs/development/poc/POC-01/evidence/container-gate/container-gate-summary.json
+      - docs/development/poc/POC-01/evidence/container-gate/main-validation.json
+      - docs/development/poc/POC-01/evidence/container-gate/container-image.json
+      - docs/development/poc/POC-01/evidence/container-gate/container-audio-latency.json
+      - docs/development/poc/POC-01/evidence/container-gate/container-process-records.json
+      - docs/development/poc/POC-01/evidence/container-gate/validation.txt
+      - scripts/poc01_container_gate.sh
     acceptance:
       CAP-03: passed_for_synthetic_five_stream_scope
-      CAP-04: partial_process_and_network_recovery_container_restart_not_run
+      CAP-04: passed_linux_arm64_container_stop_start_sigkill_source_interrupt_and_manifest_recovery
       CAP-06: passed_local_mp4_range_and_chrome_seek
       AT-002: passed_for_synthetic_session_identity_and_media_scope
-      AT-003: passed_for_synthetic_same_session_reconnect_and_gap_scope
+      AT-003: passed_for_synthetic_same_session_container_reconnect_and_gap_scope
     conclusions:
       MKV: pass_stream_copy_60s_keyframe_segments
       AUDIO_PCM: pass_16khz_mono_pcm16_30s_and_tail
-      AUDIO_ISOLATION: partial_same_ffmpeg_multi_output_failed_independent_sidecar_passed
+      AUDIO_ISOLATION: passed_single_upstream_six_second_spool_independent_worker
       SEGMENTATION: pass_actual_pts_measured
     limitations:
-      - Same-process FFmpeg multi-output did not isolate a blocked audio FIFO; independent supervised sidecar is only a proposed decision pending review.
-      - Real container stop/start, read-only root, resource limits and Linux runtime were not executed; CAP-04 remains partial.
-      - Real platform media protocols, signed URLs, authentication, rate limits and 72-hour behavior remain untested.
+      - Audio candidate uses one upstream FFmpeg with MKV plus 6-second local TS spool and a separate worker; the topology is a proposed ADR pending user review.
+      - Container recovery passed on linux/arm64 only; linux/amd64 runtime and final release image pin remain follow-up work.
+      - Disk-full, spool write blocking, 72-hour duration and real platform stream behavior remain untested.
+      - Real platform media protocols, signed URLs, authentication and rate limits remain untested.
       - Resource and sealing latency are synthetic Apple M2 host measurements, not production guarantees.
   POC-02:
     status: passed

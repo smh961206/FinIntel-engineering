@@ -1,11 +1,15 @@
-PASS authorization: synthetic and loopback only; no paid/real platform calls
-PASS ch01: no overlap; MKV=60+60+27.933s; audio tail=28.076s
-PASS ch02: no overlap; MKV=60+60+29.933s; audio tail=0.086s
-PASS ch03: no overlap; MKV=60+60+31.933s; audio tail=2.070s
-PASS ch04: no overlap; MKV=60+60+33.933s; audio tail=4.076s
-PASS ch05: no overlap; MKV=60+60+35.933s; audio tail=6.081s
-PASS audio isolation discovery: same-process multi-output failed; independent sidecar passed
-PASS recovery: FFmpeg kill, 14s network gap, orphan cleanup and truncated MKV recovery
-PASS simulated ASR availability: normal + tail tasks, provider not called
-PASS playback: HTTP Range 206, Chrome seek ready, screenshot retained
-PASS overall evidence assertions; POC-01 remains IN_PROGRESS for real container restart
+PASS authorization: synthetic and loopback/internal Docker only; no paid or real platform calls
+PASS host ch01: 5-stream 60s keyframe segments, PCM16 audio and tail
+PASS host ch02: 5-stream 60s keyframe segments, PCM16 audio and tail
+PASS host ch03: 5-stream 60s keyframe segments, PCM16 audio and tail
+PASS host ch04: 5-stream 60s keyframe segments, PCM16 audio and tail
+PASS host ch05: 5-stream 60s keyframe segments, PCM16 audio and tail
+PASS discovery: FIFO-coupled audio output rejected; independent audio path remains live while video continues
+PASS container lifecycle: normal stop exit=0; SIGKILL exit=137; restart epoch changed
+PASS container persistence: manifest/DB/disk, hashes, decode, PTS gaps and process cleanup
+PASS container audio block: single upstream, video PID unchanged, WAV/task recovery valid
+PASS container audio kill: single upstream, video PID unchanged, WAV/task recovery valid
+PASS container audio backlog: single upstream, video PID unchanged, WAV/task recovery valid
+PASS container audio candidate: 6-second spool, 16 kHz mono PCM16, SHA/sample/run mapping valid, normal median 6.423s, fault max 8.429s
+PASS browser playback: MP4 HTTP Range 206, Chrome seek/ready screenshot
+PASS overall: POC-01 media format, five-stream capture, container recovery and audio isolation gates passed on linux/arm64; real platform/amd64/72h remain outside this POC scope

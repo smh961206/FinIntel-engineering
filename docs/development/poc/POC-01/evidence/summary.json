@@ -323,6 +323,7 @@
     "started_at": "2026-12-13T10:54:37.373+00:00",
     "wall_duration_s": 155.81816029548645
   },
+  "container_gate_evidence": "container-gate/container-gate-summary.json",
   "environment": {
     "authorization": {
       "loopback_only": true,
@@ -392,6 +393,7 @@
     "timezone": "Asia/Shanghai"
   },
   "executed_at": "2026-12-13T10:57:13.191+00:00",
+  "final_poc_status": "PASSED_LINUX_ARM64_CONTAINER_SCOPE",
   "fixture_manifest": {
     "captured_at": "2026-12-13T10:54:37.367+00:00",
     "fixtures": [
@@ -582,6 +584,7 @@
       }
     ]
   },
+  "historical_scope_note": "Top-level host conclusions preserve the earlier pre-container run. FINAL status and CAP-04 pass are based on container-gate/container-gate-summary.json, including single-upstream spool audio candidate.",
   "independent_audio_block": {
     "audio_sink": {
       "path": "/private/tmp/finintel-poc01-full-20261213/data/faults/audio-block-ab75e9db.fifo",

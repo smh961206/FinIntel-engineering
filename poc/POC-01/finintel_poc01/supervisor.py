@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from .commands import audio_command, video_command
-from .models import ProcessIdentity, iso_from_epoch
+from .commands import audio_command, spool_video_command, video_command
+from .models import ProcessIdentity, iso_from_epoch, runtime_epoch
 from .state import StateStore
 from .validation import finalize_audio_run, finalize_video_run
 
@@ -97,6 +97,7 @@ class ChannelSupervisor:
         output_root: Path,
         *,
         enable_audio: bool = True,
+        spool_segment_seconds: int | None = None,
         stall_timeout_s: float = 12.0,
         restart_delay_s: float = 2.0,
     ) -> None:
@@ -106,6 +107,7 @@ class ChannelSupervisor:
         self.source_url = source_url
         self.output_root = output_root
         self.enable_audio = enable_audio
+        self.spool_segment_seconds = spool_segment_seconds
         self.stall_timeout_s = stall_timeout_s
         self.restart_delay_s = restart_delay_s
         self.stop_event = threading.Event()
@@ -153,34 +155,47 @@ class ChannelSupervisor:
     def _recover_orphans(self) -> None:
         active = self.store.active_processes(self.session_id)
         affected_runs: dict[str, str] = {}
+        current_epoch = runtime_epoch()
         for process_row in active:
             pid = int(process_row["pid"])
             pgid = int(process_row["pgid"])
             marker = str(process_row["marker"])
-            matched = process_matches(pid, marker)
-            status = "STALE_NOT_FOUND"
+            recorded_epoch = str(process_row.get("runtime_epoch") or "host")
+            same_namespace = recorded_epoch in {"host", current_epoch}
+            matched = same_namespace and process_matches(pid, marker)
+            status = "STALE_FOREIGN_NAMESPACE"
+            if same_namespace:
+                status = "STALE_NOT_FOUND"
             if matched:
                 terminate_group(pid, pgid, marker)
                 status = "ORPHAN_TERMINATED"
             self.store.finish_process(str(process_row["id"]), status)
-            affected_runs[str(process_row["run_id"])] = str(process_row["session_id"])
+            run_reason = "STALE_RUN_NOT_FOUND"
+            if matched:
+                run_reason = "ORPHAN_RECOVERED"
+            elif not same_namespace:
+                run_reason = "CONTAINER_ABRUPT_RESTART"
+            affected_runs[str(process_row["run_id"])] = run_reason
             self.store.add_event(
                 "SUPERVISOR_ORPHAN_RECOVERY",
                 {
                     "pid": pid,
                     "pgid": pgid,
                     "kind": process_row["kind"],
+                    "recorded_runtime_epoch": recorded_epoch,
+                    "current_runtime_epoch": current_epoch,
+                    "same_namespace": same_namespace,
                     "matched": matched,
                     "status": status,
                 },
                 str(process_row["session_id"]),
                 str(process_row["run_id"]),
             )
-        for run_id in affected_runs:
+        for run_id, run_reason in affected_runs.items():
             self.store.finish_run(
                 run_id,
                 status="INTERRUPTED",
-                reason="ORPHAN_RECOVERED",
+                reason=run_reason,
                 exit_code=None,
             )
             run = next(
@@ -214,14 +229,25 @@ class ChannelSupervisor:
                 run_id,
             )
             progress_path = run_dir / "video.progress"
-            child = self._spawn(
-                run_id,
-                "video",
-                video_command(
+            command = video_command(
+                self.source_url,
+                run_dir,
+                progress_path,
+            )
+            if self.spool_segment_seconds is not None:
+                spool_dir = run_dir / "spool"
+                spool_dir.mkdir(parents=True, exist_ok=True)
+                command = spool_video_command(
                     self.source_url,
                     run_dir,
                     progress_path,
-                ),
+                    spool_dir,
+                    self.spool_segment_seconds,
+                )
+            child = self._spawn(
+                run_id,
+                "video",
+                command,
                 progress_path,
             )
             with self._lock:
@@ -341,6 +367,7 @@ class ChannelSupervisor:
             pgid=process.pid,
             started_epoch=time.time(),
             marker=marker,
+            runtime_epoch=runtime_epoch(),
         )
         process_id = self.store.add_process(run_id, kind, identity)
         self.store.add_event(

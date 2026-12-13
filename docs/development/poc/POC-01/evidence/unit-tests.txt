@@ -3,16 +3,20 @@ test_all_subprocess_arguments_are_arrays (test_commands.CommandBuilderTests.test
 test_audio_output_is_16khz_mono_pcm16_and_30_seconds (test_commands.CommandBuilderTests.test_audio_output_is_16khz_mono_pcm16_and_30_seconds) ... ok
 test_source_channels_are_distinguishable (test_commands.CommandBuilderTests.test_source_channels_are_distinguishable) ... ok
 test_video_output_uses_stream_copy_and_keyframe_segments (test_commands.CommandBuilderTests.test_video_output_uses_stream_copy_and_keyframe_segments) ... ok
+test_all_container_conditions_pass (test_container_gate.ContainerGateTests.test_all_container_conditions_pass) ... ok
+test_audio_process_failure_blocks_gate (test_container_gate.ContainerGateTests.test_audio_process_failure_blocks_gate) ... ok
 test_closed_range (test_http_source.ByteRangeTests.test_closed_range) ... ok
 test_invalid_or_multi_range (test_http_source.ByteRangeTests.test_invalid_or_multi_range) ... ok
 test_open_range (test_http_source.ByteRangeTests.test_open_range) ... ok
 test_suffix_range (test_http_source.ByteRangeTests.test_suffix_range) ... ok
+test_manifest_round_trip_and_missing_file_detection (test_manifest.ManifestTests.test_manifest_round_trip_and_missing_file_detection) ... ok
+test_runtime_epoch_is_non_empty (test_manifest.ManifestTests.test_runtime_epoch_is_non_empty) ... ok
 test_empty (test_models.PercentileTests.test_empty) ... ok
 test_known_quantiles (test_models.PercentileTests.test_known_quantiles) ... ok
 test_active_processes_are_session_scoped (test_state.StateStoreTests.test_active_processes_are_session_scoped) ... ok
 test_run_process_segment_and_gap_round_trip (test_state.StateStoreTests.test_run_process_segment_and_gap_round_trip) ... ok
 
 ----------------------------------------------------------------------
-Ran 13 tests in 0.020s
+Ran 17 tests in 0.027s
 
 OK

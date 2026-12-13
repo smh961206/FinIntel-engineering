@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-ARCH 登记为权威；下列为汇总型 ADR，12份 ADR 均已确认架构方向，相关 POC 保留。
+ARCH 登记为权威；下列为汇总型 ADR。ARCH-01～84 方向不变；ADR-013 为 POC-01 验证后的待审核拓扑提案。
 
 | ADR | 主题 | 状态 |
 |---|---|---|
@@ -16,5 +16,6 @@ ARCH 登记为权威；下列为汇总型 ADR，12份 ADR 均已确认架构方�
 | [ADR-010](ADR-010.md) | 外部输入与供应链 | accepted_direction_poc |
 | [ADR-011](ADR-011.md) | 观测及备份恢复 | accepted_direction_poc |
 | [ADR-012](ADR-012.md) | 实施与发布门槛 | accepted_direction_poc |
+| [ADR-013](ADR-013.md) | 单上游短 Spool 与独立音频 Worker | proposed_poc_validated |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

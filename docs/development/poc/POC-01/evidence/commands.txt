@@ -27,7 +27,7 @@ output=Resolved 1 package
 cd poc/POC-01
 ./scripts/poc01_code_checks.sh
 exit=0
-result=uv lock + Ruff + Ruff format + mypy + pytest 13 + unittest 13 passed
+result=uv lock + Ruff + Ruff format + mypy + pytest 17 + unittest 17 passed
 evidence=code-checks.txt, unit-tests.txt
 
 [python compile]
@@ -36,6 +36,8 @@ exit=0
 
 [shell syntax]
 sh -n scripts/poc01_reproduce.sh
+sh -n scripts/poc01_container_gate.sh
+sh -n scripts/poc01_code_checks.sh
 exit=0
 
 [offline contracts]
@@ -74,3 +76,25 @@ evidence=simulated-asr-availability.json, simulated-asr-tasks.jsonl
 pgrep -alf 'ffmpeg|finintel_poc01|Google Chrome.*headless'
 exit=1/no-match
 result=no residual POC process
+
+[container image]
+docker build --platform linux/arm64 --pull=false --file poc/POC-01/container/Dockerfile --tag finintel-poc01:99d7037-dev poc/POC-01
+exit=0
+image=sha256:bd55c49bd5b7e155079a96c49e811b4ce5344dca434b0252619f0eb2d01adbbe
+
+[container gate]
+PYTHONPATH=poc/POC-01 python3 -m finintel_poc01.container_gate --image finintel-poc01:99d7037-dev --output /tmp/finintel-poc01-container-gate-final-20261213 --main-segment-wait 65 --audio-test-duration 48
+all phase PASS
+normal stop exit=0; SIGKILL exit=137; source unavailable=16.63s
+post-media harness evaluator bug fixed; existing evidence reassessed passed=true without rerunning media
+
+[enhanced audio faults]
+worker fault at 20s for 18s (block/backlog) or kill/restart (kill)
+exit=0
+single upstream connection=1 in all modes
+video PID unchanged in all modes
+
+[container cleanup]
+docker ps -a / volume ls / network ls with poc01- filters
+exit=0
+result=no residual POC containers, volumes or networks

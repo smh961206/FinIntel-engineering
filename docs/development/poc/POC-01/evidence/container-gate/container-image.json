@@ -1,0 +1,19 @@
+{
+  "architecture": "arm64",
+  "config_user": "10001:10001",
+  "created": "2026-12-13T12:01:34.585277211Z",
+  "id": "sha256:bd55c49bd5b7e155079a96c49e811b4ce5344dca434b0252619f0eb2d01adbbe",
+  "image": "finintel-poc01:99d7037-dev",
+  "os": "linux",
+  "package_versions": [
+    "ffmpeg=7:7.1.6-0+deb13u1",
+    "procps=2:4.0.4-9"
+  ],
+  "repo_digests": [
+    "finintel-poc01@sha256:bd55c49bd5b7e155079a96c49e811b4ce5344dca434b0252619f0eb2d01adbbe"
+  ],
+  "runtime": [
+    "3.12.16 10001 10001",
+    "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers"
+  ]
+}

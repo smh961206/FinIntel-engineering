@@ -9,5 +9,5 @@ Architecture decisions: 84 confirmed, 0 proposed
 Planned runtime scenarios: 12 (NOT executed)
 PASS: offline lint only; no official OAS validation, SQL execution, queue, browser or live tests.
 Compose structural lint: 6 resident + 2 one-shot services; loopback, secret scopes, startup and safe defaults checked (NOT docker compose config)
-Backlog DAG: 35 tasks, no cycles; 150 acceptance/POC IDs mapped; 12 ADRs; progress={in_progress: 1, not_started: 32, passed: 2}
+Backlog DAG: 35 tasks, no cycles; 150 acceptance/POC IDs mapped; 13 ADRs; progress={not_started: 32, passed: 3}
 PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.

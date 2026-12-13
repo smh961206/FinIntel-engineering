@@ -5,23 +5,23 @@
 - 记录基线：`89c0579d6894e9df05e879b9ffee5a1266de35ac`
 - 关联架构：ARCH-10、11、14、18～22、26、27、40、67、71～73、76、78、80、81、83
 - 关联验收：CAP-03、CAP-04、CAP-06、AT-002、AT-003
-- 授权范围：本机 loopback HTTP HLS、FFmpeg/FFprobe、合成媒体、临时 SQLite、本机 Google Chrome
+- 授权范围：本机 loopback HTTP HLS、FFmpeg/FFprobe、合成媒体、临时 SQLite、Docker linux/arm64 容器、本机 Google Chrome
 - 明确未做：真实平台、真实凭证、真实 ASR/搜索/付费接口、正式 PG17 schema、72 小时长跑
 
 ## 1. 结论
 
-POC-01 的合成流主路径已完成，但任务整体只能记为 **IN_PROGRESS / PARTIAL_PASS**，不能提前记为完整 PASS。
+POC-01 的主要门禁已完成，任务可记为 **PASSED（合成媒体、linux/arm64 容器范围）**。真实平台、linux/amd64、72 小时长跑仍按后续任务范围保留，不用本报告冒充已验证。
 
 | 验证项 | 结论 | 实测依据 |
 |---|---|---|
 | MKV stream copy 与关键帧分片 | **PASS** | 5 路各 3 片；前两片均为 `60.000s`，首视频包均为关键帧；ffprobe、全解码和 SHA-256 均通过 |
 | 30 秒音频旁路 | **PASS** | 16 kHz、单声道、PCM16；常规片 `29.951～30.016s`，尾片 `0.086～28.076s` 按实际样本数计算 |
-| 音频输出阻塞隔离 | **PARTIAL_PASS** | 同一 FFmpeg 多输出在音频 FIFO 阻塞 12 秒时产生 0 个视频片；独立音频旁路阻塞时录像进程持续并产出 `17.933s` 媒体 |
+| 音频输出阻塞隔离 | **PASS** | 拒绝带 FIFO 风险的同 FFmpeg 音频输出；改为单上游 6 秒 TS spool + 独立音频 worker。阻塞、kill、18 秒积压时主录像 PID 均不变 |
 | 5 路并发与后处理隔离 | **PASS（合成范围）** | 5 个 session、15 个 FFmpeg 进程；模拟后处理 SIGSTOP 时 5 路均继续录制 |
-| FFmpeg/网络/Supervisor 故障 | **PARTIAL_PASS** | SIGKILL、14 秒断流、孤儿回收、截断文件恢复均通过；真实容器 stop/start 重启未执行 |
+| FFmpeg/网络/Supervisor/容器故障 | **PASS（arm64）** | 真实 `docker stop/start` 退出 0、`SIGKILL` 退出 137；6 个 run、唯一编号、无覆盖/重叠，最终无 ACTIVE 子进程 |
 | PTS、RecordingRun、RecordingGap | **PASS（POC 范围）** | SIGKILL 后 gap `3.733s`；14.014 秒断流映射为 `14.000s` gap；重启源从最新 HLS 片开始，未观察到重复区间 |
 | 浏览器播放与定位 | **PASS** | 派生 H.264/AAC MP4 `121.432s`；HTTP Range 206；Chrome `seek=15.000s`、`readyState=4` |
-| 媒体封存至模拟 ASR 可用 | **PASS（模拟范围）** | 29.951 秒 WAV 封存后 `309.54ms` 可用；6.060 秒尾片封存后 `29.78ms` 可用；未调用真实 ASR |
+| 媒体封存至模拟 ASR 可用 | **PASS（模拟范围）** | Host 最低延迟 `309.54ms`；容器 6 秒 spool 的完整 30 秒任务正常中位数 `6.423s`，故障场景最大 `8.429s`；未调用真实 ASR |
 
 ## 2. 测试设计
 
@@ -30,7 +30,7 @@ POC-01 的合成流主路径已完成，但任务整体只能记为 **IN_PROGRES
 录像侧使用参数数组启动 FFmpeg，不经过 shell：
 
 - 主路：HLS 输入 → `-c copy` → Matroska segment muxer → 目标 60 秒、`break_non_keyframes=0`。
-- 音频旁路：独立 FFmpeg 进程 → 16 kHz/单声道/PCM16 WAV → 目标 30 秒。
+- 音频旁路：同一上游 FFmpeg 以 stream copy 输出 6 秒 TS spool；独立音频 worker 只读取本地已封存 spool → 16 kHz/单声道/PCM16 WAV → 30 秒任务。
 - 重连：独立 RecordingRun；HLS `live_start_index=-1` 避免默认回看三片造成重启重复录制。
 - 进程：每个子进程使用独立新会话/进程组；记录 pid、pgid、启动时间和路径 marker。
 - 恢复：FFmpeg SIGKILL 或 Supervisor SIGKILL 后，重新检查实际进程身份，再终止旧进程组并新建 run。
@@ -73,7 +73,7 @@ POC-01 的合成流主路径已完成，但任务整体只能记为 **IN_PROGRES
 | 数据根目录写入速率 | 1.312 MB/s | 1.865 MB/s | 1.888 MB/s |
 | loopback HTTP 字节速率 | 1.158 MB/s | 1.449 MB/s | 1.671 MB/s |
 
-主测试数据根目录从约 3.95 MB 增长到 207.81 MB；1510 次 loopback HTTP 请求共传输 185,184,284 字节，HTTP 错误响应为 0。网络值是受控 HTTP 服务实际发出的 body 字节，不是宿主网卡计数器。视频和音频旁路各自拉取同一 HLS，因此约等于两倍合成源码率。
+主测试数据根目录从约 3.95 MB 增长到 207.81 MB；1510 次 loopback HTTP 请求共传输 185,184,284 字节，HTTP 错误响应为 0。网络值是受控 HTTP 服务实际发出的 body 字节，不是宿主网卡计数器。该宿主资源阶段最初使用独立音频拉流，因此约等于两倍合成源码率；后续容器候选已收敛为只保留一个上游 HTTP 连接。
 
 资源数据仅代表 Apple M2、8 核、16 GiB 的本机合成负载，不能直接外推真实平台码率、解密、重封装或容器资源限制。
 
@@ -91,7 +91,13 @@ POC-01 的合成流主路径已完成，但任务整体只能记为 **IN_PROGRES
 - 录像 PID 保持存活。
 - 停止后得到 `17.933s`、可解码、关键帧起始的 MKV。
 
-因此建议保留 ARCH-21 的“独立监督旁路”方向，正式采用独立音频进程，而非同进程多输出。该建议仍需用户确认并进入 ADR。
+容器候选进一步收敛为：
+
+1. 每路只有一个 FFmpeg 连接上游媒体，同时 stream copy 输出 60 秒 MKV 和 6 秒 TS spool。
+2. 独立 Python 音频 worker 只读取本地 TS spool，按 5 个完整 6 秒片生成 30 秒 PCM16 WAV。
+3. worker 被 SIGSTOP、SIGKILL 或积压时，上游 FFmpeg 与录像 PID 保持不变；worker 恢复后从磁盘 spool 补处理，不重复 task。
+
+三个容器故障场景均只有一个进程包含 `http://source:8080`，证明没有额外上游媒体连接。完整建议见 `docs/adr/ADR-013.md`，状态为 `proposed_poc_validated`，正式 decisions 尚未修改。
 
 ## 6. 故障注入与时间映射
 
@@ -105,6 +111,24 @@ POC-01 的合成流主路径已完成，但任务整体只能记为 **IN_PROGRES
 | Session/run | 所有恢复保持同一 live session，以新 recording_run 表示不连续；不覆盖旧文件或 run |
 
 初始测试使用 HLS 默认回看三片时，孤儿接管出现约 3.9 秒重复媒体。正式实现增加 `live_start_index=-1` 后重跑，前 run 结束 PTS 与新 run 起点不再形成重复覆盖。该发现必须保留在 M1 回归用例中。
+
+## 6.1 真实容器恢复门禁
+
+独立容器镜像基于 `python:3.12-slim-trixie@sha256:d85015f061f0c189e6cc615135bf107d344b9eedcfaaf9d13c45aca0377c6a35`，安装 Debian FFmpeg 7.1.6；以 UID/GID `10001:10001`、只读根、`cap-drop=ALL`、`no-new-privileges`、CPU/内存/PID 限制和 Docker `internal` 网络运行。本次门禁测试镜像 ID 为 `sha256:bd55c49b...01adbbe`。
+
+| 场景 | 实测 |
+|---|---|
+| 正常 `docker stop/start` | stop 退出码 0；Collector 在 30 秒 grace 内清理 FFmpeg；重启后 PID 1 start ticks 改变，创建 run 1，PTS gap `2.067s` |
+| 异常 `docker kill --signal=SIGKILL` | 容器退出码 137、非 OOM；重启扫描旧 ACTIVE 记录为 `STALE_FOREIGN_NAMESPACE`，不按复用 PID 发信号；run 2 截断片恢复，随后 run 3 继续 |
+| 源流中断 | 暂停 source 16.63 秒并同时停止 Collector；恢复后同 session 创建 run 5，PTS gap `24.667s` |
+| Run 编号 | `0,1,2,3,4,5` 唯一；每个 run 独立目录，无同名覆盖 |
+| 封存文件 | 9 个 MKV；SHA-256 全部与 DB 一致，ffprobe 全部成功，全解码全部退出 0 |
+| 时间映射 | 5 个 gap：`2.067 / 4.067 / 6.467 / 6.067 / 24.667s`；无 segment 重叠 |
+| Manifest | 9/9 segment 在 DB、manifest 和磁盘一致；无缺失、无 DB 外 manifest 项 |
+| 进程退出 | 最终 ACTIVE process = 0；旧异常命名空间记录全部非 ACTIVE；Docker 测试容器、卷和网络清理后均无残留 |
+| 单路上游 | normal、audio block、audio kill、audio backlog 阶段包含源 URL 的 FFmpeg 均恰好 1 个 |
+
+容器主 session 的小段视频时长包括完整 60 秒片和各次停止形成的真实尾片，因此不会再用“所有文件都必须是60秒”错误判定；关键看完整片边界、PTS overlap 与 manifest 完整性。
 
 ## 7. 音频尾片与模拟 ASR 可用延迟
 
@@ -122,6 +146,16 @@ POC-01 的合成流主路径已完成，但任务整体只能记为 **IN_PROGRES
 - 29.951 秒片：`309.54ms`。
 - 6.060 秒尾片：`29.78ms`。
 - 两片均生成 task descriptor；`provider_called=false`。
+
+容器单上游 6 秒 spool 候选实测：
+
+- 7 个正常完整 30 秒任务：可用延迟最小 `4.474s`、中位数 `6.423s`、最大 `6.661s`。
+- 音频 worker SIGSTOP 18 秒：首个 30 秒任务延迟 `7.817s`，主录像 PID 不变。
+- 音频 worker SIGKILL 后重启：首个任务延迟 `6.477s`，主录像 PID 不变。
+- 音频 worker 离线积压 18 秒：首个任务延迟 `8.429s`，恢复后补处理，主录像 PID 不变。
+- 所有容器 audio task 的 WAV hash、16 kHz/单声道/PCM16、sample count 和 RecordingRun 映射均通过。
+
+因此 6 秒中间 spool 相对 30–90 秒总体目标只增加个位数秒；当前不需要进一步缩短中间媒体片。若未来收紧到 30 秒端到端硬上限，再评估 2 秒 spool 的 I/O 与文件数成本。
 
 该结果不包含真实 ASR 请求、排队、供应商限流或计费，只证明媒体封片到模拟任务可领取的本地路径有界。
 
@@ -147,17 +181,17 @@ POC-01 的合成流主路径已完成，但任务整体只能记为 **IN_PROGRES
 | ID | 状态 | 说明 |
 |---|---|---|
 | CAP-03 | PASS（合成范围） | 5 路并发，录制独立，AI/后处理阻塞不阻断录像 |
-| CAP-04 | PARTIAL | FFmpeg kill、网络断流、Supervisor kill、孤儿与异常文件通过；真实容器 stop/start 未执行 |
+| CAP-04 | PASS（linux/arm64） | 真实容器 stop/start、SIGKILL、源中断、manifest、PTS/gap、进程树与异常文件恢复均通过 |
 | CAP-06 | PASS（本地派生范围） | Range 206、Chrome 播放和 seek 有实际证据 |
 | AT-002 | PASS（合成范围） | 5 个独立 session/run/segment 可分别定位；未实现正式 UI |
-| AT-003 | PASS（合成范围） | 同一 session 断流续录，新 run 与 14 秒 gap 明确 |
+| AT-003 | PASS（合成与容器范围） | Host 断流 gap 14 秒；容器源中断 gap 24.667 秒；均同 session、新 run、无重复区间 |
 
 ## 10. 必需后续
 
-1. 在正式目标容器内重跑 Supervisor → FFmpeg 进程树、容器 stop/start、只读根/数据卷和资源限制；通过后才能将 CAP-04 和 POC-01 标为 PASS。
-2. 用户审核独立音频进程 ADR 草案；未批准前不修改正式 decisions。
-3. 将 PTS 真实时长、`live_start_index=-1`、恢复幂等、孤儿进程身份检查列入 M1 回归。
-4. 真实平台源协议、编码变化、签名 URL、限频和 72 小时容量仍需后续独立授权 POC，不得沿用本次合成结论冒充已通过。
+1. 用户审核“单上游 6 秒 TS spool + 独立音频 worker”ADR 草案；未批准前不修改正式 decisions。
+2. 将 PTS 真实时长、`live_start_index=-1`、runtime epoch/PID1 start ticks、manifest 幂等和恢复扫描列入 M1 回归。
+3. linux/amd64 容器、镜像最终 digest、磁盘满/写入阻塞、72 小时和真实平台异常仍由 M0/M1/M5 或后续授权 POC 完成。
+4. 真实平台源协议、编码变化、签名 URL 和限频仍需独立授权，不得沿用本次合成结论冒充已通过。
 
 ## 11. 复现与清理
 
@@ -167,13 +201,19 @@ POC-01 的合成流主路径已完成，但任务整体只能记为 **IN_PROGRES
 ./scripts/poc01_reproduce.sh /tmp/finintel-poc01-full
 ```
 
+容器恢复门禁：
+
+```bash
+./scripts/poc01_container_gate.sh /tmp/finintel-poc01-container
+```
+
 工程检查：
 
 ```bash
 ./scripts/poc01_code_checks.sh
 ```
 
-实际结果为 Ruff check/format、mypy strict、pytest 13 项和 unittest 13 项全部通过。
+实际结果为 Ruff check/format、mypy strict、pytest 17 项和 unittest 17 项全部通过。
 
 原始契约回归：
 
@@ -205,5 +245,6 @@ PYTHONPATH=. python -m finintel_poc01.browser_stage \
 - `evidence/playback.json`、`range-check.json`、`chromium-results.json`、`chromium-seek.png`：浏览器证据。
 - `evidence/chromium-direct.stderr.log`、`chrome-nested-launch-failure.stderr.log`：成功直接 Chrome 与宿主嵌套启动限制的原始日志。
 - `evidence/ffprobe-main/`、`ffprobe-fault-rerun/`：原始 ffprobe 与视频包 JSON。
+- `evidence/container-gate/`：容器 trace、镜像 digest、manifest、分段/gap、WAV task 校验、最终进程状态和清理证据。
 - `evidence/contract-regression.txt`、`unit-tests.txt`、`code-checks.txt`、`acceptance-assertions.txt`、`security-scan.txt`、`process-cleanup.txt`：回归、安全与清理检查输出。
 - `evidence/MANIFEST.sha256`：除清单自身外的证据文件 SHA-256。

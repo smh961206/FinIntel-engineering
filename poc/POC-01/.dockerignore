@@ -1,0 +1,8 @@
+.venv
+.mypy_cache
+.pytest_cache
+.ruff_cache
+artifacts
+*.egg-info
+tests
+**/__pycache__

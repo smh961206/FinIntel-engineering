@@ -1,2 +1,6 @@
-resident_poc_processes= 0
-PASS: no residual FFmpeg, Supervisor, browser stage or headless Chrome process
+containers=0
+volumes=0
+networks=0
+ffmpeg=0
+ffprobe=0
+PASS: no residual POC containers, volumes, networks, FFmpeg or FFprobe processes

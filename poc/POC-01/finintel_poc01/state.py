@@ -67,6 +67,7 @@ class StateStore:
                     pgid INTEGER NOT NULL,
                     started_epoch REAL NOT NULL,
                     marker TEXT NOT NULL,
+                    runtime_epoch TEXT NOT NULL DEFAULT 'host',
                     status TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS segments (
@@ -119,6 +120,14 @@ class StateStore:
                 CREATE INDEX IF NOT EXISTS idx_processes_status ON processes(status, pid);
                 """
             )
+            process_columns = {
+                str(row["name"])
+                for row in connection.execute("PRAGMA table_info(processes)").fetchall()
+            }
+            if "runtime_epoch" not in process_columns:
+                connection.execute(
+                    "ALTER TABLE processes ADD COLUMN runtime_epoch TEXT NOT NULL DEFAULT 'host'"
+                )
 
     def create_session(
         self,
@@ -244,8 +253,9 @@ class StateStore:
             connection.execute(
                 """
                 INSERT INTO processes(
-                    id, run_id, kind, pid, pgid, started_epoch, marker, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
+                    id, run_id, kind, pid, pgid, started_epoch, marker,
+                    runtime_epoch, status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
                 """,
                 (
                     process_id,
@@ -255,6 +265,7 @@ class StateStore:
                     identity.pgid,
                     identity.started_epoch,
                     identity.marker,
+                    identity.runtime_epoch,
                 ),
             )
         return process_id

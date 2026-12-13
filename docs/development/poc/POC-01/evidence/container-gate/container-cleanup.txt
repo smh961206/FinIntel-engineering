@@ -1,0 +1,4 @@
+containers: 0
+volumes: 0
+networks: 0
+PASS: no residual POC containers, volumes or networks

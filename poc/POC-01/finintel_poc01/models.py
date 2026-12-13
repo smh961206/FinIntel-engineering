@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import socket
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 
@@ -11,6 +13,29 @@ def utc_now() -> str:
 
 def iso_from_epoch(value: float) -> str:
     return datetime.fromtimestamp(value, UTC).isoformat(timespec="milliseconds")
+
+
+def runtime_epoch() -> str:
+    """Identify this host or container PID namespace.
+
+    Linux containers receive a distinct PID namespace inode, so a PID recorded
+    before a container restart must never be signalled from the new namespace.
+    """
+
+    hostname = socket.gethostname()
+    proc_pid_namespace = Path("/proc/self/ns/pid")
+    proc_boot_id = Path("/proc/sys/kernel/random/boot_id")
+    if proc_pid_namespace.exists() and proc_boot_id.exists():
+        namespace_inode = proc_pid_namespace.stat().st_ino
+        boot_id = proc_boot_id.read_text(encoding="utf-8").strip()
+        pid1_start_ticks = "unknown"
+        try:
+            stat_fields = Path("/proc/1/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()
+            pid1_start_ticks = stat_fields[19]
+        except (FileNotFoundError, IndexError):
+            pass
+        return f"pidns:{hostname}:{boot_id}:{namespace_inode}:{pid1_start_ticks}"
+    return f"host:{hostname}"
 
 
 @dataclass(frozen=True)
@@ -42,6 +67,7 @@ class ProcessIdentity:
     pgid: int
     started_epoch: float
     marker: str
+    runtime_epoch: str = "host"
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)

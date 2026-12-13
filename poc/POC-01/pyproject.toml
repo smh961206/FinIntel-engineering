@@ -8,6 +8,9 @@ dependencies = []
 [tool.uv]
 package = true
 
+[tool.setuptools]
+packages = ["finintel_poc01"]
+
 [tool.ruff]
 target-version = "py312"
 line-length = 100

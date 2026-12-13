@@ -72,3 +72,33 @@ Evidence:
 - docs/development/poc/POC-00/sbom/
 
 NOT RUN in POC-00: formal OpenAPI validator, SQL/Alembic, Procrastinate, application image build/start, browser E2E, real platform collection, ASR/OCR/LLM/financial/search calls, paid interfaces and 72h tests.
+
+POC-01 execution update (2026-12-13)
+
+[POC-01 host synthetic media] exit=0
+PASS: 5 concurrent channels; keyframe-aligned 60s MKV; 16 kHz mono PCM16 + tail WAV.
+PASS: 5-stream resource sampling; Chrome MP4 Range/seek; hashes/ffprobe/decode and PTS mapping.
+REJECTED: audio FIFO attached to the upstream FFmpeg could stop video production.
+
+[POC-01 container restore gate] linux/arm64 pass
+Image: python:3.12-slim-trixie sha256:d85015f061f0c189e6cc615135bf107d344b9eedcfaaf9d13c45aca0377c6a35
+Runtime: Python 3.12.16; FFmpeg 7.1.6; UID/GID 10001; read-only root; cap-drop ALL; no-new-privileges; internal Docker network.
+PASS: docker stop exit=0; docker start created a new runtime epoch and RecordingRun.
+PASS: docker kill SIGKILL exit=137 (not OOM); restart rejected the prior namespace PID without signalling it.
+PASS: source unavailable 16.63s; measured PTS gap 24.667s; same live session resumed.
+PASS: 6 unique runs; 9 sealed MKV; SHA/ffprobe/full-decode all pass; no PTS overlap or path overwrite.
+PASS: DB/manifest/disk agree; final ACTIVE process count=0.
+PASS: exactly one source URL connection per collector in normal/audio-block/audio-kill/audio-backlog tests.
+PASS: 6s TS spool; normal complete 30s audio task availability median 6.423s.
+PASS: audio worker SIGSTOP, SIGKILL and 18s backlog preserve the video PID; worker restores from spool with hashes/PCM16/sample/run mappings intact.
+
+[code checks] exit=0
+PASS: uv lock, Ruff check/format, mypy strict, pytest 17, unittest 17.
+
+Evidence:
+- docs/development/poc/POC-01/report.md
+- docs/development/poc/POC-01/adr-proposal.md
+- docs/development/poc/POC-01/evidence/container-gate/
+- scripts/poc01_container_gate.sh
+
+NOT RUN in POC-01: linux/amd64 runtime, final release image pin, disk-full/spool write blocking, real platform streams, real ASR, 72h.

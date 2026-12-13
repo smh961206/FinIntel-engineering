@@ -7,7 +7,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | CAP-01 | 扫码授权 | POC-03, M1-01 | NOT_RUN |
 | CAP-02 | 直播检测 | POC-03, M1-02 | NOT_RUN |
 | CAP-03 | 5路录制 | POC-01, M1-02 | PASS（POC-01 合成流5路） |
-| CAP-04 | 断流恢复 | POC-01, M1-02 | PARTIAL（进程/网络/孤儿通过；真实容器重启NOT_RUN） |
+| CAP-04 | 断流恢复 | POC-01, M1-02 | PASS（linux/arm64真实容器stop/start、SIGKILL、源中断与manifest恢复） |
 | CAP-05 | ASR分片 | POC-04, M1-03 | NOT_RUN |
 | CAP-06 | 浏览器播放 | POC-01, M1-02 | PASS（POC-01 MP4/Range/Chrome seek） |
 | CAP-07 | 增量发现 | POC-03, M2-01 | NOT_RUN |

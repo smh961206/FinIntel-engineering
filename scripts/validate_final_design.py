@@ -58,7 +58,7 @@ required|={'QUEUE-01','EMBED-01'}
 assert required<=refs,required-refs
 for path,prefixes in [('docs/development/traceability.md',{'AT','UI','NFR'}),('docs/development/poc-matrix.md',{'CAP','DB','AI','FLOW','SEC','DEP','QUEUE','EMBED'})]:
     found=set(re.findall(r'^\| ([A-Z]+-\d+) \|',read(path),re.M)); assert found=={x for x in required if x.split('-')[0] in prefixes}
-assert len(list((ROOT/'docs/adr').glob('ADR-*.md')))==12
+assert len(list((ROOT/'docs/adr').glob('ADR-*.md')))==13
 poc=y('docs/development/poc/POC-00/upstreams.yaml'); assert poc['version']=='1.0'; assert len(poc['repositories'])==3
 for repo in poc['repositories']:
     assert re.fullmatch(r'[0-9a-f]{40}',repo['commit']),repo['key']
@@ -74,7 +74,8 @@ assert audit['bili_video_production_snapshot']['severity']['critical']==1
 for sbom in (poc_dir/'sbom').glob('*.cdx.json'):
     data=json.loads(sbom.read_text()); assert data['bomFormat']=='CycloneDX' and data['components']
 counts={s:sum(1 for v in progress.values() if v['status']==s) for s in statuses}
-print(f"Backlog DAG: {len(ts)} tasks, no cycles; {len(required)} acceptance/POC IDs mapped; 12 ADRs; progress={{{', '.join(f'{k}: {counts[k]}' for k in sorted(counts) if counts[k])}}}")
+adr_count = len(list((ROOT / "docs/adr").glob("ADR-*.md")))
+print(f"Backlog DAG: {len(ts)} tasks, no cycles; {len(required)} acceptance/POC IDs mapped; {adr_count} ADRs; progress={{{', '.join(f'{k}: {counts[k]}' for k in sorted(counts) if counts[k])}}}")
 for path in ('README.md','AGENTS.md','START-HERE.md','docs/development/contract-status.md'):
     assert (ROOT/path).is_file()
 assert not (ROOT/'secrets').exists() and not (ROOT/'.env').exists()
