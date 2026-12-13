@@ -1,0 +1,373 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "serialNumber": "urn:uuid:4f636e3e-a6e2-4a6e-ac80-2010d293f934",
+  "metadata": {
+    "timestamp": "2026-12-13T10:52:23.048132000Z",
+    "tools": [
+      {
+        "vendor": "Astral Software Inc.",
+        "name": "uv",
+        "version": "0.9.27"
+      }
+    ],
+    "component": {
+      "type": "library",
+      "bom-ref": "finintel-poc-02-1@0.1.0",
+      "name": "finintel-poc-02",
+      "version": "0.1.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "alembic-2@1.20.1",
+      "name": "alembic",
+      "version": "1.20.1",
+      "purl": "pkg:pypi/alembic@1.20.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "asgiref-3@3.13.0",
+      "name": "asgiref",
+      "version": "3.13.0",
+      "purl": "pkg:pypi/asgiref@3.13.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ast-serialize-4@0.13.1",
+      "name": "ast-serialize",
+      "version": "0.13.1",
+      "purl": "pkg:pypi/ast-serialize@0.13.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "attrs-5@26.1.0",
+      "name": "attrs",
+      "version": "26.1.0",
+      "purl": "pkg:pypi/attrs@26.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "colorama-6@0.4.6",
+      "name": "colorama",
+      "version": "0.4.6",
+      "purl": "pkg:pypi/colorama@0.4.6",
+      "properties": [
+        {
+          "name": "uv:package:marker",
+          "value": "sys_platform == 'win32'"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "croniter-7@7.0.0",
+      "name": "croniter",
+      "version": "7.0.0",
+      "purl": "pkg:pypi/croniter@7.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "iniconfig-8@2.3.1",
+      "name": "iniconfig",
+      "version": "2.3.1",
+      "purl": "pkg:pypi/iniconfig@2.3.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "librt-9@0.17.0",
+      "name": "librt",
+      "version": "0.17.0",
+      "purl": "pkg:pypi/librt@0.17.0",
+      "properties": [
+        {
+          "name": "uv:package:marker",
+          "value": "platform_python_implementation != 'PyPy'"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "mako-10@1.4.3",
+      "name": "mako",
+      "version": "1.4.3",
+      "purl": "pkg:pypi/mako@1.4.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "markupsafe-11@3.0.4",
+      "name": "markupsafe",
+      "version": "3.0.4",
+      "purl": "pkg:pypi/markupsafe@3.0.4"
+    },
+    {
+      "type": "library",
+      "bom-ref": "mypy-12@2.4.1",
+      "name": "mypy",
+      "version": "2.4.1",
+      "purl": "pkg:pypi/mypy@2.4.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "mypy-extensions-13@1.2.0",
+      "name": "mypy-extensions",
+      "version": "1.2.0",
+      "purl": "pkg:pypi/mypy-extensions@1.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "packaging-14@26.4",
+      "name": "packaging",
+      "version": "26.4",
+      "purl": "pkg:pypi/packaging@26.4"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pathspec-15@1.1.1",
+      "name": "pathspec",
+      "version": "1.1.1",
+      "purl": "pkg:pypi/pathspec@1.1.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pluggy-16@1.7.0",
+      "name": "pluggy",
+      "version": "1.7.0",
+      "purl": "pkg:pypi/pluggy@1.7.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "procrastinate-17@3.12.0",
+      "name": "procrastinate",
+      "version": "3.12.0",
+      "purl": "pkg:pypi/procrastinate@3.12.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "psycopg-18@3.3.10",
+      "name": "psycopg",
+      "version": "3.3.10",
+      "purl": "pkg:pypi/psycopg@3.3.10"
+    },
+    {
+      "type": "library",
+      "bom-ref": "psycopg-binary-19@3.3.10",
+      "name": "psycopg-binary",
+      "version": "3.3.10",
+      "purl": "pkg:pypi/psycopg-binary@3.3.10",
+      "properties": [
+        {
+          "name": "uv:package:marker",
+          "value": "implementation_name != 'pypy'"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "psycopg-pool-20@3.3.4",
+      "name": "psycopg-pool",
+      "version": "3.3.4",
+      "purl": "pkg:pypi/psycopg-pool@3.3.4"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pygments-21@2.21.0",
+      "name": "pygments",
+      "version": "2.21.0",
+      "purl": "pkg:pypi/pygments@2.21.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pytest-22@9.2.0",
+      "name": "pytest",
+      "version": "9.2.0",
+      "purl": "pkg:pypi/pytest@9.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "python-dateutil-23@4.0.0",
+      "name": "python-dateutil",
+      "version": "4.0.0",
+      "purl": "pkg:pypi/python-dateutil@4.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "ruff-24@0.17.7",
+      "name": "ruff",
+      "version": "0.17.7",
+      "purl": "pkg:pypi/ruff@0.17.7"
+    },
+    {
+      "type": "library",
+      "bom-ref": "sqlalchemy-25@2.1.10",
+      "name": "sqlalchemy",
+      "version": "2.1.10",
+      "purl": "pkg:pypi/sqlalchemy@2.1.10"
+    },
+    {
+      "type": "library",
+      "bom-ref": "typing-extensions-26@4.16.0",
+      "name": "typing-extensions",
+      "version": "4.16.0",
+      "purl": "pkg:pypi/typing-extensions@4.16.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "tzdata-27@2026.6",
+      "name": "tzdata",
+      "version": "2026.6",
+      "purl": "pkg:pypi/tzdata@2026.6"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "alembic-2@1.20.1",
+      "dependsOn": [
+        "mako-10@1.4.3",
+        "sqlalchemy-25@2.1.10",
+        "typing-extensions-26@4.16.0"
+      ]
+    },
+    {
+      "ref": "asgiref-3@3.13.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "ast-serialize-4@0.13.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "attrs-5@26.1.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "colorama-6@0.4.6",
+      "dependsOn": []
+    },
+    {
+      "ref": "croniter-7@7.0.0",
+      "dependsOn": [
+        "python-dateutil-23@4.0.0"
+      ]
+    },
+    {
+      "ref": "iniconfig-8@2.3.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "librt-9@0.17.0",
+      "dependsOn": [
+        "mypy-extensions-13@1.2.0"
+      ]
+    },
+    {
+      "ref": "mako-10@1.4.3",
+      "dependsOn": [
+        "markupsafe-11@3.0.4"
+      ]
+    },
+    {
+      "ref": "markupsafe-11@3.0.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "mypy-12@2.4.1",
+      "dependsOn": [
+        "ast-serialize-4@0.13.1",
+        "librt-9@0.17.0",
+        "mypy-extensions-13@1.2.0",
+        "pathspec-15@1.1.1",
+        "typing-extensions-26@4.16.0"
+      ]
+    },
+    {
+      "ref": "mypy-extensions-13@1.2.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "packaging-14@26.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "pathspec-15@1.1.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "pluggy-16@1.7.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "procrastinate-17@3.12.0",
+      "dependsOn": [
+        "alembic-2@1.20.1",
+        "asgiref-3@3.13.0",
+        "attrs-5@26.1.0",
+        "croniter-7@7.0.0",
+        "packaging-14@26.4",
+        "psycopg-18@3.3.10",
+        "python-dateutil-23@4.0.0",
+        "typing-extensions-26@4.16.0",
+        "tzdata-27@2026.6"
+      ]
+    },
+    {
+      "ref": "psycopg-18@3.3.10",
+      "dependsOn": [
+        "psycopg-binary-19@3.3.10",
+        "psycopg-pool-20@3.3.4",
+        "typing-extensions-26@4.16.0",
+        "tzdata-27@2026.6"
+      ]
+    },
+    {
+      "ref": "psycopg-binary-19@3.3.10",
+      "dependsOn": []
+    },
+    {
+      "ref": "psycopg-pool-20@3.3.4",
+      "dependsOn": [
+        "typing-extensions-26@4.16.0"
+      ]
+    },
+    {
+      "ref": "pygments-21@2.21.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "pytest-22@9.2.0",
+      "dependsOn": [
+        "colorama-6@0.4.6",
+        "iniconfig-8@2.3.1",
+        "packaging-14@26.4",
+        "pluggy-16@1.7.0",
+        "pygments-21@2.21.0"
+      ]
+    },
+    {
+      "ref": "python-dateutil-23@4.0.0",
+      "dependsOn": [
+        "tzdata-27@2026.6"
+      ]
+    },
+    {
+      "ref": "ruff-24@0.17.7",
+      "dependsOn": []
+    },
+    {
+      "ref": "sqlalchemy-25@2.1.10",
+      "dependsOn": [
+        "typing-extensions-26@4.16.0"
+      ]
+    },
+    {
+      "ref": "typing-extensions-26@4.16.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "tzdata-27@2026.6",
+      "dependsOn": []
+    }
+  ]
+}

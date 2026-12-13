@@ -1,0 +1,44 @@
+{
+  "captured_at": "2026-12-13T19:04:00+08:00",
+  "environment": {
+    "host": "Apple M2 arm64",
+    "docker": "Docker Desktop 4.102.0 / Engine 29.10.1",
+    "postgres": "17.12",
+    "procrastinate": "3.12.0",
+    "database_storage": "container tmpfs",
+    "network_upstream_calls": false
+  },
+  "queue_enqueue": {
+    "jobs": 50,
+    "elapsed_seconds": 0.0110,
+    "jobs_per_second": 4558.3
+  },
+  "worker_processing": {
+    "jobs": 50,
+    "worker_concurrency": 4,
+    "elapsed_seconds_including_worker_start_stop": 0.9528,
+    "jobs_per_second": 52.5,
+    "job_duration_ms": {
+      "p50": 44.09,
+      "p95": 48.49,
+      "p99": 49.60
+    }
+  },
+  "budget_concurrency": {
+    "requests": 50,
+    "max_workers": 25,
+    "accepted": 7,
+    "elapsed_seconds": 0.1180,
+    "accepted_duration_p95_ms": 30.67
+  },
+  "full_suite": {
+    "tests": 18,
+    "passed": 18,
+    "wall_seconds": 27.34
+  },
+  "limitations": [
+    "Synthetic no-network tasks only.",
+    "Single-host Docker Desktop VM.",
+    "Not a production NFR or 72-hour capacity result."
+  ]
+}

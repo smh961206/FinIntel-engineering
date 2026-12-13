@@ -1,5 +1,5 @@
-version: '1.1'
-note: POC-00 audit completed without live platform or paid calls. Non-started tasks remain untouched.
+version: '1.2'
+note: POC-00 and POC-02 completed with offline, disposable PostgreSQL 17 evidence. Non-started tasks remain untouched.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -29,8 +29,37 @@ tasks:
     status: not_started
     evidence: []
   POC-02:
-    status: not_started
-    evidence: []
+    status: passed
+    evidence:
+      - poc/POC-02/run.sh
+      - poc/POC-02/uv.lock
+      - poc/POC-02/requirements.lock
+      - poc/POC-02/sbom.cdx.json
+      - docs/development/poc/POC-02/report.md
+      - docs/development/poc/POC-02/fault-injection.md
+      - docs/development/poc/POC-02/ddl-remediation.md
+      - docs/development/poc/POC-02/evidence/runtime.txt
+      - docs/development/poc/POC-02/evidence/environment.yaml
+      - docs/development/poc/POC-02/evidence/performance.json
+      - docs/development/poc/POC-02/evidence/errors.md
+    acceptance:
+      QUEUE-01: passed_for_procrastinate_3_12_0_candidate
+      DB-01: passed_on_pg17_with_ddl_followups
+      DB-06: passed
+      FLOW-01: passed
+      FLOW-02: passed
+      FLOW-03: passed
+    supplementary:
+      DB-07: passed_poc_transaction_probe_pending_M0-04
+      DB-09: passed_poc_concurrency_probe_pending_M0-06
+      FLOW-05: passed_core_transaction_rules_pending_M1-04
+      FLOW-06: passed_unknown_reconciliation_fixture_pending_M0-06
+      FLOW-11: passed_poc_commit_order_probe_pending_M0-04
+    limitations:
+      - Procrastinate 3.12.0 is retained as a candidate executor; application-level Task/Outbox/recovery/fence remain mandatory.
+      - Five DDL follow-ups are documented in ddl-remediation.md and were not silently modified; four were reproduced as DB-accepted invalid states.
+      - Runtime was executed on linux/arm64 only; linux/amd64 has recorded digests but no runtime execution.
+      - No 72-hour, extension upgrade, Procrastinate upgrade, backup restore or real paid side-effect test.
   POC-03:
     status: not_started
     evidence: []

@@ -1,0 +1,64 @@
+version: "1.0"
+captured_at: "2026-12-13T18:52:23+08:00"
+timezone: Asia/Shanghai
+base_commit: 89c0579d6894e9df05e879b9ffee5a1266de35ac
+authorization_scope:
+  disposable_local_database: true
+  package_registry_read: true
+  docker_registry_pull: true
+  real_platform_calls: false
+  model_or_financial_api_calls: false
+  real_credentials_used: false
+host:
+  model: MacBook Air (Mac14,2)
+  architecture: arm64
+  cpu_cores: 8
+  memory_bytes: 17179869184
+  os: macOS 26.7.3
+  kernel: Darwin 25.6.0
+docker:
+  desktop_version: 4.102.0
+  engine_version: 29.10.1
+  compose_version: 5.8.1
+  server_architecture: linux/arm64
+  vm_cpus: 8
+  vm_memory_bytes: 8319705088
+postgres:
+  image: pgvector/pgvector:pg17
+  index_digest: sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+  linux_amd64_digest: sha256:daa6fb8da6420762abb3c120329cc5718851dc0eedff0e7cfbdbf88f0d3dd5a2
+  linux_arm64_digest: sha256:2594b17e7968e52a205d0a733836d10046cc217128a36a78e66ac38584cc1f32
+  server_version: "17.12 (Debian 17.12-1.pgdg13+1)"
+  client_version: "17.12"
+  network_binding: 127.0.0.1:55432
+  data_storage: ephemeral_tmpfs
+extensions:
+  vector: "1.0.0"
+  pg_trgm: "1.6"
+python:
+  version: "3.12.12"
+  uv: "0.9.27"
+  procrastinate: "3.12.0"
+  alembic: "1.20.1"
+  psycopg: "3.3.10"
+  psycopg_binary: "3.3.10"
+  psycopg_pool: "3.3.4"
+  sqlalchemy: "2.1.10"
+  pytest: "9.2.0"
+  ruff: "0.17.7"
+  mypy: "2.4.1"
+locking:
+  uv_lock_sha256: 9c6b74a5872fa22c1c1db6e6293fdf7288a20cd06c492d02cc3714ee8a9810cd
+  requirements_lock: poc/POC-02/requirements.lock
+  sbom: poc/POC-02/sbom.cdx.json
+  pip_audit: "2.10.1"
+  known_vulnerabilities: 0
+schema_inputs:
+  schema_sql_sha256: 4ba57adfd54d6a1fd66a33c4abf85f49947090e769dd3316a2bbcdf4f6cf45c8
+  runtime_extension_sql_sha256: b4f61f35459d0399b433d5899c6a7eab11869a432dbbc2867382779363ca283a
+database_inventory:
+  finintel_tables_after_runtime_extension: 78
+  finintel_tables_after_alembic: 79
+  procrastinate_tables: 4
+  poc02_probe_tables: 1
+  alembic_revision: poc02_0001

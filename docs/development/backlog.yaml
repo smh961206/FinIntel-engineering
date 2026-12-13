@@ -37,7 +37,7 @@ tasks:
   - FLOW-02
   - FLOW-03
   approval: offline
-  status: not_started
+  status: passed
 - id: POC-03
   title: 双平台授权和采集能力
   depends_on:
