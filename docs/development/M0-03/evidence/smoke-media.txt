@@ -1,0 +1,2 @@
+FININTEL_BUILD_PLATFORM=linux/arm64 ./scripts/smoke_collector_media.sh
+{"audio": {"channels": 1, "codec": "pcm_s16le", "sample_rate": "16000"}, "browser": "160.0.8195.19", "can_play_mp4": "probably", "recording_streams": 2, "seek_seconds": 2, "source_codecs": ["aac", "h264"]}

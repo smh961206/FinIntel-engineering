@@ -1,0 +1,42 @@
+$ make check
+PASS
+Ruff: All checks passed; 96 files formatted
+mypy: Success: no issues found in 85 source files
+pytest: 41 passed, 21 skipped (real-DB tests are run separately)
+web: lint/typecheck/format/build and 1 Vitest test passed
+offline contracts: runtime, AI and final design PASS
+
+$ make test-db
+PASS: m003_0001, 82 business tables, Procrastinate schema
+12 real PostgreSQL 17 invariants passed
+
+$ ./scripts/test_m0_04.sh
+42 passed, 2 deselected in 35.54s
+PASS: M0-04 real PostgreSQL 17, Procrastinate 3.12.0 and fault-injection suite
+
+$ make test-compose
+PASS: six resident services plus migrate/recover exited 0
+PASS: M0-03 session/CSRF/Host/Origin/secret/migration security checks
+PASS: M0-04 Task/Outbox/Worker/SSE/recovery/control/session-invalidation E2E
+PASS: log secret scan and migration-failure downstream block
+
+$ make supply-chain
+No known vulnerabilities found
+License policy PASS
+SBOM generation PASS
+
+$ make image-sbom
+PASS: four linux/arm64 CycloneDX image SBOMs
+
+$ make smoke-images
+PASS: backend, collector, web and maintenance-client smoke
+
+$ make smoke-media
+PASS: Chromium 160.0.8195.19 H264/AAC -> PCM16 playback/seek
+
+$ make scan-images
+PASS: four unfiltered Docker Scout SARIF reports written
+
+$ make security-gate
+PASS: 4 linux/arm64 images; Critical=0, High=0
+proposed_exceptions=0, approved_exceptions_used=0, vex_statements_applied=0

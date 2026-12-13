@@ -16,17 +16,25 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from finintel import __version__
+from finintel.app_runtime import (
+    CURRENT_MIGRATION_REVISION,
+    EXPECTED_BUSINESS_TABLES,
+    RuntimeContext,
+)
 from finintel.auth.models import (
     AuthenticationError,
     LoginRateLimited,
     SecurityViolation,
 )
+from finintel.auth.service import SessionService
 from finintel.config.models import Role
-from finintel.runtime import (
-    CURRENT_MIGRATION_REVISION,
-    EXPECTED_BUSINESS_TABLES,
-    RuntimeContext,
+from finintel.runtime.api import install_runtime_exception_handlers, mount_runtime_routes
+from finintel.runtime.bootstrap import (
+    require_recovery_marker,
+    runtime_config_from_environment,
 )
+from finintel.runtime.fake_api import build_fake_task_router
+from finintel.runtime.snapshot import StorageSnapshot
 
 SESSION_COOKIE = "finintel_session"
 
@@ -131,6 +139,38 @@ def _session_payload(runtime: RuntimeContext, grant: Any) -> SessionResponse:
     )
 
 
+def _session_service(request: Request) -> SessionService:
+    return _runtime(request).require_session_service()
+
+
+async def _require_session_dependency(request: Request) -> None:
+    record = await _session_service(request).require_active(request.cookies.get(SESSION_COOKIE))
+    if not record.authenticated:
+        raise AuthenticationError("authenticated session required")
+    request.state.session_record = record
+
+
+async def _require_csrf_dependency(
+    request: Request,
+    csrf_token: str = Header(alias="X-CSRF-Token", min_length=1),
+) -> None:
+    record = getattr(request.state, "session_record", None)
+    if record is None:
+        record = await _session_service(request).require_active(request.cookies.get(SESSION_COOKIE))
+        if not record.authenticated:
+            raise AuthenticationError("authenticated session required")
+    _session_service(request).validate_csrf(record, csrf_token)
+
+
+async def validate_sse_session(request: Request) -> bool:
+    """Revalidate session state without extending the idle deadline."""
+    try:
+        record = await _session_service(request).require_active(request.cookies.get(SESSION_COOKIE))
+    except AuthenticationError:
+        return False
+    return record.authenticated
+
+
 def _host_allowed(runtime: RuntimeContext, header: str | None) -> bool:
     if not header:
         return False
@@ -153,6 +193,38 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
         owns_runtime = runtime is None
         active = runtime or await RuntimeContext.build(Role.API)
         application.state.runtime = active
+        if owns_runtime:
+            await require_recovery_marker(
+                active.database,
+                schema_revision=CURRENT_MIGRATION_REVISION,
+                business_tables=EXPECTED_BUSINESS_TABLES,
+            )
+        if hasattr(active, "database") and not getattr(
+            application.state,
+            "business_runtime_mounted",
+            False,
+        ):
+            task_runtime = mount_runtime_routes(
+                application,
+                active.database,
+                runtime_config_from_environment(),
+                require_session=_require_session_dependency,
+                require_csrf=_require_csrf_dependency,
+                storage=StorageSnapshot(state="not_available_in_m0_04"),
+                validate_connection=validate_sse_session,
+                session_check_seconds=0.5,
+            )
+            if active.settings.runtime.mode == "fake":
+                application.include_router(
+                    build_fake_task_router(
+                        task_runtime,
+                        require_session=_require_session_dependency,
+                        require_csrf=_require_csrf_dependency,
+                    ),
+                    prefix="/api/v1",
+                )
+            application.state.task_runtime = task_runtime
+            application.state.business_runtime_mounted = True
         try:
             yield
         finally:
@@ -167,6 +239,7 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
         openapi_url=None,
         lifespan=lifespan,
     )
+    install_runtime_exception_handlers(application)
 
     @application.middleware("http")
     async def security_boundary(
@@ -348,9 +421,15 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
         except Exception:
             components.append(HealthComponent(name="database", status="unavailable"))
             status = "unavailable"
-        components.append(HealthComponent(name="business_runtime", status="not_implemented"))
-        if status == "ok":
-            status = "degraded"
+        business_runtime = getattr(request.app.state, "task_runtime", None)
+        components.append(
+            HealthComponent(
+                name="business_runtime",
+                status="ready:fake" if business_runtime is not None else "unavailable",
+            )
+        )
+        if business_runtime is None:
+            status = "unavailable"
         return HealthResponse(
             status=status,
             components=components,

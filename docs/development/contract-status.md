@@ -8,4 +8,7 @@
 - 业务接口、价格、性能、平台能力、Embedding、产品 Worker 与生产恢复仍保留 POC/
   实施 gate。数据库空库迁移、核心约束、角色隔离及 arm64 真实 PG17 已由 M0-02 执行；
   linux/amd64 与 72 小时长跑仍未通过。
+- M0-04 已与 M0-03 完成正式集成：Task/Attempt、Procrastinate Worker、Recovery、
+  动态 DAG 与 SSE Router 已挂载正式 FastAPI 入口，Session/CSRF/Host/Origin 和
+  Compose 启动顺序已通过真实 Nginx/PG17 E2E。正式 OAS 校验和 TS 客户端生成属于 M0-05。
 - 真正运行实现后更新契约版本、生成代码、迁移、兼容性及回归。未通过 OAS 官方规范检查及实际 HTTP 测试不能称API已实现。

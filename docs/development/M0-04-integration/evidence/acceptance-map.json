@@ -1,0 +1,71 @@
+{
+  "DB-06": {
+    "status": "passed",
+    "evidence": [
+      "docs/development/M0-04/evidence/outbox-fault-injection.json",
+      "docs/development/M0-04-integration/evidence/compose-e2e.json"
+    ]
+  },
+  "DB-07": {
+    "status": "passed",
+    "evidence": [
+      "docs/development/M0-04/evidence/commit-order.json",
+      "docs/development/M0-04/evidence/sse-protocol.json",
+      "docs/development/M0-04-integration/evidence/compose-e2e.json"
+    ]
+  },
+  "FLOW-02": {
+    "status": "passed",
+    "evidence": [
+      "docs/development/M0-04/evidence/outbox-fault-injection.json"
+    ]
+  },
+  "FLOW-03": {
+    "status": "passed",
+    "evidence": [
+      "docs/development/M0-04/evidence/lease-fence-recovery.json",
+      "docs/development/M0-04/evidence/worker-sigkill.json",
+      "docs/development/M0-04-integration/evidence/compose-e2e.json"
+    ]
+  },
+  "FLOW-11": {
+    "status": "passed",
+    "evidence": [
+      "docs/development/M0-04/evidence/commit-order.json"
+    ]
+  },
+  "FLOW-12": {
+    "status": "passed",
+    "evidence": [
+      "docs/development/M0-04/evidence/sse-protocol.json",
+      "docs/development/M0-04-integration/evidence/compose-e2e.json"
+    ]
+  },
+  "DEP-02": {
+    "status": "passed",
+    "evidence": [
+      "docs/development/M0-03/evidence/compose-summary.json"
+    ]
+  },
+  "SEC-01": {
+    "status": "passed",
+    "evidence": [
+      "docs/development/M0-04-integration/evidence/compose-e2e.json",
+      "docs/development/M0-03/evidence/compose-gate.txt"
+    ]
+  },
+  "SEC-02": {
+    "status": "passed",
+    "evidence": [
+      "docs/development/M0-04-integration/evidence/compose-e2e.json",
+      "docs/development/M0-03/evidence/compose-gate.txt"
+    ]
+  },
+  "SEC-09": {
+    "status": "passed_scope",
+    "evidence": [
+      "docs/development/M0-03/evidence/compose-gate.txt",
+      "docs/development/supply-chain/reports/security-gate-result.json"
+    ]
+  }
+}

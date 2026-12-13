@@ -134,9 +134,9 @@ db healthy
 
 | 镜像 | 实际镜像 ID | 大小（bytes） | Critical | High | Medium | Low |
 |---|---|---:|---:|---:|---:|---:|
-| backend | `sha256:45ee6456…54f3` | 390748837 | 0 | 0 | 39 | 5 |
-| collector | `sha256:492a8cd1…dd50` | 3948817020 | 0 | 0 | 207 | 17 |
-| web | `sha256:67525945…5d7d` | 20612274 | 0 | 0 | 0 | 0 |
+| backend | `sha256:c6625a44…63634` | 391086629 | 0 | 0 | 39 | 5 |
+| collector | `sha256:9c038e61…73bd` | 3949154850 | 0 | 0 | 207 | 17 |
+| web | `sha256:04cba44d…5ff09` | 20612443 | 0 | 0 | 0 | 0 |
 | maintenance | `sha256:cca02fe8…577d` | 283719754 | 0 | 0 | 23 | 3 |
 
 完整 digest、基础镜像多架构 manifest/子 digest 和未验证范围见
@@ -147,24 +147,28 @@ db healthy
 
 | 命令 | 结果 |
 |---|---|
-| `make check` | PASS；Python 37 passed、12 个真实 DB 用例按设计跳过，web 1 passed；3 组离线契约通过 |
+| `make check` | PASS；Python 41 passed、21 个真实 DB 用例按设计跳过，web 1 passed；3 组离线契约通过 |
 | `make test-db` | PASS；`m003_0001`、82 表、角色与 12 项真实 PG17 不变量通过 |
-| `make test-compose` | PASS；六常驻 + migrate/recover、Session、持久化与失败恢复通过 |
+| `make test-compose` | PASS；六常驻 + migrate/recover、Session、任务、SSE、恢复、持久化与失败阻断通过 |
 | `make supply-chain` | PASS；pip-audit 0 已知漏洞，许可证和 SBOM 通过 |
 | `make images` / `make smoke-images` | PASS；四个 arm64 镜像构建、Smoke 和 Chromium Sandbox 通过 |
 | `make smoke-media` | PASS；Chromium、H264/AAC→PCM、MP4 seek 通过 |
 | `make scan-images` | PASS；四个 arm64 镜像的完整未过滤 SARIF 与 manifest 已生成 |
 | `make security-gate` | PASS；四镜像 0 Critical/0 High，例外与 VEX 使用数均为 0 |
 | `make image-sbom` | PASS；四个最终镜像 CycloneDX SBOM 已生成 |
-| `make release-check` | PASS；完整退出码 0 |
+| `make release-check` | M0-03 基线通过；最终集成按 check/test-db/test-compose/supply-chain/images/scan/gate 分项重跑 |
 
 三组原有离线契约包含在 `make check`。AMD64 未实际运行。
 
-## 9. M0-04 边界
+## 9. M0-04 最终集成状态
 
-M0-04 尚未完成：SSE endpoint 与断线补偿、Session 撤销后主动关闭已建立 SSE 连接、完整
-Task/Attempt/Outbox 运行时、Worker/Recovery 产品语义、BIOS/供应商 Fake API 和业务 REST。
-本任务未创建永远成功的业务 endpoint，也未执行 M1/M2 功能。
+后续 M0-04 集成已完成：正式 FastAPI 入口挂载 Task/Attempt/Snapshot/SSE Router，
+Session/CSRF/Host/Origin 继续使用本任务实现；Worker、Scheduler、Recovery 已替换 Fake
+占位并保持 heartbeat healthcheck。Session logout、撤销与自然过期会终止已建立的 SSE
+连接。真实 Nginx 已验证 SSE 不缓冲、Last-Event-ID 重放、cursor prune 与 epoch reset。
+
+集成报告见 `docs/development/M0-04-integration/report.md`。本任务仍不包含 M1/M2 真实
+平台采集、AI、金融数据或付费调用。
 
 ## 10. 回滚
 

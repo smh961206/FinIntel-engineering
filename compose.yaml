@@ -153,6 +153,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+      start_period: 15s
 
   collector:
     <<: *app
@@ -206,6 +207,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+      start_period: 15s
 
   scheduler:
     <<: *app
@@ -215,6 +217,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+      start_period: 15s
 
   web:
     image: finintel-web:${FININTEL_IMAGE_TAG:-linux-arm64}

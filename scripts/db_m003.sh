@@ -9,6 +9,10 @@ docker_bin=${FININTEL_DOCKER:-docker}
 psql_bin=${FININTEL_PSQL:-psql}
 python_bin="$backend_dir/.venv/bin/python"
 alembic_bin="$backend_dir/.venv/bin/alembic"
+evidence_dir="$repo_root/docs/development/M0-03/evidence"
+
+mkdir -p "$evidence_dir"
+exec > >(tee "$evidence_dir/database-integration.txt") 2>&1
 
 compose() {
   "$docker_bin" compose --file "$compose_file" "$@"
@@ -134,8 +138,6 @@ M002_BACKUP_DSN="postgresql://finintel_backup@127.0.0.1:$port/m003_test" \
 M002_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/m003_test" \
   "$python_bin" -m pytest -q tests/integration/test_postgres_invariants.py
 
-evidence_dir="$repo_root/docs/development/M0-03/evidence"
-mkdir -p "$evidence_dir"
 FININTEL_MAINTENANCE_DSN="$maintenance_url" \
   "$python_bin" -m finintel.db.schema_report \
   --output "$evidence_dir/schema-inventory.json"

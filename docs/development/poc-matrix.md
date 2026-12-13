@@ -21,8 +21,8 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | DB-03 | 并发归并 | POC-05, M2-02 | NOT_RUN |
 | DB-04 | 版本冲突 | M2-05 | NOT_RUN |
 | DB-05 | 转写分片 | M1-03 | NOT_RUN |
-| DB-06 | 持久任务 | POC-02, M0-04 | NOT_RUN |
-| DB-07 | SSE排序 | M0-04 | NOT_RUN |
+| DB-06 | 持久任务 | POC-02, M0-04 | PASS（真实 PG17 + Procrastinate 3.12.0，覆盖 outbox 崩溃窗口、丢失 job 与幂等结果） |
+| DB-07 | SSE排序 | M0-04 | PASS（真实 PG17 并发提交、断线重放、游标过期与 epoch reset） |
 | DB-08 | 媒体依赖 | M2-04 | NOT_RUN |
 | DB-09 | 预算并发 | M0-06 | NOT_RUN |
 | DB-10 | 中文检索 | POC-06, M4-01 | NOT_RUN |
@@ -43,8 +43,8 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | AI-13 | 5路全链路/迟到日报 | M3-04, M5-03 | NOT_RUN |
 | AI-14 | A/B真实评测 | M3-01 | NOT_RUN |
 | FLOW-01 | PG/队列迁移 | POC-02, M0-02 | NOT_RUN |
-| FLOW-02 | Outbox故障窗口 | POC-02, M0-04 | NOT_RUN |
-| FLOW-03 | Lease/Fence | POC-02, M0-04 | NOT_RUN |
+| FLOW-02 | Outbox故障窗口 | POC-02, M0-04 | PASS（T1 前/后、defer 后标记前、job 丢失四窗口） |
+| FLOW-03 | Lease/Fence | POC-02, M0-04 | PASS（真实 Worker SIGKILL、租约过期、旧结果拒绝） |
 | FLOW-04 | 实时隔离 | POC-04, M1-03 | NOT_RUN |
 | FLOW-05 | DAG动态依赖 | M1-04 | NOT_RUN |
 | FLOW-06 | 预算/unknown | M0-06 | NOT_RUN |
@@ -52,8 +52,8 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | FLOW-08 | 定时补跑 | M4-03 | NOT_RUN |
 | FLOW-09 | OpenAPI/类型 | M0-05 | NOT_RUN |
 | FLOW-10 | API幂等及版本 | M2-05 | NOT_RUN |
-| FLOW-11 | SSE提交顺序 | M0-04 | NOT_RUN |
-| FLOW-12 | SSE回放/epoch | M0-04 | NOT_RUN |
+| FLOW-11 | SSE提交顺序 | M0-04 | PASS（事务反序提交、rollback 无游标洞） |
+| FLOW-12 | SSE回放/epoch | M0-04 | PASS（Last-Event-ID、心跳、断线、prune 与恢复世代） |
 | FLOW-13 | 媒体Range/HLS | M1-02 | NOT_RUN |
 | FLOW-14 | API安全 | M5-02 | NOT_RUN |
 | FLOW-15 | 并发限流公平 | M5-03 | NOT_RUN |

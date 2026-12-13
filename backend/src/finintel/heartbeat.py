@@ -16,6 +16,7 @@ def write_heartbeat(
     runtime_mode: str,
     capture_enabled: bool,
     paid_calls_enabled: bool,
+    business_runtime: str = "not_implemented",
 ) -> None:
     payload = {
         "version": "1.0",
@@ -25,7 +26,7 @@ def write_heartbeat(
         "mode": runtime_mode,
         "capture_enabled": capture_enabled,
         "paid_calls_enabled": paid_calls_enabled,
-        "business_runtime": "not_implemented",
+        "business_runtime": business_runtime,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")

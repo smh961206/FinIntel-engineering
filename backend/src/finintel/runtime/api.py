@@ -1,0 +1,342 @@
+"""Task control/query and SSE routers with injectable M0-03 security boundaries."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from finintel.db.models import TaskAttempt
+from finintel.db.session import Database
+from finintel.runtime.config import RuntimeConfig
+from finintel.runtime.errors import RuntimeErrorBase
+from finintel.runtime.events import (
+    EventStreamStore,
+    format_heartbeat,
+    format_reset,
+    format_sse_event,
+)
+from finintel.runtime.models import (
+    Accepted,
+    Ack,
+    AttemptDTO,
+    AttemptPage,
+    Problem,
+    RerunRequest,
+    SnapshotDTO,
+    TaskDTO,
+    TaskPage,
+)
+from finintel.runtime.service import TaskRuntime
+from finintel.runtime.snapshot import SnapshotService, StorageSnapshot
+from finintel.runtime.states import TaskState
+
+Dependency = Callable[..., Awaitable[Any]]
+ConnectionValidator = Callable[[Request], Awaitable[bool]]
+
+
+def build_task_router(
+    runtime: TaskRuntime,
+    *,
+    require_session: Dependency,
+    require_csrf: Dependency,
+) -> APIRouter:
+    router = APIRouter(tags=["tasks"])
+    auth = [Depends(require_session)]
+    write_auth = [Depends(require_session), Depends(require_csrf)]
+
+    @router.get(
+        "/tasks",
+        response_model=TaskPage,
+        operation_id="listTasks",
+        dependencies=auth,
+    )
+    async def list_tasks(
+        state: TaskState | None = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        cursor: str | None = None,
+    ) -> TaskPage:
+        rows, next_cursor = await runtime.list_tasks(
+            state=state,
+            limit=limit,
+            cursor=cursor,
+        )
+        return TaskPage(
+            items=[row.dto() for row in rows],
+            next_cursor=next_cursor,
+        )
+
+    @router.get(
+        "/tasks/{id}",
+        response_model=TaskDTO,
+        operation_id="getTasksItem",
+        dependencies=auth,
+    )
+    async def get_task(id: uuid.UUID) -> TaskDTO:
+        return (await runtime.get_task(id)).dto()
+
+    @router.get(
+        "/tasks/{id}/attempts",
+        response_model=AttemptPage,
+        operation_id="listAttempts",
+        dependencies=auth,
+    )
+    async def list_attempts(
+        id: uuid.UUID,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        cursor: str | None = None,
+    ) -> AttemptPage:
+        rows, next_cursor = await runtime.list_attempts(
+            id,
+            limit=limit,
+            cursor=cursor,
+        )
+        return AttemptPage(
+            items=[_attempt_dto(row) for row in rows],
+            next_cursor=next_cursor,
+        )
+
+    @router.post(
+        "/tasks/{id}/cancel",
+        response_model=Ack,
+        operation_id="cancelTask",
+        dependencies=write_auth,
+    )
+    async def cancel_task(
+        id: uuid.UUID,
+        x_csrf_token: Annotated[str, Header(alias="X-CSRF-Token", min_length=1)],
+        idempotency_key: Annotated[
+            str,
+            Header(alias="Idempotency-Key", min_length=1, max_length=128),
+        ],
+    ) -> Ack:
+        del x_csrf_token, idempotency_key
+        await runtime.request_cancel(id, reason="cancel_requested")
+        return Ack()
+
+    @router.post(
+        "/tasks/{id}/rerun",
+        response_model=Accepted,
+        status_code=202,
+        operation_id="rerunTask",
+        dependencies=write_auth,
+    )
+    async def rerun_task(
+        id: uuid.UUID,
+        body: RerunRequest,
+        x_csrf_token: Annotated[str, Header(alias="X-CSRF-Token", min_length=1)],
+        idempotency_key: Annotated[
+            str,
+            Header(alias="Idempotency-Key", min_length=1, max_length=128),
+        ],
+    ) -> JSONResponse:
+        del x_csrf_token
+        rerun = await runtime.rerun(
+            id,
+            stage=body.stage,
+            use_latest_config=body.use_latest_config,
+            reason=body.reason,
+            request_key=idempotency_key,
+        )
+        task_dto = rerun.dto()
+        status_url = f"/api/v1/tasks/{task_dto.id}"
+        response = {
+            "task_id": str(task_dto.id),
+            "state": task_dto.state.value,
+            "status_url": status_url,
+            "resource_id": None,
+            "resource_url": None,
+        }
+        return JSONResponse(
+            status_code=202,
+            content=response,
+            headers={"Location": status_url},
+        )
+
+    return router
+
+
+def build_event_router(
+    database: Database,
+    *,
+    require_session: Dependency,
+    storage: StorageSnapshot | None = None,
+    heartbeat_seconds: float = 15.0,
+    poll_seconds: float = 1.0,
+    batch_size: int = 200,
+    validate_connection: ConnectionValidator | None = None,
+    session_check_seconds: float = 2.0,
+) -> APIRouter:
+    router = APIRouter(tags=["events"])
+    stream_store = EventStreamStore(database)
+    snapshots = SnapshotService(database, storage=storage)
+    auth = [Depends(require_session)]
+
+    @router.get(
+        "/snapshot",
+        response_model=SnapshotDTO,
+        operation_id="getSnapshot",
+        dependencies=auth,
+    )
+    async def get_snapshot() -> SnapshotDTO:
+        return await snapshots.build()
+
+    @router.get(
+        "/stream",
+        operation_id="streamEvents",
+        dependencies=auth,
+        responses={
+            200: {
+                "description": "UTF-8 SSE frames; see schemas/events/event.schema.json",
+                "content": {"text/event-stream": {"schema": {"type": "string"}}},
+            }
+        },
+    )
+    async def stream_events(
+        request: Request,
+        epoch: Annotated[uuid.UUID, Query()],
+        after: Annotated[str, Query(pattern=r"^[0-9]+$")],
+        last_event_id: Annotated[
+            str | None,
+            Header(alias="Last-Event-ID", pattern=r"^[0-9]+$"),
+        ] = None,
+    ) -> StreamingResponse:
+        cursor = int(last_event_id if last_event_id is not None else after)
+
+        async def generator() -> AsyncIterator[str]:
+            nonlocal cursor
+            yield "retry: 3000\n\n"
+            last_write = asyncio.get_running_loop().time()
+            next_session_check = 0.0
+            while True:
+                if await request.is_disconnected():
+                    return
+                now = asyncio.get_running_loop().time()
+                if validate_connection is not None and now >= next_session_check:
+                    if not await validate_connection(request):
+                        return
+                    next_session_check = now + session_check_seconds
+                batch = await stream_store.read_batch(
+                    expected_epoch=epoch,
+                    after=cursor,
+                    limit=batch_size,
+                )
+                if batch.reset_reason is not None:
+                    yield format_reset(batch.reset_reason)
+                    return
+                if batch.state.events:
+                    for event in batch.state.events:
+                        yield format_sse_event(event)
+                        cursor = int(event.event_id)
+                    last_write = asyncio.get_running_loop().time()
+                    continue
+                elapsed = asyncio.get_running_loop().time() - last_write
+                if elapsed >= heartbeat_seconds:
+                    yield format_heartbeat()
+                    last_write = asyncio.get_running_loop().time()
+                else:
+                    await asyncio.sleep(min(poll_seconds, heartbeat_seconds - elapsed))
+
+        return StreamingResponse(
+            generator(),
+            media_type="text/event-stream; charset=utf-8",
+            headers={
+                "Cache-Control": "no-cache, no-transform",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    return router
+
+
+def install_runtime_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(RuntimeErrorBase)
+    async def runtime_error_handler(
+        request: Request,
+        error: RuntimeErrorBase,
+    ) -> JSONResponse:
+        request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        problem = Problem(
+            type="about:blank",
+            title=error.code.replace("_", " ").title(),
+            status=error.http_status,
+            detail=str(error),
+            code=error.code,
+            request_id=request_id,
+            retryable=error.retryable,
+        )
+        return JSONResponse(
+            status_code=error.http_status,
+            content=problem.model_dump(mode="json", exclude_none=True),
+            media_type="application/problem+json",
+            headers={"X-Request-ID": request_id},
+        )
+
+
+def mount_runtime_routes(
+    app: Any,
+    database: Database,
+    config: RuntimeConfig,
+    *,
+    require_session: Dependency,
+    require_csrf: Dependency,
+    storage: StorageSnapshot | None = None,
+    heartbeat_seconds: float = 15.0,
+    poll_seconds: float = 1.0,
+    validate_connection: ConnectionValidator | None = None,
+    session_check_seconds: float = 2.0,
+) -> TaskRuntime:
+    """M0-03 composition hook; no global app/auth file is modified here."""
+    runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
+    app.include_router(
+        build_task_router(
+            runtime,
+            require_session=require_session,
+            require_csrf=require_csrf,
+        ),
+        prefix="/api/v1",
+    )
+    app.include_router(
+        build_event_router(
+            database,
+            require_session=require_session,
+            storage=storage,
+            heartbeat_seconds=heartbeat_seconds,
+            poll_seconds=poll_seconds,
+            validate_connection=validate_connection,
+            session_check_seconds=session_check_seconds,
+        ),
+        prefix="/api/v1",
+    )
+    install_runtime_exception_handlers(app)
+    app.state.task_runtime = runtime
+    return runtime
+
+
+def _attempt_dto(attempt: TaskAttempt) -> AttemptDTO:
+    error_code = None
+    if attempt.error is not None:
+        raw_code = attempt.error.get("code")
+        if isinstance(raw_code, str):
+            error_code = raw_code
+    return AttemptDTO(
+        id=attempt.id,
+        attempt_no=attempt.attempt_no,
+        state=attempt.state,
+        started_at=attempt.started_at,
+        ended_at=attempt.ended_at,
+        error_code=error_code,
+    )
+
+
+__all__ = [
+    "ConnectionValidator",
+    "build_event_router",
+    "build_task_router",
+    "install_runtime_exception_handlers",
+    "mount_runtime_routes",
+]

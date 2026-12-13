@@ -1,4 +1,4 @@
-"""Process runtime composition for API and fake service roles."""
+"""Application lifecycle composition for API and background service roles."""
 
 from __future__ import annotations
 
@@ -33,6 +33,16 @@ def database_url(settings: EffectiveSettings, password: str) -> str:
         f"{quote(deployment.database_user, safe='')}:{quote(password, safe='')}"
         f"@{deployment.database_host}:{deployment.database_port}"
         f"/{quote(deployment.database_name, safe='')}"
+    )
+
+
+def queue_database_url(settings: EffectiveSettings) -> str:
+    """Build the sync Procrastinate URL without exposing the DB password."""
+    password = read_private_text(settings.deployment.database_password_file)
+    return database_url(settings, password).replace(
+        "postgresql+psycopg://",
+        "postgresql://",
+        1,
     )
 
 
@@ -188,5 +198,6 @@ __all__ = [
     "EXPECTED_BUSINESS_TABLES",
     "RuntimeContext",
     "database_url",
+    "queue_database_url",
     "validate_runtime_environment",
 ]

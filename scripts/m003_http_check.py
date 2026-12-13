@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """HTTP security and session checks against the actual Compose gateway."""
 
 from __future__ import annotations
@@ -83,11 +84,13 @@ def local_checks(base_url: str, origin: str) -> dict[str, Any]:
         health = client.get("/api/v1/health")
         assert health.status_code == 200
         health_payload = health.json()
-        assert health_payload["status"] == "degraded"
-        components = {item["name"]: item["status"] for item in health_payload["components"]}
+        assert health_payload["status"] == "ok"
+        components = {
+            item["name"]: item["status"] for item in health_payload["components"]
+        }
         assert components["schema"] == "ok:m003_0001"
         assert components["table_count"] == "ok"
-        assert components["business_runtime"] == "not_implemented"
+        assert components["business_runtime"] == "ready:fake"
         assert components["runtime"] == "mode:fake,capture:off,paid:off,remote:off"
         assert health.headers["cache-control"] == "no-store"
 
@@ -248,7 +251,9 @@ def rate_limit(base_url: str, origin: str) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("local", "password-login", "expired", "rate-limit"))
+    parser.add_argument(
+        "mode", choices=("local", "password-login", "expired", "rate-limit")
+    )
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--origin", required=True)
     parser.add_argument("--password-file", type=Path)
@@ -258,7 +263,9 @@ def main() -> None:
         result = local_checks(args.base_url, args.origin)
     elif args.mode == "password-login":
         if args.password_file is None or args.cookie_file is None:
-            raise SystemExit("password-login requires --password-file and --cookie-file")
+            raise SystemExit(
+                "password-login requires --password-file and --cookie-file"
+            )
         result = password_login(
             args.base_url,
             args.origin,

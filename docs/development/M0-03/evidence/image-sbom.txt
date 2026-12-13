@@ -1,0 +1,2 @@
+FININTEL_BUILD_PLATFORM=linux/arm64 ./scripts/generate_image_sbom.sh
+PASS: image CycloneDX SBOMs generated for linux/arm64
