@@ -12,7 +12,7 @@ from finintel.config.loader import load_effective_settings
 from finintel.config.models import Role
 from finintel.db.maintenance import grant_runtime_roles, verify_database
 from finintel.db.queue_schema import apply_queue_schema
-from finintel.runtime import (
+from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
     database_url,

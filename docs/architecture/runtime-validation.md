@@ -24,3 +24,16 @@
 | FLOW-16 | 72小时与恢复演练 | 容器重启、备份恢复、任务/事件/未知费用一致性，运行指标记录 |
 
 建议故障注入矩阵按「故障时点、外部副作用、业务事实、恢复动作、验收断言」记录真实测试；mock 验证不等同供应商计费/权限验证。离线脚本 `scripts/validate_runtime_contracts.py` 仅校验 YAML/JSON、OpenAPI内部引用、操作ID、路径参数、DAG无环、状态与旧DDL一致、事件样本；独立 OpenAPI validator、真实迁移、业务状态机/并发和浏览器测试仍需执行。测试集 `tests/contracts/runtime-scenarios.yaml` 为待实现用例，非已跑通过。
+
+## M0-04 实际结果
+
+在一次性 PostgreSQL 17、Procrastinate 3.12.0 和真实独立 Worker 进程中：
+
+- FLOW-02：T1 前、T1 后、defer 后标记前、已标记 job 丢失四个故障窗均恢复，最终业务结果不重复。
+- FLOW-03：Worker SIGKILL 后 Attempt 转 LOST；lease/fence 验证拒绝旧结果；未知外部副作用不自动重试。
+- DB-06：Outbox、队列 job 与业务 Task 一致性通过。
+- DB-07 / FLOW-11：并发事务提交序、rollback 游标和重连 replay 通过。
+- FLOW-12：HTTP SSE 断线、Last-Event-ID、心跳、prune 后 cursor reset、epoch 变化 reset 通过。
+
+证据见 `docs/development/M0-04/evidence/`。FLOW-04～10、13～16 仍未因本任务自动通过；
+正式 OAS validator、浏览器 SSE E2E、72 小时及 linux/amd64 仍待后续任务。

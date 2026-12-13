@@ -1,5 +1,5 @@
 version: '2.0'
-note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 request-budget guard passed offline with persistent container recovery, while historical Stage B real request-budget/live-media failures remain unresolved; M0-01, M0-02 and M0-03 passed on linux/arm64.
+note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 request-budget guard passed offline with persistent container recovery, while historical Stage B real request-budget/live-media failures remain unresolved; M0-01, M0-02 and M0-03 passed on linux/arm64; M0-04 passed its independent 42-test scope and is under final M0-03 integration.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -390,7 +390,7 @@ tasks:
       - backend/src/finintel/entrypoints/recover.py
       - backend/src/finintel/entrypoints/scheduler.py
       - backend/src/finintel/entrypoints/worker.py
-      - backend/src/finintel/runtime.py
+      - backend/src/finintel/app_runtime.py
       - backend/src/finintel/fake_service.py
       - backend/src/finintel/healthcheck.py
       - backend/src/finintel/heartbeat.py
@@ -461,8 +461,68 @@ tasks:
       - No real platform collection, AI, financial-tool or paid request was made.
       - Remote mode, production TLS, full business REST and product Task/Worker/Recovery remain for later tasks.
   M0-04:
-    status: not_started
-    evidence: []
+    status: in_progress
+    evidence:
+      - backend/src/finintel/runtime/__init__.py
+      - backend/src/finintel/runtime/api.py
+      - backend/src/finintel/runtime/config.py
+      - backend/src/finintel/runtime/dag.py
+      - backend/src/finintel/runtime/errors.py
+      - backend/src/finintel/runtime/events.py
+      - backend/src/finintel/runtime/fault_injection.py
+      - backend/src/finintel/runtime/models.py
+      - backend/src/finintel/runtime/queue.py
+      - backend/src/finintel/runtime/recovery.py
+      - backend/src/finintel/runtime/recovery_main.py
+      - backend/src/finintel/runtime/scheduler.py
+      - backend/src/finintel/runtime/service.py
+      - backend/src/finintel/runtime/snapshot.py
+      - backend/src/finintel/runtime/states.py
+      - backend/src/finintel/runtime/worker.py
+      - backend/src/finintel/queue.py
+      - backend/tests/test_runtime_contracts.py
+      - backend/tests/integration/test_runtime_integration.py
+      - deploy/db/m004-test-compose.yaml
+      - scripts/test_m0_04.sh
+      - docs/development/M0-04/report.md
+      - docs/development/M0-04/integration.md
+      - docs/development/M0-04/evidence/runtime-integration.txt
+      - docs/development/M0-04/evidence/outbox-fault-injection.json
+      - docs/development/M0-04/evidence/lease-fence-recovery.json
+      - docs/development/M0-04/evidence/worker-sigkill.json
+      - docs/development/M0-04/evidence/business-controls.json
+      - docs/development/M0-04/evidence/dag-semantics.json
+      - docs/development/M0-04/evidence/worker-slot.json
+      - docs/development/M0-04/evidence/sse-protocol.json
+      - docs/development/M0-04/evidence/commit-order.json
+      - docs/development/M0-04/evidence/code-checks.txt
+      - docs/development/M0-04/evidence/MANIFEST.sha256
+    acceptance:
+      DB-06: passed_real_pg17_procrastinate_crash_windows_and_lost_job_recovery
+      DB-07: passed_real_pg17_commit_order_prune_disconnect_and_epoch_reset
+      FLOW-02: passed_precommit_postcommit_defer_ack_and_lost_job_windows
+      FLOW-03: passed_worker_sigkill_lease_recovery_monotonic_fence_and_stale_result_rejection
+      FLOW-11: passed_concurrent_commit_order_and_rollback_gap_regression
+      FLOW-12: passed_http_sse_replay_last_event_id_heartbeat_cursor_prune_and_epoch_change
+    verification:
+      real_pg17_suite: 42_passed
+      procrastinate_worker: real_process_passed
+      worker_sigkill: passed
+      outbox_fault_injection: passed
+      sse_http_protocol: passed
+      queue_wait_without_worker_slot: passed
+      ruff: passed
+      mypy: passed
+      backend_build: passed
+      offline_contracts: passed
+      official_openapi_validator: not_run_M0_05
+    limitations:
+      - M0-03 still must inject the same-origin session/CSRF dependencies, mount the fail-closed routers, add startup checks and start Worker/Scheduler/Recovery in deployment files.
+      - Snapshot creators/live_sessions remain empty and storage is explicitly not_configured until M1/M0-03 aggregate providers are wired.
+      - Dynamic DAG execution is implemented for explicit persisted child sets; M1/M2 business node handlers and late-arriving domain revisions remain subsequent tasks.
+      - Unknown external side effects are held without retry; provider reconciliation and cost settlement remain M0-06.
+      - No 72-hour soak, linux/amd64 runtime, real external API or production backup restore was run.
+      - OpenAPI official validation and generated TS client remain M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: not_started
     evidence: []

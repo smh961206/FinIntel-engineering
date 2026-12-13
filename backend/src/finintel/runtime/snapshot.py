@@ -1,0 +1,151 @@
+"""Consistent REST snapshot for the global SSE stream."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from decimal import Decimal
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from finintel.db.models import (
+    BudgetPeriod,
+    EventCursor,
+    Notification,
+    Task,
+    TaskAttempt,
+)
+from finintel.db.session import Database
+from finintel.runtime.models import BudgetDTO, SnapshotDTO, StorageDTO
+from finintel.runtime.service import ACTIVE_TASK_STATES, TaskView
+
+
+@dataclass(frozen=True, slots=True)
+class StorageSnapshot:
+    total_bytes: int = 0
+    free_bytes: int = 0
+    media_bytes: int = 0
+    protected_bytes: int = 0
+    state: str = "not_configured"
+
+    def dto(self) -> StorageDTO:
+        return StorageDTO(
+            total_bytes=self.total_bytes,
+            free_bytes=self.free_bytes,
+            media_bytes=self.media_bytes,
+            protected_bytes=self.protected_bytes,
+            state=self.state,
+        )
+
+
+class SnapshotService:
+    def __init__(
+        self,
+        database: Database,
+        *,
+        storage: StorageSnapshot | None = None,
+    ) -> None:
+        repeatable_engine = database.engine.execution_options(isolation_level="REPEATABLE READ")
+        self._sessions: async_sessionmaker[AsyncSession] = async_sessionmaker(
+            repeatable_engine,
+            class_=AsyncSession,
+            expire_on_commit=False,
+            autoflush=False,
+        )
+        self.storage = storage or StorageSnapshot()
+
+    async def build(self) -> SnapshotDTO:
+        async with self._sessions() as session, session.begin():
+            cursor = await session.scalar(
+                select(EventCursor).where(EventCursor.singleton.is_(True))
+            )
+            if cursor is None:
+                raise RuntimeError("event cursor singleton is missing")
+            task_rows = list(
+                (
+                    await session.execute(
+                        select(Task)
+                        .where(Task.state.in_(tuple(state.value for state in ACTIVE_TASK_STATES)))
+                        .order_by(Task.priority.desc(), Task.created_at, Task.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            attempts = await self._attempt_numbers(session, [task.id for task in task_rows])
+            budget = await self._budget(session)
+            unread = await session.scalar(
+                select(func.count()).select_from(Notification).where(Notification.read_at.is_(None))
+            )
+            return SnapshotDTO(
+                epoch=cursor.epoch,
+                cursor=str(cursor.last_id),
+                creators=[],
+                live_sessions=[],
+                active_tasks=[
+                    TaskView(
+                        task=task,
+                        attempt_no=attempts.get(task.id, 0),
+                    ).dto()
+                    for task in task_rows
+                ],
+                budget=budget,
+                storage=self.storage.dto(),
+                unread_notifications=int(unread or 0),
+            )
+
+    @staticmethod
+    async def _attempt_numbers(
+        session: AsyncSession,
+        task_ids: list[uuid.UUID],
+    ) -> dict[uuid.UUID, int]:
+        if not task_ids:
+            return {}
+        rows = (
+            await session.execute(
+                select(TaskAttempt.task_id, func.max(TaskAttempt.attempt_no))
+                .where(TaskAttempt.task_id.in_(task_ids))
+                .group_by(TaskAttempt.task_id)
+            )
+        ).all()
+        return {task_id: int(attempt_no) for task_id, attempt_no in rows}
+
+    @staticmethod
+    async def _budget(session: AsyncSession) -> BudgetDTO:
+        periods = list(
+            (
+                await session.execute(
+                    select(BudgetPeriod)
+                    .where(
+                        BudgetPeriod.period_start <= func.clock_timestamp(),
+                        BudgetPeriod.period_end > func.clock_timestamp(),
+                    )
+                    .order_by(BudgetPeriod.period_start.desc())
+                )
+            )
+            .scalars()
+            .all()
+        )
+        by_kind = {period.kind: period for period in periods}
+        day = by_kind.get("day")
+        month = by_kind.get("month")
+        selected = day if day is not None else month
+        currency = selected.currency if selected is not None else "CNY"
+
+        def amount(value: Decimal | None) -> str:
+            return f"{(value or Decimal('0')):.2f}"
+
+        return BudgetDTO(
+            currency=currency,
+            daily_limit=amount(None if day is None else day.limit_amount),
+            monthly_limit=amount(None if month is None else month.limit_amount),
+            day_spent=amount(None if day is None else day.spent_amount),
+            month_spent=amount(None if month is None else month.spent_amount),
+            day_reserved=amount(None if day is None else day.reserved_amount),
+            month_reserved=amount(None if month is None else month.reserved_amount),
+            revision=1 if day is not None and month is not None else 0,
+        )
+
+
+__all__ = ["SnapshotService", "StorageSnapshot"]

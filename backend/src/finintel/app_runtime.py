@@ -1,4 +1,4 @@
-"""Process runtime composition for API and fake service roles."""
+"""Application lifecycle composition for API and background service roles."""
 
 from __future__ import annotations
 

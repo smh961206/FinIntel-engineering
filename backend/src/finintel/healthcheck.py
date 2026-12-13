@@ -12,7 +12,7 @@ from typing import Any
 
 from finintel.config.models import Role
 from finintel.heartbeat import read_heartbeat
-from finintel.runtime import (
+from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
     RuntimeContext,

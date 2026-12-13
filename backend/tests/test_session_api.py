@@ -19,7 +19,7 @@ from finintel.auth.store import MemorySessionStore
 from finintel.config.loader import load_effective_settings
 from finintel.config.models import EffectiveSettings, Role
 from finintel.main import create_app
-from finintel.runtime import RuntimeContext
+from finintel.app_runtime import RuntimeContext
 from finintel.secret_store.keys import KeyRing
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

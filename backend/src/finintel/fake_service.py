@@ -9,7 +9,7 @@ from typing import Any
 
 from finintel.config.models import Role
 from finintel.heartbeat import write_heartbeat
-from finintel.runtime import RuntimeContext
+from finintel.app_runtime import RuntimeContext
 
 
 async def run_fake_service(role: Role) -> None:

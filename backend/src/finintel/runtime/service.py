@@ -1,0 +1,1562 @@
+"""Business-authoritative Task/Attempt runtime.
+
+Procrastinate wakes this service but never owns Task state.  Every state
+transition is a short PostgreSQL transaction and successful promotion checks
+the latest immutable dispatch generation and monotonic fence.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import random
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.db.invariants import barrier_can_release, task_and_outbox
+from finintel.db.models import (
+    DomainEvent,
+    Task,
+    TaskAttempt,
+    TaskDependency,
+    WorkflowBarrier,
+    WorkflowRun,
+)
+from finintel.db.session import Database
+from finintel.db.unit_of_work import UnitOfWork
+from finintel.runtime.config import RuntimeConfig, RuntimeLimits
+from finintel.runtime.errors import (
+    AttemptNotFound,
+    IdempotencyConflict,
+    InvalidAttemptTransition,
+    InvalidTaskInput,
+    InvalidTaskTransition,
+    LeaseExpired,
+    MissingRuntimeConfiguration,
+    RerunNotAllowed,
+    StaleDispatchGeneration,
+    StaleFence,
+    TaskControlRevoked,
+    TaskNotFound,
+)
+from finintel.runtime.events import DomainEventWriter
+from finintel.runtime.models import EventTopic, TaskDTO, TaskPayload
+from finintel.runtime.states import (
+    TASK_TERMINAL_STATES,
+    AttemptState,
+    JoinPolicy,
+    TaskControl,
+    TaskState,
+    ensure_attempt_transition,
+    ensure_task_transition,
+    is_terminal_task_state,
+)
+
+ACTIVE_TASK_STATES = frozenset(TaskState) - TASK_TERMINAL_STATES
+SAFE_SIDE_EFFECT_STATES = frozenset({"none", "not_sent", "confirmed"})
+UNKNOWN_SIDE_EFFECT_REASON = "unknown_external_side_effect"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TaskDraft:
+    """Canonical input used to derive a task idempotency key."""
+
+    task_id: uuid.UUID | None = None
+    kind: str
+    queue: str
+    workflow_key: str
+    workflow_version: str
+    scope_key: str
+    node_id: str
+    semantic_inputs: dict[str, object]
+    config_signature: str
+    input_manifest: dict[str, object] = field(default_factory=dict)
+    priority: int = 0
+    content_id: uuid.UUID | None = None
+    workflow_run_id: uuid.UUID | None = None
+    rerun_generation: int = 0
+    external_side_effects: bool = False
+    handler: str = "fake"
+
+    def idempotency_key(self) -> str:
+        canonical = {
+            "config_signature": self.config_signature,
+            "kind": self.kind,
+            "node_id": self.node_id,
+            "rerun_generation": self.rerun_generation,
+            "scope_key": self.scope_key,
+            "semantic_inputs": self.semantic_inputs,
+            "workflow_key": self.workflow_key,
+            "workflow_version": self.workflow_version,
+        }
+        encoded = json.dumps(
+            canonical,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode()
+        return f"task-v1:{hashlib.sha256(encoded).hexdigest()}"
+
+    def manifest(self) -> dict[str, object]:
+        manifest = dict(self.input_manifest)
+        manifest.update(
+            {
+                "schema_version": "1",
+                "runtime_queue": self.queue,
+                "runtime_handler": self.handler,
+                "external_side_effects": self.external_side_effects,
+                "workflow_key": self.workflow_key,
+                "workflow_version": self.workflow_version,
+                "scope_key": self.scope_key,
+                "node_id": self.node_id,
+                "semantic_inputs": self.semantic_inputs,
+                "config_signature": self.config_signature,
+            }
+        )
+        return manifest
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedAttempt:
+    task_id: uuid.UUID
+    attempt_id: uuid.UUID
+    attempt_no: int
+    fence: int
+    dispatch_generation: int
+    worker_id: str
+    input_manifest: dict[str, object]
+    priority: int
+    queue: str
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimRejected:
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class HeartbeatResult:
+    valid: bool
+    control: TaskControl
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class DependencyDecision:
+    ready: bool
+    should_fail: bool = False
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskView:
+    task: Task
+    attempt_no: int
+
+    def dto(self) -> TaskDTO:
+        manifest = dict(self.task.result_manifest)
+        version_ids: list[uuid.UUID] = []
+        raw_version_ids = manifest.get("result_version_ids", [])
+        if isinstance(raw_version_ids, list):
+            for value in raw_version_ids:
+                if isinstance(value, str):
+                    try:
+                        version_ids.append(uuid.UUID(value))
+                    except ValueError:
+                        continue
+        raw_missing = manifest.get("missing_inputs", [])
+        missing_inputs = (
+            [str(value) for value in raw_missing] if isinstance(raw_missing, list) else []
+        )
+        result_url = manifest.get("result_resource_url")
+        return TaskDTO(
+            id=self.task.id,
+            kind=self.task.kind,
+            content_id=self.task.content_id,
+            state=TaskState(self.task.state),
+            control=TaskControl(self.task.control),
+            reason=self.task.control_reason,
+            progress=(None if self.task.progress is None else float(self.task.progress)),
+            attempt_no=self.attempt_no,
+            available_at=self.task.available_at,
+            updated_at=self.task.updated_at,
+            revision=self.task.revision,
+            result_version_ids=version_ids,
+            result_resource_url=result_url if isinstance(result_url, str) else None,
+            missing_inputs=missing_inputs,
+            cancel_allowed=(
+                not is_terminal_task_state(self.task.state)
+                and self.task.control != TaskControl.CANCEL_REQUESTED
+            ),
+        )
+
+
+class TaskRuntime:
+    """Task/Attempt command service."""
+
+    def __init__(
+        self,
+        database: Database,
+        *,
+        limits: RuntimeLimits,
+        config: RuntimeConfig | None = None,
+        event_writer: DomainEventWriter | None = None,
+    ) -> None:
+        self.database = database
+        self.limits = limits
+        self.config = config
+        self.events = event_writer or DomainEventWriter()
+
+    async def create_task(
+        self,
+        draft: TaskDraft,
+        *,
+        dependency_ids: tuple[uuid.UUID, ...] = (),
+        join_policy: JoinPolicy = JoinPolicy.SUCCESS,
+    ) -> TaskView:
+        idempotency_key = draft.idempotency_key()
+        existing = await self._get_task_by_idempotency_key(idempotency_key)
+        if existing is not None:
+            return await self.get_task(existing.id)
+        if self.config is not None and draft.queue not in self.config.queues.queues:
+            raise MissingRuntimeConfiguration(f"unknown runtime queue: {draft.queue}")
+        try:
+            return await self._create_task_transaction(
+                draft,
+                dependency_ids=dependency_ids,
+                join_policy=join_policy,
+            )
+        except IntegrityError:
+            existing = await self._get_task_by_idempotency_key(idempotency_key)
+            if existing is None:
+                raise
+            return await self.get_task(existing.id)
+
+    async def _create_task_transaction(
+        self,
+        draft: TaskDraft,
+        *,
+        dependency_ids: tuple[uuid.UUID, ...],
+        join_policy: JoinPolicy,
+        rerun_of_task_id: uuid.UUID | None = None,
+    ) -> TaskView:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = Task(
+                id=draft.task_id or uuid.uuid4(),
+                kind=draft.kind,
+                content_id=draft.content_id,
+                state=(
+                    TaskState.WAITING_DEPENDENCY.value if dependency_ids else TaskState.QUEUED.value
+                ),
+                idempotency_key=draft.idempotency_key(),
+                input_manifest=draft.manifest(),
+                priority=draft.priority,
+                dispatch_generation=0 if dependency_ids else 1,
+                workflow_key=draft.workflow_key,
+                workflow_version=draft.workflow_version,
+                workflow_run_id=draft.workflow_run_id,
+                rerun_of_task_id=rerun_of_task_id,
+            )
+            if dependency_ids:
+                uow.session.add(task)
+                await uow.session.flush()
+                dependency_set = set(dependency_ids)
+                for dependency_id in dependency_set:
+                    if dependency_id == task.id:
+                        raise InvalidTaskInput("a task cannot depend on itself")
+                    dependency_exists = await uow.session.scalar(
+                        select(Task.id).where(Task.id == dependency_id)
+                    )
+                    if dependency_exists is None:
+                        raise InvalidTaskInput(f"dependency does not exist: {dependency_id}")
+                    uow.session.add(
+                        TaskDependency(
+                            task_id=task.id,
+                            depends_on_id=dependency_id,
+                            join_policy=join_policy.value,
+                        )
+                    )
+            else:
+                await task_and_outbox(
+                    uow.session,
+                    task=task,
+                    topic="task.dispatch",
+                    outbox_payload=self._dispatch_payload(task),
+                )
+            await uow.flush()
+            await self._append_task_event(
+                uow.session,
+                task,
+                EventTopic.TASK_UPDATED,
+                attempt_no=0,
+                reason="task_created",
+            )
+            await uow.commit()
+            return TaskView(task=task, attempt_no=0)
+
+    async def get_task(self, task_id: uuid.UUID) -> TaskView:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await uow.session.get(Task, task_id)
+            if task is None:
+                raise TaskNotFound(f"task does not exist: {task_id}")
+            attempt_no = await self._latest_attempt_no(uow.session, task_id)
+            await uow.commit()
+            return TaskView(task=task, attempt_no=attempt_no)
+
+    async def list_tasks(
+        self,
+        *,
+        state: TaskState | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> tuple[list[TaskView], str | None]:
+        if not 1 <= limit <= 100:
+            raise ValueError("task limit must be between 1 and 100")
+        async with UnitOfWork(self.database.session_factory) as uow:
+            query = select(Task)
+            if state is not None:
+                query = query.where(Task.state == state.value)
+            if cursor is not None:
+                created_at, task_id = _decode_cursor(cursor)
+                query = query.where(
+                    or_(
+                        Task.created_at < created_at,
+                        and_(Task.created_at == created_at, Task.id < task_id),
+                    )
+                )
+            rows = list(
+                (
+                    await uow.session.execute(
+                        query.order_by(Task.created_at.desc(), Task.id.desc()).limit(limit + 1)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            next_cursor = None
+            if len(rows) > limit:
+                rows = rows[:limit]
+                last = rows[-1]
+                next_cursor = _encode_cursor(last.created_at, last.id)
+            attempts = await self._attempt_numbers(uow.session, [row.id for row in rows])
+            await uow.commit()
+            return (
+                [TaskView(task=row, attempt_no=attempts.get(row.id, 0)) for row in rows],
+                next_cursor,
+            )
+
+    async def list_attempts(
+        self,
+        task_id: uuid.UUID,
+        *,
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> tuple[list[TaskAttempt], str | None]:
+        if not 1 <= limit <= 100:
+            raise ValueError("attempt limit must be between 1 and 100")
+        after = int(cursor) if cursor is not None else None
+        async with UnitOfWork(self.database.session_factory) as uow:
+            if await uow.session.scalar(select(Task.id).where(Task.id == task_id)) is None:
+                raise TaskNotFound(f"task does not exist: {task_id}")
+            query = select(TaskAttempt).where(TaskAttempt.task_id == task_id)
+            if after is not None:
+                query = query.where(TaskAttempt.attempt_no < after)
+            attempts = list(
+                (
+                    await uow.session.execute(
+                        query.order_by(TaskAttempt.attempt_no.desc()).limit(limit + 1)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            next_cursor = None
+            if len(attempts) > limit:
+                attempts = attempts[:limit]
+                next_cursor = str(attempts[-1].attempt_no)
+            await uow.commit()
+            return attempts, next_cursor
+
+    async def claim(
+        self,
+        *,
+        task_id: uuid.UUID,
+        dispatch_generation: int,
+        worker_id: str,
+        lease_seconds: float | None = None,
+    ) -> ClaimedAttempt | ClaimRejected:
+        lease = lease_seconds or self.limits.lease_timeout_seconds
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, task_id)
+            if task is None:
+                return ClaimRejected("task_missing")
+            if is_terminal_task_state(task.state):
+                return ClaimRejected("task_terminal")
+            if task.dispatch_generation != dispatch_generation:
+                return ClaimRejected("stale_generation")
+            if task.state != TaskState.QUEUED:
+                return ClaimRejected(f"state_{task.state.lower()}")
+            if task.control != TaskControl.NONE:
+                return ClaimRejected(f"control_{task.control}")
+            is_available = await uow.session.scalar(
+                select(func.clock_timestamp() >= task.available_at)
+            )
+            if not is_available:
+                return ClaimRejected("not_available")
+            decision = await self._dependency_decision(uow.session, task)
+            if not decision.ready:
+                if decision.should_fail:
+                    await self._fail_for_dependencies(uow.session, task, decision.reason)
+                    await uow.commit()
+                return ClaimRejected(decision.reason or "dependencies_waiting")
+            active_attempt = await uow.session.scalar(
+                select(TaskAttempt.id).where(
+                    TaskAttempt.task_id == task.id,
+                    TaskAttempt.state == AttemptState.RUNNING.value,
+                )
+            )
+            if active_attempt is not None:
+                return ClaimRejected("active_attempt")
+
+            next_values = (
+                await uow.session.execute(
+                    select(
+                        func.coalesce(func.max(TaskAttempt.fence), 0) + 1,
+                        func.coalesce(func.max(TaskAttempt.attempt_no), 0) + 1,
+                    ).where(TaskAttempt.task_id == task.id)
+                )
+            ).one()
+            next_fence, attempt_no = next_values
+            attempt_id = uuid.uuid4()
+            await uow.session.execute(
+                text(
+                    """
+                    INSERT INTO finintel.task_attempts(
+                        id, task_id, attempt_no, worker_id, fence, state,
+                        started_at, heartbeat_at, lease_expires_at,
+                        dispatch_generation
+                    )
+                    VALUES (
+                        :id, :task_id, :attempt_no, :worker_id, :fence, 'RUNNING',
+                        clock_timestamp(), clock_timestamp(),
+                        clock_timestamp() + (:lease_seconds * interval '1 second'),
+                        :dispatch_generation
+                    )
+                    """
+                ),
+                {
+                    "id": attempt_id,
+                    "task_id": task.id,
+                    "attempt_no": attempt_no,
+                    "worker_id": worker_id,
+                    "fence": next_fence,
+                    "lease_seconds": lease,
+                    "dispatch_generation": dispatch_generation,
+                },
+            )
+            ensure_task_transition(task.state, TaskState.RUNNING)
+            task.state = TaskState.RUNNING.value
+            task.control_reason = None
+            task.updated_at = datetime.now(UTC)
+            await uow.flush()
+            await self._append_task_event(
+                uow.session,
+                task,
+                EventTopic.TASK_STARTED,
+                attempt_no=attempt_no,
+                reason=None,
+            )
+            queue = task.input_manifest.get("runtime_queue")
+            if not isinstance(queue, str):
+                raise MissingRuntimeConfiguration("task input manifest has no runtime_queue")
+            await uow.commit()
+            return ClaimedAttempt(
+                task_id=task.id,
+                attempt_id=attempt_id,
+                attempt_no=attempt_no,
+                fence=next_fence,
+                dispatch_generation=dispatch_generation,
+                worker_id=worker_id,
+                input_manifest=dict(task.input_manifest),
+                priority=task.priority,
+                queue=queue,
+            )
+
+    async def heartbeat(
+        self,
+        claim: ClaimedAttempt,
+        *,
+        lease_seconds: float | None = None,
+    ) -> HeartbeatResult:
+        lease = lease_seconds or self.limits.lease_timeout_seconds
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            if task is None:
+                return HeartbeatResult(False, TaskControl.NONE, "task_missing")
+            attempt = await uow.session.scalar(
+                select(TaskAttempt)
+                .where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+                .with_for_update()
+            )
+            if task.control != TaskControl.NONE:
+                return HeartbeatResult(
+                    False,
+                    TaskControl(task.control),
+                    "control_revoked",
+                )
+            if (
+                task.state != TaskState.RUNNING
+                or task.dispatch_generation != claim.dispatch_generation
+            ):
+                return HeartbeatResult(False, TaskControl(task.control), "task_revoked")
+            if (
+                attempt is None
+                or attempt.state != AttemptState.RUNNING
+                or attempt.fence != claim.fence
+            ):
+                return HeartbeatResult(False, TaskControl(task.control), "attempt_revoked")
+            max_fence = await uow.session.scalar(
+                select(func.max(TaskAttempt.fence)).where(TaskAttempt.task_id == task.id)
+            )
+            if max_fence != claim.fence:
+                return HeartbeatResult(False, TaskControl(task.control), "stale_fence")
+            lease_valid = await uow.session.scalar(
+                select(
+                    func.clock_timestamp() < func.coalesce(TaskAttempt.lease_expires_at, func.now())
+                )
+                .select_from(TaskAttempt)
+                .where(TaskAttempt.id == claim.attempt_id)
+            )
+            if not lease_valid:
+                return HeartbeatResult(False, TaskControl(task.control), "lease_expired")
+            await uow.session.execute(
+                text(
+                    """
+                    UPDATE finintel.task_attempts
+                    SET heartbeat_at = clock_timestamp(),
+                        lease_expires_at = clock_timestamp()
+                            + (:lease_seconds * interval '1 second')
+                    WHERE id = :attempt_id AND state = 'RUNNING'
+                    """
+                ),
+                {"attempt_id": claim.attempt_id, "lease_seconds": lease},
+            )
+            await uow.commit()
+            return HeartbeatResult(True, TaskControl.NONE, "ok")
+
+    async def record_side_effect_state(
+        self,
+        claim: ClaimedAttempt,
+        state: str,
+    ) -> None:
+        if state not in {"none", "not_sent", "submitted", "confirmed", "unknown"}:
+            raise ValueError(f"unsupported external side-effect state: {state}")
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt).where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            assert task is not None
+            manifest = dict(task.result_manifest)
+            manifest["side_effect_state"] = state
+            task.result_manifest = manifest
+            task.updated_at = datetime.now(UTC)
+            await uow.commit()
+
+    async def report_progress(
+        self,
+        claim: ClaimedAttempt,
+        progress: Decimal | float,
+    ) -> TaskView:
+        progress_decimal = Decimal(str(progress))
+        if not Decimal("0") <= progress_decimal <= Decimal("1"):
+            raise ValueError("task progress must be between 0 and 1")
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt).where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            assert task is not None
+            task.progress = progress_decimal
+            task.updated_at = datetime.now(UTC)
+            await uow.flush()
+            await self._append_task_event(
+                uow.session,
+                task,
+                EventTopic.TASK_PROGRESS,
+                attempt_no=claim.attempt_no,
+                reason=None,
+            )
+            await uow.commit()
+            return TaskView(task=task, attempt_no=claim.attempt_no)
+
+    async def complete_attempt(
+        self,
+        claim: ClaimedAttempt,
+        *,
+        outcome_state: TaskState,
+        result_manifest: dict[str, object],
+        progress: Decimal | float = 1,
+    ) -> TaskView:
+        if outcome_state not in {TaskState.SUCCESS, TaskState.PARTIAL_SUCCESS}:
+            raise InvalidTaskTransition("successful completion must use SUCCESS or PARTIAL_SUCCESS")
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt)
+                .where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+                .with_for_update()
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            assert task is not None
+            assert attempt is not None
+            ensure_task_transition(task.state, outcome_state)
+            ensure_attempt_transition(attempt.state, AttemptState.SUCCEEDED)
+            attempt.state = AttemptState.SUCCEEDED.value
+            attempt.heartbeat_at = datetime.now(UTC)
+            attempt.ended_at = datetime.now(UTC)
+            task.state = outcome_state.value
+            task.progress = Decimal(str(progress))
+            task.revision += 1
+            task.control_reason = None
+            task.updated_at = datetime.now(UTC)
+            task.result_manifest = {
+                **result_manifest,
+                "side_effect_state": "confirmed",
+                "published_by_fence": claim.fence,
+            }
+            await uow.flush()
+            await self._append_task_event(
+                uow.session,
+                task,
+                EventTopic.TASK_COMPLETED,
+                attempt_no=claim.attempt_no,
+                reason=None,
+            )
+            await self._release_dependents(uow.session, task.id)
+            await self._refresh_workflow_run(uow.session, task)
+            await uow.commit()
+            return TaskView(task=task, attempt_no=claim.attempt_no)
+
+    async def fail_attempt(
+        self,
+        claim: ClaimedAttempt,
+        *,
+        code: str,
+        reason: str,
+        retryable: bool,
+        side_effect_state: str,
+        partial_result: dict[str, object] | None = None,
+    ) -> TaskView:
+        if side_effect_state not in SAFE_SIDE_EFFECT_STATES | {"submitted", "unknown"}:
+            raise ValueError(f"unsupported external side-effect state: {side_effect_state}")
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt)
+                .where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+                .with_for_update()
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            assert task is not None
+            assert attempt is not None
+            attempt.state = AttemptState.FAILED.value
+            attempt.ended_at = datetime.now(UTC)
+            attempt.error = {
+                "code": code,
+                "reason": reason,
+                "retryable": retryable,
+                "side_effect_state": side_effect_state,
+            }
+            failure_manifest = {
+                "code": code,
+                "reason": reason,
+                "retryable": retryable,
+                "side_effect_state": side_effect_state,
+            }
+            safe_retry = (
+                retryable
+                and side_effect_state in SAFE_SIDE_EFFECT_STATES
+                and claim.attempt_no < self.limits.retry_max_attempts
+            )
+            if safe_retry:
+                ensure_task_transition(task.state, TaskState.RETRY_WAITING)
+                task.state = TaskState.RETRY_WAITING.value
+                task.control_reason = code
+                delay = self.retry_delay_seconds(claim)
+                await uow.session.execute(
+                    text(
+                        """
+                        UPDATE finintel.tasks
+                        SET available_at = clock_timestamp()
+                            + (:delay_seconds * interval '1 second')
+                        WHERE id = :task_id
+                        """
+                    ),
+                    {"task_id": task.id, "delay_seconds": delay},
+                )
+            elif retryable and side_effect_state not in SAFE_SIDE_EFFECT_STATES:
+                ensure_task_transition(task.state, TaskState.RETRY_WAITING)
+                task.state = TaskState.RETRY_WAITING.value
+                task.control_reason = UNKNOWN_SIDE_EFFECT_REASON
+                failure_manifest["manual_reconciliation_required"] = True
+            else:
+                ensure_task_transition(task.state, TaskState.FAILED)
+                task.state = TaskState.FAILED.value
+                task.control_reason = code
+            task.progress = None
+            task.revision += 1
+            task.updated_at = datetime.now(UTC)
+            task.result_manifest = {
+                **(partial_result or {}),
+                "failure": failure_manifest,
+                "published_by_fence": claim.fence,
+            }
+            await uow.flush()
+            await self._append_task_event(
+                uow.session,
+                task,
+                EventTopic.TASK_FAILED,
+                attempt_no=claim.attempt_no,
+                reason=task.control_reason,
+            )
+            if is_terminal_task_state(task.state):
+                await self._release_dependents(uow.session, task.id)
+                await self._refresh_workflow_run(uow.session, task)
+            await uow.commit()
+            return TaskView(task=task, attempt_no=claim.attempt_no)
+
+    async def finish_paused_or_cancelled(
+        self,
+        claim: ClaimedAttempt,
+    ) -> TaskView | None:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt)
+                .where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+                .with_for_update()
+            )
+            if task is None or attempt is None:
+                return None
+            if attempt.state != AttemptState.RUNNING or attempt.fence != claim.fence:
+                return None
+            if task.control == TaskControl.CANCEL_REQUESTED:
+                ensure_attempt_transition(attempt.state, AttemptState.CANCELLED)
+                ensure_task_transition(task.state, TaskState.CANCELLED)
+                attempt.state = AttemptState.CANCELLED.value
+                task.state = TaskState.CANCELLED.value
+                reason = "cancel_requested"
+            elif task.control == TaskControl.PAUSE_REQUESTED:
+                ensure_attempt_transition(attempt.state, AttemptState.ABORTED)
+                ensure_task_transition(task.state, TaskState.WAITING_DEPENDENCY)
+                attempt.state = AttemptState.ABORTED.value
+                task.state = TaskState.WAITING_DEPENDENCY.value
+                task.control = TaskControl.PAUSED.value
+                reason = "user_paused"
+            else:
+                return None
+            attempt.ended_at = datetime.now(UTC)
+            task.updated_at = datetime.now(UTC)
+            task.control_reason = reason
+            await uow.flush()
+            await self._append_task_event(
+                uow.session,
+                task,
+                EventTopic.TASK_UPDATED,
+                attempt_no=claim.attempt_no,
+                reason=reason,
+            )
+            if task.state == TaskState.CANCELLED:
+                await self._release_dependents(uow.session, task.id)
+                await self._refresh_workflow_run(uow.session, task)
+            await uow.commit()
+            return TaskView(task=task, attempt_no=claim.attempt_no)
+
+    async def request_pause(
+        self,
+        task_id: uuid.UUID,
+        *,
+        reason: str,
+    ) -> TaskView:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, task_id)
+            if task is None:
+                raise TaskNotFound(f"task does not exist: {task_id}")
+            if is_terminal_task_state(task.state):
+                return TaskView(task=task, attempt_no=0)
+            if task.control == TaskControl.PAUSED:
+                return TaskView(task=task, attempt_no=0)
+            if task.state == TaskState.RUNNING:
+                task.control = TaskControl.PAUSE_REQUESTED.value
+            else:
+                ensure_task_transition(task.state, TaskState.WAITING_DEPENDENCY)
+                task.state = TaskState.WAITING_DEPENDENCY.value
+                task.control = TaskControl.PAUSED.value
+            task.control_reason = reason
+            task.updated_at = datetime.now(UTC)
+            attempt_no = await self._latest_attempt_no(uow.session, task.id)
+            await uow.flush()
+            await self._append_task_event(
+                uow.session,
+                task,
+                EventTopic.TASK_UPDATED,
+                attempt_no=attempt_no,
+                reason=reason,
+            )
+            await uow.commit()
+            return TaskView(task=task, attempt_no=attempt_no)
+
+    async def resume(
+        self,
+        task_id: uuid.UUID,
+    ) -> TaskView:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, task_id)
+            if task is None:
+                raise TaskNotFound(f"task does not exist: {task_id}")
+            if task.control not in {
+                TaskControl.PAUSED.value,
+                TaskControl.PAUSE_REQUESTED.value,
+            }:
+                attempt_no = await self._latest_attempt_no(uow.session, task.id)
+                return TaskView(
+                    task=task,
+                    attempt_no=attempt_no,
+                )
+            task.control = TaskControl.NONE.value
+            task.control_reason = None
+            task.updated_at = datetime.now(UTC)
+            decision = await self._dependency_decision(uow.session, task)
+            if decision.should_fail:
+                await self._fail_for_dependencies(uow.session, task, decision.reason)
+            elif decision.ready:
+                await self._queue_task_locked(
+                    uow.session,
+                    task,
+                    reason="user_resumed",
+                )
+            else:
+                if task.state != TaskState.WAITING_DEPENDENCY:
+                    ensure_task_transition(task.state, TaskState.WAITING_DEPENDENCY)
+                    task.state = TaskState.WAITING_DEPENDENCY.value
+                await self._append_task_event(
+                    uow.session,
+                    task,
+                    EventTopic.TASK_UPDATED,
+                    attempt_no=await self._latest_attempt_no(uow.session, task.id),
+                    reason="user_resumed",
+                )
+            attempt_no = await self._latest_attempt_no(uow.session, task.id)
+            await uow.commit()
+            return TaskView(
+                task=task,
+                attempt_no=attempt_no,
+            )
+
+    async def request_cancel(
+        self,
+        task_id: uuid.UUID,
+        *,
+        reason: str,
+    ) -> TaskView:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, task_id)
+            if task is None:
+                raise TaskNotFound(f"task does not exist: {task_id}")
+            if is_terminal_task_state(task.state):
+                return TaskView(
+                    task=task,
+                    attempt_no=await self._latest_attempt_no(uow.session, task.id),
+                )
+            task.control = TaskControl.CANCEL_REQUESTED.value
+            task.control_reason = reason
+            task.updated_at = datetime.now(UTC)
+            if task.state != TaskState.RUNNING:
+                ensure_task_transition(task.state, TaskState.CANCELLED)
+                task.state = TaskState.CANCELLED.value
+            attempt_no = await self._latest_attempt_no(uow.session, task.id)
+            await uow.flush()
+            await self._append_task_event(
+                uow.session,
+                task,
+                EventTopic.TASK_UPDATED,
+                attempt_no=attempt_no,
+                reason=reason,
+            )
+            if task.state == TaskState.CANCELLED:
+                await self._release_dependents(uow.session, task.id)
+                await self._refresh_workflow_run(uow.session, task)
+            await uow.commit()
+            return TaskView(task=task, attempt_no=attempt_no)
+
+    async def retry_now(self, task_id: uuid.UUID) -> TaskView:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, task_id)
+            if task is None:
+                raise TaskNotFound(f"task does not exist: {task_id}")
+            if task.state != TaskState.RETRY_WAITING:
+                raise InvalidTaskTransition("only RETRY_WAITING tasks can be retried in place")
+            if task.control_reason == UNKNOWN_SIDE_EFFECT_REASON:
+                raise TaskControlRevoked(
+                    "unknown external side effect requires reconciliation before retry"
+                )
+            await self._queue_task_locked(uow.session, task, reason="manual_retry")
+            attempt_no = await self._latest_attempt_no(uow.session, task.id)
+            await uow.commit()
+            return TaskView(task=task, attempt_no=attempt_no)
+
+    async def rerun(
+        self,
+        task_id: uuid.UUID,
+        *,
+        stage: str,
+        use_latest_config: bool,
+        reason: str,
+        request_key: str | None = None,
+    ) -> TaskView:
+        source = await self.get_task(task_id)
+        if not is_terminal_task_state(source.task.state):
+            raise RerunNotAllowed("only a terminal task can be rerun")
+        request_digest = hashlib.sha256(
+            json.dumps(
+                {
+                    "reason": reason,
+                    "stage": stage,
+                    "use_latest_config": use_latest_config,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+                sort_keys=True,
+            ).encode()
+        ).hexdigest()
+        if request_key is not None:
+            existing = await self._rerun_by_request_key(task_id, request_key)
+            if existing is not None:
+                if existing.input_manifest.get("api_request_digest") != request_digest:
+                    raise IdempotencyConflict(
+                        "the idempotency key was already used for another rerun request"
+                    )
+                return await self.get_task(existing.id)
+        node_id = str(source.task.input_manifest.get("node_id", source.task.kind))
+        if stage not in {source.task.kind, node_id}:
+            raise InvalidTaskInput(f"stage {stage} does not match {node_id}")
+        manifest = dict(source.task.input_manifest)
+        manifest["rerun_reason"] = reason
+        manifest["use_latest_config"] = use_latest_config
+        if request_key is not None:
+            manifest["api_request_key"] = request_key
+            manifest["api_request_digest"] = request_digest
+        rerun_count = await self._count_reruns(task_id)
+        draft = TaskDraft(
+            kind=source.task.kind,
+            queue=str(manifest.get("runtime_queue", "")),
+            workflow_key=source.task.workflow_key or "rerun",
+            workflow_version=source.task.workflow_version or "1",
+            scope_key=str(manifest.get("scope_key", uuid.uuid4())),
+            node_id=node_id,
+            semantic_inputs={
+                "rerun_of": str(task_id),
+                "request_key": request_key or f"rerun-{rerun_count + 1}",
+                "request_digest": request_digest,
+            },
+            config_signature=(
+                "latest" if use_latest_config else str(manifest.get("config_signature", "frozen"))
+            ),
+            input_manifest=manifest,
+            priority=source.task.priority,
+            content_id=source.task.content_id,
+            workflow_run_id=None,
+            rerun_generation=rerun_count + 1,
+            external_side_effects=bool(manifest.get("external_side_effects", False)),
+            handler=str(manifest.get("runtime_handler", "fake")),
+        )
+        return await self._create_task_transaction(
+            draft,
+            dependency_ids=(),
+            join_policy=JoinPolicy.SUCCESS,
+            rerun_of_task_id=task_id,
+        )
+
+    async def release_waiting_tasks(self, *, limit: int = 100) -> int:
+        """Scheduler entry point; never waits inside a worker slot."""
+        candidates = await self._waiting_task_ids(limit=limit)
+        queued = 0
+        for task_id in candidates:
+            async with UnitOfWork(self.database.session_factory) as uow:
+                task = await self._lock_task(uow.session, task_id)
+                if task is None or task.control != TaskControl.NONE:
+                    continue
+                due = await uow.session.scalar(select(func.clock_timestamp() >= task.available_at))
+                if not due:
+                    continue
+                decision = await self._dependency_decision(uow.session, task)
+                if decision.should_fail:
+                    await self._fail_for_dependencies(uow.session, task, decision.reason)
+                elif decision.ready and task.state in {
+                    TaskState.PENDING.value,
+                    TaskState.WAITING_DEPENDENCY.value,
+                    TaskState.RETRY_WAITING.value,
+                }:
+                    await self._queue_task_locked(
+                        uow.session,
+                        task,
+                        reason="dependencies_ready",
+                    )
+                    queued += 1
+                await uow.commit()
+        return queued
+
+    async def seal_barrier(
+        self,
+        barrier_id: uuid.UUID,
+        *,
+        coverage_manifest: dict[str, object],
+    ) -> None:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            barrier = await uow.session.scalar(
+                select(WorkflowBarrier).where(WorkflowBarrier.id == barrier_id).with_for_update()
+            )
+            if barrier is None:
+                raise TaskNotFound(f"barrier does not exist: {barrier_id}")
+            if barrier.released_at is not None:
+                raise InvalidTaskInput("a released barrier cannot be resealed")
+            barrier.sealed = True
+            barrier.coverage_manifest = coverage_manifest
+            await uow.commit()
+
+    async def release_barrier(
+        self,
+        barrier_id: uuid.UUID,
+        *,
+        join_policy: JoinPolicy,
+    ) -> bool:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            allowed, _reason = await barrier_can_release(
+                uow.session,
+                barrier_id,
+                join_policy=join_policy.value,
+            )
+            if not allowed:
+                await uow.rollback()
+                return False
+            barrier = await uow.session.get(WorkflowBarrier, barrier_id)
+            if barrier is None:
+                raise TaskNotFound(f"barrier does not exist: {barrier_id}")
+            if barrier.released_at is None:
+                barrier.released_at = datetime.now(UTC)
+            await uow.commit()
+            return True
+
+    def retry_delay_seconds(self, claim: ClaimedAttempt) -> float:
+        index = min(claim.attempt_no - 1, len(self.limits.retry_delays_seconds) - 1)
+        base = self.limits.retry_delays_seconds[index]
+        jitter = self.limits.retry_jitter_percent / 100
+        # Deterministic per task/attempt keeps tests reproducible without a fake clock.
+        randomizer = random.Random(f"{claim.task_id}:{claim.attempt_no}")
+        return base * (1 + randomizer.uniform(-jitter, jitter))
+
+    async def _waiting_task_ids(self, *, limit: int) -> list[uuid.UUID]:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            rows = (
+                (
+                    await uow.session.execute(
+                        select(Task.id)
+                        .where(
+                            Task.state.in_(
+                                (
+                                    TaskState.PENDING.value,
+                                    TaskState.WAITING_DEPENDENCY.value,
+                                    TaskState.RETRY_WAITING.value,
+                                )
+                            ),
+                            Task.control == TaskControl.NONE.value,
+                            Task.available_at <= func.clock_timestamp(),
+                            or_(
+                                Task.state != TaskState.RETRY_WAITING.value,
+                                Task.control_reason.is_(None),
+                                Task.control_reason != UNKNOWN_SIDE_EFFECT_REASON,
+                            ),
+                        )
+                        .order_by(Task.priority.desc(), Task.available_at, Task.id)
+                        .limit(limit)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            await uow.commit()
+            return list(rows)
+
+    async def _queue_task_locked(
+        self,
+        session: AsyncSession,
+        task: Task,
+        *,
+        reason: str,
+    ) -> None:
+        if task.control != TaskControl.NONE:
+            raise TaskControlRevoked("a controlled task cannot be queued")
+        if task.state not in {
+            TaskState.PENDING.value,
+            TaskState.WAITING_DEPENDENCY.value,
+            TaskState.WAITING_BUDGET.value,
+            TaskState.WAITING_AUTH.value,
+            TaskState.RETRY_WAITING.value,
+            TaskState.QUEUED.value,
+        }:
+            raise InvalidTaskTransition(f"task state {task.state} cannot be queued")
+        if task.state == TaskState.QUEUED.value:
+            return
+        ensure_task_transition(task.state, TaskState.QUEUED)
+        task.state = TaskState.QUEUED.value
+        task.control_reason = None
+        task.dispatch_generation += 1
+        task.available_at = datetime.now(UTC)
+        task.updated_at = datetime.now(UTC)
+        await task_and_outbox(
+            session,
+            task=task,
+            topic="task.dispatch",
+            outbox_payload=self._dispatch_payload(task),
+        )
+        await self._append_task_event(
+            session,
+            task,
+            EventTopic.TASK_UPDATED,
+            attempt_no=await self._latest_attempt_no(session, task.id),
+            reason=reason,
+        )
+
+    async def _release_dependents(
+        self,
+        session: AsyncSession,
+        source_task_id: uuid.UUID,
+    ) -> None:
+        dependents = (
+            (
+                await session.execute(
+                    select(Task.id)
+                    .join(TaskDependency, TaskDependency.task_id == Task.id)
+                    .where(TaskDependency.depends_on_id == source_task_id)
+                    .distinct()
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for dependent_id in dependents:
+            dependent = await self._lock_task(session, dependent_id)
+            if dependent is None or dependent.control != TaskControl.NONE:
+                continue
+            if dependent.state not in {
+                TaskState.PENDING.value,
+                TaskState.WAITING_DEPENDENCY.value,
+            }:
+                continue
+            decision = await self._dependency_decision(session, dependent)
+            if decision.should_fail:
+                await self._fail_for_dependencies(session, dependent, decision.reason)
+            elif decision.ready:
+                await self._queue_task_locked(
+                    session,
+                    dependent,
+                    reason="dependencies_ready",
+                )
+
+    async def _dependency_decision(
+        self,
+        session: AsyncSession,
+        task: Task,
+    ) -> DependencyDecision:
+        rows = (
+            await session.execute(
+                select(
+                    TaskDependency.join_policy,
+                    Task.id,
+                    Task.state,
+                    Task.result_manifest,
+                )
+                .join(Task, Task.id == TaskDependency.depends_on_id)
+                .where(TaskDependency.task_id == task.id)
+            )
+        ).all()
+        if not rows:
+            return DependencyDecision(True)
+
+        policies: dict[JoinPolicy, list[tuple[str, dict[str, object]]]] = {
+            policy: [] for policy in JoinPolicy
+        }
+        for policy_raw, _, state, result_manifest in rows:
+            policies[JoinPolicy(policy_raw)].append((state, dict(result_manifest)))
+        for policy, dependencies in policies.items():
+            if not dependencies:
+                continue
+            states = [state for state, _ in dependencies]
+            terminal = all(is_terminal_task_state(state) for state in states)
+            if policy == JoinPolicy.SUCCESS:
+                if not terminal:
+                    return DependencyDecision(False, reason="success_dependencies_active")
+                if any(state != TaskState.SUCCESS.value for state in states):
+                    return DependencyDecision(
+                        False,
+                        should_fail=True,
+                        reason="success_dependency_not_successful",
+                    )
+            elif policy == JoinPolicy.TERMINAL_AVAILABLE:
+                if not terminal:
+                    barrier_decision = await self._barrier_deadline_decision(session, task)
+                    if barrier_decision is not None:
+                        return barrier_decision
+                    return DependencyDecision(
+                        False,
+                        reason="terminal_available_dependencies_active",
+                    )
+                coverage = self._terminal_available_coverage(
+                    task,
+                    dependencies,
+                )
+                if not coverage.ready:
+                    return coverage
+            elif policy == JoinPolicy.FINALLY and not terminal:
+                return DependencyDecision(False, reason="finally_dependencies_active")
+        return DependencyDecision(True)
+
+    @staticmethod
+    def _terminal_available_coverage(
+        task: Task,
+        dependencies: list[tuple[str, dict[str, object]]],
+    ) -> DependencyDecision:
+        states = [state for state, _ in dependencies]
+        if all(state == TaskState.SUCCESS.value for state in states):
+            return DependencyDecision(True)
+        if all(
+            state in {TaskState.SUCCESS.value, TaskState.PARTIAL_SUCCESS.value} for state in states
+        ) and all(
+            state == TaskState.SUCCESS.value or isinstance(manifest.get("missing_inputs"), list)
+            for state, manifest in dependencies
+        ):
+            return DependencyDecision(True)
+        coverage = task.input_manifest.get("coverage_manifest")
+        if not isinstance(coverage, dict):
+            return DependencyDecision(
+                False,
+                should_fail=True,
+                reason="terminal_available_requires_coverage_manifest",
+            )
+        usable = coverage.get("usable_inputs")
+        if "missing_inputs" not in coverage or not isinstance(usable, list):
+            return DependencyDecision(
+                False,
+                should_fail=True,
+                reason="terminal_available_requires_explicit_coverage",
+            )
+        if not usable:
+            return DependencyDecision(
+                False,
+                should_fail=True,
+                reason="terminal_available_no_usable_input",
+            )
+        return DependencyDecision(True)
+
+    async def _barrier_deadline_decision(
+        self,
+        session: AsyncSession,
+        task: Task,
+    ) -> DependencyDecision | None:
+        barrier_ids_raw = task.input_manifest.get("fanin_barriers", [])
+        if not isinstance(barrier_ids_raw, list):
+            return None
+        barrier_ids: list[uuid.UUID] = []
+        for value in barrier_ids_raw:
+            if isinstance(value, str):
+                try:
+                    barrier_ids.append(uuid.UUID(value))
+                except ValueError:
+                    continue
+        if not barrier_ids:
+            return None
+        barriers = list(
+            (
+                await session.execute(
+                    select(WorkflowBarrier).where(WorkflowBarrier.id.in_(barrier_ids))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if len(barriers) != len(barrier_ids):
+            return DependencyDecision(
+                False,
+                should_fail=True,
+                reason="fanin_barrier_missing",
+            )
+        for barrier in barriers:
+            if not barrier.sealed:
+                return DependencyDecision(False, reason="fanin_barrier_not_sealed")
+            deadline_reached = await session.scalar(
+                select(
+                    WorkflowBarrier.deadline_at.is_not(None)
+                    & (func.clock_timestamp() >= func.coalesce(barrier.deadline_at, func.now()))
+                )
+            )
+            if not deadline_reached:
+                return DependencyDecision(False, reason="fanin_barrier_waiting")
+            coverage = barrier.coverage_manifest
+            if "usable_inputs" not in coverage or "missing_inputs" not in coverage:
+                return DependencyDecision(
+                    False,
+                    should_fail=True,
+                    reason="fanin_barrier_missing_coverage_manifest",
+                )
+            usable_inputs = coverage.get("usable_inputs")
+            if not isinstance(usable_inputs, list) or not usable_inputs:
+                return DependencyDecision(
+                    False,
+                    should_fail=True,
+                    reason="fanin_barrier_no_usable_input",
+                )
+        return DependencyDecision(True)
+
+    async def _fail_for_dependencies(
+        self,
+        session: AsyncSession,
+        task: Task,
+        reason: str | None,
+    ) -> None:
+        if is_terminal_task_state(task.state):
+            return
+        ensure_task_transition(task.state, TaskState.FAILED)
+        task.state = TaskState.FAILED.value
+        task.control_reason = reason or "dependency_failed"
+        task.result_manifest = {
+            "failure": {
+                "code": "DEPENDENCY_UNAVAILABLE",
+                "reason": task.control_reason,
+                "retryable": False,
+                "side_effect_state": "none",
+            }
+        }
+        task.revision += 1
+        task.updated_at = datetime.now(UTC)
+        await session.flush()
+        await self._append_task_event(
+            session,
+            task,
+            EventTopic.TASK_FAILED,
+            attempt_no=await self._latest_attempt_no(session, task.id),
+            reason=task.control_reason,
+        )
+        await self._release_dependents(session, task.id)
+
+    async def _require_attempt_authority(
+        self,
+        session: AsyncSession,
+        task: Task | None,
+        attempt: TaskAttempt | None,
+        claim: ClaimedAttempt,
+    ) -> None:
+        if task is None:
+            raise TaskNotFound("task no longer exists")
+        if attempt is None:
+            raise AttemptNotFound("attempt no longer exists")
+        if task.dispatch_generation != claim.dispatch_generation:
+            raise StaleDispatchGeneration("dispatch generation is no longer current")
+        if task.control != TaskControl.NONE:
+            raise TaskControlRevoked(f"task control is {task.control}")
+        if task.state != TaskState.RUNNING:
+            raise InvalidTaskTransition(f"task is not RUNNING: {task.state}")
+        if attempt.state != AttemptState.RUNNING:
+            raise InvalidAttemptTransition(f"attempt is not RUNNING: {attempt.state}")
+        if attempt.fence != claim.fence:
+            raise StaleFence("attempt fence is no longer current")
+        max_fence = await session.scalar(
+            select(func.max(TaskAttempt.fence)).where(TaskAttempt.task_id == task.id)
+        )
+        if max_fence != claim.fence:
+            raise StaleFence("a newer attempt fence already exists")
+        lease_valid = await session.scalar(
+            select(func.clock_timestamp() < func.coalesce(TaskAttempt.lease_expires_at, func.now()))
+            .select_from(TaskAttempt)
+            .where(TaskAttempt.id == claim.attempt_id)
+        )
+        if not lease_valid:
+            raise LeaseExpired("attempt lease has expired")
+
+    async def _append_task_event(
+        self,
+        session: AsyncSession,
+        task: Task,
+        topic: EventTopic,
+        *,
+        attempt_no: int,
+        reason: str | None,
+    ) -> DomainEvent:
+        payload = TaskPayload(
+            task_id=task.id,
+            state=TaskState(task.state),
+            attempt_no=attempt_no,
+            progress=None if task.progress is None else float(task.progress),
+            reason=reason,
+        )
+        return await self.events.append(
+            session,
+            topic=topic,
+            object_id=task.id,
+            payload=payload.model_dump(mode="json"),
+        )
+
+    async def _refresh_workflow_run(
+        self,
+        session: AsyncSession,
+        task: Task,
+    ) -> None:
+        if task.workflow_run_id is None:
+            return
+        states = list(
+            (
+                await session.execute(
+                    select(Task.state).where(Task.workflow_run_id == task.workflow_run_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not states or not all(is_terminal_task_state(state) for state in states):
+            return
+        workflow_run = await session.scalar(
+            select(WorkflowRun).where(WorkflowRun.id == task.workflow_run_id).with_for_update()
+        )
+        if workflow_run is None:
+            return
+        if all(state == TaskState.SUCCESS.value for state in states):
+            workflow_run.state = "SUCCESS"
+        elif all(state == TaskState.CANCELLED.value for state in states):
+            workflow_run.state = "CANCELLED"
+        elif all(state in {TaskState.FAILED.value, TaskState.CANCELLED.value} for state in states):
+            workflow_run.state = "FAILED"
+        else:
+            workflow_run.state = "PARTIAL_SUCCESS"
+        workflow_run.updated_at = datetime.now(UTC)
+
+    async def _lock_task(self, session: AsyncSession, task_id: uuid.UUID) -> Task | None:
+        return await session.scalar(select(Task).where(Task.id == task_id).with_for_update())
+
+    @staticmethod
+    def _dispatch_payload(task: Task) -> dict[str, object]:
+        return {
+            "task_id": str(task.id),
+            "dispatch_generation": task.dispatch_generation,
+        }
+
+    @staticmethod
+    async def _latest_attempt_no(session: AsyncSession, task_id: uuid.UUID) -> int:
+        value = await session.scalar(
+            select(func.coalesce(func.max(TaskAttempt.attempt_no), 0)).where(
+                TaskAttempt.task_id == task_id
+            )
+        )
+        return int(value or 0)
+
+    @staticmethod
+    async def _attempt_numbers(
+        session: AsyncSession,
+        task_ids: list[uuid.UUID],
+    ) -> dict[uuid.UUID, int]:
+        if not task_ids:
+            return {}
+        rows = (
+            await session.execute(
+                select(TaskAttempt.task_id, func.max(TaskAttempt.attempt_no))
+                .where(TaskAttempt.task_id.in_(task_ids))
+                .group_by(TaskAttempt.task_id)
+            )
+        ).all()
+        return {task_id: int(attempt_no) for task_id, attempt_no in rows}
+
+    async def _get_task_by_idempotency_key(self, key: str) -> Task | None:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await uow.session.scalar(select(Task).where(Task.idempotency_key == key))
+            await uow.commit()
+            return task
+
+    async def _count_reruns(self, task_id: uuid.UUID) -> int:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            count = await uow.session.scalar(
+                select(func.count()).select_from(Task).where(Task.rerun_of_task_id == task_id)
+            )
+            await uow.commit()
+            return int(count or 0)
+
+    async def _rerun_by_request_key(
+        self,
+        source_task_id: uuid.UUID,
+        request_key: str,
+    ) -> Task | None:
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await uow.session.scalar(
+                select(Task).where(
+                    Task.rerun_of_task_id == source_task_id,
+                    Task.input_manifest["api_request_key"].astext == request_key,
+                )
+            )
+            await uow.commit()
+            return task
+
+
+def _encode_cursor(created_at: datetime, task_id: uuid.UUID) -> str:
+    raw = json.dumps(
+        [created_at.astimezone(UTC).isoformat(), str(task_id)],
+        separators=(",", ":"),
+    ).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        raw = base64.urlsafe_b64decode(padded)
+        timestamp, task_id = json.loads(raw)
+        return datetime.fromisoformat(timestamp).astimezone(UTC), uuid.UUID(task_id)
+    except (ValueError, TypeError, json.JSONDecodeError) as error:
+        raise InvalidTaskInput("invalid task cursor") from error
+
+
+__all__ = [
+    "ACTIVE_TASK_STATES",
+    "UNKNOWN_SIDE_EFFECT_REASON",
+    "ClaimRejected",
+    "ClaimedAttempt",
+    "DependencyDecision",
+    "HeartbeatResult",
+    "TaskDraft",
+    "TaskRuntime",
+    "TaskView",
+]

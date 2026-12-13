@@ -22,7 +22,7 @@ from finintel.auth.models import (
     SecurityViolation,
 )
 from finintel.config.models import Role
-from finintel.runtime import (
+from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
     RuntimeContext,

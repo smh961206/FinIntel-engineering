@@ -1,0 +1,9 @@
+{
+  "expired_attempts": 2,
+  "old_result": "rejected",
+  "safe_retries": 1,
+  "safe_task_generation": 2,
+  "unknown_side_effect_holds": 1,
+  "unknown_task_generation": 1,
+  "unknown_task_state": "RETRY_WAITING"
+}
