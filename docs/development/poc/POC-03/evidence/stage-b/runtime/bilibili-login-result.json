@@ -1,0 +1,40 @@
+{
+  "browser_version": "160.0.8195.19",
+  "completed_at": "2026-12-13T13:14:17.594529+00:00",
+  "cookie_count": 44,
+  "credential_values_logged": false,
+  "final_route": "https://www.bilibili.com/",
+  "identity": {
+    "auth_verified_by": "official_web_nav_api",
+    "identity_label": "股债汇三杀",
+    "platform_creator_id": "260295435"
+  },
+  "network": {
+    "browser_resources": 68,
+    "business_requests": 108,
+    "media_requests": 0,
+    "request_hosts": {
+      "api.bilibili.com": 14,
+      "data.bilibili.com": 54,
+      "hdaa.shuzilm.cn": 2,
+      "i0.hdslb.com": 11,
+      "i1.hdslb.com": 4,
+      "i2.hdslb.com": 3,
+      "passport.bilibili.cn": 1,
+      "passport.bilibili.com": 42,
+      "passport.biligame.com": 1,
+      "passport.huasheng.cn": 1,
+      "s1.hdslb.com": 39,
+      "www.bilibili.com": 4
+    },
+    "responses_by_status": {
+      "200": 171,
+      "302": 3
+    }
+  },
+  "platform": "bilibili",
+  "status": "AUTHORIZED",
+  "storage_state": "/state/sessions/bilibili-bilibili-2137589551.state.enc",
+  "storage_state_encrypted": true,
+  "target_url": "https://space.bilibili.com/2137589551"
+}

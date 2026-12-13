@@ -4,14 +4,16 @@
 
 ## 当前范围
 
-- 已完成：独立 Python/Playwright 容器、PlatformAdapter 候选接口、授权状态机、Fake 错误分类、限频、游标屏障、链接安全解析、能力矩阵和真实授权清单。
-- 默认关闭：任何真实平台网络访问和真实凭证读取。
+- 阶段A：独立 Python/Playwright 容器、PlatformAdapter 候选接口、授权状态机、Fake 错误分类、限频、游标屏障、链接安全解析和能力矩阵。
+- 阶段B：在用户明确授权范围内完成两平台真实扫码、AES-GCM Storage State、新容器恢复、目标身份和有限作品探测。
+- 阶段B未完成：直播媒体录制、图文/文章/分P/字幕、真实 Cookie 失效、权限不足和请求预算门禁。POC-03 不得标记 PASSED。
 - 不会实现：M1/M2 业务模块、平台写操作（关注/评论/点赞/投币/收藏）、验证码绕过、DRM/访问限制绕过、真实付费 AI。
 
 ## 可复现执行
 
 ```bash
 ./scripts/poc03_offline_check.sh /tmp/finintel-poc03-stage-a
+./scripts/poc03_stage_b_security_gate.sh /tmp/finintel-poc03-stage-b-security
 ```
 
 脚本构建由固定 Playwright 基础镜像 digest 派生的独立镜像，并在：
@@ -25,14 +27,29 @@
 
 条件下运行 Ruff、mypy、pytest、两个平台 Fake 契约、能力矩阵、参考资料门禁和 Chromium本地内容 smoke。
 
+安全门禁会构建 linux/arm64 测试镜像并运行 Docker Scout；仅当 High 和 Critical 均为 0 时才允许真实授权测试。
+
+真实页面执行器使用参数数组启动固定容器命令，不拼接 Shell 命令：
+
+```bash
+./scripts/poc03_stage_b_run.sh login bilibili TARGET CREDENTIAL_ID OUTPUT_DIR STATE_DIR
+./scripts/poc03_stage_b_run.sh resume bilibili TARGET CREDENTIAL_ID OUTPUT_DIR STATE_DIR
+./scripts/poc03_stage_b_run.sh publications douyin TARGET CREDENTIAL_ID OUTPUT_DIR STATE_DIR
+./scripts/poc03_stage_b_run.sh live-capture bilibili LIVE_URL CREDENTIAL_ID OUTPUT_DIR STATE_DIR MEDIA_DIR
+```
+
+`POC03_DETACH=1` 可让扫码流程在后台等待；二维码只在本地输出目录短暂存在，匹配成功后由程序删除。
+
 ## 参考代码门禁
 
 `fixtures/references.yaml` 固化 POC-00 的三个 reference commit 与复用门禁。`douyin-monitor` 无 LICENSE，禁止复制源码；`bili-video` 仅参考逻辑，不复制依赖或写操作；`DouyinLiveRecorder` 仅参考逻辑，禁止采用关闭 TLS、硬编码 Cookie 和 shell 字符串。
 
-## 真实阶段入口
+## 真实阶段结果
 
-[真实授权清单](../../docs/development/poc/POC-03/real-authorization-checklist.md) 必须先由用户逐项确认。未确认前：
+用户已确认 [真实授权清单](../../docs/development/poc/POC-03/real-authorization-checklist.md)。阶段B实机结果见：
 
-- CAP-01、CAP-02、CAP-07、AT-018：`BLOCKED`
-- CAP-11：`PARTIAL_PASS`，仅离线安全准备
-- 所有真实平台请求耗时、平台版本和协议兼容：`NOT_TESTED`
+- [阶段B实施结果](../../docs/development/poc/POC-03/evidence/stage-b/stage-b-summary.json)
+- [B站能力矩阵](../../docs/development/poc/POC-03/evidence/stage-b/matrices/bilibili.capability-matrix.md)
+- [抖音能力矩阵](../../docs/development/poc/POC-03/evidence/stage-b/matrices/douyin.capability-matrix.md)
+
+当前：CAP-01、CAP-02、CAP-07、CAP-11 为 `PARTIAL_PASS`，AT-018 为 `NOT_TESTED`，两平台请求预算门禁为 `FAIL`。

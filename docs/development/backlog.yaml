@@ -51,7 +51,7 @@ tasks:
   - CAP-11
   - AT-018
   approval: explicit_platform_authorization
-  status: blocked
+  status: in_progress
 - id: POC-04
   title: DeepSeek ASR与Provider能力
   depends_on:

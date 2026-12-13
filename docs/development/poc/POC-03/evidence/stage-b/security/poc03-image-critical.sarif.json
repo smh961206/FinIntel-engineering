@@ -1,0 +1,64 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "fullName": "Docker Scout",
+          "informationUri": "https://docker.com/products/docker-scout",
+          "name": "docker scout",
+          "rules": [
+            {
+              "id": "CVE-2026-144304",
+              "name": "OsPackageVulnerability",
+              "shortDescription": {
+                "text": "CVE-2026-144304: Improper Certificate Validation"
+              },
+              "helpUri": "https://scout.docker.com/v/CVE-2026-144304?s=github&n=certifi&t=pypi&vr=%3E%3D2019.03.09%2C%3C2026.10.18",
+              "help": {
+                "text": "Certifi versions before 2026.10.18 include the `emSign ECC Root CA - G3` root certificate in their bundled CA store. Eight eMudhra intermediate CA certificates that chain to this root have compromised private keys and the CA has revoked them. \n\nAn attacker with one of the compromised keys can issue valid-looking certificates for any hostname. If the attacker is also on-path, they can intercept or modify TLS traffic from clients that trust the certifi bundle. Examples include `requests`, `urllib3` and `pip`, and the Python.org macOS installer.\n\nCertifi 2026.10.18 removed all emSign roots from the bundle. Certifi 2026.10.19 restored the emSign roots that are not affected. Upgrade to 2026.10.19 or later, and rebuild container images that vendor certifi.\n",
+                "markdown": "> Certifi versions before 2026.10.18 include the `emSign ECC Root CA - G3` root certificate in their bundled CA store. Eight eMudhra intermediate CA certificates that chain to this root have compromised private keys and the CA has revoked them. \n\nAn attacker with one of the compromised keys can issue valid-looking certificates for any hostname. If the attacker is also on-path, they can intercept or modify TLS traffic from clients that trust the certifi bundle. Examples include `requests`, `urllib3` and `pip`, and the Python.org macOS installer.\n\nCertifi 2026.10.18 removed all emSign roots from the bundle. Certifi 2026.10.19 restored the emSign roots that are not affected. Upgrade to 2026.10.19 or later, and rebuild container images that vendor certifi.\n\n|                                                                                                                             |\n|Package                                                                                           pkg:pypi/certifi@2026.1.4  |\n|Affected range                                                                                    >=2019.03.09,<2026.10.18   |\n|Fixed version                                                                                     2026.10.18                 |\n|[[CVSS Score 9.1] [CVSS Vector CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N]]                             |\n"
+              },
+              "properties": {
+                "affected_version": ">=2019.03.09,<2026.10.18",
+                "cvssV3": 9.1,
+                "cvssV3_severity": "CRITICAL",
+                "cvssV3_vector": "CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N",
+                "fixed_version": "2026.10.18",
+                "purls": [
+                  "pkg:pypi/certifi@2026.1.4"
+                ],
+                "security-severity": "9.1",
+                "tags": [
+                  "CRITICAL"
+                ]
+              }
+            }
+          ],
+          "version": "1.28.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CVE-2026-144304",
+          "ruleIndex": 0,
+          "kind": "fail",
+          "level": "error",
+          "message": {
+            "text": "Vulnerability    :CVE-2026-144304                                                  \nSeverity         :CRITICAL                                                         \nPackage          :pkg:pypi/certifi@2026.1.4                                        \nAffected range   :>=2019.03.09,<2026.10.18                                         \nFixed version    :2026.10.18                                                       \nCVSS Score       :9.1                                                              \nCVSS Vector      :CVSS:4.0/AV:N/AC:H/AT:P/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N  \nEPSS Score       :0.003500                                                         \nEPSS Percentile  :0.305310                                                         \n"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/local/lib/python3.12/dist-packages/virtualenv-21.15.14.dist-info/sboms/virtualenv.cdx.json"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

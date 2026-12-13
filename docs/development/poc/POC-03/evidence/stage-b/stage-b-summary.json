@@ -1,0 +1,49 @@
+{
+  "task": "POC-03",
+  "status": "PARTIAL_PASS_WITH_REQUEST_BUDGET_FAILURE",
+  "completed_at": "2026-12-13T13:30:00Z",
+  "authorization_reference": "authorization.yaml",
+  "platforms": {
+    "bilibili": {
+      "authorized_target": "https://space.bilibili.com/2137589551",
+      "login": "PASS",
+      "container_restart": "PASS",
+      "identity": "PASS",
+      "live_room_observed": "OFFLINE_ON_DIRECT_ROOM_PAGE",
+      "live_media_recording": "NOT_TESTED",
+      "recent_videos_discovered": 5,
+      "video_pages_opened": 2,
+      "articles_tested": 0,
+      "image_text_tested": 0,
+      "request_budget": "FAIL"
+    },
+    "douyin": {
+      "authorized_target": "https://www.douyin.com/user/MS4wLjABAAAAz-Nssy-G6nNshJODTK3VpEpjWsH1pMHODDPexGS5K-D6EAo5iASK_qCGRb7M5Rbe",
+      "login": "PASS",
+      "container_restart": "PASS",
+      "identity": "PASS",
+      "publication_pages_observed": 3,
+      "recent_publications_discovered": 5,
+      "videos_with_real_detail_schema": 2,
+      "pinned_items_observed": 3,
+      "image_text_tested": 0,
+      "live_media_recording": "NOT_TESTED",
+      "request_budget": "FAIL"
+    }
+  },
+  "acceptance": {
+    "CAP-01": "PARTIAL_PASS",
+    "CAP-02": "PARTIAL_PASS",
+    "CAP-07": "PARTIAL_PASS",
+    "CAP-11": "PARTIAL_PASS",
+    "AT-018": "NOT_TESTED"
+  },
+  "safety": {
+    "image_high_critical_findings": 0,
+    "qr_screenshots_deleted": true,
+    "real_credentials_in_evidence": false,
+    "platform_write_operations": false,
+    "paid_ai_calls": false,
+    "retained_media_bytes": 0
+  }
+}

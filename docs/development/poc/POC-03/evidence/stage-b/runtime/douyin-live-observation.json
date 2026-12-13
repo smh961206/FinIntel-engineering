@@ -1,0 +1,10 @@
+{
+  "platform": "douyin",
+  "creator_id": "MS4wLjABAAAAz-Nssy-G6nNshJODTK3VpEpjWsH1pMHODDPexGS5K-D6EAo5iASK_qCGRb7M5Rbe",
+  "state": "UNKNOWN",
+  "evidence_kind": "NO_CONFIRMED_LIVE_SESSION_IN_AUTHORIZED_PROFILE_RESPONSE",
+  "stable_room_id_observed": false,
+  "media_requests_during_live_probe": 0,
+  "recording_started": false,
+  "limitation": "No separate authorized Douyin live URL or active live session was available."
+}

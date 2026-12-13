@@ -1,0 +1,33 @@
+version: "1.0"
+task: POC-03
+approved_at: "2026-12-13"
+platforms:
+  bilibili:
+    target: https://space.bilibili.com/2137589551
+    max_creators: 1
+  douyin:
+    target: https://www.douyin.com/user/MS4wLjABAAAAz-Nssy-G6nNshJODTK3VpEpjWsH1pMHODDPexGS5K-D6EAo5iASK_qCGRb7M5Rbe
+    max_creators: 1
+limits:
+  recent_publications_per_platform: 5
+  videos_per_platform: 2
+  image_text_per_platform: 2
+  applicable_articles_per_platform: 2
+  business_requests_per_platform: 300
+  live_recording_minutes: 15
+  media_bytes_total: 1073741824
+  media_retention_hours: 0
+  test_duration_hours: 2
+permissions:
+  manual_qr_login_by_user: true
+  browser_resource_requests: true
+  business_requests: true
+  media_streams: true
+prohibited:
+  platform_write_operations: true
+  access_control_bypass: true
+  drm_bypass: true
+  paid_ai_calls: true
+  plaintext_cookie_storage: true
+  credential_logging: true
+  disabled_tls_verification: true

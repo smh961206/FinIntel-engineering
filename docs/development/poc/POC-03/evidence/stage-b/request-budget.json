@@ -1,0 +1,26 @@
+{
+  "limit_per_platform": 300,
+  "measurement_policy": "Requests initiated by the authorized browser session. Early runs used all XHR/fetch as a conservative business-request measure; later runs split first-party platform API requests from auxiliary telemetry and static JSON.",
+  "bilibili": {
+    "saved_all_xhr_total": 777,
+    "additional_live_attempts_without_complete_metrics": 2,
+    "first_party_json_requests_in_three_saved_runs": 170,
+    "status": "FAIL",
+    "reason": "The conservative all-XHR total exceeded 300 and two failed live attempts did not have complete request accounting. All subsequent Bilibili requests stopped."
+  },
+  "douyin": {
+    "saved_all_xhr_total_including_early_probe": 574,
+    "first_party_business_requests_after_classifier_fix": 207,
+    "expired_login_attempts_without_complete_metrics": 1,
+    "status": "FAIL",
+    "reason": "The conservative total exceeded 300 and the early probe/expired QR attempt cannot be reconstructed under the final classifier. All subsequent Douyin requests stopped."
+  },
+  "media": {
+    "stream_bytes_retained": 0,
+    "retention_hours_observed": 0
+  },
+  "rate_limits": {
+    "http_429_observed": false,
+    "retry_after_observed": false
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "completed_at": "2026-12-13T13:15:32.781086+00:00",
+  "cookie_count": 55,
+  "credential_values_logged": false,
+  "final_route": "https://space.bilibili.com/2137589551",
+  "identity": {
+    "auth_verified_by": "official_web_nav_api",
+    "identity_label": "股债汇三杀",
+    "platform_creator_id": "260295435"
+  },
+  "network": {
+    "browser_resources": 60,
+    "business_requests": 50,
+    "json_routes": {
+      "https://api.bilibili.com/bapis/bilibili.api.ticket.v1.Ticket/GenWebTicket": 2,
+      "https://api.bilibili.com/x/internal/gaia-gateway/ExClimbCongLing": 1,
+      "https://api.bilibili.com/x/internal/gaia-gateway/ExGetAxe": 1,
+      "https://api.bilibili.com/x/kv-frontend/namespace/data": 7,
+      "https://api.bilibili.com/x/polymer/web-space/home/seasons_series": 1,
+      "https://api.bilibili.com/x/relation/stat": 1,
+      "https://api.bilibili.com/x/space/bangumi/follow/list": 1,
+      "https://api.bilibili.com/x/space/coin/video": 1,
+      "https://api.bilibili.com/x/space/like/video": 1,
+      "https://api.bilibili.com/x/space/masterpiece": 1,
+      "https://api.bilibili.com/x/space/navnum": 1,
+      "https://api.bilibili.com/x/space/notice": 1,
+      "https://api.bilibili.com/x/space/reservation": 1,
+      "https://api.bilibili.com/x/space/setting": 1,
+      "https://api.bilibili.com/x/space/upstat": 1,
+      "https://api.bilibili.com/x/space/v2/myinfo": 1,
+      "https://api.bilibili.com/x/space/wbi/acc/info": 1,
+      "https://api.bilibili.com/x/space/wbi/acc/relation": 1,
+      "https://api.bilibili.com/x/space/wbi/arc/search": 1,
+      "https://api.bilibili.com/x/space/wbi/article": 1,
+      "https://api.bilibili.com/x/v3/fav/folder/created/list": 1,
+      "https://api.bilibili.com/x/vip/ads/materials": 2,
+      "https://api.bilibili.com/x/web-interface/dynamic/entrance": 1,
+      "https://api.bilibili.com/x/web-interface/nav": 1,
+      "https://api.bilibili.com/x/web-interface/wbi/search/default": 1,
+      "https://api.bilibili.com/x/web-show/wbi/res/locs": 1,
+      "https://api.vc.bilibili.com/link_setting/v1/link_setting/get": 1,
+      "https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread": 1,
+      "https://api.vc.bilibili.com/x/im/web/msgfeed/unread": 1,
+      "https://i1.hdslb.com/bfs/polaris_web_conf/polaris/webcnf/event.cnf": 1,
+      "https://i1.hdslb.com/bfs/svg-next/BDC/arrow_expand_line/v4.json": 1,
+      "https://le3-api.game.bilibili.com/pc/game/entrance/notify": 1,
+      "https://passport.bilibili.com/x/passport-login/web/cookie/info": 1
+    },
+    "media_requests": 0,
+    "request_hosts": {
+      "api.bilibili.com": 34,
+      "api.vc.bilibili.com": 3,
+      "data.bilibili.com": 7,
+      "hdaa.shuzilm.cn": 2,
+      "i0.hdslb.com": 2,
+      "i1.hdslb.com": 31,
+      "le3-api.game.bilibili.com": 1,
+      "message.bilibili.com": 1,
+      "passport.bilibili.com": 1,
+      "s1.hdslb.com": 25,
+      "security.bilibili.com": 2,
+      "space.bilibili.com": 1
+    },
+    "responses_by_status": {
+      "200": 110
+    }
+  },
+  "page_title": "李大霄的个人空间-李大霄个人主页-哔哩哔哩视频",
+  "platform": "bilibili",
+  "status": "VALID_AFTER_BROWSER_AND_CONTAINER_RESTART",
+  "target_url": "https://space.bilibili.com/2137589551"
+}

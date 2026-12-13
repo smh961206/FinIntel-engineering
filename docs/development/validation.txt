@@ -135,3 +135,67 @@ Evidence:
 - scripts/poc03_offline_check.sh
 
 NOT RUN in POC-03: real Bilibili/Douyin authorization, QR login, session restart, Cookie expiry, identity, live media/protocol, content discovery, pagination, short-link resolution, actual platform latency/version, M1/M2.
+
+POC-03 Stage B update (2026-12-13)
+
+[User-authorized real platform scope]
+Bilibili target: https://space.bilibili.com/2137589551
+Douyin target: https://www.douyin.com/user/MS4wLjABAAAAz-Nssy-G6nNshJODTK3VpEpjWsH1pMHODDPexGS5K-D6EAo5iASK_qCGRb7M5Rbe
+Limits: 1 creator/platform, latest 5 works, 2 videos, 2 image-text and 2 applicable articles/platform,
+300 business requests/platform, 15 minutes live media, 1 GiB media, 0 hours media retention, 2 hours total.
+
+[Final image security gate] exit=0
+Image: finintel-poc03:stage-b sha256:c7202628c11529a6df852a532b72ac1c3c201168cedecce849f76ad18eaa085d
+Platform: linux/arm64; non-root UID/GID 10001; Chromium sandbox enabled.
+Initial finding: CVE-2026-144304 critical in unused base-image virtualenv/certifi.
+Remediation: remove unused virtualenv/pip/setuptools/GStreamer bad plugins; cryptography 50.0.2.
+Docker Scout High+Critical findings: 0.
+
+[Final offline regression] exit=0
+Ruff, format and mypy strict PASS.
+pytest: 29 passed, 11 subtests passed.
+Isolated read-only, network-none container PASS; no retained test container.
+
+[Original offline contracts]
+Current shared worktree includes uncommitted M0-02 ADR-014, while validate_final_design.py at
+this checkpoint still expects 13 ADRs; running in-place therefore exits 1 on that unrelated
+parallel change. The same checks were executed in a temporary detached worktree at HEAD
+`1ced117` without M0-02 uncommitted files:
+- validate_ai_contracts.py: exit 0
+- validate_runtime_contracts.py: exit 0
+- validate_final_design.py: exit 0, 13 ADRs, progress={in_progress:1, not_started:30, passed:4}
+- docker compose --env-file .env.example config --quiet: exit 0
+
+[Bilibili real tests]
+PASS: official QR login, official nav isLogin=true, encrypted storage state, new-container restart, target identity 2137589551.
+PARTIAL_PASS: latest five video IDs returned and two video pages opened; detailed part/subtitle schema not completed.
+OFFLINE_OBSERVED: live room 32770304 rendered "房间暂未开播"; HLS media request count 0.
+NOT_TESTED: live media recording/ADR-013 protocol, article/dynamic details, pagination, short link.
+FAIL: conservative request-budget accounting exceeded 300 and two failed live attempts were not fully journaled; further Bilibili calls stopped.
+
+[Douyin real tests]
+PASS: regenerated official QR login, encrypted storage state, new-container restart, target identity 李大霄.
+PASS: three publication pages observed; latest five records, cursor/has_more, three pinned items, and two real video detail schemas parsed.
+PARTIAL_PASS: profile/canonical link and latency measured.
+NOT_TESTED: live status/media, image-text, article, video parts/subtitles, real Cookie expiry/permission denial.
+FAIL: conservative all-XHR accounting exceeded 300 when early probe and expired QR attempt are included; further Douyin calls stopped.
+
+[Safety]
+No platform write operation, captcha/access-control/DRM bypass, TLS disablement, paid AI call, cookie logging or signed media URL logging.
+No media bytes retained. QR screenshots deleted after login. Temporary encrypted state and keys deleted after evidence extraction.
+
+[Acceptance]
+CAP-01 PARTIAL_PASS
+CAP-02 PARTIAL_PASS
+CAP-07 PARTIAL_PASS
+CAP-11 PARTIAL_PASS
+AT-018 NOT_TESTED
+POC-03 remains IN_PROGRESS; the request-budget and live-media gates prevent PASSED.
+
+Evidence:
+- docs/development/poc/POC-03/evidence/stage-b/
+- scripts/poc03_stage_b_security_gate.sh
+
+NOT RUN in POC-03 Stage B: real Cookie expiry/permission denial, valid live media/ADR-013 protocol,
+Bilibili article/dynamic/parts/subtitles/short-link, Douyin image-text/article/parts/subtitles,
+linux/amd64 platform runtime and long-duration platform testing.

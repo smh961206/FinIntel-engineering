@@ -1,0 +1,50 @@
+POC-03 Stage B command ledger
+Date: 2026-12-13 Asia/Shanghai
+
+[security gate]
+./scripts/poc03_stage_b_security_gate.sh /tmp/finintel-poc03-security-final-20261213
+exit=0
+image=sha256:c7202628c11529a6df852a532b72ac1c3c201168cedecce849f76ad18eaa085d
+platform=linux/arm64
+high_critical_findings=0
+
+[baseline finding and remediation]
+initial Critical: CVE-2026-144304 via base-image virtualenv certifi 2026.1.4.
+remediated image also removed unused setuptools, pip maintenance tooling and GStreamer bad plugins.
+final Docker Scout High/Critical scan: zero findings.
+
+[Bilibili]
+official login: user scanned official Bilibili QR.
+official nav API: isLogin=true.
+encrypted storage state: AES-256-GCM, file and key mode 0600.
+new container restart: PASS.
+target creator: 2137589551.
+direct live room: 32770304 displayed "房间暂未开播".
+HLS media requests: 0; no media recording performed.
+recent video IDs discovered: 5.
+two video pages opened; detailed part/subtitle schema was not captured.
+
+[Douyin]
+official login: user scanned a regenerated official Douyin QR after the first QR expired.
+encrypted storage state: AES-256-GCM, file and key mode 0600.
+new container restart: PASS.
+target creator: 李大霄.
+publication pages observed: 3.
+recent publications discovered: 5.
+pinned items observed: 3.
+real video detail responses parsed: 2.
+image-text/article/live-media samples: not present in authorized recent set.
+
+[request budget]
+The final classifier separates first-party business API calls, browser resources,
+auxiliary telemetry and media. Early all-XHR accounting and incomplete QR/live attempts
+cannot be reconstructed consistently. The conservative totals exceeded 300 for both
+platforms, so POC-03 Stage B is NOT a request-budget PASS and all further platform
+requests stopped.
+
+[cleanup]
+QR screenshots deleted after successful login.
+No media stream bytes retained.
+Temporary encrypted state, key and sanitized runtime workspace removed after evidence extraction.
+No platform write operation was invoked.
+No paid AI API was called.

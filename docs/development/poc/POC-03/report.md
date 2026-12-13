@@ -2,17 +2,18 @@
 
 - 任务：POC-03
 - 日期：2026-12-13
-- 归档前 HEAD：`6ff7dd2`（保留并行 M0 工作树改动；POC-03 不修改 M0 代码）
+- 阶段A提交：`038bf79`
+- 阶段B归档前 HEAD：`1ced117`（并行 M0-01 安全门禁提交；POC-03 不修改 M0/M0-02 代码）
 - 关联架构：ARCH-10、15～23、28、67、71～73、76、78、80、81、83
 - 关联验收：CAP-01、CAP-02、CAP-07、CAP-11、AT-018
 - 阶段A：离线 Fake、Adapter 契约、安全状态机、限频、游标、能力矩阵和容器环境
-- 阶段B：真实授权、真实登录/采集、真实请求耗时和平台版本均未执行
+- 阶段B：已完成两平台真实扫码登录、加密状态保存、新容器恢复、目标解析和有限作品探测
 
-POC-03 当前状态为 **BLOCKED（等待显式平台授权）**。阶段A离线准备通过，但真实平台能力没有 PASS 证据。
+POC-03 当前状态为 **IN_PROGRESS / PARTIAL_PASS**。真实登录和恢复已通过，但请求预算保守口径失败、直播媒体未取得、图文/文章/分P/字幕和 Cookie 失效仍未完成，不得标记 POC-03 PASSED。
 
-## 1. 授权边界
+## 1. 阶段A授权边界（历史）
 
-用户尚未提供阶段B所需的：
+阶段A执行时用户尚未提供阶段B所需的：
 
 - 允许测试的平台；
 - 账号由用户本人控制并允许主动扫码；
@@ -21,6 +22,8 @@ POC-03 当前状态为 **BLOCKED（等待显式平台授权）**。阶段A离线
 - 测试数据保存和删除策略。
 
 阶段A没有访问 B站或抖音网络、没有打开官方登录页、没有读取 Cookie/API Key，也没有调用付费 AI。
+
+阶段B随后由用户明确批准：每个平台 1 位博主、最近 5 条作品、2 条视频、2 条图文、2 篇适用文章、300 次业务请求、直播最多 15 分钟、媒体总量 1 GiB、媒体保留 0 小时、总时长最多 2 小时。完整记录见 `evidence/stage-b/authorization.yaml`。
 
 ## 2. 阶段A结果
 
@@ -101,37 +104,35 @@ Fake Transport 只返回显式合成 DTO，并记录 operation、参数和本地
 
 | ID | 状态 | 说明 |
 |---|---|---|
-| CAP-01 | **BLOCKED** | 离线授权状态机 PASS；真实官方登录页、二维码、Storage State恢复和身份校验未授权 |
-| CAP-02 | **BLOCKED** | Fake LIVE/OFFLINE/UNKNOWN 映射 PASS；真实直播状态、耗时和误判率未测试 |
-| CAP-07 | **BLOCKED** | Fake分页/置顶/增量/失败游标屏障 PASS；真实分页、历史回填、文章/分P/短链未测试 |
-| CAP-11 | **PARTIAL_PASS** | 离线链接策略、Cryptography、SecretStr、无平台写接口、Chromium sandbox通过；真实凭证和权限仍未验证 |
-| AT-018 | **BLOCKED** | Fake Cookie失效状态机 PASS；真实 Cookie失效、重新扫码和平台响应未测试 |
+| CAP-01 | **PARTIAL_PASS** | 两平台真实扫码、官方登录校验、AES-GCM Storage State 和新容器恢复通过；真实过期/撤销未测 |
+| CAP-02 | **PARTIAL_PASS** | B站空间提示与实际房间状态已区分，房间页明确未开播；抖音当前直播会话未取得，P95 未测 |
+| CAP-07 | **PARTIAL_PASS** | 抖音 3 页、游标、置顶和 2 条视频详情通过；B站仅取得最近 5 个视频 ID，文章/图文/分P未完成 |
+| CAP-11 | **PARTIAL_PASS** | 最终镜像 High/Critical 为 0，真实 Cookie 密文保存且未进日志、sandbox 开启、无平台写操作；真实权限和过期未测 |
+| AT-018 | **NOT_TESTED** | 为避免破坏真实授权，未故意使有效 Cookie 失效；没有受限目标可安全验证 403 |
 
 Fake 结果只验证本地接口和错误路径，不替代任何真实平台能力。
 
-## 7. 阶段B执行前请求
+## 7. 阶段B执行边界与未完成项
 
-需要用户明确确认 [真实授权清单](real-authorization-checklist.md) 中的平台、账号归属、内容范围、请求上限、媒体字节、测试时长和留存策略。确认后也只能设置更严格频率，不能绕过验证码、访问限制或 DRM。
+用户已确认 [真实授权清单](real-authorization-checklist.md) 中的平台、账号、内容范围和资源限制。本次仍未能形成完整验收：
 
-阶段B需分别验证：
+- B站目标直播间明确显示“房间暂未开播”，没有取得真实媒体流，ADR-013 实际协议兼容未测。
+- B站最近 5 条均为视频；文章计数存在，但未进入首屏最近 5 条。此次受请求预算失败影响，未继续访问文章或动态。
+- 抖音最近 5 条均为视频，没有授权范围内可验证的图文、文章、分P或字幕样本。
+- 没有故意撤销真实 Cookie，也没有访问无权限目标，因此 Cookie 失效及权限不足仍未测。
+- 早期探针把全部 XHR 计为业务请求，且两次过期/失败尝试未完整记账。已保存的保守口径在 B站为 777、抖音为 574，超过每平台 300；因此请求预算门禁判为 FAIL，并立即停止后续平台请求。
 
-- 官方登录页和完成识别的二维码流程；
-- 加密 Storage State 及浏览器/容器重启恢复；
-- Cookie 失效、权限不足与网络错误分类；
-- 博主身份、直播状态及授权媒体；
-- ADR-013 单上游 6 秒 TS Spool 的实际协议兼容；
-- 视频、图文、文章、文字动态、分P和字幕；
-- 历史分页、增量游标、置顶、短链和链接导入；
-- 每项真实请求耗时、平台版本和限制。
+该预算失败不能由“分离后的第一方 API 计数较低”抵消，POC-03 不得标记 PASSED。后续复测需要用户重新批准独立请求预算，并采用在发出请求前拦截和硬停止的统一计数器。
 
 ## 8. 复现与清理
 
 ```bash
 ./scripts/poc03_offline_check.sh /tmp/finintel-poc03-stage-a
 ./scripts/poc03_code_checks.sh
+./scripts/poc03_stage_b_security_gate.sh /tmp/finintel-poc03-stage-b-security
 ```
 
-输出目录保存容器 summary、两平台矩阵、pytest/Ruff/mypy原始输出、reference audit 和浏览器 smoke。容器通过网络无连接、只读根和 tmpfs 运行；完成后脚本删除容器。没有数据库迁移或生产数据变更，回滚为撤销本任务提交。
+输出目录保存容器 summary、两平台矩阵、pytest/Ruff/mypy原始输出、reference audit、浏览器 smoke 和最终镜像漏洞扫描。离线容器通过 `network=none`、只读根和 tmpfs 运行；安全门禁只构建和扫描镜像，不访问平台。没有数据库迁移或生产数据变更，回滚为撤销本任务提交。
 
 ## 9. 证据索引
 
@@ -147,4 +148,54 @@ Fake 结果只验证本地接口和错误路径，不替代任何真实平台能
 - `evidence/security-scan.txt`
 - 两平台 JSON/Markdown 能力矩阵
 - `real-authorization-checklist.md`
+- `stage-b-adr-recommendations.md`
 - `evidence/MANIFEST.sha256`
+- `evidence/stage-b/authorization.yaml`
+- `evidence/stage-b/stage-b-summary.json`
+- `evidence/stage-b/request-budget.json`
+- `evidence/stage-b/credential-storage-check.json`
+- `evidence/stage-b/runtime/`
+- `evidence/stage-b/matrices/`
+- `evidence/stage-b/security/final/`
+- `evidence/stage-b/container/`
+
+## 10. 阶段B实机结果
+
+### 安全门禁
+
+基线测试镜像检出 1 个 Critical：`CVE-2026-144304`，来自 Playwright 基础镜像中未使用的 `virtualenv 21.15.14` 所携带 `certifi 2026.1.4`。修复包括：
+
+- 移除基础镜像中未使用的 `virtualenv`、setuptools、pip 维护工具和 GStreamer bad plugins。
+- 将 POC 使用的 `cryptography` 从 `46.0.7` 升级并锁定到 `50.0.2`。
+- 对最终镜像 `sha256:c7202628...aa085d` 执行 Docker Scout High/Critical 扫描，结果为 0。
+
+真实 Cookie 保存于 AES-256-GCM 密文文件，密钥单独保存，均为 `0600`；证据目录未发现 Cookie 值或带查询参数的签名 URL。扫码成功后二维码截图删除，测试结束后临时密文、密钥和媒体目录删除。
+
+### B站
+
+- 用户主动扫码完成官方登录；官方 nav 返回 `isLogin=true`。
+- 新容器解密 Storage State 后会话仍有效，目标空间解析为李大霄 `2137589551`。
+- 空间 API 找到最近 5 个视频 ID，并打开 2 个视频页。
+- 直接打开直播房间 `32770304`，页面明确显示“房间暂未开播”，HLS 请求数为 0。
+- 空间加载约 `10800 ms`；两条视频页导航约 `9071 ms`、`8781 ms`。
+- 由于请求预算失败，停止访问文章、动态、分 P、字幕和短链。
+
+### 抖音
+
+- 首次二维码过期后按用户提示重新生成；第二次由用户主动扫码成功。
+- 新容器解密 Storage State 后目标主页仍可访问，解析为李大霄。
+- 作品流观察到 3 个响应页，得到最近 5 条作品、3 条置顶旧内容、`has_more` 和游标。
+- 最近 5 条均为视频；其中 2 条真实视频详情返回 `aweme_detail` 和视频元数据。
+- 主页滚动 3 页约 `20908 ms`；两条视频页导航约 `8614 ms`、`7807 ms`。
+- 最近作品没有图文、文章、分P或字幕样本；当前直播会话没有形成可监控目标。
+
+### 请求预算失败
+
+本阶段未通过请求预算门禁：
+
+| 平台 | 保守全 XHR 已记录数 | 额外未完整记账尝试 | 结论 |
+|---|---:|---:|---|
+| B站 | 777 | 2 次失败直播页尝试 | FAIL |
+| 抖音 | 574（含早期探针） | 1 次过期扫码尝试 | FAIL |
+
+后续实现必须在发起请求前执行硬预算和平台级并发拦截，而不是在响应后再统计。该失败不改变已批准的 ARCH-15～23，但需要在不扩大架构范围的前提下补充测试工具约束。

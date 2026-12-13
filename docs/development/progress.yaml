@@ -1,5 +1,5 @@
-version: '1.8'
-note: POC-00, POC-01 and POC-02 completed; ADR-013 accepted; POC-03 Stage A is offline-ready and blocked pending explicit platform authorization; M0-01 passed on linux/arm64 with zero Critical/High findings.
+version: '1.9'
+note: POC-00, POC-01 and POC-02 completed; ADR-013 accepted; POC-03 Stage A passed and Stage B executed with partial platform evidence but failed request-budget and live-media gates; M0-01 passed on linux/arm64 with zero Critical/High findings.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -104,7 +104,7 @@ tasks:
       - Runtime was executed on linux/arm64 only; linux/amd64 has recorded digests but no runtime execution.
       - No 72-hour, extension upgrade, Procrastinate upgrade, backup restore or real paid side-effect test.
   POC-03:
-    status: blocked
+    status: in_progress
     evidence:
       - poc/POC-03/README.md
       - poc/POC-03/pyproject.toml
@@ -112,9 +112,11 @@ tasks:
       - poc/POC-03/fixtures/references.yaml
       - scripts/poc03_offline_check.sh
       - scripts/poc03_code_checks.sh
+      - scripts/poc03_stage_b_security_gate.sh
       - docs/development/poc/POC-03/report.md
       - docs/development/poc/POC-03/environment.yaml
       - docs/development/poc/POC-03/real-authorization-checklist.md
+      - docs/development/poc/POC-03/stage-b-adr-recommendations.md
       - docs/development/poc/POC-03/evidence/stage-a-summary.json
       - docs/development/poc/POC-03/evidence/container-summary.json
       - docs/development/poc/POC-03/evidence/bilibili.capability-matrix.json
@@ -125,22 +127,46 @@ tasks:
       - docs/development/poc/POC-03/evidence/pytest.txt
       - docs/development/poc/POC-03/evidence/security-scan.txt
       - docs/development/poc/POC-03/evidence/real-authorization-blocker.json
+      - docs/development/poc/POC-03/evidence/stage-b/authorization.yaml
+      - docs/development/poc/POC-03/evidence/stage-b/environment.yaml
+      - docs/development/poc/POC-03/evidence/stage-b/stage-b-summary.json
+      - docs/development/poc/POC-03/evidence/stage-b/request-budget.json
+      - docs/development/poc/POC-03/evidence/stage-b/credential-storage-check.json
+      - docs/development/poc/POC-03/evidence/stage-b/matrices/bilibili.capability-matrix.json
+      - docs/development/poc/POC-03/evidence/stage-b/matrices/douyin.capability-matrix.json
+      - docs/development/poc/POC-03/evidence/stage-b/security/final/image-critical-high.sarif.json
+      - docs/development/poc/POC-03/evidence/stage-b/runtime/bilibili-login-result.json
+      - docs/development/poc/POC-03/evidence/stage-b/runtime/bilibili-resume-result.json
+      - docs/development/poc/POC-03/evidence/stage-b/runtime/bilibili-publication-probe.json
+      - docs/development/poc/POC-03/evidence/stage-b/runtime/douyin-login-result.json
+      - docs/development/poc/POC-03/evidence/stage-b/runtime/douyin-resume-result.json
+      - docs/development/poc/POC-03/evidence/stage-b/runtime/douyin-publication-probe.json
     stage_a:
       status: passed_offline_fake_container
       platform_adapters: bilibili_and_douyin
       container: linux_arm64_nonroot_readonly_network_none_chromium_sandbox
-      tests: pytest_25_plus_11_subtests
+      tests: pytest_29_plus_11_subtests
+    stage_b:
+      status: partial_pass_with_request_budget_failure
+      image_digest: sha256:c7202628c11529a6df852a532b72ac1c3c201168cedecce849f76ad18eaa085d
+      security_gate: high_and_critical_zero
+      platforms: bilibili_and_douyin
+      login_and_container_restart: passed
+      request_budget: failed_conservative_all_xhr_accounting
+      live_media: not_tested_no_active_live_stream
     acceptance:
-      CAP-01: blocked_pending_real_official_login_qr_storage_state_and_identity
-      CAP-02: blocked_pending_real_live_status_requests
-      CAP-07: blocked_pending_real_publication_pagination_cursor_and_content_types
-      CAP-11: partial_pass_offline_link_secret_browser_controls_real_permissions_untested
-      AT-018: blocked_pending_real_cookie_expiry_and_rescan
+      CAP-01: partial_pass_real_login_encrypted_state_restart_identity_expiry_not_tested
+      CAP-02: partial_pass_bilibili_room_offline_observed_douyin_live_not_tested
+      CAP-07: partial_pass_douyin_three_pages_pinned_two_video_details_bilibili_recent_ids_only
+      CAP-11: partial_pass_security_scan_zero_high_critical_encrypted_state_no_writes_expiry_permissions_untested
+      AT-018: not_tested_real_cookie_expiry_and_permission_denied
     limitations:
-      - No explicit authorization was provided for platform accounts, content scope, request count/concurrency, test duration, media bytes or retention.
-      - Fake capability contracts are not real platform evidence; both matrices contain zero real PASS rows.
-      - Real request latency and platform version remain NOT_TESTED.
-      - Public URL parsing passed offline, but short-link resolution and platform responses were not remotely tested.
+      - Both platforms completed real QR login, encrypted storage state and new-container resume; real Cookie expiry and permission denial remain untested.
+      - Bilibili direct live room showed room offline and produced no HLS request; Douyin authorized recent set contained no live/image-text/article sample.
+      - Bilibili returned the five most recent video IDs; detailed parts/subtitles and article/dynamic pages were not completed.
+      - Douyin observed three publication response pages, cursor, pinned items and two real video detail schemas; no image-text/article/parts/subtitles sample was present.
+      - Conservative all-XHR request totals exceeded 300 for both platforms and some failed attempts were not fully accounted; request-budget gate is FAIL and no further platform calls were made.
+      - The final linux/arm64 image has zero High/Critical findings; linux/amd64 and long-duration platform behavior remain for M5-03/M5-04.
   POC-04:
     status: not_started
     evidence: []

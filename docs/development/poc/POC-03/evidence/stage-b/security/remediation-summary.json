@@ -1,0 +1,35 @@
+{
+  "scanner": "Docker Scout CLI 1.28.0",
+  "severity_gate": ["HIGH", "CRITICAL"],
+  "baseline": {
+    "critical": 1,
+    "finding": "CVE-2026-144304",
+    "component": "certifi 2026.1.4 referenced by base-image virtualenv 21.15.14",
+    "evidence": "poc03-image-critical.sarif.json"
+  },
+  "intermediate": {
+    "critical": 0,
+    "high": 5,
+    "components": [
+      "cryptography 46.0.7",
+      "setuptools 70.3.0",
+      "gst-plugins-bad1.0 1.24.2"
+    ],
+    "evidence": [
+      "poc03-image-high-remediated.sarif.json",
+      "poc03-image-critical-high-v2.sarif.json"
+    ]
+  },
+  "final": {
+    "high": 0,
+    "critical": 0,
+    "image_id": "sha256:c7202628c11529a6df852a532b72ac1c3c201168cedecce849f76ad18eaa085d",
+    "evidence": "final/image-critical-high.sarif.json"
+  },
+  "remediation": [
+    "remove unused virtualenv and its bundled SBOM",
+    "remove unused pip/setuptools maintenance tooling",
+    "purge unused GStreamer bad plugins",
+    "upgrade and lock cryptography 50.0.2"
+  ]
+}

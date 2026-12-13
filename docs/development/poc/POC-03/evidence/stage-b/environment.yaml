@@ -1,0 +1,27 @@
+date: "2026-12-13"
+host_architecture: arm64
+container_platform: linux/arm64
+image:
+  tag: finintel-poc03:stage-b
+  id: sha256:c7202628c11529a6df852a532b72ac1c3c201168cedecce849f76ad18eaa085d
+  repo_digest: sha256:c7202628c11529a6df852a532b72ac1c3c201168cedecce849f76ad18eaa085d
+runtime:
+  uid: 10001
+  gid: 10001
+  root_filesystem: read-only
+  cap_drop: ALL
+  no_new_privileges: true
+  pids_limit: 512
+  memory_limit: 2g
+  cpus: 2
+  chromium_sandbox: enabled
+  platform_network_enabled_only_during_authorized_session: true
+software:
+  python: 3.12.3
+  playwright: 1.66.0
+  chromium: 160.0.8195.19
+  cryptography: 50.0.2
+security:
+  scanner: docker-scout-cli 1.28.0
+  severity_gate: HIGH,CRITICAL
+  findings: 0
