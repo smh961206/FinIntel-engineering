@@ -1,6 +1,7 @@
 # FinIntel 数据字典 V1.0
-状态：已由 M0-02 正式 ORM/Alembic 落地。73 张基础表与 7 张 runtime/修复表合计
-80 张业务表；`procrastinate` schema 的 4 张框架表由官方迁移单独管理，不计入本数。
+状态：已由 M0-02 正式 ORM/Alembic 落地，并由 M0-03 增加本地会话表。73 张基础表、
+7 张 runtime/修复表与 2 张会话表合计 82 张业务表；`procrastinate` schema 的 4 张框架表
+由官方迁移单独管理，不计入本数。
 未标 NOT NULL 的字段可为空（未知不等于零）。`id` 为 UUID，所有时刻为 timestamptz；
 金额用 numeric；状态的完整转换规则在后续工作流阶段锁定。
 
@@ -975,6 +976,34 @@
 | `manifest` | `jsonb NOT NULL DEFAULT '{}'` | 数据库版本、文件哈希及外部备份位置 |
 | `finished_at` | `timestamptz` | 完成时间 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
+
+## local_sessions — 本地同源会话摘要
+| 字段 | SQL 类型及约束 | 语义 |
+|---|---|---|
+| `id` | `uuid PRIMARY KEY DEFAULT gen_random_uuid()` | 会话内部ID |
+| `token_key_id` | `text NOT NULL` | HMAC Session key版本 |
+| `token_hash` | `bytea NOT NULL UNIQUE` | 高熵 Cookie token的HMAC摘要 |
+| `csrf_hash` | `bytea NOT NULL` | 当前CSRF token的SHA-256摘要 |
+| `authenticated` | `boolean NOT NULL DEFAULT false` | 是否为已认证会话 |
+| `password_authenticated` | `boolean NOT NULL DEFAULT false` | 是否通过Argon2id密码登录 |
+| `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 |
+| `last_seen_at` | `timestamptz NOT NULL` | 最近有效访问 |
+| `idle_expires_at` | `timestamptz NOT NULL` | 闲置到期 |
+| `absolute_expires_at` | `timestamptz NOT NULL` | 绝对到期 |
+| `revoked_at` | `timestamptz` | 注销/轮换撤销时间 |
+| `replaced_by_id` | `uuid REFERENCES local_sessions(id)` | 登录轮换后的新会话 |
+
+表级约束：`idle_expires_at <= absolute_expires_at`；原始 Session token、CSRF token 和密码
+均不写入数据库。
+
+## login_throttle — 本地登录失败限速
+| 字段 | SQL 类型及约束 | 语义 |
+|---|---|---|
+| `scope` | `text PRIMARY KEY CHECK (scope='local')` | 单用户本地作用域 |
+| `failure_count` | `integer NOT NULL DEFAULT 0 CHECK >=0` | 当前窗口失败次数 |
+| `window_started_at` | `timestamptz` | 失败窗口起点 |
+| `blocked_until` | `timestamptz` | 限速截止 |
+| `updated_at` | `timestamptz NOT NULL DEFAULT now()` | 最近更新 |
 
 ## task_dispatch_generations — 不可变投递代次登记
 | 字段 | SQL 类型及约束 | 语义 |

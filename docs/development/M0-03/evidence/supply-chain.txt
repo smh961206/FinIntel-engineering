@@ -1,0 +1,6 @@
+./scripts/audit_dependencies.sh
+No known vulnerabilities found
+./scripts/generate_license_inventory.sh
+created path: /Users/shenminghui/FinIntel-engineering/docs/development/supply-chain/reports/python-licenses.csv
+PASS: 许可证策略允许当前依赖；Node 许可证类型 8 个
+./scripts/generate_sbom.sh

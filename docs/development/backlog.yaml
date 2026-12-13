@@ -138,7 +138,7 @@ tasks:
   - SEC-02
   - SEC-09
   approval: offline
-  status: not_started
+  status: passed
 - id: M0-04
   title: 任务运行时和SSE骨架
   depends_on:

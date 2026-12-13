@@ -25,3 +25,24 @@ PostgreSQL client 17.12 包版本，以 UID 10001 运行，仅提供 `psql/pg_du
 通用 backend runtime 仍不含 FFmpeg 或 PostgreSQL 客户端工具，Collector 保留 FFmpeg。
 当前四个最终镜像的完整扫描为 0 Critical/0 High，且没有漏洞例外或 VEX。migrate/recover、
 正式应用入口和安全启动链尚未实现，因此不能执行完整 Compose 启动或发布。
+
+## M0-03 Fake 部署状态
+
+`compose.yaml` 已成为实际可启动配置：
+
+- 常驻：web、api、collector、worker、scheduler、db；一次性：migrate、recover。
+- 启动顺序实际验证为 DB health → migrate → recover → API/Collector/Worker/Scheduler →
+  web。migrate 失败时所有下游服务不会启动。
+- 仅 web 通过 `127.0.0.1:${FININTEL_PORT}:8080` 发布。frontend/database 网络保持
+  `internal: true`；Web 额外连接仅用于发布端口的最小 `edge` 网络。DB/API 无 host port。
+- 所有应用容器 UID/GID 10001、只读根、cap-drop ALL、no-new-privileges 和 tmpfs。
+  Collector 保留 Playwright Chromium Sandbox 与 FFmpeg；Fake 模式不启动真实采集。
+- API `/api/v1/health` 报告 liveness、config、database、schema、82 张业务表、
+  fake/paid/capture/remote 开关和 `business_runtime=not_implemented`。健康不等同真实业务可用。
+- worker/collector/scheduler 使用非秘密 heartbeat 表示 Fake 进程存活；healthcheck 独立校验
+  heartbeat、数据库/schema 与 Fake 开关。
+- migrate 使用正式 Alembic、Procrastinate 官方迁移和 grants；四张 Procrastinate 表完整时
+  幂等跳过，部分 schema 则 fail closed。
+
+真实采集、付费 AI、金融工具、正式业务 SSE 和业务 API 仍关闭。M0-03 的 Compose 是
+Fake/基础设施验证，不是产品功能上线。

@@ -2,9 +2,9 @@ openapi: 3.1.1
 info:
   title: FinIntel API
   version: 0.5.0-draft
-  description: Contract proposal; all non-public routes require same-origin session including local mode; no real service
-    implemented. Request/response resource DTOs are proposed API projection, not table columns. Provider-specific and
-    kind-specific payloads require domain validation.
+  description: M0-03 implements health and local same-origin session/login/logout. Remaining routes are approved
+    contract projections and return 404 until their owning milestone. Request/response DTOs are API projections, not
+    table columns; provider-specific and kind-specific payloads require domain validation.
 servers:
 - url: /api/v1
 security:

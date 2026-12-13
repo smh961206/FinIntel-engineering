@@ -1,0 +1,12 @@
+0b18594c076df2bb4ad7ec93f5f55589c0c3f18e7b9de30d4163cceabc5df88f  ./compose-config.txt
+252c169d61b7c090f6493495cfe7b14ae13d656362589f0c834d56b965263046  ./compose-gate.txt
+e37a295f942cde944cd8ff88b5b0366e60bf311c2d3c2274bb2a33073daeb9b0  ./compose-logs.txt
+2f295fd99d3a565e4a3a9c744e6ef9731ca2f603c46ad534423d02c1df70e398  ./compose-summary.json
+f6844fb6886c2c2f39b0f3874791c7d7a18f77bf7b9f6fb93bb3a591bbf5b0ca  ./database-integration.txt
+3da809f67ac77da5cd5e30e7272e3f0c1f0e768b8d9e7385384d590db6c149f7  ./make-check.txt
+6f4f40417c68c180062e87d667e47c1941ed50562ed0c0b61f367691ceae736f  ./migration-failure.txt
+e533fccb2b9d3565d8e65fe81e0cc35159aea8aa6626c9ed936c8c3c2e9ab8d6  ./release-check.txt
+3c84f23aac7397b7a6bd34ee1ab5b67668eff359123a340a4001a4befd00f369  ./schema-inventory.json
+cbb14c833130b7f68adf4222d501b8b5bca77755379b66d0cb9cb563a2a72710  ./secret-missing.txt
+6d089acf05f30bfea9e6b198379ed68f94529f6f621ae29559fc017aeb0c6a6e  ./secret-wrong-mode.txt
+22ed2261c110538c2698237bec4a261bb3b323408ad17669cce61f9009fadb4a  ./supply-chain.txt

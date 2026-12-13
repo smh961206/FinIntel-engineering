@@ -1,49 +1,68 @@
-# FinIntel V1.0 DESIGN TEMPLATE — backend, frontend and lockfiles not yet implemented.
-# Never run on production before POC, review, secret provisioning and migration implementation.
 name: finintel
+
 x-logging: &logging
   driver: json-file
-  options: {max-size: "20m", max-file: "5"}
+  options:
+    max-size: "20m"
+    max-file: "5"
+
 x-app: &app
+  image: finintel-backend:${FININTEL_IMAGE_TAG:-linux-arm64}
   build:
     context: .
     dockerfile: deploy/docker/backend.Dockerfile
     target: runtime
-    args: &build-args
-      PYTHON_IMAGE: ${FININTEL_PYTHON_IMAGE:?copy .env.example and review}
+    args:
+      PYTHON_IMAGE: ${FININTEL_PYTHON_IMAGE:?set verified image}
       UV_IMAGE: ${FININTEL_UV_IMAGE:?set verified image}
       PLAYWRIGHT_IMAGE: ${FININTEL_PLAYWRIGHT_IMAGE:?set verified image}
   init: true
   user: "10001:10001"
   read_only: true
   cap_drop: [ALL]
-  security_opt: [no-new-privileges:true]
-  tmpfs: ["/tmp:rw,noexec,nosuid,size=512m", "/home/finintel:rw,nosuid,uid=10001,gid=10001,mode=0700,size=128m"]
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=512m
+    - /home/finintel:rw,nosuid,uid=10001,gid=10001,mode=0700,size=128m
   restart: unless-stopped
-  stop_grace_period: 90s
+  stop_grace_period: 30s
   logging: *logging
   environment: &app-env
+    FININTEL_CONFIG_DIR: /app/config
+    FININTEL_ALEMBIC_INI: /app/alembic.ini
     FININTEL_DB_HOST: db
+    FININTEL_DB_PORT: "5432"
     FININTEL_DB_NAME: finintel
     FININTEL_DB_USER: finintel_app
     FININTEL_DB_PASSWORD_FILE: /run/secrets/db_app
-    FININTEL_MODE: ${FININTEL_MODE:-fake}
-    FININTEL_CAPTURE_ENABLED: ${FININTEL_CAPTURE_ENABLED:-false}
-    FININTEL_PAID_CALLS_ENABLED: ${FININTEL_PAID_CALLS_ENABLED:-false}
-    FININTEL_PASSWORD_REQUIRED: ${FININTEL_PASSWORD_REQUIRED:-false}
+    FININTEL_MODE: fake
+    FININTEL_CAPTURE_ENABLED: "false"
+    FININTEL_PAID_CALLS_ENABLED: "false"
     FININTEL_REMOTE_ENABLED: "false"
-    FININTEL_LOG_LEVEL: ${FININTEL_LOG_LEVEL:-INFO}
-    FININTEL_CONFIG_DIR: /app/config
+    FININTEL_PASSWORD_REQUIRED: ${FININTEL_PASSWORD_REQUIRED:-false}
+    FININTEL_PUBLIC_ORIGIN: http://localhost:${FININTEL_PORT:-8080}
+    FININTEL_ALLOWED_HOSTS: localhost,127.0.0.1,::1
+    FININTEL_ALLOWED_ORIGINS: http://localhost:${FININTEL_PORT:-8080},http://127.0.0.1:${FININTEL_PORT:-8080}
     FININTEL_MEDIA_DIR: /data/media
     FININTEL_MODEL_DIR: /data/models
     FININTEL_EXPORT_DIR: /data/exports
     FININTEL_BACKUP_DIR: /data/backups
+    FININTEL_HEARTBEAT_FILE: /tmp/finintel-heartbeat.json
+    FININTEL_LOG_LEVEL: ${FININTEL_LOG_LEVEL:-INFO}
     TZ: Asia/Shanghai
   networks: [database]
-  secrets: [db_app]
+  secrets:
+    - source: app_db_app
+      target: db_app
   depends_on: &after-recover
-    recover: {condition: service_completed_successfully}
-    db: {condition: service_healthy}
+    recover:
+      condition: service_completed_successfully
+    migrate:
+      condition: service_completed_successfully
+    db:
+      condition: service_healthy
+
 services:
   db:
     image: ${FININTEL_DB_IMAGE:?set verified PG17 pgvector image}
@@ -54,17 +73,26 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD_FILE: /run/secrets/db_admin
       TZ: UTC
-    secrets: [db_admin, db_owner, db_app, db_backup]
+    secrets:
+      - source: db_admin
+        target: db_admin
+      - source: db_owner_source
+        target: db_owner
+      - source: db_app_source
+        target: db_app
+      - source: db_backup_source
+        target: db_backup
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./deploy/db/10-bootstrap.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro
     networks: [database]
     healthcheck:
-      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U postgres -d finintel']
-      interval: 10s
-      timeout: 5s
-      retries: 12
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d finintel"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     stop_grace_period: 120s
+
   migrate:
     <<: *app
     restart: "no"
@@ -73,68 +101,100 @@ services:
       <<: *app-env
       FININTEL_DB_USER: finintel_owner
       FININTEL_DB_PASSWORD_FILE: /run/secrets/db_owner
-    secrets: [db_owner]
+    secrets:
+      - source: app_db_owner
+        target: db_owner
     depends_on:
-      db: {condition: service_healthy}
+      db:
+        condition: service_healthy
+
   recover:
     <<: *app
     restart: "no"
     command: [python, -m, finintel.entrypoints.recover]
-    depends_on:
-      migrate: {condition: service_completed_successfully}
-      db: {condition: service_healthy}
     volumes:
-      - ${FININTEL_DATA_DIR:-./data}/media:/data/media
+      - ${FININTEL_DATA_DIR:-./data}/media:/data/media:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
   api:
     <<: *app
-    command: [uvicorn, finintel.entrypoints.api.main:app, --host, 0.0.0.0, --port, "8000", --no-proxy-headers]
+    command:
+      - uvicorn
+      - finintel.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --no-proxy-headers
+    secrets:
+      - source: app_db_app
+        target: db_app
+      - source: session_key
+        target: session_key
+      - source: provider_key
+        target: provider_key
+      - source: password_hash
+        target: password_hash
     environment:
       <<: *app-env
       FININTEL_SESSION_KEY_FILE: /run/secrets/session_key
       FININTEL_PROVIDER_KEY_FILE: /run/secrets/provider_key
-    secrets: [db_app, session_key, provider_key]
+      FININTEL_PASSWORD_HASH_FILE: /run/secrets/password_hash
     volumes:
       - ${FININTEL_DATA_DIR:-./data}/media:/data/media:ro
       - ${FININTEL_DATA_DIR:-./data}/exports:/data/exports:ro
     networks: [database, frontend]
     healthcheck:
       test: [CMD, python, -m, finintel.healthcheck, --role, api]
-      interval: 15s
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 20
+
   collector:
     <<: *app
+    image: finintel-collector:${FININTEL_IMAGE_TAG:-linux-arm64}
     build:
       context: .
       dockerfile: deploy/docker/backend.Dockerfile
       target: collector
       args:
-        PYTHON_IMAGE: ${FININTEL_PYTHON_IMAGE:?copy .env.example and review}
+        PYTHON_IMAGE: ${FININTEL_PYTHON_IMAGE:?set verified image}
         UV_IMAGE: ${FININTEL_UV_IMAGE:?set verified image}
         PLAYWRIGHT_IMAGE: ${FININTEL_PLAYWRIGHT_IMAGE:?set verified image}
-    command: [python, -m, finintel.entrypoints.collector.main]
+    command: [python, -m, finintel.entrypoints.collector]
+    secrets:
+      - source: app_db_app
+        target: db_app
+      - source: platform_key
+        target: platform_key
     environment:
       <<: *app-env
       FININTEL_PLATFORM_KEY_FILE: /run/secrets/platform_key
-    secrets: [db_app, platform_key]
     shm_size: 512m
     volumes:
       - ${FININTEL_DATA_DIR:-./data}/media:/data/media
     networks: [database, egress]
     healthcheck:
       test: [CMD, python, -m, finintel.healthcheck, --role, collector]
-      interval: 15s
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 20
+
   worker:
     <<: *app
-    command: [python, -m, finintel.entrypoints.worker.main]
+    command: [python, -m, finintel.entrypoints.worker]
+    secrets:
+      - source: app_db_app
+        target: db_app
+      - source: provider_key
+        target: provider_key
     environment:
       <<: *app-env
       FININTEL_PROVIDER_KEY_FILE: /run/secrets/provider_key
-      FININTEL_BACKUP_DB_USER: finintel_backup
-      FININTEL_BACKUP_DB_PASSWORD_FILE: /run/secrets/db_backup
-    secrets: [db_app, provider_key, db_backup]
     volumes:
       - ${FININTEL_DATA_DIR:-./data}/media:/data/media
       - ${FININTEL_DATA_DIR:-./data}/models:/data/models
@@ -143,18 +203,21 @@ services:
     networks: [database, egress]
     healthcheck:
       test: [CMD, python, -m, finintel.healthcheck, --role, worker]
-      interval: 15s
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 20
+
   scheduler:
     <<: *app
-    command: [python, -m, finintel.entrypoints.scheduler.main]
+    command: [python, -m, finintel.entrypoints.scheduler]
     healthcheck:
       test: [CMD, python, -m, finintel.healthcheck, --role, scheduler]
-      interval: 15s
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 20
+
   web:
+    image: finintel-web:${FININTEL_IMAGE_TAG:-linux-arm64}
     build:
       context: .
       dockerfile: deploy/docker/web.Dockerfile
@@ -166,28 +229,52 @@ services:
     logging: *logging
     read_only: true
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
-    ports: ["127.0.0.1:${FININTEL_PORT:-8080}:8080"]
-    networks: [frontend]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+      - /var/lib/nginx/logs:rw,noexec,nosuid,size=16m,uid=101,gid=101,mode=0700
+    ports:
+      - "127.0.0.1:${FININTEL_PORT:-8080}:8080"
+    networks: [frontend, edge]
     depends_on:
-      api: {condition: service_healthy}
+      api:
+        condition: service_healthy
     healthcheck:
-      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:8080/healthz']
-      interval: 15s
-      timeout: 5s
-      retries: 5
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 networks:
-  database: {internal: true}
-  frontend: {internal: true}
+  database:
+    internal: true
+  frontend:
+    internal: true
   egress: {}
+  edge: {}
+
 volumes:
   pgdata: {}
+
 secrets:
-  db_admin: {file: '${FININTEL_SECRET_DIR:-./secrets}/db_admin'}
-  db_owner: {file: '${FININTEL_SECRET_DIR:-./secrets}/db_owner'}
-  db_app: {file: '${FININTEL_SECRET_DIR:-./secrets}/db_app'}
-  db_backup: {file: '${FININTEL_SECRET_DIR:-./secrets}/db_backup'}
-  platform_key: {file: '${FININTEL_SECRET_DIR:-./secrets}/platform_key'}
-  provider_key: {file: '${FININTEL_SECRET_DIR:-./secrets}/provider_key'}
-  session_key: {file: '${FININTEL_SECRET_DIR:-./secrets}/session_key'}
+  db_admin:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/db_admin
+  db_owner_source:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/db_owner
+  db_app_source:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/db_app
+  db_backup_source:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/db_backup
+  app_db_owner:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/db_owner
+  app_db_app:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/db_app
+  platform_key:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/platform_key
+  provider_key:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/provider_key
+  session_key:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/session_key
+  password_hash:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/password_hash

@@ -96,13 +96,19 @@ RUNTIME_TABLES = {
     "workflow_runs",
 }
 
+M003_TABLES = {
+    "local_sessions",
+    "login_throttle",
+}
 
-def test_metadata_contains_73_base_and_7_runtime_tables() -> None:
+
+def test_metadata_contains_73_base_7_runtime_and_2_session_tables() -> None:
     names = {table.name for table in Base.metadata.tables.values()}
     assert len(BASE_TABLES) == 73
     assert len(RUNTIME_TABLES) == 7
-    assert names == BASE_TABLES | RUNTIME_TABLES
-    assert len(names) == 80
+    assert len(M003_TABLES) == 2
+    assert names == BASE_TABLES | RUNTIME_TABLES | M003_TABLES
+    assert len(names) == 82
 
 
 def test_domain_types_preserve_database_precision() -> None:

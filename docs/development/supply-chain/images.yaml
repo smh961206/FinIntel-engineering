@@ -77,9 +77,9 @@ images:
       最小维护客户端；不包含 PostgreSQL server、FFmpeg 或业务运行时。
 final_images:
   backend:
-    local_id: sha256:16882ffe92bbcae28af3437a056b2c7e5e1016a8ec7859d378de032e1dbfcc60
+    local_id: sha256:45ee645624a1bc3ac6225e6f46f7c86aca814281ece3fb8fa67bb381296954f3
     platform: linux/arm64
-    size_bytes: 365293087
+    size_bytes: 390748837
     components:
       python: "3.12.3"
       procrastinate: "3.12.0"
@@ -89,9 +89,9 @@ final_images:
       medium: 39
       low: 5
   collector:
-    local_id: sha256:7206a7efd2c0df118e98489c6b333ddda706b2d454b7f0327f8bef8143cbb139
+    local_id: sha256:492a8cd10eadb67c93f4e8453eac972e12f71cd47935883382f4dba2f6bfdd50
     platform: linux/arm64
-    size_bytes: 3926673066
+    size_bytes: 3948817020
     components:
       playwright: "1.66.0"
       chromium: "160.0.8195.19"
@@ -102,16 +102,16 @@ final_images:
       medium: 207
       low: 17
   web:
-    local_id: sha256:40893d182d500ff9d35ef6eac1960802b81145fea4379a3649bc292e0a52c0c9
+    local_id: sha256:67525945304e809e58ea5455a4b16730b6a7724fe785058b9b21bc47ece75d7d
     platform: linux/arm64
-    size_bytes: 20612309
+    size_bytes: 20612274
     scan:
       high: 0
       critical: 0
       medium: 0
       low: 0
   maintenance:
-    local_id: sha256:ad581da1618ccbcd8aaa4f69f7412f05c1d1484980fe97d8020564f7a13afe08
+    local_id: sha256:cca02fe821110d30d34abf54d7af7aa821b1d1cefd9491f5ca4d03734be5577d
     platform: linux/arm64
     size_bytes: 283719754
     components:

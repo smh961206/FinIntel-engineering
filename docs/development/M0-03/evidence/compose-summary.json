@@ -1,0 +1,22 @@
+{
+  "version": "1.0",
+  "generated_at": "2026-12-13T14:37:45Z",
+  "project": "finintel-m003-20261213223621",
+  "platform": "linux/arm64",
+  "web_bind": "127.0.0.1:18080",
+  "status": "passed",
+  "services": ["db", "migrate", "recover", "api", "collector", "worker", "scheduler", "web"],
+  "migration": "m003_0001",
+  "business_tables": 82,
+  "session_modes": ["local_no_password", "argon2id_password"],
+  "host_secret_files": "0400",
+  "compose_secret_source": "read-only no-write-bits; Docker Compose non-Swarm ignores uid/gid/mode",
+  "runtime_secret_copy": "10001:10001:0400",
+  "missing_key_blocked": true,
+  "wrong_key_mode_blocked": true,
+  "migration_failure_blocked_downstream": true,
+  "ordinary_stop_preserved_volume": true,
+  "real_capture": false,
+  "paid_calls": false,
+  "remote_access": false
+}

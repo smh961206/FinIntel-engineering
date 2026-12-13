@@ -13,3 +13,47 @@
 | UI偏好 | 前端局部持久 + DB必要配置 | 是 |
 
 初始预算日/月=0，付费请求禁用；只有用户明确设置预算、有效价格/配额并启用真实模式才允许提交。多币种账本原币与预算币分离，汇率带来源/时点；无有效换算不允许新付费请求。禁止把 API key 明文写入 .env 或 YAML；`*_FILE` 为仅路径引用，读取后不打印；缺少必需文件应 fail closed。Fake mode 不调用网络，`capture_enabled=false` 默认，不以可用 API key 自动切换。价格、请求时限、模型版本均待供应商 POC。
+
+## M0-03 正式实现
+
+Pydantic Settings 叠加版本化 YAML、DB 白名单配置和部署环境，最终执行不可覆盖的安全校验：
+
+```text
+安全不变量 > FININTEL_* 环境部署值 > DB settings(config.*) > config/defaults.yaml
+```
+
+- YAML、环境字段和队列契约均 `extra=forbid`；非法值不进入运行时。
+- DB 仅允许 `config.budget.currency`、`config.budget.daily_limit`、
+  `config.budget.monthly_limit`、`config.media.retention_days`、
+  `config.media.asr_temp_hours`。其他 `config.*` 键自动阻塞。
+- M0-03 仅接受 `mode=fake`，`capture_enabled=false`、`paid_calls_enabled=false`、
+  `remote_enabled=false`。API Key 是否存在不改变模式。
+- 日/月预算默认均精确为 `Decimal("0")`；负值、非法币种、月预算小于日预算均拒绝。
+- 队列并发必须为 1～32；配置校验失败不会发布 setup 成功或启动业务服务。
+- `public_origin` 必须为 loopback HTTP(S) 且存在于精确 Origin allowlist；Host 仅允许
+  `localhost`、`127.0.0.1`、`::1`。远程模式在完整 TLS、密码、可信代理和审计未实现前拒绝。
+
+### 热更新边界
+
+| 配置 | 生效范围 |
+|---|---|
+| DB 预算、媒体保留、词库/博主/平台策略 | 新准入或新任务；预算/撤权 gate 每次外部调用前重查 |
+| Queue 并发、心跳、Session 时长、Host/Origin、密钥文件 | 本版本需重启 |
+| DB、端口、卷、运行模式、远程开关 | 不可热更新 |
+| Prompt、Schema、模型与价格 | 冻结到任务；仅影响新任务 |
+| Secret keyring active `key_id` | 新密文使用新 key；旧 key 保留只读至重加密完成 |
+
+`finintel.config.snapshot` 提供冻结 Task 配置快照和 canonical SHA-256 接口，只供后续 Task
+`input_manifest` 使用；M0-03 不创建或执行 AI 任务。
+
+### Secret files
+
+- 平台、供应商、Session 使用三个独立版本化 keyring；每个 key 为 32 字节，内容不输出。
+- 主机初始化后目录 0700、文件 0400。Docker Compose 非 Swarm 会忽略 secret
+  `uid/gid/mode`，因此应用把只读 `/run/secrets/*` 复制为 UID 10001 的
+  `/tmp/finintel-secrets/*` 0400 文件，再执行严格读取。源文件不得有写位。
+- AES-GCM envelope 包含 format version、key_id、12-byte nonce 和 ciphertext；AAD 绑定
+  installation、record、purpose、key_id 和 format version。未知 key、篡改或错误 AAD
+  一律认证失败且不返回明文。
+- Collector 仅获得 platform keyring；Worker 仅获得 provider keyring；API 仅获得 Session
+  与 provider keyring；Scheduler 无业务密钥。普通 app DB 角色仍不能读取凭证 ciphertext。

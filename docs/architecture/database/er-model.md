@@ -67,6 +67,8 @@ flowchart LR
   workflow_barriers["workflow_barriers"]
   workflow_barrier_members["workflow_barrier_members"]
   runtime_slots["runtime_slots"]
+  local_sessions["local_sessions"]
+  login_throttle["login_throttle"]
   media_holds["media_holds"]
   agent_runs["agent_runs"]
   agent_prompt_versions["agent_prompt_versions"]
@@ -88,6 +90,7 @@ flowchart LR
   workflow_barriers --> workflow_barrier_members
   tasks --> workflow_barrier_members
   task_attempts --> runtime_slots
+  local_sessions --> local_sessions
   tasks --> media_holds
   task_attempts --> agent_runs
   agent_runs --> agent_prompt_versions

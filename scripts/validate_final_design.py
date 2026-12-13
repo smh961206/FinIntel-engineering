@@ -4,6 +4,11 @@ import re, json, yaml
 ROOT=Path(__file__).resolve().parents[1]
 def y(p): return yaml.safe_load((ROOT/p).read_text())
 def read(p): return (ROOT/p).read_text()
+def secret_sources(service):
+    return {
+        item if isinstance(item,str) else item['source']
+        for item in service.get('secrets',[])
+    }
 compose=y('compose.yaml'); s=compose['services']
 assert set(s)=={'db','migrate','recover','api','collector','worker','scheduler','web'}
 assert [k for k,v in s.items() if 'ports' in v]==['web']
@@ -14,17 +19,21 @@ for k in ('api','collector','worker','scheduler','migrate','recover'):
     assert s[k]['environment']['FININTEL_REMOTE_ENABLED']=='false'
     assert all(':' in x for x in s[k]['tmpfs'])
     assert all(n in compose['networks'] for n in s[k]['networks'])
-    assert all(n in compose['secrets'] for n in s[k]['secrets'])
+    assert all(n in compose['secrets'] for n in secret_sources(s[k]))
     assert (ROOT/s[k]['build']['dockerfile']).is_file()
 assert s['migrate']['depends_on']['db']['condition']=='service_healthy'
 assert s['recover']['depends_on']['migrate']['condition']=='service_completed_successfully'
 for k in ('api','collector','worker','scheduler'):
     assert s[k]['depends_on']['recover']['condition']=='service_completed_successfully'
     assert 'healthcheck' in s[k]
-assert [k for k,v in s.items() if 'platform_key' in v.get('secrets',[])]==['collector']
-assert {k for k,v in s.items() if 'provider_key' in v.get('secrets',[])}=={'api','worker'}
+assert [k for k,v in s.items() if 'platform_key' in secret_sources(v)]==['collector']
+assert {k for k,v in s.items() if 'provider_key' in secret_sources(v)}=={'api','worker'}
 assert not s['web'].get('volumes')
 assert compose['networks']['database']['internal']
+assert compose['networks']['frontend']['internal']
+assert not compose['networks']['edge'].get('internal',False)
+assert set(s['web']['networks'])=={'frontend','edge'}
+assert all('edge' not in s[k].get('networks',[]) for k in ('db','api','collector','worker','scheduler','migrate','recover'))
 c=y('config/defaults.yaml'); assert c['runtime']['mode']=='fake' and not c['runtime']['capture_enabled'] and not c['runtime']['paid_calls_enabled']
 assert c['budget']['daily_limit']==c['budget']['monthly_limit']=='0'
 assert c['media']['retention_days']==7 and c['media']['keep_images'] and c['media']['keep_text'] and c['media']['protect_pending']

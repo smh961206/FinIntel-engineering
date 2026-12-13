@@ -26,3 +26,14 @@ Markdown 禁止原始 HTML、危险 URL 和脚本；渲染前消毒，链接 rel
 
 ## 供应链与安全响应
 三个参考仓库固定 commit、逐文件许可及 NOTICE，禁止无审计整库复制；依赖 uv/pnpm 锁文件、镜像 digest、SBOM，CI secret scan + pip/npm 审计 + 镜像扫描；高危可利用漏洞阻断发布，例外有 ADR、负责人和到期日。真实测试不得自动读取用户环境密钥；失败日志只留脱敏分类。异常泄漏时停相关进程、撤销/轮换凭证、隔离备份、保全脱敏审计并记录影响范围。
+
+## M0-03 实施状态
+
+- 本地 Session token/CSRF 只以摘要进入 `finintel.local_sessions`。Cookie token 使用
+  active Session key HMAC，并携带 `key_id` 支持 keyring 轮换。
+- 无密码 local mode 仍发 authenticated local session；password mode 使用 Argon2id，
+  连续 5 次失败后持久限速 300 秒。Cookie 为 HttpOnly、SameSite=Strict，HTTPS 才 Secure。
+- login/logout 与未来写接口必须同时通过精确 Origin、Session-bound CSRF 和 Host allowlist。
+  `Forwarded`、`X-Forwarded-*`、`X-Real-IP` 在 API 边界直接拒绝，不用于来源信任。
+- 当前只实现 health/session。SSE 在 M0-04 实现；Session 撤销后主动关闭现有 SSE 连接也由
+  M0-04 集成验证，本任务不据此宣称完成。

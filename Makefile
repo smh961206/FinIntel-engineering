@@ -1,7 +1,7 @@
 SHELL := /bin/sh
 PLATFORM ?= $(if $(FININTEL_BUILD_PLATFORM),$(FININTEL_BUILD_PLATFORM),linux/arm64)
 
-.PHONY: bootstrap lint typecheck test test-db db-migrate db-check build contracts audit licenses sbom image-sbom supply-chain ci-pins check ci images compose-config smoke-images smoke-media scan-images security-gate release-check
+.PHONY: bootstrap lint typecheck test test-db test-compose db-migrate db-check build contracts audit licenses sbom image-sbom supply-chain ci-pins check ci images compose-config smoke-images smoke-media scan-images security-gate release-check
 
 bootstrap:
 	cd backend && uv sync --locked --all-extras --dev
@@ -22,7 +22,10 @@ test:
 	pnpm --dir apps/web run test
 
 test-db:
-	./scripts/db_m0_02.sh
+	./scripts/db_m003.sh
+
+test-compose:
+	./scripts/m003_compose_gate.sh
 
 db-migrate:
 	./scripts/db_migrate.sh
@@ -65,7 +68,7 @@ images:
 	FININTEL_BUILD_PLATFORM=$(PLATFORM) ./scripts/build_images.sh
 
 compose-config:
-	docker compose --env-file .env.example config --quiet
+	./scripts/compose_config_check.sh
 
 smoke-images:
 	FININTEL_BUILD_PLATFORM=$(PLATFORM) ./scripts/smoke_images.sh
@@ -82,6 +85,7 @@ security-gate:
 release-check:
 	$(MAKE) check
 	$(MAKE) test-db
+	$(MAKE) test-compose
 	$(MAKE) supply-chain
 	$(MAKE) compose-config
 	$(MAKE) images

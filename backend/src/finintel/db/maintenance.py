@@ -13,7 +13,16 @@ import psycopg
 
 from finintel.db.queue_schema import apply_queue_schema
 
-GRANT_SQL = Path(__file__).resolve().parents[3] / "alembic" / "sql" / "post_queue_grants.sql"
+
+def _alembic_sql_dir() -> Path:
+    configured = os.environ.get("FININTEL_ALEMBIC_INI")
+    if configured:
+        return Path(configured).resolve().parent / "alembic" / "sql"
+    return Path.cwd() / "alembic" / "sql"
+
+
+def _grant_sql() -> Path:
+    return _alembic_sql_dir() / "post_queue_grants.sql"
 
 
 def _dsn() -> str:
@@ -23,17 +32,22 @@ def _dsn() -> str:
     return dsn
 
 
-def grant_runtime_roles() -> None:
+def grant_runtime_roles(dsn: str | None = None) -> None:
     """Apply minimum privileges after both migration systems are at head."""
-    with psycopg.connect(_dsn(), autocommit=True) as connection:
-        connection.execute(GRANT_SQL.read_text(encoding="utf-8"))
+    with psycopg.connect(dsn or _dsn(), autocommit=True) as connection:
+        connection.execute(_grant_sql().read_text(encoding="utf-8"))
     print("PASS: owner/app/backup runtime grants applied")
 
 
-def verify_database() -> None:
-    with psycopg.connect(_dsn()) as connection:
+def verify_database(
+    *,
+    dsn: str | None = None,
+    expected_revision: str = "m002_0008",
+    expected_business_tables: int = 80,
+) -> None:
+    with psycopg.connect(dsn or _dsn()) as connection:
         version = connection.execute("SELECT version_num FROM finintel.alembic_version").fetchone()
-        if version is None or version[0] != "m002_0008":
+        if version is None or version[0] != expected_revision:
             raise RuntimeError(f"unexpected Alembic version: {version}")
         business_tables = connection.execute(
             """
@@ -59,13 +73,20 @@ def verify_database() -> None:
             ORDER BY extname
             """
         ).fetchall()
-    if business_tables != (81,):
-        raise RuntimeError(f"expected 80 business tables + alembic version, got {business_tables}")
+    expected_total = expected_business_tables + 1
+    if business_tables != (expected_total,):
+        raise RuntimeError(
+            f"expected {expected_business_tables} business tables + alembic version, "
+            f"got {business_tables}"
+        )
     if queue_tables is None or queue_tables[0] < 4:
         raise RuntimeError(f"expected Procrastinate schema tables, got {queue_tables}")
     if extensions != [("pg_trgm", "1.6"), ("vector", "1.0.0")]:
         raise RuntimeError(f"unexpected extension versions: {extensions}")
-    print("PASS: m002_0008, 80 business tables, Procrastinate schema and extensions")
+    print(
+        f"PASS: {expected_revision}, {expected_business_tables} business tables, "
+        "Procrastinate schema and extensions"
+    )
 
 
 def main() -> None:
@@ -74,6 +95,8 @@ def main() -> None:
         "command",
         choices=("apply-queue-schema", "grant-runtime", "verify"),
     )
+    parser.add_argument("--expected-revision", default="m002_0008")
+    parser.add_argument("--expected-business-tables", type=int, default=80)
     args = parser.parse_args()
     if args.command == "apply-queue-schema":
         apply_queue_schema(_dsn())
@@ -81,7 +104,10 @@ def main() -> None:
     elif args.command == "grant-runtime":
         grant_runtime_roles()
     else:
-        verify_database()
+        verify_database(
+            expected_revision=args.expected_revision,
+            expected_business_tables=args.expected_business_tables,
+        )
 
 
 if __name__ == "__main__":

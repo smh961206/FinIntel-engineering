@@ -1,0 +1,20 @@
+name: finintel-m003-db
+
+services:
+  db:
+    image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+    environment:
+      POSTGRES_DB: m003_test
+      POSTGRES_HOST_AUTH_METHOD: trust
+      TZ: UTC
+    ports:
+      - "127.0.0.1:${FININTEL_M003_PORT:-55434}:5432"
+    shm_size: 256mb
+    tmpfs:
+      - /var/lib/postgresql/data:rw,noexec,nosuid,size=1536m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d m003_test"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    stop_grace_period: 30s

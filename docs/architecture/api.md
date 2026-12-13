@@ -2,6 +2,10 @@
 
 > V1.0 状态同步：ARCH-57～70 已确认；全部实现参数、数据库扩展和真实运行仍须 POC。以下为 V0.5 契约技术内容。
 
+> M0-03 实现范围：`GET /api/v1/health`、`GET /api/v1/session`、
+> `POST /api/v1/session/login`、`POST /api/v1/session/logout`。其余 OpenAPI 路径仍是契约，
+> 未注册路由返回明确 404，不返回伪造业务成功。SSE 认证与断线集成属于 M0-04。
+
 `openapi.yaml` 使用 OpenAPI 3.1.1，base `/api/v1`；`api-endpoints.md` 是生成的操作清单。定义所有核心功能域的首轮接口，供应商特定返回、文档 kind-specific payload 以及工作流详细 DTO 待后续实际实现补齐。本文件不宣称服务已存在。TypeScript 客户端建议 `openapi-typescript` + 类型化 fetch wrapper，版本/生成行为需 POC；CI 比对生成差异，不能把 Python ORM 暴露为 API。
 
 ## 公共规则

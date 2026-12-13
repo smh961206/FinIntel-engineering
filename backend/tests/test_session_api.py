@@ -1,0 +1,241 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import cast
+
+import pytest
+from argon2 import PasswordHasher
+from fastapi.testclient import TestClient
+
+from finintel.auth.models import AuthenticationError, LoginRateLimited
+from finintel.auth.password import Argon2PasswordVerifier
+from finintel.auth.service import SessionService
+from finintel.auth.store import MemorySessionStore
+from finintel.config.loader import load_effective_settings
+from finintel.config.models import EffectiveSettings, Role
+from finintel.main import create_app
+from finintel.runtime import RuntimeContext
+from finintel.secret_store.keys import KeyRing
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CONFIG_DIR = REPO_ROOT / "config"
+
+
+def make_keyring(path: Path) -> KeyRing:
+    path.write_text(
+        json.dumps(
+            {
+                "version": "1.0",
+                "active_key_id": "v1",
+                "keys": [
+                    {
+                        "key_id": "v1",
+                        "key": base64.urlsafe_b64encode(b"a" * 32).decode(),
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    path.chmod(0o400)
+    return KeyRing.from_file(path)
+
+
+def settings_for(tmp_path: Path, *, password_required: bool = False) -> EffectiveSettings:
+    env = {
+        "FININTEL_CONFIG_DIR": str(CONFIG_DIR),
+        "FININTEL_DB_HOST": "db",
+        "FININTEL_DB_PORT": "5432",
+        "FININTEL_DB_NAME": "finintel",
+        "FININTEL_DB_USER": "finintel_app",
+        "FININTEL_DB_PASSWORD_FILE": str(tmp_path / "db_app"),
+        "FININTEL_SESSION_KEY_FILE": str(tmp_path / "session_key"),
+        "FININTEL_PROVIDER_KEY_FILE": str(tmp_path / "provider_key"),
+        "FININTEL_PASSWORD_HASH_FILE": str(tmp_path / "password_hash"),
+        "FININTEL_PASSWORD_REQUIRED": str(password_required).lower(),
+        "FININTEL_PUBLIC_ORIGIN": "http://localhost:8080",
+        "FININTEL_ALLOWED_HOSTS": "localhost,127.0.0.1,::1",
+        "FININTEL_ALLOWED_ORIGINS": "http://localhost:8080,http://127.0.0.1:8080",
+        "FININTEL_SESSION_IDLE_SECONDS": "1800",
+        "FININTEL_SESSION_MAX_SECONDS": "43200",
+        "FININTEL_LOGIN_MAX_FAILURES": "3",
+    }
+    return load_effective_settings(
+        role=Role.API,
+        config_dir=CONFIG_DIR,
+        environment=env,
+    )
+
+
+@dataclass
+class RuntimeStub:
+    settings: EffectiveSettings
+    session_service: SessionService
+
+    def require_session_service(self) -> SessionService:
+        return self.session_service
+
+
+def test_local_session_rotation_expiry_and_revocation(tmp_path: Path) -> None:
+    now = [datetime(2026, 12, 13, 12, tzinfo=UTC)]
+    settings = settings_for(tmp_path)
+    store = MemorySessionStore()
+    service = SessionService(
+        settings=settings,
+        store=store,
+        keyring=make_keyring(tmp_path / "session_key"),
+        password_verifier=None,
+        clock=lambda: now[0],
+    )
+
+    first = asyncio.run(service.get_or_create(None))
+    assert first.record.authenticated is True
+    assert first.cookie_value.startswith("v1.")
+    assert first.record.token_hash != first.cookie_value.encode()
+    assert len(first.csrf_token) >= 40
+
+    second = asyncio.run(service.get_or_create(first.cookie_value))
+    assert second.cookie_value == first.cookie_value
+    assert second.csrf_token != first.csrf_token
+
+    now[0] += timedelta(seconds=1801)
+    third = asyncio.run(service.get_or_create(second.cookie_value))
+    assert third.cookie_value != second.cookie_value
+    assert store.sessions[second.record.id].revoked_at is not None
+
+    asyncio.run(service.logout(third.cookie_value, third.csrf_token))
+    assert store.sessions[third.record.id].revoked_at is not None
+
+
+def test_password_login_is_rate_limited(tmp_path: Path) -> None:
+    settings = settings_for(tmp_path, password_required=True)
+    store = MemorySessionStore()
+    now = [datetime(2026, 12, 13, 12, tzinfo=UTC)]
+    verifier = Argon2PasswordVerifier(PasswordHasher().hash("correct horse"))
+    service = SessionService(
+        settings=settings,
+        store=store,
+        keyring=make_keyring(tmp_path / "session_key"),
+        password_verifier=verifier,
+        clock=lambda: now[0],
+    )
+
+    preauth = asyncio.run(service.get_or_create(None))
+    assert preauth.record.authenticated is False
+
+    for _ in range(2):
+        with pytest.raises(AuthenticationError):
+            asyncio.run(service.login(preauth.cookie_value, preauth.csrf_token, "wrong"))
+    with pytest.raises(LoginRateLimited):
+        asyncio.run(service.login(preauth.cookie_value, preauth.csrf_token, "wrong"))
+
+    refreshed = asyncio.run(service.get_or_create(preauth.cookie_value))
+    with pytest.raises(LoginRateLimited):
+        asyncio.run(service.login(refreshed.cookie_value, refreshed.csrf_token, "correct horse"))
+
+
+def test_api_session_cookie_host_origin_csrf_and_logout(tmp_path: Path) -> None:
+    secret = tmp_path / "session_key"
+    settings = settings_for(tmp_path)
+    service = SessionService(
+        settings=settings,
+        store=MemorySessionStore(),
+        keyring=make_keyring(secret),
+        password_verifier=None,
+    )
+    runtime = RuntimeStub(settings=settings, session_service=service)
+    app = create_app(runtime=cast(RuntimeContext, runtime))
+
+    with TestClient(app, base_url="http://localhost:8080") as client:
+        session = client.get("/api/v1/session")
+        assert session.status_code == 200
+        payload = session.json()
+        assert payload["authenticated"] is True
+        assert payload["password_required"] is False
+        cookie = session.headers["set-cookie"].lower()
+        assert "httponly" in cookie
+        assert "samesite=strict" in cookie
+        assert "secure" not in cookie
+        assert session.headers["cache-control"] == "no-store"
+
+        invalid_host = client.get(
+            "/api/v1/session",
+            headers={"host": "evil.example", "x-forwarded-host": "localhost"},
+        )
+        assert invalid_host.status_code == 421
+
+        spoofed = client.get(
+            "/api/v1/session",
+            headers={"x-forwarded-for": "127.0.0.1"},
+        )
+        assert spoofed.status_code == 400
+
+        cross_origin = client.post(
+            "/api/v1/session/logout",
+            headers={
+                "origin": "https://evil.example",
+                "x-csrf-token": payload["csrf_token"],
+                "idempotency-key": "logout-test",
+            },
+        )
+        assert cross_origin.status_code == 403
+
+        missing_csrf = client.post(
+            "/api/v1/session/logout",
+            headers={
+                "origin": "http://localhost:8080",
+                "idempotency-key": "logout-test",
+            },
+        )
+        assert missing_csrf.status_code == 422
+
+        logout = client.post(
+            "/api/v1/session/logout",
+            headers={
+                "origin": "http://localhost:8080",
+                "x-csrf-token": payload["csrf_token"],
+                "idempotency-key": "logout-test",
+            },
+        )
+        assert logout.status_code == 200
+        assert logout.json() == {"ok": True}
+
+
+def test_password_api_login_rotates_cookie(tmp_path: Path) -> None:
+    settings = settings_for(tmp_path, password_required=True)
+    secret = tmp_path / "session_key"
+    service = SessionService(
+        settings=settings,
+        store=MemorySessionStore(),
+        keyring=make_keyring(secret),
+        password_verifier=Argon2PasswordVerifier(PasswordHasher().hash("local-secret")),
+    )
+    app = create_app(
+        runtime=cast(
+            RuntimeContext,
+            RuntimeStub(settings=settings, session_service=service),
+        )
+    )
+
+    with TestClient(app, base_url="http://localhost:8080") as client:
+        preauth_response = client.get("/api/v1/session")
+        preauth = preauth_response.json()
+        assert preauth["authenticated"] is False
+        old_cookie = client.cookies.get("finintel_session")
+
+        login = client.post(
+            "/api/v1/session/login",
+            headers={
+                "origin": "http://localhost:8080",
+                "x-csrf-token": preauth["csrf_token"],
+            },
+            json={"password": "local-secret"},
+        )
+        assert login.status_code == 200
+        assert login.json()["authenticated"] is True
+        assert client.cookies.get("finintel_session") != old_cookie

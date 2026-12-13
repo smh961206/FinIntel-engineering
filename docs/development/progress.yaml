@@ -1,5 +1,5 @@
 version: '2.0'
-note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 request-budget guard passed offline with persistent container recovery, while historical Stage B real request-budget/live-media failures remain unresolved; M0-01 and M0-02 passed on linux/arm64.
+note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 request-budget guard passed offline with persistent container recovery, while historical Stage B real request-budget/live-media failures remain unresolved; M0-01, M0-02 and M0-03 passed on linux/arm64.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -368,8 +368,98 @@ tasks:
       - PostgreSQL owner/app/backup are currently coarse service roles; finer role splitting remains M5-02.
       - Procrastinate remains an executor only; product Scheduler/Worker/Recovery and unknown external-side-effect handling remain M0-04/M0-06.
   M0-03:
-    status: not_started
-    evidence: []
+    status: passed
+    evidence:
+      - backend/src/finintel/config/__init__.py
+      - backend/src/finintel/config/loader.py
+      - backend/src/finintel/config/models.py
+      - backend/src/finintel/config/snapshot.py
+      - backend/src/finintel/secret_store/__init__.py
+      - backend/src/finintel/secret_store/crypto.py
+      - backend/src/finintel/secret_store/files.py
+      - backend/src/finintel/secret_store/keys.py
+      - backend/src/finintel/secret_store/runtime.py
+      - backend/src/finintel/auth/__init__.py
+      - backend/src/finintel/auth/models.py
+      - backend/src/finintel/auth/password.py
+      - backend/src/finintel/auth/service.py
+      - backend/src/finintel/auth/store.py
+      - backend/src/finintel/entrypoints/__init__.py
+      - backend/src/finintel/entrypoints/collector.py
+      - backend/src/finintel/entrypoints/migrate.py
+      - backend/src/finintel/entrypoints/recover.py
+      - backend/src/finintel/entrypoints/scheduler.py
+      - backend/src/finintel/entrypoints/worker.py
+      - backend/src/finintel/runtime.py
+      - backend/src/finintel/fake_service.py
+      - backend/src/finintel/healthcheck.py
+      - backend/src/finintel/heartbeat.py
+      - backend/src/finintel/main.py
+      - backend/src/finintel/db/models/auth.py
+      - backend/alembic/versions/m003_0001_local_sessions.py
+      - backend/tests/test_config.py
+      - backend/tests/test_secrets.py
+      - backend/tests/test_session_api.py
+      - config/defaults.yaml
+      - compose.yaml
+      - deploy/nginx/nginx.conf
+      - deploy/nginx/default.conf
+      - deploy/db/m003-test-compose.yaml
+      - scripts/init_local_secrets.py
+      - scripts/generate_password_hash.py
+      - scripts/compose_config_check.sh
+      - scripts/db_m003.sh
+      - scripts/m003_compose_gate.sh
+      - scripts/m003_http_check.py
+      - docs/architecture/configuration.md
+      - docs/architecture/security.md
+      - docs/architecture/deployment.md
+      - docs/architecture/api.md
+      - docs/development/M0-03/report.md
+      - docs/development/M0-03/environment.yaml
+      - docs/development/M0-03/configuration-precedence.md
+      - docs/development/M0-03/permissions-matrix.md
+      - docs/development/M0-03/migration-record.md
+      - docs/development/M0-03/acceptance.md
+      - docs/development/M0-03/evidence/compose-config.txt
+      - docs/development/M0-03/evidence/compose-gate.txt
+      - docs/development/M0-03/evidence/compose-logs.txt
+      - docs/development/M0-03/evidence/compose-summary.json
+      - docs/development/M0-03/evidence/database-integration.txt
+      - docs/development/M0-03/evidence/schema-inventory.json
+      - docs/development/M0-03/evidence/secret-missing.txt
+      - docs/development/M0-03/evidence/secret-wrong-mode.txt
+      - docs/development/M0-03/evidence/migration-failure.txt
+      - docs/development/M0-03/evidence/supply-chain.txt
+      - docs/development/M0-03/evidence/release-check.txt
+      - docs/development/M0-03/evidence/MANIFEST.sha256
+      - docs/development/supply-chain/images.yaml
+      - docs/development/supply-chain/reports/security-gate-result.json
+      - docs/development/supply-chain/reports/image-scans/current/scan-manifest.json
+    acceptance:
+      DEP-02: passed_linux_arm64_isolated_compose_empty_volume_migration_health_and_failure_block
+      DEP-03: passed_linux_arm64_uid_gid_readonly_capdrop_loopback_secret_tmpfs_and_persistence
+      SEC-01: passed_linux_arm64_loopback_host_origin_proxy_header_and_network_isolation
+      SEC-02: passed_linux_arm64_session_csrf_argon2id_rate_limit_expiry_rotation_revocation
+      SEC-09: passed_current_linux_arm64_local_secret_and_image_scan_scope_ci_not_run
+    verification:
+      make_check: passed_37_python_1_web_12_db_integration_skipped_outside_db_suite
+      offline_contracts: 3_passed
+      make_test_db: passed_m003_0001_82_tables_12_real_postgresql_invariants
+      make_test_compose: passed_six_resident_two_one_shot_session_csrf_persistence_failure_block
+      make_supply_chain: passed_zero_known_python_vulnerabilities
+      arm64_images_and_smoke: passed_four_images
+      arm64_chromium_sandbox_ffmpeg_media: passed
+      image_sbom: passed_four_images
+      arm64_security_gate: passed_zero_critical_high_no_exceptions_or_vex
+      amd64: not_run
+      github_actions: configured_not_run
+    limitations:
+      - linux/amd64 was not built, run, browser-smoke-tested or scanned.
+      - GitHub Actions compose-fake, amd64 build and remote secret scan were configured but not run in this task.
+      - Session invalidation closing an already-established SSE connection remains M0-04 integration.
+      - No real platform collection, AI, financial-tool or paid request was made.
+      - Remote mode, production TLS, full business REST and product Task/Worker/Recovery remain for later tasks.
   M0-04:
     status: not_started
     evidence: []

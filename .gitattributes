@@ -1,0 +1,2 @@
+# Preserve raw command output, including terminal/container padding, byte-for-byte.
+docs/development/M0-03/evidence/*.txt -whitespace

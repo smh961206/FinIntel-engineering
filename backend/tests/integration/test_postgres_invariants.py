@@ -921,3 +921,91 @@ def test_queue_schema_and_extension_inventory() -> None:
     assert queue_tables is not None
     assert queue_tables[0] >= 4
     assert extensions == [("pg_trgm", "1.6"), ("vector", "1.0.0")]
+
+
+def test_local_session_digest_constraints_and_login_throttle(
+    app_conn: psycopg.Connection[Any],
+) -> None:
+    token_hash = uuid.uuid4().bytes * 2
+    session_id = uuid.uuid4()
+    now = datetime.now(UTC)
+    with app_conn.transaction():
+        app_conn.execute(
+            """
+            INSERT INTO finintel.local_sessions(
+                id, token_key_id, token_hash, csrf_hash,
+                authenticated, password_authenticated,
+                last_seen_at, idle_expires_at, absolute_expires_at
+            )
+            VALUES (%s, 'v1', %s, %s, true, false, %s, %s, %s)
+            """,
+            (
+                session_id,
+                token_hash,
+                b"csrf-digest",
+                now,
+                now + timedelta(minutes=30),
+                now + timedelta(hours=12),
+            ),
+        )
+    assert (
+        expect_sqlstate(
+            app_conn,
+            """
+            INSERT INTO finintel.local_sessions(
+                token_key_id, token_hash, csrf_hash,
+                last_seen_at, idle_expires_at, absolute_expires_at
+            )
+            VALUES ('v1', %s, %s, %s, %s, %s)
+            """,
+            (
+                token_hash,
+                b"other",
+                now,
+                now + timedelta(minutes=30),
+                now + timedelta(hours=12),
+            ),
+        )
+        == "23505"
+    )
+    assert (
+        expect_sqlstate(
+            app_conn,
+            """
+            INSERT INTO finintel.local_sessions(
+                token_key_id, token_hash, csrf_hash,
+                last_seen_at, idle_expires_at, absolute_expires_at
+            )
+            VALUES ('v1', %s, %s, %s, %s, %s)
+            """,
+            (
+                uuid.uuid4().bytes * 2,
+                b"other",
+                now,
+                now + timedelta(hours=13),
+                now + timedelta(hours=12),
+            ),
+        )
+        == "23514"
+    )
+    with app_conn.transaction():
+        app_conn.execute(
+            """
+            INSERT INTO finintel.login_throttle(
+                scope, failure_count, window_started_at, blocked_until, updated_at
+            )
+            VALUES ('local', 5, %s, %s, %s)
+            ON CONFLICT (scope) DO UPDATE SET failure_count=EXCLUDED.failure_count
+            """,
+            (now, now + timedelta(minutes=5), now),
+        )
+    assert (
+        expect_sqlstate(
+            app_conn,
+            """
+            INSERT INTO finintel.login_throttle(scope, failure_count)
+            VALUES ('remote', 0)
+            """,
+        )
+        == "23514"
+    )

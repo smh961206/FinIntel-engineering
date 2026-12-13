@@ -1,0 +1,291 @@
+"""Pydantic models for versioned defaults and fail-closed deployment settings."""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from enum import StrEnum
+from pathlib import Path
+from typing import Any, Literal
+from urllib.parse import urlsplit
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Role(StrEnum):
+    API = "api"
+    COLLECTOR = "collector"
+    WORKER = "worker"
+    SCHEDULER = "scheduler"
+    MIGRATE = "migrate"
+    RECOVER = "recover"
+    HEALTHCHECK = "healthcheck"
+
+
+class RuntimeConfig(StrictModel):
+    mode: Literal["fake"] = "fake"
+    capture_enabled: bool = False
+    paid_calls_enabled: bool = False
+    timezone: str = "Asia/Shanghai"
+    schema_required: bool = True
+
+    @model_validator(mode="after")
+    def require_fake_safe_mode(self) -> RuntimeConfig:
+        if self.capture_enabled or self.paid_calls_enabled:
+            raise ValueError("M0-03 only supports fake mode with capture and paid calls disabled")
+        if self.mode != "fake":
+            raise ValueError("M0-03 only supports fake mode")
+        return self
+
+
+class AccessConfig(StrictModel):
+    bind: str = "127.0.0.1"
+    public_origin: str = "http://localhost:8080"
+    password_required: bool = False
+    remote_enabled: bool = False
+    cookie_secure: bool = False
+    session_idle_seconds: int = Field(default=1800, ge=60, le=86400)
+    session_max_seconds: int = Field(default=43200, ge=300, le=86400)
+    login_max_failures: int = Field(default=5, ge=1, le=20)
+    login_window_seconds: int = Field(default=300, ge=30, le=3600)
+    login_block_seconds: int = Field(default=300, ge=30, le=3600)
+    allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "::1")
+    allowed_origins: tuple[str, ...] = (
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+    )
+
+    @model_validator(mode="after")
+    def enforce_local_access(self) -> AccessConfig:
+        if self.remote_enabled:
+            raise ValueError(
+                "remote access is disabled until password, TLS and trusted-proxy "
+                "deployment are complete"
+            )
+        if self.session_idle_seconds > self.session_max_seconds:
+            raise ValueError("session idle timeout cannot exceed absolute timeout")
+        if not self.allowed_hosts:
+            raise ValueError("allowed_hosts cannot be empty")
+        forbidden_hosts = {"*", "0.0.0.0", "::"}
+        if forbidden_hosts.intersection(self.allowed_hosts):
+            raise ValueError("wildcard or remote bind values are forbidden in allowed_hosts")
+        loopback_hosts = {"localhost", "127.0.0.1", "::1"}
+        if not set(self.allowed_hosts).issubset(loopback_hosts):
+            raise ValueError("M0-03 only permits loopback hosts")
+        if self.public_origin not in self.allowed_origins:
+            raise ValueError("public_origin must be present in allowed_origins")
+        parsed = urlsplit(self.public_origin)
+        if parsed.scheme not in {"http", "https"} or parsed.hostname not in loopback_hosts:
+            raise ValueError("public_origin must use an explicit loopback host")
+        if parsed.scheme != "https" and self.cookie_secure:
+            raise ValueError("Secure cookies require an HTTPS public origin")
+        return self
+
+
+class BudgetConfig(StrictModel):
+    currency: str = Field(default="CNY", pattern=r"^[A-Z]{3}$")
+    daily_limit: Decimal = Field(default=Decimal("0"), ge=0, max_digits=24, decimal_places=8)
+    monthly_limit: Decimal = Field(default=Decimal("0"), ge=0, max_digits=24, decimal_places=8)
+
+    @model_validator(mode="after")
+    def monthly_not_below_daily(self) -> BudgetConfig:
+        if self.monthly_limit and self.monthly_limit < self.daily_limit:
+            raise ValueError("monthly budget cannot be lower than daily budget")
+        return self
+
+
+class MediaConfig(StrictModel):
+    retention_days: int = Field(default=7, ge=1, le=7)
+    asr_temp_hours: int = Field(default=24, ge=1, le=168)
+    keep_images: bool = True
+    keep_text: bool = True
+    protect_pending: bool = True
+    disk_warn_percent: int = Field(default=80, ge=1, le=99)
+    disk_pause_percent: int = Field(default=90, ge=2, le=100)
+    disk_critical_percent: int = Field(default=95, ge=3, le=100)
+    disk_warn_gib: int = Field(default=10, ge=1)
+    disk_pause_gib: int = Field(default=5, ge=1)
+    disk_critical_gib: int = Field(default=2, ge=1)
+
+    @model_validator(mode="after")
+    def ordered_disk_thresholds(self) -> MediaConfig:
+        if not (self.disk_warn_percent < self.disk_pause_percent < self.disk_critical_percent):
+            raise ValueError("disk percent thresholds must be strictly increasing")
+        if not (self.disk_warn_gib > self.disk_pause_gib > self.disk_critical_gib):
+            raise ValueError("disk free-space thresholds must be strictly decreasing")
+        return self
+
+
+class BackupConfig(StrictModel):
+    daily_keep: int = Field(default=7, ge=1, le=365)
+    weekly_keep: int = Field(default=4, ge=1, le=53)
+    include_av: bool = False
+    rpo_hours_target: int = Field(default=24, ge=1, le=168)
+    rto_hours_target: int = Field(default=2, ge=1, le=72)
+
+
+class LoggingConfig(StrictModel):
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    format: Literal["json"] = "json"
+    log_payloads: Literal[False] = False
+    retention_days: int = Field(default=30, ge=1, le=365)
+
+
+class ContractPaths(StrictModel):
+    queues: str
+    schedules: str
+    workflows: str
+    models: str
+    tools: str
+
+
+class DefaultsDocument(StrictModel):
+    version: Literal["1.0"]
+    status: Literal["accepted_for_m003"] = "accepted_for_m003"
+    runtime: RuntimeConfig
+    access: AccessConfig
+    budget: BudgetConfig
+    media: MediaConfig
+    backup: BackupConfig
+    logging: LoggingConfig
+    contracts: ContractPaths
+
+
+class QueueDefinition(StrictModel):
+    concurrency: int = Field(ge=1, le=32)
+    priority: int = Field(ge=0, le=100)
+
+
+class ExecutorConfig(StrictModel):
+    name: Literal["procrastinate"]
+    version: Literal["3.12.0"]
+    queue_schema: Literal["procrastinate"] = Field(alias="schema")
+    production_gates: tuple[str, ...]
+
+
+class QueueLimits(StrictModel):
+    recordings: int = Field(ge=1, le=8)
+    asr_per_session: int = Field(ge=1, le=8)
+    timeline_per_session: int = Field(ge=1, le=4)
+    paid_provider_concurrency: str
+    heartbeat_seconds: int = Field(ge=1, le=60)
+    lease_timeout_seconds: int = Field(ge=10, le=300)
+    dispatch_reconcile_seconds: int = Field(ge=1, le=600)
+    outbox_poll_seconds: int = Field(ge=1, le=60)
+    retry_max_attempts: int = Field(ge=0, le=10)
+    retry_delays_seconds: tuple[int, ...]
+    retry_jitter_percent: int = Field(ge=0, le=100)
+    provider_retry_after_honored: bool
+    fairness: str
+
+
+class QueueDocument(StrictModel):
+    version: Literal["1.0"]
+    status: Literal["accepted_with_production_gates"]
+    executor: ExecutorConfig
+    queues: dict[str, QueueDefinition]
+    limits: QueueLimits
+
+
+class BusinessOverlay(StrictModel):
+    """Only explicitly hot-reloadable business settings can appear here."""
+
+    daily_limit: Decimal | None = Field(default=None, ge=0, max_digits=24, decimal_places=8)
+    monthly_limit: Decimal | None = Field(default=None, ge=0, max_digits=24, decimal_places=8)
+    budget_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    media_retention_days: int | None = Field(default=None, ge=1, le=7)
+    media_asr_temp_hours: int | None = Field(default=None, ge=1, le=168)
+
+
+class DeploymentSettings(StrictModel):
+    role: Role
+    config_dir: Path
+    database_host: str
+    database_port: int = Field(ge=1, le=65535)
+    database_name: str
+    database_user: str
+    database_password_file: Path
+    session_key_file: Path | None = None
+    provider_key_file: Path | None = None
+    platform_key_file: Path | None = None
+    password_hash_file: Path | None = None
+    media_dir: Path
+    model_dir: Path
+    export_dir: Path
+    backup_dir: Path
+    heartbeat_file: Path
+
+    @model_validator(mode="after")
+    def role_key_boundaries(self) -> DeploymentSettings:
+        expected: dict[Role, set[str]] = {
+            Role.API: {"session_key_file", "provider_key_file"},
+            Role.COLLECTOR: {"platform_key_file"},
+            Role.WORKER: {"provider_key_file"},
+            Role.SCHEDULER: set(),
+            Role.MIGRATE: set(),
+            Role.RECOVER: set(),
+            Role.HEALTHCHECK: set(),
+        }
+        present = {
+            name
+            for name in (
+                "session_key_file",
+                "provider_key_file",
+                "platform_key_file",
+            )
+            if getattr(self, name) is not None
+        }
+        if present != expected[self.role]:
+            raise ValueError(
+                f"secret key boundary mismatch for {self.role}: "
+                f"expected {sorted(expected[self.role])}, got {sorted(present)}"
+            )
+        return self
+
+
+class EffectiveSettings(StrictModel):
+    defaults: DefaultsDocument
+    deployment: DeploymentSettings
+    queues: QueueDocument
+    policy_hash: str
+
+    @property
+    def runtime(self) -> RuntimeConfig:
+        return self.defaults.runtime
+
+    @property
+    def access(self) -> AccessConfig:
+        return self.defaults.access
+
+    @property
+    def budget(self) -> BudgetConfig:
+        return self.defaults.budget
+
+    def public_policy_document(self) -> dict[str, Any]:
+        payload = self.defaults.model_dump(mode="json")
+        value: object = json.loads(json.dumps(payload, sort_keys=True))
+        if not isinstance(value, dict):
+            raise TypeError("public configuration policy is not an object")
+        return value
+
+
+__all__ = [
+    "AccessConfig",
+    "BackupConfig",
+    "BudgetConfig",
+    "BusinessOverlay",
+    "ContractPaths",
+    "DefaultsDocument",
+    "DeploymentSettings",
+    "EffectiveSettings",
+    "LoggingConfig",
+    "MediaConfig",
+    "QueueDefinition",
+    "QueueDocument",
+    "Role",
+    "RuntimeConfig",
+]

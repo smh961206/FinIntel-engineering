@@ -1,6 +1,6 @@
-# 供应链基线（M0-01 / M0-02）
+# 供应链基线（M0-01 / M0-02 / M0-03）
 
-本目录记录 M0-01 与 M0-02 实际引入的依赖、镜像、CI 工具、许可证、SBOM 和漏洞扫描证据。
+本目录记录 M0-01 至 M0-03 实际引入的依赖、镜像、CI 工具、许可证、SBOM 和漏洞扫描证据。
 
 ## 生成命令
 
@@ -22,7 +22,7 @@ make supply-chain
 - web
 - PG17 maintenance client
 
-许可证策略初始允许 MIT、Apache-2.0、BSD、ISC、MPL-2.0、PSF、BlueOak、
+许可证策略允许 MIT/MIT-0、Apache-2.0（含 BSD 双许可）、BSD、ISC、MPL-2.0、PSF、BlueOak、
 CC-BY/CC0 及未修改动态链接的 LGPL-3.0 依赖。未知或未审查许可证使命令失败。
 
 ## Python 审计替代路径
@@ -56,3 +56,9 @@ CC-BY/CC0 及未修改动态链接的 LGPL-3.0 依赖。未知或未审查许可
 例外或 VEX。M0-02 维护客户端从官方 PostgreSQL server 镜像切换为最小 PG17 client，
 修复前 4 Critical/52 High 的原始 SARIF、逐 CVE 矩阵和前后对比见
 `docs/development/M0-02/`。M0-01 历史处置见对应报告，不由新结果覆盖。
+
+M0-03 在完整 Fake Compose 启动后重新构建四个最终镜像，并以实际镜像 ID、大小、
+Docker Scout 1.28.0 未过滤 SARIF 和 `scan-manifest.json` 更新本记录。当前锁定的
+backend/collector/web/maintenance digest、构建环境和未验证的 amd64 范围见
+`docs/development/M0-03/environment.yaml`；完整发布命令输出见
+`docs/development/M0-03/evidence/release-check.txt`。

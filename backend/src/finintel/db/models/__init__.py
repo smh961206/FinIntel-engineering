@@ -5,6 +5,7 @@ changes must go through Alembic.
 """
 
 from finintel.db.base import Base
+from finintel.db.models.auth import LocalSession, LoginThrottle
 from finintel.db.models.collection import (
     AuthSession,
     Content,
@@ -128,6 +129,8 @@ __all__ = [
     "GlossaryVersion",
     "IntelligenceItem",
     "LiveSession",
+    "LocalSession",
+    "LoginThrottle",
     "MediaArtifact",
     "MediaBlob",
     "MediaHold",

@@ -1,0 +1,192 @@
+"""Process runtime composition for API and fake service roles."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from urllib.parse import quote
+
+from sqlalchemy import text
+
+from finintel.auth.password import Argon2PasswordVerifier
+from finintel.auth.service import SessionService
+from finintel.auth.store import SqlSessionStore
+from finintel.config.loader import (
+    ConfigRow,
+    load_database_config_rows,
+    load_effective_settings,
+)
+from finintel.config.models import EffectiveSettings, Role
+from finintel.db.session import Database, DatabaseSettings
+from finintel.secret_store.crypto import CredentialCipher
+from finintel.secret_store.files import read_private_text
+from finintel.secret_store.keys import KeyRing
+from finintel.secret_store.runtime import normalize_runtime_secrets
+
+CURRENT_MIGRATION_REVISION = "m003_0001"
+EXPECTED_BUSINESS_TABLES = 82
+
+
+def database_url(settings: EffectiveSettings, password: str) -> str:
+    deployment = settings.deployment
+    return (
+        "postgresql+psycopg://"
+        f"{quote(deployment.database_user, safe='')}:{quote(password, safe='')}"
+        f"@{deployment.database_host}:{deployment.database_port}"
+        f"/{quote(deployment.database_name, safe='')}"
+    )
+
+
+def _database(settings: EffectiveSettings) -> Database:
+    password = read_private_text(settings.deployment.database_password_file)
+    pool_size = 5
+    if settings.deployment.role in {
+        Role.COLLECTOR,
+        Role.WORKER,
+        Role.SCHEDULER,
+    }:
+        pool_size = 3
+    if settings.deployment.role in {Role.RECOVER, Role.MIGRATE, Role.HEALTHCHECK}:
+        pool_size = 1
+    return Database(
+        DatabaseSettings(
+            dsn=database_url(settings, password),
+            pool_size=pool_size,
+            max_overflow=0 if pool_size == 1 else 3,
+        )
+    )
+
+
+@dataclass(slots=True)
+class RuntimeContext:
+    settings: EffectiveSettings
+    database: Database
+    session_service: SessionService | None = None
+    provider_cipher: CredentialCipher | None = None
+    platform_cipher: CredentialCipher | None = None
+    secret_metadata: dict[str, object] | None = None
+
+    @classmethod
+    async def build(cls, role: Role) -> RuntimeContext:
+        initial = normalize_runtime_secrets(load_effective_settings(role=role))
+        database = _database(initial)
+        business_rows: tuple[ConfigRow, ...] = ()
+        if role is not Role.MIGRATE:
+            business_rows = await load_database_config_rows(database)
+        settings = normalize_runtime_secrets(
+            load_effective_settings(role=role, database_rows=business_rows)
+        )
+
+        session_service: SessionService | None = None
+        provider_cipher: CredentialCipher | None = None
+        platform_cipher: CredentialCipher | None = None
+        secret_metadata: dict[str, object] = {}
+        deployment = settings.deployment
+
+        if role is Role.API:
+            if deployment.session_key_file is None or deployment.provider_key_file is None:
+                raise ValueError("API key files are missing")
+            if settings.access.password_required and deployment.password_hash_file is None:
+                raise ValueError("password mode requires FININTEL_PASSWORD_HASH_FILE")
+            session_ring = KeyRing.from_file(deployment.session_key_file)
+            provider_ring = KeyRing.from_file(deployment.provider_key_file)
+            password_verifier = (
+                None
+                if not settings.access.password_required or deployment.password_hash_file is None
+                else Argon2PasswordVerifier.from_file(deployment.password_hash_file)
+            )
+            session_service = SessionService(
+                settings=settings,
+                store=SqlSessionStore(database),
+                keyring=session_ring,
+                password_verifier=password_verifier,
+            )
+            provider_cipher = CredentialCipher(provider_ring)
+            secret_metadata["session"] = session_ring.public_metadata()
+            secret_metadata["provider"] = provider_ring.public_metadata()
+        elif role is Role.COLLECTOR:
+            if deployment.platform_key_file is None:
+                raise ValueError("collector platform key file is missing")
+            platform_ring = KeyRing.from_file(deployment.platform_key_file)
+            platform_cipher = CredentialCipher(platform_ring)
+            secret_metadata["platform"] = platform_ring.public_metadata()
+        elif role is Role.WORKER:
+            if deployment.provider_key_file is None:
+                raise ValueError("worker provider key file is missing")
+            provider_ring = KeyRing.from_file(deployment.provider_key_file)
+            provider_cipher = CredentialCipher(provider_ring)
+            secret_metadata["provider"] = provider_ring.public_metadata()
+
+        return cls(
+            settings=settings,
+            database=database,
+            session_service=session_service,
+            provider_cipher=provider_cipher,
+            platform_cipher=platform_cipher,
+            secret_metadata=secret_metadata,
+        )
+
+    async def close(self) -> None:
+        await self.database.dispose()
+
+    async def schema_revision(self) -> str | None:
+        async with self.database.session() as session:
+            value = await session.scalar(text("SELECT version_num FROM finintel.alembic_version"))
+            return None if value is None else str(value)
+
+    async def business_table_count(self) -> int:
+        async with self.database.session() as session:
+            value = await session.scalar(
+                text(
+                    """
+                    SELECT count(*)
+                    FROM pg_class AS c
+                    JOIN pg_namespace AS n ON n.oid = c.relnamespace
+                    WHERE n.nspname = 'finintel'
+                      AND c.relkind = 'r'
+                      AND c.relname <> 'alembic_version'
+                    """
+                )
+            )
+            return int(value or 0)
+
+    def require_session_service(self) -> SessionService:
+        if self.session_service is None:
+            raise RuntimeError("session service is unavailable for this role")
+        return self.session_service
+
+    @property
+    def mode_summary(self) -> dict[str, bool | str]:
+        return {
+            "mode": self.settings.runtime.mode,
+            "capture_enabled": self.settings.runtime.capture_enabled,
+            "paid_calls_enabled": self.settings.runtime.paid_calls_enabled,
+            "remote_enabled": self.settings.access.remote_enabled,
+            "business_runtime": "not_implemented",
+        }
+
+
+def validate_runtime_environment(role: Role) -> RuntimeContext | None:
+    """Synchronous validation helper for build-time/startup fail-closed tests."""
+    initial = load_effective_settings(role=role)
+    deployment = initial.deployment
+    if deployment.database_password_file is None:
+        raise ValueError("database password file is required")
+    for path in (
+        deployment.database_password_file,
+        deployment.session_key_file,
+        deployment.provider_key_file,
+        deployment.platform_key_file,
+        deployment.password_hash_file,
+    ):
+        if path is not None:
+            read_private_text(path)
+    return None
+
+
+__all__ = [
+    "CURRENT_MIGRATION_REVISION",
+    "EXPECTED_BUSINESS_TABLES",
+    "RuntimeContext",
+    "database_url",
+    "validate_runtime_environment",
+]

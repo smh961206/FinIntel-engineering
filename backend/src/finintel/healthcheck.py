@@ -1,0 +1,77 @@
+"""Compose healthcheck for API readiness and fake service heartbeats."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from finintel.config.models import Role
+from finintel.heartbeat import read_heartbeat
+from finintel.runtime import (
+    CURRENT_MIGRATION_REVISION,
+    EXPECTED_BUSINESS_TABLES,
+    RuntimeContext,
+)
+
+
+async def _check_api() -> dict[str, Any]:
+    context = await RuntimeContext.build(Role.API)
+    try:
+        await context.database.ping()
+        revision = await context.schema_revision()
+        tables = await context.business_table_count()
+        if revision != CURRENT_MIGRATION_REVISION:
+            raise RuntimeError("schema revision mismatch")
+        if tables != EXPECTED_BUSINESS_TABLES:
+            raise RuntimeError("business table count mismatch")
+        return {
+            "status": "ready",
+            "role": "api",
+            "schema": revision,
+            "business_runtime": "not_implemented",
+        }
+    finally:
+        await context.close()
+
+
+def _check_fake(role: Role) -> dict[str, Any]:
+    path = Path(os.environ.get("FININTEL_HEARTBEAT_FILE", "/tmp/finintel-heartbeat.json"))
+    payload = read_heartbeat(path)
+    at = datetime.fromisoformat(str(payload["at"]))
+    if at.tzinfo is None or datetime.now(UTC) - at > timedelta(seconds=30):
+        raise RuntimeError("runtime heartbeat is stale")
+    if payload.get("role") != role.value:
+        raise RuntimeError("runtime heartbeat role mismatch")
+    if payload.get("mode") != "fake":
+        raise RuntimeError("runtime is not in fake mode")
+    if payload.get("capture_enabled") is not False:
+        raise RuntimeError("capture is unexpectedly enabled")
+    if payload.get("paid_calls_enabled") is not False:
+        raise RuntimeError("paid calls are unexpectedly enabled")
+    return {
+        "status": "ready",
+        "role": role.value,
+        "business_runtime": "not_implemented",
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--role",
+        required=True,
+        choices=("api", "collector", "worker", "scheduler"),
+    )
+    args = parser.parse_args()
+    role = Role(args.role)
+    result = asyncio.run(_check_api()) if role is Role.API else _check_fake(role)
+    print(json.dumps(result, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

@@ -2,6 +2,7 @@
 
 状态：ARCH-01～42 已确认；M0-02 已在 PostgreSQL 17.12 + pgvector 1.0.0 +
 pg_trgm 1.6 上执行正式 ORM、分阶段 Alembic、角色隔离和真实不变量测试。
+M0-03 通过 `m003_0001` 增加持久本地 Session 摘要与登录限速，最终为 82 张业务表。
 上游 PRD V1.2.4 / UI-UX V1.0。`schema.sql` 保留 73 张基础表设计，
 `runtime-extension-v0.5.sql` 保留 POC 历史，正式 Runtime 扩展及 DDL 修复由
 `runtime-extension-v0.6.sql`、`integrity-v0.6.sql` 和 Alembic Revision 表达。
@@ -106,8 +107,8 @@ WHERE model_id = '<verified-model-uuid>'::uuid;
 
 ## 7.1 M0-02 实际结果
 
-- 空库按 8 个正式 Revision 从 `m002_0001` 升级至 `m002_0008`；最终 80 张业务表加
-  `alembic_version` 共 81 张 `finintel` 表，另有 4 张 Procrastinate 表。
+- 空库按 9 个正式 Revision 从 `m002_0001` 升级至 `m003_0001`；最终 82 张业务表加
+  `alembic_version` 共 83 张 `finintel` 表，另有 4 张 Procrastinate 表。
 - Alembic `check` 无 ORM/Schema drift（仅忽略生成列 nullable 的 Alembic 已知比较项）。
 - 在 Runtime V0.5 基线注入非法 Attempt 后，升级 DDL 修复 Revision 原子失败；清理异常
   数据后重试成功，重复 `upgrade head` 为 no-op。
@@ -115,6 +116,8 @@ WHERE model_id = '<verified-model-uuid>'::uuid;
   ciphertext；backup 可读不可写。
 - 真实 PostgreSQL 专项覆盖直播平台唯一性、跨博主归属、版本指针、历史不可变、共享媒体、
   投递代次/fence、预算并发与 unknown 对账保护、Outbox/SSE、DAG/Barrier、全文与向量维数。
+- M0-03 的 Session token/CSRF 只存摘要；密码模式使用 Argon2id并持久登录限速。API、Collector、
+  Worker、Scheduler 的 Secret key scope 已按角色隔离。
 - linux/amd64 数据库产物未实际运行；Alembic、SQLAlchemy/psycopg 依赖本身为架构无关，
   但 DEP-05 仍保留未验证。
 ## 8. 参考资料

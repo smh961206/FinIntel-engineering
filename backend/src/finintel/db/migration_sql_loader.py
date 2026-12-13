@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
-SQL_DIR = Path(__file__).resolve().parents[3] / "alembic" / "sql"
-BASE_SCHEMA = SQL_DIR / "base-schema-v0.3.sql"
+
+def _sql_dir() -> Path:
+    configured = os.environ.get("FININTEL_ALEMBIC_INI")
+    if configured:
+        return Path(configured).resolve().parent / "alembic" / "sql"
+    return Path.cwd() / "alembic" / "sql"
 
 
 def _read(path: Path) -> str:
@@ -14,7 +19,7 @@ def _read(path: Path) -> str:
 
 
 def create_table_sql(table_names: tuple[str, ...]) -> str:
-    source = _read(BASE_SCHEMA)
+    source = _read(_sql_dir() / "base-schema-v0.3.sql")
     statements: list[str] = []
     for table_name in table_names:
         pattern = re.compile(rf"(?ms)^CREATE TABLE {re.escape(table_name)} \(.*?^\s*\);\n")
@@ -26,7 +31,7 @@ def create_table_sql(table_names: tuple[str, ...]) -> str:
 
 
 def post_table_sql() -> str:
-    source = _read(BASE_SCHEMA)
+    source = _read(_sql_dir() / "base-schema-v0.3.sql")
     statements = re.findall(
         r"(?ms)^(?:"
         r"ALTER TABLE documents ADD CONSTRAINT[^;]+;"
@@ -41,7 +46,7 @@ def post_table_sql() -> str:
 
 
 def runtime_v05_sql() -> str:
-    source = _read(SQL_DIR / "runtime-extension-v0.5.sql")
+    source = _read(_sql_dir() / "runtime-extension-v0.5.sql")
     source = source.replace("BEGIN;\n", "", 1)
     if not source.rstrip().endswith("COMMIT;"):
         raise RuntimeError("unexpected runtime V0.5 SQL footer")

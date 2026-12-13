@@ -1,19 +1,409 @@
-"""FastAPI application factory without business endpoints."""
+"""FastAPI entrypoint for local health and same-origin session routes."""
 
-from fastapi import FastAPI
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Any, Literal
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, FastAPI, Header, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from finintel import __version__
+from finintel.auth.models import (
+    AuthenticationError,
+    LoginRateLimited,
+    SecurityViolation,
+)
+from finintel.config.models import Role
+from finintel.runtime import (
+    CURRENT_MIGRATION_REVISION,
+    EXPECTED_BUSINESS_TABLES,
+    RuntimeContext,
+)
+
+SESSION_COOKIE = "finintel_session"
 
 
-def create_app() -> FastAPI:
-    """Create the deliberately minimal backend application."""
-    return FastAPI(
+class ApiModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SessionResponse(ApiModel):
+    authenticated: bool
+    password_required: bool
+    csrf_token: str
+
+
+class LoginRequest(ApiModel):
+    password: str = Field(min_length=1, max_length=4096)
+
+
+class AckResponse(ApiModel):
+    ok: Literal[True] = True
+
+
+class HealthComponent(ApiModel):
+    name: str
+    status: str
+
+
+class HealthResponse(ApiModel):
+    status: Literal["ok", "degraded", "unavailable"]
+    components: list[HealthComponent]
+    at: datetime
+
+
+class Problem(ApiModel):
+    type: str
+    title: str
+    status: int
+    detail: str | None = None
+    code: str
+    request_id: str
+    retryable: bool
+    field_errors: list[dict[str, str]] | None = None
+
+
+def _problem(
+    request: Request,
+    *,
+    status: int,
+    code: str,
+    title: str,
+    detail: str,
+    retryable: bool = False,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", uuid.uuid4().hex)
+    payload = Problem(
+        type="about:blank",
+        title=title,
+        status=status,
+        detail=detail,
+        code=code,
+        request_id=request_id,
+        retryable=retryable,
+    )
+    return JSONResponse(
+        payload.model_dump(mode="json", exclude_none=True),
+        status_code=status,
+        media_type="application/problem+json",
+        headers=headers,
+    )
+
+
+def _runtime(request: Request) -> RuntimeContext:
+    runtime: RuntimeContext | None = getattr(request.app.state, "runtime", None)
+    if runtime is None:
+        raise RuntimeError("application runtime is not initialized")
+    return runtime
+
+
+def _set_session_cookie(
+    response: Response,
+    *,
+    runtime: RuntimeContext,
+    value: str,
+) -> None:
+    response.set_cookie(
+        SESSION_COOKIE,
+        value,
+        max_age=runtime.settings.access.session_max_seconds,
+        httponly=True,
+        secure=runtime.settings.access.cookie_secure,
+        samesite="strict",
+        path="/",
+    )
+
+
+def _session_payload(runtime: RuntimeContext, grant: Any) -> SessionResponse:
+    return SessionResponse(
+        authenticated=bool(grant.record.authenticated),
+        password_required=runtime.settings.access.password_required,
+        csrf_token=str(grant.csrf_token),
+    )
+
+
+def _host_allowed(runtime: RuntimeContext, header: str | None) -> bool:
+    if not header:
+        return False
+    try:
+        hostname = urlsplit(f"//{header}").hostname
+    except ValueError:
+        return False
+    return hostname in runtime.settings.access.allowed_hosts
+
+
+def _origin_allowed(runtime: RuntimeContext, header: str | None) -> bool:
+    return header is not None and header in runtime.settings.access.allowed_origins
+
+
+def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
+    """Create the API app; a supplied runtime is intended for isolated tests."""
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        owns_runtime = runtime is None
+        active = runtime or await RuntimeContext.build(Role.API)
+        application.state.runtime = active
+        try:
+            yield
+        finally:
+            if owns_runtime:
+                await active.close()
+
+    application = FastAPI(
         title="FinIntel API",
         version=__version__,
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=lifespan,
     )
+
+    @application.middleware("http")
+    async def security_boundary(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        request.state.request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        try:
+            active = _runtime(request)
+        except RuntimeError:
+            return _problem(
+                request,
+                status=503,
+                code="NOT_READY",
+                title="Service not ready",
+                detail="Application runtime is unavailable.",
+                retryable=True,
+            )
+        if not _host_allowed(active, request.headers.get("host")):
+            return _problem(
+                request,
+                status=421,
+                code="INVALID_HOST",
+                title="Invalid Host",
+                detail="Host is not in the local allowlist.",
+            )
+        forged_headers = (
+            "forwarded",
+            "x-forwarded-for",
+            "x-forwarded-host",
+            "x-forwarded-proto",
+            "x-real-ip",
+        )
+        if any(header in request.headers for header in forged_headers):
+            return _problem(
+                request,
+                status=400,
+                code="PROXY_HEADERS_FORBIDDEN",
+                title="Proxy headers forbidden",
+                detail="Forwarding headers are not trusted.",
+            )
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and not _origin_allowed(
+            active, request.headers.get("origin")
+        ):
+            return _problem(
+                request,
+                status=403,
+                code="ORIGIN_REJECTED",
+                title="Origin rejected",
+                detail="Request Origin must exactly match an allowed local origin.",
+            )
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request.state.request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        if request.url.path.startswith(("/api/v1/session", "/api/v1/health")):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["Pragma"] = "no-cache"
+        return response
+
+    @application.exception_handler(AuthenticationError)
+    async def authentication_error(request: Request, error: AuthenticationError) -> JSONResponse:
+        del error
+        return _problem(
+            request,
+            status=401,
+            code="AUTHENTICATION_REQUIRED",
+            title="Authentication required",
+            detail="Session or credentials are invalid.",
+            headers={"WWW-Authenticate": "Cookie"},
+        )
+
+    @application.exception_handler(SecurityViolation)
+    async def security_violation(request: Request, error: SecurityViolation) -> JSONResponse:
+        del error
+        return _problem(
+            request,
+            status=403,
+            code="CSRF_REJECTED",
+            title="CSRF rejected",
+            detail="A valid session-bound CSRF token is required.",
+        )
+
+    @application.exception_handler(LoginRateLimited)
+    async def login_rate_limited(request: Request, error: LoginRateLimited) -> JSONResponse:
+        return _problem(
+            request,
+            status=429,
+            code="LOGIN_RATE_LIMITED",
+            title="Too many login attempts",
+            detail="Login is temporarily blocked.",
+            retryable=True,
+            headers={"Retry-After": str(error.retry_after_seconds)},
+        )
+
+    @application.exception_handler(RequestValidationError)
+    async def request_validation_error(
+        request: Request, error: RequestValidationError
+    ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", uuid.uuid4().hex)
+        field_errors = [
+            {
+                "field": ".".join(str(part) for part in item["loc"] if part != "body"),
+                "message": str(item["msg"]),
+            }
+            for item in error.errors()
+        ]
+        payload = Problem(
+            type="about:blank",
+            title="Request validation failed",
+            status=422,
+            code="VALIDATION_ERROR",
+            request_id=request_id,
+            retryable=False,
+            field_errors=field_errors,
+        )
+        return JSONResponse(
+            payload.model_dump(mode="json", exclude_none=True),
+            status_code=422,
+            media_type="application/problem+json",
+        )
+
+    @application.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, error: StarletteHTTPException) -> JSONResponse:
+        return _problem(
+            request,
+            status=error.status_code,
+            code=f"HTTP_{error.status_code}",
+            title=str(error.detail),
+            detail=str(error.detail),
+        )
+
+    @application.exception_handler(RuntimeError)
+    async def runtime_error(request: Request, error: RuntimeError) -> JSONResponse:
+        del error
+        return _problem(
+            request,
+            status=500,
+            code="INTERNAL_ERROR",
+            title="Internal error",
+            detail="The request could not be completed.",
+            retryable=True,
+        )
+
+    router = APIRouter(prefix="/api/v1")
+
+    @router.get("/health", response_model=HealthResponse, openapi_extra={"security": []})
+    async def health(request: Request) -> HealthResponse:
+        active = _runtime(request)
+        components: list[HealthComponent] = [
+            HealthComponent(name="liveness", status="ok"),
+            HealthComponent(name="config", status="ok"),
+            HealthComponent(
+                name="runtime",
+                status=(f"mode:{active.settings.runtime.mode},capture:off,paid:off,remote:off"),
+            ),
+        ]
+        status: Literal["ok", "degraded", "unavailable"] = "ok"
+        try:
+            await active.database.ping()
+            components.append(HealthComponent(name="database", status="ok"))
+            revision = await active.schema_revision()
+            if revision == CURRENT_MIGRATION_REVISION:
+                components.append(
+                    HealthComponent(name="schema", status=f"ok:{CURRENT_MIGRATION_REVISION}")
+                )
+            else:
+                components.append(
+                    HealthComponent(name="schema", status=f"mismatch:{revision or 'missing'}")
+                )
+                status = "unavailable"
+            tables = await active.business_table_count()
+            if tables != EXPECTED_BUSINESS_TABLES:
+                components.append(HealthComponent(name="table_count", status=f"mismatch:{tables}"))
+                status = "unavailable"
+            else:
+                components.append(HealthComponent(name="table_count", status="ok"))
+        except Exception:
+            components.append(HealthComponent(name="database", status="unavailable"))
+            status = "unavailable"
+        components.append(HealthComponent(name="business_runtime", status="not_implemented"))
+        if status == "ok":
+            status = "degraded"
+        return HealthResponse(
+            status=status,
+            components=components,
+            at=datetime.now(UTC),
+        )
+
+    @router.get("/session", response_model=SessionResponse, openapi_extra={"security": []})
+    async def get_session(request: Request, response: Response) -> SessionResponse:
+        active = _runtime(request)
+        grant = await active.require_session_service().get_or_create(
+            request.cookies.get(SESSION_COOKIE)
+        )
+        _set_session_cookie(response, runtime=active, value=grant.cookie_value)
+        return _session_payload(active, grant)
+
+    @router.post(
+        "/session/login",
+        response_model=SessionResponse,
+        openapi_extra={"security": []},
+    )
+    async def login(
+        request: Request,
+        response: Response,
+        payload: LoginRequest,
+        csrf_token: str = Header(alias="X-CSRF-Token", min_length=1),
+    ) -> SessionResponse:
+        active = _runtime(request)
+        grant = await active.require_session_service().login(
+            request.cookies.get(SESSION_COOKIE),
+            csrf_token,
+            payload.password,
+        )
+        _set_session_cookie(response, runtime=active, value=grant.cookie_value)
+        return _session_payload(active, grant)
+
+    @router.post("/session/logout", response_model=AckResponse)
+    async def logout(
+        request: Request,
+        response: Response,
+        csrf_token: str = Header(alias="X-CSRF-Token", min_length=1),
+        idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
+    ) -> AckResponse:
+        del idempotency_key
+        active = _runtime(request)
+        await active.require_session_service().logout(
+            request.cookies.get(SESSION_COOKIE),
+            csrf_token,
+        )
+        response.delete_cookie(SESSION_COOKIE, path="/")
+        return AckResponse()
+
+    application.include_router(router)
+    return application
 
 
 app = create_app()

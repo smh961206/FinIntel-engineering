@@ -1,0 +1,2 @@
+./scripts/compose_config_check.sh
+PASS: Compose configuration parsed with isolated temporary secrets

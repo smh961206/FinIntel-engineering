@@ -1,0 +1,1356 @@
+/Library/Developer/CommandLineTools/usr/bin/make check
+./scripts/check_ci_pins.sh
+PASS: all GitHub Actions references are pinned to 40-character commit SHAs
+cd backend && uv run --frozen ruff check .
+All checks passed!
+cd backend && uv run --frozen ruff format --check .
+76 files already formatted
+pnpm --dir apps/web run lint
+
+> @finintel/web@0.1.0 lint /Users/shenminghui/FinIntel-engineering/apps/web
+> eslint . --max-warnings 0
+
+pnpm --dir apps/web run format:check
+
+> @finintel/web@0.1.0 format:check /Users/shenminghui/FinIntel-engineering/apps/web
+> prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+cd backend && uv run --frozen mypy src tests
+Success: no issues found in 65 source files
+pnpm --dir apps/web run typecheck
+
+> @finintel/web@0.1.0 typecheck /Users/shenminghui/FinIntel-engineering/apps/web
+> tsc --noEmit
+
+cd backend && uv run --frozen pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/shenminghui/FinIntel-engineering/backend
+configfile: pyproject.toml
+testpaths: tests
+plugins: platformdirs-4.14.10, anyio-4.16.0
+collected 49 items
+
+tests/integration/test_postgres_invariants.py ssssssssssss               [ 24%]
+tests/test_config.py ...........                                         [ 46%]
+tests/test_database_metadata.py ....                                     [ 55%]
+tests/test_license_policy.py ..                                          [ 59%]
+tests/test_main.py .                                                     [ 61%]
+tests/test_normalize_node_licenses.py .                                  [ 63%]
+tests/test_normalize_python_sbom.py .                                    [ 65%]
+tests/test_pnpm_sbom.py .                                                [ 67%]
+tests/test_queue.py .                                                    [ 69%]
+tests/test_secrets.py ...                                                [ 75%]
+tests/test_security_gate.py ........                                     [ 91%]
+tests/test_session_api.py ....                                           [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/integration/test_postgres_invariants.py:103: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:170: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:229: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:284: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:386: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:512: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:620: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:694: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:795: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:876: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:903: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:926: real PostgreSQL integration DSNs are not configured
+================== 37 passed, 12 skipped, 1 warning in 0.90s ===================
+pnpm --dir apps/web run test
+
+> @finintel/web@0.1.0 test /Users/shenminghui/FinIntel-engineering/apps/web
+> vitest run
+
+
+ RUN  v5.1.2 /Users/shenminghui/FinIntel-engineering/apps/web
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  22:36:11
+   Duration  101ms (import 60%, transform 19%, tests 14%, worker 7%)
+
+cd backend && uv lock --check
+Resolved 90 packages in 8ms
+cd backend && uv build
+Building source distribution...
+Building wheel from source distribution...
+Successfully built dist/finintel-0.1.0.tar.gz
+Successfully built dist/finintel-0.1.0-py3-none-any.whl
+pnpm --dir apps/web run build
+
+> @finintel/web@0.1.0 build /Users/shenminghui/FinIntel-engineering/apps/web
+> tsc --noEmit && vite build
+
+vite v8.4.2 building client environment for production...
+transforming...
+✓ 15 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  0.37 kB │ gzip:  0.24 kB
+dist/assets/index-s3oUNSqA.js  219.24 kB │ gzip: 68.70 kB │ map: 1,056.01 kB
+
+✓ built in 62ms
+cd backend && uv run --frozen python ../scripts/validate_ai_contracts.py
+PASS: 32 schemas meta-validated; 24 templates; 14 tools; 16 valid + 2 invalid schema fixtures; 9 semantic fixtures schema-checked only (NOT semantic execution).
+cd backend && uv run --frozen python ../scripts/validate_runtime_contracts.py
+OpenAPI internal lint: 107 paths, 121 operations, 111 component schemas
+API DTO samples: 12
+DAG static checks: 14 workflows, 116 nodes, 8 queues
+Task state enum matches baseline DDL: 11 states
+SSE schemas: 32 topics, 4 event samples + reset
+Schedule definitions: 13; confirmed daily/weekly times preserved
+Architecture decisions: 84 confirmed, 0 proposed
+Planned runtime scenarios: 12 (NOT executed)
+PASS: offline lint only; no official OAS validation, SQL execution, queue, browser or live tests.
+cd backend && uv run --frozen python ../scripts/validate_final_design.py
+Compose structural lint: 6 resident + 2 one-shot services; loopback, secret scopes, startup and safe defaults checked (NOT docker compose config)
+Backlog DAG: 35 tasks, no cycles; 150 acceptance/POC IDs mapped; 14 ADRs; progress={in_progress: 1, not_started: 29, passed: 5}
+PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.
+/Library/Developer/CommandLineTools/usr/bin/make test-db
+./scripts/db_m003.sh
+ Network finintel-m003-db_default Creating 
+ Network finintel-m003-db_default Created 
+ Container finintel-m003-db-db-1 Creating 
+ Container finintel-m003-db-db-1 Created 
+ Container finintel-m003-db-db-1 Starting 
+ Container finintel-m003-db-db-1 Started 
+ Container finintel-m003-db-db-1 Waiting 
+ Container finintel-m003-db-db-1 Healthy 
+CREATE ROLE
+CREATE ROLE
+CREATE ROLE
+ALTER DATABASE
+CREATE EXTENSION
+CREATE EXTENSION
+STEP migrating to upgradeable runtime baseline m002_0007
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> m002_0001, Bootstrap extensions and the single FinIntel schema.
+INFO  [alembic.runtime.migration] Running upgrade m002_0001 -> m002_0002, Create identity, collection, recording and media tables.
+INFO  [alembic.runtime.migration] Running upgrade m002_0002 -> m002_0003, Create task, attempt, agent and versioned-document tables.
+INFO  [alembic.runtime.migration] Running upgrade m002_0003 -> m002_0004, Create financial intelligence, evidence and prediction tables.
+INFO  [alembic.runtime.migration] Running upgrade m002_0004 -> m002_0005, Create research, search, budget, scheduling and operations tables.
+INFO  [alembic.runtime.migration] Running upgrade m002_0005 -> m002_0006, Add dependency-resolving constraints, indexes and the SSE cursor seed.
+INFO  [alembic.runtime.migration] Running upgrade m002_0006 -> m002_0007, Apply the reviewed POC runtime extension as an upgradeable baseline.
+STEP proving dirty-v0.7 upgrade rejection is atomic
+INSERT 0 1
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade m002_0007 -> m002_0008, Close reviewed runtime DDL gaps and install integrity guards.
+Traceback (most recent call last):
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
+    self.dialect.do_execute(
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
+    cursor.execute(statement, parameters)
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/psycopg/cursor.py", line 117, in execute
+    raise ex.with_traceback(None)
+psycopg.errors.RaiseException: DDL-02 preflight failed: unsupported task_attempt state
+CONTEXT:  PL/pgSQL function inline_code_block line 17 at RAISE
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/bin/alembic", line 10, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/config.py", line 1039, in main
+    CommandLine(prog=prog).main(argv=argv)
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/config.py", line 1029, in main
+    self.run_cmd(cfg, options)
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/config.py", line 963, in run_cmd
+    fn(
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/command.py", line 487, in upgrade
+    script.run_env()
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/script/base.py", line 550, in run_env
+    util.load_python_file(self.dir, "env.py")
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/util/pyfiles.py", line 114, in load_python_file
+    module = load_module_py(module_id, path)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/util/pyfiles.py", line 132, in load_module_py
+    spec.loader.exec_module(module)  # type: ignore
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen importlib._bootstrap_external>", line 999, in exec_module
+  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
+  File "/Users/shenminghui/FinIntel-engineering/backend/alembic/env.py", line 70, in <module>
+    run_migrations_online()
+  File "/Users/shenminghui/FinIntel-engineering/backend/alembic/env.py", line 59, in run_migrations_online
+    context.run_migrations()
+  File "<string>", line 8, in run_migrations
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/runtime/environment.py", line 970, in run_migrations
+    self.get_context().run_migrations(**kw)
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/runtime/migration.py", line 616, in run_migrations
+    step.migration_fn(**kw)
+  File "/Users/shenminghui/FinIntel-engineering/backend/alembic/versions/m002_0008_ddl_remediation.py", line 19, in upgrade
+    op.execute(SQL_FILE.read_text(encoding="utf-8"))
+  File "<string>", line 8, in execute
+  File "<string>", line 3, in execute
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/operations/ops.py", line 2645, in execute
+    return operations.invoke(op)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/operations/base.py", line 448, in invoke
+    return fn(self, operation)
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/operations/toimpl.py", line 256, in execute_sql
+    operations.migration_context.impl.execute(
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/ddl/impl.py", line 259, in execute
+    self._exec(sql, execution_options)
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/ddl/impl.py", line 252, in _exec
+    return conn.execute(construct, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1494, in execute
+    return meth(
+           ^^^^^
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py", line 534, in _execute_on_connection
+    return connection._execute_clauseelement(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1714, in _execute_clauseelement
+    ret = self._execute_context(
+          ^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1868, in _execute_context
+    return self._exec_single_context(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1996, in _exec_single_context
+    self._handle_dbapi_exception(
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 2351, in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
+    self.dialect.do_execute(
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
+    cursor.execute(statement, parameters)
+  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/psycopg/cursor.py", line 117, in execute
+    raise ex.with_traceback(None)
+sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) DDL-02 preflight failed: unsupported task_attempt state
+CONTEXT:  PL/pgSQL function inline_code_block line 17 at RAISE
+[SQL: -- Reviewed DDL-01 .. DDL-05 remediation applied to runtime extension V0.5.
+SET LOCAL search_path TO finintel, public;
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM task_attempts
+        WHERE state = 'RUNNING'
+          AND (heartbeat_at IS NULL OR lease_expires_at IS NULL)
+    ) THEN
+        RAISE EXCEPTION
+            'DDL-01 preflight failed: RUNNING attempt without heartbeat/lease';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM task_attempts
+        WHERE state NOT IN (
+            'RUNNING','SUCCEEDED','FAILED','LOST','CANCELLED','ABORTED'
+        )
+    ) THEN
+        RAISE EXCEPTION
+            'DDL-02 preflight failed: unsupported task_attempt state';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM workflow_barriers
+        WHERE released_at IS NOT NULL AND NOT sealed
+    ) THEN
+        RAISE EXCEPTION
+            'DDL-03 preflight failed: released barrier was not sealed';
+    END IF;
+    IF EXISTS (
+        SELECT 1
+        FROM workflow_barriers AS barrier
+        CROSS JOIN LATERAL unnest(barrier.expected_task_ids) AS expected(task_id)
+        LEFT JOIN tasks
+          ON tasks.id = expected.task_id
+         AND tasks.workflow_run_id = barrier.workflow_run_id
+        WHERE tasks.id IS NULL
+    ) THEN
+        RAISE EXCEPTION
+            'DDL-04 preflight failed: barrier member is missing or belongs to another workflow';
+    END IF;
+END
+$$;
+
+ALTER TABLE task_attempts
+    ADD CONSTRAINT ck_attempt_state
+        CHECK (state IN ('RUNNING','SUCCEEDED','FAILED','LOST','CANCELLED','ABORTED')),
+    ADD CONSTRAINT ck_attempt_running_has_lease
+        CHECK (
+            state <> 'RUNNING'
+            OR (heartbeat_at IS NOT NULL AND lease_expires_at IS NOT NULL)
+        );
+
+ALTER TABLE workflow_barriers
+    ADD CONSTRAINT uq_barriers_id_workflow_run UNIQUE (id, workflow_run_id),
+    ADD CONSTRAINT ck_barrier_release_requires_seal
+        CHECK (released_at IS NULL OR sealed);
+
+ALTER TABLE tasks
+    ADD CONSTRAINT uq_tasks_id_workflow_run UNIQUE (id, workflow_run_id);
+
+CREATE TABLE workflow_barrier_members (
+    barrier_id uuid NOT NULL,
+    workflow_run_id uuid NOT NULL,
+    task_id uuid NOT NULL,
+    role text NOT NULL DEFAULT 'required',
+    position integer NOT NULL CHECK (position >= 0),
+    PRIMARY KEY (barrier_id, task_id),
+    UNIQUE (barrier_id, position),
+    FOREIGN KEY (barrier_id, workflow_run_id)
+        REFERENCES workflow_barriers(id, workflow_run_id),
+    FOREIGN KEY (task_id, workflow_run_id)
+        REFERENCES tasks(id, workflow_run_id)
+);
+
+INSERT INTO workflow_barrier_members(
+    barrier_id, workflow_run_id, task_id, role, position
+)
+SELECT
+    barrier.id,
+    barrier.workflow_run_id,
+    expected.task_id,
+    'required',
+    (expected.position - 1)::integer
+FROM workflow_barriers AS barrier
+CROSS JOIN LATERAL unnest(barrier.expected_task_ids)
+    WITH ORDINALITY AS expected(task_id, position)
+ON CONFLICT DO NOTHING;
+
+ALTER TABLE workflow_barriers DROP COLUMN expected_task_ids;
+
+ALTER TABLE task_dependencies
+    ADD COLUMN join_policy text NOT NULL DEFAULT 'success'
+        CHECK (join_policy IN ('success','terminal_available','finally'));
+
+CREATE TABLE task_dispatch_generations (
+    task_id uuid NOT NULL REFERENCES tasks(id),
+    dispatch_generation bigint NOT NULL CHECK (dispatch_generation >= 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (task_id, dispatch_generation)
+);
+
+INSERT INTO task_dispatch_generations(task_id, dispatch_generation)
+SELECT id, dispatch_generation FROM tasks
+ON CONFLICT DO NOTHING;
+
+INSERT INTO task_dispatch_generations(task_id, dispatch_generation)
+SELECT task_id, dispatch_generation FROM task_attempts
+ON CONFLICT DO NOTHING;
+
+ALTER TABLE task_attempts
+    ADD CONSTRAINT fk_attempt_dispatch_generation
+        FOREIGN KEY (task_id, dispatch_generation)
+        REFERENCES task_dispatch_generations(task_id, dispatch_generation);
+
+CREATE FUNCTION reject_immutable_history_mutation()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'immutable historical row cannot be changed'
+        USING ERRCODE = 'integrity_constraint_violation';
+END
+$$;
+
+CREATE TRIGGER trg_publication_versions_immutable
+BEFORE UPDATE OR DELETE ON publication_versions
+FOR EACH ROW EXECUTE FUNCTION reject_immutable_history_mutation();
+
+CREATE TRIGGER trg_document_versions_immutable
+BEFORE UPDATE OR DELETE ON document_versions
+FOR EACH ROW EXECUTE FUNCTION reject_immutable_history_mutation();
+
+CREATE TRIGGER trg_source_anchors_immutable
+BEFORE UPDATE OR DELETE ON source_anchors
+FOR EACH ROW EXECUTE FUNCTION reject_immutable_history_mutation();
+
+CREATE TRIGGER trg_version_citations_immutable
+BEFORE UPDATE OR DELETE ON version_citations
+FOR EACH ROW EXECUTE FUNCTION reject_immutable_history_mutation();
+
+CREATE TRIGGER trg_evidence_immutable
+BEFORE UPDATE OR DELETE ON evidence
+FOR EACH ROW EXECUTE FUNCTION reject_immutable_history_mutation();
+
+CREATE TRIGGER trg_usage_ledger_immutable
+BEFORE UPDATE OR DELETE ON usage_ledger
+FOR EACH ROW EXECUTE FUNCTION reject_immutable_history_mutation();
+
+CREATE TRIGGER trg_version_evidence_immutable
+BEFORE UPDATE OR DELETE ON version_evidence
+FOR EACH ROW EXECUTE FUNCTION reject_immutable_history_mutation();
+
+CREATE FUNCTION register_task_dispatch_generation()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = finintel, pg_catalog
+AS $$
+BEGIN
+    INSERT INTO finintel.task_dispatch_generations(task_id, dispatch_generation)
+    VALUES (NEW.id, NEW.dispatch_generation)
+    ON CONFLICT DO NOTHING;
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER trg_task_register_dispatch_generation
+AFTER INSERT OR UPDATE OF dispatch_generation ON tasks
+FOR EACH ROW EXECUTE FUNCTION register_task_dispatch_generation();
+
+CREATE FUNCTION reject_task_dependency_cycle()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = finintel, pg_catalog
+AS $$
+BEGIN
+    IF EXISTS (
+        WITH RECURSIVE dependencies(task_id) AS (
+            SELECT NEW.depends_on_id
+            UNION
+            SELECT edge.depends_on_id
+            FROM finintel.task_dependencies AS edge
+            JOIN dependencies
+              ON edge.task_id = dependencies.task_id
+        )
+        SELECT 1 FROM dependencies WHERE task_id = NEW.task_id
+    ) THEN
+        RAISE EXCEPTION 'task dependency cycle'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER trg_task_dependency_no_cycle
+BEFORE INSERT OR UPDATE ON task_dependencies
+FOR EACH ROW EXECUTE FUNCTION reject_task_dependency_cycle();
+
+CREATE FUNCTION reject_media_blob_hard_delete()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'media blob rows are tombstones and cannot be hard-deleted'
+        USING ERRCODE = 'integrity_constraint_violation';
+END
+$$;
+
+CREATE TRIGGER trg_media_blob_no_hard_delete
+BEFORE DELETE ON media_blobs
+FOR EACH ROW EXECUTE FUNCTION reject_media_blob_hard_delete();
+]
+(Background on this error at: https://sqlalche.me/e/21/f405)
+PASS: dirty data blocked DDL remediation
+DELETE 1
+DELETE 1
+STEP seeding a valid V0.5 barrier for member backfill
+INSERT 0 1
+STEP applying clean migration head
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade m002_0007 -> m002_0008, Close reviewed runtime DDL gaps and install integrity guards.
+INFO  [alembic.runtime.migration] Running upgrade m002_0008 -> m003_0001, Add persistent local sessions and login throttling.
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.schemas
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.tables
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.types
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.constraints
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.defaults
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.comments
+INFO  [alembic.autogenerate.compare.constraints] Ignoring nullable change on identity column 'search_chunks.search_vector'
+No new upgrade operations detected.
+PASS: V0.5 expected_task_ids backfilled to normalized member
+STEP applying Procrastinate and role grants
+PASS: Procrastinate 3.12.0 schema applied
+PASS: owner/app/backup runtime grants applied
+PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
+STEP running real PostgreSQL 17 invariants
+............                                                             [100%]
+12 passed in 0.48s
+PASS: schema inventory wrote 82 tables at revision m003_0001
+PASS: M0-03 real PostgreSQL migration, role and invariant suite
+ Container finintel-m003-db-db-1 Stopping 
+ Container finintel-m003-db-db-1 Stopped 
+ Container finintel-m003-db-db-1 Removing 
+ Container finintel-m003-db-db-1 Removed 
+ Network finintel-m003-db_default Removing 
+ Network finintel-m003-db_default Removed 
+/Library/Developer/CommandLineTools/usr/bin/make test-compose
+./scripts/m003_compose_gate.sh
+STEP generating isolated secret and data directories
+db_admin: created (value not displayed)
+db_owner: created (value not displayed)
+db_app: created (value not displayed)
+db_backup: created (value not displayed)
+platform_key: created (value not displayed)
+provider_key: created (value not displayed)
+session_key: created (value not displayed)
+password_hash: created (value not displayed)
+Host files are 0400. Compose must mount application secrets as 0440 UID/GID 10001.
+Password hash file created; value not displayed.
+STEP validating host secret modes
+PASS: host secret directory 0700 and files 0400/current UID
+STEP preparing writable data directories for UID/GID 10001
+STEP building images
+ Image finintel-collector:linux-arm64 Building 
+ Image finintel-backend:linux-arm64 Building 
+ Image finintel-backend:linux-arm64 Building 
+ Image finintel-web:linux-arm64 Building 
+ Image finintel-backend:linux-arm64 Building 
+ Image finintel-backend:linux-arm64 Building 
+ Image finintel-backend:linux-arm64 Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 6.48kB done
+#1 DONE 0.0s
+
+#2 [web internal] load build definition from web.Dockerfile
+#2 transferring dockerfile: 1.01kB done
+#2 DONE 0.0s
+
+#3 [scheduler internal] load build definition from backend.Dockerfile
+#3 transferring dockerfile: 3.38kB done
+#3 DONE 0.0s
+
+#4 [worker internal] load metadata for docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#4 DONE 0.0s
+
+#5 [web internal] load metadata for docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94
+#5 DONE 0.0s
+
+#6 [recover internal] load metadata for ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#6 DONE 0.0s
+
+#7 [web internal] load metadata for docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#7 DONE 0.0s
+
+#8 [collector internal] load metadata for mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+#8 DONE 0.0s
+
+#9 [api internal] load .dockerignore
+#9 transferring context: 245B done
+#9 DONE 0.0s
+
+#10 [scheduler runtime-base 1/3] FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#10 resolve docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 0.0s done
+#10 DONE 0.0s
+
+#11 [web build 1/7] FROM docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94
+#11 resolve docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94 0.0s done
+#11 DONE 0.0s
+
+#12 [worker uv-bin 1/1] FROM ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#12 resolve ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a 0.0s done
+#12 DONE 0.0s
+
+#13 [web stage-1 1/5] FROM docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#13 resolve docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc 0.0s done
+#13 DONE 0.0s
+
+#14 [collector collector-base 1/3] FROM mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+#14 resolve mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0 0.0s done
+#14 DONE 0.0s
+
+#15 [migrate internal] load build context
+#15 transferring context: 286.82kB 0.0s done
+#15 DONE 0.0s
+
+#16 [collector collector-base 2/3] RUN --mount=type=cache,target=/var/cache/apt,sharing=locked     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates ffmpeg     && DEBIAN_FRONTEND=noninteractive apt-get purge -y gstreamer1.0-plugins-bad libgstreamer-plugins-bad1.0-0     && DEBIAN_FRONTEND=noninteractive apt-get autoremove -y     && rm -rf /var/lib/apt/lists/*     && groupadd -g 10001 finintel && useradd -u 10001 -g 10001 -m finintel
+#16 CACHED
+
+#17 [collector collector-builder 2/5] COPY backend/pyproject.toml backend/README.md backend/uv.lock ./
+#17 CACHED
+
+#18 [collector collector-builder 1/5] COPY --from=uv-bin /uv /uvx /usr/local/bin/
+#18 CACHED
+
+#19 [collector collector-base 3/3] WORKDIR /app
+#19 CACHED
+
+#20 [collector collector-builder 3/5] RUN uv sync --locked --no-dev --no-install-project --extra browser
+#20 CACHED
+
+#21 [migrate backend-builder 1/5] COPY --from=uv-bin /uv /uvx /usr/local/bin/
+#21 CACHED
+
+#22 [migrate runtime-base 3/3] WORKDIR /app
+#22 CACHED
+
+#23 [migrate backend-builder 2/5] COPY backend/pyproject.toml backend/README.md backend/uv.lock ./
+#23 CACHED
+
+#24 [migrate runtime-base 2/3] RUN --mount=type=cache,target=/var/cache/apt,sharing=locked     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates python3 python3-venv     && rm -rf /var/lib/apt/lists/*     && groupadd -g 10001 finintel     && useradd -u 10001 -g 10001 -m finintel
+#24 CACHED
+
+#25 [scheduler backend-builder 3/5] RUN uv sync --locked --no-dev --no-install-project
+#25 CACHED
+
+#26 [scheduler backend-builder 4/5] COPY backend/ ./
+#26 DONE 0.0s
+
+#27 [web internal] load build context
+#27 transferring context: 222.56kB done
+#27 DONE 0.0s
+
+#28 [web build 2/7] WORKDIR /app
+#28 CACHED
+
+#29 [web build 3/7] COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
+#29 CACHED
+
+#30 [web build 4/7] RUN corepack enable && pnpm install --frozen-lockfile
+#30 CACHED
+
+#31 [web build 5/7] COPY apps/web/ ./
+#31 CACHED
+
+#32 [collector collector-builder 4/5] COPY backend/ ./
+#32 DONE 0.0s
+
+#33 [web build 6/7] COPY openapi.yaml /openapi.yaml
+#33 DONE 0.0s
+
+#34 [scheduler backend-builder 5/5] RUN uv sync --locked --no-dev
+#34 0.266 Resolved 90 packages in 1ms
+#34 0.269    Building finintel @ file:///app
+#34 ...
+
+#35 [web build 7/7] RUN pnpm build
+#35 0.442 
+#35 0.442 > @finintel/web@0.1.0 build /app
+#35 0.442 > tsc --noEmit && vite build
+#35 0.442 
+#35 1.467 vite v8.4.2 building client environment for production...
+#35 1.485 transforming...
+#35 1.603 ✓ 15 modules transformed.
+#35 1.704 rendering chunks...
+#35 1.765 computing gzip size...
+#35 1.768 dist/index.html                  0.37 kB │ gzip:  0.24 kB
+#35 1.768 dist/assets/index-s3oUNSqA.js  219.24 kB │ gzip: 68.70 kB │ map: 1,056.01 kB
+#35 1.768 
+#35 1.768 ✓ built in 300ms
+#35 DONE 1.8s
+
+#36 [web stage-1 4/5] COPY deploy/nginx/default.conf /etc/nginx/conf.d/finintel.conf
+#36 CACHED
+
+#37 [web stage-1 3/5] COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
+#37 CACHED
+
+#38 [web stage-1 2/5] RUN --mount=type=cache,target=/var/cache/apk,sharing=locked     apk upgrade --no-cache     && addgroup -S -g 101 nginx     && adduser -S -D -H -u 101 -G nginx nginx     && apk add --no-cache 'nginx=1.30.9-r0' ca-certificates     && rm -f /etc/nginx/http.d/default.conf
+#38 CACHED
+
+#39 [web stage-1 5/5] COPY --from=build /app/dist/ /usr/share/nginx/html/
+#39 CACHED
+
+#40 [collector collector-builder 5/5] RUN uv sync --locked --no-dev --extra browser
+#40 0.232 Resolved 90 packages in 4ms
+#40 0.240    Building finintel @ file:///app
+#40 ...
+
+#41 [web] exporting to image
+#41 exporting layers done
+#41 exporting manifest sha256:cc90ebc763c8bb1b54951d6d94b7055f2041393c2373c483153eb05b0e39f95c done
+#41 exporting config sha256:e0252d320ca0cb37ddd6a71809066ac455c30ba5cf1fc42ad44468f238487e3a done
+#41 exporting attestation manifest sha256:2580ccf17e1efcdcebd72da77f9301ab9eb9ac38b7b1b1381d9c21987f9e7d13 done
+#41 exporting manifest list sha256:37b0ec5a4b28c015f5891116179e9f96349504dc59d37115adb21401ba58ce21 done
+#41 naming to docker.io/library/finintel-web:linux-arm64 done
+#41 unpacking to docker.io/library/finintel-web:linux-arm64 done
+#41 DONE 0.0s
+
+#42 [web] resolving provenance for metadata file
+#42 DONE 0.0s
+
+#34 [scheduler backend-builder 5/5] RUN uv sync --locked --no-dev
+#34 5.011       Built finintel @ file:///app
+#34 5.012 Prepared 1 package in 4.74s
+#34 5.014 Installed 1 package in 1ms
+#34 5.014  + finintel==0.1.0 (from file:///app)
+#34 DONE 5.0s
+
+#40 [collector collector-builder 5/5] RUN uv sync --locked --no-dev --extra browser
+#40 5.216       Built finintel @ file:///app
+#40 5.217 Prepared 1 package in 4.97s
+#40 5.218 Installed 1 package in 1ms
+#40 5.218  + finintel==0.1.0 (from file:///app)
+#40 DONE 5.2s
+
+#22 [migrate runtime-base 3/3] WORKDIR /app
+#22 CACHED
+
+#43 [migrate runtime 1/6] COPY --from=backend-builder /app/.venv ./.venv
+#43 DONE 0.4s
+
+#44 [worker runtime 2/6] COPY backend/ ./
+#44 DONE 0.0s
+
+#19 [collector collector-base 3/3] WORKDIR /app
+#19 CACHED
+
+#45 [api runtime 3/6] COPY config/ /app/config/
+#45 DONE 0.0s
+
+#46 [migrate runtime 4/6] COPY prompts/ /app/prompts/
+#46 DONE 0.0s
+
+#47 [api runtime 5/6] COPY schemas/ /app/schemas/
+#47 DONE 0.0s
+
+#48 [migrate runtime 6/6] COPY openapi.yaml /app/openapi.yaml
+#48 DONE 0.0s
+
+#49 [recover] exporting to image
+#49 ...
+
+#50 [collector collector 1/7] COPY --from=collector-builder /app/.venv ./.venv
+#50 DONE 0.6s
+
+#51 [collector collector 2/7] COPY backend/ ./
+#51 DONE 0.0s
+
+#52 [collector collector 3/7] RUN HOME=/tmp /usr/bin/python3 -m pip uninstall -y pip virtualenv     && rm -rf /usr/local/lib/python3.12/dist-packages/*     && rm -f /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/virtualenv
+#52 0.258 Found existing installation: pip 26.3
+#52 0.275 Uninstalling pip-26.3:
+#52 0.700   Successfully uninstalled pip-26.3
+#52 0.713 Found existing installation: virtualenv 21.15.14
+#52 0.720 Uninstalling virtualenv-21.15.14:
+#52 0.802   Successfully uninstalled virtualenv-21.15.14
+#52 0.806 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+#52 DONE 0.9s
+
+#53 [collector collector 4/7] COPY config/ /app/config/
+#53 DONE 0.0s
+
+#54 [collector collector 5/7] COPY prompts/ /app/prompts/
+#54 DONE 0.0s
+
+#55 [collector collector 6/7] COPY schemas/ /app/schemas/
+#55 DONE 0.0s
+
+#56 [collector collector 7/7] COPY openapi.yaml /app/openapi.yaml
+#56 DONE 0.0s
+
+#57 [collector] exporting to image
+#57 exporting layers
+#57 ...
+
+#58 [migrate] exporting to image
+#58 exporting layers 2.6s done
+#58 exporting manifest sha256:01fe4f1e7ef055147e758bba51d22dc71f0d06b352913a0b7534ea3938b90d60 0.0s done
+#58 exporting config sha256:aed3d0bcafd246dbbda11befeb639208f32503ce5ff474539b6ecb07fd925304 0.0s done
+#58 exporting attestation manifest sha256:b0187c25235678c5a7df140e70970a6ca251fe39d7d5e73b7a556a494daa63f8 0.0s done
+#58 exporting manifest list sha256:a7f631566938f1d794320dac11178ba9032d3eb5cbd664c0cd12848c402e1c8a 0.0s done
+#58 naming to docker.io/library/finintel-backend:linux-arm64 done
+#58 unpacking to docker.io/library/finintel-backend:linux-arm64 1.1s done
+#58 DONE 3.7s
+
+#59 [worker] exporting to image
+#59 exporting layers 2.6s done
+#59 exporting manifest sha256:6eaa7209c08ce1661ea4de298e9d0e10bd3d4938f3f26adec4ff0a0a56500910 0.0s done
+#59 exporting config sha256:48515ec0a473bbdc4667c3862ea67813abbccc9face8f3b2803fa72ab244d26a 0.0s done
+#59 exporting attestation manifest sha256:0fb2f5249fb36ab360977e27f1bad7c587f56deaf5ba0763bd619965e4f325de 0.0s done
+#59 exporting manifest list sha256:3da9b43d692dee5fbccb28f6892c47454852017a679c6020827fdc12837305dc 0.0s done
+#59 naming to docker.io/library/finintel-backend:linux-arm64 done
+#59 unpacking to docker.io/library/finintel-backend:linux-arm64 1.1s done
+#59 DONE 3.8s
+
+#60 [scheduler] exporting to image
+#60 exporting layers 2.6s done
+#60 exporting manifest sha256:93141e31ca867374f4de8fc1c4a45dc07cc2911bf80c963879170d49f75e1641 0.0s done
+#60 exporting config sha256:2bcf5fa4af820e2671075593118c974356064ef20c112dbef170a5f4a2a0b367 0.0s done
+#60 exporting attestation manifest sha256:89f75d3a196e80a594c0d1d952e0af1633a71a5cb3099c52bc6628363ec37ace 0.0s done
+#60 exporting manifest list sha256:cbc4b7632c5559205ede21faacac66306b84318dd63c78203ad945b79c1e6ce6 0.0s done
+#60 naming to docker.io/library/finintel-backend:linux-arm64 done
+#60 unpacking to docker.io/library/finintel-backend:linux-arm64 1.1s done
+#60 DONE 3.8s
+
+#61 [api] exporting to image
+#61 exporting layers 2.6s done
+#61 exporting manifest sha256:f2149fbd8cc51d3d1103fe82f356abc0b3f8bc226841533fb984f488830020aa 0.0s done
+#61 exporting config sha256:2c3b8e78e6672aa9035b2b1b663cb4282909e5a458311ef5cc8450563d05619d 0.0s done
+#61 exporting attestation manifest sha256:ab68658d9bf581e479d972616102feb3a4370f96ca4734b08293231b71f397cb 0.0s done
+#61 exporting manifest list sha256:f572d22236b96c3b078503ebea761df5e253cd7216f182b4415bfd25cacb13a5 0.0s done
+#61 naming to docker.io/library/finintel-backend:linux-arm64 done
+#61 unpacking to docker.io/library/finintel-backend:linux-arm64 1.1s done
+#61 DONE 3.8s
+
+#49 [recover] exporting to image
+#49 exporting layers 2.6s done
+#49 exporting manifest sha256:6d387234e5a3bcbd40297f131d006eea95621899f8a8e99bc0b1ffcb237bdcaf 0.0s done
+#49 exporting config sha256:c3aeba04ef5d9451342ffc4fd95f4c8ae01c02601e2be1173a0c85fdad041902 0.0s done
+#49 exporting attestation manifest sha256:f8a6461b649c905d09c45db100972a9ee6f4b7a8c068ec3d8da9f631ec960c5a 0.0s done
+#49 exporting manifest list sha256:9891b590e14264f39587c9f947dec8e6f611915526cfa202b659be56048cd366 0.0s done
+#49 naming to docker.io/library/finintel-backend:linux-arm64 done
+#49 unpacking to docker.io/library/finintel-backend:linux-arm64 1.1s done
+#49 DONE 3.8s
+
+#62 [api] resolving provenance for metadata file
+#62 DONE 0.0s
+
+#63 [scheduler] resolving provenance for metadata file
+#63 DONE 0.1s
+
+#64 [migrate] resolving provenance for metadata file
+#64 DONE 0.1s
+
+#65 [worker] resolving provenance for metadata file
+#65 DONE 0.0s
+
+#66 [recover] resolving provenance for metadata file
+#66 DONE 0.0s
+
+#57 [collector] exporting to image
+#57 exporting layers 6.0s done
+#57 exporting manifest sha256:a329e70492582e70431eae18e5f07198c1260b1360a4e75ef544a2c4bba3b117 done
+#57 exporting config sha256:5e5a47119932bd2d3292329b38f46852a57c8d1d02c2591f18832b6ce970ae37 done
+#57 exporting attestation manifest sha256:1b1423b5443cd6a1f94e1b2abc0721b5696f438e89908158a1fc9c51f54830b8 done
+#57 exporting manifest list sha256:05f5a64a6608386b7a2a85b22d338837b54309e6310fe605704a0e769da4505c done
+#57 naming to docker.io/library/finintel-collector:linux-arm64 done
+#57 unpacking to docker.io/library/finintel-collector:linux-arm64
+#57 unpacking to docker.io/library/finintel-collector:linux-arm64 1.0s done
+#57 DONE 7.1s
+
+#67 [collector] resolving provenance for metadata file
+#67 DONE 0.0s
+ Image finintel-collector:linux-arm64 Built 
+ Image finintel-backend:linux-arm64 Built 
+ Image finintel-backend:linux-arm64 Built 
+ Image finintel-backend:linux-arm64 Built 
+ Image finintel-web:linux-arm64 Built 
+ Image finintel-backend:linux-arm64 Built 
+ Image finintel-backend:linux-arm64 Built 
+STEP starting empty-volume Compose stack
+ Volume finintel-m003-20261213223621_pgdata Creating 
+ Network finintel-m003-20261213223621_edge Creating 
+ Network finintel-m003-20261213223621_database Creating 
+ Network finintel-m003-20261213223621_frontend Creating 
+ Network finintel-m003-20261213223621_egress Creating 
+ Volume finintel-m003-20261213223621_pgdata Created 
+ Network finintel-m003-20261213223621_database Created 
+ Container finintel-m003-20261213223621-db-1 Creating 
+ Network finintel-m003-20261213223621_frontend Created 
+ Network finintel-m003-20261213223621_edge Created 
+ Network finintel-m003-20261213223621_egress Created 
+ Container finintel-m003-20261213223621-db-1 Created 
+ Container finintel-m003-20261213223621-migrate-1 Creating 
+ Container finintel-m003-20261213223621-migrate-1 Created 
+ Container finintel-m003-20261213223621-recover-1 Creating 
+ Container finintel-m003-20261213223621-recover-1 Created 
+ Container finintel-m003-20261213223621-api-1 Creating 
+ Container finintel-m003-20261213223621-scheduler-1 Creating 
+ Container finintel-m003-20261213223621-worker-1 Creating 
+ Container finintel-m003-20261213223621-collector-1 Creating 
+ Container finintel-m003-20261213223621-api-1 Created 
+ Container finintel-m003-20261213223621-web-1 Creating 
+ Container finintel-m003-20261213223621-scheduler-1 Created 
+ Container finintel-m003-20261213223621-worker-1 Created 
+ Container finintel-m003-20261213223621-collector-1 Created 
+ Container finintel-m003-20261213223621-web-1 Created 
+ Container finintel-m003-20261213223621-db-1 Starting 
+ Container finintel-m003-20261213223621-db-1 Started 
+ Container finintel-m003-20261213223621-db-1 Waiting 
+ Container finintel-m003-20261213223621-db-1 Healthy 
+ Container finintel-m003-20261213223621-migrate-1 Starting 
+ Container finintel-m003-20261213223621-migrate-1 Started 
+ Container finintel-m003-20261213223621-migrate-1 Waiting 
+ Container finintel-m003-20261213223621-migrate-1 Exited 
+ Container finintel-m003-20261213223621-recover-1 Starting 
+ Container finintel-m003-20261213223621-recover-1 Started 
+ Container finintel-m003-20261213223621-recover-1 Waiting 
+ Container finintel-m003-20261213223621-recover-1 Exited 
+ Container finintel-m003-20261213223621-scheduler-1 Starting 
+ Container finintel-m003-20261213223621-api-1 Starting 
+ Container finintel-m003-20261213223621-worker-1 Starting 
+ Container finintel-m003-20261213223621-collector-1 Starting 
+ Container finintel-m003-20261213223621-scheduler-1 Started 
+ Container finintel-m003-20261213223621-api-1 Started 
+ Container finintel-m003-20261213223621-api-1 Waiting 
+ Container finintel-m003-20261213223621-worker-1 Started 
+ Container finintel-m003-20261213223621-collector-1 Started 
+ Container finintel-m003-20261213223621-api-1 Healthy 
+ Container finintel-m003-20261213223621-web-1 Starting 
+ Container finintel-m003-20261213223621-web-1 Started 
+ Container finintel-m003-20261213223621-web-1 Waiting 
+ Container finintel-m003-20261213223621-db-1 Waiting 
+ Container finintel-m003-20261213223621-migrate-1 Waiting 
+ Container finintel-m003-20261213223621-recover-1 Waiting 
+ Container finintel-m003-20261213223621-api-1 Waiting 
+ Container finintel-m003-20261213223621-collector-1 Waiting 
+ Container finintel-m003-20261213223621-worker-1 Waiting 
+ Container finintel-m003-20261213223621-scheduler-1 Waiting 
+ Container finintel-m003-20261213223621-migrate-1 Exited 
+ Container finintel-m003-20261213223621-recover-1 Exited 
+ Container finintel-m003-20261213223621-scheduler-1 Healthy 
+ Container finintel-m003-20261213223621-worker-1 Healthy 
+ Container finintel-m003-20261213223621-api-1 Healthy 
+ Container finintel-m003-20261213223621-db-1 Healthy 
+ Container finintel-m003-20261213223621-collector-1 Healthy 
+ Container finintel-m003-20261213223621-web-1 Healthy 
+PASS: six resident services running and migrate/recover exited 0
+STEP validating exposed ports and container security
+PASS: read-only non-root containers; Compose source has no write bits and app copy is 0400
+STEP checking fail-closed runtime switches
+STEP exercising Web gateway, local session, CSRF, Host and proxy-header protections
+{"cross_origin_rejection": 403, "health": {"at": "2026-12-13T14:36:59.865238Z", "components": [{"name": "liveness", "status": "ok"}, {"name": "config", "status": "ok"}, {"name": "runtime", "status": "mode:fake,capture:off,paid:off,remote:off"}, {"name": "database", "status": "ok"}, {"name": "schema", "status": "ok:m003_0001"}, {"name": "table_count", "status": "ok"}, {"name": "business_runtime", "status": "not_implemented"}], "status": "degraded"}, "host_rejection": 421, "local_session": "pass", "logout": "pass", "missing_csrf_rejection": 422, "proxy_header_rejection": 400}
+STEP inserting persistence marker then ordinary stop/start
+INSERT 0 1
+ Container finintel-m003-20261213223621-web-1 Stopping 
+ Container finintel-m003-20261213223621-scheduler-1 Stopping 
+ Container finintel-m003-20261213223621-collector-1 Stopping 
+ Container finintel-m003-20261213223621-worker-1 Stopping 
+ Container finintel-m003-20261213223621-web-1 Stopped 
+ Container finintel-m003-20261213223621-api-1 Stopping 
+ Container finintel-m003-20261213223621-scheduler-1 Stopped 
+ Container finintel-m003-20261213223621-worker-1 Stopped 
+ Container finintel-m003-20261213223621-collector-1 Stopped 
+ Container finintel-m003-20261213223621-api-1 Stopped 
+ Container finintel-m003-20261213223621-recover-1 Stopping 
+ Container finintel-m003-20261213223621-recover-1 Stopped 
+ Container finintel-m003-20261213223621-migrate-1 Stopping 
+ Container finintel-m003-20261213223621-migrate-1 Stopped 
+ Container finintel-m003-20261213223621-db-1 Stopping 
+ Container finintel-m003-20261213223621-db-1 Stopped 
+ Container finintel-m003-20261213223621-db-1 Starting 
+ Container finintel-m003-20261213223621-db-1 Started 
+ Container finintel-m003-20261213223621-db-1 Waiting 
+ Container finintel-m003-20261213223621-db-1 Healthy 
+ Container finintel-m003-20261213223621-migrate-1 Starting 
+ Container finintel-m003-20261213223621-migrate-1 Started 
+ Container finintel-m003-20261213223621-migrate-1 Waiting 
+ Container finintel-m003-20261213223621-migrate-1 Exited 
+ Container finintel-m003-20261213223621-recover-1 Starting 
+ Container finintel-m003-20261213223621-recover-1 Started 
+ Container finintel-m003-20261213223621-recover-1 Waiting 
+ Container finintel-m003-20261213223621-recover-1 Exited 
+ Container finintel-m003-20261213223621-api-1 Starting 
+ Container finintel-m003-20261213223621-scheduler-1 Starting 
+ Container finintel-m003-20261213223621-worker-1 Starting 
+ Container finintel-m003-20261213223621-collector-1 Starting 
+ Container finintel-m003-20261213223621-api-1 Started 
+ Container finintel-m003-20261213223621-api-1 Waiting 
+ Container finintel-m003-20261213223621-scheduler-1 Started 
+ Container finintel-m003-20261213223621-collector-1 Started 
+ Container finintel-m003-20261213223621-worker-1 Started 
+ Container finintel-m003-20261213223621-api-1 Healthy 
+ Container finintel-m003-20261213223621-web-1 Starting 
+ Container finintel-m003-20261213223621-web-1 Started 
+ Container finintel-m003-20261213223621-db-1 Waiting 
+ Container finintel-m003-20261213223621-migrate-1 Waiting 
+ Container finintel-m003-20261213223621-recover-1 Waiting 
+ Container finintel-m003-20261213223621-api-1 Waiting 
+ Container finintel-m003-20261213223621-collector-1 Waiting 
+ Container finintel-m003-20261213223621-worker-1 Waiting 
+ Container finintel-m003-20261213223621-scheduler-1 Waiting 
+ Container finintel-m003-20261213223621-web-1 Waiting 
+ Container finintel-m003-20261213223621-recover-1 Exited 
+ Container finintel-m003-20261213223621-migrate-1 Exited 
+ Container finintel-m003-20261213223621-worker-1 Healthy 
+ Container finintel-m003-20261213223621-collector-1 Healthy 
+ Container finintel-m003-20261213223621-scheduler-1 Healthy 
+ Container finintel-m003-20261213223621-db-1 Healthy 
+ Container finintel-m003-20261213223621-api-1 Healthy 
+ Container finintel-m003-20261213223621-web-1 Healthy 
+PASS: ordinary stop retained named volume and persisted settings
+STEP switching isolated stack to password mode
+ Container finintel-m003-20261213223621-web-1 Running 
+ Container finintel-m003-20261213223621-db-1 Running 
+ Container finintel-m003-20261213223621-migrate-1 Recreate 
+ Container finintel-m003-20261213223621-migrate-1 Recreated 
+ Container finintel-m003-20261213223621-recover-1 Recreate 
+ Container finintel-m003-20261213223621-recover-1 Recreated 
+ Container finintel-m003-20261213223621-api-1 Recreate 
+ Container finintel-m003-20261213223621-api-1 Recreated 
+ Container finintel-m003-20261213223621-db-1 Waiting 
+ Container finintel-m003-20261213223621-db-1 Healthy 
+ Container finintel-m003-20261213223621-migrate-1 Starting 
+ Container finintel-m003-20261213223621-migrate-1 Started 
+ Container finintel-m003-20261213223621-migrate-1 Waiting 
+ Container finintel-m003-20261213223621-migrate-1 Exited 
+ Container finintel-m003-20261213223621-recover-1 Starting 
+ Container finintel-m003-20261213223621-recover-1 Started 
+ Container finintel-m003-20261213223621-recover-1 Waiting 
+ Container finintel-m003-20261213223621-recover-1 Exited 
+ Container finintel-m003-20261213223621-api-1 Starting 
+ Container finintel-m003-20261213223621-api-1 Started 
+ Container finintel-m003-20261213223621-api-1 Waiting 
+ Container finintel-m003-20261213223621-api-1 Healthy 
+ Container finintel-m003-20261213223621-recover-1 Waiting 
+ Container finintel-m003-20261213223621-api-1 Waiting 
+ Container finintel-m003-20261213223621-web-1 Waiting 
+ Container finintel-m003-20261213223621-db-1 Waiting 
+ Container finintel-m003-20261213223621-migrate-1 Waiting 
+ Container finintel-m003-20261213223621-recover-1 Exited 
+ Container finintel-m003-20261213223621-migrate-1 Exited 
+ Container finintel-m003-20261213223621-web-1 Healthy 
+ Container finintel-m003-20261213223621-db-1 Healthy 
+ Container finintel-m003-20261213223621-api-1 Healthy 
+{"password_login": "pass", "wrong_password_rejection": 401}
+UPDATE 1
+{"idle_expiry": "pass", "post_expiry_logout": "pass"}
+{"login_rate_limit": "pass", "statuses": [401, 401, 401, 401, 429]}
+STEP validating missing and wrong-mode session keys fail closed
+PASS: missing and unsafe secret files block startup
+STEP proving migration failure prevents downstream services
+ Network finintel-m003-fail-20261213223621_database Creating 
+ Volume finintel-m003-fail-20261213223621_pgdata Creating 
+ Volume finintel-m003-fail-20261213223621_pgdata Created 
+ Network finintel-m003-fail-20261213223621_database Created 
+ Container finintel-m003-fail-20261213223621-db-1 Creating 
+ Container finintel-m003-fail-20261213223621-db-1 Created 
+ Container finintel-m003-fail-20261213223621-db-1 Starting 
+ Container finintel-m003-fail-20261213223621-db-1 Started 
+ Container finintel-m003-fail-20261213223621-db-1 Waiting 
+ Container finintel-m003-fail-20261213223621-db-1 Healthy 
+PASS: failed migration prevented downstream services
+PASS: Compose logs contain no secret-file or password values
+PASS: full M0-03 Compose Fake deployment and security gate
+/Library/Developer/CommandLineTools/usr/bin/make supply-chain
+./scripts/audit_dependencies.sh
+No known vulnerabilities found
+./scripts/generate_license_inventory.sh
+created path: /Users/shenminghui/FinIntel-engineering/docs/development/supply-chain/reports/python-licenses.csv
+PASS: 许可证策略允许当前依赖；Node 许可证类型 8 个
+./scripts/generate_sbom.sh
+/Library/Developer/CommandLineTools/usr/bin/make compose-config
+./scripts/compose_config_check.sh
+PASS: Compose configuration parsed with isolated temporary secrets
+/Library/Developer/CommandLineTools/usr/bin/make images
+FININTEL_BUILD_PLATFORM=linux/arm64 ./scripts/build_images.sh
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from backend.Dockerfile
+#1 transferring dockerfile: 3.38kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 245B done
+#4 DONE 0.0s
+
+#5 [uv-bin 1/1] FROM ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#5 resolve ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a 0.0s done
+#5 DONE 0.0s
+
+#6 [runtime-base 1/3] FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#6 resolve docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 11.25kB 0.0s done
+#7 DONE 0.0s
+
+#8 [runtime-base 3/3] WORKDIR /app
+#8 CACHED
+
+#9 [runtime 2/6] COPY backend/ ./
+#9 CACHED
+
+#10 [backend-builder 1/5] COPY --from=uv-bin /uv /uvx /usr/local/bin/
+#10 CACHED
+
+#11 [runtime 4/6] COPY prompts/ /app/prompts/
+#11 CACHED
+
+#12 [runtime-base 2/3] RUN --mount=type=cache,target=/var/cache/apt,sharing=locked     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates python3 python3-venv     && rm -rf /var/lib/apt/lists/*     && groupadd -g 10001 finintel     && useradd -u 10001 -g 10001 -m finintel
+#12 CACHED
+
+#13 [backend-builder 2/5] COPY backend/pyproject.toml backend/README.md backend/uv.lock ./
+#13 CACHED
+
+#14 [backend-builder 5/5] RUN uv sync --locked --no-dev
+#14 CACHED
+
+#15 [backend-builder 4/5] COPY backend/ ./
+#15 CACHED
+
+#16 [runtime 5/6] COPY schemas/ /app/schemas/
+#16 CACHED
+
+#17 [runtime 1/6] COPY --from=backend-builder /app/.venv ./.venv
+#17 CACHED
+
+#18 [backend-builder 3/5] RUN uv sync --locked --no-dev --no-install-project
+#18 CACHED
+
+#19 [runtime 3/6] COPY config/ /app/config/
+#19 CACHED
+
+#20 [runtime 6/6] COPY openapi.yaml /app/openapi.yaml
+#20 CACHED
+
+#21 exporting to image
+#21 exporting layers done
+#21 exporting manifest sha256:d0c54871da72c017731448590ff97b71e600a28cb6fb8226d20b21b97bb225c6 done
+#21 exporting config sha256:7b6292767f87b4e12b8e37f61334daaa62b617397797a8984ccad223cb9055ff done
+#21 exporting attestation manifest sha256:6c610cf710c935f58cc966587d8e4276516eff130ff8fef78037441a4da4a4fc done
+#21 exporting manifest list sha256:45ee645624a1bc3ac6225e6f46f7c86aca814281ece3fb8fa67bb381296954f3 done
+#21 naming to docker.io/library/finintel-backend:linux-arm64 done
+#21 unpacking to docker.io/library/finintel-backend:linux-arm64 done
+#21 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/05epf615e45pi1dpieieo8y5m
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from backend.Dockerfile
+#1 transferring dockerfile: 3.38kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#2 DONE 0.0s
+
+#3 [internal] load metadata for mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 245B done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 11.25kB 0.0s done
+#5 DONE 0.0s
+
+#6 [uv-bin 1/1] FROM ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#6 resolve ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a 0.0s done
+#6 DONE 0.0s
+
+#7 [collector-base 1/3] FROM mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+#7 resolve mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0 0.0s done
+#7 DONE 0.0s
+
+#8 [collector-builder 4/5] COPY backend/ ./
+#8 CACHED
+
+#9 [collector-builder 3/5] RUN uv sync --locked --no-dev --no-install-project --extra browser
+#9 CACHED
+
+#10 [collector-base 2/3] RUN --mount=type=cache,target=/var/cache/apt,sharing=locked     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates ffmpeg     && DEBIAN_FRONTEND=noninteractive apt-get purge -y gstreamer1.0-plugins-bad libgstreamer-plugins-bad1.0-0     && DEBIAN_FRONTEND=noninteractive apt-get autoremove -y     && rm -rf /var/lib/apt/lists/*     && groupadd -g 10001 finintel && useradd -u 10001 -g 10001 -m finintel
+#10 CACHED
+
+#11 [collector 2/7] COPY backend/ ./
+#11 CACHED
+
+#12 [collector 1/7] COPY --from=collector-builder /app/.venv ./.venv
+#12 CACHED
+
+#13 [collector-base 3/3] WORKDIR /app
+#13 CACHED
+
+#14 [collector-builder 5/5] RUN uv sync --locked --no-dev --extra browser
+#14 CACHED
+
+#15 [collector-builder 1/5] COPY --from=uv-bin /uv /uvx /usr/local/bin/
+#15 CACHED
+
+#16 [collector 3/7] RUN HOME=/tmp /usr/bin/python3 -m pip uninstall -y pip virtualenv     && rm -rf /usr/local/lib/python3.12/dist-packages/*     && rm -f /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/virtualenv
+#16 CACHED
+
+#17 [collector 6/7] COPY schemas/ /app/schemas/
+#17 CACHED
+
+#18 [collector-builder 2/5] COPY backend/pyproject.toml backend/README.md backend/uv.lock ./
+#18 CACHED
+
+#19 [collector 4/7] COPY config/ /app/config/
+#19 CACHED
+
+#20 [collector 5/7] COPY prompts/ /app/prompts/
+#20 CACHED
+
+#21 [collector 7/7] COPY openapi.yaml /app/openapi.yaml
+#21 CACHED
+
+#22 exporting to image
+#22 exporting layers done
+#22 exporting manifest sha256:6073e5b26bfda78c168dc45029b43ddbf25152582f0b1680768487bca498fda6 done
+#22 exporting config sha256:e10b98a29ac3a915dc34e47da23e2bc07b90082cd89a36b726b329547bf319e4 done
+#22 exporting attestation manifest sha256:179346697b4b78433db0a339797b5190590cd72a109c295c966ddae3d5e51826 done
+#22 exporting manifest list sha256:492a8cd10eadb67c93f4e8453eac972e12f71cd47935883382f4dba2f6bfdd50 done
+#22 naming to docker.io/library/finintel-collector:linux-arm64
+#22 naming to docker.io/library/finintel-collector:linux-arm64 done
+#22 unpacking to docker.io/library/finintel-collector:linux-arm64 done
+#22 DONE 0.1s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/vbpgp5ri0bgb2ce50awf2ozcc
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from web.Dockerfile
+#1 transferring dockerfile: 1.01kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 245B done
+#4 DONE 0.0s
+
+#5 [build 1/7] FROM docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94
+#5 resolve docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94 0.0s done
+#5 DONE 0.0s
+
+#6 [stage-1 1/5] FROM docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#6 resolve docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc 0.0s done
+#6 DONE 0.0s
+
+#7 [internal] load build context
+#7 transferring context: 70.59kB done
+#7 DONE 0.0s
+
+#8 [build 7/7] RUN pnpm build
+#8 CACHED
+
+#9 [stage-1 2/5] RUN --mount=type=cache,target=/var/cache/apk,sharing=locked     apk upgrade --no-cache     && addgroup -S -g 101 nginx     && adduser -S -D -H -u 101 -G nginx nginx     && apk add --no-cache 'nginx=1.30.9-r0' ca-certificates     && rm -f /etc/nginx/http.d/default.conf
+#9 CACHED
+
+#10 [build 5/7] COPY apps/web/ ./
+#10 CACHED
+
+#11 [stage-1 3/5] COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
+#11 CACHED
+
+#12 [build 4/7] RUN corepack enable && pnpm install --frozen-lockfile
+#12 CACHED
+
+#13 [build 6/7] COPY openapi.yaml /openapi.yaml
+#13 CACHED
+
+#14 [build 3/7] COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
+#14 CACHED
+
+#15 [build 2/7] WORKDIR /app
+#15 CACHED
+
+#16 [stage-1 4/5] COPY deploy/nginx/default.conf /etc/nginx/conf.d/finintel.conf
+#16 CACHED
+
+#17 [stage-1 5/5] COPY --from=build /app/dist/ /usr/share/nginx/html/
+#17 CACHED
+
+#18 exporting to image
+#18 exporting layers done
+#18 exporting manifest sha256:ea6ee7b78b58eb472703376be9ffde501e17afa371b428244b0baeb1a678befa done
+#18 exporting config sha256:28c37ddd7ebef348eaa942c60429b7cb542368963dc31f3461c4614e9e9ccffe done
+#18 exporting attestation manifest sha256:a62a9883c5072c593a7ef747e822b42b5fd08e6348fe248dedba8bff4159c40c 0.0s done
+#18 exporting manifest list sha256:67525945304e809e58ea5455a4b16730b6a7724fe785058b9b21bc47ece75d7d
+#18 exporting manifest list sha256:67525945304e809e58ea5455a4b16730b6a7724fe785058b9b21bc47ece75d7d done
+#18 naming to docker.io/library/finintel-web:linux-arm64 done
+#18 unpacking to docker.io/library/finintel-web:linux-arm64 done
+#18 DONE 0.1s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/tpy7jfuluwvlyrzc93x82rhmj
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from maintenance.Dockerfile
+#1 transferring dockerfile: 2.13kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 245B done
+#3 DONE 0.0s
+
+#4 [stage-0 1/2] FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#4 resolve docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 0.0s done
+#4 DONE 0.0s
+
+#5 [stage-0 2/2] RUN --mount=type=cache,target=/var/cache/apt,sharing=locked     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y         --no-install-recommends ca-certificates curl gnupg     && install -d /usr/share/postgresql-common/pgdg     && curl --fail --silent --show-error         https://www.postgresql.org/media/keys/ACCC4CF8.asc         -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc     && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main"         > /etc/apt/sources.list.d/pgdg.list     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y         --no-install-recommends         "postgresql-client-17=17.12-1.pgdg24.04+1"         "postgresql-client-common=297.pgdg24.04+1"         "libpq5=19.0-2.pgdg24.04+1"     && DEBIAN_FRONTEND=noninteractive apt-get purge -y curl gnupg     && DEBIAN_FRONTEND=noninteractive apt-get autoremove -y     && rm -rf /var/lib/apt/lists/*     && groupadd --gid 10001 finintel     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin finintel
+#5 CACHED
+
+#6 exporting to image
+#6 exporting layers done
+#6 exporting manifest sha256:5461f645efcdd787bbb898168454fac042141269bc8a18ce43bd6e0a5e943172 done
+#6 exporting config sha256:d199a509eadba336062bf999c5b829af5589d9e382d72e3af0b771ee41d8dfd0 done
+#6 exporting attestation manifest sha256:f4309bfe6d7a1ca967a5f434a04d084d2207fd51be567e721da2ab42ff6c4d8f done
+#6 exporting manifest list sha256:cca02fe821110d30d34abf54d7af7aa821b1d1cefd9491f5ca4d03734be5577d done
+#6 naming to docker.io/library/finintel-maintenance:linux-arm64 done
+#6 unpacking to docker.io/library/finintel-maintenance:linux-arm64 done
+#6 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/njf1x2aouyppsu0zb4ipqcuby
+/Library/Developer/CommandLineTools/usr/bin/make image-sbom
+FININTEL_BUILD_PLATFORM=linux/arm64 ./scripts/generate_image_sbom.sh
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 203 packages
+    ✓ Provenance obtained from attestation
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 765 packages
+    ✓ Provenance obtained from attestation
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 22 packages
+    ✓ Provenance obtained from attestation
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 160 packages
+    ✓ Provenance obtained from attestation
+PASS: image CycloneDX SBOMs generated for linux/arm64
+/Library/Developer/CommandLineTools/usr/bin/make smoke-images
+FININTEL_BUILD_PLATFORM=linux/arm64 ./scripts/smoke_images.sh
+FinIntel API 0.168.0 3.12.0 expat_2.6.1
+chromium sandbox launch ok
+PASS: linux/arm64 backend, collector, web and PG17 maintenance-client smoke
+/Library/Developer/CommandLineTools/usr/bin/make smoke-media
+FININTEL_BUILD_PLATFORM=linux/arm64 ./scripts/smoke_collector_media.sh
+127.0.0.1 - - [13/Dec/2026 14:39:58] "GET /source.mp4 HTTP/1.1" 200 -
+{"audio": {"channels": 1, "codec": "pcm_s16le", "sample_rate": "16000"}, "browser": "160.0.8195.19", "can_play_mp4": "probably", "recording_streams": 2, "seek_seconds": 2, "source_codecs": ["aac", "h264"]}
+/Library/Developer/CommandLineTools/usr/bin/make scan-images
+cd backend && uv run --frozen python -m finintel.security.scan_images --repo-root .. --platform linux/arm64
+    i New version 1.30.0 available (installed version is 1.28.0) at https://github.com/docker/scout-cli
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 203 packages
+    ✓ Provenance obtained from attestation
+    ✗ Detected 14 vulnerable packages with a total of 44 vulnerabilities
+    ✓ Report written to /Users/shenminghui/FinIntel-engineering/docs/development/supply-chain/reports/image-scans/current/backend-linux-arm64.sarif.json.tmp
+    i New version 1.30.0 available (installed version is 1.28.0) at https://github.com/docker/scout-cli
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 765 packages
+    ✓ Provenance obtained from attestation
+    ✗ Detected 51 vulnerable packages with a total of 223 vulnerabilities
+    ✓ Report written to /Users/shenminghui/FinIntel-engineering/docs/development/supply-chain/reports/image-scans/current/collector-linux-arm64.sarif.json.tmp
+    i New version 1.30.0 available (installed version is 1.28.0) at https://github.com/docker/scout-cli
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 22 packages
+    ✓ Provenance obtained from attestation
+    ✓ No vulnerable package detected
+    ✓ Report written to /Users/shenminghui/FinIntel-engineering/docs/development/supply-chain/reports/image-scans/current/web-linux-arm64.sarif.json.tmp
+    i New version 1.30.0 available (installed version is 1.28.0) at https://github.com/docker/scout-cli
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 160 packages
+    ✓ Provenance obtained from attestation
+    ✗ Detected 10 vulnerable packages with a total of 26 vulnerabilities
+    ✓ Report written to /Users/shenminghui/FinIntel-engineering/docs/development/supply-chain/reports/image-scans/current/maintenance-linux-arm64.sarif.json.tmp
+PASS: scanned 4 images with Docker Scout 1.28.0 for linux/arm64
+/Library/Developer/CommandLineTools/usr/bin/make security-gate
+cd backend && uv run --frozen python -m finintel.security.gate --repo-root .. --platform linux/arm64
+PASS: security gate cleared 4 linux/arm64 images
