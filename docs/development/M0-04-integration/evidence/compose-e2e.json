@@ -2,20 +2,20 @@
   "attempts": [
     {
       "attempt_no": 1,
-      "ended_at": "2026-12-13T15:10:03.107173Z",
+      "ended_at": "2026-12-13T18:15:21.875167Z",
       "error_code": null,
-      "id": "df0d6911-1603-42d8-8414-6da9ce8df44f",
-      "started_at": "2026-12-13T15:10:02.419223Z",
+      "id": "3f8647e4-f316-45b7-b04c-192127e7a072",
+      "started_at": "2026-12-13T18:15:21.161575Z",
       "state": "SUCCEEDED"
     }
   ],
   "cancel": {
     "final_state": "CANCELLED",
-    "task_id": "b7cb551c-9710-4b32-9aef-0d6cdf9ea856"
+    "task_id": "d7a51cd1-0a34-4e96-96a7-cd295cc7944f"
   },
-  "generated_at": "2026-12-13T15:10:54.315056+00:00",
+  "generated_at": "2026-12-13T18:16:20.303530+00:00",
   "health": {
-    "at": "2026-12-13T15:10:01.840310Z",
+    "at": "2026-12-13T18:15:20.056931Z",
     "components": [
       {
         "name": "liveness",
@@ -55,7 +55,7 @@
   "pause_resume": {
     "paused_control": "paused",
     "paused_state": "WAITING_DEPENDENCY",
-    "resumed_task_id": "ea73718f-917c-4ac0-8388-c5422e877c7a"
+    "resumed_task_id": "503db565-be86-40ed-a244-eae6d75007ff"
   },
   "persistence": {
     "domain_event_count": 8,
@@ -65,10 +65,10 @@
   "real_ai_calls": false,
   "real_financial_calls": false,
   "real_platform_calls": false,
-  "recovery_marker_refreshed": "{\"attempts_cancelled\": 0, \"attempts_paused\": 0, \"business_runtime\": \"ready\", \"dependencies_released\": 0, \"event_cursor\": 101, \"event_epoch\": \"bb810721-5638-4027-8bec-a96d6ba15bc3\", \"expired_leases\": 0, \"lost_dispatches\": 0, \"mode\": \"fake\", \"safe_retries\": 0, \"schema\": \"m003_0001\", \"status\": \"ready\", \"tables\": 82, \"unknown_side_effect_holds\": 0}",
+  "recovery_marker_refreshed": "{\"attempts_cancelled\": 0, \"attempts_paused\": 0, \"business_runtime\": \"ready\", \"dependencies_released\": 0, \"event_cursor\": 101, \"event_epoch\": \"98c4b419-1e5a-418d-925e-21ef8b36bd59\", \"expired_leases\": 0, \"lost_dispatches\": 0, \"mode\": \"fake\", \"safe_retries\": 0, \"schema\": \"m003_0001\", \"status\": \"ready\", \"tables\": 82, \"unknown_side_effect_holds\": 0}",
   "rerun": {
-    "child_task_id": "37e16eca-95fb-43c0-8807-78e6a9e85ee0",
-    "parent_task_id": "bbcdcdb9-556a-449e-8991-e5b9543e016e"
+    "child_task_id": "68c430f3-28aa-4d63-9381-2372a4fc5192",
+    "parent_task_id": "bbeee73c-c409-4378-b6e8-cc4f788489b2"
   },
   "security": {
     "cross_origin": 403,
@@ -92,7 +92,7 @@
       "snapshot_url": "/api/v1/snapshot"
     },
     "first_event_id": "1",
-    "first_event_latency_seconds": 1.016,
+    "first_event_latency_seconds": 1.021,
     "heartbeat": "observed in M0-04 independent suite",
     "last_event_id_replay_ids": [
       "2",
@@ -107,14 +107,14 @@
   },
   "status": "passed",
   "task_final_state": "SUCCESS",
-  "task_id": "bbcdcdb9-556a-449e-8991-e5b9543e016e",
+  "task_id": "bbeee73c-c409-4378-b6e8-cc4f788489b2",
   "worker_failure": {
     "attempt_states": [
       "SUCCEEDED",
       "LOST"
     ],
     "final_attempt_no": 2,
-    "recovery_output": "{\"attempts_cancelled\": 0, \"attempts_paused\": 0, \"business_runtime\": \"ready\", \"dependencies_released\": 1, \"event_cursor\": 40, \"event_epoch\": \"e2f5c5b0-768d-4f79-816e-bad892a0ee35\", \"expired_leases\": 1, \"lost_dispatches\": 0, \"mode\": \"fake\", \"safe_retries\": 1, \"schema\": \"m003_0001\", \"status\": \"ready\", \"tables\": 82, \"unknown_side_effect_holds\": 0}",
-    "task_id": "fae3d3d8-d85d-4360-b0b0-f4d69bd22dbc"
+    "recovery_output": "{\"attempts_cancelled\": 0, \"attempts_paused\": 0, \"business_runtime\": \"ready\", \"dependencies_released\": 1, \"event_cursor\": 40, \"event_epoch\": \"63a2dd2e-edad-49d7-893e-169091648542\", \"expired_leases\": 1, \"lost_dispatches\": 0, \"mode\": \"fake\", \"safe_retries\": 1, \"schema\": \"m003_0001\", \"status\": \"ready\", \"tables\": 82, \"unknown_side_effect_holds\": 0}",
+    "task_id": "f953de4e-6172-4b08-b52c-97d78f6a49f0"
   }
 }

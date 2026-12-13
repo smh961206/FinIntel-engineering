@@ -168,7 +168,7 @@ tasks:
   - UI-031
   - UI-032
   approval: offline
-  status: not_started
+  status: passed
 - id: M0-06
   title: AI Runtime基础与费用
   depends_on:

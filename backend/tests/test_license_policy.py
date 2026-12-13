@@ -27,3 +27,35 @@ def test_license_policy_allows_mit0_and_apache_bsd_dual(tmp_path: Path) -> None:
     node_licenses.write_text("{}", encoding="utf-8")
 
     assert check_license_files(python_licenses, node_licenses) == []
+
+
+def test_license_policy_allows_standard_bsd_metadata_label(tmp_path: Path) -> None:
+    python_licenses = tmp_path / "python.csv"
+    python_licenses.write_text(
+        '"Name","Version","License","URL"\n'
+        '"openapi-schema-validator","0.9.0","BSD License","https://example.invalid"\n',
+        encoding="utf-8",
+    )
+    node_licenses = tmp_path / "node.json"
+    node_licenses.write_text("{}", encoding="utf-8")
+
+    assert check_license_files(python_licenses, node_licenses) == []
+
+
+def test_license_policy_allows_standard_permissive_transitive_licenses(
+    tmp_path: Path,
+) -> None:
+    python_licenses = tmp_path / "python.csv"
+    python_licenses.write_text(
+        '"Name","Version","License","URL"\n',
+        encoding="utf-8",
+    )
+    node_licenses = tmp_path / "node.json"
+    node_licenses.write_text(
+        '{"Python-2.0": [{"name": "argparse"}], '
+        '"0BSD": [{"name": "tslib"}], '
+        '"(MIT OR CC0-1.0)": [{"name": "type-fest"}]}',
+        encoding="utf-8",
+    )
+
+    assert check_license_files(python_licenses, node_licenses) == []

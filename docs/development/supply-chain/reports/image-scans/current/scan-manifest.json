@@ -1,36 +1,36 @@
 {
   "version": "1.0",
-  "generated_at": "2026-12-13T15:16:48.567705Z",
+  "generated_at": "2026-12-13T18:23:30.612512Z",
   "scanner_version": "1.28.0",
   "platform": "linux/arm64",
   "images": {
     "backend": {
       "tag": "finintel-backend:linux-arm64",
-      "image_digest": "sha256:c6625a441856952beb59a67d87418c8987e9f034a92893c18deb196517f63634",
+      "image_digest": "sha256:4fc0f1abca0052d5daca70d4c068ef03495e30b80f304d8532d95139822f4ce2",
       "architecture": "linux/arm64",
-      "size_bytes": 391086629,
+      "size_bytes": 391120184,
       "report": "docs/development/supply-chain/reports/image-scans/current/backend-linux-arm64.sarif.json",
       "report_sha256": "98cab02c56ccdc16e5115b9fb43422244d0324ec76504618a4391da3cce35f49"
     },
     "collector": {
       "tag": "finintel-collector:linux-arm64",
-      "image_digest": "sha256:9c038e6154937ebe8a9bba83870eca79a998857fc5a34e392fea7d49fa4c73bd",
+      "image_digest": "sha256:b86c13f844a81f9ec08402707389aab0c1cd659792414246d137e079c031464c",
       "architecture": "linux/arm64",
-      "size_bytes": 3949154850,
+      "size_bytes": 3949189636,
       "report": "docs/development/supply-chain/reports/image-scans/current/collector-linux-arm64.sarif.json",
       "report_sha256": "5a44504a071ad0f83c41b44b2862fc35495ce251a0194c1f36615302d81fc993"
     },
     "web": {
       "tag": "finintel-web:linux-arm64",
-      "image_digest": "sha256:04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09",
+      "image_digest": "sha256:1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9",
       "architecture": "linux/arm64",
-      "size_bytes": 20612443,
+      "size_bytes": 23901138,
       "report": "docs/development/supply-chain/reports/image-scans/current/web-linux-arm64.sarif.json",
       "report_sha256": "44448ee6a8d53b6423d67ed2244d9b4b7719a48dca3dfed41193599fecf458ad"
     },
     "maintenance": {
       "tag": "finintel-maintenance:linux-arm64",
-      "image_digest": "sha256:cca02fe821110d30d34abf54d7af7aa821b1d1cefd9491f5ca4d03734be5577d",
+      "image_digest": "sha256:026b673e852f1b42c6ed51f53952357227ae7755f95c4fcbf1a6edffb1721974",
       "architecture": "linux/arm64",
       "size_bytes": 283719754,
       "report": "docs/development/supply-chain/reports/image-scans/current/maintenance-linux-arm64.sarif.json",

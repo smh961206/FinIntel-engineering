@@ -1,0 +1,8 @@
+[02:16:57] starting real Compose browser E2E
+[02:16:58] screenshot 01-overview-1440-light.png
+[02:16:59] screenshot 02-overview-1440-dark.png
+[02:17:26] screenshot 03-overview-390-dark.png
+[02:17:26] screenshot 05-overview-zoom-200.png
+[02:17:27] screenshot 04-tasks-1024-dark.png
+[02:17:42] SSE trace during epoch transition: [{'type': 'created', 'url': '/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159'}, {'type': 'open', 'url': '/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159'}, {'type': 'reset', 'url': '/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159', 'data': '{"reason":"epoch_changed","snapshot_url":"/api/v1/snapshot"}'}, {'type': 'created', 'url': '/api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159'}, {'type': 'open', 'url': '/api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159'}]
+[02:17:52] browser E2E complete

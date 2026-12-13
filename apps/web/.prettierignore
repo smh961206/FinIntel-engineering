@@ -1,3 +1,8 @@
 dist
 coverage
 pnpm-lock.yaml
+src/api/schema.ts
+src/api/events.generated.ts
+src/api/events.topics.generated.ts
+src/api/events.validator.generated.js
+src/api/event.schema.json

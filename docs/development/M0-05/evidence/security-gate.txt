@@ -1,0 +1,2 @@
+cd backend && uv run --frozen python -m finintel.security.gate --repo-root .. --platform linux/arm64
+PASS: security gate cleared 4 linux/arm64 images

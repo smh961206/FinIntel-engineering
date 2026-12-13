@@ -1,0 +1,83 @@
+import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it } from "vitest";
+
+import { domainEventTopics, parseDomainEvent } from "./events";
+import { QueryEventBridge } from "./queryBridge";
+import { taskFixture } from "../test/fixtures";
+import { compareDecimalStrings } from "../lib/utils";
+
+const taskUpdated = {
+  schema_version: "1",
+  epoch: "00000000-0000-4000-8000-000000000001",
+  event_id: "101",
+  occurred_at: "2026-12-14T00:01:00Z",
+  object_id: taskFixture.id,
+  topic: "task.updated",
+  payload: {
+    task_id: taskFixture.id,
+    state: "RUNNING",
+    attempt_no: 1,
+    progress: 0.5,
+    reason: "worker_running",
+  },
+} as const;
+
+interface TestTaskPage {
+  items: (typeof taskFixture)[];
+  next_cursor: string | null;
+}
+
+interface TestInfiniteTaskPages {
+  pages: TestTaskPage[];
+  pageParams: (string | null)[];
+}
+
+describe("SSE event contract", () => {
+  it("covers all 32 versioned topics and rejects malformed payloads", () => {
+    expect(domainEventTopics).toHaveLength(32);
+    expect(parseDomainEvent(JSON.stringify(taskUpdated))).not.toBeNull();
+    expect(parseDomainEvent(JSON.stringify({ ...taskUpdated, topic: "unknown.event" }))).toBeNull();
+    expect(parseDomainEvent(JSON.stringify({ ...taskUpdated, event_id: 101 }))).toBeNull();
+  });
+
+  it("compares decimal IDs without Number precision loss", () => {
+    expect(compareDecimalStrings("9007199254740993", "9007199254740992")).toBe(1);
+    expect(compareDecimalStrings("0009", "10")).toBe(-1);
+  });
+
+  it("applies duplicate events idempotently and does not let late events overwrite newer state", () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["tasks", "list", ""], {
+      pages: [{ items: [taskFixture], next_cursor: null }],
+      pageParams: [null],
+    } satisfies TestInfiniteTaskPages);
+    queryClient.setQueryData(["tasks", "overview"], {
+      items: [taskFixture],
+      next_cursor: null,
+    });
+    const bridge = new QueryEventBridge(queryClient);
+
+    bridge.apply(taskUpdated);
+    bridge.apply(taskUpdated);
+
+    const page = queryClient.getQueryData<TestInfiniteTaskPages>(["tasks", "list", ""]);
+    expect(page?.pages[0]?.items).toHaveLength(1);
+    expect(page?.pages[0]?.items[0]?.state).toBe("RUNNING");
+    expect(page?.pages[0]?.items[0]?.progress).toBe(0.5);
+    expect(queryClient.getQueryData<TestTaskPage>(["tasks", "overview"])?.items[0]?.state).toBe(
+      "RUNNING",
+    );
+
+    bridge.apply({
+      ...taskUpdated,
+      event_id: "102",
+      occurred_at: "2026-12-13T23:59:00Z",
+      payload: { ...taskUpdated.payload, state: "FAILED" },
+    });
+    expect(
+      queryClient.getQueryData<TestInfiniteTaskPages>(["tasks", "list", ""])?.pages[0]?.items[0]
+        ?.state,
+    ).toBe("RUNNING");
+    bridge.dispose();
+  });
+});

@@ -14,6 +14,9 @@ ALLOWED_LICENSES = {
     "Apache-2.0",
     "Apache-2.0 OR BSD-2-Clause",
     "Apache-2.0 OR BSD-3-Clause",
+    "0BSD",
+    "(MIT OR CC0-1.0)",
+    "BSD License",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "BlueOak-1.0.0",
@@ -30,6 +33,7 @@ ALLOWED_LICENSES = {
     "Mozilla Public License 2.0 (MPL 2.0)",
     "PSF-2.0",
     "Python Software Foundation License",
+    "Python-2.0",
 }
 
 

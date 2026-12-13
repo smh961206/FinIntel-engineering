@@ -1,5 +1,5 @@
 version: '2.1'
-note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 budget guard passed offline and Stage B2 captured a bounded real Douyin FLV stream while Bilibili live remained blocked; full ADR-013 media and remaining acceptance gates are unresolved; M0-01, M0-02 and M0-03 passed on linux/arm64; M0-04 is integrated with M0-03 and passed the real Nginx/PG17/Procrastinate Compose E2E plus its original 42-test scope.
+note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 budget guard passed offline and Stage B2 captured a bounded real Douyin FLV stream while Bilibili live remained blocked; full ADR-013 media and remaining acceptance gates are unresolved; M0-01 through M0-05 passed on linux/arm64; M0-04 is integrated with M0-03; M0-05 adds the formal frontend shell, generated OpenAPI client, Session and browser-native SSE plus real Compose Playwright E2E.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -598,8 +598,64 @@ tasks:
       - SSE was verified through Nginx with a real HTTP streaming client; browser-native EventSource automation remains M0-05.
       - OpenAPI official validation and generated TS client remain M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
-    status: not_started
-    evidence: []
+    status: passed
+    evidence:
+      - openapi.yaml
+      - apps/web/scripts/generate-api.mjs
+      - apps/web/src/App.tsx
+      - apps/web/src/appRouter.tsx
+      - apps/web/src/api/schema.ts
+      - apps/web/src/api/client.ts
+      - apps/web/src/session/SessionProvider.tsx
+      - apps/web/src/sse/SseCoordinator.tsx
+      - apps/web/src/pages/OverviewPage.tsx
+      - apps/web/src/pages/TasksPage.tsx
+      - backend/src/finintel/runtime/api.py
+      - backend/tests/test_openapi_contract.py
+      - scripts/validate_openapi_official.py
+      - scripts/m005_e2e.py
+      - docs/development/M0-05/report.md
+      - docs/development/M0-05/acceptance-map.json
+      - docs/development/M0-05/environment.yaml
+      - docs/development/M0-05/evidence/make-check.txt
+      - docs/development/M0-05/evidence/supply-chain.txt
+      - docs/development/M0-05/evidence/image-build.txt
+      - docs/development/M0-05/evidence/image-sbom.txt
+      - docs/development/M0-05/evidence/image-scan.txt
+      - docs/development/M0-05/evidence/security-gate.txt
+      - docs/development/M0-05/evidence/result.json
+      - docs/development/M0-05/evidence/e2e.log
+      - docs/development/M0-05/evidence/screenshots/01-overview-1440-light.png
+      - docs/development/M0-05/evidence/screenshots/02-overview-1440-dark.png
+      - docs/development/M0-05/evidence/screenshots/03-overview-390-dark.png
+      - docs/development/M0-05/evidence/screenshots/04-tasks-1024-dark.png
+      - docs/development/M0-05/evidence/screenshots/05-overview-zoom-200.png
+      - docs/development/M0-05/evidence/MANIFEST.sha256
+      - docs/development/M0-03/evidence/compose-gate.txt
+      - docs/development/M0-04-integration/evidence/compose-e2e.json
+    acceptance:
+      FLOW-09: passed_openapi_3_1_1_generated_types_and_real_contract_tests
+      UI-001: passed_1440_1024_390_playwright_layout
+      UI-002: passed_light_dark_system_theme_persistence
+      UI-003: passed_route_key_dedup_and_layout_restore
+      UI-028: passed_keyboard_command_palette_focus_and_reduced_motion
+      UI-031: passed_deleted_task_404_returns_to_task_center
+      UI-032: passed_m0_05_shell_zoom_long_chinese_long_amount_deferred_m4_04
+    verification:
+      make_check: passed_45_python_21_db_skip_9_web
+      official_openapi: passed_openapi_spec_validator_0_9_0
+      make_test_compose: passed_m003_m004_m005_real_nginx_pg17_worker_browser
+      playwright_e2e: passed_browser_native_sse_last_event_id_epoch_reset
+      supply_chain: passed_pip_and_pnpm_audit_license_sbom
+      images: passed_four_linux_arm64_images
+      image_scans: passed_web_zero_findings_gate_cleared_all_images
+      security_gate: passed_zero_critical_high
+    limitations:
+      - M1/M2/M3/M4 business APIs remain intentionally unimplemented and are rendered as explicit not-connected pages.
+      - Overview exposes only health, Snapshot, task statistics and available system data; creators, live, knowledge and budget values are not fabricated.
+      - UI-032 long monetary-value coverage remains for M4-04 because no monetary business UI/API exists in M0-05.
+      - Playwright 1.66.0 ran with the preinstalled Chromium headless shell build 1255 through an explicit executable override.
+      - linux/amd64, remote CI and 72-hour soak were not run.
   M0-06:
     status: not_started
     evidence: []

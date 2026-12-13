@@ -1,0 +1,141 @@
+import {
+  BookOpen,
+  Bot,
+  BriefcaseBusiness,
+  ChartNoAxesCombined,
+  CircleGauge,
+  FileText,
+  FolderKanban,
+  ListChecks,
+  Radio,
+  Settings,
+  Sparkles,
+  UsersRound,
+  type LucideIcon,
+} from "lucide-react";
+
+export interface NavigationItem {
+  path: string;
+  title: string;
+  description: string;
+  icon: LucideIcon;
+  group: "工作台" | "财经研究" | "管理中心";
+}
+
+export const navigationItems: NavigationItem[] = [
+  {
+    path: "/",
+    title: "总览",
+    description: "运行状态、任务与可用信息",
+    icon: CircleGauge,
+    group: "工作台",
+  },
+  {
+    path: "/live",
+    title: "实时直播",
+    description: "直播会话与实时工作区",
+    icon: Radio,
+    group: "工作台",
+  },
+  {
+    path: "/intelligence",
+    title: "情报中心",
+    description: "事件、观点与证据核验",
+    icon: Sparkles,
+    group: "工作台",
+  },
+  {
+    path: "/contents",
+    title: "内容中心",
+    description: "作品、发布记录与逐字稿",
+    icon: FolderKanban,
+    group: "工作台",
+  },
+  {
+    path: "/research",
+    title: "AI 研究助手",
+    description: "知识库、联网与深度研究",
+    icon: Bot,
+    group: "财经研究",
+  },
+  {
+    path: "/knowledge",
+    title: "知识库",
+    description: "跨博主混合检索",
+    icon: BookOpen,
+    group: "财经研究",
+  },
+  {
+    path: "/views",
+    title: "观点追踪",
+    description: "观点历史与预测验证",
+    icon: ChartNoAxesCombined,
+    group: "财经研究",
+  },
+  {
+    path: "/reports",
+    title: "报告中心",
+    description: "日报、周报与专题报告",
+    icon: FileText,
+    group: "财经研究",
+  },
+  {
+    path: "/creators",
+    title: "博主管理",
+    description: "账号绑定与监控配置",
+    icon: UsersRound,
+    group: "管理中心",
+  },
+  {
+    path: "/tasks",
+    title: "任务中心",
+    description: "任务、Attempt 与错误详情",
+    icon: ListChecks,
+    group: "管理中心",
+  },
+  {
+    path: "/prompts",
+    title: "提示词工程",
+    description: "模板、版本、测试与发布",
+    icon: BriefcaseBusiness,
+    group: "管理中心",
+  },
+  {
+    path: "/settings",
+    title: "系统设置",
+    description: "授权、预算、安全与外观",
+    icon: Settings,
+    group: "管理中心",
+  },
+];
+
+export const navigationGroups = ["工作台", "财经研究", "管理中心"] as const;
+
+export function navigationItemForPath(pathname: string): NavigationItem {
+  const direct = navigationItems.find((item) => item.path === pathname);
+  if (direct !== undefined) {
+    return direct;
+  }
+  const parent = navigationItems
+    .filter((item) => item.path !== "/")
+    .find((item) => pathname.startsWith(`${item.path}/`));
+  return (
+    parent ?? {
+      path: pathname,
+      title: "页面不存在",
+      description: "资源不存在或链接已过期",
+      icon: FileText,
+      group: "工作台",
+    }
+  );
+}
+
+export function navigationLabelForPath(pathname: string): string {
+  const item = navigationItemForPath(pathname);
+  if (pathname === item.path) {
+    return item.title;
+  }
+  const suffix = pathname.slice(item.path.length + 1).split("/")[0] ?? "";
+  const shortId = suffix.length > 8 ? `${suffix.slice(0, 8)}…` : suffix;
+  return shortId.length > 0 ? `${item.title} · ${shortId}` : item.title;
+}

@@ -1,0 +1,65 @@
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+export function cn(...inputs: ClassValue[]): string {
+  return twMerge(clsx(inputs));
+}
+
+export function newIdempotencyKey(): string {
+  return crypto.randomUUID();
+}
+
+export function compareDecimalStrings(left: string, right: string): number {
+  if (!/^\d+$/.test(left) || !/^\d+$/.test(right)) {
+    throw new Error("event IDs must be unsigned decimal strings");
+  }
+  const normalizedLeft = left.replace(/^0+(?=\d)/, "");
+  const normalizedRight = right.replace(/^0+(?=\d)/, "");
+  if (normalizedLeft.length !== normalizedRight.length) {
+    return normalizedLeft.length < normalizedRight.length ? -1 : 1;
+  }
+  if (normalizedLeft === normalizedRight) {
+    return 0;
+  }
+  return normalizedLeft < normalizedRight ? -1 : 1;
+}
+
+export function formatBeijingTime(value: string): string {
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(new Date(value));
+}
+
+export function formatBeijingClock(value: Date): string {
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(value);
+}
+
+export function formatBytes(value: number): string {
+  if (!Number.isFinite(value) || value < 0) {
+    return "未知";
+  }
+  if (value < 1024) {
+    return `${value.toFixed(0)} B`;
+  }
+  const units = ["KiB", "MiB", "GiB", "TiB"];
+  let scaled = value;
+  let unitIndex = -1;
+  while (scaled >= 1024 && unitIndex < units.length - 1) {
+    scaled /= 1024;
+    unitIndex += 1;
+  }
+  return `${scaled.toFixed(1)} ${units[unitIndex] ?? "B"}`;
+}

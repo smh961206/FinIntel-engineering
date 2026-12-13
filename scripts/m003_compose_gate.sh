@@ -64,7 +64,7 @@ echo "STEP generating isolated secret and data directories"
   --directory "$secret_dir" --confirm-local-init
 "$python_bin" -c 'import secrets; print(secrets.token_urlsafe(32))' >"$password_file"
 chmod 0600 "$password_file"
-rm "$secret_dir/password_hash"
+rm -f "$secret_dir/password_hash"
 cat "$password_file" | "$python_bin" "$repo_root/scripts/generate_password_hash.py" \
   --output "$secret_dir/password_hash" --from-stdin
 
@@ -190,6 +190,24 @@ FININTEL_PASSWORD_REQUIRED=true compose_main up --detach --wait --wait-timeout 1
   --origin "http://localhost:${port}" \
   --password-file "$password_file" \
   --cookie-file "$cookie_file"
+
+echo "STEP running M0-05 browser-native Session, SSE, task and responsive E2E"
+(
+  cd "$backend_dir"
+  FININTEL_SECRET_DIR="$secret_dir" \
+  FININTEL_DATA_DIR="$data_dir" \
+  FININTEL_PORT="$port" \
+    uv run --frozen --extra browser python "$repo_root/scripts/m005_e2e.py" \
+      --base-url "http://127.0.0.1:${port}" \
+      --origin "http://localhost:${port}" \
+      --repo-root "$repo_root" \
+      --project "$project" \
+      --docker-bin "$docker_bin" \
+      --secret-dir "$secret_dir" \
+      --data-dir "$data_dir" \
+      --password-file "$password_file" \
+      --evidence-dir "$repo_root/docs/development/M0-05/evidence"
+)
 
 compose_main exec -T db psql -U postgres -d finintel -v ON_ERROR_STOP=1 -c \
   "UPDATE finintel.local_sessions SET idle_expires_at=now()-interval '1 second' WHERE revoked_at IS NULL"

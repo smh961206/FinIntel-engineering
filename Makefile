@@ -39,9 +39,11 @@ build:
 	pnpm --dir apps/web run build
 
 contracts:
+	cd backend && uv run --frozen python ../scripts/validate_openapi_official.py
 	cd backend && uv run --frozen python ../scripts/validate_ai_contracts.py
 	cd backend && uv run --frozen python ../scripts/validate_runtime_contracts.py
 	cd backend && uv run --frozen python ../scripts/validate_final_design.py
+	pnpm --dir apps/web api:check
 
 audit:
 	./scripts/audit_dependencies.sh

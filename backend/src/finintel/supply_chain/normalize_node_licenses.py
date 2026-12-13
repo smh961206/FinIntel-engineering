@@ -13,6 +13,7 @@ from finintel.supply_chain.pnpm_sbom import _split_package_key
 
 FALLBACK_LICENSES = (
     ("@rolldown/binding-", "MIT"),
+    ("@tailwindcss/oxide-", "MIT"),
     ("lightningcss-", "MPL-2.0"),
     ("napi-windows-process-start-time", "MIT"),
 )
