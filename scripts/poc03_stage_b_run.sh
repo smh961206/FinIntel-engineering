@@ -3,7 +3,7 @@ set -eu
 
 if [ "$#" -lt 6 ]; then
   echo "usage: $0 MODE PLATFORM TARGET CREDENTIAL_ID OUTPUT_DIR STATE_DIR [MEDIA_DIR]" >&2
-  echo "MODE: login|resume|publications|live-capture" >&2
+  echo "MODE: login|resume|publications|live-capture|bilibili-live-probe" >&2
   exit 2
 fi
 
@@ -24,7 +24,7 @@ if [ -z "$authorization_id" ]; then
 fi
 
 case "$mode" in
-  login|resume|publications|live-capture) ;;
+  login|resume|publications|live-capture|bilibili-live-probe) ;;
   *)
     echo "unsupported mode: $mode" >&2
     exit 2
@@ -34,6 +34,9 @@ esac
 case "$platform" in
   bilibili)
     login_url=https://passport.bilibili.com/login
+    if [ "$mode" = "bilibili-live-probe" ]; then
+      login_url=$target
+    fi
     ;;
   douyin)
     login_url=$target
@@ -49,7 +52,7 @@ chmod 0777 "$output_dir" "$state_dir/sessions" "$state_dir/secrets" "$state_dir/
 output_dir=$(CDPATH= cd -- "$output_dir" && pwd)
 state_dir=$(CDPATH= cd -- "$state_dir" && pwd)
 
-if [ "$mode" = "live-capture" ]; then
+if [ "$mode" = "live-capture" ] || [ "$mode" = "bilibili-live-probe" ]; then
   if [ -z "$media_dir" ]; then
     echo "live-capture requires MEDIA_DIR" >&2
     exit 2
@@ -92,7 +95,7 @@ set -- "$@" \
   --budget-db /state/budget/request-budget.sqlite3 \
   --authorization-id "$authorization_id" \
   --output-dir /output
-if [ "$mode" = "live-capture" ]; then
+if [ "$mode" = "live-capture" ] || [ "$mode" = "bilibili-live-probe" ]; then
   set -- "$@" --media-dir /media --duration-s "${POC03_LIVE_SECONDS:-90}"
 fi
 

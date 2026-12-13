@@ -1,0 +1,40 @@
+{
+  "dependency_reuse": false,
+  "repositories": [
+    {
+      "blocked_patterns": [
+        "disabled_tls_verification",
+        "hardcoded_cookie",
+        "shell_string_execution"
+      ],
+      "commit": "add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a",
+      "key": "douyin_live_recorder",
+      "license": "MIT",
+      "reuse_gate": "reference_only"
+    },
+    {
+      "blocked_patterns": [
+        "source_copy",
+        "dependency_reuse"
+      ],
+      "commit": "7ec4852f56a09cdcdb1eb287b7b3fc45f2aa9a6c",
+      "key": "douyin_monitor",
+      "license": "missing_license_file",
+      "reuse_gate": "blocked"
+    },
+    {
+      "blocked_patterns": [
+        "production_dependency_reuse",
+        "automatic_follow_or_write",
+        "sqlite_persistence"
+      ],
+      "commit": "f298f87cd94b992a3ba74a9955df71d41618bab1",
+      "key": "bili_video",
+      "license": "MIT",
+      "reuse_gate": "logic_reference_only"
+    }
+  ],
+  "result": "PASS_WITH_COPY_BLOCKED",
+  "source_copied": false,
+  "source_report": "docs/development/poc/POC-00/report.md"
+}

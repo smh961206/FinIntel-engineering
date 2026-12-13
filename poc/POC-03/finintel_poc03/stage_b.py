@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 from playwright.sync_api import (
     Browser,
@@ -20,10 +20,14 @@ from playwright.sync_api import (
     Response,
     sync_playwright,
 )
+from segno import make as make_qr
 
 from .auth import EncryptedStorageStateStore
 from .budget_guard import (
+    BudgetDenied,
+    BudgetedMediaDownloader,
     BudgetedPlaywrightApiClient,
+    DenialReason,
     RequestBudgetGuard,
     RequestCategory,
     SQLiteBudgetLedger,
@@ -181,6 +185,15 @@ class LiveCaptureRun:
     budget: RequestBudgetGuard
     target_duration_s: int = 90
     max_media_bytes: int = 268_435_456
+
+
+@dataclass(frozen=True)
+class BilibiliLiveProbeRun:
+    room_id: int
+    live_url: str
+    output_dir: Path
+    media_dir: Path
+    budget: RequestBudgetGuard
 
 
 @dataclass(frozen=True)
@@ -488,7 +501,7 @@ def _bilibili_auth(
 ) -> dict[str, Any] | None:
     payload, _ = BudgetedPlaywrightApiClient(context.request, budget).get_json(
         "https://api.bilibili.com/x/web-interface/nav",
-        category=RequestCategory.LOGIN,
+        category=RequestCategory.BUSINESS_API,
         headers={"Referer": "https://www.bilibili.com/"},
     )
     data = payload.get("data")
@@ -501,13 +514,33 @@ def _bilibili_auth(
     }
 
 
+def _bilibili_qr_session(
+    context: BrowserContext,
+    budget: RequestBudgetGuard,
+    qr_path: Path,
+) -> tuple[str, str]:
+    client = BudgetedPlaywrightApiClient(context.request, budget)
+    payload, _ = client.get_json(
+        "https://passport.bilibili.com/x/passport-login/web/qrcode/generate",
+        category=RequestCategory.LOGIN,
+        headers={"Referer": "https://passport.bilibili.com/login"},
+    )
+    data = _as_dict(payload.get("data"))
+    qr_url = str(data.get("url", ""))
+    qr_key = str(data.get("qrcode_key", ""))
+    if not qr_url.startswith("https://") or not qr_key:
+        raise RuntimeError("Bilibili QR generation returned an invalid payload")
+    make_qr(qr_url, error="m").save(str(qr_path), scale=5, border=2)
+    return qr_url, qr_key
+
+
 def _douyin_auth(context: BrowserContext, page: Any, target_url: str) -> dict[str, Any] | None:
     cookie_names = {
         str(cookie.get("name", ""))
         for cookie in context.cookies()
         if str(cookie.get("domain", "")).endswith("douyin.com")
     }
-    if "sessionid" not in cookie_names or not {"sid_tt", "uid_tt"} & cookie_names:
+    if "sessionid" not in cookie_names:
         return None
     target_path = urlsplit(target_url).path.rstrip("/")
     creator_id = target_path.rsplit("/", 1)[-1] if target_path else ""
@@ -563,25 +596,17 @@ def login(lm: LoginRun) -> Path:
         page = context.new_page()
         try:
             page.goto(lm.login_url, wait_until="domcontentloaded", timeout=90_000)
-            page.wait_for_timeout(5_000)
             if lm.platform == Platform.BILIBILI:
-                qr = page.locator("img[alt='Scan me!']").first
+                page.wait_for_timeout(2_000)
+                page.screenshot(path=str(page_path), full_page=True)
+                page.close()
+                _qr_url, qr_key = _bilibili_qr_session(context, lm.budget, qr_path)
             else:
+                page.wait_for_timeout(8_000)
                 qr = page.locator("img[aria-label='二维码']").first
-            qr.wait_for(state="visible", timeout=30_000)
-            if lm.platform == Platform.BILIBILI:
-                for _ in range(5):
-                    if not page.get_by_text("二维码失效").is_visible():
-                        break
-                    refresh = page.get_by_text("点击刷新")
-                    if not refresh.is_visible():
-                        raise RuntimeError("Bilibili QR expired without a refresh control")
-                    refresh.click()
-                    page.wait_for_timeout(2_000)
-                if page.get_by_text("二维码失效").is_visible():
-                    raise RuntimeError("Bilibili QR remained expired after refresh")
-            qr.screenshot(path=str(qr_path))
-            page.screenshot(path=str(page_path), full_page=True)
+                qr.wait_for(state="visible", timeout=30_000)
+                qr.screenshot(path=str(qr_path))
+                page.screenshot(path=str(page_path), full_page=True)
             _write_json(
                 status_path,
                 {
@@ -594,11 +619,32 @@ def login(lm: LoginRun) -> Path:
             )
             deadline = datetime.now(UTC).timestamp() + lm.timeout_s
             auth_identity: dict[str, Any] | None = None
+            bili_client = (
+                BudgetedPlaywrightApiClient(context.request, lm.budget)
+                if lm.platform == Platform.BILIBILI
+                else None
+            )
             while datetime.now(UTC).timestamp() < deadline:
-                page.wait_for_timeout(2_000)
                 if lm.platform == Platform.BILIBILI:
-                    auth_identity = _bilibili_auth(context, lm.budget)
+                    assert bili_client is not None
+                    poll_url = (
+                        "https://passport.bilibili.com/x/passport-login/web/qrcode/poll?"
+                        + urlencode({"qrcode_key": qr_key})
+                    )
+                    poll_payload, _ = bili_client.get_json(
+                        poll_url,
+                        category=RequestCategory.LOGIN,
+                        headers={"Referer": "https://passport.bilibili.com/login"},
+                    )
+                    poll_data = _as_dict(poll_payload.get("data"))
+                    if poll_payload.get("code") == 0 and poll_data.get("code") == 0:
+                        auth_identity = _bilibili_auth(context, lm.budget)
+                        break
+                    if poll_data.get("code") == 86038:
+                        raise TimeoutError("Bilibili QR expired before authorization")
+                    time.sleep(2)
                 else:
+                    page.wait_for_timeout(2_000)
                     auth_identity = _douyin_auth(context, page, lm.target_url)
                 if auth_identity is not None:
                     break
@@ -621,7 +667,9 @@ def login(lm: LoginRun) -> Path:
                 "platform": lm.platform.value,
                 "completed_at": _now(),
                 "target_url": _safe_route(lm.target_url),
-                "final_route": _safe_route(page.url),
+                "final_route": (
+                    _safe_route(page.url) if not page.is_closed() else _safe_route(lm.login_url)
+                ),
                 "identity": auth_identity,
                 "cookie_count": cookie_count,
                 "storage_state": str(store.path),
@@ -775,6 +823,174 @@ def _fetch_with_retry(
     raise AssertionError("media request retry loop exhausted")
 
 
+def probe_bilibili_live(run: BilibiliLiveProbeRun) -> Path:
+    query = urlencode(
+        {
+            "room_id": run.room_id,
+            "protocol": "0,1",
+            "format": "0,1,2",
+            "codec": "0,1",
+            "qn": 250,
+            "platform": "web",
+            "ptype": 8,
+        }
+    )
+    endpoint = "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo?" + query
+    run.output_dir.mkdir(parents=True, exist_ok=True)
+    run.media_dir.mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as playwright:
+        browser = guarded_browser_launch(playwright)
+        context = _new_context(browser, run.budget)
+        try:
+            started = time.perf_counter()
+            payload, redirects = BudgetedPlaywrightApiClient(
+                context.request,
+                run.budget,
+            ).get_json(
+                endpoint,
+                category=RequestCategory.BUSINESS_API,
+                headers={
+                    "Referer": run.live_url,
+                    "Origin": "https://live.bilibili.com",
+                },
+            )
+            latency_ms = (time.perf_counter() - started) * 1000
+            data = _as_dict(payload.get("data"))
+            playurl_info = _as_dict(data.get("playurl_info"))
+            playurl = _as_dict(playurl_info.get("playurl"))
+            streams = [_as_dict(item) for item in _as_list(playurl.get("stream"))]
+            stream_summaries: list[dict[str, Any]] = []
+            selected: tuple[str, str, str, str, str] | None = None
+            for stream in streams:
+                protocol = str(stream.get("protocol_name", ""))
+                for format_info_raw in _as_list(stream.get("format")):
+                    format_info = _as_dict(format_info_raw)
+                    format_name = str(format_info.get("format_name", ""))
+                    for codec_raw in _as_list(format_info.get("codec")):
+                        codec = _as_dict(codec_raw)
+                        codec_name = str(codec.get("codec_name", ""))
+                        hosts = [_as_dict(item) for item in _as_list(codec.get("url_info"))]
+                        media_info = _as_dict(codec.get("media_info"))
+                        summary = {
+                            "protocol": protocol,
+                            "format": format_name,
+                            "codec": codec_name,
+                            "current_qn": codec.get("current_qn"),
+                            "accept_qn": codec.get("accept_qn"),
+                            "drm": bool(codec.get("drm")),
+                            "hosts": sorted(
+                                {
+                                    str(urlsplit(str(host.get("host", ""))).hostname or "")
+                                    for host in hosts
+                                }
+                            ),
+                            "video_codecs": codec.get("video_codecs"),
+                            "audio_codecs": codec.get("audio_codecs"),
+                            "media_info": media_info,
+                        }
+                        stream_summaries.append(summary)
+                        if (
+                            selected is None
+                            and protocol == "http_stream"
+                            and format_name == "flv"
+                            and codec_name == "avc"
+                            and not bool(codec.get("drm"))
+                            and hosts
+                        ):
+                            selected = (
+                                str(hosts[0].get("host", "")),
+                                str(codec.get("base_url", "")),
+                                str(hosts[0].get("extra", "")),
+                                codec_name,
+                                format_name,
+                            )
+            base_result: dict[str, Any] = {
+                "status": "LIVE_API_OBSERVED",
+                "platform": "bilibili",
+                "completed_at": _now(),
+                "live_url": _safe_route(run.live_url),
+                "api_route": _safe_route(endpoint),
+                "api_redirects": redirects,
+                "api_latency_ms": latency_ms,
+                "platform_code": payload.get("code"),
+                "room": {
+                    "room_id": data.get("room_id"),
+                    "short_id": data.get("short_id"),
+                    "uid": data.get("uid"),
+                    "live_status": data.get("live_status"),
+                    "live_time": data.get("live_time"),
+                    "is_hidden": data.get("is_hidden"),
+                    "is_locked": data.get("is_locked"),
+                    "encrypted": data.get("encrypted"),
+                },
+                "quality_descriptions": playurl.get("g_qn_desc"),
+                "streams": stream_summaries,
+                "remote_media_urls_logged": False,
+                "request_budget": run.budget.evidence(),
+            }
+            if data.get("live_status") != 1 or selected is None:
+                base_result["status"] = (
+                    "NOT_LIVE" if data.get("live_status") != 1 else "LIVE_WITHOUT_SUPPORTED_AVC_FLV"
+                )
+                path = run.output_dir / "bilibili-live-api.json"
+                _write_json(path, base_result)
+                return path
+            host, base_url, extra, codec_name, format_name = selected
+            media_url = f"{host}{base_url}{extra}"
+            media_host = str(urlsplit(media_url).hostname or "")
+            destination = run.media_dir / "bilibili-live-boundary.flv"
+            try:
+                download = BudgetedMediaDownloader(run.budget).download(
+                    media_url,
+                    destination,
+                    headers={
+                        "Referer": run.live_url,
+                        "Origin": "https://live.bilibili.com",
+                        "User-Agent": (
+                            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+                            "AppleWebKit/537.36 (KHTML, like Gecko) "
+                            "Chrome/143.0.0.0 Safari/537.36"
+                        ),
+                    },
+                )
+            except BudgetDenied as exc:
+                base_result.update(
+                    {
+                        "status": (
+                            "MEDIA_DOMAIN_NOT_YET_AUTHORIZED"
+                            if exc.reason == DenialReason.TARGET_NOT_ALLOWED
+                            else "MEDIA_BUDGET_DENIED"
+                        ),
+                        "reason": exc.reason.value,
+                        "media_host": media_host,
+                        "media_denial": run.budget.evidence()["events"][0],
+                    }
+                )
+                base_result["request_budget"] = run.budget.evidence()
+                path = run.output_dir / "bilibili-live-api.json"
+                _write_json(path, base_result)
+                return path
+            base_result.update(
+                {
+                    "status": "CAPTURED_FLV_BOUNDED",
+                    "selected_protocol": format_name.upper(),
+                    "selected_codec": codec_name,
+                    "media_host": media_host,
+                    "bytes": download.bytes_written,
+                    "limit_reached": download.limit_reached,
+                    "media_file": destination.name,
+                    "sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
+                }
+            )
+            base_result["request_budget"] = run.budget.evidence()
+        finally:
+            context.close()
+            browser.close()
+    path = run.output_dir / "bilibili-live-api.json"
+    _write_json(path, base_result)
+    return path
+
+
 def live_capture(run: LiveCaptureRun) -> Path:
     store = EncryptedStorageStateStore(
         root=run.state_dir,
@@ -811,6 +1027,51 @@ def live_capture(run: LiveCaptureRun) -> Path:
                 if playlist_url:
                     break
                 page.wait_for_timeout(1_000)
+            flv_url = next(
+                (url for url in meter.media_urls if urlsplit(url).path.lower().endswith(".flv")),
+                None,
+            )
+            result: dict[str, Any]
+            if playlist_url is None and flv_url is not None:
+                cookie_header = "; ".join(
+                    f"{cookie['name']}={cookie['value']}"
+                    for cookie in context.cookies()
+                    if cookie.get("domain", "").endswith("douyin.com")
+                )
+                destination = run.media_dir / "live-capture.flv"
+                download = BudgetedMediaDownloader(run.budget).download(
+                    flv_url,
+                    destination,
+                    headers={
+                        "Referer": run.live_url,
+                        "Origin": "https://live.douyin.com",
+                        "User-Agent": (
+                            "Mozilla/5.0 (X11; Linux arm64) AppleWebKit/537.36 "
+                            "(KHTML, like Gecko) Chrome/160.0.0.0 Safari/537.36"
+                        ),
+                        **({"Cookie": cookie_header} if cookie_header else {}),
+                    },
+                )
+                result = {
+                    "status": "CAPTURED_FLV_BOUNDED",
+                    "platform": run.platform.value,
+                    "completed_at": _now(),
+                    "live_url": _safe_route(run.live_url),
+                    "protocol": "FLV",
+                    "bytes": download.bytes_written,
+                    "limit_reached": download.limit_reached,
+                    "media_file": destination.name,
+                    "sha256": hashlib.sha256(destination.read_bytes()).hexdigest(),
+                    "remote_media_urls_logged": False,
+                    "network": meter.payload(),
+                    "request_budget": run.budget.evidence(),
+                    "browser_version": browser.version,
+                }
+                _write_json(
+                    run.output_dir / f"{run.platform.value}-live-capture.json",
+                    result,
+                )
+                return run.output_dir / f"{run.platform.value}-live-capture.json"
             if playlist_url is None:
                 _write_json(
                     run.output_dir / f"{run.platform.value}-live-failure.json",
@@ -930,6 +1191,32 @@ def live_capture(run: LiveCaptureRun) -> Path:
                 "request_budget": run.budget.evidence(),
                 "browser_version": browser.version,
             }
+        except BudgetDenied as exc:
+            media_hosts = sorted(
+                {
+                    host
+                    for url in meter.media_urls
+                    if (host := (urlsplit(url).hostname or "").lower())
+                }
+            )
+            _write_json(
+                run.output_dir / f"{run.platform.value}-live-failure.json",
+                {
+                    "status": (
+                        "MEDIA_ORIGIN_NOT_YET_AUTHORIZED"
+                        if exc.reason == DenialReason.TARGET_NOT_ALLOWED
+                        else "MEDIA_BUDGET_DENIED"
+                    ),
+                    "platform": run.platform.value,
+                    "completed_at": _now(),
+                    "reason": exc.reason.value,
+                    "media_hosts_observed": media_hosts,
+                    "network": meter.payload(),
+                    "request_budget": run.budget.evidence(),
+                    "remote_media_urls_logged": False,
+                },
+            )
+            raise
         finally:
             context.close()
             browser.close()
@@ -1201,7 +1488,14 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="POC-03 Stage B isolated Playwright probe")
     parser.add_argument(
         "--mode",
-        choices=["probe", "login", "resume", "live-capture", "publications"],
+        choices=[
+            "probe",
+            "login",
+            "resume",
+            "live-capture",
+            "bilibili-live-probe",
+            "publications",
+        ],
         default="probe",
     )
     parser.add_argument("--platform", required=True, choices=[item.value for item in Platform])
@@ -1284,6 +1578,19 @@ def main() -> int:
             )
         )
         print(f"PASS: live media captured locally; evidence={path}")
+    elif args.mode == "bilibili-live-probe":
+        if platform != Platform.BILIBILI:
+            raise SystemExit("bilibili-live-probe requires --platform bilibili")
+        path = probe_bilibili_live(
+            BilibiliLiveProbeRun(
+                room_id=int(args.url.rstrip("/").rsplit("/", 1)[-1]),
+                live_url=args.url,
+                output_dir=args.output_dir,
+                media_dir=args.media_dir or args.output_dir / "media",
+                budget=budget,
+            )
+        )
+        print(f"PASS: official Bilibili live API evidence written to {path}")
     elif args.mode == "publications":
         if not args.credential_id or not args.state_dir or not args.key_file:
             raise SystemExit(

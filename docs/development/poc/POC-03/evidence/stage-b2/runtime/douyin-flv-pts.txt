@@ -1,0 +1,5 @@
+source: bounded real Douyin FLV sample
+first_video_pts_seconds: 2800.641
+last_video_pts_seconds: 2949.508
+pts_span_seconds: 148.867
+note: captured bytes stop at the 20 MiB safety limit, so the tail frame may be truncated

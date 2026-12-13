@@ -1,0 +1,107 @@
+{
+  "task": "POC-03",
+  "stage": "B2",
+  "status": "PARTIAL_PASS_BILIBILI_LIVE_API_OBSERVED_MEDIA_DOMAIN_BLOCKED_DOUYIN_FLV_CAPTURED",
+  "completed_at": "2026-12-14T00:20:00Z",
+  "authorization_reference": "user-approved-stage-b2-window7-20261214",
+  "platforms": {
+    "bilibili": {
+      "login": "PASS",
+      "encrypted_storage_state": "PASS",
+      "container_restart": "PASS",
+      "target": "https://space.bilibili.com/8739477",
+      "live_room": "https://live.bilibili.com/7777",
+      "live_api_status": "PASS",
+      "live_api_route": "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo",
+      "live_status": 1,
+      "resolved_room_id": 545068,
+      "resolved_uid": 8739477,
+      "api_latency_ms": 1121.4039169990428,
+      "resolved_protocols": ["HTTP-FLV", "HLS"],
+      "resolved_codecs": ["H.264", "HEVC", "AAC"],
+      "resolved_current_quality": "720P",
+      "live_media": "BLOCKED_MEDIA_CDN_NOT_AUTHORIZED",
+      "media_cdns_observed": [
+        "d1--cn-gotcha04.bilivideo.com",
+        "d1--cn-gotcha09.bilivideo.com"
+      ],
+      "media_redirect_host_observed": "18803b4d1109f2c02fdf2e62a7e4cc5d.v.smtcdns.net",
+      "media_bytes": 0,
+      "recording_started": false
+    },
+    "douyin": {
+      "login": "PASS",
+      "encrypted_storage_state": "PASS",
+      "container_restart": "PASS_BY_LIVE_CAPTURE_AFTER_LOGIN_CONTAINER_EXIT",
+      "live_room": "https://live.douyin.com/352031498645",
+      "live_protocol": "FLV",
+      "media_host": "pull-flv-f26.douyinliving.com",
+      "captured_bytes": 20971520,
+      "media_byte_limit_reached": true,
+      "video": {
+        "codec": "h264",
+        "width": 960,
+        "height": 540,
+        "frame_rate": "60/1",
+        "first_pts_seconds": 2800.641,
+        "last_pts_seconds": 2949.508,
+        "pts_span_seconds": 148.867
+      },
+      "audio": {
+        "codec": "aac",
+        "sample_rate_hz": 48000,
+        "channels": 2
+      },
+      "first_10s_decode": "PASS",
+      "whole_file_decode": "NOT_ASSERTED_TAIL_TRUNCATED_AT_BYTE_LIMIT",
+      "mkv_stream_copy": "NOT_TESTED"
+    }
+  },
+  "reference": {
+    "repository": "ihmily/DouyinLiveRecorder",
+    "commit": "add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a",
+    "file": "src/stream.py",
+    "reuse": "logic_reference_only_no_source_copy"
+  },
+  "request_budget": {
+    "bilibili_window4_total_requests": 306,
+    "bilibili_business_requests": 47,
+    "bilibili_window7_api_probe_total_requests": 3,
+    "bilibili_window7_business_requests": 2,
+    "bilibili_window7_media_requests_attempted": 1,
+    "bilibili_window7_media_bytes": 0,
+    "bilibili_window7_blocked_media_hosts": 2,
+    "douyin_window7_total_requests": 36,
+    "douyin_business_requests": 0,
+    "douyin_media_requests": 2,
+    "douyin_media_bytes": 20971520,
+    "within_approved_per_platform_limits": true
+  },
+  "acceptance": {
+    "CAP-01": "PARTIAL_PASS_LOGIN_AND_RESTART_PASS_EXPIRY_NOT_TESTED",
+    "CAP-02": "PARTIAL_PASS_BILIBILI_OFFICIAL_LIVE_API_OBSERVED_MEDIA_CDN_NOT_AUTHORIZED_DOUYIN_LIVE_FLV_CAPTURED",
+    "CAP-07": "PARTIAL_PASS",
+    "CAP-11": "PARTIAL_PASS",
+    "AT-018": "NOT_TESTED"
+  },
+  "quality_gates": {
+    "image": "finintel-poc03@sha256:30e7b48de53a5c1b1bbb92da5a330ff1f7f0af76d54f7548e8c51cf5f85cfbf0",
+    "architecture": "linux/arm64",
+    "high_critical_findings": 0,
+    "isolated_no_network_container": "PASS",
+    "ruff": "PASS",
+    "ruff_format": "PASS",
+    "mypy_strict": "PASS",
+    "pytest": "49 passed, 11 subtests passed",
+    "original_offline_contracts": "PASS",
+    "architecture_decisions": "84 confirmed, 0 proposed",
+    "real_platform_access_during_offline_regression": false
+  },
+  "cleanup": {
+    "temporary_encrypted_sessions_deleted": true,
+    "temporary_keys_deleted": true,
+    "qr_images_deleted": true,
+    "captured_media_deleted": true,
+    "retained_media_bytes": 0
+  }
+}

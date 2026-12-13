@@ -1,0 +1,227 @@
+{
+  "completed_at": "2026-12-13T15:34:13.930191+00:00",
+  "final_route": "https://live.bilibili.com/7777",
+  "network": {
+    "auxiliary_requests": 14,
+    "browser_resources": 66,
+    "business_requests": 18,
+    "json_capture_errors": {},
+    "json_routes": {
+      "https://api.bilibili.com/x/kv-frontend/namespace/data": 6,
+      "https://api.bilibili.com/x/vip/ads/materials": 2,
+      "https://api.bilibili.com/x/web-interface/nav": 1,
+      "https://api.bilibili.com/x/web-interface/wbi/search/default": 1,
+      "https://api.bilibili.com/x/web-show/wbi/res/locs": 1,
+      "https://i0.hdslb.com/bfs/polaris_web_conf/polaris/webcnf/event.cnf": 1,
+      "https://i1.hdslb.com/bfs/svg-next/BDC/arrow_expand_line/v4.json": 1
+    },
+    "media_requests": 0,
+    "request_hosts": {
+      "activity.hdslb.com": 1,
+      "api.bilibili.com": 15,
+      "api.vc.bilibili.com": 3,
+      "data.bilibili.com": 9,
+      "hdaa.shuzilm.cn": 2,
+      "i0.hdslb.com": 7,
+      "i1.hdslb.com": 4,
+      "i2.hdslb.com": 1,
+      "le3-api.game.bilibili.com": 1,
+      "live.bilibili.com": 1,
+      "message.bilibili.com": 1,
+      "s1.hdslb.com": 39
+    },
+    "responses_by_status": {
+      "200": 45
+    }
+  },
+  "page_title": "《英雄联盟：曙光》预约启动",
+  "platform": "bilibili",
+  "request_budget": {
+    "approval_reference": "user-approved-stage-b2-window3-20261213",
+    "authorization_id": "poc03-b2c-bilibili-20261213",
+    "events": [
+      {
+        "category": "unknown",
+        "created_at": 1797176015.3955965,
+        "decision": "DENIED",
+        "host": "le3-api.game.bilibili.com",
+        "reason": "target_not_allowed",
+        "request_fingerprint": "c505e2015201e95899c4432295b5d6bf19b9768dec18636893e243e2d30a8e6f"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176015.3876748,
+        "decision": "AUTHORIZED",
+        "host": "s1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "cb48bab33300c601bfbf1ff1a1692363d77e77c6990cdfdde8c1eed7e71b86db"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176015.3804364,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "786b07a4c5b5b01d2ce4cb72fd3cde4019c764c1638d14ed115e3295ce5b8740"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176015.3728511,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "0c4b63f3414f418485e8b3534d190404556265f2bdcbd59d482bd6b8f66923e0"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176015.3664858,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "786b07a4c5b5b01d2ce4cb72fd3cde4019c764c1638d14ed115e3295ce5b8740"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176015.3581505,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "88a80374aff548fdeaace0df17b3eb22e407bffb5aeaecb2f7dad917a6e2487a"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176015.3477435,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "b63dadd4f54af218c3efc2cf0a61ab505479c167bc6e3c9f797140e9e3411a20"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176015.3262732,
+        "decision": "AUTHORIZED",
+        "host": "i1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "236dd68b6194ef6c77b80cb98fdf810f980430779cb0f3f3f5749490aa16c9f9"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176015.3201911,
+        "decision": "AUTHORIZED",
+        "host": "s1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "94881f43edcf9c24d053ab8cd99e005eaef2d35c94891b3e2d8784d74351e40a"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176015.3138056,
+        "decision": "AUTHORIZED",
+        "host": "i1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "7135a8f254c05b567b6cef9d9261a7d18f1f4fd4be3c20d7a1e55a4e785ff10e"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176015.2963977,
+        "decision": "AUTHORIZED",
+        "host": "s1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "1fe8e675b38189bf27959fb8b6fe5ff2b491bece2d840777ad4f4f07b3feee0d"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176015.2895772,
+        "decision": "AUTHORIZED",
+        "host": "i1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "c4ed16604337f9c9a836bb410c2b4a357bf5b21d5b390401e0fb994e8b0ad5b4"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176015.2822657,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "b63dadd4f54af218c3efc2cf0a61ab505479c167bc6e3c9f797140e9e3411a20"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176015.2661362,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "c5f42d70bfdbe3535233e7722c526a1a30f45fe04392760ab8d17f3fd44683d6"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176015.257892,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "b63dadd4f54af218c3efc2cf0a61ab505479c167bc6e3c9f797140e9e3411a20"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176015.026996,
+        "decision": "AUTHORIZED",
+        "host": "s1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "4905615a94ae4b5473b2a9d1bfa5b8c31a6b7a3e19127d5fc5b1efcb848371d7"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176015.0206974,
+        "decision": "AUTHORIZED",
+        "host": "i0.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "801f067c58eab3533fd74cfc701bedca2a46e8c8fa86bfa232f715a35952994a"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176015.0118039,
+        "decision": "AUTHORIZED",
+        "host": "s1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "47cdb3732de94974681034af2caa93573d87cad6411cb0b2eb31c24f1b4e006f"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176015.0027559,
+        "decision": "AUTHORIZED",
+        "host": "s1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "9a9203104966191991b60d1c3b7af1e4e95e63e0ee2070183902c802635f8d15"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176014.9915476,
+        "decision": "AUTHORIZED",
+        "host": "s1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "7f6bae341c9db8c1df2b57b33d81ed9ebd797cc171856d152687dc6a2ed1a1a5"
+      }
+    ],
+    "limits": {
+      "business_requests": 300,
+      "login_requests": 250,
+      "media_bytes": 268435456,
+      "media_requests": 200,
+      "navigation_requests": 50,
+      "static_requests": 2000,
+      "total_requests": 2200
+    },
+    "revoked": false,
+    "usage": {
+      "business_requests": 19,
+      "login_requests": 37,
+      "media_bytes": 0,
+      "media_requests": 0,
+      "navigation_requests": 2,
+      "static_requests": 56,
+      "total_requests": 114
+    },
+    "valid_from": 1797174400.0,
+    "valid_until": 1797176200.0
+  },
+  "status": "NO_HLS_PLAYLIST_OBSERVED"
+}

@@ -9,6 +9,7 @@ dependencies = [
   "playwright==1.66.0",
   "pydantic>=2.14,<3",
   "PyYAML>=6.0,<7",
+  "segno>=1.6,<2",
 ]
 
 [dependency-groups]

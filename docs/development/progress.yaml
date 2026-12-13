@@ -1,5 +1,5 @@
-version: '2.0'
-note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 request-budget guard passed offline with persistent container recovery, while historical Stage B real request-budget/live-media failures remain unresolved; M0-01, M0-02 and M0-03 passed on linux/arm64.
+version: '2.1'
+note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 budget guard passed offline and Stage B2 captured a bounded real Douyin FLV stream while Bilibili live remained blocked; full ADR-013 media and remaining acceptance gates are unresolved; M0-01, M0-02 and M0-03 passed on linux/arm64.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -156,6 +156,18 @@ tasks:
       - docs/development/poc/POC-03/evidence/stage-b1/fault-injection-matrix.md
       - docs/development/poc/POC-03/evidence/stage-b1/container-restart/final-result.json
       - docs/development/poc/POC-03/evidence/stage-b1/security/image-critical-high.sarif.json
+      - docs/development/poc/POC-03/evidence/stage-b2/report.md
+      - docs/development/poc/POC-03/evidence/stage-b2/stage-b2-summary.json
+      - docs/development/poc/POC-03/evidence/stage-b2/runtime/douyin-live-capture.json
+      - docs/development/poc/POC-03/evidence/stage-b2/runtime/bilibili-live-api.json
+      - docs/development/poc/POC-03/evidence/stage-b2/runtime/douyin-flv-ffprobe.json
+      - docs/development/poc/POC-03/evidence/stage-b2/runtime/douyin-flv-pts.txt
+      - docs/development/poc/POC-03/evidence/stage-b2/runtime/bilibili-live-failure.json
+      - docs/development/poc/POC-03/evidence/stage-b2/douyin-live-reference-audit.md
+      - docs/development/poc/POC-03/evidence/stage-b2/contract-regression.txt
+      - docs/development/poc/POC-03/evidence/stage-b2/host-code-checks.txt
+      - docs/development/poc/POC-03/evidence/stage-b2/offline-container/container-summary.json
+      - docs/development/poc/POC-03/evidence/stage-b2/security/image-critical-high.sarif.json
     stage_a:
       status: passed_offline_fake_container
       platform_adapters: bilibili_and_douyin
@@ -185,21 +197,45 @@ tasks:
       high_critical_findings: 0
       tests: pytest_45_plus_11_subtests_in_container
       historical_stage_b_budget_fail_preserved: true
+    stage_b2:
+      status: partial_pass_bilibili_live_api_observed_media_domain_blocked_douyin_flv_captured
+      bilibili_room: https://live.bilibili.com/7777
+      bilibili_result: official_api_live_status_1_http_flv_hls_resolved_media_cdn_not_authorized
+      bilibili_api_latency_ms: 1121.4039169990428
+      bilibili_media_bytes: 0
+      douyin_room: https://live.douyin.com/352031498645
+      douyin_protocol: FLV
+      douyin_media_host: pull-flv-f26.douyinliving.com
+      douyin_bounded_bytes: 20971520
+      douyin_pts_span_seconds: 148.867
+      douyin_codecs: h264_960x540_60fps_aac_48000_stereo
+      douyin_first_10_seconds_decode: passed
+      final_image: finintel-poc03@sha256:30e7b48de53a5c1b1bbb92da5a330ff1f7f0af76d54f7548e8c51cf5f85cfbf0
+      high_critical_findings: 0
+      isolated_no_network_container: passed
+      code_checks: ruff_format_mypy_passed
+      tests: pytest_49_plus_11_subtests_in_container
+      original_offline_contracts: passed
+      mkv_stream_copy: not_tested
+      reference_commit: add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a
     acceptance:
       CAP-01: partial_pass_real_login_encrypted_state_restart_identity_expiry_not_tested
-      CAP-02: partial_pass_bilibili_and_douyin_rooms_observed_offline_no_live_sample
+      CAP-02: partial_pass_bilibili_7777_official_live_api_observed_media_cdn_not_authorized_douyin_real_flv_bounded_capture
       CAP-07: partial_pass_douyin_three_pages_pinned_two_video_details_user_screenshots_confirm_article_image_text
       CAP-11: partial_pass_security_scan_zero_high_critical_encrypted_state_no_writes_expiry_permissions_untested
       AT-018: not_tested_real_cookie_expiry_and_permission_denied
     limitations:
       - Both platforms completed real QR login, encrypted storage state and new-container resume; real Cookie expiry and permission denial remain untested.
-      - Bilibili direct live room showed room offline and produced no HLS request; user supplied the Douyin room URL and observed it offline.
+      - Bilibili room page returned a promotional landing state, but the official getRoomPlayInfo API returned live_status=1, room_id=545068 and HTTP-FLV/HLS metadata. The promotional page is not authoritative for live status.
+      - Bilibili media download remained BLOCKED because observed CDN hosts were outside the explicit budget scope; zero media bytes were read and no signature URL was retained.
       - Bilibili returned five recent video IDs; user screenshots show image-text count 104, but automated image-text/article detail parsing was not completed.
       - Douyin observed three publication response pages, cursor, pinned items and two real video detail schemas; user screenshots confirm article/image-text UI presence without automated article DTO.
       - Conservative all-XHR request totals exceeded 300 for both platforms and some failed attempts were not fully accounted; request-budget gate is FAIL and no further platform calls were made.
       - The final linux/arm64 image has zero High/Critical findings; linux/amd64 and long-duration platform behavior remain for M5-03/M5-04.
       - Stage B1 fixed pre-request budget control offline; it did not reset or reinterpret the historical Stage B real-platform budget failure.
-      - Real platform Stage B2/B3 remains blocked until a new explicit authorization is supplied; the previous platform authorization does not carry forward.
+      - Stage B2 reused both encrypted sessions; Douyin returned a real FLV stream with H.264/AAC, captured to the 20 MiB safety limit.
+      - The 20 MiB FLV tail is truncated at the limit; whole-file decode, five-minute capture, 60-second MKV stream copy and real ASR are not asserted.
+      - Real Cookie expiry, permission denial, linux/amd64 and 72-hour platform behavior remain for later authorized work/M5.
   POC-04:
     status: not_started
     evidence: []

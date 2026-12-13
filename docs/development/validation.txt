@@ -207,6 +207,56 @@ NOT RUN in POC-03 Stage B: real Cookie expiry/permission denial, valid live medi
 Bilibili article/dynamic/parts/subtitles/short-link, Douyin image-text/article/parts/subtitles,
 linux/amd64 platform runtime and long-duration platform testing.
 
+POC-03 Stage B2 final live update (2026-12-14 Asia/Shanghai)
+
+[Final budget guard]
+Pre-request SQLite ledger: PASS
+300 requests allowed; 301st blocked before network; 16-way concurrency allowed one final slot; restart preserved usage.
+Final image High/Critical: 0.
+
+[Bilibili live]
+Target: https://live.bilibili.com/7777
+Page returned the "英雄联盟：曙光预约启动" promotional page.
+Official getRoomPlayInfo API: code=0, live_status=1, room_id=545068, uid=8739477; latency=1121.404 ms.
+Protocol metadata: HTTP-FLV AVC H.264 + AAC at 720P; HLS TS/fMP4 AVC/HEVC also advertised.
+Live status monitoring: PARTIAL_PASS (single observation; sustained polling/P95 not tested).
+Authorized live media: BLOCKED because the media CDN was outside explicit budget scope.
+Observed media hosts: d1--cn-gotcha04.bilivideo.com and d1--cn-gotcha09.bilivideo.com.
+Observed redirect host: 18803b4d1109f2c02fdf2e62a7e4cc5d.v.smtcdns.net.
+Media bytes read: 0; no recording was started and no signature URL was retained.
+
+[Douyin live]
+Target: https://live.douyin.com/352031498645
+Result: PARTIAL_PASS
+Official media host: pull-flv-f26.douyinliving.com
+Protocol: FLV; bounded capture=20,971,520 bytes.
+Video: H.264 960x540 60fps; first PTS 2800.641s, last PTS 2949.508s, span 148.867s.
+Audio: AAC 48kHz stereo.
+SHA-256: a09ff1ab1eb618d5224ca983842b6bc7311e8b877f86d5ee7fa5b2e08e79c79f.
+First 10 seconds full decode: PASS (ffmpeg exit 0).
+Whole-file decode/MKV 60-second stream copy/5-minute recording: NOT TESTED because the 20 MiB safety limit truncates the tail.
+
+[Reference]
+ihmily/DouyinLiveRecorder commit add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a, src/stream.py:
+only stream-selection logic referenced; no source or dependency copied.
+
+[Safety]
+Both sessions were encrypted Storage State; cookies and signed URLs were not logged.
+Final cleanup removed both encrypted sessions, both keys, the 20 MiB FLV, and temporary media directories.
+No platform write operation, paid AI call, CAPTCHA/DRM/access-control bypass, or TLS disablement.
+
+[Final offline regression 2026-12-14]
+Host code checks: uv lock, Ruff, format, mypy strict PASS; pytest 46 passed, 3 browser-dependent skipped, 11 subtests passed.
+Isolated container: network=none, read-only root, UID/GID 10001:10001; pytest 49 passed, 11 subtests passed.
+Final image: finintel-poc03@sha256:30e7b48de53a5c1b1bbb92da5a330ff1f7f0af76d54f7548e8c51cf5f85cfbf0 linux/arm64.
+Docker Scout High/Critical findings: 0.
+Original offline contracts: validate_ai_contracts.py, validate_runtime_contracts.py and validate_final_design.py exit=0; 84 ADRs confirmed, backlog accepts 150 CAP/POC IDs, 0 cycles.
+
+Evidence:
+- docs/development/poc/POC-03/evidence/stage-b2/
+- poc/POC-03/finintel_poc03/budget_guard.py
+- scripts/poc03_stage_b1_budget_container_gate.sh
+
 POC-03 Stage B1 request-budget guard update (2026-12-13)
 
 [Scope]

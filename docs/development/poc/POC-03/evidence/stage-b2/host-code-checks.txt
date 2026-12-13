@@ -1,0 +1,10 @@
+Resolved 26 packages in 20ms
+All checks passed!
+27 files already formatted
+Success: no issues found in 27 source files
+...........................sss...................             [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_budget_guard.py:607: Playwright Chromium unavailable: Error
+SKIPPED [1] tests/test_budget_guard.py:689: Playwright Chromium unavailable: Error
+SKIPPED [1] tests/test_budget_guard.py:718: Playwright Chromium unavailable: Error
+46 passed, 3 skipped, 11 subtests passed in 13.20s

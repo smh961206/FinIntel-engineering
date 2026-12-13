@@ -39,6 +39,7 @@ export POC03_AUTHORIZATION_ID=explicit-user-approved-id
 ./scripts/poc03_stage_b_run.sh resume bilibili TARGET CREDENTIAL_ID OUTPUT_DIR STATE_DIR
 ./scripts/poc03_stage_b_run.sh publications douyin TARGET CREDENTIAL_ID OUTPUT_DIR STATE_DIR
 ./scripts/poc03_stage_b_run.sh live-capture bilibili LIVE_URL CREDENTIAL_ID OUTPUT_DIR STATE_DIR MEDIA_DIR
+./scripts/poc03_stage_b_run.sh bilibili-live-probe bilibili LIVE_URL CREDENTIAL_ID OUTPUT_DIR STATE_DIR MEDIA_DIR
 ```
 
 `POC03_DETACH=1` 可让扫码流程在后台等待；二维码只在本地输出目录短暂存在，匹配成功后由程序删除。
@@ -77,3 +78,8 @@ Stage B1 只在本地验证请求预算组件，不改变上述真实平台结�
 
 用户补充的真实页面截图进一步确认：B站投稿页存在 104 条图文，抖音主页存在文章和图文卡片，
 两个目标直播间当前均未直播/未开播。截图只证明 UI 和离线状态，不替代自动解析与媒体录制。
+
+阶段B2最终直播结果：B站 `7777` 页面为推广态，但官方 `getRoomPlayInfo`
+返回 `live_status=1` 及 HTTP-FLV/HLS 描述；真实媒体 CDN 未获预算授权，
+媒体捕获保持 `BLOCKED`。抖音 `352031498645` 返回真实 H.264/AAC FLV，
+受 20 MiB 安全上限截断捕获，`PARTIAL_PASS`。

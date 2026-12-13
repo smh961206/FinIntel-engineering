@@ -1,0 +1,308 @@
+{
+  "completed_at": "2026-12-13T15:43:49.463208+00:00",
+  "cookie_count": 28,
+  "credential_values_logged": false,
+  "final_route": "https://www.bilibili.com/",
+  "identity": {
+    "auth_verified_by": "official_web_nav_api",
+    "identity_label": "股债汇三杀",
+    "platform_creator_id": "260295435"
+  },
+  "network": {
+    "auxiliary_requests": 67,
+    "browser_resources": 157,
+    "business_requests": 38,
+    "json_capture_errors": {},
+    "json_routes": {
+      "https://api.bilibili.com/x/internal/gaia-gateway/ExGetAxe": 2,
+      "https://api.bilibili.com/x/kv-frontend/namespace/data": 8,
+      "https://api.bilibili.com/x/product/user/recommendation/follow-up/recent/whitelist/status": 1,
+      "https://api.bilibili.com/x/vip/ads/materials": 2,
+      "https://api.bilibili.com/x/web-interface/dynamic/entrance": 1,
+      "https://api.bilibili.com/x/web-interface/history/continuation": 1,
+      "https://api.bilibili.com/x/web-interface/index/ogv/rcmd": 2,
+      "https://api.bilibili.com/x/web-interface/nav": 2,
+      "https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd": 1,
+      "https://api.bilibili.com/x/web-interface/wbi/search/default": 1,
+      "https://api.bilibili.com/x/web-show/res/locs": 2,
+      "https://api.bilibili.com/x/web-show/wbi/res/locs": 1,
+      "https://api.live.bilibili.com/xlive/web-interface/v1/webMain/getMoreRecList": 1,
+      "https://api.vc.bilibili.com/link_setting/v1/link_setting/get": 1,
+      "https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread": 1,
+      "https://api.vc.bilibili.com/x/im/web/msgfeed/unread": 1,
+      "https://i0.hdslb.com/bfs/banner/1c86c74c9b59a75075d6609237c97e6047643d13.png@.avg_color": 1,
+      "https://i0.hdslb.com/bfs/banner/268520a3dc6092aabd890ba5657a3eb5c50846e9.png@.avg_color": 1,
+      "https://i0.hdslb.com/bfs/banner/45ab2b9b8e041ae6599b17438201746aa91862bd.png@.avg_color": 1,
+      "https://i0.hdslb.com/bfs/banner/574662890aff81d9281acc074a886ce1ed28b6c3.png@.avg_color": 1,
+      "https://i0.hdslb.com/bfs/banner/65444aaee9c079f69a70133cc0311a877901b47f.png@.avg_color": 1,
+      "https://i0.hdslb.com/bfs/banner/8703434c79e49ae2222e6bbd8f5fee328e108ce0.jpg@.avg_color": 1,
+      "https://i0.hdslb.com/bfs/banner/98272b0ada160b7fd727303ebdc825074afeb7c7.png@.avg_color": 1,
+      "https://i0.hdslb.com/bfs/banner/985c08c7308bc9cbe659c99ae2d543ea4494ae13.png@.avg_color": 1,
+      "https://i0.hdslb.com/bfs/polaris_web_conf/polaris/webcnf/event.cnf": 2,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/arrow_back_left_line/v3.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/arrow_expand_line/v4.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/arrow_forward_right_line/v3.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/arrow_play_next_line/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/arrow_refresh_line/v2.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/arrow_replay_line/v2.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/arrow_undo_line/v2.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/arrow_up_triangle_fill/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/danmu_square_line/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/dislike_fill/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/fire_trending_line/v2.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/headset_customer_line/v2.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/more_horizontal_fill/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/more_vertical_fill/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/playdata_square_line/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/uploader_name_square_line/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/BDC/windmill_moments_line/v2.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/homeicon/activity_gray/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/homeicon/article_gray/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/homeicon/cheese_gray/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/homeicon/live_gray/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/homeicon/musicplus_gray/v1.json": 1,
+      "https://i0.hdslb.com/bfs/svg-next/homeicon/social_center_gray/v1.json": 1,
+      "https://i0.hdslb.com/bfs/sycp_brand/creative_img/202612/aea8cf1d1e307d2ca2c4573104e963ca.jpg@.avg_color": 1,
+      "https://i1.hdslb.com/bfs/svg-next/BDC/eye_browse_line/v1.json": 1,
+      "https://i1.hdslb.com/bfs/svg-next/BDC/person_hot_line/v1.json": 1,
+      "https://i1.hdslb.com/bfs/svg-next/BDC/xmark_close_line/v1.json": 1,
+      "https://passport.bilibili.com/x/passport-login/captcha": 1,
+      "https://passport.bilibili.com/x/passport-login/web/cookie/info": 1,
+      "https://passport.bilibili.com/x/passport-login/web/qrcode/generate": 1
+    },
+    "media_requests": 0,
+    "request_hosts": {
+      "api.bilibili.com": 31,
+      "api.live.bilibili.com": 1,
+      "api.vc.bilibili.com": 3,
+      "cm.bilibili.com": 10,
+      "data.bilibili.com": 17,
+      "hdaa.shuzilm.cn": 2,
+      "i0.hdslb.com": 54,
+      "i1.hdslb.com": 24,
+      "i2.hdslb.com": 3,
+      "le3-api.game.bilibili.com": 1,
+      "message.bilibili.com": 1,
+      "passport.bilibili.com": 4,
+      "s1.hdslb.com": 42,
+      "www.bilibili.com": 2
+    },
+    "responses_by_status": {
+      "200": 159
+    }
+  },
+  "page_title": "哔哩哔哩 (゜-゜)つロ 干杯~-bilibili",
+  "platform": "bilibili",
+  "request_budget": {
+    "approval_reference": "user-approved-stage-b2-window4-20261213",
+    "authorization_id": "poc03-b2d-bilibili-20261213",
+    "events": [
+      {
+        "category": "business_api",
+        "created_at": 1797176629.2920568,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "c5f42d70bfdbe3535233e7722c526a1a30f45fe04392760ab8d17f3fd44683d6"
+      },
+      {
+        "category": "unknown",
+        "created_at": 1797176629.257504,
+        "decision": "DENIED",
+        "host": "cm.bilibili.com",
+        "reason": "target_not_allowed",
+        "request_fingerprint": "623bb692dc7cd47f6c141df5511f85e5963bb184baf619621164831b5d38a820"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176627.6001287,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176626.8418803,
+        "decision": "AUTHORIZED",
+        "host": "s1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "3ad9adb6c90ed733af4cd80ae5f9dcd4bf0fef808779611b5e528f0ab2843e85"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176626.8260558,
+        "decision": "AUTHORIZED",
+        "host": "s1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "4279857ea2534c451fb5bfa87bc56214975ff5bf9ecbef5ec99d3f8cb1e15ea6"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176626.8139389,
+        "decision": "AUTHORIZED",
+        "host": "s1.hdslb.com",
+        "reason": "reserved",
+        "request_fingerprint": "915d10e9d04e458d93dcf23d6095b6a4fdaa18e0cb4f40d9b0308c27c0f58d2b"
+      },
+      {
+        "category": "navigation",
+        "created_at": 1797176626.6793468,
+        "decision": "AUTHORIZED",
+        "host": "message.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "3d588c47ae7823ad68dc52891188d8991b308951d380d2ba792af181e9444331"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176626.664382,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176626.2374604,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176626.1564236,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176625.7473247,
+        "decision": "DENIED",
+        "host": "hdaa.shuzilm.cn",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "0e345b82590dc870510f897847e9b7c47b9dd5fbf95773f00b3baf34f30fbf68"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176625.6477497,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "cad1f08108c3d78a9266a66eb1c0ed55616636f901f38afd24065506d0d04798"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176625.53204,
+        "decision": "DENIED",
+        "host": "api.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "6869a696a26bc2713fe7b9154d2af165355751f49c74186798f7c0998c6fd7be"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176625.5241127,
+        "decision": "AUTHORIZED",
+        "host": "api.vc.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "06f9775c5d2e75d50594263cfb93db396a60dd6cc79945cd4a8aff8a6f53c946"
+      },
+      {
+        "category": "unknown",
+        "created_at": 1797176625.5159924,
+        "decision": "DENIED",
+        "host": "cm.bilibili.com",
+        "reason": "target_not_allowed",
+        "request_fingerprint": "623bb692dc7cd47f6c141df5511f85e5963bb184baf619621164831b5d38a820"
+      },
+      {
+        "category": "unknown",
+        "created_at": 1797176625.5108454,
+        "decision": "DENIED",
+        "host": "cm.bilibili.com",
+        "reason": "target_not_allowed",
+        "request_fingerprint": "623bb692dc7cd47f6c141df5511f85e5963bb184baf619621164831b5d38a820"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176625.5044456,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797176625.482201,
+        "decision": "DENIED",
+        "host": "api.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "eeaa2f027569d05e35dd66ad6bffd64d662ec15d7eae290fc585ef8dc2106aa4"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176625.4765406,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797176625.4694133,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      }
+    ],
+    "limits": {
+      "business_requests": 300,
+      "login_requests": 150,
+      "media_bytes": 268435456,
+      "media_requests": 120,
+      "navigation_requests": 40,
+      "static_requests": 1100,
+      "total_requests": 1200
+    },
+    "revoked": false,
+    "usage": {
+      "business_requests": 47,
+      "login_requests": 13,
+      "media_bytes": 0,
+      "media_requests": 0,
+      "navigation_requests": 10,
+      "static_requests": 236,
+      "total_requests": 306
+    },
+    "valid_from": 1797176100.0,
+    "valid_until": 1797177300.0
+  },
+  "status": "VALID_AFTER_BROWSER_AND_CONTAINER_RESTART",
+  "target_creator": {
+    "canonical_url": "https://space.bilibili.com/",
+    "counts": {
+      "article": null,
+      "dynamic": null,
+      "video": null
+    },
+    "identity_label": "",
+    "live": {
+      "evidence_kind": "SPACE_PROFILE_HINT_REQUIRES_ROOM_CONFIRMATION",
+      "room_id": null,
+      "state": "UNKNOWN",
+      "title": null
+    },
+    "live_profile_hint": {
+      "live_status": null,
+      "room_status": null,
+      "state_not_asserted": true
+    },
+    "platform_creator_id": "",
+    "recent_dynamics": [],
+    "recent_publications": []
+  },
+  "target_url": "https://passport.bilibili.com/login"
+}

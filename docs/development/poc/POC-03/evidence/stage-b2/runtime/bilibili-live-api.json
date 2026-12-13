@@ -1,0 +1,392 @@
+{
+  "api_latency_ms": 1121.4039169990428,
+  "api_redirects": 0,
+  "api_route": "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo",
+  "authorization_window": {
+    "approval_reference": "user-approved-stage-b2-window7-20261214",
+    "valid_from": 1797178100,
+    "valid_until": 1797179900
+  },
+  "completed_at": "2026-12-13T16:30:31.267637+00:00",
+  "live_url": "https://live.bilibili.com/7777",
+  "media_denial": {
+    "category": "media",
+    "created_at": 1797179431.276643,
+    "decision": "DENIED",
+    "host": "d1--cn-gotcha09.bilivideo.com",
+    "reason": "target_not_allowed",
+    "request_fingerprint": "5a71155854ddb54ed3b046c30fd85eb09ae65712f813b27272115d384e41fedc"
+  },
+  "media_host": "d1--cn-gotcha09.bilivideo.com",
+  "prior_media_attempt": {
+    "media_bytes": 0,
+    "media_host": "d1--cn-gotcha04.bilivideo.com",
+    "redirect_host": "18803b4d1109f2c02fdf2e62a7e4cc5d.v.smtcdns.net",
+    "status": "REDIRECT_DOMAIN_NOT_YET_AUTHORIZED"
+  },
+  "platform": "bilibili",
+  "platform_code": 0,
+  "quality_descriptions": [
+    {
+      "attr_desc": null,
+      "desc": "杜比",
+      "eotf": 0,
+      "hdr_desc": "",
+      "hdr_type": 0,
+      "media_base_desc": null,
+      "qn": 30000
+    },
+    {
+      "attr_desc": null,
+      "desc": "4K",
+      "eotf": 0,
+      "hdr_desc": "",
+      "hdr_type": 0,
+      "media_base_desc": null,
+      "qn": 20000
+    },
+    {
+      "attr_desc": null,
+      "desc": "2K",
+      "eotf": 0,
+      "hdr_desc": "",
+      "hdr_type": 0,
+      "media_base_desc": null,
+      "qn": 15000
+    },
+    {
+      "attr_desc": null,
+      "desc": "原画",
+      "eotf": 0,
+      "hdr_desc": "",
+      "hdr_type": 0,
+      "media_base_desc": {
+        "brief_desc": {
+          "badge": "原画",
+          "desc": "1080P"
+        },
+        "detail_desc": {
+          "desc": "1080P 原画",
+          "tag": [
+            "高帧率"
+          ]
+        }
+      },
+      "qn": 10000
+    },
+    {
+      "attr_desc": null,
+      "desc": "蓝光",
+      "eotf": 0,
+      "hdr_desc": "",
+      "hdr_type": 0,
+      "media_base_desc": {
+        "brief_desc": {
+          "desc": "1080P"
+        },
+        "detail_desc": {
+          "desc": "1080P 蓝光"
+        }
+      },
+      "qn": 400
+    },
+    {
+      "attr_desc": null,
+      "desc": "超清",
+      "eotf": 0,
+      "hdr_desc": "",
+      "hdr_type": 0,
+      "media_base_desc": {
+        "brief_desc": {
+          "desc": "720P"
+        },
+        "detail_desc": {
+          "desc": "720P 超清"
+        }
+      },
+      "qn": 250
+    },
+    {
+      "attr_desc": null,
+      "desc": "高清",
+      "eotf": 0,
+      "hdr_desc": "",
+      "hdr_type": 0,
+      "media_base_desc": null,
+      "qn": 150
+    },
+    {
+      "attr_desc": null,
+      "desc": "流畅",
+      "eotf": 0,
+      "hdr_desc": "",
+      "hdr_type": 0,
+      "media_base_desc": null,
+      "qn": 80
+    }
+  ],
+  "reason": "target_not_allowed",
+  "remote_media_urls_logged": false,
+  "request_budget": {
+    "approval_reference": "user-approved-stage-b2-window7-20261214-bilibili-api",
+    "authorization_id": "poc03-b2i-bilibili-retry-20261214",
+    "events": [
+      {
+        "category": "media",
+        "created_at": 1797179431.276643,
+        "decision": "DENIED",
+        "host": "d1--cn-gotcha09.bilivideo.com",
+        "reason": "target_not_allowed",
+        "request_fingerprint": "5a71155854ddb54ed3b046c30fd85eb09ae65712f813b27272115d384e41fedc"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797179430.149333,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      }
+    ],
+    "limits": {
+      "business_requests": 1,
+      "login_requests": 0,
+      "media_bytes": 1048576,
+      "media_requests": 1,
+      "navigation_requests": 0,
+      "static_requests": 3,
+      "total_requests": 5
+    },
+    "revoked": false,
+    "usage": {
+      "business_requests": 1,
+      "login_requests": 0,
+      "media_bytes": 0,
+      "media_requests": 0,
+      "navigation_requests": 0,
+      "static_requests": 0,
+      "total_requests": 1
+    },
+    "valid_from": 1797178100.0,
+    "valid_until": 1797179900.0
+  },
+  "room": {
+    "encrypted": false,
+    "is_hidden": false,
+    "is_locked": false,
+    "live_status": 1,
+    "live_time": 1797162318,
+    "room_id": 545068,
+    "short_id": 7777,
+    "uid": 8739477
+  },
+  "status": "MEDIA_DOMAIN_NOT_YET_AUTHORIZED",
+  "window_request_aggregate": {
+    "actual_network_media_requests_attempted": 1,
+    "business_api_requests_reserved": 2,
+    "media_bytes": 0,
+    "media_hosts_blocked_before_connect": 1,
+    "media_redirects_blocked_before_follow": 1,
+    "total_budget_reservations": 3
+  },
+  "streams": [
+    {
+      "accept_qn": [
+        10000,
+        400,
+        250
+      ],
+      "audio_codecs": {
+        "base": "mp4a.40.2",
+        "ext": [
+          ""
+        ]
+      },
+      "codec": "avc",
+      "current_qn": 250,
+      "drm": false,
+      "format": "flv",
+      "hosts": [
+        "d1--cn-gotcha09.bilivideo.com",
+        "d1--cn-gotcha09b.bilivideo.com"
+      ],
+      "media_info": {
+        "height": 720,
+        "realtime_avg_bw": 110284,
+        "width": 1280
+      },
+      "protocol": "http_stream",
+      "video_codecs": {
+        "base": "avc1.640028",
+        "ext": [
+          ""
+        ]
+      }
+    },
+    {
+      "accept_qn": [
+        10000,
+        400,
+        250
+      ],
+      "audio_codecs": {
+        "base": "mp4a.40.2",
+        "ext": [
+          ""
+        ]
+      },
+      "codec": "hevc",
+      "current_qn": 250,
+      "drm": false,
+      "format": "flv",
+      "hosts": [
+        "d1--cn-gotcha09.bilivideo.com",
+        "d1--cn-gotcha09b.bilivideo.com"
+      ],
+      "media_info": {
+        "height": 720,
+        "realtime_avg_bw": 80790,
+        "width": 1280
+      },
+      "protocol": "http_stream",
+      "video_codecs": {
+        "base": "hvc1.1.6.L120",
+        "ext": [
+          ""
+        ]
+      }
+    },
+    {
+      "accept_qn": [
+        10000,
+        400,
+        250
+      ],
+      "audio_codecs": {
+        "base": "mp4a.40.2",
+        "ext": [
+          ""
+        ]
+      },
+      "codec": "avc",
+      "current_qn": 250,
+      "drm": false,
+      "format": "ts",
+      "hosts": [
+        "d1--cn-gotcha104.bilivideo.com",
+        "d1--cn-gotcha104b.bilivideo.com"
+      ],
+      "media_info": {
+        "height": 720,
+        "realtime_avg_bw": 110284,
+        "width": 1280
+      },
+      "protocol": "http_hls",
+      "video_codecs": {
+        "base": "avc1.640028",
+        "ext": [
+          ""
+        ]
+      }
+    },
+    {
+      "accept_qn": [
+        10000,
+        400,
+        250
+      ],
+      "audio_codecs": {
+        "base": "mp4a.40.2",
+        "ext": [
+          ""
+        ]
+      },
+      "codec": "hevc",
+      "current_qn": 250,
+      "drm": false,
+      "format": "ts",
+      "hosts": [
+        "d1--cn-gotcha104.bilivideo.com",
+        "d1--cn-gotcha104b.bilivideo.com"
+      ],
+      "media_info": {
+        "height": 720,
+        "realtime_avg_bw": 80790,
+        "width": 1280
+      },
+      "protocol": "http_hls",
+      "video_codecs": {
+        "base": "hvc1.1.6.L120",
+        "ext": [
+          ""
+        ]
+      }
+    },
+    {
+      "accept_qn": [
+        10000,
+        400,
+        250
+      ],
+      "audio_codecs": {
+        "base": "mp4a.40.2",
+        "ext": [
+          ""
+        ]
+      },
+      "codec": "avc",
+      "current_qn": 250,
+      "drm": false,
+      "format": "fmp4",
+      "hosts": [
+        "d1--cn-gotcha204-2.bilivideo.com",
+        "d1--cn-gotcha204b.bilivideo.com"
+      ],
+      "media_info": {
+        "height": 720,
+        "realtime_avg_bw": 110284,
+        "width": 1280
+      },
+      "protocol": "http_hls",
+      "video_codecs": {
+        "base": "avc1.640028",
+        "ext": [
+          ""
+        ]
+      }
+    },
+    {
+      "accept_qn": [
+        10000,
+        400,
+        250
+      ],
+      "audio_codecs": {
+        "base": "mp4a.40.2",
+        "ext": [
+          ""
+        ]
+      },
+      "codec": "hevc",
+      "current_qn": 250,
+      "drm": false,
+      "format": "fmp4",
+      "hosts": [
+        "d1--cn-gotcha204-2.bilivideo.com",
+        "d1--cn-gotcha204b.bilivideo.com"
+      ],
+      "media_info": {
+        "height": 720,
+        "realtime_avg_bw": 80790,
+        "width": 1280
+      },
+      "protocol": "http_hls",
+      "video_codecs": {
+        "base": "hvc1.1.6.L120",
+        "ext": [
+          ""
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+command: ffmpeg -v error -i live-capture.flv -t 10 -f null -
+exit_code: 0
+result: first 10 seconds of real H.264/AAC FLV decoded without errors

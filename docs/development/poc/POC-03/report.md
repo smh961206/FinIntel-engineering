@@ -1,7 +1,7 @@
 # POC-03 B站及抖音授权与采集能力验证报告
 
 - 任务：POC-03
-- 日期：2026-12-13
+- 日期：2026-12-13，B站官方直播接口复核 2026-12-14
 - 阶段A提交：`038bf79`
 - 阶段B归档前 HEAD：`1ced117`（并行 M0-01 安全门禁提交；POC-03 不修改 M0/M0-02 代码）
 - 关联架构：ARCH-10、15～23、28、67、71～73、76、78、80、81、83
@@ -9,8 +9,9 @@
 - 阶段A：离线 Fake、Adapter 契约、安全状态机、限频、游标、能力矩阵和容器环境
 - 阶段B：已完成两平台真实扫码登录、加密状态保存、新容器恢复、目标解析和有限作品探测
 - 阶段B1：离线完成持久化预请求预算守卫、并发、重定向、媒体字节、Fail Closed 和容器重启验证
+- 阶段B2：完成最终授权目标直播验证；B站官方接口确认直播中但媒体 CDN 未获授权，抖音完成真实有界 FLV 捕获
 
-POC-03 当前状态为 **IN_PROGRESS / PARTIAL_PASS**。真实登录和恢复已通过，Stage B1 离线预算守卫已通过；但历史真实请求预算失败仍保留，直播媒体未取得，图文/文章/分P/字幕和 Cookie 失效仍未完成，不得标记 POC-03 PASSED。
+POC-03 当前状态为 **IN_PROGRESS / PARTIAL_PASS**。两平台真实登录、加密会话和容器恢复已通过；抖音取得 H.264/AAC 真实 FLV 有界样本；B站官方直播接口确认 `7777` 正在直播并返回 HTTP-FLV/HLS 描述，但真实媒体 CDN 未在当前预算策略中获准，下载被安全拒绝。图文/文章/分P/字幕、Cookie 失效、B站真实媒体和完整5分钟/MKV录制仍未完成，不得标记 POC-03 PASSED。
 
 ## 1. 阶段A授权边界（历史）
 
@@ -106,7 +107,7 @@ Fake Transport 只返回显式合成 DTO，并记录 operation、参数和本地
 | ID | 状态 | 说明 |
 |---|---|---|
 | CAP-01 | **PARTIAL_PASS** | 两平台真实扫码、官方登录校验、AES-GCM Storage State 和新容器恢复通过；真实过期/撤销未测 |
-| CAP-02 | **PARTIAL_PASS** | B站房间页和用户观察均确认 `32770304` 未开播；用户确认抖音 `50141210842` 未直播；无 LIVE 会话及 P95 |
+| CAP-02 | **PARTIAL_PASS** | B站官方接口确认 `7777` 直播中并解析 HTTP-FLV/H.264/AAC，页面推广态不能代表直播状态；媒体 CDN 未获授权，捕获为 BLOCKED。抖音 `352031498645` 返回官方 H.264/AAC FLV，20 MiB/PTS 148.867s 有界样本通过协议探测 |
 | CAP-07 | **PARTIAL_PASS** | 抖音 3 页、游标、置顶和 2 条视频详情通过；用户截图确认两平台存在文章/图文入口，但自动解析未完成 |
 | CAP-11 | **PARTIAL_PASS** | 最终镜像 High/Critical 为 0，真实 Cookie 密文保存且未进日志、sandbox 开启、无平台写操作；真实权限和过期未测 |
 | AT-018 | **NOT_TESTED** | 为避免破坏真实授权，未故意使有效 Cookie 失效；没有受限目标可安全验证 403 |
@@ -117,7 +118,8 @@ Fake 结果只验证本地接口和错误路径，不替代任何真实平台能
 
 用户已确认 [真实授权清单](real-authorization-checklist.md) 中的平台、账号、内容范围和资源限制。本次仍未能形成完整验收：
 
-- B站目标直播间明确显示“房间暂未开播”，没有取得真实媒体流，ADR-013 实际协议兼容未测。
+- B站 `7777` 页面返回英雄联盟预约推广页；官方 `getRoomPlayInfo` 复核返回 `live_status=1`，证明不能以推广页推断未直播。媒体 CDN 未获明确授权，预算守卫在下载前拒绝。
+- 抖音真实直播返回官方 FLV，H.264 960×540@60fps、AAC 48kHz；受 20 MiB 安全上限截断，完整文件解码和 60 秒 MKV stream copy 未测。
 - B站最近 5 条均为视频；用户截图显示投稿页存在“图文 104”，但此次自动探针未解析图文或文章详情。
 - 用户截图确认抖音主页存在文章和图文卡片；自动探针最近抓取的 5 条仍均为视频，未完成对应 DTO 解析。
 - 没有故意撤销真实 Cookie，也没有访问无权限目标，因此 Cookie 失效及权限不足仍未测。
@@ -160,6 +162,15 @@ Fake 结果只验证本地接口和错误路径，不替代任何真实平台能
 - `evidence/stage-b/matrices/`
 - `evidence/stage-b/security/final/`
 - `evidence/stage-b/container/`
+- `evidence/stage-b2/report.md`
+- `evidence/stage-b2/stage-b2-summary.json`
+- `evidence/stage-b2/runtime/bilibili-live-api.json`
+- `evidence/stage-b2/runtime/`
+- `evidence/stage-b2/budget/`
+- `evidence/stage-b2/offline-container/`
+- `evidence/stage-b2/host-code-checks.txt`
+- `evidence/stage-b2/security/`
+- `evidence/stage-b2/contract-regression.txt`
 
 ## 10. 阶段B实机结果
 
@@ -169,7 +180,10 @@ Fake 结果只验证本地接口和错误路径，不替代任何真实平台能
 
 - 移除基础镜像中未使用的 `virtualenv`、setuptools、pip 维护工具和 GStreamer bad plugins。
 - 将 POC 使用的 `cryptography` 从 `46.0.7` 升级并锁定到 `50.0.2`。
-- 对最终镜像 `sha256:c7202628...aa085d` 执行 Docker Scout High/Critical 扫描，结果为 0。
+- 对最终 linux/arm64 镜像 `finintel-poc03@sha256:30e7b48d...85cfbf0`
+  执行 Docker Scout High/Critical 扫描，结果为 0。
+- 最终无网络只读容器回归通过，容器内 pytest 为 `49 passed, 11 subtests passed`；
+  Ruff、format 和 mypy strict 均为 0。
 
 真实 Cookie 保存于 AES-256-GCM 密文文件，密钥单独保存，均为 `0600`；证据目录未发现 Cookie 值或带查询参数的签名 URL。扫码成功后二维码截图删除，测试结束后临时密文、密钥和媒体目录删除。
 
@@ -215,3 +229,41 @@ Stage B1 已实现独立 Request Budget Guard 候选，并通过本地 HTTP、�
 - `real-authorization-checklist-stage-b2-b3.md`
 
 Stage B1 不访问真实平台，也不改变历史 `777/300`、`574/300` 的 FAIL 结论。真实复测必须等待新的显式授权。
+
+## 12. 阶段B2最终直播结果
+
+### B站
+
+`https://live.bilibili.com/7777` 页面返回“英雄联盟：曙光预约启动”推广页，但官方
+`/xlive/web-room/v2/index/getRoomPlayInfo` 接口复核结果与之不同：
+
+- `code=0`、`live_status=1`、`room_id=545068`、`uid=8739477`
+- HTTP-FLV AVC：H.264 + AAC，1280×720，接口同时列出 1080P、2K、4K 清晰度
+- HTTP-HLS TS/fMP4：AVC/HEVC 描述均返回
+- 接口耗时约 `1121 ms`
+- 直播状态监听：`PARTIAL_PASS`（单次确认，持续轮询和 P95 未测）
+- 授权直播媒体：`BLOCKED`（媒体 CDN 域名未获当前预算策略批准，下载 0 bytes）
+- 没有启动录制
+
+首次媒体请求使用 API 返回的 `d1--cn-gotcha04.bilivideo.com`，被官方
+CDN 重定向到 `18803b4d1109f2c02fdf2e62a7e4cc5d.v.smtcdns.net` 后由预算守卫拒绝；
+第二次接口返回 `d1--cn-gotcha09.bilivideo.com`，同样不在批准主机列表。两次均未
+跟随未授权重定向，也未读取媒体字节。完整签名 URL 未写入证据。
+
+### 抖音
+
+`https://live.douyin.com/352031498645` 产生官方 FLV 请求，最终媒体主机为 `pull-flv-f26.douyinliving.com`。受控媒体下载器捕获到 20 MiB 后自动停止：
+
+| 项目 | 实测 |
+|---|---|
+| 协议 | FLV |
+| 视频 | H.264，960×540，60 fps |
+| 音频 | AAC，48 kHz，双声道 |
+| 视频 PTS | 2800.641s → 2949.508s，跨度 148.867s |
+| 文件大小 | 20,971,520 bytes |
+| SHA-256 | `a09ff1ab1eb618d5224ca983842b6bc7311e8b877f86d5ee7fa5b2e08e79c79f` |
+| 前 10 秒解码 | PASS，ffmpeg 退出码 0 |
+| 全文件解码 | NOT ASSERTED，20 MiB 边界截断在流中间 |
+| 60 秒 MKV + 6 秒 TS Spool | NOT TESTED |
+
+流选择语义参考 `ihmily/DouyinLiveRecorder` 的 MIT commit `add187f8…/src/stream.py`，仅参考逻辑，不复制源码或依赖。真实 CDN、编码和单流获取为 PASS 子集；不得外推为完整 ADR-013 录制通过。

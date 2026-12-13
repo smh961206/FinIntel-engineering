@@ -23,6 +23,7 @@ from finintel_poc03.budget_guard import (
     DenialReason,
     RequestBudgetGuard,
     RequestCategory,
+    RequestIntent,
     SQLiteBudgetLedger,
     guarded_browser_context,
     guarded_browser_launch,
@@ -336,11 +337,105 @@ def test_other_resource_with_static_suffix_is_not_unknown(
         type(
             "FakeRequest",
             (),
-            {"url": f"{origin}/config.json", "resource_type": "other"},
+            {"url": f"{origin}/opaque-resource", "resource_type": "other"},
         )(),
     )
 
     assert guard._classify_playwright_request(request) == RequestCategory.STATIC_RESOURCE
+
+
+def test_disallowed_auxiliary_method_does_not_close_guard(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    _, origin = local_server
+    guard = _guard(tmp_path, _policy(origin))
+
+    with pytest.raises(BudgetDenied) as denied:
+        guard.reserve(
+            RequestIntent(
+                method="POST",
+                url=f"{origin}/telemetry",
+                category=RequestCategory.BUSINESS_API,
+            )
+        )
+
+    assert denied.value.reason == DenialReason.METHOD_NOT_ALLOWED
+    assert guard.closed_reason is None
+    BudgetedHttpClient(guard).get(f"{origin}/ok", category=RequestCategory.NAVIGATION)
+
+
+def test_only_explicit_login_paths_may_use_post(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    _, origin = local_server
+    parsed_origin = AllowedOrigin.parse(origin, allow_insecure_http_for_test=True)
+    policy = BudgetPolicy(
+        authorization_id="post-fixture",
+        approval_reference="tests:login-post",
+        allowed_origins=(parsed_origin,),
+        login_origins=(parsed_origin,),
+        business_origins=(parsed_origin,),
+        valid_from=0,
+        valid_until=1_000,
+        total_request_limit=10,
+        business_request_limit=10,
+        login_request_limit=10,
+        navigation_request_limit=10,
+        static_request_limit=10,
+        media_request_limit=10,
+        media_byte_limit=100,
+        allowed_methods=("GET", "HEAD", "POST"),
+    )
+    guard = _guard(tmp_path, policy)
+
+    with pytest.raises(BudgetDenied) as denied:
+        guard.reserve(
+            RequestIntent(
+                method="POST",
+                url=f"{origin}/aweme/v1/web/comment/publish",
+                category=RequestCategory.BUSINESS_API,
+            )
+        )
+
+    assert denied.value.reason == DenialReason.METHOD_NOT_ALLOWED
+
+
+def test_readonly_webcast_post_is_allowed(
+    tmp_path: Path,
+    local_server: tuple[_TestServer, str],
+) -> None:
+    _, origin = local_server
+    parsed_origin = AllowedOrigin.parse(origin, allow_insecure_http_for_test=True)
+    policy = BudgetPolicy(
+        authorization_id="webcast-post-fixture",
+        approval_reference="tests:webcast-post",
+        allowed_origins=(parsed_origin,),
+        login_origins=(),
+        business_origins=(parsed_origin,),
+        valid_from=0,
+        valid_until=1_000,
+        total_request_limit=10,
+        business_request_limit=10,
+        login_request_limit=10,
+        navigation_request_limit=10,
+        static_request_limit=10,
+        media_request_limit=10,
+        media_byte_limit=100,
+        allowed_methods=("GET", "HEAD", "POST"),
+    )
+    guard = _guard(tmp_path, policy)
+
+    reservation = guard.reserve(
+        RequestIntent(
+            method="POST",
+            url=f"{origin}/webcast/room/web/enter/",
+            category=RequestCategory.BUSINESS_API,
+        )
+    )
+
+    assert reservation.category == RequestCategory.BUSINESS_API
 
 
 def test_expiry_and_revocation_block_future_requests(
@@ -571,7 +666,7 @@ def test_playwright_context_blocks_service_worker_websocket_and_counts_popups(
             f"window.__guardWs = new WebSocket('ws://127.0.0.1:{server.server_address[1]}/socket')"
         )
         page.wait_for_timeout(500)
-        assert guard.closed_reason == DenialReason.UNCONTROLLED_CHANNEL
+        assert guard.closed_reason is None
         assert server.state.hits["/socket"] == 0
         assert server.state.hits["/api"] == 1
         assert server.state.hits["/popup"] == 1

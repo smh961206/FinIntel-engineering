@@ -799,6 +799,29 @@ class RequestBudgetGuard:
                     host=host,
                     request_fingerprint=fingerprint,
                     reason=DenialReason.TARGET_NOT_ALLOWED,
+                    close=intent.category
+                    not in {
+                        RequestCategory.STATIC_RESOURCE,
+                        RequestCategory.MEDIA,
+                        RequestCategory.UNKNOWN,
+                    },
+                )
+            method = intent.method.upper()
+            if method == "POST" and not (
+                (
+                    category == RequestCategory.LOGIN
+                    and (parsed.path.startswith("/passport/") or parsed.path.startswith("/login/"))
+                )
+                or (
+                    category == RequestCategory.BUSINESS_API and parsed.path.startswith("/webcast/")
+                )
+            ):
+                self._deny_and_close(
+                    category=category,
+                    host=host,
+                    request_fingerprint=fingerprint,
+                    reason=DenialReason.METHOD_NOT_ALLOWED,
+                    close=False,
                 )
             if category == RequestCategory.LOGIN and origin not in login_origins:
                 self._deny_and_close(
@@ -823,7 +846,21 @@ class RequestBudgetGuard:
                 now=self.clock(),
             )
         except BudgetDenied as exc:
-            self.closed_reason = exc.reason
+            non_fatal = exc.reason == DenialReason.METHOD_NOT_ALLOWED or (
+                intent.category
+                in {
+                    RequestCategory.STATIC_RESOURCE,
+                    RequestCategory.MEDIA,
+                    RequestCategory.UNKNOWN,
+                }
+                and exc.reason
+                in {
+                    DenialReason.TARGET_NOT_ALLOWED,
+                    DenialReason.CATEGORY_NOT_ALLOWED,
+                }
+            )
+            if not non_fatal:
+                self.closed_reason = exc.reason
             raise
         except (BudgetStorageError, sqlite3.Error, ValueError, KeyError) as exc:
             self.closed_reason = DenialReason.STORAGE_FAILURE
@@ -843,8 +880,10 @@ class RequestBudgetGuard:
         host: str,
         request_fingerprint: str,
         reason: DenialReason,
+        close: bool = True,
     ) -> None:
-        self.closed_reason = reason
+        if close:
+            self.closed_reason = reason
         self.ledger.record_denial(
             authorization_id=self.authorization_id,
             category=category,
@@ -914,6 +953,12 @@ class RequestBudgetGuard:
             if category == RequestCategory.MEDIA:
                 route.abort("blockedbyclient")
                 return
+            parsed = urlsplit(request.url)
+            if category == RequestCategory.LOGIN or parsed.path.startswith(
+                ("/passport/", "/login/", "/webcast/")
+            ):
+                route.continue_()
+                return
             current_url = request.url
             for redirect_count in range(11):
                 if redirect_count:
@@ -953,7 +998,6 @@ class RequestBudgetGuard:
         try:
             parsed, host, fingerprint = _normalized_target(route.url)
             del parsed
-            self.closed_reason = DenialReason.UNCONTROLLED_CHANNEL
             self.ledger.record_denial(
                 authorization_id=self.authorization_id,
                 category=RequestCategory.UNKNOWN,
@@ -963,7 +1007,7 @@ class RequestBudgetGuard:
                 now=self.clock(),
             )
         except BudgetDenied:
-            self.closed_reason = DenialReason.UNCONTROLLED_CHANNEL
+            pass
         except (BudgetStorageError, ValueError, KeyError):
             self.closed_reason = DenialReason.STORAGE_FAILURE
         route.close(code=1008, reason="blocked by request budget guard")
@@ -998,6 +1042,8 @@ class RequestBudgetGuard:
         ):
             return RequestCategory.MEDIA
         if path.endswith(STATIC_SUFFIXES):
+            return RequestCategory.STATIC_RESOURCE
+        if origin in policy["allowed_origins"]:
             return RequestCategory.STATIC_RESOURCE
         return RequestCategory.UNKNOWN
 

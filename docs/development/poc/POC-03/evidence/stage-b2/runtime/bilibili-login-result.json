@@ -1,0 +1,230 @@
+{
+  "browser_version": "160.0.8195.19",
+  "completed_at": "2026-12-13T15:09:33.798580+00:00",
+  "cookie_count": 11,
+  "credential_values_logged": false,
+  "final_route": "https://passport.bilibili.com/login",
+  "identity": {
+    "auth_verified_by": "official_web_nav_api",
+    "identity_label": "股债汇三杀",
+    "platform_creator_id": "260295435"
+  },
+  "network": {
+    "auxiliary_requests": 6,
+    "browser_resources": 30,
+    "business_requests": 11,
+    "json_capture_errors": {},
+    "json_routes": {
+      "https://api.bilibili.com/x/frontend/finger/spi": 1,
+      "https://api.bilibili.com/x/internal/gaia-gateway/ExGetAxe": 1,
+      "https://api.bilibili.com/x/kv-frontend/namespace/data": 4,
+      "https://api.bilibili.com/x/web-interface/nav": 1,
+      "https://i0.hdslb.com/bfs/polaris_web_conf/polaris/webcnf/event.cnf": 1,
+      "https://passport.bilibili.com/x/passport-login/captcha": 1,
+      "https://passport.bilibili.com/x/passport-login/web/qrcode/generate": 1
+    },
+    "media_requests": 0,
+    "request_hosts": {
+      "api.bilibili.com": 9,
+      "data.bilibili.com": 5,
+      "i0.hdslb.com": 5,
+      "passport.bilibili.com": 3,
+      "s1.hdslb.com": 19
+    },
+    "responses_by_status": {
+      "200": 34
+    }
+  },
+  "platform": "bilibili",
+  "request_budget": {
+    "approval_reference": "user-approved-stage-b2-window3-20261213",
+    "authorization_id": "poc03-b2c-bilibili-20261213",
+    "events": [
+      {
+        "category": "business_api",
+        "created_at": 1797174573.6140041,
+        "decision": "AUTHORIZED",
+        "host": "api.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "c5f42d70bfdbe3535233e7722c526a1a30f45fe04392760ab8d17f3fd44683d6"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174573.5161984,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174571.4538398,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174569.3938358,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174567.3232622,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174565.2512407,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174563.1301568,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174561.0493143,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174558.9693499,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174556.8983462,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174554.8302226,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174552.7522018,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174550.6715133,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174548.5947213,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174546.5117898,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174544.4285233,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174542.3456252,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174539.3806918,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174537.303651,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      },
+      {
+        "category": "login",
+        "created_at": 1797174535.227111,
+        "decision": "AUTHORIZED",
+        "host": "passport.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "f6e887dc827fb8ce100aaeb8461367c7968e7174594dc86d035219f9bcd1d76a"
+      }
+    ],
+    "limits": {
+      "business_requests": 300,
+      "login_requests": 250,
+      "media_bytes": 268435456,
+      "media_requests": 200,
+      "navigation_requests": 50,
+      "static_requests": 2000,
+      "total_requests": 2200
+    },
+    "revoked": false,
+    "usage": {
+      "business_requests": 8,
+      "login_requests": 37,
+      "media_bytes": 0,
+      "media_requests": 0,
+      "navigation_requests": 1,
+      "static_requests": 23,
+      "total_requests": 69
+    },
+    "valid_from": 1797174400.0,
+    "valid_until": 1797176200.0
+  },
+  "status": "AUTHORIZED",
+  "storage_state": "/state/sessions/bilibili-bilibili-2c-8739477.state.enc",
+  "storage_state_encrypted": true,
+  "target_url": "https://space.bilibili.com/8739477"
+}

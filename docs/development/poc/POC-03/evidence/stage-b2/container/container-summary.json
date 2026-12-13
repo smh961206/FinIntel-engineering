@@ -1,0 +1,210 @@
+{
+  "checks": {
+    "mypy": {
+      "command": [
+        "mypy",
+        "--cache-dir=/tmp/poc03-mypy-cache",
+        "--no-incremental"
+      ],
+      "evidence": "/output/mypy.txt",
+      "exit_code": 0
+    },
+    "pytest": {
+      "command": [
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider"
+      ],
+      "evidence": "/output/pytest.txt",
+      "exit_code": 0
+    },
+    "ruff": {
+      "command": [
+        "ruff",
+        "check",
+        "--no-cache",
+        "finintel_poc03",
+        "tests"
+      ],
+      "evidence": "/output/ruff.txt",
+      "exit_code": 0
+    },
+    "ruff_format": {
+      "command": [
+        "ruff",
+        "format",
+        "--check",
+        "--no-cache",
+        "finintel_poc03",
+        "tests"
+      ],
+      "evidence": "/output/ruff-format.txt",
+      "exit_code": 0
+    }
+  },
+  "completed_at": "2026-12-13T16:40:30.639347+00:00",
+  "cwd": "/app",
+  "gid": 10001,
+  "offline_contracts": {
+    "authorization": {
+      "paid_ai_calls": false,
+      "real_credentials_used": false,
+      "real_platform_access": false,
+      "reason": "Stage B requires explicit account/content/request-limit authorization"
+    },
+    "capability_matrix_summary": {
+      "bilibili": {
+        "BLOCKED": 12,
+        "FAIL": 0,
+        "NOT_TESTED": 1,
+        "PARTIAL_PASS": 2,
+        "PASS": 0
+      },
+      "douyin": {
+        "BLOCKED": 11,
+        "FAIL": 0,
+        "NOT_TESTED": 2,
+        "PARTIAL_PASS": 2,
+        "PASS": 0
+      }
+    },
+    "error_classification_examples": [
+      {
+        "code": "AUTH_EXPIRED",
+        "message": "authorization expired",
+        "retry_after_s": null,
+        "retryable": false,
+        "trace_id": null
+      },
+      {
+        "code": "PERMISSION_DENIED",
+        "message": "permission denied",
+        "retry_after_s": null,
+        "retryable": false,
+        "trace_id": null
+      },
+      {
+        "code": "RATE_LIMITED",
+        "message": "platform rate limit",
+        "retry_after_s": 7,
+        "retryable": true,
+        "trace_id": null
+      },
+      {
+        "code": "PLATFORM_UNAVAILABLE",
+        "message": "platform temporarily unavailable",
+        "retry_after_s": null,
+        "retryable": true,
+        "trace_id": null
+      }
+    ],
+    "fixture_contracts": {
+      "bilibili": {
+        "auth_state": "VALID",
+        "detail_kind": "VIDEO",
+        "elapsed_ms": 0.21791699873574544,
+        "fixture_contract": "PASS",
+        "identity_field_present": true,
+        "limitations": "Fake transport only; not real platform evidence",
+        "live_media_secret_redacted": true,
+        "live_state": "LIVE",
+        "operation_count": 7,
+        "platform": "bilibili",
+        "platform_version": "FAKE_FIXTURE_V1",
+        "publication_count": 2,
+        "publication_media_count": 1,
+        "subtitles": 1,
+        "video_parts": 2
+      },
+      "douyin": {
+        "auth_state": "VALID",
+        "detail_kind": "VIDEO",
+        "elapsed_ms": 0.11487499978102278,
+        "fixture_contract": "PASS",
+        "identity_field_present": true,
+        "limitations": "Fake transport only; not real platform evidence",
+        "live_media_secret_redacted": true,
+        "live_state": "LIVE",
+        "operation_count": 7,
+        "platform": "douyin",
+        "platform_version": "FAKE_FIXTURE_V1",
+        "publication_count": 2,
+        "publication_media_count": 1,
+        "subtitles": 1,
+        "video_parts": 2
+      }
+    },
+    "generated_at": "2026-12-13T16:40:30.364534+00:00",
+    "generated_markdown": {
+      "bilibili": "/output/bilibili.capability-matrix.md",
+      "douyin": "/output/douyin.capability-matrix.md"
+    },
+    "link_parse_examples": {
+      "bilibili_short": {
+        "kind": "SHORT_LINK",
+        "normalized_url": "https://b23.tv/poc03",
+        "platform": "bilibili",
+        "platform_id": "poc03",
+        "requires_short_resolution": true
+      },
+      "bilibili_video": {
+        "kind": "VIDEO",
+        "normalized_url": "https://www.bilibili.com/video/BV1POC03FIXTURE",
+        "platform": "bilibili",
+        "platform_id": "BV1POC03FIXTURE",
+        "requires_short_resolution": false
+      },
+      "douyin_image_text": {
+        "kind": "IMAGE_TEXT",
+        "normalized_url": "https://www.douyin.com/note/30001",
+        "platform": "douyin",
+        "platform_id": "30001",
+        "requires_short_resolution": false
+      }
+    },
+    "real_capability_status": "BLOCKED_PENDING_EXPLICIT_AUTHORIZATION"
+  },
+  "real_platform_access": false,
+  "reference_audit": {
+    "dependency_reuse": false,
+    "repositories": [
+      {
+        "blocked_patterns": [
+          "disabled_tls_verification",
+          "hardcoded_cookie",
+          "shell_string_execution"
+        ],
+        "commit": "add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a",
+        "key": "douyin_live_recorder",
+        "license": "MIT",
+        "reuse_gate": "reference_only"
+      },
+      {
+        "blocked_patterns": [
+          "source_copy",
+          "dependency_reuse"
+        ],
+        "commit": "7ec4852f56a09cdcdb1eb287b7b3fc45f2aa9a6c",
+        "key": "douyin_monitor",
+        "license": "missing_license_file",
+        "reuse_gate": "blocked"
+      },
+      {
+        "blocked_patterns": [
+          "production_dependency_reuse",
+          "automatic_follow_or_write",
+          "sqlite_persistence"
+        ],
+        "commit": "f298f87cd94b992a3ba74a9955df71d41618bab1",
+        "key": "bili_video",
+        "license": "MIT",
+        "reuse_gate": "logic_reference_only"
+      }
+    ],
+    "result": "PASS_WITH_COPY_BLOCKED",
+    "source_copied": false,
+    "source_report": "docs/development/poc/POC-00/report.md"
+  },
+  "uid": 10001
+}

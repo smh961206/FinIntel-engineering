@@ -1,0 +1,287 @@
+{
+  "browser_version": "160.0.8195.19",
+  "completed_at": "2026-12-13T15:51:36.275794+00:00",
+  "cookie_count": 63,
+  "credential_values_logged": false,
+  "final_route": "https://www.douyin.com/user/MS4wLjABAAAAMhwOmhETE-dZxf1zJwet8FNmkKBiL0EPn1VjH2ibBs8",
+  "identity": {
+    "auth_verified_by": "official_web_session_and_profile_page",
+    "identity_label": "王纪超666(世一泽拉斯)",
+    "platform_creator_id": "MS4wLjABAAAAMhwOmhETE-dZxf1zJwet8FNmkKBiL0EPn1VjH2ibBs8"
+  },
+  "network": {
+    "auxiliary_requests": 87,
+    "browser_resources": 647,
+    "business_requests": 69,
+    "json_capture_errors": {
+      "JSONDecodeError": 1
+    },
+    "json_routes": {
+      "https://baike.douyin.com/webcast/ip/wiki/check_worldbook_access": 2,
+      "https://baike.douyin.com/webcast/ip/wiki/get_account_binding_subject": 1,
+      "https://lf-ucenter-web.yhgfb-cn-static.com/obj/passport-fe/loading.json": 1,
+      "https://lf-ucenter-web.yhgfb-cn-static.com/obj/passport-fe/scan-code-guide-side.json": 1,
+      "https://live.douyin.com/webcast/setting/": 2,
+      "https://live.douyin.com/webcast/web/live/watermark/": 2,
+      "https://mcs.zijieapi.com/list": 2,
+      "https://mon.zijieapi.com/monitor_web/settings/browser-settings": 6,
+      "https://tnc0-aliec2.zijieapi.com/get_domains/v5/": 2,
+      "https://www.douyin.com/aweme/v1/web/app/installed/": 2,
+      "https://www.douyin.com/aweme/v1/web/aweme/post/": 2,
+      "https://www.douyin.com/aweme/v1/web/creator/overview/dashboard/": 1,
+      "https://www.douyin.com/aweme/v1/web/emoji/list": 2,
+      "https://www.douyin.com/aweme/v1/web/external/notification/": 1,
+      "https://www.douyin.com/aweme/v1/web/get/user/settings/": 2,
+      "https://www.douyin.com/aweme/v1/web/hot/search/list/": 1,
+      "https://www.douyin.com/aweme/v1/web/mix/listcollection/": 1,
+      "https://www.douyin.com/aweme/v1/web/multicast/query/": 1,
+      "https://www.douyin.com/aweme/v1/web/notice/count/": 1,
+      "https://www.douyin.com/aweme/v1/web/query/user/": 2,
+      "https://www.douyin.com/aweme/v1/web/seo/inner/link/": 2,
+      "https://www.douyin.com/aweme/v1/web/social/count": 2,
+      "https://www.douyin.com/aweme/v1/web/solution/resource/list/": 2,
+      "https://www.douyin.com/aweme/v1/web/user/profile/other/": 2,
+      "https://www.douyin.com/aweme/v1/web/user/settings/": 1,
+      "https://www.douyin.com/passport/general/login_guiding_strategy/": 1,
+      "https://www.douyin.com/passport/ticket_guard/get_client_cert/": 1,
+      "https://www.douyin.com/passport/user_info/get_sec_ts/": 4,
+      "https://www.douyin.com/passport/web/challenge/": 1,
+      "https://www.douyin.com/passport/web/check_qrconnect/": 12,
+      "https://www.douyin.com/passport/web/get_qrcode/": 1,
+      "https://www.douyin.com/pcim_saas_vmok_entry/vmok-manifest.json": 1,
+      "https://www.douyin.com/recharge_web_vmok/vmok-manifest.json": 2,
+      "https://www.douyin.com/webcast/diamond/": 1
+    },
+    "media_requests": 2,
+    "request_hosts": {
+      "api.feelgood.cn": 1,
+      "baike.douyin.com": 3,
+      "cc": 1,
+      "fonts.bytedance.com": 4,
+      "lf-c-flwb.bytetos.com": 4,
+      "lf-cdn-tos.bytescm.com": 4,
+      "lf-douyin-pc-web.douyinstatic.com": 355,
+      "lf-rc1.yhgfb-cn-static.com": 9,
+      "lf-security.bytegoofy.com": 2,
+      "lf-static.applogcdn.com": 2,
+      "lf-ucenter-web.yhgfb-cn-static.com": 16,
+      "lf-zt.douyin.com": 4,
+      "lf3-pendah.bytetos.com": 115,
+      "lf3-short.ibytedapm.com": 7,
+      "lf3-social.iesdouyin.com": 10,
+      "lf3-static.bytednsdoc.com": 2,
+      "lf3-webcast.bytetos.com": 6,
+      "lf6-font-sign.bytehwm.com": 1,
+      "lf9-sec.bytetos.com": 2,
+      "live.douyin.com": 6,
+      "mcs.zijieapi.com": 30,
+      "mon.zijieapi.com": 41,
+      "mssdk.bytedance.com": 3,
+      "p-pc-weboff.byteimg.com": 10,
+      "p3-pc-sign.douyinpic.com": 1,
+      "p3-pc.douyinpic.com": 2,
+      "privacy.zijieapi.com": 2,
+      "sf1-cdn-tos.douyinstatic.com": 2,
+      "tnc0-aliec2.zijieapi.com": 2,
+      "vcs.zijieapi.com": 3,
+      "www-hj.douyin.com": 1,
+      "www.douyin.com": 67
+    },
+    "responses_by_status": {
+      "200": 609,
+      "303": 2
+    }
+  },
+  "platform": "douyin",
+  "request_budget": {
+    "approval_reference": "user-approved-stage-b2-window4-20261213",
+    "authorization_id": "poc03-b2d-douyin-20261213",
+    "events": [
+      {
+        "category": "business_api",
+        "created_at": 1797177096.262816,
+        "decision": "AUTHORIZED",
+        "host": "www-hj.douyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "f60e09d50de686a52b3ccdb7aa0c9f7d3ae80ab81a96e50132a0ad199dad8c38"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.256215,
+        "decision": "AUTHORIZED",
+        "host": "lf3-social.iesdouyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "326c200130182d15076c05b779b25e4bfdff06323df3141de033542bf6c1a7ec"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.2507353,
+        "decision": "AUTHORIZED",
+        "host": "lf3-social.iesdouyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "14a29c6a6b84f0022b268c5ca059f96cedf9ab1fc01aee94a0f44f73b60af9b5"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.2446814,
+        "decision": "AUTHORIZED",
+        "host": "lf3-social.iesdouyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "0093be222a20a1951f0f7196b35391c28b6234e9dad305be80d0e3642f24d76e"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.239542,
+        "decision": "AUTHORIZED",
+        "host": "lf3-social.iesdouyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "46cf371b1b43ebd03b35088fda5baa5d7e0113b4b1da3c56c85e4f395b03425a"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.2335114,
+        "decision": "AUTHORIZED",
+        "host": "lf3-social.iesdouyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "b9c421ab93aeaebf341ac04afa9d2d84d5fbc1ee69fe319643ee2ce41712a452"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.2274392,
+        "decision": "AUTHORIZED",
+        "host": "lf3-social.iesdouyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "fb06efcb455ee115456e66103406ee020a360d2624245a5a4f83dc391caaa519"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.2217615,
+        "decision": "AUTHORIZED",
+        "host": "lf3-social.iesdouyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "ff076f7835a4b87b57396d1f435ce17a8cce5c8cb53253b526fcca5298a6acfc"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.212499,
+        "decision": "AUTHORIZED",
+        "host": "lf3-social.iesdouyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "0b72f90df9bd16f2ca8144c617ea06006ef290257d9b748e1d664dbb363ebe14"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.1978366,
+        "decision": "AUTHORIZED",
+        "host": "lf3-social.iesdouyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "0c549dc3f3c35e91a6fb0585ed56651797251b580a55275811c174dd3ee07567"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.182654,
+        "decision": "AUTHORIZED",
+        "host": "lf3-social.iesdouyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "c14198e12818f5d99e89e58ac91e4ca0d12a166b15d46c55f15ae419c180ca2e"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.1307592,
+        "decision": "AUTHORIZED",
+        "host": "lf3-webcast.bytetos.com",
+        "reason": "reserved",
+        "request_fingerprint": "07ce344dce62eec587c749e63329ed1c39b87ac103be4c188ef3b326def94a76"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.1165032,
+        "decision": "AUTHORIZED",
+        "host": "lf3-webcast.bytetos.com",
+        "reason": "reserved",
+        "request_fingerprint": "4d7c000a9911229cc22c50b43c81ba8f13ae05381c540784969742b66ec75a08"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177096.092363,
+        "decision": "AUTHORIZED",
+        "host": "lf3-webcast.bytetos.com",
+        "reason": "reserved",
+        "request_fingerprint": "2805cce44627503b64f1ca749ea4ca56cff0892d7ddb1c695d1fc3253acc2b90"
+      },
+      {
+        "category": "login",
+        "created_at": 1797177096.0085292,
+        "decision": "AUTHORIZED",
+        "host": "www.douyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "7d8d43c21f29b6149a02ddb5a18c7827cd0b3f05dac72db6bdc06718655648dd"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177095.999125,
+        "decision": "DENIED",
+        "host": "mon.zijieapi.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "905f7e930b65bf40af2597522ffb2d1685d83a34769f34a7a44c89cdc1f256d2"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177095.9936795,
+        "decision": "DENIED",
+        "host": "mcs.zijieapi.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "ea1bbbb81ec147c616bc7c5edab03bbacb7c21d6cb5f6da551e8d947f1338bd7"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177095.98261,
+        "decision": "DENIED",
+        "host": "mcs.zijieapi.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "ea1bbbb81ec147c616bc7c5edab03bbacb7c21d6cb5f6da551e8d947f1338bd7"
+      },
+      {
+        "category": "login",
+        "created_at": 1797177095.97503,
+        "decision": "AUTHORIZED",
+        "host": "www.douyin.com",
+        "reason": "reserved",
+        "request_fingerprint": "07c57e62737672262c14379d276576acf085dad70586838ba906a9d8c37e889a"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797177095.9690886,
+        "decision": "AUTHORIZED",
+        "host": "lf-douyin-pc-web.douyinstatic.com",
+        "reason": "reserved",
+        "request_fingerprint": "5ac8756ab4bbb2b9742c176f09294a7526017daf804671ca448ebab7b31691bb"
+      }
+    ],
+    "limits": {
+      "business_requests": 300,
+      "login_requests": 150,
+      "media_bytes": 268435456,
+      "media_requests": 120,
+      "navigation_requests": 40,
+      "static_requests": 1700,
+      "total_requests": 1800
+    },
+    "revoked": false,
+    "usage": {
+      "business_requests": 29,
+      "login_requests": 106,
+      "media_bytes": 0,
+      "media_requests": 4,
+      "navigation_requests": 16,
+      "static_requests": 1088,
+      "total_requests": 1243
+    },
+    "valid_from": 1797176100.0,
+    "valid_until": 1797177300.0
+  },
+  "status": "AUTHORIZED",
+  "storage_state": "/state/sessions/douyin-douyin-2d-MS4wLjABAAAAMhwOmhETE-dZxf1zJwet8FNmkKBiL0EPn1VjH2ibBs8.state.enc",
+  "storage_state_encrypted": true,
+  "target_url": "https://www.douyin.com/user/MS4wLjABAAAAMhwOmhETE-dZxf1zJwet8FNmkKBiL0EPn1VjH2ibBs8"
+}

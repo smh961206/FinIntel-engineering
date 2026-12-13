@@ -12,7 +12,7 @@
     {"capability": "cookie_expiry_and_permission_denied", "status": "NOT_TESTED"},
     {"capability": "creator_identity", "status": "PASS"},
     {"capability": "live_status_monitoring", "status": "PARTIAL_PASS"},
-    {"capability": "authorized_live_media_and_adr013_protocol", "status": "NOT_TESTED"},
+    {"capability": "authorized_live_media_and_adr013_protocol", "status": "BLOCKED"},
     {"capability": "publication_discovery_and_detail", "status": "PARTIAL_PASS"},
     {"capability": "historical_pagination_incremental_cursor_pinned", "status": "NOT_TESTED"},
     {"capability": "platform_link_import", "status": "PARTIAL_PASS"},
@@ -25,9 +25,9 @@
   ],
   "summary": {
     "PASS": 5,
-    "PARTIAL_PASS": 6,
-    "BLOCKED": 0,
-    "NOT_TESTED": 5,
+    "PARTIAL_PASS": 7,
+    "BLOCKED": 1,
+    "NOT_TESTED": 3,
     "FAIL": 1
   }
 }

@@ -1,0 +1,23 @@
+{
+    "streams": [
+        {
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "sample_rate": "48000",
+            "channels": 2,
+            "r_frame_rate": "0/0"
+        },
+        {
+            "codec_name": "h264",
+            "codec_type": "video",
+            "width": 960,
+            "height": 540,
+            "r_frame_rate": "60/1"
+        }
+    ],
+    "format": {
+        "format_name": "flv",
+        "duration": "0.000000",
+        "size": "20971520"
+    }
+}
