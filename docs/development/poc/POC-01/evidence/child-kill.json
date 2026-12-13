@@ -1,0 +1,69 @@
+{
+  "killed_pid": 51987,
+  "recovery_events": [
+    {
+      "id": 6,
+      "kind": "PARTIAL_MKV_RECOVERED",
+      "occurred_at": "2026-12-13T11:01:35.604+00:00",
+      "payload": {
+        "detail": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-child-kill-ac80c852ee/ffprobe/video-00000.recovery.json",
+        "recovered": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-child-kill-ac80c852ee/run-c6be1aa1/video-00000.recovered.mkv",
+        "source": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-child-kill-ac80c852ee/run-c6be1aa1/video-00000.mkv"
+      },
+      "run_id": "9d0caa16-2f8c-435e-8157-1916e59066a7",
+      "session_id": "fault-child-kill-ac80c852ee"
+    }
+  ],
+  "restart_passed": true,
+  "run_count": 2,
+  "runs": [
+    {
+      "ended_at": "2026-12-13T11:01:35.504+00:00",
+      "exit_code": -9,
+      "id": "9d0caa16-2f8c-435e-8157-1916e59066a7",
+      "media_end_pts": 7.688000000000001,
+      "media_start_pts": 3.421,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-child-kill-ac80c852ee/run-c6be1aa1",
+      "reason": "EXIT_-9",
+      "run_index": 0,
+      "session_id": "fault-child-kill-ac80c852ee",
+      "started_at": "2026-12-13T11:01:28.388+00:00",
+      "status": "INTERRUPTED"
+    },
+    {
+      "ended_at": "2026-12-13T11:01:50.124+00:00",
+      "exit_code": 255,
+      "id": "3cd92103-3a37-4d02-ba5b-3619668193e8",
+      "media_end_pts": 23.354000000000003,
+      "media_start_pts": 11.421,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-child-kill-ac80c852ee/run-e986476e",
+      "reason": "REQUESTED_STOP",
+      "run_index": 1,
+      "session_id": "fault-child-kill-ac80c852ee",
+      "started_at": "2026-12-13T11:01:37.716+00:00",
+      "status": "STOPPED"
+    }
+  ],
+  "session_id": "fault-child-kill-ac80c852ee",
+  "validation": {
+    "audio_durations_s": [],
+    "audio_format_ok": true,
+    "audio_regular_30s_ok": true,
+    "audio_segment_count": 0,
+    "audio_tail_duration_s": null,
+    "audio_tail_lt_30s_ok": true,
+    "gap_count": 1,
+    "gap_durations_s": [
+      3.7329999999999988
+    ],
+    "session_monotonic_ok": true,
+    "video_durations_s": [
+      4.267,
+      11.933000000000003
+    ],
+    "video_integrity_ok": true,
+    "video_keyframe_start_ok": true,
+    "video_segment_boundary_ok": false,
+    "video_segment_count": 2
+  }
+}

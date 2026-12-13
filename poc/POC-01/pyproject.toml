@@ -1,0 +1,28 @@
+[project]
+name = "finintel-poc-01"
+version = "0.1.0"
+description = "FinIntel POC-01 synthetic live capture and recovery harness"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[tool.uv]
+package = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["finintel_poc01", "tests"]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]

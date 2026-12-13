@@ -1,0 +1,76 @@
+POC-01 actual command ledger
+Date: 2026-12-13 Asia/Shanghai
+
+[baseline]
+git rev-parse --short HEAD
+exit=0
+output=89c0579
+
+[environment]
+ffmpeg -version
+exit=0
+version=9.1
+ffprobe -version
+exit=0
+version=9.1
+Google Chrome --version
+exit=0
+version=158.0.8127.108
+
+[dependency lock]
+cd poc/POC-01
+uv lock --offline
+exit=0
+output=Resolved 1 package
+
+[unit tests]
+cd poc/POC-01
+./scripts/poc01_code_checks.sh
+exit=0
+result=uv lock + Ruff + Ruff format + mypy + pytest 13 + unittest 13 passed
+evidence=code-checks.txt, unit-tests.txt
+
+[python compile]
+python3 -m compileall -q poc/POC-01/finintel_poc01 poc/POC-01/tests
+exit=0
+
+[shell syntax]
+sh -n scripts/poc01_reproduce.sh
+exit=0
+
+[offline contracts]
+env PATH="$PWD/.venv-poc-00/bin:$PATH" sh scripts/ci_contracts.sh
+exit=0
+evidence=contract-regression.txt
+
+[full synthetic run]
+./scripts/poc01_reproduce.sh /tmp/finintel-poc01-full-20261213
+exit=13
+reason=Codex host rejected nested background Script -> Chrome launch with "Multiple targets are not supported in headless mode" after all media/fault capture and playback files had been generated
+
+[external browser completion]
+PYTHONPATH=. python3 -m finintel_poc01.browser_stage --output /tmp/finintel-poc01-full-20261213 --timeout 120
+exit=0
+Google Chrome --headless=new --screenshot=... http://127.0.0.1:52727/browser/playback.html
+exit=0
+browser_result=ready, currentTime=15, readyState=4
+evidence=chromium-results.json, chromium-seek.png
+
+[corrected evidence rebuild]
+PYTHONPATH=. python3 -m finintel_poc01.postprocess --output /tmp/finintel-poc01-full-20261213 --fault-output /tmp/finintel-poc01-fault-rerun-20261213 --evidence /tmp/finintel-poc01-full-20261213/evidence
+exit=0
+
+[fault rerun]
+child-kill + supervisor-orphan in parallel; then network-outage
+exit=0
+evidence=child-kill.json, network-outage.json, supervisor-orphan.json
+
+[simulated ASR availability]
+36-second synthetic audio recording with stable-WAV watcher and atomic task spool
+exit=0
+evidence=simulated-asr-availability.json, simulated-asr-tasks.jsonl
+
+[cleanup]
+pgrep -alf 'ffmpeg|finintel_poc01|Google Chrome.*headless'
+exit=1/no-match
+result=no residual POC process

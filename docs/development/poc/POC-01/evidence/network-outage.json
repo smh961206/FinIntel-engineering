@@ -1,0 +1,138 @@
+{
+  "gap_mapping_passed": true,
+  "gaps": [
+    {
+      "created_at": "2026-12-13T11:03:37.561+00:00",
+      "duration_s": 14.0,
+      "end_session_s": 22.0,
+      "id": "3837f3eb-b69d-4f92-9c60-a4e28a4b7335",
+      "next_run_id": "cf905ce2-ae11-42aa-adf6-7e674379bf03",
+      "next_segment_id": "c0d253a8-338b-4eeb-8347-5d0122e9719e",
+      "precision": "measured_source_pts",
+      "previous_run_id": "219b4609-85c8-4c35-aa3b-5417d6c5894d",
+      "previous_segment_id": "90c50ab9-3f16-4109-ab7c-f661844e051c",
+      "reason": "EXIT_ZERO->REQUESTED_STOP",
+      "session_id": "fault-network-31d55ba6c5",
+      "start_session_s": 8.0
+    }
+  ],
+  "outage_duration_s": 14.014170169830322,
+  "outage_ended_at": "2026-12-13T11:02:14.995+00:00",
+  "outage_started_at": "2026-12-13T11:02:00.981+00:00",
+  "run_count": 7,
+  "runs": [
+    {
+      "ended_at": "2026-12-13T11:02:02.065+00:00",
+      "exit_code": 0,
+      "id": "219b4609-85c8-4c35-aa3b-5417d6c5894d",
+      "media_end_pts": 35.421,
+      "media_start_pts": 27.421,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-d8e38a25",
+      "reason": "EXIT_ZERO",
+      "run_index": 0,
+      "session_id": "fault-network-31d55ba6c5",
+      "started_at": "2026-12-13T11:01:53.861+00:00",
+      "status": "INTERRUPTED"
+    },
+    {
+      "ended_at": "2026-12-13T11:02:04.475+00:00",
+      "exit_code": 8,
+      "id": "01f5a11e-6ffc-40dc-9511-5debdb633ea2",
+      "media_end_pts": null,
+      "media_start_pts": null,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-6ffb6689",
+      "reason": "EXIT_8",
+      "run_index": 1,
+      "session_id": "fault-network-31d55ba6c5",
+      "started_at": "2026-12-13T11:02:04.203+00:00",
+      "status": "INTERRUPTED"
+    },
+    {
+      "ended_at": "2026-12-13T11:02:06.761+00:00",
+      "exit_code": 8,
+      "id": "3a06f0ac-5a79-4055-9856-4071819729b6",
+      "media_end_pts": null,
+      "media_start_pts": null,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-842064fa",
+      "reason": "EXIT_8",
+      "run_index": 2,
+      "session_id": "fault-network-31d55ba6c5",
+      "started_at": "2026-12-13T11:02:06.486+00:00",
+      "status": "INTERRUPTED"
+    },
+    {
+      "ended_at": "2026-12-13T11:02:09.046+00:00",
+      "exit_code": 8,
+      "id": "523c1403-d1cf-4666-9a15-b88822757a4f",
+      "media_end_pts": null,
+      "media_start_pts": null,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-8c43d6db",
+      "reason": "EXIT_8",
+      "run_index": 3,
+      "session_id": "fault-network-31d55ba6c5",
+      "started_at": "2026-12-13T11:02:08.774+00:00",
+      "status": "INTERRUPTED"
+    },
+    {
+      "ended_at": "2026-12-13T11:02:11.326+00:00",
+      "exit_code": 8,
+      "id": "aad28d11-1e4b-4ccb-8247-e8f64e179d13",
+      "media_end_pts": null,
+      "media_start_pts": null,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-4f2b76f8",
+      "reason": "EXIT_8",
+      "run_index": 4,
+      "session_id": "fault-network-31d55ba6c5",
+      "started_at": "2026-12-13T11:02:11.053+00:00",
+      "status": "INTERRUPTED"
+    },
+    {
+      "ended_at": "2026-12-13T11:02:13.607+00:00",
+      "exit_code": 8,
+      "id": "ba08c5bc-8c4c-46ce-b126-92f499c29a2f",
+      "media_end_pts": null,
+      "media_start_pts": null,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-4f69d3f4",
+      "reason": "EXIT_8",
+      "run_index": 5,
+      "session_id": "fault-network-31d55ba6c5",
+      "started_at": "2026-12-13T11:02:13.339+00:00",
+      "status": "INTERRUPTED"
+    },
+    {
+      "ended_at": "2026-12-13T11:02:33.893+00:00",
+      "exit_code": 255,
+      "id": "cf905ce2-ae11-42aa-adf6-7e674379bf03",
+      "media_end_pts": 67.354,
+      "media_start_pts": 49.421,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-f351dd6c",
+      "reason": "REQUESTED_STOP",
+      "run_index": 6,
+      "session_id": "fault-network-31d55ba6c5",
+      "started_at": "2026-12-13T11:02:15.615+00:00",
+      "status": "STOPPED"
+    }
+  ],
+  "session_id": "fault-network-31d55ba6c5",
+  "validation": {
+    "audio_durations_s": [],
+    "audio_format_ok": true,
+    "audio_regular_30s_ok": true,
+    "audio_segment_count": 0,
+    "audio_tail_duration_s": null,
+    "audio_tail_lt_30s_ok": true,
+    "gap_count": 1,
+    "gap_durations_s": [
+      14.0
+    ],
+    "session_monotonic_ok": true,
+    "video_durations_s": [
+      8.0,
+      17.933
+    ],
+    "video_integrity_ok": true,
+    "video_keyframe_start_ok": true,
+    "video_segment_boundary_ok": false,
+    "video_segment_count": 2
+  }
+}

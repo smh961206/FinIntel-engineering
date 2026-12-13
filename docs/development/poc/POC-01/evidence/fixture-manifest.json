@@ -1,0 +1,190 @@
+{
+  "captured_at": "2026-12-13T10:54:37.367+00:00",
+  "fixtures": [
+    {
+      "channel": {
+        "border_hex": "e6194b",
+        "channel_id": "ch01",
+        "frequency_hz": 440
+      },
+      "first_segments": [
+        {
+          "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch01/segment-00000.ts",
+          "sha256": "348283800698bd943ccfd9149981b8f44c5a49314f472445c5fc0a9ca54df014",
+          "size_bytes": 264328
+        },
+        {
+          "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch01/segment-00001.ts",
+          "sha256": "31c72d263080a42b4063dcb8083c664bd9cc15894e6c0b5eee525a5972c9d8e2",
+          "size_bytes": 260944
+        }
+      ],
+      "generator": {
+        "audio": "sine",
+        "audio_bitrate": "96k",
+        "audio_codec": "aac",
+        "audio_sample_rate": 48000,
+        "deterministic_note": "lavfi testsrc2 has no seed option in FFmpeg 9.1; channels are distinguished by border color and sine frequency.",
+        "duration_s": 360,
+        "gop_frames": 60,
+        "seed": null,
+        "source_segment_s": 2,
+        "video": "testsrc2",
+        "video_bitrate": "800k",
+        "video_codec": "libx264",
+        "video_rate": 30,
+        "video_size": "640x360"
+      },
+      "playlist_path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch01/index.m3u8",
+      "playlist_sha256": "90498474eb37e45d8961c65c6f355d2e9dbb5f4622e34f7cd49ddca63fcdba4d"
+    },
+    {
+      "channel": {
+        "border_hex": "3cb44b",
+        "channel_id": "ch02",
+        "frequency_hz": 554
+      },
+      "first_segments": [
+        {
+          "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch02/segment-00000.ts",
+          "sha256": "feeb6487cad08b50c9f5bf447e8a45e6cdd4307562c2e8e3cef45b5100f27c57",
+          "size_bytes": 265080
+        },
+        {
+          "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch02/segment-00001.ts",
+          "sha256": "4c26b22169d793b70c9d84707ec8a204f6b1da547d9206e483d4cf3c05c7f8ec",
+          "size_bytes": 260568
+        }
+      ],
+      "generator": {
+        "audio": "sine",
+        "audio_bitrate": "96k",
+        "audio_codec": "aac",
+        "audio_sample_rate": 48000,
+        "deterministic_note": "lavfi testsrc2 has no seed option in FFmpeg 9.1; channels are distinguished by border color and sine frequency.",
+        "duration_s": 360,
+        "gop_frames": 60,
+        "seed": null,
+        "source_segment_s": 2,
+        "video": "testsrc2",
+        "video_bitrate": "800k",
+        "video_codec": "libx264",
+        "video_rate": 30,
+        "video_size": "640x360"
+      },
+      "playlist_path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch02/index.m3u8",
+      "playlist_sha256": "90498474eb37e45d8961c65c6f355d2e9dbb5f4622e34f7cd49ddca63fcdba4d"
+    },
+    {
+      "channel": {
+        "border_hex": "4363d8",
+        "channel_id": "ch03",
+        "frequency_hz": 659
+      },
+      "first_segments": [
+        {
+          "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch03/segment-00000.ts",
+          "sha256": "4fed61a93e0171d34639ce24b0096998c3cc397779b4d8d712af4a00c4c6f6d7",
+          "size_bytes": 264328
+        },
+        {
+          "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch03/segment-00001.ts",
+          "sha256": "a9b68e50f9d3032c2ca52bffeac8ebc17fddce143b672039fa043b5fe972f2f1",
+          "size_bytes": 260380
+        }
+      ],
+      "generator": {
+        "audio": "sine",
+        "audio_bitrate": "96k",
+        "audio_codec": "aac",
+        "audio_sample_rate": 48000,
+        "deterministic_note": "lavfi testsrc2 has no seed option in FFmpeg 9.1; channels are distinguished by border color and sine frequency.",
+        "duration_s": 360,
+        "gop_frames": 60,
+        "seed": null,
+        "source_segment_s": 2,
+        "video": "testsrc2",
+        "video_bitrate": "800k",
+        "video_codec": "libx264",
+        "video_rate": 30,
+        "video_size": "640x360"
+      },
+      "playlist_path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch03/index.m3u8",
+      "playlist_sha256": "90498474eb37e45d8961c65c6f355d2e9dbb5f4622e34f7cd49ddca63fcdba4d"
+    },
+    {
+      "channel": {
+        "border_hex": "f58231",
+        "channel_id": "ch04",
+        "frequency_hz": 784
+      },
+      "first_segments": [
+        {
+          "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch04/segment-00000.ts",
+          "sha256": "8faf8e789d41c628bcfa1d3c875b96d229145f5f60e190ed223df773fa3c2aab",
+          "size_bytes": 263764
+        },
+        {
+          "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch04/segment-00001.ts",
+          "sha256": "396c6192d68de12d41824e88ba178f7c0e1aa391f3e2df722f69d2ed5900ce2b",
+          "size_bytes": 260568
+        }
+      ],
+      "generator": {
+        "audio": "sine",
+        "audio_bitrate": "96k",
+        "audio_codec": "aac",
+        "audio_sample_rate": 48000,
+        "deterministic_note": "lavfi testsrc2 has no seed option in FFmpeg 9.1; channels are distinguished by border color and sine frequency.",
+        "duration_s": 360,
+        "gop_frames": 60,
+        "seed": null,
+        "source_segment_s": 2,
+        "video": "testsrc2",
+        "video_bitrate": "800k",
+        "video_codec": "libx264",
+        "video_rate": 30,
+        "video_size": "640x360"
+      },
+      "playlist_path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch04/index.m3u8",
+      "playlist_sha256": "90498474eb37e45d8961c65c6f355d2e9dbb5f4622e34f7cd49ddca63fcdba4d"
+    },
+    {
+      "channel": {
+        "border_hex": "911eb4",
+        "channel_id": "ch05",
+        "frequency_hz": 880
+      },
+      "first_segments": [
+        {
+          "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch05/segment-00000.ts",
+          "sha256": "7511f7287bb99223c522633d2b25144ee4374499727cf4d4a7f73218e800a315",
+          "size_bytes": 263952
+        },
+        {
+          "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch05/segment-00001.ts",
+          "sha256": "d91591e7c1fa88f1c606444b26582ca3df02fb95008c1cb405670be606641a4a",
+          "size_bytes": 260380
+        }
+      ],
+      "generator": {
+        "audio": "sine",
+        "audio_bitrate": "96k",
+        "audio_codec": "aac",
+        "audio_sample_rate": 48000,
+        "deterministic_note": "lavfi testsrc2 has no seed option in FFmpeg 9.1; channels are distinguished by border color and sine frequency.",
+        "duration_s": 360,
+        "gop_frames": 60,
+        "seed": null,
+        "source_segment_s": 2,
+        "video": "testsrc2",
+        "video_bitrate": "800k",
+        "video_codec": "libx264",
+        "video_rate": 30,
+        "video_size": "640x360"
+      },
+      "playlist_path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch05/index.m3u8",
+      "playlist_sha256": "90498474eb37e45d8961c65c6f355d2e9dbb5f4622e34f7cd49ddca63fcdba4d"
+    }
+  ]
+}

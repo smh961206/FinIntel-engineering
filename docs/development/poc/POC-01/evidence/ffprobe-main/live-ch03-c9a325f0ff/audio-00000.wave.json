@@ -1,0 +1,8 @@
+{
+  "path": "/private/tmp/finintel-poc01-full-20261213/data/recordings/live-ch03-c9a325f0ff/run-28e6e97f/audio-00000.wav",
+  "sample_rate": 16000,
+  "channels": 1,
+  "sample_width_bytes": 2,
+  "sample_count": 479216,
+  "duration_s": 29.951
+}

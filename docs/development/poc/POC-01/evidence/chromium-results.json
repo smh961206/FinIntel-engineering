@@ -1,0 +1,16 @@
+[
+  {
+    "status": "metadata",
+    "duration": "121.432",
+    "seekTarget": "15",
+    "received_at": "2026-12-13T11:09:57.112+00:00"
+  },
+  {
+    "status": "ready",
+    "duration": "121.432",
+    "seekTarget": "15",
+    "currentTime": "15",
+    "readyState": "4",
+    "received_at": "2026-12-13T11:09:57.270+00:00"
+  }
+]

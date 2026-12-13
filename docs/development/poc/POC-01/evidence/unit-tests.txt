@@ -1,0 +1,18 @@
+test_stable_wav_becomes_simulated_task_without_provider_call (test_asr_spool.AudioTaskSpoolTests.test_stable_wav_becomes_simulated_task_without_provider_call) ... ok
+test_all_subprocess_arguments_are_arrays (test_commands.CommandBuilderTests.test_all_subprocess_arguments_are_arrays) ... ok
+test_audio_output_is_16khz_mono_pcm16_and_30_seconds (test_commands.CommandBuilderTests.test_audio_output_is_16khz_mono_pcm16_and_30_seconds) ... ok
+test_source_channels_are_distinguishable (test_commands.CommandBuilderTests.test_source_channels_are_distinguishable) ... ok
+test_video_output_uses_stream_copy_and_keyframe_segments (test_commands.CommandBuilderTests.test_video_output_uses_stream_copy_and_keyframe_segments) ... ok
+test_closed_range (test_http_source.ByteRangeTests.test_closed_range) ... ok
+test_invalid_or_multi_range (test_http_source.ByteRangeTests.test_invalid_or_multi_range) ... ok
+test_open_range (test_http_source.ByteRangeTests.test_open_range) ... ok
+test_suffix_range (test_http_source.ByteRangeTests.test_suffix_range) ... ok
+test_empty (test_models.PercentileTests.test_empty) ... ok
+test_known_quantiles (test_models.PercentileTests.test_known_quantiles) ... ok
+test_active_processes_are_session_scoped (test_state.StateStoreTests.test_active_processes_are_session_scoped) ... ok
+test_run_process_segment_and_gap_round_trip (test_state.StateStoreTests.test_run_process_segment_and_gap_round_trip) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.020s
+
+OK

@@ -1,0 +1,38 @@
+{
+  "chromium": {
+    "ready": true,
+    "results": [
+      {
+        "duration": "121.432",
+        "received_at": "2026-12-13T11:09:57.112+00:00",
+        "seekTarget": "15",
+        "status": "metadata"
+      },
+      {
+        "currentTime": "15",
+        "duration": "121.432",
+        "readyState": "4",
+        "received_at": "2026-12-13T11:09:57.270+00:00",
+        "seekTarget": "15",
+        "status": "ready"
+      }
+    ],
+    "results_path": "/private/tmp/finintel-poc01-full-20261213/evidence/chromium-results.json",
+    "screenshot_exists": true,
+    "screenshot_path": "/private/tmp/finintel-poc01-full-20261213/evidence/chromium-seek.png"
+  },
+  "derivative": {
+    "exit_code": 0,
+    "output": "/private/tmp/finintel-poc01-full-20261213/playback/sample.mp4",
+    "size_bytes": 13683131
+  },
+  "page_path": "/private/tmp/finintel-poc01-full-20261213/browser/playback.html",
+  "page_url": "ephemeral loopback URL; recorded in chromium results",
+  "raw_range": {
+    "bytes_received": 1024,
+    "content_length": "1024",
+    "content_range": "bytes 0-1023/13683131",
+    "status": 206
+  },
+  "session_id": "live-ch01-27257247b2"
+}

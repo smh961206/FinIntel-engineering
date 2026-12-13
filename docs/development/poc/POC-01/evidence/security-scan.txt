@@ -1,0 +1,2 @@
+PASS: no shell=True, disabled TLS verification, private key, AWS key or OpenAI-style key in executable POC code/tests/scripts
+files_scanned=21

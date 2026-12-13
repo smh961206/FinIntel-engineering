@@ -1,0 +1,41 @@
+{
+  "disk_write_bytes_per_s": {
+    "avg": 1312057.730903274,
+    "max": 1888081.2867029887,
+    "p95": 1864811.243821023
+  },
+  "equivalent_cpu_cores": {
+    "avg": 0.606828947368421,
+    "max": 1.811,
+    "p95": 0.674
+  },
+  "ffmpeg_cpu_percent_sum": {
+    "avg": 60.6828947368421,
+    "max": 181.1,
+    "p95": 67.4
+  },
+  "ffmpeg_process_count_max": 15,
+  "ffmpeg_rss_bytes": {
+    "avg": 305881734.7368421,
+    "max": 369983488.0,
+    "p95": 337694720.0
+  },
+  "host_cpu_fraction": {
+    "avg": 0.07585361842105262,
+    "max": 0.226375,
+    "p95": 0.08425
+  },
+  "http_stats": {
+    "error_responses": 0,
+    "source_body_bytes": 185184284,
+    "total_body_bytes": 185184284,
+    "total_requests": 1510
+  },
+  "loopback_source_bytes_per_s": {
+    "avg": 1158107.0964725309,
+    "max": 1671196.6001967278,
+    "p95": 1449082.5400012124
+  },
+  "sample_count": 76,
+  "sample_interval_s": 2.0
+}

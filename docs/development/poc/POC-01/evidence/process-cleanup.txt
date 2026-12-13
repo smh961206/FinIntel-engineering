@@ -1,0 +1,2 @@
+resident_poc_processes= 0
+PASS: no residual FFmpeg, Supervisor, browser stage or headless Chrome process

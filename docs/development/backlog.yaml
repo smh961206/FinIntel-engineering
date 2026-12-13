@@ -23,7 +23,7 @@ tasks:
   - AT-002
   - AT-003
   approval: offline
-  status: not_started
+  status: in_progress
 - id: POC-02
   title: PG17及Procrastinate
   depends_on:

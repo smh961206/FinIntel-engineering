@@ -1,0 +1,136 @@
+{
+  "ffmpeg_exit_code": -9,
+  "ffmpeg_was_alive_at_end": false,
+  "isolation_passed": false,
+  "samples": [
+    {
+      "elapsed_s": 1.916196197271347e-06,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 0.5008273751009256,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 1.0021886660251766,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 1.5050853751599789,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 2.0095005410257727,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 2.5117116251494735,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 3.0143606660421938,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 3.5197360410820693,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 4.020470957970247,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 4.525862166192383,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 5.026315708179027,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 5.530378291150555,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 6.03177100000903,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 6.533131374977529,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 7.035506958141923,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 7.540876290993765,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 8.04628475010395,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 8.551133750006557,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 9.053547875024378,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 9.558388166129589,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 10.060175666119903,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 10.561564250150695,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 11.066990333143622,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    },
+    {
+      "elapsed_s": 11.568585375091061,
+      "ffmpeg_alive": true,
+      "video_bytes": 0
+    }
+  ],
+  "sink": {
+    "path": "/private/tmp/finintel-poc01-full-20261213/data/faults/multi-output-block-8c301762/blocked-audio.fifo",
+    "reader_consumes_bytes": false,
+    "reader_open": true
+  },
+  "stderr_path": "/private/tmp/finintel-poc01-full-20261213/data/faults/multi-output-block-8c301762/ffmpeg.stderr.log",
+  "video_growth_until_s": 1.916196197271347e-06,
+  "video_media_duration_s": 0,
+  "video_segment_count": 0
+}

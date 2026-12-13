@@ -1,0 +1,68 @@
+{
+  "active_processes_after_stop": [],
+  "first_child": {
+    "id": "2323caa7-ed80-4aa1-a5ab-ef3acf4d8c96",
+    "kind": "video",
+    "marker": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-supervisor-kill-91501a0faf/run-7c06b890",
+    "pgid": 51988,
+    "pid": 51988,
+    "run_id": "ef5ceab1-4251-41d0-a652-6f2aa9531f14",
+    "run_index": 0,
+    "session_id": "fault-supervisor-kill-91501a0faf",
+    "started_epoch": 1797159688.436796,
+    "status": "ACTIVE"
+  },
+  "first_worker_pid": 51986,
+  "old_child_alive_after_recovery": false,
+  "orphan_alive_after_supervisor_kill": true,
+  "orphan_recovery_passed": true,
+  "run_count": 2,
+  "runs": [
+    {
+      "ended_at": "2026-12-13T11:01:36.776+00:00",
+      "exit_code": null,
+      "id": "ef5ceab1-4251-41d0-a652-6f2aa9531f14",
+      "media_end_pts": 11.354,
+      "media_start_pts": 3.421,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-supervisor-kill-91501a0faf/run-7c06b890",
+      "reason": "ORPHAN_RECOVERED",
+      "run_index": 0,
+      "session_id": "fault-supervisor-kill-91501a0faf",
+      "started_at": "2026-12-13T11:01:28.431+00:00",
+      "status": "INTERRUPTED"
+    },
+    {
+      "ended_at": "2026-12-13T11:01:53.454+00:00",
+      "exit_code": 255,
+      "id": "124206d3-755e-4187-aa3e-4b31c1274473",
+      "media_end_pts": 27.354000000000003,
+      "media_start_pts": 11.421,
+      "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-supervisor-kill-91501a0faf/run-e9c8b702",
+      "reason": "REQUESTED_STOP",
+      "run_index": 1,
+      "session_id": "fault-supervisor-kill-91501a0faf",
+      "started_at": "2026-12-13T11:01:36.894+00:00",
+      "status": "STOPPED"
+    }
+  ],
+  "session_id": "fault-supervisor-kill-91501a0faf",
+  "session_validation": {
+    "audio_durations_s": [],
+    "audio_format_ok": true,
+    "audio_regular_30s_ok": true,
+    "audio_segment_count": 0,
+    "audio_tail_duration_s": null,
+    "audio_tail_lt_30s_ok": true,
+    "gap_count": 0,
+    "gap_durations_s": [],
+    "session_monotonic_ok": true,
+    "video_durations_s": [
+      7.933,
+      15.933000000000003
+    ],
+    "video_integrity_ok": true,
+    "video_keyframe_start_ok": true,
+    "video_segment_boundary_ok": false,
+    "video_segment_count": 2
+  }
+}

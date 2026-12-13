@@ -1,0 +1,52 @@
+{
+  "availability_latency_ms": {
+    "max": 309.538481,
+    "min": 29.778183,
+    "values": [
+      309.538481,
+      29.778183
+    ]
+  },
+  "ffmpeg_exit_code": 255,
+  "passed": true,
+  "provider_called": false,
+  "run_dir": "/tmp/finintel-poc01-asr-latency-20261213/data/faults/asr-availability-97834e49",
+  "tail_task_present": true,
+  "task_count": 2,
+  "tasks": [
+    {
+      "availability_latency_ms": 309.538481,
+      "available_at_utc": "2026-12-13T11:05:28.300+00:00",
+      "available_ns": 1797159928298464000,
+      "channels": 1,
+      "duration_s": 29.951,
+      "kind": "simulated_asr_task",
+      "path": "/tmp/finintel-poc01-asr-latency-20261213/data/faults/asr-availability-97834e49/audio-00000.wav",
+      "provider_called": false,
+      "sample_count": 479216,
+      "sample_rate": 16000,
+      "sealed_at_utc": "2026-12-13T11:05:28.300+00:00",
+      "sealed_mtime_ns": 1797159927988925519,
+      "sha256": "124c60597039ca0d2ddccc9f54d6fa50371eed3bf3a2251b123c21635823633d",
+      "size_bytes": 958510,
+      "task_id": "92c3d42b-b0aa-461f-b550-dbcadf5276e7"
+    },
+    {
+      "availability_latency_ms": 29.778183,
+      "available_at_utc": "2026-12-13T11:05:36.155+00:00",
+      "available_ns": 1797159936154650000,
+      "channels": 1,
+      "duration_s": 6.0596875,
+      "kind": "simulated_asr_task",
+      "path": "/tmp/finintel-poc01-asr-latency-20261213/data/faults/asr-availability-97834e49/audio-00001.wav",
+      "provider_called": false,
+      "sample_count": 96955,
+      "sample_rate": 16000,
+      "sealed_at_utc": "2026-12-13T11:05:36.155+00:00",
+      "sealed_mtime_ns": 1797159936124871817,
+      "sha256": "8a2596b1e06c03e8c17a751d48917a925667e3e6395cabdcf0673c934ea2b2c5",
+      "size_bytes": 193988,
+      "task_id": "817fcec0-c097-44a8-8b73-795405f8c416"
+    }
+  ]
+}

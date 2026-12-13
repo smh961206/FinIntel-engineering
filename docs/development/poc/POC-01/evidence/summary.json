@@ -1,0 +1,1334 @@
+{
+  "authorization": {
+    "loopback_only": true,
+    "paid_api_calls": false,
+    "real_asr_calls": false,
+    "real_platform_calls": false,
+    "synthetic_media_only": true,
+    "tls_verification_disabled": false
+  },
+  "baseline_commit": "89c0579",
+  "child_kill": {
+    "killed_pid": 51987,
+    "recovery_events": [
+      {
+        "id": 6,
+        "kind": "PARTIAL_MKV_RECOVERED",
+        "occurred_at": "2026-12-13T11:01:35.604+00:00",
+        "payload": {
+          "detail": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-child-kill-ac80c852ee/ffprobe/video-00000.recovery.json",
+          "recovered": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-child-kill-ac80c852ee/run-c6be1aa1/video-00000.recovered.mkv",
+          "source": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-child-kill-ac80c852ee/run-c6be1aa1/video-00000.mkv"
+        },
+        "run_id": "9d0caa16-2f8c-435e-8157-1916e59066a7",
+        "session_id": "fault-child-kill-ac80c852ee"
+      }
+    ],
+    "restart_passed": true,
+    "run_count": 2,
+    "runs": [
+      {
+        "ended_at": "2026-12-13T11:01:35.504+00:00",
+        "exit_code": -9,
+        "id": "9d0caa16-2f8c-435e-8157-1916e59066a7",
+        "media_end_pts": 7.688000000000001,
+        "media_start_pts": 3.421,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-child-kill-ac80c852ee/run-c6be1aa1",
+        "reason": "EXIT_-9",
+        "run_index": 0,
+        "session_id": "fault-child-kill-ac80c852ee",
+        "started_at": "2026-12-13T11:01:28.388+00:00",
+        "status": "INTERRUPTED"
+      },
+      {
+        "ended_at": "2026-12-13T11:01:50.124+00:00",
+        "exit_code": 255,
+        "id": "3cd92103-3a37-4d02-ba5b-3619668193e8",
+        "media_end_pts": 23.354000000000003,
+        "media_start_pts": 11.421,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-child-kill-ac80c852ee/run-e986476e",
+        "reason": "REQUESTED_STOP",
+        "run_index": 1,
+        "session_id": "fault-child-kill-ac80c852ee",
+        "started_at": "2026-12-13T11:01:37.716+00:00",
+        "status": "STOPPED"
+      }
+    ],
+    "session_id": "fault-child-kill-ac80c852ee",
+    "validation": {
+      "audio_durations_s": [],
+      "audio_format_ok": true,
+      "audio_regular_30s_ok": true,
+      "audio_segment_count": 0,
+      "audio_tail_duration_s": null,
+      "audio_tail_lt_30s_ok": true,
+      "gap_count": 1,
+      "gap_durations_s": [
+        3.7329999999999988
+      ],
+      "overlap_count": 0,
+      "overlap_durations_s": [],
+      "session_monotonic_ok": true,
+      "video_durations_s": [
+        4.267,
+        11.933000000000003
+      ],
+      "video_integrity_ok": true,
+      "video_keyframe_start_ok": true,
+      "video_segment_boundary_ok": false,
+      "video_segment_count": 2
+    }
+  },
+  "conclusions": {
+    "audio_16k_mono_pcm16_30s": {
+      "evidence": "按实际样本数验证常规30秒片与最后不足30秒尾片。",
+      "status": "PASS"
+    },
+    "audio_bypass_isolation": {
+      "evidence": "同一 FFmpeg 多输出在音频 FIFO 输出阻塞时未隔离；独立监督音频旁路在阻塞时录像持续。建议选择独立旁路进程。",
+      "status": "PARTIAL_PASS"
+    },
+    "failure_recovery": {
+      "evidence": "FFmpeg kill、网络断流、Supervisor kill/孤儿清理及异常MKV恢复已验证；未执行真实容器重启，不能将容器生命周期记为PASS。",
+      "status": "PARTIAL_PASS"
+    },
+    "five_stream_isolation": {
+      "evidence": "5路独立 run/segment，模拟后处理 SIGSTOP 期间继续录制。",
+      "status": "PASS"
+    },
+    "media_seal_to_simulated_asr_task": {
+      "evidence": "稳定 WAV 校验、内容哈希和模拟任务 spool 使用原子 rename；不调用真实 ASR。",
+      "status": "PASS"
+    },
+    "mkv_stream_copy_keyframe_segments": {
+      "evidence": "5路并发，MKV stream copy，首包关键帧，60秒目标边界。",
+      "status": "PASS"
+    },
+    "playback_and_seek": {
+      "evidence": "派生 MP4、HTTP Range 206、本机 Google Chrome 元数据/seek。",
+      "status": "PASS"
+    }
+  },
+  "concurrent_capture": {
+    "channels": [
+      "ch01",
+      "ch02",
+      "ch03",
+      "ch04",
+      "ch05"
+    ],
+    "ended_at": "2026-12-13T10:57:13.191+00:00",
+    "postprocessor_block": {
+      "marker_exists": true,
+      "observed_s": 14.82413125038147,
+      "pid": 50805,
+      "resumed_exit_code": 0,
+      "state_during_block": "Ts"
+    },
+    "recording_during_block_ok": true,
+    "resource_summary": {
+      "disk_write_bytes_per_s": {
+        "avg": 1312057.730903274,
+        "max": 1888081.2867029887,
+        "p95": 1864811.243821023
+      },
+      "equivalent_cpu_cores": {
+        "avg": 0.606828947368421,
+        "max": 1.811,
+        "p95": 0.674
+      },
+      "ffmpeg_cpu_percent_sum": {
+        "avg": 60.6828947368421,
+        "max": 181.1,
+        "p95": 67.4
+      },
+      "ffmpeg_process_count_max": 15,
+      "ffmpeg_rss_bytes": {
+        "avg": 305881734.7368421,
+        "max": 369983488.0,
+        "p95": 337694720.0
+      },
+      "host_cpu_fraction": {
+        "avg": 0.07585361842105262,
+        "max": 0.226375,
+        "p95": 0.08425
+      },
+      "http_stats": {
+        "error_responses": 0,
+        "source_body_bytes": 185184284,
+        "total_body_bytes": 185184284,
+        "total_requests": 1510
+      },
+      "loopback_source_bytes_per_s": {
+        "avg": 1158107.0964725309,
+        "max": 1671196.6001967278,
+        "p95": 1449082.5400012124
+      },
+      "sample_count": 76,
+      "sample_interval_s": 2.0
+    },
+    "session_validation": {
+      "ch01": {
+        "audio_durations_s": [
+          29.951,
+          30.016,
+          29.994625,
+          29.9946875,
+          28.0756875
+        ],
+        "audio_format_ok": true,
+        "audio_regular_30s_ok": true,
+        "audio_segment_count": 5,
+        "audio_tail_duration_s": 28.0756875,
+        "audio_tail_lt_30s_ok": true,
+        "gap_count": 0,
+        "gap_durations_s": [],
+        "overlap_count": 0,
+        "overlap_durations_s": [],
+        "session_monotonic_ok": true,
+        "video_durations_s": [
+          60.0,
+          60.00000000000001,
+          27.93299999999998
+        ],
+        "video_integrity_ok": true,
+        "video_keyframe_start_ok": true,
+        "video_segment_boundary_ok": true,
+        "video_segment_count": 3
+      },
+      "ch02": {
+        "audio_durations_s": [
+          29.951,
+          30.016,
+          29.994625,
+          29.9946875,
+          29.9946875,
+          0.0863125
+        ],
+        "audio_format_ok": true,
+        "audio_regular_30s_ok": true,
+        "audio_segment_count": 6,
+        "audio_tail_duration_s": 0.0863125,
+        "audio_tail_lt_30s_ok": true,
+        "gap_count": 0,
+        "gap_durations_s": [],
+        "overlap_count": 0,
+        "overlap_durations_s": [],
+        "session_monotonic_ok": true,
+        "video_durations_s": [
+          60.0,
+          60.00000000000001,
+          29.93299999999998
+        ],
+        "video_integrity_ok": true,
+        "video_keyframe_start_ok": true,
+        "video_segment_boundary_ok": true,
+        "video_segment_count": 3
+      },
+      "ch03": {
+        "audio_durations_s": [
+          29.951,
+          30.016,
+          29.994625,
+          29.9946875,
+          29.9946875,
+          2.0703125
+        ],
+        "audio_format_ok": true,
+        "audio_regular_30s_ok": true,
+        "audio_segment_count": 6,
+        "audio_tail_duration_s": 2.0703125,
+        "audio_tail_lt_30s_ok": true,
+        "gap_count": 0,
+        "gap_durations_s": [],
+        "overlap_count": 0,
+        "overlap_durations_s": [],
+        "session_monotonic_ok": true,
+        "video_durations_s": [
+          60.0,
+          60.00000000000001,
+          31.93299999999998
+        ],
+        "video_integrity_ok": true,
+        "video_keyframe_start_ok": true,
+        "video_segment_boundary_ok": true,
+        "video_segment_count": 3
+      },
+      "ch04": {
+        "audio_durations_s": [
+          29.951,
+          30.016,
+          29.994625,
+          29.9946875,
+          29.9946875,
+          4.0756875
+        ],
+        "audio_format_ok": true,
+        "audio_regular_30s_ok": true,
+        "audio_segment_count": 6,
+        "audio_tail_duration_s": 4.0756875,
+        "audio_tail_lt_30s_ok": true,
+        "gap_count": 0,
+        "gap_durations_s": [],
+        "overlap_count": 0,
+        "overlap_durations_s": [],
+        "session_monotonic_ok": true,
+        "video_durations_s": [
+          60.0,
+          60.00000000000001,
+          33.93299999999998
+        ],
+        "video_integrity_ok": true,
+        "video_keyframe_start_ok": true,
+        "video_segment_boundary_ok": true,
+        "video_segment_count": 3
+      },
+      "ch05": {
+        "audio_durations_s": [
+          29.951,
+          30.016,
+          29.994625,
+          29.9946875,
+          29.9946875,
+          6.081
+        ],
+        "audio_format_ok": true,
+        "audio_regular_30s_ok": true,
+        "audio_segment_count": 6,
+        "audio_tail_duration_s": 6.081,
+        "audio_tail_lt_30s_ok": true,
+        "gap_count": 0,
+        "gap_durations_s": [],
+        "overlap_count": 0,
+        "overlap_durations_s": [],
+        "session_monotonic_ok": true,
+        "video_durations_s": [
+          60.0,
+          60.00000000000001,
+          35.93299999999998
+        ],
+        "video_integrity_ok": true,
+        "video_keyframe_start_ok": true,
+        "video_segment_boundary_ok": true,
+        "video_segment_count": 3
+      }
+    },
+    "sessions": {
+      "ch01": "live-ch01-27257247b2",
+      "ch02": "live-ch02-a60b12a4af",
+      "ch03": "live-ch03-c9a325f0ff",
+      "ch04": "live-ch04-bf9db8b513",
+      "ch05": "live-ch05-fc86ec5606"
+    },
+    "started_at": "2026-12-13T10:54:37.373+00:00",
+    "wall_duration_s": 155.81816029548645
+  },
+  "environment": {
+    "authorization": {
+      "loopback_only": true,
+      "paid_api_calls": false,
+      "real_asr_calls": false,
+      "real_platform_calls": false,
+      "synthetic_media_only": true,
+      "tls_verification_disabled": false
+    },
+    "captured_at": "2026-12-13T10:54:33.535+00:00",
+    "chrome": {
+      "command": [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "--version"
+      ],
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "Google Chrome 158.0.8127.108"
+    },
+    "ffmpeg": {
+      "command": [
+        "ffmpeg",
+        "-version"
+      ],
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers\nbuilt with Apple clang version 21.0.0 (clang-2100.4.1.1)\nconfiguration: --prefix=/opt/homebrew/Cellar/ffmpeg/9.1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gpl --enable-libsvtav1 --enable-libopus --enable-libx264 --enable-libmp3lame --enable-libdav1d --enable-libvmaf --enable-libvpx --enable-libx265 --enable-openssl --enable-videotoolbox --enable-audiotoolbox --disable-libxcb --disable-xlib --enable-neon\nlibavutil      61. 19.100 / 61. 19.100\nlibavcodec     63. 24.100 / 63. 24.100\nlibavformat    63. 16.100 / 63. 16.100\nlibavdevice    63.  5.100 / 63.  5.100\nlibavfilter    12.  8.100 / 12.  8.100\nlibswscale     10.  5.100 / 10.  5.100\nlibswresample   7.  6.100 /  7.  6.100\n\nExiting with exit code 0"
+    },
+    "ffprobe": {
+      "command": [
+        "ffprobe",
+        "-version"
+      ],
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "ffprobe version 9.1 Copyright (c) 2007-2026 the FFmpeg developers\nbuilt with Apple clang version 21.0.0 (clang-2100.4.1.1)\nconfiguration: --prefix=/opt/homebrew/Cellar/ffmpeg/9.1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gpl --enable-libsvtav1 --enable-libopus --enable-libx264 --enable-libmp3lame --enable-libdav1d --enable-libvmaf --enable-libvpx --enable-libx265 --enable-openssl --enable-videotoolbox --enable-audiotoolbox --disable-libxcb --disable-xlib --enable-neon\nlibavutil      61. 19.100 / 61. 19.100\nlibavcodec     63. 24.100 / 63. 24.100\nlibavformat    63. 16.100 / 63. 16.100\nlibavdevice    63.  5.100 / 63.  5.100\nlibavfilter    12.  8.100 / 12.  8.100\nlibswscale     10.  5.100 / 10.  5.100\nlibswresample   7.  6.100 /  7.  6.100"
+    },
+    "git": {
+      "command": [
+        "git",
+        "rev-parse",
+        "HEAD"
+      ],
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "89c0579d6894e9df05e879b9ffee5a1266de35ac"
+    },
+    "git_status": {
+      "command": [
+        "git",
+        "status",
+        "--short"
+      ],
+      "exit_code": 0,
+      "stderr": "",
+      "stdout": "M ../../.gitignore\n M ../../docs/development/backlog.yaml\n M ../../docs/development/progress.yaml\n?? ../../docs/development/poc/POC-02/\n?? ./\n?? ../POC-02/\n?? ../../scripts/poc01_reproduce.sh"
+    },
+    "host": {
+      "cpu_count": 8,
+      "machine": "arm64",
+      "memory_bytes": 17179869184,
+      "platform": "macOS-26.7.3-arm64-arm-64bit",
+      "processor": "arm",
+      "python": "3.12.12",
+      "workspace_free_bytes": 230207868928
+    },
+    "timezone": "Asia/Shanghai"
+  },
+  "executed_at": "2026-12-13T10:57:13.191+00:00",
+  "fixture_manifest": {
+    "captured_at": "2026-12-13T10:54:37.367+00:00",
+    "fixtures": [
+      {
+        "channel": {
+          "border_hex": "e6194b",
+          "channel_id": "ch01",
+          "frequency_hz": 440
+        },
+        "first_segments": [
+          {
+            "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch01/segment-00000.ts",
+            "sha256": "348283800698bd943ccfd9149981b8f44c5a49314f472445c5fc0a9ca54df014",
+            "size_bytes": 264328
+          },
+          {
+            "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch01/segment-00001.ts",
+            "sha256": "31c72d263080a42b4063dcb8083c664bd9cc15894e6c0b5eee525a5972c9d8e2",
+            "size_bytes": 260944
+          }
+        ],
+        "generator": {
+          "audio": "sine",
+          "audio_bitrate": "96k",
+          "audio_codec": "aac",
+          "audio_sample_rate": 48000,
+          "deterministic_note": "lavfi testsrc2 has no seed option in FFmpeg 9.1; channels are distinguished by border color and sine frequency.",
+          "duration_s": 360,
+          "gop_frames": 60,
+          "seed": null,
+          "source_segment_s": 2,
+          "video": "testsrc2",
+          "video_bitrate": "800k",
+          "video_codec": "libx264",
+          "video_rate": 30,
+          "video_size": "640x360"
+        },
+        "playlist_path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch01/index.m3u8",
+        "playlist_sha256": "90498474eb37e45d8961c65c6f355d2e9dbb5f4622e34f7cd49ddca63fcdba4d"
+      },
+      {
+        "channel": {
+          "border_hex": "3cb44b",
+          "channel_id": "ch02",
+          "frequency_hz": 554
+        },
+        "first_segments": [
+          {
+            "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch02/segment-00000.ts",
+            "sha256": "feeb6487cad08b50c9f5bf447e8a45e6cdd4307562c2e8e3cef45b5100f27c57",
+            "size_bytes": 265080
+          },
+          {
+            "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch02/segment-00001.ts",
+            "sha256": "4c26b22169d793b70c9d84707ec8a204f6b1da547d9206e483d4cf3c05c7f8ec",
+            "size_bytes": 260568
+          }
+        ],
+        "generator": {
+          "audio": "sine",
+          "audio_bitrate": "96k",
+          "audio_codec": "aac",
+          "audio_sample_rate": 48000,
+          "deterministic_note": "lavfi testsrc2 has no seed option in FFmpeg 9.1; channels are distinguished by border color and sine frequency.",
+          "duration_s": 360,
+          "gop_frames": 60,
+          "seed": null,
+          "source_segment_s": 2,
+          "video": "testsrc2",
+          "video_bitrate": "800k",
+          "video_codec": "libx264",
+          "video_rate": 30,
+          "video_size": "640x360"
+        },
+        "playlist_path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch02/index.m3u8",
+        "playlist_sha256": "90498474eb37e45d8961c65c6f355d2e9dbb5f4622e34f7cd49ddca63fcdba4d"
+      },
+      {
+        "channel": {
+          "border_hex": "4363d8",
+          "channel_id": "ch03",
+          "frequency_hz": 659
+        },
+        "first_segments": [
+          {
+            "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch03/segment-00000.ts",
+            "sha256": "4fed61a93e0171d34639ce24b0096998c3cc397779b4d8d712af4a00c4c6f6d7",
+            "size_bytes": 264328
+          },
+          {
+            "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch03/segment-00001.ts",
+            "sha256": "a9b68e50f9d3032c2ca52bffeac8ebc17fddce143b672039fa043b5fe972f2f1",
+            "size_bytes": 260380
+          }
+        ],
+        "generator": {
+          "audio": "sine",
+          "audio_bitrate": "96k",
+          "audio_codec": "aac",
+          "audio_sample_rate": 48000,
+          "deterministic_note": "lavfi testsrc2 has no seed option in FFmpeg 9.1; channels are distinguished by border color and sine frequency.",
+          "duration_s": 360,
+          "gop_frames": 60,
+          "seed": null,
+          "source_segment_s": 2,
+          "video": "testsrc2",
+          "video_bitrate": "800k",
+          "video_codec": "libx264",
+          "video_rate": 30,
+          "video_size": "640x360"
+        },
+        "playlist_path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch03/index.m3u8",
+        "playlist_sha256": "90498474eb37e45d8961c65c6f355d2e9dbb5f4622e34f7cd49ddca63fcdba4d"
+      },
+      {
+        "channel": {
+          "border_hex": "f58231",
+          "channel_id": "ch04",
+          "frequency_hz": 784
+        },
+        "first_segments": [
+          {
+            "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch04/segment-00000.ts",
+            "sha256": "8faf8e789d41c628bcfa1d3c875b96d229145f5f60e190ed223df773fa3c2aab",
+            "size_bytes": 263764
+          },
+          {
+            "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch04/segment-00001.ts",
+            "sha256": "396c6192d68de12d41824e88ba178f7c0e1aa391f3e2df722f69d2ed5900ce2b",
+            "size_bytes": 260568
+          }
+        ],
+        "generator": {
+          "audio": "sine",
+          "audio_bitrate": "96k",
+          "audio_codec": "aac",
+          "audio_sample_rate": 48000,
+          "deterministic_note": "lavfi testsrc2 has no seed option in FFmpeg 9.1; channels are distinguished by border color and sine frequency.",
+          "duration_s": 360,
+          "gop_frames": 60,
+          "seed": null,
+          "source_segment_s": 2,
+          "video": "testsrc2",
+          "video_bitrate": "800k",
+          "video_codec": "libx264",
+          "video_rate": 30,
+          "video_size": "640x360"
+        },
+        "playlist_path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch04/index.m3u8",
+        "playlist_sha256": "90498474eb37e45d8961c65c6f355d2e9dbb5f4622e34f7cd49ddca63fcdba4d"
+      },
+      {
+        "channel": {
+          "border_hex": "911eb4",
+          "channel_id": "ch05",
+          "frequency_hz": 880
+        },
+        "first_segments": [
+          {
+            "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch05/segment-00000.ts",
+            "sha256": "7511f7287bb99223c522633d2b25144ee4374499727cf4d4a7f73218e800a315",
+            "size_bytes": 263952
+          },
+          {
+            "path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch05/segment-00001.ts",
+            "sha256": "d91591e7c1fa88f1c606444b26582ca3df02fb95008c1cb405670be606641a4a",
+            "size_bytes": 260380
+          }
+        ],
+        "generator": {
+          "audio": "sine",
+          "audio_bitrate": "96k",
+          "audio_codec": "aac",
+          "audio_sample_rate": 48000,
+          "deterministic_note": "lavfi testsrc2 has no seed option in FFmpeg 9.1; channels are distinguished by border color and sine frequency.",
+          "duration_s": 360,
+          "gop_frames": 60,
+          "seed": null,
+          "source_segment_s": 2,
+          "video": "testsrc2",
+          "video_bitrate": "800k",
+          "video_codec": "libx264",
+          "video_rate": 30,
+          "video_size": "640x360"
+        },
+        "playlist_path": "/private/tmp/finintel-poc01-full-20261213/data/sources/ch05/index.m3u8",
+        "playlist_sha256": "90498474eb37e45d8961c65c6f355d2e9dbb5f4622e34f7cd49ddca63fcdba4d"
+      }
+    ]
+  },
+  "independent_audio_block": {
+    "audio_sink": {
+      "path": "/private/tmp/finintel-poc01-full-20261213/data/faults/audio-block-ab75e9db.fifo",
+      "reader_consumes_bytes": false,
+      "reader_open": true
+    },
+    "audio_writer_alive_during_block": true,
+    "isolation_passed": true,
+    "session_id": "fault-audio-block-732e9e051d",
+    "validation": {
+      "audio_durations_s": [],
+      "audio_format_ok": true,
+      "audio_regular_30s_ok": true,
+      "audio_segment_count": 0,
+      "audio_tail_duration_s": null,
+      "audio_tail_lt_30s_ok": true,
+      "gap_count": 0,
+      "gap_durations_s": [],
+      "overlap_count": 0,
+      "overlap_durations_s": [],
+      "session_monotonic_ok": true,
+      "video_durations_s": [
+        17.932999999999993
+      ],
+      "video_integrity_ok": true,
+      "video_keyframe_start_ok": true,
+      "video_segment_boundary_ok": true,
+      "video_segment_count": 1
+    },
+    "video_alive_after_block_s": true,
+    "video_pid": 51418,
+    "video_runs": [
+      {
+        "ended_at": "2026-12-13T10:57:50.388+00:00",
+        "exit_code": 255,
+        "id": "972fa466-58da-4586-bbf8-54ae9801c2b6",
+        "media_end_pts": 195.35399999999998,
+        "media_start_pts": 177.421,
+        "output_dir": "/private/tmp/finintel-poc01-full-20261213/data/recordings/fault-audio-block-732e9e051d/run-05f0e733",
+        "reason": "REQUESTED_STOP",
+        "run_index": 0,
+        "session_id": "fault-audio-block-732e9e051d",
+        "started_at": "2026-12-13T10:57:35.782+00:00",
+        "status": "STOPPED"
+      }
+    ]
+  },
+  "multi_output_block": {
+    "ffmpeg_exit_code": -9,
+    "ffmpeg_was_alive_at_end": false,
+    "isolation_passed": false,
+    "samples": [
+      {
+        "elapsed_s": 1.916196197271347e-06,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 0.5008273751009256,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 1.0021886660251766,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 1.5050853751599789,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 2.0095005410257727,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 2.5117116251494735,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 3.0143606660421938,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 3.5197360410820693,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 4.020470957970247,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 4.525862166192383,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 5.026315708179027,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 5.530378291150555,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 6.03177100000903,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 6.533131374977529,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 7.035506958141923,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 7.540876290993765,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 8.04628475010395,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 8.551133750006557,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 9.053547875024378,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 9.558388166129589,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 10.060175666119903,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 10.561564250150695,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 11.066990333143622,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      },
+      {
+        "elapsed_s": 11.568585375091061,
+        "ffmpeg_alive": true,
+        "video_bytes": 0
+      }
+    ],
+    "sink": {
+      "path": "/private/tmp/finintel-poc01-full-20261213/data/faults/multi-output-block-8c301762/blocked-audio.fifo",
+      "reader_consumes_bytes": false,
+      "reader_open": true
+    },
+    "stderr_path": "/private/tmp/finintel-poc01-full-20261213/data/faults/multi-output-block-8c301762/ffmpeg.stderr.log",
+    "video_growth_until_s": 1.916196197271347e-06,
+    "video_media_duration_s": 0,
+    "video_segment_count": 0
+  },
+  "network_outage": {
+    "gap_mapping_passed": true,
+    "gaps": [
+      {
+        "created_at": "2026-12-13T11:10:09.828+00:00",
+        "duration_s": 14.0,
+        "end_session_s": 22.0,
+        "id": "997c08db-e5b1-40d4-9165-ed9451554afa",
+        "next_run_id": "cf905ce2-ae11-42aa-adf6-7e674379bf03",
+        "next_segment_id": "c0d253a8-338b-4eeb-8347-5d0122e9719e",
+        "precision": "measured_source_pts",
+        "previous_run_id": "219b4609-85c8-4c35-aa3b-5417d6c5894d",
+        "previous_segment_id": "90c50ab9-3f16-4109-ab7c-f661844e051c",
+        "reason": "EXIT_ZERO->REQUESTED_STOP",
+        "session_id": "fault-network-31d55ba6c5",
+        "start_session_s": 8.0
+      }
+    ],
+    "outage_duration_s": 14.014170169830322,
+    "outage_ended_at": "2026-12-13T11:02:14.995+00:00",
+    "outage_started_at": "2026-12-13T11:02:00.981+00:00",
+    "run_count": 7,
+    "runs": [
+      {
+        "ended_at": "2026-12-13T11:02:02.065+00:00",
+        "exit_code": 0,
+        "id": "219b4609-85c8-4c35-aa3b-5417d6c5894d",
+        "media_end_pts": 35.421,
+        "media_start_pts": 27.421,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-d8e38a25",
+        "reason": "EXIT_ZERO",
+        "run_index": 0,
+        "session_id": "fault-network-31d55ba6c5",
+        "started_at": "2026-12-13T11:01:53.861+00:00",
+        "status": "INTERRUPTED"
+      },
+      {
+        "ended_at": "2026-12-13T11:02:04.475+00:00",
+        "exit_code": 8,
+        "id": "01f5a11e-6ffc-40dc-9511-5debdb633ea2",
+        "media_end_pts": null,
+        "media_start_pts": null,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-6ffb6689",
+        "reason": "EXIT_8",
+        "run_index": 1,
+        "session_id": "fault-network-31d55ba6c5",
+        "started_at": "2026-12-13T11:02:04.203+00:00",
+        "status": "INTERRUPTED"
+      },
+      {
+        "ended_at": "2026-12-13T11:02:06.761+00:00",
+        "exit_code": 8,
+        "id": "3a06f0ac-5a79-4055-9856-4071819729b6",
+        "media_end_pts": null,
+        "media_start_pts": null,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-842064fa",
+        "reason": "EXIT_8",
+        "run_index": 2,
+        "session_id": "fault-network-31d55ba6c5",
+        "started_at": "2026-12-13T11:02:06.486+00:00",
+        "status": "INTERRUPTED"
+      },
+      {
+        "ended_at": "2026-12-13T11:02:09.046+00:00",
+        "exit_code": 8,
+        "id": "523c1403-d1cf-4666-9a15-b88822757a4f",
+        "media_end_pts": null,
+        "media_start_pts": null,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-8c43d6db",
+        "reason": "EXIT_8",
+        "run_index": 3,
+        "session_id": "fault-network-31d55ba6c5",
+        "started_at": "2026-12-13T11:02:08.774+00:00",
+        "status": "INTERRUPTED"
+      },
+      {
+        "ended_at": "2026-12-13T11:02:11.326+00:00",
+        "exit_code": 8,
+        "id": "aad28d11-1e4b-4ccb-8247-e8f64e179d13",
+        "media_end_pts": null,
+        "media_start_pts": null,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-4f2b76f8",
+        "reason": "EXIT_8",
+        "run_index": 4,
+        "session_id": "fault-network-31d55ba6c5",
+        "started_at": "2026-12-13T11:02:11.053+00:00",
+        "status": "INTERRUPTED"
+      },
+      {
+        "ended_at": "2026-12-13T11:02:13.607+00:00",
+        "exit_code": 8,
+        "id": "ba08c5bc-8c4c-46ce-b126-92f499c29a2f",
+        "media_end_pts": null,
+        "media_start_pts": null,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-4f69d3f4",
+        "reason": "EXIT_8",
+        "run_index": 5,
+        "session_id": "fault-network-31d55ba6c5",
+        "started_at": "2026-12-13T11:02:13.339+00:00",
+        "status": "INTERRUPTED"
+      },
+      {
+        "ended_at": "2026-12-13T11:02:33.893+00:00",
+        "exit_code": 255,
+        "id": "cf905ce2-ae11-42aa-adf6-7e674379bf03",
+        "media_end_pts": 67.354,
+        "media_start_pts": 49.421,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-network-31d55ba6c5/run-f351dd6c",
+        "reason": "REQUESTED_STOP",
+        "run_index": 6,
+        "session_id": "fault-network-31d55ba6c5",
+        "started_at": "2026-12-13T11:02:15.615+00:00",
+        "status": "STOPPED"
+      }
+    ],
+    "session_id": "fault-network-31d55ba6c5",
+    "validation": {
+      "audio_durations_s": [],
+      "audio_format_ok": true,
+      "audio_regular_30s_ok": true,
+      "audio_segment_count": 0,
+      "audio_tail_duration_s": null,
+      "audio_tail_lt_30s_ok": true,
+      "gap_count": 1,
+      "gap_durations_s": [
+        14.0
+      ],
+      "overlap_count": 0,
+      "overlap_durations_s": [],
+      "session_monotonic_ok": true,
+      "video_durations_s": [
+        8.0,
+        17.933
+      ],
+      "video_integrity_ok": true,
+      "video_keyframe_start_ok": true,
+      "video_segment_boundary_ok": false,
+      "video_segment_count": 2
+    }
+  },
+  "not_tested": [
+    "真实直播平台协议、鉴权、签名URL和平台限流",
+    "真实ASR接口和计费",
+    "真实容器 stop/start 重启",
+    "72小时长跑"
+  ],
+  "playback": {
+    "chromium": {
+      "ready": true,
+      "results": [
+        {
+          "duration": "121.432",
+          "received_at": "2026-12-13T11:09:57.112+00:00",
+          "seekTarget": "15",
+          "status": "metadata"
+        },
+        {
+          "currentTime": "15",
+          "duration": "121.432",
+          "readyState": "4",
+          "received_at": "2026-12-13T11:09:57.270+00:00",
+          "seekTarget": "15",
+          "status": "ready"
+        }
+      ],
+      "results_path": "/private/tmp/finintel-poc01-full-20261213/evidence/chromium-results.json",
+      "screenshot_exists": true,
+      "screenshot_path": "/private/tmp/finintel-poc01-full-20261213/evidence/chromium-seek.png"
+    },
+    "derivative": {
+      "exit_code": 0,
+      "output": "/private/tmp/finintel-poc01-full-20261213/playback/sample.mp4",
+      "size_bytes": 13683131
+    },
+    "page_path": "/private/tmp/finintel-poc01-full-20261213/browser/playback.html",
+    "page_url": "ephemeral loopback URL; recorded in chromium results",
+    "raw_range": {
+      "bytes_received": 1024,
+      "content_length": "1024",
+      "content_range": "bytes 0-1023/13683131",
+      "status": 206
+    },
+    "session_id": "live-ch01-27257247b2"
+  },
+  "poc_id": "POC-01",
+  "simulated_asr_availability": {
+    "availability_latency_ms": {
+      "max": 309.538481,
+      "min": 29.778183,
+      "values": [
+        309.538481,
+        29.778183
+      ]
+    },
+    "ffmpeg_exit_code": 255,
+    "passed": true,
+    "provider_called": false,
+    "run_dir": "/tmp/finintel-poc01-asr-latency-20261213/data/faults/asr-availability-97834e49",
+    "tail_task_present": true,
+    "task_count": 2,
+    "tasks": [
+      {
+        "availability_latency_ms": 309.538481,
+        "available_at_utc": "2026-12-13T11:05:28.300+00:00",
+        "available_ns": 1797159928298464000,
+        "channels": 1,
+        "duration_s": 29.951,
+        "kind": "simulated_asr_task",
+        "path": "/tmp/finintel-poc01-asr-latency-20261213/data/faults/asr-availability-97834e49/audio-00000.wav",
+        "provider_called": false,
+        "sample_count": 479216,
+        "sample_rate": 16000,
+        "sealed_at_utc": "2026-12-13T11:05:28.300+00:00",
+        "sealed_mtime_ns": 1797159927988925519,
+        "sha256": "124c60597039ca0d2ddccc9f54d6fa50371eed3bf3a2251b123c21635823633d",
+        "size_bytes": 958510,
+        "task_id": "92c3d42b-b0aa-461f-b550-dbcadf5276e7"
+      },
+      {
+        "availability_latency_ms": 29.778183,
+        "available_at_utc": "2026-12-13T11:05:36.155+00:00",
+        "available_ns": 1797159936154650000,
+        "channels": 1,
+        "duration_s": 6.0596875,
+        "kind": "simulated_asr_task",
+        "path": "/tmp/finintel-poc01-asr-latency-20261213/data/faults/asr-availability-97834e49/audio-00001.wav",
+        "provider_called": false,
+        "sample_count": 96955,
+        "sample_rate": 16000,
+        "sealed_at_utc": "2026-12-13T11:05:36.155+00:00",
+        "sealed_mtime_ns": 1797159936124871817,
+        "sha256": "8a2596b1e06c03e8c17a751d48917a925667e3e6395cabdcf0673c934ea2b2c5",
+        "size_bytes": 193988,
+        "task_id": "817fcec0-c097-44a8-8b73-795405f8c416"
+      }
+    ]
+  },
+  "supervisor_orphan": {
+    "active_processes_after_stop": [],
+    "first_child": {
+      "id": "2323caa7-ed80-4aa1-a5ab-ef3acf4d8c96",
+      "kind": "video",
+      "marker": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-supervisor-kill-91501a0faf/run-7c06b890",
+      "pgid": 51988,
+      "pid": 51988,
+      "run_id": "ef5ceab1-4251-41d0-a652-6f2aa9531f14",
+      "run_index": 0,
+      "session_id": "fault-supervisor-kill-91501a0faf",
+      "started_epoch": 1797159688.436796,
+      "status": "ACTIVE"
+    },
+    "first_worker_pid": 51986,
+    "old_child_alive_after_recovery": false,
+    "orphan_alive_after_supervisor_kill": true,
+    "orphan_recovery_passed": true,
+    "run_count": 2,
+    "runs": [
+      {
+        "ended_at": "2026-12-13T11:01:36.776+00:00",
+        "exit_code": null,
+        "id": "ef5ceab1-4251-41d0-a652-6f2aa9531f14",
+        "media_end_pts": 11.354,
+        "media_start_pts": 3.421,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-supervisor-kill-91501a0faf/run-7c06b890",
+        "reason": "ORPHAN_RECOVERED",
+        "run_index": 0,
+        "session_id": "fault-supervisor-kill-91501a0faf",
+        "started_at": "2026-12-13T11:01:28.431+00:00",
+        "status": "INTERRUPTED"
+      },
+      {
+        "ended_at": "2026-12-13T11:01:53.454+00:00",
+        "exit_code": 255,
+        "id": "124206d3-755e-4187-aa3e-4b31c1274473",
+        "media_end_pts": 27.354000000000003,
+        "media_start_pts": 11.421,
+        "output_dir": "/tmp/finintel-poc01-fault-rerun-20261213/data/recordings/fault-supervisor-kill-91501a0faf/run-e9c8b702",
+        "reason": "REQUESTED_STOP",
+        "run_index": 1,
+        "session_id": "fault-supervisor-kill-91501a0faf",
+        "started_at": "2026-12-13T11:01:36.894+00:00",
+        "status": "STOPPED"
+      }
+    ],
+    "session_id": "fault-supervisor-kill-91501a0faf",
+    "session_validation": {
+      "audio_durations_s": [],
+      "audio_format_ok": true,
+      "audio_regular_30s_ok": true,
+      "audio_segment_count": 0,
+      "audio_tail_duration_s": null,
+      "audio_tail_lt_30s_ok": true,
+      "gap_count": 0,
+      "gap_durations_s": [],
+      "overlap_count": 0,
+      "overlap_durations_s": [],
+      "session_monotonic_ok": true,
+      "video_durations_s": [
+        7.933,
+        15.933000000000003
+      ],
+      "video_integrity_ok": true,
+      "video_keyframe_start_ok": true,
+      "video_segment_boundary_ok": false,
+      "video_segment_count": 2
+    }
+  },
+  "truncated_recovery": {
+    "original_size_bytes": 6856110,
+    "post_probe": {
+      "format": {
+        "bit_rate": "915419",
+        "duration": "49.130000",
+        "filename": "/private/tmp/finintel-poc01-full-20261213/data/faults/truncated-recovery/recovered.mkv",
+        "format_long_name": "Matroska / WebM",
+        "format_name": "matroska,webm",
+        "nb_programs": 0,
+        "nb_stream_groups": 0,
+        "nb_streams": 2,
+        "probe_score": 100,
+        "size": "5621822",
+        "start_time": "0.000000",
+        "tags": {
+          "ENCODER": "Lavf63.16.100"
+        }
+      },
+      "streams": [
+        {
+          "avg_frame_rate": "30/1",
+          "bits_per_raw_sample": "8",
+          "chroma_location": "left",
+          "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+          "codec_name": "h264",
+          "codec_tag": "0x0000",
+          "codec_tag_string": "[0][0][0][0]",
+          "codec_type": "video",
+          "coded_height": 360,
+          "coded_width": 640,
+          "display_aspect_ratio": "16:9",
+          "disposition": {
+            "attached_pic": 0,
+            "captions": 0,
+            "clean_effects": 0,
+            "comment": 0,
+            "default": 0,
+            "dependent": 0,
+            "descriptions": 0,
+            "dub": 0,
+            "forced": 0,
+            "hearing_impaired": 0,
+            "karaoke": 0,
+            "lyrics": 0,
+            "metadata": 0,
+            "multilayer": 0,
+            "non_diegetic": 0,
+            "original": 0,
+            "still_image": 0,
+            "timed_thumbnails": 0,
+            "visual_impaired": 0
+          },
+          "extradata_size": 40,
+          "field_order": "progressive",
+          "has_b_frames": 0,
+          "height": 360,
+          "index": 0,
+          "is_avc": "true",
+          "level": 30,
+          "mime_codec_string": "avc1.42c01e",
+          "nal_length_size": "4",
+          "pix_fmt": "yuv420p",
+          "profile": "Constrained Baseline",
+          "r_frame_rate": "30/1",
+          "sample_aspect_ratio": "1:1",
+          "start_pts": 21,
+          "start_time": "0.021000",
+          "tags": {
+            "DURATION": "00:00:49.121000000",
+            "VARIANT_BITRATE": "0"
+          },
+          "time_base": "1/1000",
+          "width": 640
+        },
+        {
+          "avg_frame_rate": "0/0",
+          "bits_per_sample": 0,
+          "channel_layout": "mono",
+          "channels": 1,
+          "codec_long_name": "AAC (Advanced Audio Coding)",
+          "codec_name": "aac",
+          "codec_tag": "0x0000",
+          "codec_tag_string": "[0][0][0][0]",
+          "codec_type": "audio",
+          "disposition": {
+            "attached_pic": 0,
+            "captions": 0,
+            "clean_effects": 0,
+            "comment": 0,
+            "default": 0,
+            "dependent": 0,
+            "descriptions": 0,
+            "dub": 0,
+            "forced": 0,
+            "hearing_impaired": 0,
+            "karaoke": 0,
+            "lyrics": 0,
+            "metadata": 0,
+            "multilayer": 0,
+            "non_diegetic": 0,
+            "original": 0,
+            "still_image": 0,
+            "timed_thumbnails": 0,
+            "visual_impaired": 0
+          },
+          "extradata_size": 2,
+          "index": 1,
+          "initial_padding": 0,
+          "mime_codec_string": "mp4a.40.2",
+          "profile": "LC",
+          "r_frame_rate": "0/0",
+          "sample_fmt": "fltp",
+          "sample_rate": "48000",
+          "seek_preroll": 1024,
+          "start_pts": 0,
+          "start_time": "0.000000",
+          "tags": {
+            "DURATION": "00:00:49.130000000",
+            "VARIANT_BITRATE": "0"
+          },
+          "time_base": "1/1000"
+        }
+      ]
+    },
+    "post_probe_status": "PROBED",
+    "pre_probe": {
+      "format": {
+        "bit_rate": "732127",
+        "duration": "61.432000",
+        "filename": "/private/tmp/finintel-poc01-full-20261213/data/faults/truncated-recovery/truncated.mkv",
+        "format_long_name": "Matroska / WebM",
+        "format_name": "matroska,webm",
+        "nb_programs": 0,
+        "nb_stream_groups": 0,
+        "nb_streams": 2,
+        "probe_score": 100,
+        "size": "5622010",
+        "start_time": "1.400000",
+        "tags": {
+          "ENCODER": "Lavf63.16.100"
+        }
+      },
+      "streams": [
+        {
+          "avg_frame_rate": "30/1",
+          "bits_per_raw_sample": "8",
+          "chroma_location": "left",
+          "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
+          "codec_name": "h264",
+          "codec_tag": "0x0000",
+          "codec_tag_string": "[0][0][0][0]",
+          "codec_type": "video",
+          "coded_height": 360,
+          "coded_width": 640,
+          "display_aspect_ratio": "16:9",
+          "disposition": {
+            "attached_pic": 0,
+            "captions": 0,
+            "clean_effects": 0,
+            "comment": 0,
+            "default": 0,
+            "dependent": 0,
+            "descriptions": 0,
+            "dub": 0,
+            "forced": 0,
+            "hearing_impaired": 0,
+            "karaoke": 0,
+            "lyrics": 0,
+            "metadata": 0,
+            "multilayer": 0,
+            "non_diegetic": 0,
+            "original": 0,
+            "still_image": 0,
+            "timed_thumbnails": 0,
+            "visual_impaired": 0
+          },
+          "extradata_size": 40,
+          "field_order": "progressive",
+          "has_b_frames": 0,
+          "height": 360,
+          "index": 0,
+          "is_avc": "true",
+          "level": 30,
+          "mime_codec_string": "avc1.42c01e",
+          "nal_length_size": "4",
+          "pix_fmt": "yuv420p",
+          "profile": "Constrained Baseline",
+          "r_frame_rate": "30/1",
+          "sample_aspect_ratio": "1:1",
+          "start_pts": 1421,
+          "start_time": "1.421000",
+          "tags": {
+            "DURATION": "00:01:01.421000000",
+            "VARIANT_BITRATE": "0"
+          },
+          "time_base": "1/1000",
+          "width": 640
+        },
+        {
+          "avg_frame_rate": "0/0",
+          "bits_per_sample": 0,
+          "channel_layout": "mono",
+          "channels": 1,
+          "codec_long_name": "AAC (Advanced Audio Coding)",
+          "codec_name": "aac",
+          "codec_tag": "0x0000",
+          "codec_tag_string": "[0][0][0][0]",
+          "codec_type": "audio",
+          "disposition": {
+            "attached_pic": 0,
+            "captions": 0,
+            "clean_effects": 0,
+            "comment": 0,
+            "default": 0,
+            "dependent": 0,
+            "descriptions": 0,
+            "dub": 0,
+            "forced": 0,
+            "hearing_impaired": 0,
+            "karaoke": 0,
+            "lyrics": 0,
+            "metadata": 0,
+            "multilayer": 0,
+            "non_diegetic": 0,
+            "original": 0,
+            "still_image": 0,
+            "timed_thumbnails": 0,
+            "visual_impaired": 0
+          },
+          "extradata_size": 2,
+          "index": 1,
+          "initial_padding": 0,
+          "mime_codec_string": "mp4a.40.2",
+          "profile": "LC",
+          "r_frame_rate": "0/0",
+          "sample_fmt": "fltp",
+          "sample_rate": "48000",
+          "seek_preroll": 1024,
+          "start_pts": 1400,
+          "start_time": "1.400000",
+          "tags": {
+            "DURATION": "00:01:01.432000000",
+            "VARIANT_BITRATE": "0"
+          },
+          "time_base": "1/1000"
+        }
+      ]
+    },
+    "pre_probe_status": "PROBED",
+    "recovered_path": "/private/tmp/finintel-poc01-full-20261213/data/faults/truncated-recovery/recovered.mkv",
+    "recovered_size_bytes": 5621822,
+    "recovery_exit_code": 0,
+    "recovery_passed": true,
+    "recovery_stderr": "[in#0/matroska,webm @ 0xae8c18000] File ended prematurely\n",
+    "source_path": "/private/tmp/finintel-poc01-full-20261213/data/recordings/live-ch01-27257247b2/run-3b476af4/video-00000.mkv",
+    "truncated_path": "/private/tmp/finintel-poc01-full-20261213/data/faults/truncated-recovery/truncated.mkv",
+    "truncated_size_bytes": 5622010
+  }
+}

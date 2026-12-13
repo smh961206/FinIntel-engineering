@@ -1,0 +1,3 @@
+# POC-01 runtime intentionally uses only the Python 3.12 standard library.
+# Ruff, mypy and pytest are pinned in pyproject.toml/uv.lock as development-only tools.
+# FFmpeg/FFprobe and Google Chrome are host external executables recorded in environment.json.

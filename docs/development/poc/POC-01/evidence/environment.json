@@ -1,0 +1,68 @@
+{
+  "authorization": {
+    "loopback_only": true,
+    "paid_api_calls": false,
+    "real_asr_calls": false,
+    "real_platform_calls": false,
+    "synthetic_media_only": true,
+    "tls_verification_disabled": false
+  },
+  "captured_at": "2026-12-13T10:54:33.535+00:00",
+  "chrome": {
+    "command": [
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "--version"
+    ],
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "Google Chrome 158.0.8127.108"
+  },
+  "ffmpeg": {
+    "command": [
+      "ffmpeg",
+      "-version"
+    ],
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers\nbuilt with Apple clang version 21.0.0 (clang-2100.4.1.1)\nconfiguration: --prefix=/opt/homebrew/Cellar/ffmpeg/9.1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gpl --enable-libsvtav1 --enable-libopus --enable-libx264 --enable-libmp3lame --enable-libdav1d --enable-libvmaf --enable-libvpx --enable-libx265 --enable-openssl --enable-videotoolbox --enable-audiotoolbox --disable-libxcb --disable-xlib --enable-neon\nlibavutil      61. 19.100 / 61. 19.100\nlibavcodec     63. 24.100 / 63. 24.100\nlibavformat    63. 16.100 / 63. 16.100\nlibavdevice    63.  5.100 / 63.  5.100\nlibavfilter    12.  8.100 / 12.  8.100\nlibswscale     10.  5.100 / 10.  5.100\nlibswresample   7.  6.100 /  7.  6.100\n\nExiting with exit code 0"
+  },
+  "ffprobe": {
+    "command": [
+      "ffprobe",
+      "-version"
+    ],
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "ffprobe version 9.1 Copyright (c) 2007-2026 the FFmpeg developers\nbuilt with Apple clang version 21.0.0 (clang-2100.4.1.1)\nconfiguration: --prefix=/opt/homebrew/Cellar/ffmpeg/9.1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gpl --enable-libsvtav1 --enable-libopus --enable-libx264 --enable-libmp3lame --enable-libdav1d --enable-libvmaf --enable-libvpx --enable-libx265 --enable-openssl --enable-videotoolbox --enable-audiotoolbox --disable-libxcb --disable-xlib --enable-neon\nlibavutil      61. 19.100 / 61. 19.100\nlibavcodec     63. 24.100 / 63. 24.100\nlibavformat    63. 16.100 / 63. 16.100\nlibavdevice    63.  5.100 / 63.  5.100\nlibavfilter    12.  8.100 / 12.  8.100\nlibswscale     10.  5.100 / 10.  5.100\nlibswresample   7.  6.100 /  7.  6.100"
+  },
+  "git": {
+    "command": [
+      "git",
+      "rev-parse",
+      "HEAD"
+    ],
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "89c0579d6894e9df05e879b9ffee5a1266de35ac"
+  },
+  "git_status": {
+    "command": [
+      "git",
+      "status",
+      "--short"
+    ],
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "M ../../.gitignore\n M ../../docs/development/backlog.yaml\n M ../../docs/development/progress.yaml\n?? ../../docs/development/poc/POC-02/\n?? ./\n?? ../POC-02/\n?? ../../scripts/poc01_reproduce.sh"
+  },
+  "host": {
+    "cpu_count": 8,
+    "machine": "arm64",
+    "memory_bytes": 17179869184,
+    "platform": "macOS-26.7.3-arm64-arm-64bit",
+    "processor": "arm",
+    "python": "3.12.12",
+    "workspace_free_bytes": 230207868928
+  },
+  "timezone": "Asia/Shanghai"
+}
