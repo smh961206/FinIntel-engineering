@@ -1,6 +1,6 @@
 # ADR-015 提案 · 持久化预请求预算守卫
 
-- 状态：Proposed，等待用户正式确认；未修改正式 ADR 索引
+- 状态：Archived proposal；已由用户批准并正式归档为 [ADR-015](../../../adr/ADR-015.md)
 - 编号：ADR-015（ADR-014 已被并行 M0-02 占用）
 - 日期：2026-12-13，收敛更新 2026-12-14
 - 范围：POC-03 阶段B1、平台采集、未来 AI/金融工具额度复用边界
@@ -18,7 +18,7 @@ POC-03 阶段B的请求在响应事件发生后才计数。浏览器自动重定
 4. POC 使用 SQLite 事务账本 + Playwright/HTTP/媒体适配器：使用 `BEGIN IMMEDIATE` 在请求前原子预占，Service Worker、WebSocket、WebRTC 和 WebTransport 默认阻断。仅用于 POC 验证。
 5. 正式产品使用现有 PostgreSQL 事务化预算账本：不新增 SQLite 业务数据库；预算、预留、提交、释放、撤销和审计事件与业务 Task/Attempt 同库事务边界。
 
-## 建议决策
+## 原建议决策（已并入正式 ADR）
 
 1. 正式采用 PostgreSQL 作为唯一业务预算和审计账本；POC SQLite 账本不得迁移为产品数据库。
 2. 每次真实测试必须由用户显式创建独立授权记录；授权 ID、批准引用、目标 origin、有效期、请求通道上限和媒体字节上限缺一不可。

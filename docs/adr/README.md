@@ -1,7 +1,7 @@
 # Architecture Decision Records
 
-ARCH 登记为权威；下列为汇总型 ADR。ARCH-01～84 方向不变；ADR-013、ADR-014
-已由用户接受。
+ARCH 登记为权威；下列为汇总型 ADR。ARCH-01～84 方向不变；ADR-013、ADR-014、
+ADR-015 已由用户接受。
 
 | ADR | 主题 | 状态 |
 |---|---|---|
@@ -19,5 +19,6 @@ ARCH 登记为权威；下列为汇总型 ADR。ARCH-01～84 方向不变；ADR-
 | [ADR-012](ADR-012.md) | 实施与发布门槛 | accepted_direction_poc |
 | [ADR-013](ADR-013.md) | 单上游短 Spool 与独立音频 Worker | accepted |
 | [ADR-014](ADR-014.md) | 镜像漏洞处置、VEX 与限时风险例外 | accepted |
+| [ADR-015](ADR-015.md) | 持久化预请求预算守卫 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

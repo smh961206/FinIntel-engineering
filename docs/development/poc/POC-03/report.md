@@ -241,10 +241,11 @@ Fake 结果只验证本地接口和错误路径，不替代任何真实平台能
 
 ## 11. 阶段B1离线收敛
 
-Stage B1 已实现独立 Request Budget Guard 候选，并通过本地 HTTP、合成 Playwright 和真实容器重启验证。详细实现、ADR-015 提案、故障注入矩阵和新的 B2/B3 授权清单见：
+Stage B1 已实现独立 Request Budget Guard 候选，并通过本地 HTTP、合成 Playwright 和真实容器重启验证。详细实现、正式 ADR-015、历史提案、故障注入矩阵和新的 B2/B3 授权清单见：
 
 - `stage-b1-report.md`
-- `adr-015-proposal.md`
+- `../../../adr/ADR-015.md`
+- `adr-015-proposal.md`（历史提案）
 - `evidence/stage-b1/`
 - `stage-b2-b3-plan.md`
 - `real-authorization-checklist-stage-b2-b3.md`
@@ -291,7 +292,7 @@ CDN 重定向到 `18803b4d1109f2c02fdf2e62a7e4cc5d.v.smtcdns.net` 后由预算�
 
 ## 13. Stage B1 架构收敛与后续复测准备
 
-ADR-015 已收敛为待用户正式确认的提案：
+ADR-015 已由用户批准并正式归档为 accepted：
 
 - POC 继续使用 SQLite 持久预算账本。
 - 正式 FinIntel 使用 PostgreSQL 事务化预算账本，不新增 SQLite 业务数据库。

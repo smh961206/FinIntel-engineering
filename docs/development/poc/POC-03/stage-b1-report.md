@@ -8,7 +8,8 @@
 - 真实平台访问：无
 - 付费接口调用：无
 - 关联：ARCH-17、28、38、49、54、60、61、76、77、78、80
-- ADR 提案：[ADR-015](adr-015-proposal.md)
+- 正式 ADR：[ADR-015](../../../adr/ADR-015.md)
+- 历史提案：[adr-015-proposal.md](adr-015-proposal.md)
 
 ## 1. 结论
 

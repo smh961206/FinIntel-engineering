@@ -67,13 +67,31 @@ required|={'QUEUE-01','EMBED-01'}
 assert required<=refs,required-refs
 for path,prefixes in [('docs/development/traceability.md',{'AT','UI','NFR'}),('docs/development/poc-matrix.md',{'CAP','DB','AI','FLOW','SEC','DEP','QUEUE','EMBED'})]:
     found=set(re.findall(r'^\| ([A-Z]+-\d+) \|',read(path),re.M)); assert found=={x for x in required if x.split('-')[0] in prefixes}
-assert len(list((ROOT/'docs/adr').glob('ADR-*.md')))==14
-assert '- 状态：accepted' in read('docs/adr/ADR-013.md')
-assert '- 状态：accepted' in read('docs/adr/ADR-014.md')
-assert '| [ADR-013](ADR-013.md) |' in read('docs/adr/README.md')
-assert '| accepted |' in next(line for line in read('docs/adr/README.md').splitlines() if '[ADR-013](ADR-013.md)' in line)
-assert '| [ADR-014](ADR-014.md) |' in read('docs/adr/README.md')
-assert '| accepted |' in next(line for line in read('docs/adr/README.md').splitlines() if '[ADR-014](ADR-014.md)' in line)
+adr_dir=ROOT/'docs/adr'
+adr_files={path.stem for path in adr_dir.glob('ADR-*.md')}
+assert adr_files
+adr_index={}
+for line in read('docs/adr/README.md').splitlines():
+    match=re.fullmatch(r'\| \[(ADR-\d{3})\]\((ADR-\d{3}\.md)\) \| .+ \| ([a-z_]+) \|',line)
+    if not match: continue
+    adr_id, filename, status=match.groups()
+    assert adr_id not in adr_index,adr_id
+    assert filename==f'{adr_id}.md',line
+    assert (adr_dir/filename).is_file(),filename
+    adr_index[adr_id]=status
+assert set(adr_index)==adr_files,(adr_files-set(adr_index),set(adr_index)-adr_files)
+for adr_id,indexed_status in adr_index.items():
+    status_match=re.search(r'^- 状态：([^\s]+)$',read(f'docs/adr/{adr_id}.md'),re.M)
+    assert status_match,(adr_id,'missing status')
+    assert status_match.group(1)==indexed_status,(adr_id,status_match.group(1),indexed_status)
+progress_adr_refs={
+    Path(evidence).stem
+    for task in progress.values()
+    for evidence in task['evidence']
+    if re.fullmatch(r'docs/adr/ADR-\d{3}\.md',evidence)
+}
+assert progress_adr_refs<=adr_files,progress_adr_refs-adr_files
+assert {'ADR-013','ADR-014','ADR-015'}<=progress_adr_refs,progress_adr_refs
 poc=y('docs/development/poc/POC-00/upstreams.yaml'); assert poc['version']=='1.0'; assert len(poc['repositories'])==3
 for repo in poc['repositories']:
     assert re.fullmatch(r'[0-9a-f]{40}',repo['commit']),repo['key']
@@ -89,8 +107,7 @@ assert audit['bili_video_production_snapshot']['severity']['critical']==1
 for sbom in (poc_dir/'sbom').glob('*.cdx.json'):
     data=json.loads(sbom.read_text()); assert data['bomFormat']=='CycloneDX' and data['components']
 counts={s:sum(1 for v in progress.values() if v['status']==s) for s in statuses}
-adr_count = len(list((ROOT / "docs/adr").glob("ADR-*.md")))
-print(f"Backlog DAG: {len(ts)} tasks, no cycles; {len(required)} acceptance/POC IDs mapped; {adr_count} ADRs; progress={{{', '.join(f'{k}: {counts[k]}' for k in sorted(counts) if counts[k])}}}")
+print(f"Backlog DAG: {len(ts)} tasks, no cycles; {len(required)} acceptance/POC IDs mapped; {len(adr_files)} ADRs; progress={{{', '.join(f'{k}: {counts[k]}' for k in sorted(counts) if counts[k])}}}")
 for path in ('README.md','AGENTS.md','START-HERE.md','docs/development/contract-status.md'):
     assert (ROOT/path).is_file()
 assert not (ROOT/'secrets').exists() and not (ROOT/'.env').exists()

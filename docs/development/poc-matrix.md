@@ -14,7 +14,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | CAP-08 | 指纹 | POC-05, M2-02 | NOT_RUN |
 | CAP-09 | 并发归并 | POC-05, M2-02 | NOT_RUN |
 | CAP-10 | 媒体清理 | M2-04 | NOT_RUN（含Spool容量/高水位/磁盘写满） |
-| CAP-11 | 采集安全 | POC-03 | PARTIAL_PASS（B1补充跨域/重试/Range/媒体/在途撤销离线PASS，最新镜像High/Critical=0；历史真实预算FAIL，真实过期/权限未测） |
+| CAP-11 | 采集安全 | POC-03 | PARTIAL_PASS（ADR-015已接受；B1补充跨域/重试/Range/媒体/在途撤销离线PASS，最新镜像High/Critical=0；历史真实预算FAIL，ADR-015不批准新额度，真实过期/权限未测） |
 | CAP-12 | 72小时 | M5-03 | NOT_RUN（POC-01仅合成短时） |
 | DB-01 | DDL/迁移 | POC-02, M0-02 | NOT_RUN |
 | DB-02 | 双平台身份 | M1-01 | NOT_RUN |

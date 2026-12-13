@@ -1,6 +1,6 @@
 # POC-03 Stage B2/B3 复测计划
 
-- 基线：Stage B1 离线预算门禁与 ADR-015 待确认方向
+- 基线：Stage B1 离线预算门禁与已批准 ADR-015
 - 当前状态：`BLOCKED_AWAITING_NEW_EXPLICIT_AUTHORIZATION`
 - 原则：Stage B2 与 B3 分别申请授权；旧授权不得延续；不得自动创建、恢复或扩大额度
 

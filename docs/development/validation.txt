@@ -386,3 +386,91 @@ M0-03 and M0-04 are integrated; no independent-worktree result is substituted.
 OpenAPI internal lint, 14 workflows, 32 SSE topics and 84 confirmed ARCH decisions passed.
 Backlog: 35 tasks, 14 ADRs, progress={in_progress:1, not_started:27, passed:7}.
 Docker Compose config --quiet: exit 0.
+
+FinIntel unified baseline archive (2026-12-14 Asia/Shanghai)
+
+Pre-archive HEAD: ae75219
+Git topology:
+- M0-03 56b3e30 descends from POC-03 Stage B1 a6ab275.
+- M0-04 final a097806 descends from fce656a, which merges 56b3e30 and b893b3a.
+- Master merge 0df7081 has parents 5b6dc82 and a097806.
+- codex/m0-04-integration is an ancestor of master.
+- git merge --ff-only codex/m0-04-integration: Already up to date.
+
+ADR:
+- docs/adr/ADR-015.md accepted by user on 2026-12-14.
+- POC SQLite ledger remains test-only; production uses PostgreSQL transaction ledger.
+- ADR index/file/status/progress references are checked by discovery, without a fixed ADR count.
+- Current registered ADRs: 15; ARCH confirmed/proposed: 84/0.
+- Historical real-platform budget FAIL preserved: Bilibili 777/300; Douyin 574/300.
+- ADR-015 approves no new real-platform target, quota or authorization reuse.
+
+Regression:
+- make check: exit 0; Python 41 passed, 21 DB integration skipped in host-only pytest;
+  web 1 passed; backend wheel/sdist and web production build passed; 3 contracts passed.
+- make test-db: exit 0; revision m003_0001, 82 business tables, 12 real PG17 invariants.
+- make test-compose: exit 0; six resident/two one-shot roles, Session/CSRF, task/outbox,
+  worker recovery, SSE replay/invalidation, persistence and fail-closed gates passed.
+- M0-04 script: exit 0; 42 passed, 2 deselected on real PostgreSQL 17 and Procrastinate.
+- POC-03 host: exit 0; Ruff/format/mypy passed; 53 passed, 5 skipped, 15 subtests.
+- POC-03 network=none container: exit 0; 58 passed, 15 subtests; Chromium sandbox enabled.
+- POC-03 cross-container budget: allowed=1, denied=15, server hits=300, ledger total=300.
+- validate_ai_contracts.py: exit 0; 32 schemas, 24 templates, 14 tools.
+- validate_runtime_contracts.py: exit 0; 107 paths, 121 operations, 14 workflows, 32 SSE topics.
+- validate_final_design.py: exit 0; 35 tasks, 150 acceptance/POC IDs, 15 ADRs.
+- make compose-config: exit 0 with isolated temporary secrets.
+- make images: exit 0; backend, collector, web and maintenance linux/arm64 images.
+- make scan-images: exit 0 after shared-tag race was eliminated; Docker Scout 1.28.0.
+- make security-gate: exit 0; 4 images with 0 Critical/High, 0 exceptions and 0 VEX.
+
+Transient issue:
+- First POC-03 container attempt failed only on an over-narrow test assertion after revocation:
+  authorization_revoked and guard_closed are both valid in that race.
+- Test was widened to accept both terminal reasons; guard behavior was not relaxed.
+- Pre-fix output and final evidence:
+  docs/development/poc/POC-03/evidence/unified-baseline/
+
+Not run:
+- No real platform access, paid AI, linux/amd64 runtime, remote GitHub Actions or 72-hour soak.
+- POC-03 remains IN_PROGRESS; Stage B2/B3 require separate explicit authorizations.
+- OpenAPI official external validation and generated TS client remain M0-05.
+
+ADR-015 formal acceptance and unified development baseline (2026-12-14)
+
+Base: ae75219
+M0-04 final integration a097806 is an ancestor of the tested HEAD through merge 0df7081.
+Static design: 35 tasks, 15 ADRs, 84 confirmed ARCH decisions and 150 acceptance/POC IDs mapped
+(plus the independent QUEUE-01 and EMBED-01 gates).
+
+make check: exit 0
+- CI action pins, backend Ruff/format/mypy, web ESLint/Prettier/TypeScript,
+  backend 41 passed/21 integration skips, web 1 passed, backend/web builds and all contracts passed.
+
+scripts/db_m003.sh: exit 0
+- Real PostgreSQL 17 migrations, expected dirty-data rejection, V0.5 backfill,
+  Procrastinate schema, runtime grants and 12 invariant tests passed.
+
+scripts/m003_compose_gate.sh: exit 0
+- Empty-volume six-service Compose stack healthy; migrate/recover exited 0;
+  read-only/non-root/fail-closed, session/CSRF/Host/proxy, expiry/logout/rate limit,
+  persistence, missing-secret and migration-failure gates passed; stack cleaned.
+
+scripts/test_m0_04.sh: exit 0
+- Real PostgreSQL 17 + Procrastinate 3.12.0 runtime and fault-injection suite:
+  42 passed, 2 deselected; disposable database and network cleaned.
+
+scripts/poc03_code_checks.sh: exit 0
+- Ruff, format and mypy strict passed; host pytest 53 passed, 5 browser-dependent
+  tests skipped, 15 subtests passed.
+
+scripts/poc03_offline_check.sh: exit 0
+- network=none, read-only root, UID/GID 10001, Chromium sandbox enabled;
+  pytest 58 passed, 15 subtests passed; no real platform access.
+
+scripts/poc00_offline_check.sh: exit 0
+- 32 schemas, 24 templates, 14 tools, 16 valid + 2 invalid fixtures;
+  OpenAPI, DAG, SSE, schedule, 84 ARCH and 35-task/15-ADR/150-ID design gates passed;
+  Docker Compose configuration resolved successfully.
+
+No real platform, paid AI, paid financial API, TLS bypass or push was executed.
+ADR-015 remains a formal architecture decision and does not grant new real-platform quota.

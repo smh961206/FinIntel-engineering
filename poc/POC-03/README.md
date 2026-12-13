@@ -73,7 +73,7 @@ python -m finintel_poc03.budget_cli create \
 当前：CAP-01、CAP-02、CAP-07、CAP-11 为 `PARTIAL_PASS`，AT-018 为 `NOT_TESTED`，两平台请求预算门禁为 `FAIL`。
 
 Stage B1 只在本地验证请求预算组件，不改变上述真实平台结论。结果见
-`docs/development/poc/POC-03/stage-b1-report.md`、ADR-015 提案和 Stage B2/B3
+`docs/development/poc/POC-03/stage-b1-report.md`、正式 ADR-015 和 Stage B2/B3
 复测授权清单。真实平台复测保持 `BLOCKED_AWAITING_NEW_EXPLICIT_AUTHORIZATION`。
 
 真实测试前补充门禁覆盖隐藏重试、逐跳重定向、跨域凭证隔离、浏览器后台网络、
