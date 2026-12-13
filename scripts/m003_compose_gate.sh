@@ -16,10 +16,18 @@ data_dir="$tmp_root/data"
 fail_secret_dir="$tmp_root/fail-secrets"
 fail_data_dir="$tmp_root/fail-data"
 evidence_dir="$repo_root/docs/development/M0-03/evidence"
+m004_evidence_dir="$repo_root/docs/development/M0-04-integration/evidence"
 cookie_file="$tmp_root/password-cookies.json"
 password_file="$tmp_root/test-password"
 
-mkdir -p "$evidence_dir" "$data_dir/media" "$data_dir/models" "$data_dir/exports" "$data_dir/backups"
+mkdir -p \
+  "$evidence_dir" \
+  "$m004_evidence_dir" \
+  "$data_dir/media" \
+  "$data_dir/models" \
+  "$data_dir/exports" \
+  "$data_dir/backups"
+exec > >(tee "$evidence_dir/compose-gate.txt") 2>&1
 chmod 0700 "$tmp_root"
 
 compose_main() {
@@ -149,6 +157,19 @@ echo "STEP exercising Web gateway, local session, CSRF, Host and proxy-header pr
   --base-url "http://127.0.0.1:${port}" \
   --origin "http://localhost:${port}"
 
+echo "STEP running M0-04 task, SSE, recovery, control and session-invalidation E2E"
+FININTEL_SECRET_DIR="$secret_dir" \
+FININTEL_DATA_DIR="$data_dir" \
+FININTEL_PORT="$port" \
+FININTEL_PASSWORD_REQUIRED=false \
+  "$python_bin" "$repo_root/scripts/m004_integration_check.py" \
+  --base-url "http://127.0.0.1:${port}" \
+  --origin "http://localhost:${port}" \
+  --repo-root "$repo_root" \
+  --project "$project" \
+  --evidence-dir "$m004_evidence_dir" \
+  --docker-bin "$docker_bin"
+
 echo "STEP inserting persistence marker then ordinary stop/start"
 compose_main exec -T db psql -U postgres -d finintel -v ON_ERROR_STOP=1 -c \
   "INSERT INTO finintel.settings(key,value) VALUES ('m003.persistence', '{\"value\":\"preserved\"}'::jsonb) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value"
@@ -260,6 +281,14 @@ cat >"$evidence_dir/compose-summary.json" <<EOF
   "host_secret_files": "0400",
   "compose_secret_source": "read-only no-write-bits; Docker Compose non-Swarm ignores uid/gid/mode",
   "runtime_secret_copy": "10001:10001:0400",
+  "business_runtime": "ready:fake",
+  "m004_e2e": "passed",
+  "sse_proxy_buffering": "off",
+  "sse_first_event_latency_gate": "below_10_seconds",
+  "worker_kill_recovery": "passed",
+  "session_logout_closed_sse": true,
+  "session_expiry_closed_sse": true,
+  "event_epoch_reset": "passed",
   "missing_key_blocked": true,
   "wrong_key_mode_blocked": true,
   "migration_failure_blocked_downstream": true,

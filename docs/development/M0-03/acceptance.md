@@ -11,7 +11,11 @@
 ## 未覆盖
 
 - linux/amd64
-- SSE 建立后的 Session 失效主动断流（M0-04）
 - 真实平台、AI、金融工具、付费调用
 - 完整业务 REST、Task/Worker/Recovery
 - 生产 TLS/远程访问
+
+## M0-04 集成关闭项
+
+- SSE 建立后的 Session logout、撤销与自然过期主动断流已通过。
+- Task/Worker/Recovery 的 Fake 全链路已通过。

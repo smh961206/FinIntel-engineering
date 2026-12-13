@@ -119,14 +119,14 @@ Backlog DAG: 35 tasks, no cycles; 150 acceptance/POC IDs mapped; 14 ADRs; progre
 PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.
 /Library/Developer/CommandLineTools/usr/bin/make test-db
 ./scripts/db_m003.sh
- Network finintel-m003-db_default Creating 
- Network finintel-m003-db_default Created 
- Container finintel-m003-db-db-1 Creating 
- Container finintel-m003-db-db-1 Created 
- Container finintel-m003-db-db-1 Starting 
- Container finintel-m003-db-db-1 Started 
- Container finintel-m003-db-db-1 Waiting 
- Container finintel-m003-db-db-1 Healthy 
+ Network finintel-m003-db_default Creating
+ Network finintel-m003-db_default Created
+ Container finintel-m003-db-db-1 Creating
+ Container finintel-m003-db-db-1 Created
+ Container finintel-m003-db-db-1 Starting
+ Container finintel-m003-db-db-1 Started
+ Container finintel-m003-db-db-1 Waiting
+ Container finintel-m003-db-db-1 Healthy
 CREATE ROLE
 CREATE ROLE
 CREATE ROLE
@@ -477,12 +477,12 @@ STEP running real PostgreSQL 17 invariants
 12 passed in 0.48s
 PASS: schema inventory wrote 82 tables at revision m003_0001
 PASS: M0-03 real PostgreSQL migration, role and invariant suite
- Container finintel-m003-db-db-1 Stopping 
- Container finintel-m003-db-db-1 Stopped 
- Container finintel-m003-db-db-1 Removing 
- Container finintel-m003-db-db-1 Removed 
- Network finintel-m003-db_default Removing 
- Network finintel-m003-db_default Removed 
+ Container finintel-m003-db-db-1 Stopping
+ Container finintel-m003-db-db-1 Stopped
+ Container finintel-m003-db-db-1 Removing
+ Container finintel-m003-db-db-1 Removed
+ Network finintel-m003-db_default Removing
+ Network finintel-m003-db_default Removed
 /Library/Developer/CommandLineTools/usr/bin/make test-compose
 ./scripts/m003_compose_gate.sh
 STEP generating isolated secret and data directories
@@ -500,13 +500,13 @@ STEP validating host secret modes
 PASS: host secret directory 0700 and files 0400/current UID
 STEP preparing writable data directories for UID/GID 10001
 STEP building images
- Image finintel-collector:linux-arm64 Building 
- Image finintel-backend:linux-arm64 Building 
- Image finintel-backend:linux-arm64 Building 
- Image finintel-web:linux-arm64 Building 
- Image finintel-backend:linux-arm64 Building 
- Image finintel-backend:linux-arm64 Building 
- Image finintel-backend:linux-arm64 Building 
+ Image finintel-collector:linux-arm64 Building
+ Image finintel-backend:linux-arm64 Building
+ Image finintel-backend:linux-arm64 Building
+ Image finintel-web:linux-arm64 Building
+ Image finintel-backend:linux-arm64 Building
+ Image finintel-backend:linux-arm64 Building
+ Image finintel-backend:linux-arm64 Building
 #1 [internal] load local bake definitions
 #1 reading from stdin 6.48kB done
 #1 DONE 0.0s
@@ -623,10 +623,10 @@ STEP building images
 #34 ...
 
 #35 [web build 7/7] RUN pnpm build
-#35 0.442 
+#35 0.442
 #35 0.442 > @finintel/web@0.1.0 build /app
 #35 0.442 > tsc --noEmit && vite build
-#35 0.442 
+#35 0.442
 #35 1.467 vite v8.4.2 building client environment for production...
 #35 1.485 transforming...
 #35 1.603 ✓ 15 modules transformed.
@@ -634,7 +634,7 @@ STEP building images
 #35 1.765 computing gzip size...
 #35 1.768 dist/index.html                  0.37 kB │ gzip:  0.24 kB
 #35 1.768 dist/assets/index-s3oUNSqA.js  219.24 kB │ gzip: 68.70 kB │ map: 1,056.01 kB
-#35 1.768 
+#35 1.768
 #35 1.768 ✓ built in 300ms
 #35 DONE 1.8s
 
@@ -819,80 +819,80 @@ STEP building images
 
 #67 [collector] resolving provenance for metadata file
 #67 DONE 0.0s
- Image finintel-collector:linux-arm64 Built 
- Image finintel-backend:linux-arm64 Built 
- Image finintel-backend:linux-arm64 Built 
- Image finintel-backend:linux-arm64 Built 
- Image finintel-web:linux-arm64 Built 
- Image finintel-backend:linux-arm64 Built 
- Image finintel-backend:linux-arm64 Built 
+ Image finintel-collector:linux-arm64 Built
+ Image finintel-backend:linux-arm64 Built
+ Image finintel-backend:linux-arm64 Built
+ Image finintel-backend:linux-arm64 Built
+ Image finintel-web:linux-arm64 Built
+ Image finintel-backend:linux-arm64 Built
+ Image finintel-backend:linux-arm64 Built
 STEP starting empty-volume Compose stack
- Volume finintel-m003-20261213223621_pgdata Creating 
- Network finintel-m003-20261213223621_edge Creating 
- Network finintel-m003-20261213223621_database Creating 
- Network finintel-m003-20261213223621_frontend Creating 
- Network finintel-m003-20261213223621_egress Creating 
- Volume finintel-m003-20261213223621_pgdata Created 
- Network finintel-m003-20261213223621_database Created 
- Container finintel-m003-20261213223621-db-1 Creating 
- Network finintel-m003-20261213223621_frontend Created 
- Network finintel-m003-20261213223621_edge Created 
- Network finintel-m003-20261213223621_egress Created 
- Container finintel-m003-20261213223621-db-1 Created 
- Container finintel-m003-20261213223621-migrate-1 Creating 
- Container finintel-m003-20261213223621-migrate-1 Created 
- Container finintel-m003-20261213223621-recover-1 Creating 
- Container finintel-m003-20261213223621-recover-1 Created 
- Container finintel-m003-20261213223621-api-1 Creating 
- Container finintel-m003-20261213223621-scheduler-1 Creating 
- Container finintel-m003-20261213223621-worker-1 Creating 
- Container finintel-m003-20261213223621-collector-1 Creating 
- Container finintel-m003-20261213223621-api-1 Created 
- Container finintel-m003-20261213223621-web-1 Creating 
- Container finintel-m003-20261213223621-scheduler-1 Created 
- Container finintel-m003-20261213223621-worker-1 Created 
- Container finintel-m003-20261213223621-collector-1 Created 
- Container finintel-m003-20261213223621-web-1 Created 
- Container finintel-m003-20261213223621-db-1 Starting 
- Container finintel-m003-20261213223621-db-1 Started 
- Container finintel-m003-20261213223621-db-1 Waiting 
- Container finintel-m003-20261213223621-db-1 Healthy 
- Container finintel-m003-20261213223621-migrate-1 Starting 
- Container finintel-m003-20261213223621-migrate-1 Started 
- Container finintel-m003-20261213223621-migrate-1 Waiting 
- Container finintel-m003-20261213223621-migrate-1 Exited 
- Container finintel-m003-20261213223621-recover-1 Starting 
- Container finintel-m003-20261213223621-recover-1 Started 
- Container finintel-m003-20261213223621-recover-1 Waiting 
- Container finintel-m003-20261213223621-recover-1 Exited 
- Container finintel-m003-20261213223621-scheduler-1 Starting 
- Container finintel-m003-20261213223621-api-1 Starting 
- Container finintel-m003-20261213223621-worker-1 Starting 
- Container finintel-m003-20261213223621-collector-1 Starting 
- Container finintel-m003-20261213223621-scheduler-1 Started 
- Container finintel-m003-20261213223621-api-1 Started 
- Container finintel-m003-20261213223621-api-1 Waiting 
- Container finintel-m003-20261213223621-worker-1 Started 
- Container finintel-m003-20261213223621-collector-1 Started 
- Container finintel-m003-20261213223621-api-1 Healthy 
- Container finintel-m003-20261213223621-web-1 Starting 
- Container finintel-m003-20261213223621-web-1 Started 
- Container finintel-m003-20261213223621-web-1 Waiting 
- Container finintel-m003-20261213223621-db-1 Waiting 
- Container finintel-m003-20261213223621-migrate-1 Waiting 
- Container finintel-m003-20261213223621-recover-1 Waiting 
- Container finintel-m003-20261213223621-api-1 Waiting 
- Container finintel-m003-20261213223621-collector-1 Waiting 
- Container finintel-m003-20261213223621-worker-1 Waiting 
- Container finintel-m003-20261213223621-scheduler-1 Waiting 
- Container finintel-m003-20261213223621-migrate-1 Exited 
- Container finintel-m003-20261213223621-recover-1 Exited 
- Container finintel-m003-20261213223621-scheduler-1 Healthy 
- Container finintel-m003-20261213223621-worker-1 Healthy 
- Container finintel-m003-20261213223621-api-1 Healthy 
- Container finintel-m003-20261213223621-db-1 Healthy 
- Container finintel-m003-20261213223621-collector-1 Healthy 
- Container finintel-m003-20261213223621-web-1 Healthy 
+ Volume finintel-m003-20261213223621_pgdata Creating
+ Network finintel-m003-20261213223621_edge Creating
+ Network finintel-m003-20261213223621_database Creating
+ Network finintel-m003-20261213223621_frontend Creating
+ Network finintel-m003-20261213223621_egress Creating
+ Volume finintel-m003-20261213223621_pgdata Created
+ Network finintel-m003-20261213223621_database Created
+ Container finintel-m003-20261213223621-db-1 Creating
+ Network finintel-m003-20261213223621_frontend Created
+ Network finintel-m003-20261213223621_edge Created
+ Network finintel-m003-20261213223621_egress Created
+ Container finintel-m003-20261213223621-db-1 Created
+ Container finintel-m003-20261213223621-migrate-1 Creating
+ Container finintel-m003-20261213223621-migrate-1 Created
+ Container finintel-m003-20261213223621-recover-1 Creating
+ Container finintel-m003-20261213223621-recover-1 Created
+ Container finintel-m003-20261213223621-api-1 Creating
+ Container finintel-m003-20261213223621-scheduler-1 Creating
+ Container finintel-m003-20261213223621-worker-1 Creating
+ Container finintel-m003-20261213223621-collector-1 Creating
+ Container finintel-m003-20261213223621-api-1 Created
+ Container finintel-m003-20261213223621-web-1 Creating
+ Container finintel-m003-20261213223621-scheduler-1 Created
+ Container finintel-m003-20261213223621-worker-1 Created
+ Container finintel-m003-20261213223621-collector-1 Created
+ Container finintel-m003-20261213223621-web-1 Created
+ Container finintel-m003-20261213223621-db-1 Starting
+ Container finintel-m003-20261213223621-db-1 Started
+ Container finintel-m003-20261213223621-db-1 Waiting
+ Container finintel-m003-20261213223621-db-1 Healthy
+ Container finintel-m003-20261213223621-migrate-1 Starting
+ Container finintel-m003-20261213223621-migrate-1 Started
+ Container finintel-m003-20261213223621-migrate-1 Waiting
+ Container finintel-m003-20261213223621-migrate-1 Exited
+ Container finintel-m003-20261213223621-recover-1 Starting
+ Container finintel-m003-20261213223621-recover-1 Started
+ Container finintel-m003-20261213223621-recover-1 Waiting
+ Container finintel-m003-20261213223621-recover-1 Exited
+ Container finintel-m003-20261213223621-scheduler-1 Starting
+ Container finintel-m003-20261213223621-api-1 Starting
+ Container finintel-m003-20261213223621-worker-1 Starting
+ Container finintel-m003-20261213223621-collector-1 Starting
+ Container finintel-m003-20261213223621-scheduler-1 Started
+ Container finintel-m003-20261213223621-api-1 Started
+ Container finintel-m003-20261213223621-api-1 Waiting
+ Container finintel-m003-20261213223621-worker-1 Started
+ Container finintel-m003-20261213223621-collector-1 Started
+ Container finintel-m003-20261213223621-api-1 Healthy
+ Container finintel-m003-20261213223621-web-1 Starting
+ Container finintel-m003-20261213223621-web-1 Started
+ Container finintel-m003-20261213223621-web-1 Waiting
+ Container finintel-m003-20261213223621-db-1 Waiting
+ Container finintel-m003-20261213223621-migrate-1 Waiting
+ Container finintel-m003-20261213223621-recover-1 Waiting
+ Container finintel-m003-20261213223621-api-1 Waiting
+ Container finintel-m003-20261213223621-collector-1 Waiting
+ Container finintel-m003-20261213223621-worker-1 Waiting
+ Container finintel-m003-20261213223621-scheduler-1 Waiting
+ Container finintel-m003-20261213223621-migrate-1 Exited
+ Container finintel-m003-20261213223621-recover-1 Exited
+ Container finintel-m003-20261213223621-scheduler-1 Healthy
+ Container finintel-m003-20261213223621-worker-1 Healthy
+ Container finintel-m003-20261213223621-api-1 Healthy
+ Container finintel-m003-20261213223621-db-1 Healthy
+ Container finintel-m003-20261213223621-collector-1 Healthy
+ Container finintel-m003-20261213223621-web-1 Healthy
 PASS: six resident services running and migrate/recover exited 0
 STEP validating exposed ports and container security
 PASS: read-only non-root containers; Compose source has no write bits and app copy is 0400
@@ -901,96 +901,96 @@ STEP exercising Web gateway, local session, CSRF, Host and proxy-header protecti
 {"cross_origin_rejection": 403, "health": {"at": "2026-12-13T14:36:59.865238Z", "components": [{"name": "liveness", "status": "ok"}, {"name": "config", "status": "ok"}, {"name": "runtime", "status": "mode:fake,capture:off,paid:off,remote:off"}, {"name": "database", "status": "ok"}, {"name": "schema", "status": "ok:m003_0001"}, {"name": "table_count", "status": "ok"}, {"name": "business_runtime", "status": "not_implemented"}], "status": "degraded"}, "host_rejection": 421, "local_session": "pass", "logout": "pass", "missing_csrf_rejection": 422, "proxy_header_rejection": 400}
 STEP inserting persistence marker then ordinary stop/start
 INSERT 0 1
- Container finintel-m003-20261213223621-web-1 Stopping 
- Container finintel-m003-20261213223621-scheduler-1 Stopping 
- Container finintel-m003-20261213223621-collector-1 Stopping 
- Container finintel-m003-20261213223621-worker-1 Stopping 
- Container finintel-m003-20261213223621-web-1 Stopped 
- Container finintel-m003-20261213223621-api-1 Stopping 
- Container finintel-m003-20261213223621-scheduler-1 Stopped 
- Container finintel-m003-20261213223621-worker-1 Stopped 
- Container finintel-m003-20261213223621-collector-1 Stopped 
- Container finintel-m003-20261213223621-api-1 Stopped 
- Container finintel-m003-20261213223621-recover-1 Stopping 
- Container finintel-m003-20261213223621-recover-1 Stopped 
- Container finintel-m003-20261213223621-migrate-1 Stopping 
- Container finintel-m003-20261213223621-migrate-1 Stopped 
- Container finintel-m003-20261213223621-db-1 Stopping 
- Container finintel-m003-20261213223621-db-1 Stopped 
- Container finintel-m003-20261213223621-db-1 Starting 
- Container finintel-m003-20261213223621-db-1 Started 
- Container finintel-m003-20261213223621-db-1 Waiting 
- Container finintel-m003-20261213223621-db-1 Healthy 
- Container finintel-m003-20261213223621-migrate-1 Starting 
- Container finintel-m003-20261213223621-migrate-1 Started 
- Container finintel-m003-20261213223621-migrate-1 Waiting 
- Container finintel-m003-20261213223621-migrate-1 Exited 
- Container finintel-m003-20261213223621-recover-1 Starting 
- Container finintel-m003-20261213223621-recover-1 Started 
- Container finintel-m003-20261213223621-recover-1 Waiting 
- Container finintel-m003-20261213223621-recover-1 Exited 
- Container finintel-m003-20261213223621-api-1 Starting 
- Container finintel-m003-20261213223621-scheduler-1 Starting 
- Container finintel-m003-20261213223621-worker-1 Starting 
- Container finintel-m003-20261213223621-collector-1 Starting 
- Container finintel-m003-20261213223621-api-1 Started 
- Container finintel-m003-20261213223621-api-1 Waiting 
- Container finintel-m003-20261213223621-scheduler-1 Started 
- Container finintel-m003-20261213223621-collector-1 Started 
- Container finintel-m003-20261213223621-worker-1 Started 
- Container finintel-m003-20261213223621-api-1 Healthy 
- Container finintel-m003-20261213223621-web-1 Starting 
- Container finintel-m003-20261213223621-web-1 Started 
- Container finintel-m003-20261213223621-db-1 Waiting 
- Container finintel-m003-20261213223621-migrate-1 Waiting 
- Container finintel-m003-20261213223621-recover-1 Waiting 
- Container finintel-m003-20261213223621-api-1 Waiting 
- Container finintel-m003-20261213223621-collector-1 Waiting 
- Container finintel-m003-20261213223621-worker-1 Waiting 
- Container finintel-m003-20261213223621-scheduler-1 Waiting 
- Container finintel-m003-20261213223621-web-1 Waiting 
- Container finintel-m003-20261213223621-recover-1 Exited 
- Container finintel-m003-20261213223621-migrate-1 Exited 
- Container finintel-m003-20261213223621-worker-1 Healthy 
- Container finintel-m003-20261213223621-collector-1 Healthy 
- Container finintel-m003-20261213223621-scheduler-1 Healthy 
- Container finintel-m003-20261213223621-db-1 Healthy 
- Container finintel-m003-20261213223621-api-1 Healthy 
- Container finintel-m003-20261213223621-web-1 Healthy 
+ Container finintel-m003-20261213223621-web-1 Stopping
+ Container finintel-m003-20261213223621-scheduler-1 Stopping
+ Container finintel-m003-20261213223621-collector-1 Stopping
+ Container finintel-m003-20261213223621-worker-1 Stopping
+ Container finintel-m003-20261213223621-web-1 Stopped
+ Container finintel-m003-20261213223621-api-1 Stopping
+ Container finintel-m003-20261213223621-scheduler-1 Stopped
+ Container finintel-m003-20261213223621-worker-1 Stopped
+ Container finintel-m003-20261213223621-collector-1 Stopped
+ Container finintel-m003-20261213223621-api-1 Stopped
+ Container finintel-m003-20261213223621-recover-1 Stopping
+ Container finintel-m003-20261213223621-recover-1 Stopped
+ Container finintel-m003-20261213223621-migrate-1 Stopping
+ Container finintel-m003-20261213223621-migrate-1 Stopped
+ Container finintel-m003-20261213223621-db-1 Stopping
+ Container finintel-m003-20261213223621-db-1 Stopped
+ Container finintel-m003-20261213223621-db-1 Starting
+ Container finintel-m003-20261213223621-db-1 Started
+ Container finintel-m003-20261213223621-db-1 Waiting
+ Container finintel-m003-20261213223621-db-1 Healthy
+ Container finintel-m003-20261213223621-migrate-1 Starting
+ Container finintel-m003-20261213223621-migrate-1 Started
+ Container finintel-m003-20261213223621-migrate-1 Waiting
+ Container finintel-m003-20261213223621-migrate-1 Exited
+ Container finintel-m003-20261213223621-recover-1 Starting
+ Container finintel-m003-20261213223621-recover-1 Started
+ Container finintel-m003-20261213223621-recover-1 Waiting
+ Container finintel-m003-20261213223621-recover-1 Exited
+ Container finintel-m003-20261213223621-api-1 Starting
+ Container finintel-m003-20261213223621-scheduler-1 Starting
+ Container finintel-m003-20261213223621-worker-1 Starting
+ Container finintel-m003-20261213223621-collector-1 Starting
+ Container finintel-m003-20261213223621-api-1 Started
+ Container finintel-m003-20261213223621-api-1 Waiting
+ Container finintel-m003-20261213223621-scheduler-1 Started
+ Container finintel-m003-20261213223621-collector-1 Started
+ Container finintel-m003-20261213223621-worker-1 Started
+ Container finintel-m003-20261213223621-api-1 Healthy
+ Container finintel-m003-20261213223621-web-1 Starting
+ Container finintel-m003-20261213223621-web-1 Started
+ Container finintel-m003-20261213223621-db-1 Waiting
+ Container finintel-m003-20261213223621-migrate-1 Waiting
+ Container finintel-m003-20261213223621-recover-1 Waiting
+ Container finintel-m003-20261213223621-api-1 Waiting
+ Container finintel-m003-20261213223621-collector-1 Waiting
+ Container finintel-m003-20261213223621-worker-1 Waiting
+ Container finintel-m003-20261213223621-scheduler-1 Waiting
+ Container finintel-m003-20261213223621-web-1 Waiting
+ Container finintel-m003-20261213223621-recover-1 Exited
+ Container finintel-m003-20261213223621-migrate-1 Exited
+ Container finintel-m003-20261213223621-worker-1 Healthy
+ Container finintel-m003-20261213223621-collector-1 Healthy
+ Container finintel-m003-20261213223621-scheduler-1 Healthy
+ Container finintel-m003-20261213223621-db-1 Healthy
+ Container finintel-m003-20261213223621-api-1 Healthy
+ Container finintel-m003-20261213223621-web-1 Healthy
 PASS: ordinary stop retained named volume and persisted settings
 STEP switching isolated stack to password mode
- Container finintel-m003-20261213223621-web-1 Running 
- Container finintel-m003-20261213223621-db-1 Running 
- Container finintel-m003-20261213223621-migrate-1 Recreate 
- Container finintel-m003-20261213223621-migrate-1 Recreated 
- Container finintel-m003-20261213223621-recover-1 Recreate 
- Container finintel-m003-20261213223621-recover-1 Recreated 
- Container finintel-m003-20261213223621-api-1 Recreate 
- Container finintel-m003-20261213223621-api-1 Recreated 
- Container finintel-m003-20261213223621-db-1 Waiting 
- Container finintel-m003-20261213223621-db-1 Healthy 
- Container finintel-m003-20261213223621-migrate-1 Starting 
- Container finintel-m003-20261213223621-migrate-1 Started 
- Container finintel-m003-20261213223621-migrate-1 Waiting 
- Container finintel-m003-20261213223621-migrate-1 Exited 
- Container finintel-m003-20261213223621-recover-1 Starting 
- Container finintel-m003-20261213223621-recover-1 Started 
- Container finintel-m003-20261213223621-recover-1 Waiting 
- Container finintel-m003-20261213223621-recover-1 Exited 
- Container finintel-m003-20261213223621-api-1 Starting 
- Container finintel-m003-20261213223621-api-1 Started 
- Container finintel-m003-20261213223621-api-1 Waiting 
- Container finintel-m003-20261213223621-api-1 Healthy 
- Container finintel-m003-20261213223621-recover-1 Waiting 
- Container finintel-m003-20261213223621-api-1 Waiting 
- Container finintel-m003-20261213223621-web-1 Waiting 
- Container finintel-m003-20261213223621-db-1 Waiting 
- Container finintel-m003-20261213223621-migrate-1 Waiting 
- Container finintel-m003-20261213223621-recover-1 Exited 
- Container finintel-m003-20261213223621-migrate-1 Exited 
- Container finintel-m003-20261213223621-web-1 Healthy 
- Container finintel-m003-20261213223621-db-1 Healthy 
- Container finintel-m003-20261213223621-api-1 Healthy 
+ Container finintel-m003-20261213223621-web-1 Running
+ Container finintel-m003-20261213223621-db-1 Running
+ Container finintel-m003-20261213223621-migrate-1 Recreate
+ Container finintel-m003-20261213223621-migrate-1 Recreated
+ Container finintel-m003-20261213223621-recover-1 Recreate
+ Container finintel-m003-20261213223621-recover-1 Recreated
+ Container finintel-m003-20261213223621-api-1 Recreate
+ Container finintel-m003-20261213223621-api-1 Recreated
+ Container finintel-m003-20261213223621-db-1 Waiting
+ Container finintel-m003-20261213223621-db-1 Healthy
+ Container finintel-m003-20261213223621-migrate-1 Starting
+ Container finintel-m003-20261213223621-migrate-1 Started
+ Container finintel-m003-20261213223621-migrate-1 Waiting
+ Container finintel-m003-20261213223621-migrate-1 Exited
+ Container finintel-m003-20261213223621-recover-1 Starting
+ Container finintel-m003-20261213223621-recover-1 Started
+ Container finintel-m003-20261213223621-recover-1 Waiting
+ Container finintel-m003-20261213223621-recover-1 Exited
+ Container finintel-m003-20261213223621-api-1 Starting
+ Container finintel-m003-20261213223621-api-1 Started
+ Container finintel-m003-20261213223621-api-1 Waiting
+ Container finintel-m003-20261213223621-api-1 Healthy
+ Container finintel-m003-20261213223621-recover-1 Waiting
+ Container finintel-m003-20261213223621-api-1 Waiting
+ Container finintel-m003-20261213223621-web-1 Waiting
+ Container finintel-m003-20261213223621-db-1 Waiting
+ Container finintel-m003-20261213223621-migrate-1 Waiting
+ Container finintel-m003-20261213223621-recover-1 Exited
+ Container finintel-m003-20261213223621-migrate-1 Exited
+ Container finintel-m003-20261213223621-web-1 Healthy
+ Container finintel-m003-20261213223621-db-1 Healthy
+ Container finintel-m003-20261213223621-api-1 Healthy
 {"password_login": "pass", "wrong_password_rejection": 401}
 UPDATE 1
 {"idle_expiry": "pass", "post_expiry_logout": "pass"}
@@ -998,16 +998,16 @@ UPDATE 1
 STEP validating missing and wrong-mode session keys fail closed
 PASS: missing and unsafe secret files block startup
 STEP proving migration failure prevents downstream services
- Network finintel-m003-fail-20261213223621_database Creating 
- Volume finintel-m003-fail-20261213223621_pgdata Creating 
- Volume finintel-m003-fail-20261213223621_pgdata Created 
- Network finintel-m003-fail-20261213223621_database Created 
- Container finintel-m003-fail-20261213223621-db-1 Creating 
- Container finintel-m003-fail-20261213223621-db-1 Created 
- Container finintel-m003-fail-20261213223621-db-1 Starting 
- Container finintel-m003-fail-20261213223621-db-1 Started 
- Container finintel-m003-fail-20261213223621-db-1 Waiting 
- Container finintel-m003-fail-20261213223621-db-1 Healthy 
+ Network finintel-m003-fail-20261213223621_database Creating
+ Volume finintel-m003-fail-20261213223621_pgdata Creating
+ Volume finintel-m003-fail-20261213223621_pgdata Created
+ Network finintel-m003-fail-20261213223621_database Created
+ Container finintel-m003-fail-20261213223621-db-1 Creating
+ Container finintel-m003-fail-20261213223621-db-1 Created
+ Container finintel-m003-fail-20261213223621-db-1 Starting
+ Container finintel-m003-fail-20261213223621-db-1 Started
+ Container finintel-m003-fail-20261213223621-db-1 Waiting
+ Container finintel-m003-fail-20261213223621-db-1 Healthy
 PASS: failed migration prevented downstream services
 PASS: Compose logs contain no secret-file or password values
 PASS: full M0-03 Compose Fake deployment and security gate

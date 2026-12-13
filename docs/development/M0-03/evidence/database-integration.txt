@@ -1,12 +1,11 @@
-./scripts/db_m003.sh
- Network finintel-m003-db_default Creating 
- Network finintel-m003-db_default Created 
- Container finintel-m003-db-db-1 Creating 
- Container finintel-m003-db-db-1 Created 
- Container finintel-m003-db-db-1 Starting 
- Container finintel-m003-db-db-1 Started 
- Container finintel-m003-db-db-1 Waiting 
- Container finintel-m003-db-db-1 Healthy 
+ Network finintel-m003-db_default Creating
+ Network finintel-m003-db_default Created
+ Container finintel-m003-db-db-1 Creating
+ Container finintel-m003-db-db-1 Created
+ Container finintel-m003-db-db-1 Starting
+ Container finintel-m003-db-db-1 Started
+ Container finintel-m003-db-db-1 Waiting
+ Container finintel-m003-db-db-1 Healthy
 CREATE ROLE
 CREATE ROLE
 CREATE ROLE
@@ -29,11 +28,11 @@ INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
 INFO  [alembic.runtime.migration] Will assume transactional DDL.
 INFO  [alembic.runtime.migration] Running upgrade m002_0007 -> m002_0008, Close reviewed runtime DDL gaps and install integrity guards.
 Traceback (most recent call last):
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
     self.dialect.do_execute(
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
     cursor.execute(statement, parameters)
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/psycopg/cursor.py", line 117, in execute
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/psycopg/cursor.py", line 117, in execute
     raise ex.with_traceback(None)
 psycopg.errors.RaiseException: DDL-02 preflight failed: unsupported task_attempt state
 CONTEXT:  PL/pgSQL function inline_code_block line 17 at RAISE
@@ -41,74 +40,74 @@ CONTEXT:  PL/pgSQL function inline_code_block line 17 at RAISE
 The above exception was the direct cause of the following exception:
 
 Traceback (most recent call last):
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/bin/alembic", line 10, in <module>
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/bin/alembic", line 10, in <module>
     sys.exit(main())
              ^^^^^^
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/config.py", line 1039, in main
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/config.py", line 1039, in main
     CommandLine(prog=prog).main(argv=argv)
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/config.py", line 1029, in main
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/config.py", line 1029, in main
     self.run_cmd(cfg, options)
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/config.py", line 963, in run_cmd
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/config.py", line 963, in run_cmd
     fn(
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/command.py", line 487, in upgrade
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/command.py", line 487, in upgrade
     script.run_env()
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/script/base.py", line 550, in run_env
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/script/base.py", line 550, in run_env
     util.load_python_file(self.dir, "env.py")
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/util/pyfiles.py", line 114, in load_python_file
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/util/pyfiles.py", line 114, in load_python_file
     module = load_module_py(module_id, path)
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/util/pyfiles.py", line 132, in load_module_py
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/util/pyfiles.py", line 132, in load_module_py
     spec.loader.exec_module(module)  # type: ignore
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "<frozen importlib._bootstrap_external>", line 999, in exec_module
   File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
-  File "/Users/shenminghui/FinIntel-engineering/backend/alembic/env.py", line 70, in <module>
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/alembic/env.py", line 70, in <module>
     run_migrations_online()
-  File "/Users/shenminghui/FinIntel-engineering/backend/alembic/env.py", line 59, in run_migrations_online
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/alembic/env.py", line 59, in run_migrations_online
     context.run_migrations()
   File "<string>", line 8, in run_migrations
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/runtime/environment.py", line 970, in run_migrations
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/runtime/environment.py", line 970, in run_migrations
     self.get_context().run_migrations(**kw)
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/runtime/migration.py", line 616, in run_migrations
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/runtime/migration.py", line 616, in run_migrations
     step.migration_fn(**kw)
-  File "/Users/shenminghui/FinIntel-engineering/backend/alembic/versions/m002_0008_ddl_remediation.py", line 19, in upgrade
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/alembic/versions/m002_0008_ddl_remediation.py", line 19, in upgrade
     op.execute(SQL_FILE.read_text(encoding="utf-8"))
   File "<string>", line 8, in execute
   File "<string>", line 3, in execute
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/operations/ops.py", line 2645, in execute
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/operations/ops.py", line 2645, in execute
     return operations.invoke(op)
            ^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/operations/base.py", line 448, in invoke
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/operations/base.py", line 448, in invoke
     return fn(self, operation)
            ^^^^^^^^^^^^^^^^^^^
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/operations/toimpl.py", line 256, in execute_sql
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/operations/toimpl.py", line 256, in execute_sql
     operations.migration_context.impl.execute(
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/ddl/impl.py", line 259, in execute
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/ddl/impl.py", line 259, in execute
     self._exec(sql, execution_options)
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/ddl/impl.py", line 252, in _exec
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/ddl/impl.py", line 252, in _exec
     return conn.execute(construct, params)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1494, in execute
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1494, in execute
     return meth(
            ^^^^^
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py", line 534, in _execute_on_connection
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py", line 534, in _execute_on_connection
     return connection._execute_clauseelement(
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1714, in _execute_clauseelement
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1714, in _execute_clauseelement
     ret = self._execute_context(
           ^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1868, in _execute_context
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1868, in _execute_context
     return self._exec_single_context(
            ^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1996, in _exec_single_context
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1996, in _exec_single_context
     self._handle_dbapi_exception(
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 2351, in _handle_dbapi_exception
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 2351, in _handle_dbapi_exception
     raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py", line 1977, in _exec_single_context
     self.dialect.do_execute(
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py", line 1192, in do_execute
     cursor.execute(statement, parameters)
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/psycopg/cursor.py", line 117, in execute
+  File "/Users/shenminghui/.codex/worktrees/m0-04-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/psycopg/cursor.py", line 117, in execute
     raise ex.with_traceback(None)
 sqlalchemy.exc.ProgrammingError: (psycopg.errors.RaiseException) DDL-02 preflight failed: unsupported task_attempt state
 CONTEXT:  PL/pgSQL function inline_code_block line 17 at RAISE
@@ -354,12 +353,12 @@ PASS: owner/app/backup runtime grants applied
 PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
 STEP running real PostgreSQL 17 invariants
 ............                                                             [100%]
-12 passed in 0.51s
+12 passed in 0.45s
 PASS: schema inventory wrote 82 tables at revision m003_0001
 PASS: M0-03 real PostgreSQL migration, role and invariant suite
- Container finintel-m003-db-db-1 Stopping 
- Container finintel-m003-db-db-1 Stopped 
- Container finintel-m003-db-db-1 Removing 
- Container finintel-m003-db-db-1 Removed 
- Network finintel-m003-db_default Removing 
- Network finintel-m003-db_default Removed 
+ Container finintel-m003-db-db-1 Stopping
+ Container finintel-m003-db-db-1 Stopped
+ Container finintel-m003-db-db-1 Removing
+ Container finintel-m003-db-db-1 Removed
+ Network finintel-m003-db_default Removing
+ Network finintel-m003-db_default Removed

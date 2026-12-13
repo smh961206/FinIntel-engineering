@@ -36,6 +36,16 @@ def database_url(settings: EffectiveSettings, password: str) -> str:
     )
 
 
+def queue_database_url(settings: EffectiveSettings) -> str:
+    """Build the sync Procrastinate URL without exposing the DB password."""
+    password = read_private_text(settings.deployment.database_password_file)
+    return database_url(settings, password).replace(
+        "postgresql+psycopg://",
+        "postgresql://",
+        1,
+    )
+
+
 def _database(settings: EffectiveSettings) -> Database:
     password = read_private_text(settings.deployment.database_password_file)
     pool_size = 5
@@ -188,5 +198,6 @@ __all__ = [
     "EXPECTED_BUSINESS_TABLES",
     "RuntimeContext",
     "database_url",
+    "queue_database_url",
     "validate_runtime_environment",
 ]

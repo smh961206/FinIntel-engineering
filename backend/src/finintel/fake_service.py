@@ -7,9 +7,9 @@ import signal
 from collections.abc import Coroutine
 from typing import Any
 
+from finintel.app_runtime import RuntimeContext
 from finintel.config.models import Role
 from finintel.heartbeat import write_heartbeat
-from finintel.app_runtime import RuntimeContext
 
 
 async def run_fake_service(role: Role) -> None:

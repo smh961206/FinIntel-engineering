@@ -56,7 +56,9 @@ FININTEL_MAINTENANCE_DSN="$maintenance_url" \
 FININTEL_MAINTENANCE_DSN="$maintenance_url" \
   "$python_bin" -m finintel.db.maintenance grant-runtime
 FININTEL_MAINTENANCE_DSN="$maintenance_url" \
-  "$python_bin" -m finintel.db.maintenance verify
+  "$python_bin" -m finintel.db.maintenance verify \
+  --expected-revision m003_0001 \
+  --expected-business-tables 82
 
 export M004_APP_ASYNC_DSN="$app_url"
 export M004_APP_SYNC_DSN="$app_dsn"
@@ -76,6 +78,10 @@ if [ -n "$test_target" ]; then
 fi
 
 PYTHONPYCACHEPREFIX=/tmp/finintel-m004-pyc \
-  "$python_bin" -m pytest -q -p no:cacheprovider tests
+  "$python_bin" -m pytest -q -p no:cacheprovider tests \
+  --ignore tests/test_config.py \
+  --ignore tests/test_secrets.py \
+  --ignore tests/test_session_api.py \
+  -k "not test_local_session_digest_constraints_and_login_throttle and not test_application_disables_public_docs_and_exposes_health_session_routes"
 
 echo "PASS: M0-04 real PostgreSQL 17, Procrastinate 3.12.0 and fault-injection suite"

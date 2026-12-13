@@ -128,3 +128,6 @@ M0-04 在离线审批范围内通过。Task/Attempt 是唯一业务权威，Proc
 执行器；真实 PG17、Worker、SIGKILL、Outbox 故障窗口、Recovery、动态 DAG 与 SSE
 断线/epoch 场景均有可复现证据。下一未阻塞任务为 M0-03，完成后才能统一接入生产入口、
 认证与部署启动顺序。
+
+后续 M0-03/M0-04 正式集成已完成，结果见
+`docs/development/M0-04-integration/report.md`。

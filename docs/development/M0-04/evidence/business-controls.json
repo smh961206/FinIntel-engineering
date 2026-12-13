@@ -2,8 +2,8 @@
   "business_retry_attempts": 4,
   "cancel_final_state": "CANCELLED",
   "pause_state": "WAITING_DEPENDENCY/paused",
-  "rerun_child_task_id": "cacd5900-764f-4cc9-a9a3-d4cf7272cd1c",
-  "rerun_parent_task_id": "59d07ee2-3003-4dd3-b5f4-13e29d133230",
+  "rerun_child_task_id": "7ded5aa5-013d-4159-8425-db50b052ef5d",
+  "rerun_parent_task_id": "3cd3e12b-a8f7-42d8-b3d0-635070a71fd2",
   "resume_final_state": "SUCCESS",
   "retry_terminal_state": "FAILED"
 }

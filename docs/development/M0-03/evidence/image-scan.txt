@@ -1,0 +1,2 @@
+cd backend && uv run --frozen python -m finintel.security.scan_images --repo-root .. --platform linux/arm64
+PASS: scanned 4 images with Docker Scout 1.28.0 for linux/arm64

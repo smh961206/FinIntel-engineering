@@ -1,0 +1,4 @@
+FININTEL_BUILD_PLATFORM=linux/arm64 ./scripts/smoke_images.sh
+FinIntel API 0.168.0 3.12.0 expat_2.6.1
+chromium sandbox launch ok
+PASS: linux/arm64 backend, collector, web and PG17 maintenance-client smoke

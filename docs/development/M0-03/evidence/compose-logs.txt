@@ -1,30 +1,26 @@
+migrate-1  | INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+migrate-1  | INFO  [alembic.runtime.migration] Will assume transactional DDL.
+migrate-1  | PASS: owner/app/backup runtime grants applied
+migrate-1  | PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
+db-1       | The files belonging to this database system will be owned by user "postgres".
+db-1       | This user must also own the server process.
+db-1       |
+db-1       | The database cluster will be initialized with locale "en_US.utf8".
+db-1       | The default database encoding has accordingly been set to "UTF8".
+db-1       | The default text search configuration will be set to "english".
+db-1       |
+db-1       | Data page checksums are disabled.
+db-1       |
+db-1       | fixing permissions on existing directory /var/lib/postgresql/data ... ok
+migrate-1  | PASS: one-shot migration completed at m003_0001
+db-1       | creating subdirectories ... ok
+db-1       | selecting dynamic shared memory implementation ... posix
 api-1      | INFO:     Started server process [7]
 api-1      | INFO:     Waiting for application startup.
 api-1      | INFO:     Application startup complete.
 api-1      | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
-api-1      | INFO:     172.25.0.3:40950 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.25.0.3:40964 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-db-1       | The files belonging to this database system will be owned by user "postgres".
-db-1       | This user must also own the server process.
-api-1      | INFO:     172.25.0.3:40966 - "POST /api/v1/session/login HTTP/1.1" 200 OK
-api-1      | INFO:     172.25.0.3:40976 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.25.0.3:40982 - "POST /api/v1/session/logout HTTP/1.1" 200 OK
-api-1      | INFO:     172.25.0.3:40988 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.25.0.3:40992 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1      | INFO:     172.25.0.3:41004 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-db-1       | 
-db-1       | The database cluster will be initialized with locale "en_US.utf8".
-db-1       | The default database encoding has accordingly been set to "UTF8".
-db-1       | The default text search configuration will be set to "english".
-db-1       | 
-db-1       | Data page checksums are disabled.
-db-1       | 
-db-1       | fixing permissions on existing directory /var/lib/postgresql/data ... ok
-api-1      | INFO:     172.25.0.3:41008 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1      | INFO:     172.25.0.3:41016 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1      | INFO:     172.25.0.3:41032 - "POST /api/v1/session/login HTTP/1.1" 429 Too Many Requests
-db-1       | creating subdirectories ... ok
-db-1       | selecting dynamic shared memory implementation ... posix
+api-1      | INFO:     172.27.0.3:55874 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.27.0.3:55876 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
 db-1       | selecting default "max_connections" ... 100
 db-1       | selecting default "shared_buffers" ... 128MB
 db-1       | selecting default time zone ... UTC
@@ -32,28 +28,32 @@ db-1       | creating configuration files ... ok
 db-1       | running bootstrap script ... ok
 db-1       | performing post-bootstrap initialization ... ok
 db-1       | syncing data to disk ... ok
-db-1       | 
-db-1       | 
+db-1       |
+db-1       |
 db-1       | Success. You can now start the database server using:
-db-1       | 
+db-1       |
+api-1      | INFO:     172.27.0.3:55890 - "POST /api/v1/session/login HTTP/1.1" 200 OK
+api-1      | INFO:     172.27.0.3:55906 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.27.0.3:55910 - "POST /api/v1/session/logout HTTP/1.1" 200 OK
+api-1      | INFO:     172.27.0.3:55924 - "GET /api/v1/session HTTP/1.1" 200 OK
 db-1       |     pg_ctl -D /var/lib/postgresql/data -l logfile start
-db-1       | 
+db-1       |
+api-1      | INFO:     172.27.0.3:55928 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.27.0.3:55944 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.27.0.3:55950 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.27.0.3:55960 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.27.0.3:55970 - "POST /api/v1/session/login HTTP/1.1" 429 Too Many Requests
 db-1       | initdb: warning: enabling "trust" authentication for local connections
 db-1       | initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
-migrate-1  | INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
-migrate-1  | INFO  [alembic.runtime.migration] Will assume transactional DDL.
-migrate-1  | PASS: owner/app/backup runtime grants applied
-db-1       | waiting for server to start....2026-12-13 14:36:39.078 UTC [48] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-db-1       | 2026-12-13 14:36:39.078 UTC [48] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
-db-1       | 2026-12-13 14:36:39.080 UTC [51] LOG:  database system was shut down at 2026-12-13 14:36:38 UTC
-db-1       | 2026-12-13 14:36:39.082 UTC [48] LOG:  database system is ready to accept connections
+db-1       | waiting for server to start....2026-12-13 15:09:40.449 UTC [48] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+db-1       | 2026-12-13 15:09:40.450 UTC [48] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+db-1       | 2026-12-13 15:09:40.455 UTC [51] LOG:  database system was shut down at 2026-12-13 15:09:40 UTC
+db-1       | 2026-12-13 15:09:40.458 UTC [48] LOG:  database system is ready to accept connections
 db-1       |  done
 db-1       | server started
-migrate-1  | PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
-migrate-1  | PASS: one-shot migration completed at m003_0001
 db-1       | CREATE DATABASE
-db-1       | 
-db-1       | 
+db-1       |
+db-1       |
 db-1       | /usr/local/bin/docker-entrypoint.sh: running /docker-entrypoint-initdb.d/10-bootstrap.sh
 db-1       | CREATE ROLE
 db-1       | CREATE ROLE
@@ -66,39 +66,39 @@ db-1       | CREATE EXTENSION
 db-1       | CREATE EXTENSION
 db-1       | CREATE SCHEMA
 db-1       | GRANT
-db-1       | 
-db-1       | waiting for server to shut down....2026-12-13 14:36:39.266 UTC [48] LOG:  received fast shutdown request
-db-1       | 2026-12-13 14:36:39.267 UTC [48] LOG:  aborting any active transactions
-db-1       | 2026-12-13 14:36:39.268 UTC [48] LOG:  background worker "logical replication launcher" (PID 54) exited with exit code 1
-db-1       | 2026-12-13 14:36:39.268 UTC [49] LOG:  shutting down
-db-1       | 2026-12-13 14:36:39.269 UTC [49] LOG:  checkpoint starting: shutdown immediate
-db-1       | 2026-12-13 14:36:39.297 UTC [49] LOG:  checkpoint complete: wrote 972 buffers (5.9%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.011 s, sync=0.016 s, total=0.029 s; sync files=308, longest=0.007 s, average=0.001 s; distance=4830 kB, estimate=4830 kB; lsn=0/19B91E8, redo lsn=0/19B91E8
-db-1       | 2026-12-13 14:36:39.301 UTC [48] LOG:  database system is shut down
+db-1       |
+db-1       | waiting for server to shut down....2026-12-13 15:09:40.667 UTC [48] LOG:  received fast shutdown request
+db-1       | 2026-12-13 15:09:40.669 UTC [48] LOG:  aborting any active transactions
+db-1       | 2026-12-13 15:09:40.670 UTC [48] LOG:  background worker "logical replication launcher" (PID 54) exited with exit code 1
+recover-1  | {"attempts_cancelled": 0, "attempts_paused": 0, "business_runtime": "ready", "dependencies_released": 0, "event_cursor": 101, "event_epoch": "bb810721-5638-4027-8bec-a96d6ba15bc3", "expired_leases": 0, "lost_dispatches": 0, "mode": "fake", "safe_retries": 0, "schema": "m003_0001", "status": "ready", "tables": 82, "unknown_side_effect_holds": 0}
+db-1       | 2026-12-13 15:09:40.670 UTC [49] LOG:  shutting down
+db-1       | 2026-12-13 15:09:40.671 UTC [49] LOG:  checkpoint starting: shutdown immediate
+db-1       | 2026-12-13 15:09:40.702 UTC [49] LOG:  checkpoint complete: wrote 972 buffers (5.9%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.015 s, sync=0.015 s, total=0.032 s; sync files=308, longest=0.005 s, average=0.001 s; distance=4830 kB, estimate=4830 kB; lsn=0/19B91E8, redo lsn=0/19B91E8
+db-1       | 2026-12-13 15:09:40.710 UTC [48] LOG:  database system is shut down
 db-1       |  done
 db-1       | server stopped
-db-1       | 
+db-1       |
 db-1       | PostgreSQL init process complete; ready for start up.
-db-1       | 
-db-1       | 2026-12-13 14:36:39.386 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-db-1       | 2026-12-13 14:36:39.387 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
-db-1       | 2026-12-13 14:36:39.387 UTC [1] LOG:  listening on IPv6 address "::", port 5432
-db-1       | 2026-12-13 14:36:39.388 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
-db-1       | 2026-12-13 14:36:39.390 UTC [70] LOG:  database system was shut down at 2026-12-13 14:36:39 UTC
-db-1       | 2026-12-13 14:36:39.392 UTC [1] LOG:  database system is ready to accept connections
-db-1       | 2026-12-13 14:37:00.538 UTC [1] LOG:  received fast shutdown request
-db-1       | 2026-12-13 14:37:00.540 UTC [1] LOG:  aborting any active transactions
-db-1       | 2026-12-13 14:37:00.541 UTC [1] LOG:  background worker "logical replication launcher" (PID 73) exited with exit code 1
-db-1       | 2026-12-13 14:37:00.543 UTC [68] LOG:  shutting down
-db-1       | 2026-12-13 14:37:00.543 UTC [68] LOG:  checkpoint starting: shutdown immediate
-db-1       | 2026-12-13 14:37:00.565 UTC [68] LOG:  checkpoint complete: wrote 445 buffers (2.7%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.005 s, sync=0.016 s, total=0.023 s; sync files=520, longest=0.006 s, average=0.001 s; distance=3459 kB, estimate=3459 kB; lsn=0/1D19FB8, redo lsn=0/1D19FB8
-db-1       | 2026-12-13 14:37:00.568 UTC [1] LOG:  database system is shut down
-db-1       | 
+db-1       |
+db-1       | 2026-12-13 15:09:40.784 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+db-1       | 2026-12-13 15:09:40.784 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+db-1       | 2026-12-13 15:09:40.784 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+db-1       | 2026-12-13 15:09:40.785 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+db-1       | 2026-12-13 15:09:40.787 UTC [70] LOG:  database system was shut down at 2026-12-13 15:09:40 UTC
+db-1       | 2026-12-13 15:09:40.789 UTC [1] LOG:  database system is ready to accept connections
+db-1       | 2026-12-13 15:10:55.015 UTC [1] LOG:  received fast shutdown request
+db-1       | 2026-12-13 15:10:55.017 UTC [1] LOG:  aborting any active transactions
+db-1       | 2026-12-13 15:10:55.020 UTC [1] LOG:  background worker "logical replication launcher" (PID 73) exited with exit code 1
+db-1       | 2026-12-13 15:10:55.021 UTC [68] LOG:  shutting down
+db-1       | 2026-12-13 15:10:55.023 UTC [68] LOG:  checkpoint starting: shutdown immediate
+db-1       | 2026-12-13 15:10:55.065 UTC [68] LOG:  checkpoint complete: wrote 554 buffers (3.4%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.014 s, sync=0.024 s, total=0.044 s; sync files=531, longest=0.006 s, average=0.001 s; distance=3966 kB, estimate=3966 kB; lsn=0/1D98BD0, redo lsn=0/1D98BD0
+db-1       | 2026-12-13 15:10:55.069 UTC [1] LOG:  database system is shut down
+db-1       |
 db-1       | PostgreSQL Database directory appears to contain a database; Skipping initialization
-db-1       | 
-db-1       | 2026-12-13 14:37:00.904 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-db-1       | 2026-12-13 14:37:00.904 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
-db-1       | 2026-12-13 14:37:00.904 UTC [1] LOG:  listening on IPv6 address "::", port 5432
-db-1       | 2026-12-13 14:37:00.905 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
-db-1       | 2026-12-13 14:37:00.907 UTC [31] LOG:  database system was shut down at 2026-12-13 14:37:00 UTC
-db-1       | 2026-12-13 14:37:00.920 UTC [1] LOG:  database system is ready to accept connections
-recover-1  | {"business_runtime": "not_implemented", "mode": "fake", "schema": "m003_0001", "status": "ready", "tables": 82}
+db-1       |
+db-1       | 2026-12-13 15:10:55.417 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+db-1       | 2026-12-13 15:10:55.418 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+db-1       | 2026-12-13 15:10:55.418 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+db-1       | 2026-12-13 15:10:55.419 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+db-1       | 2026-12-13 15:10:55.421 UTC [29] LOG:  database system was shut down at 2026-12-13 15:10:55 UTC
+db-1       | 2026-12-13 15:10:55.458 UTC [1] LOG:  database system is ready to accept connections

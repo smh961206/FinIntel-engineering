@@ -333,6 +333,7 @@ class RuntimeWorkerApp:
     database: Database
     runtime: TaskRuntime
     task_worker: TaskWorker
+    owns_database: bool = True
 
     def run(
         self,
@@ -359,20 +360,21 @@ class RuntimeWorkerApp:
                         delete_jobs="never",
                     )
             finally:
-                await self.database.dispose()
+                if self.owns_database:
+                    await self.database.dispose()
 
         asyncio.run(run_async())
 
 
-def create_runtime_worker(
+def build_runtime_worker(
     *,
-    async_database_url: str,
+    database: Database,
     queue_database_url: str,
     config: RuntimeConfig,
     handlers: dict[str, TaskHandler] | None = None,
     heartbeat_seconds: float | None = None,
+    owns_database: bool = False,
 ) -> RuntimeWorkerApp:
-    database = Database(DatabaseSettings(dsn=async_database_url))
     runtime = TaskRuntime(
         database,
         limits=config.queues.limits,
@@ -408,6 +410,26 @@ def create_runtime_worker(
         database=database,
         runtime=runtime,
         task_worker=task_worker,
+        owns_database=owns_database,
+    )
+
+
+def create_runtime_worker(
+    *,
+    async_database_url: str,
+    queue_database_url: str,
+    config: RuntimeConfig,
+    handlers: dict[str, TaskHandler] | None = None,
+    heartbeat_seconds: float | None = None,
+) -> RuntimeWorkerApp:
+    database = Database(DatabaseSettings(dsn=async_database_url))
+    return build_runtime_worker(
+        database=database,
+        queue_database_url=queue_database_url,
+        config=config,
+        handlers=handlers,
+        heartbeat_seconds=heartbeat_seconds,
+        owns_database=True,
     )
 
 
@@ -468,6 +490,7 @@ __all__ = [
     "TaskWorker",
     "WorkerExecutionError",
     "async_to_sync_dsn",
+    "build_runtime_worker",
     "create_runtime_worker",
     "main",
 ]

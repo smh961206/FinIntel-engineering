@@ -10,13 +10,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from finintel.config.models import Role
-from finintel.heartbeat import read_heartbeat
 from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
     RuntimeContext,
 )
+from finintel.config.models import Role
+from finintel.heartbeat import read_heartbeat
+from finintel.runtime.bootstrap import require_recovery_marker
 
 
 async def _check_api() -> dict[str, Any]:
@@ -29,11 +30,17 @@ async def _check_api() -> dict[str, Any]:
             raise RuntimeError("schema revision mismatch")
         if tables != EXPECTED_BUSINESS_TABLES:
             raise RuntimeError("business table count mismatch")
+        marker = await require_recovery_marker(
+            context.database,
+            schema_revision=CURRENT_MIGRATION_REVISION,
+            business_tables=EXPECTED_BUSINESS_TABLES,
+        )
         return {
             "status": "ready",
             "role": "api",
             "schema": revision,
-            "business_runtime": "not_implemented",
+            "business_runtime": "ready",
+            "event_epoch": str(marker.event_epoch),
         }
     finally:
         await context.close()
@@ -53,10 +60,14 @@ def _check_fake(role: Role) -> dict[str, Any]:
         raise RuntimeError("capture is unexpectedly enabled")
     if payload.get("paid_calls_enabled") is not False:
         raise RuntimeError("paid calls are unexpectedly enabled")
+    business_runtime = payload.get("business_runtime")
+    expected_runtime = "not_implemented" if role is Role.COLLECTOR else "ready"
+    if business_runtime != expected_runtime:
+        raise RuntimeError("runtime readiness marker mismatch")
     return {
         "status": "ready",
         "role": role.value,
-        "business_runtime": "not_implemented",
+        "business_runtime": business_runtime,
     }
 
 

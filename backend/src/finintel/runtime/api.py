@@ -36,6 +36,7 @@ from finintel.runtime.snapshot import SnapshotService, StorageSnapshot
 from finintel.runtime.states import TaskState
 
 Dependency = Callable[..., Awaitable[Any]]
+ConnectionValidator = Callable[[Request], Awaitable[bool]]
 
 
 def build_task_router(
@@ -167,6 +168,8 @@ def build_event_router(
     heartbeat_seconds: float = 15.0,
     poll_seconds: float = 1.0,
     batch_size: int = 200,
+    validate_connection: ConnectionValidator | None = None,
+    session_check_seconds: float = 2.0,
 ) -> APIRouter:
     router = APIRouter(tags=["events"])
     stream_store = EventStreamStore(database)
@@ -208,9 +211,15 @@ def build_event_router(
             nonlocal cursor
             yield "retry: 3000\n\n"
             last_write = asyncio.get_running_loop().time()
+            next_session_check = 0.0
             while True:
                 if await request.is_disconnected():
                     return
+                now = asyncio.get_running_loop().time()
+                if validate_connection is not None and now >= next_session_check:
+                    if not await validate_connection(request):
+                        return
+                    next_session_check = now + session_check_seconds
                 batch = await stream_store.read_batch(
                     expected_epoch=epoch,
                     after=cursor,
@@ -278,7 +287,9 @@ def mount_runtime_routes(
     storage: StorageSnapshot | None = None,
     heartbeat_seconds: float = 15.0,
     poll_seconds: float = 1.0,
-) -> None:
+    validate_connection: ConnectionValidator | None = None,
+    session_check_seconds: float = 2.0,
+) -> TaskRuntime:
     """M0-03 composition hook; no global app/auth file is modified here."""
     runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
     app.include_router(
@@ -296,10 +307,14 @@ def mount_runtime_routes(
             storage=storage,
             heartbeat_seconds=heartbeat_seconds,
             poll_seconds=poll_seconds,
+            validate_connection=validate_connection,
+            session_check_seconds=session_check_seconds,
         ),
         prefix="/api/v1",
     )
     install_runtime_exception_handlers(app)
+    app.state.task_runtime = runtime
+    return runtime
 
 
 def _attempt_dto(attempt: TaskAttempt) -> AttemptDTO:
@@ -319,6 +334,7 @@ def _attempt_dto(attempt: TaskAttempt) -> AttemptDTO:
 
 
 __all__ = [
+    "ConnectionValidator",
     "build_event_router",
     "build_task_router",
     "install_runtime_exception_handlers",
