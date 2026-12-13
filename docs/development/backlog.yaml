@@ -1,5 +1,5 @@
 version: '1.0'
-status: implementation_plan_not_started
+status: implementation_in_progress
 first_task: POC-00
 tasks:
 - id: POC-00
@@ -10,7 +10,7 @@ tasks:
   - SEC-10
   - DEP-01
   approval: offline
-  status: not_started
+  status: passed
 - id: POC-01
   title: 本地合成流录制与断流
   depends_on:

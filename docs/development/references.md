@@ -9,4 +9,4 @@
 - PostgreSQL 17 恢复：<https://www.postgresql.org/docs/17/app-pgrestore.html>
 - Codex 仓库指令及迭代开发：<https://developers.openai.com/cookbook/examples/codex/iterating-development-workflows-with-codex>
 
-用户指定三仓库见 `docs/architecture/capture-references.md`。当前未固定 commit、未审计逐文件许可；不得将 README 描述视作实际功能已验证。
+用户指定三仓库的固定 commit、许可证、依赖、SBOM 和风险见 `docs/architecture/capture-references.md` 与 `docs/development/poc/POC-00/`。不得将 README、成功测试或静态检查视作真实平台功能已验证；当前禁止整体复制任一仓库。

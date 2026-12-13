@@ -37,8 +37,19 @@ graph={t['id']:set(t['depends_on']) for t in ts}; assert all(v<=ids for v in gra
 done=set()
 while done!=ids:
     nxt={k for k,v in graph.items() if k not in done and v<=done}; assert nxt,'task cycle';done|=nxt
-progress=y('docs/development/progress.yaml')['tasks']; assert set(progress)==ids
-assert all(t['status']=='not_started' and not t['evidence'] for t in progress.values())
+p=y('docs/development/progress.yaml'); progress=p['tasks']; assert set(progress)==ids
+statuses={'not_started','in_progress','blocked','mock_only','failed','passed'}
+backlog_status={t['id']:t['status'] for t in ts}
+for task_id,state in progress.items():
+    assert state['status'] in statuses,task_id
+    assert state['status']==backlog_status[task_id],task_id
+    assert isinstance(state['evidence'],list),task_id
+    if state['status']=='not_started':
+        assert not state['evidence'],task_id
+    else:
+        assert state['evidence'],task_id
+        for evidence in state['evidence']:
+            assert (ROOT/evidence).is_file(),(task_id,evidence)
 refs={a for t in ts for a in t['acceptance']}
 required=set()
 for prefix,n,digits in [('AT',38,3),('UI',32,3),('NFR',7,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',16,2),('SEC',10,2),('DEP',7,2)]:
@@ -48,7 +59,22 @@ assert required<=refs,required-refs
 for path,prefixes in [('docs/development/traceability.md',{'AT','UI','NFR'}),('docs/development/poc-matrix.md',{'CAP','DB','AI','FLOW','SEC','DEP','QUEUE','EMBED'})]:
     found=set(re.findall(r'^\| ([A-Z]+-\d+) \|',read(path),re.M)); assert found=={x for x in required if x.split('-')[0] in prefixes}
 assert len(list((ROOT/'docs/adr').glob('ADR-*.md')))==12
-print(f'Backlog DAG: {len(ts)} tasks, no cycles; {len(required)} acceptance/POC IDs mapped; 12 ADRs; implementation NOT_STARTED')
+poc=y('docs/development/poc/POC-00/upstreams.yaml'); assert poc['version']=='1.0'; assert len(poc['repositories'])==3
+for repo in poc['repositories']:
+    assert re.fullmatch(r'[0-9a-f]{40}',repo['commit']),repo['key']
+poc_dir=ROOT/'docs/development/poc/POC-00'
+for sbom_path in poc['sboms'].values():
+    assert (poc_dir/sbom_path).is_file(),sbom_path
+for repo in poc['repositories']:
+    lock=repo.get('dependency_lock',{}).get('audit_snapshot')
+    if lock: assert (poc_dir/lock).is_file(),lock
+env=y('docs/development/poc/POC-00/environment.yaml'); assert env['tools']['python']=='3.12.12'; assert env['docker']['smoke_test']['exit_code']==0
+audit=json.loads(read('docs/development/poc/POC-00/security-audit.json'))
+assert audit['bili_video_production_snapshot']['severity']['critical']==1
+for sbom in (poc_dir/'sbom').glob('*.cdx.json'):
+    data=json.loads(sbom.read_text()); assert data['bomFormat']=='CycloneDX' and data['components']
+counts={s:sum(1 for v in progress.values() if v['status']==s) for s in statuses}
+print(f"Backlog DAG: {len(ts)} tasks, no cycles; {len(required)} acceptance/POC IDs mapped; 12 ADRs; progress={{{', '.join(f'{k}: {counts[k]}' for k in sorted(counts) if counts[k])}}}")
 for path in ('README.md','AGENTS.md','START-HERE.md','docs/development/contract-status.md'):
     assert (ROOT/path).is_file()
 assert not (ROOT/'secrets').exists() and not (ROOT/'.env').exists()

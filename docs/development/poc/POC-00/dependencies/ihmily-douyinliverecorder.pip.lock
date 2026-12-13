@@ -1,0 +1,21 @@
+# Audit-only resolution of upstream requirements on 2026-12-13.
+# The upstream repository does not provide a lockfile.
+PyExecJS==1.5.1
+anyio==4.16.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+distro==1.9.0
+h11==0.16.0
+h2==4.4.1
+hpack==4.2.0
+httpcore==1.0.9
+httpx==0.29.0
+hyperframe==6.1.0
+idna==3.22
+loguru==0.8.0
+pycryptodome==4.7.0
+requests==2.34.2
+six==1.17.0
+tqdm==4.70.1
+typing_extensions==4.16.0
+urllib3==2.8.0

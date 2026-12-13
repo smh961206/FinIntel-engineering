@@ -16,6 +16,7 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 .venv/
+.venv-poc-00/
 node_modules/
 dist/
 coverage/

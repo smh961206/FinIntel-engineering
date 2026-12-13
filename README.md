@@ -1,11 +1,12 @@
 # FinIntel · 最终工程设计 V1.0
 
-**这是开发设计仓库，不是已完成的应用。** PRD V1.2.7、UI/UX V1.0，ARCH-01～84 全部确认，所有 POC 继续有效。未运行真实平台、AI、金融服务、数据库或 Docker。
+**这是开发设计仓库，不是已完成的应用。** PRD V1.2.7、UI/UX V1.0，ARCH-01～84 全部确认，所有 POC 继续有效。POC-00 已完成离线契约、开发环境和上游审计；真实平台、AI/金融接口、项目数据库、完整 Compose 构建与启动仍未运行，Docker 当前仅有 daemon 和最小 smoke 证据。
 
 ## 从这里开始
 - [AGENTS.md](AGENTS.md)：Codex 持久开发规则。
 - [START-HERE.md](START-HERE.md)：首个任务及操作顺序。
 - [开发路线](docs/development/roadmap.md)、[任务清单](docs/development/backlog.yaml)、[POC矩阵](docs/development/poc-matrix.md)、[验收映射](docs/development/traceability.md)。
+- [POC-00 环境与上游审计](docs/development/poc/POC-00/report.md)、[POC-01/02 执行计划](docs/development/poc/POC-01-POC-02-plan.md)。
 - [PRD](docs/product/PRD.md)、[UI/UX](docs/design/ui-ux.md)、[架构决策](docs/architecture/decisions.md)、[ADR](docs/adr/README.md)。
 - [部署](docs/architecture/deployment.md)、[安全](docs/architecture/security.md)、[配置](docs/architecture/configuration.md)、[可观测性](docs/architecture/observability.md)、[测试](docs/development/testing.md)、[运行手册](docs/development/runbook.md)。
 - `openapi.yaml`、`config/workflows/dags.yaml`、`config/runtime/`、`schemas/`、`prompts/` 是继承的接口与AI契约；`docs/architecture/database/` 为73表原始 DDL、字典、ER 与独立 runtime extension。

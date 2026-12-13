@@ -1,0 +1,218 @@
+version: "1.0"
+audit_date: "2026-12-13"
+method: public_git_clone_and_static_review
+use_policy:
+  current_imported_code: false
+  current_imported_dependencies: false
+  database_or_ui_copy_allowed: false
+  platform_writes_allowed: false
+  real_platform_validation: not_authorized_not_run
+repositories:
+  - key: douyin-live-recorder
+    url: https://github.com/ihmily/DouyinLiveRecorder
+    commit: add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a
+    tree_sha: 3a6bdf66117a80f457a1ff44aa0f151732f7545d
+    commit_time: "2025-11-03T11:55:52Z"
+    commit_subject: "feat: basic support for running with uv (#1265)"
+    default_branch: main
+    tracked_files: 49
+    language_stack: [Python, JavaScript, FFmpeg]
+    license:
+      declared: MIT
+      evidence_file: LICENSE
+      evidence_sha256: 66769bc39760cfc912ab318c6f08694948363b5485550934d2e50710e0227adc
+      copyright: "Copyright (c) 2025 Hmily"
+      notice_files: []
+      status: usable_with_attribution_if_code_is_copied
+    dependency_manifests:
+      - path: pyproject.toml
+        sha256: f6979c79b49d99b31b192472eee44e360898eb4e8066f07355e18e906f3a07e6
+      - path: requirements.txt
+        sha256: 14c1054b89e98ed666d5138e875bf21b078a54cf1d2af7e4bf2b2b7d9e177a99
+    direct_python_dependencies:
+      - requests>=2.31.0
+      - loguru>=0.7.3
+      - pycryptodome>=3.20.0
+      - distro>=1.9.0
+      - tqdm>=4.67.1
+      - httpx[http2]>=0.28.1
+      - PyExecJS>=1.5.1
+    runtime_dependencies: [Node.js, FFmpeg]
+    dependency_lock:
+      upstream: absent
+      audit_snapshot: dependencies/ihmily-douyinliverecorder.pip.lock
+      resolved_packages: 19
+    validation:
+      python_compileall_3_12: passed
+      upstream_tests: absent
+      pip_audit_snapshot:
+        tool: pip-audit 2.10.1
+        known_vulnerabilities: 0
+        caveat: Current-range resolution only; upstream does not lock versions.
+    reusable_patterns:
+      - file: main.py
+        lines: "1175-1205"
+        pattern: FFmpeg reconnect, probe, buffering and timestamp flags
+      - file: main.py
+        lines: "420-491"
+        pattern: supervised record subprocess lifecycle
+      - file: src/stream.py
+        lines: "29-80"
+        pattern: platform-specific stream quality selection
+    mandatory_changes_before_any_reuse:
+      - Remove hard-coded cookies and shared credential-like values.
+      - Restore TLS certificate and hostname verification.
+      - Replace shell-string execution and unrestricted custom script parameters.
+      - Introduce a typed adapter registry instead of the monolithic URL branch chain.
+      - Use process groups, fencing, durable run state and orphan reconciliation.
+      - Narrow the FFmpeg protocol whitelist to the actual approved source protocol.
+  - key: douyin-monitor
+    url: https://github.com/eric1981/douyin-monitor
+    commit: 7ec4852f56a09cdcdb1eb287b7b3fc45f2aa9a6c
+    tree_sha: 80c9aea0f2c63aa852baf2e742ba6d97aa3d93ec
+    commit_time: "2026-06-16T08:59:21Z"
+    commit_subject: "docs: 更新 README — 评论功能、配置管理、新项目结构"
+    default_branch: main
+    tracked_files: 27
+    language_stack: [Python, Playwright, SQLite, FastAPI]
+    license:
+      declared: MIT-only-in-README
+      evidence_file: null
+      github_api_license: null
+      readme_sha256: 7485ba8d9df2f54d1656031f9d9cbc4262bb1f0ecb036138fa8d69fcc8334a2b
+      notice_files: []
+      status: legal_blocker_no_code_copy
+    dependency_manifests:
+      - path: requirements.txt
+        sha256: 6990fadc1292c7eaa2763585f62ca6f7af21077764962a6c0d0b9085ceb9dac3
+    direct_python_dependencies:
+      - playwright>=1.40.0
+      - pyyaml>=6.0
+      - fastapi>=0.100.0
+      - uvicorn>=0.20.0
+      - jinja2>=3.0.0
+      - requests>=2.28.0
+      - faster-whisper>=1.0.0
+      - zhconv>=1.4.0
+    undeclared_referenced_tools: [yt-dlp, pytest]
+    dependency_lock:
+      upstream: absent
+      audit_snapshot: dependencies/eric1981-douyin-monitor.pip.lock
+      resolved_packages: 41
+    validation:
+      python_compileall_3_12: passed
+      upstream_tests: skipped_by_repository_pytestmark
+      pip_audit_snapshot:
+        tool: pip-audit 2.10.1
+        known_vulnerabilities: 0
+        caveat: Current-range resolution only; upstream does not lock versions.
+    reusable_patterns:
+      - file: utils.py
+        lines: "13-66"
+        pattern: allowlisted share-text URL extraction and identity normalization
+      - file: spider.py
+        lines: "83-147"
+        pattern: schema-tolerant publication response normalization
+      - file: transcriber.py
+        lines: "202-232"
+        pattern: audio extraction and segment timestamp normalization
+    mandatory_changes_before_any_reuse:
+      - No source copy until the copyright holder provides an explicit license notice.
+      - Replace unencrypted persistent browser profiles with encrypted, versioned credentials.
+      - Remove hard-coded operator paths and local cookie import fallbacks.
+      - Add DNS/redirect/IP validation before short-link and media network access.
+      - Do not adopt browser fingerprint rotation, comment scraping or local SQLite persistence.
+  - key: bili-video
+    url: https://github.com/hcl-z/bili-video
+    commit: f298f87cd94b992a3ba74a9955df71d41618bab1
+    tree_sha: ea8bed8256c194b18807f21169a043be09656fa1
+    commit_time: "2026-11-16T04:13:46Z"
+    commit_subject: "fix(docker): 入口脚本修挂载卷属主后降权运行"
+    default_branch: main
+    tracked_files: 246
+    language_stack: [Node.js, TypeScript, SQLite]
+    license:
+      declared: MIT
+      evidence_file: LICENSE
+      evidence_sha256: 23223a2e4b46645226d0ab8a0586784d3e8cc44e726f4c77d8a26759e2a28bfe
+      copyright: "Copyright (c) 2026 hcl-z"
+      notice_files: []
+      status: usable_with_attribution_if_code_is_copied
+    dependency_manifests:
+      - path: package.json
+        sha256: 63552cb759882bb7f87eef1a92899f90a44b04e26c0e6c2295630afe3c3588d6
+      - path: pnpm-lock.yaml
+        sha256: 2670a184b4cfc1f5b1648620bf745078dc78a0d018a09151c37bf3315e15e17f
+    runtime: "node>=24"
+    upstream_package_manager: pnpm@10.33.2
+    direct_production_dependencies:
+      - "@hono/node-server@1.14.4"
+      - "@modelcontextprotocol/sdk@1.32.2"
+      - croner@9.0.0
+      - gpt-tokenizer@3.0.1
+      - hono@4.9.10
+      - pino@9.7.0
+      - pino-roll@3.1.0
+      - push-all-in-one@4.5.4
+      - qrcode-terminal@0.12.0
+      - zod@3.25.76
+    direct_development_dependencies: 22
+    dependency_lock:
+      upstream: present
+      lockfile_version: "9.0"
+      package_entries: 415
+      installed_packages: 345
+      production_unique_components: 135
+    validation:
+      frozen_install: passed_with_node_22_engine_warning
+      typecheck: passed
+      build: passed
+      tests: 342_passed_0_failed
+      audit:
+        tool: pnpm_audit
+        severity:
+          critical: 1
+          high: 14
+          moderate: 54
+          low: 4
+        affected_modules: [hono, nodemailer, "@hono/node-server", ip-address, follow-redirects, cross-spawn, zod]
+        gate: blocked_for_dependency_reuse
+    reusable_patterns:
+      - file: src/server/infra/bili/login.ts
+        lines: "65-230"
+        pattern: QR login state machine and explicit cookie refresh chain
+      - file: src/server/infra/bili/cookie-jar.ts
+        lines: "20-48"
+        pattern: Set-Cookie parsing with Max-Age precedence and absolute expiry
+      - file: src/server/infra/secret/secret-box.ts
+        lines: "1-47"
+        pattern: AES-256-GCM with per-value salt and authentication tag
+      - file: src/server/app/poller.ts
+        lines: "104-283"
+        pattern: incremental pagination, failure barriers and bounded backoff
+      - file: src/server/domain/anchor.ts
+        lines: "9-31"
+        pattern: monotonic per-account anchor advancement
+      - file: src/server/domain/pipeline.ts
+        lines: "1-55"
+        pattern: stage artifact invalidation for selective reruns
+      - file: src/server/domain/chunker.ts
+        lines: "27-140"
+        pattern: cue-boundary chunking with measured overlap
+    prohibited_reuse:
+      - src/server/infra/bili/relations.ts
+      - src/server/app/subscriptions.ts follow/sync paths
+      - default autoFollow=true
+      - SQLite repositories and UI
+      - MCP endpoint without application authentication
+    mandatory_changes_before_any_reuse:
+      - Disable and remove all follow/write-platform behavior.
+      - Update or replace vulnerable production packages before copying logic.
+      - Port only logic to Python adapters and PostgreSQL; do not copy database/UI.
+      - Add Outbox, Task/Attempt, lease/fence and multi-process recovery semantics.
+      - Revalidate platform endpoints, signatures and terms under POC-03 authorization.
+sboms:
+  finintel_offline_environment: sbom/finintel-offline-contracts.cdx.json
+  douyin_live_recorder_snapshot: sbom/douyinliverecorder.cdx.json
+  douyin_monitor_snapshot: sbom/douyin-monitor.cdx.json
+  bili_video_production_lock: sbom/bili-video.cdx.json

@@ -1,0 +1,66 @@
+FinIntel POC-00 upstream validation evidence
+Captured: 2026-12-13
+
+Git clones used only for read-only audit:
+- /private/tmp/finintel-poc00-douyinliverecorder
+- /private/tmp/finintel-poc00-douyin-monitor
+- /private/tmp/finintel-poc00-bili-video
+
+DouyinLiveRecorder add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a:
+python3 -m compileall -q main.py src i18n.py ffmpeg_install.py msg_push.py
+exit=0
+No upstream automated test suite found.
+
+douyin-monitor 7ec4852f56a09cdcdb1eb287b7b3fc45f2aa9a6c:
+python3 -m compileall -q check_data.py commands.py comment_spider.py config_manager.py db.py douyin_spider.py monitor.py spider.py transcriber.py utils.py web
+exit=0
+test_web.py contains module-level pytest.mark.skip and requires an already-running service.
+
+bili-video f298f87cd94b992a3ba74a9955df71d41618bab1:
+pnpm install --frozen-lockfile
+exit=0
+warning: package declares Node>=24, host Node=22.22.0
+installed locked packages: 345
+
+pnpm typecheck
+exit=0
+
+pnpm build
+exit=0
+
+pnpm test in sandbox
+exit=1
+342 tests: 341 passed, 1 failed
+only failure: listen EPERM on 127.0.0.1, caused by sandbox socket restriction
+
+pnpm test with local loopback permission
+exit=0
+342 tests: 342 passed, 0 failed, 73 suites
+
+pnpm audit --prod
+exit=1
+known vulnerabilities: 73 total
+severity: 1 critical, 14 high, 54 moderate, 4 low
+affected modules include hono, @hono/node-server, cross-spawn, follow-redirects,
+nodemailer, ip-address and zod.
+
+Python dependency audits:
+pip-audit --disable-pip --no-deps over date-stamped resolution snapshots
+DouyinLiveRecorder: 19 components, 0 known vulnerabilities
+douyin-monitor: 41 components, 0 known vulnerabilities
+These are audit snapshots, not upstream locks.
+Initial pip-audit -r execution before auditing failed while creating its temporary
+environment: ensurepip terminated with SIGABRT. The successful result above used
+pip --dry-run --report to freeze exact versions, then pip-audit --no-deps --disable-pip.
+
+SBOM tooling:
+`pnpm licenses list --prod --long` exited 1 with ERR_PNPM_MISSING_PACKAGE_INDEX_FILE.
+The bili-video CycloneDX file was therefore generated from the installed production
+dependency tree plus each package's metadata. This is a lockfile/tree SBOM, not an
+image scan.
+
+Authorization and safety:
+- No real platform login, browsing, collection, recording or write action.
+- No paid AI, search or financial API call.
+- No source code was copied into FinIntel.
+- Open upstream source issues remain reuse gates, not product validation.

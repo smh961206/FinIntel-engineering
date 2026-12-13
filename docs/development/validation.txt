@@ -39,3 +39,36 @@ Backlog DAG: 35 tasks, no cycles; 150 acceptance/POC IDs mapped; 12 ADRs; implem
 PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.
 
 No runtime POC was executed in this update.
+
+POC-00 execution update (2026-12-13)
+Historical statements above that say Docker CLI is unavailable describe the earlier design-host snapshot. Current POC-00 environment has Docker Desktop server/client 29.10.1, Compose 5.8.1 and Buildx 0.39.0.
+
+[scripts/poc00_offline_check.sh] exit=0
+PASS: exact POC-00 Python lock installed in .venv-poc-00; pip check passed.
+PASS: 32 schemas meta-validated; 24 templates; 14 tools; 16 valid + 2 invalid schema fixtures; 9 semantic fixtures schema-checked only (NOT semantic execution).
+PASS: OpenAPI internal lint: 107 paths, 121 operations, 111 component schemas; 14 workflows; 116 nodes; 32 SSE topics.
+PASS: Compose structural lint and backlog DAG; 35 tasks; 150 acceptance/POC IDs; 12 ADRs; progress={not_started: 34, passed: 1}.
+PASS: docker compose config --quiet.
+Docker daemon: 29.10.1 linux/aarch64; 8 CPUs; 8319705088 bytes memory; overlayfs.
+
+[docker run --rm hello-world] exit=0
+Docker pulled and executed sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1 on linux/arm64.
+
+[upstream audit] fixed commits:
+DouyinLiveRecorder add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a
+douyin-monitor 7ec4852f56a09cdcdb1eb287b7b3fc45f2aa9a6c
+bili-video f298f87cd94b992a3ba74a9955df71d41618bab1
+Python compileall: both Python repositories exit=0.
+douyin-monitor automated tests: skipped by repository-level pytest mark.
+bili-video: frozen pnpm install exit=0 with Node engine warning; typecheck exit=0; build exit=0; tests exit=0 (342 passed).
+pnpm audit --prod: exit=1; 73 known vulnerabilities = 1 critical + 14 high + 54 moderate + 4 low.
+Python pip-audit audit snapshots: 0 known vulnerabilities for 19 DouyinLiveRecorder packages and 41 douyin-monitor packages.
+
+Evidence:
+- docs/development/poc/POC-00/report.md
+- docs/development/poc/POC-00/environment.yaml
+- docs/development/poc/POC-00/upstreams.yaml
+- docs/development/poc/POC-00/evidence/
+- docs/development/poc/POC-00/sbom/
+
+NOT RUN in POC-00: formal OpenAPI validator, SQL/Alembic, Procrastinate, application image build/start, browser E2E, real platform collection, ASR/OCR/LLM/financial/search calls, paid interfaces and 72h tests.

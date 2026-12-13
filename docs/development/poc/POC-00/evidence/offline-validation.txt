@@ -1,0 +1,80 @@
+FinIntel POC-00 offline validation evidence
+Captured: 2026-12-13T18:31:22+08:00
+
+Environment:
+CPython 3.12.12
+PyYAML 6.0.4
+attrs 26.1.0
+jsonschema 4.26.0
+jsonschema-specifications 2025.9.1
+referencing 0.37.0
+rpds-py 2026.9.1
+typing_extensions 4.16.0
+.venv/bin/python -m pip check
+exit=0
+No broken requirements found.
+
+Command:
+.venv/bin/python scripts/validate_ai_contracts.py
+exit=0
+PASS: 32 schemas meta-validated; 24 templates; 14 tools; 16 valid + 2 invalid schema fixtures; 9 semantic fixtures schema-checked only (NOT semantic execution).
+
+Command:
+.venv/bin/python scripts/validate_runtime_contracts.py
+exit=0
+OpenAPI internal lint: 107 paths, 121 operations, 111 component schemas
+API DTO samples: 12
+DAG static checks: 14 workflows, 116 nodes, 8 queues
+Task state enum matches baseline DDL: 11 states
+SSE schemas: 32 topics, 4 event samples + reset
+Schedule definitions: 13; confirmed daily/weekly times preserved
+Architecture decisions: 84 confirmed, 0 proposed
+Planned runtime scenarios: 12 (NOT executed)
+PASS: offline lint only; no official OAS validation, SQL execution, queue, browser or live tests.
+
+Command:
+.venv/bin/python scripts/validate_final_design.py
+before POC-00 evidence update: exit=0
+PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.
+
+Command:
+with candidate image tags supplied explicitly:
+docker compose config --quiet
+exit=0
+No output.
+
+Command:
+scripts/poc00_offline_check.sh
+environment: clean .venv-poc-00 created from CPython 3.12.12
+exit=0
+Result:
+- exact POC-00 requirements installed
+- pip check passed
+- all three contract scripts passed
+- Docker Compose 5.8.1 detected
+- Docker daemon 29.10.1 linux/aarch64, 8 CPUs, 8319705088 bytes memory
+- docker compose config --quiet passed
+
+Docker daemon:
+docker info
+server=29.10.1
+ostype=linux
+architecture=aarch64
+cpus=8
+memory_bytes=8319705088
+storage_driver=overlayfs
+
+Docker smoke:
+docker run --rm hello-world
+exit=0
+image_digest=sha256:8c1bdbe92e92a6c632bd8ece95b3547a40c7607df1e44fd91f649a030a4abdd1
+platform=linux/arm64
+
+Not run:
+- Official OpenAPI 3.1.1 validator
+- SQL/DDL execution
+- Procrastinate migration or worker
+- Chromium/Playwright E2E
+- Any real platform, AI, financial data or paid API
+- Full application image build
+- Application Compose startup

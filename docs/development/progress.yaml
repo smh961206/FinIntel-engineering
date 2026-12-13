@@ -1,9 +1,30 @@
-version: '1.0'
-note: No implementation tasks executed in design phase. Static lint separate.
+version: '1.1'
+note: POC-00 audit completed without live platform or paid calls. Non-started tasks remain untouched.
+status_legend:
+  not_started: No implementation evidence.
+  in_progress: Work exists but acceptance is incomplete.
+  blocked: Required evidence or external authorization is missing.
+  mock_only: Offline mock evidence exists only.
+  failed: Executed and did not meet acceptance.
+  passed: Acceptance evidence exists at the scope recorded by the task.
 tasks:
   POC-00:
-    status: not_started
-    evidence: []
+    status: passed
+    evidence:
+      - docs/development/poc/POC-00/report.md
+      - docs/development/poc/POC-00/environment.yaml
+      - docs/development/poc/POC-00/upstreams.yaml
+      - docs/development/poc/POC-00/evidence/offline-validation.txt
+      - docs/development/poc/POC-00/evidence/upstream-validation.txt
+      - docs/development/poc/POC-00/security-audit.json
+    acceptance:
+      DEP-01: partial_final_pin_followup_in_M0-01
+      SEC-10: blocked_for_upstream_code_or_dependency_reuse
+    limitations:
+      - No formal OpenAPI validator, SQL, queue, browser, application build or Compose startup.
+      - No real platform, AI, financial data or paid calls.
+      - douyin-monitor has no LICENSE file; no source may be copied.
+      - bili-video production dependencies contain critical/high advisories and auto-follow defaults on.
   POC-01:
     status: not_started
     evidence: []

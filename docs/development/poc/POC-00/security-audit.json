@@ -1,0 +1,169 @@
+{
+  "audit_date": "2026-12-13",
+  "finintel_offline_environment": {
+    "tool": "pip-audit 2.10.1",
+    "components": 7,
+    "severity": {
+      "critical": 0,
+      "high": 0,
+      "moderate": 0,
+      "low": 0
+    }
+  },
+  "douyin_live_recorder_snapshot": {
+    "commit": "add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a",
+    "tool": "pip-audit 2.10.1",
+    "components": 19,
+    "severity": {
+      "critical": 0,
+      "high": 0,
+      "moderate": 0,
+      "low": 0
+    },
+    "gate": "snapshot_only_upstream_unlocked"
+  },
+  "douyin_monitor_snapshot": {
+    "commit": "7ec4852f56a09cdcdb1eb287b7b3fc45f2aa9a6c",
+    "tool": "pip-audit 2.10.1",
+    "components": 41,
+    "severity": {
+      "critical": 0,
+      "high": 0,
+      "moderate": 0,
+      "low": 0
+    },
+    "gate": "blocked_missing_license_and_upstream_lock"
+  },
+  "bili_video_production_snapshot": {
+    "commit": "f298f87cd94b992a3ba74a9955df71d41618bab1",
+    "tool": "pnpm audit --prod",
+    "components": 135,
+    "severity": {
+      "critical": 1,
+      "high": 14,
+      "moderate": 54,
+      "low": 4
+    },
+    "affected_modules": {
+      "hono": 47,
+      "nodemailer": 12,
+      "@hono/node-server": 4,
+      "ip-address": 3,
+      "follow-redirects": 3,
+      "cross-spawn": 3,
+      "zod": 1
+    },
+    "high_or_critical_advisories": [
+      {
+        "sev": "critical",
+        "id": "GHSA-ghv9-86vm-4v8m",
+        "module": "cross-spawn",
+        "vulnerable": ">=7.0.0 <7.1.0",
+        "patched": ">=7.1.0"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-wc8c-qw6v-h7f6",
+        "module": "@hono/node-server",
+        "vulnerable": "<1.19.10",
+        "patched": ">=1.19.10"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-m6qr-m48x-3xhh",
+        "module": "cross-spawn",
+        "vulnerable": ">=7.0.4 <7.1.0",
+        "patched": ">=7.1.0"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-w3gc-668g-rf8f",
+        "module": "cross-spawn",
+        "vulnerable": ">=7.0.0 <7.1.1",
+        "patched": ">=7.1.1"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-8r9p-f939-6h3c",
+        "module": "follow-redirects",
+        "vulnerable": ">=1.16.0 <1.16.1",
+        "patched": ">=1.16.1"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-mrwp-f3q8-3g9p",
+        "module": "follow-redirects",
+        "vulnerable": ">=1.16.0 <=1.16.1",
+        "patched": ">=1.16.2"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-q3jh-wrc6-jgq8",
+        "module": "follow-redirects",
+        "vulnerable": ">=1.16.0 <1.16.1",
+        "patched": ">=1.16.1"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-3vhc-576x-3qv4",
+        "module": "hono",
+        "vulnerable": "<4.11.4",
+        "patched": ">=4.11.4"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-88fw-hqm2-52qc",
+        "module": "hono",
+        "vulnerable": "<4.12.25",
+        "patched": ">=4.12.25"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-f67f-6cw9-8mq4",
+        "module": "hono",
+        "vulnerable": "<4.11.4",
+        "patched": ">=4.11.4"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-m732-5p4w-x69g",
+        "module": "hono",
+        "vulnerable": ">=1.1.0 <4.10.2",
+        "patched": ">=4.10.2"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-q5qw-h33p-qvwr",
+        "module": "hono",
+        "vulnerable": "<4.12.4",
+        "patched": ">=4.12.4"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-prgh-xp8r-p3m5",
+        "module": "nodemailer",
+        "vulnerable": ">=9.1.0 <=10.0.4",
+        "patched": ">=10.0.5"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-v53p-9fqp-m79j",
+        "module": "nodemailer",
+        "vulnerable": "<=10.0.5",
+        "patched": ">=10.0.6"
+      },
+      {
+        "sev": "high",
+        "id": "GHSA-mrhx-c7xc-m3w5",
+        "module": "zod",
+        "vulnerable": "<4.6.6",
+        "patched": ">=4.6.6"
+      }
+    ],
+    "gate": "blocked_for_dependency_or_code_reuse_until_patched_and_rescanned",
+    "image_scan": {
+      "status": "not_applicable_for_adoption",
+      "reason": "No reference image is built or adopted; FinIntel application images do not yet exist."
+    }
+  }
+}

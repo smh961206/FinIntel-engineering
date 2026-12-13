@@ -11,6 +11,7 @@ secrets
 **/*.dump
 **/*.log
 **/.venv
+**/.venv-poc-00
 **/node_modules
 **/__pycache__
 **/dist
