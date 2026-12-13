@@ -141,6 +141,7 @@ tasks:
       - docs/development/poc/POC-03/evidence/stage-b/runtime/douyin-login-result.json
       - docs/development/poc/POC-03/evidence/stage-b/runtime/douyin-resume-result.json
       - docs/development/poc/POC-03/evidence/stage-b/runtime/douyin-publication-probe.json
+      - docs/development/poc/POC-03/evidence/stage-b/runtime/user-supplied/observations.json
     stage_a:
       status: passed_offline_fake_container
       platform_adapters: bilibili_and_douyin
@@ -156,15 +157,15 @@ tasks:
       live_media: not_tested_no_active_live_stream
     acceptance:
       CAP-01: partial_pass_real_login_encrypted_state_restart_identity_expiry_not_tested
-      CAP-02: partial_pass_bilibili_room_offline_observed_douyin_live_not_tested
-      CAP-07: partial_pass_douyin_three_pages_pinned_two_video_details_bilibili_recent_ids_only
+      CAP-02: partial_pass_bilibili_and_douyin_rooms_observed_offline_no_live_sample
+      CAP-07: partial_pass_douyin_three_pages_pinned_two_video_details_user_screenshots_confirm_article_image_text
       CAP-11: partial_pass_security_scan_zero_high_critical_encrypted_state_no_writes_expiry_permissions_untested
       AT-018: not_tested_real_cookie_expiry_and_permission_denied
     limitations:
       - Both platforms completed real QR login, encrypted storage state and new-container resume; real Cookie expiry and permission denial remain untested.
-      - Bilibili direct live room showed room offline and produced no HLS request; Douyin authorized recent set contained no live/image-text/article sample.
-      - Bilibili returned the five most recent video IDs; detailed parts/subtitles and article/dynamic pages were not completed.
-      - Douyin observed three publication response pages, cursor, pinned items and two real video detail schemas; no image-text/article/parts/subtitles sample was present.
+      - Bilibili direct live room showed room offline and produced no HLS request; user supplied the Douyin room URL and observed it offline.
+      - Bilibili returned five recent video IDs; user screenshots show image-text count 104, but automated image-text/article detail parsing was not completed.
+      - Douyin observed three publication response pages, cursor, pinned items and two real video detail schemas; user screenshots confirm article/image-text UI presence without automated article DTO.
       - Conservative all-XHR request totals exceeded 300 for both platforms and some failed attempts were not fully accounted; request-budget gate is FAIL and no further platform calls were made.
       - The final linux/arm64 image has zero High/Critical findings; linux/amd64 and long-duration platform behavior remain for M5-03/M5-04.
   POC-04:

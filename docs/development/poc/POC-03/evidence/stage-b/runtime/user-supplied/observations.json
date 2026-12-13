@@ -1,0 +1,37 @@
+{
+  "provided_at": "2026-12-13",
+  "evidence_scope": "USER_SUPPLIED_REAL_PAGE_SCREENSHOT",
+  "platforms": {
+    "bilibili": {
+      "creator_id": "2137589551",
+      "video_count_visible": 2798,
+      "image_text_count_visible": 104,
+      "image_text_page_evidence": "bilibili-image-text-page.png",
+      "video_page_evidence": "bilibili-video-page.png",
+      "live_room_url": "https://live.bilibili.com/32770304",
+      "live_state": "OFFLINE",
+      "live_state_source": "user observation"
+    },
+    "douyin": {
+      "creator": "李大霄",
+      "article_visible": true,
+      "image_text_visible": true,
+      "article_page_evidence": "douyin-article-page.png",
+      "image_text_page_evidence": "douyin-image-text-page.png",
+      "live_room_url": "https://live.douyin.com/50141210842",
+      "live_state": "OFFLINE",
+      "live_state_source": "user observation"
+    }
+  },
+  "limitations": [
+    "Screenshots prove visible content types and offline room state.",
+    "Screenshots do not replace automated article/image-text parsing.",
+    "No new platform request or request-budget reset was performed."
+  ],
+  "source_attachment_sha256": {
+    "douyin_article": "a734164726a7c409bdb9fdb3a1848878b011644d32e8065e417aa918a658178c",
+    "douyin_image_text": "58a0b746f5fc604be1f5144981ea0ec7aa12273a9c6edc74c0c60b2f224e9758",
+    "bilibili_video": "b94726244ea3dc6cdb48f4fb84f2b1c9722a2217ae0c3a862b2179a6bcab7829",
+    "bilibili_image_text": "33cfe872ba80b5690d80fa1159023b6a97dc2bd5da0a4ca5e122e5e1ca418f68"
+  }
+}

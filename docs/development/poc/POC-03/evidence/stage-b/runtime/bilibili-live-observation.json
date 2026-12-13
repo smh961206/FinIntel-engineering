@@ -4,9 +4,11 @@
   "room_id": "32770304",
   "observed_at": "2026-12-13T13:20:10Z",
   "state": "OFFLINE",
-  "evidence_kind": "OFFICIAL_ROOM_PAGE_TEXT",
+  "evidence_kind": "OFFICIAL_ROOM_PAGE_TEXT_AND_USER_OBSERVATION",
   "visible_message": "房间暂未开播，先来聊几句",
+  "room_url": "https://live.bilibili.com/32770304",
   "screenshot": "bilibili-live-page.png",
+  "user_supplied_observation": "user-supplied/observations.json",
   "media_requests": 0,
   "recording_started": false,
   "reason_recording_not_started": "No media stream was offered by the official room page."

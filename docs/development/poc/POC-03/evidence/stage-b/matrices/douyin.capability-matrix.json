@@ -3,6 +3,7 @@
   "authorization_reference": "stage-b/authorization.yaml",
   "platform_version": "WEB_UNPINNED_2026-12-13",
   "browser_version": "160.0.8195.19",
+  "supplemental_evidence": "../runtime/user-supplied/observations.json",
   "rows": [
     {"capability": "official_login_page", "status": "PASS"},
     {"capability": "qr_authorization_state_machine", "status": "PASS"},
@@ -10,22 +11,23 @@
     {"capability": "browser_and_container_restart_session", "status": "PASS"},
     {"capability": "cookie_expiry_and_permission_denied", "status": "NOT_TESTED"},
     {"capability": "creator_identity", "status": "PASS"},
-    {"capability": "live_status_monitoring", "status": "NOT_TESTED"},
+    {"capability": "live_status_monitoring", "status": "PARTIAL_PASS"},
     {"capability": "authorized_live_media_and_adr013_protocol", "status": "NOT_TESTED"},
     {"capability": "publication_discovery_and_detail", "status": "PASS"},
     {"capability": "historical_pagination_incremental_cursor_pinned", "status": "PARTIAL_PASS"},
     {"capability": "platform_link_import", "status": "PARTIAL_PASS"},
     {"capability": "collection_security_cap11", "status": "PARTIAL_PASS"},
     {"capability": "real_request_latency_and_platform_version", "status": "PARTIAL_PASS"},
-    {"capability": "image_text_and_text_post", "status": "NOT_TESTED"},
-    {"capability": "article_and_video_parts_subtitles", "status": "NOT_TESTED"},
+    {"capability": "image_text_and_text_post", "status": "PARTIAL_PASS"},
+    {"capability": "article_presence", "status": "PARTIAL_PASS"},
+    {"capability": "video_parts_and_subtitles", "status": "NOT_TESTED"},
     {"capability": "business_request_budget", "status": "FAIL"}
   ],
   "summary": {
     "PASS": 6,
-    "PARTIAL_PASS": 4,
+    "PARTIAL_PASS": 7,
     "BLOCKED": 0,
-    "NOT_TESTED": 5,
+    "NOT_TESTED": 3,
     "FAIL": 1
   }
 }

@@ -35,6 +35,14 @@ pinned items observed: 3.
 real video detail responses parsed: 2.
 image-text/article/live-media samples: not present in authorized recent set.
 
+[user-supplied page evidence]
+Four screenshots supplied by the user were cropped to remove browser chrome/bookmarks.
+Douyin: article card and image-text card explicitly identified.
+Bilibili: video count 2798 and image-text count 104 visible; image-text list observed.
+Douyin live room 50141210842: observed offline by user.
+Bilibili live room 32770304: observed offline by user and by isolated room-page probe.
+These observations prove UI/content presence and offline room state, not automated parsing.
+
 [request budget]
 The final classifier separates first-party business API calls, browser resources,
 auxiliary telemetry and media. Early all-XHR accounting and incomplete QR/live attempts

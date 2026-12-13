@@ -53,3 +53,6 @@
 - [抖音能力矩阵](../../docs/development/poc/POC-03/evidence/stage-b/matrices/douyin.capability-matrix.md)
 
 当前：CAP-01、CAP-02、CAP-07、CAP-11 为 `PARTIAL_PASS`，AT-018 为 `NOT_TESTED`，两平台请求预算门禁为 `FAIL`。
+
+用户补充的真实页面截图进一步确认：B站投稿页存在 104 条图文，抖音主页存在文章和图文卡片，
+两个目标直播间当前均未直播/未开播。截图只证明 UI 和离线状态，不替代自动解析与媒体录制。

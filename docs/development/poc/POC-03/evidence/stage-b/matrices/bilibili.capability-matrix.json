@@ -3,6 +3,7 @@
   "authorization_reference": "stage-b/authorization.yaml",
   "platform_version": "WEB_UNPINNED_2026-12-13",
   "browser_version": "160.0.8195.19",
+  "supplemental_evidence": "../runtime/user-supplied/observations.json",
   "rows": [
     {"capability": "official_login_page", "status": "PASS"},
     {"capability": "qr_authorization_state_machine", "status": "PASS"},
@@ -19,11 +20,12 @@
     {"capability": "real_request_latency_and_platform_version", "status": "PARTIAL_PASS"},
     {"capability": "video_parts_and_subtitles", "status": "NOT_TESTED"},
     {"capability": "article_and_text_post", "status": "NOT_TESTED"},
+    {"capability": "image_text_page", "status": "PARTIAL_PASS"},
     {"capability": "business_request_budget", "status": "FAIL"}
   ],
   "summary": {
     "PASS": 5,
-    "PARTIAL_PASS": 5,
+    "PARTIAL_PASS": 6,
     "BLOCKED": 0,
     "NOT_TESTED": 5,
     "FAIL": 1

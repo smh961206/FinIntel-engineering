@@ -5,12 +5,12 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | ID | 验证内容 | 负责任务 | 当前状态 |
 |---|---|---|---|
 | CAP-01 | 扫码授权 | POC-03, M1-01 | PARTIAL_PASS（B站/抖音真实扫码、加密状态与新容器恢复PASS；真实过期/撤销未测） |
-| CAP-02 | 直播检测 | POC-03, M1-02 | PARTIAL_PASS（B站房间页明确未开播；抖音无有效直播样本；P95未测） |
+| CAP-02 | 直播检测 | POC-03, M1-02 | PARTIAL_PASS（B站房间页及用户观察确认未开播；抖音直播间50141210842用户观察未直播；无LIVE样本/P95） |
 | CAP-03 | 5路录制 | POC-01, M1-02 | PASS（POC-01 合成流5路） |
 | CAP-04 | 断流恢复 | POC-01, M1-02 | PASS（linux/arm64真实容器stop/start、SIGKILL、源中断与manifest恢复） |
 | CAP-05 | ASR分片 | POC-04, M1-03 | NOT_RUN |
 | CAP-06 | 浏览器播放 | POC-01, M1-02 | PASS（POC-01 MP4/Range/Chrome seek） |
-| CAP-07 | 增量发现 | POC-03, M2-01 | PARTIAL_PASS（抖音3页/游标/置顶/2条视频详情PASS；B站仅最近5个视频ID，图文/文章未测） |
+| CAP-07 | 增量发现 | POC-03, M2-01 | PARTIAL_PASS（抖音3页/游标/置顶/2条视频详情PASS；用户截图确认文章/图文入口，自动解析未完成） |
 | CAP-08 | 指纹 | POC-05, M2-02 | NOT_RUN |
 | CAP-09 | 并发归并 | POC-05, M2-02 | NOT_RUN |
 | CAP-10 | 媒体清理 | M2-04 | NOT_RUN（含Spool容量/高水位/磁盘写满） |

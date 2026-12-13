@@ -184,6 +184,13 @@ FAIL: conservative all-XHR accounting exceeded 300 when early probe and expired 
 No platform write operation, captcha/access-control/DRM bypass, TLS disablement, paid AI call, cookie logging or signed media URL logging.
 No media bytes retained. QR screenshots deleted after login. Temporary encrypted state and keys deleted after evidence extraction.
 
+[User-supplied page evidence]
+Four user screenshots were cropped to remove browser chrome and bookmarks.
+Bilibili upload page visibly reports 2798 videos and 104 image-text items; image-text list observed.
+Douyin profile visibly contains an article card and an image-text card.
+Bilibili room 32770304 and Douyin room 50141210842 were both observed offline.
+These screenshots prove UI/content presence and offline room state, not automated DTO parsing; no new requests were made.
+
 [Acceptance]
 CAP-01 PARTIAL_PASS
 CAP-02 PARTIAL_PASS
