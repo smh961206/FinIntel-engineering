@@ -79,6 +79,7 @@
 "tomli","2.5.0","MIT","https://github.com/hukkin/tomli"
 "tomli_w","1.2.0","MIT License","https://github.com/hukkin/tomli-w"
 "types-PyYAML","6.0.12.20261206","Apache-2.0","https://github.com/python/typeshed"
+"types-jsonschema","4.26.0.20261006","Apache-2.0","https://github.com/python/typeshed"
 "typing-inspection","0.4.5","MIT","https://github.com/pydantic/typing-inspection"
 "typing_extensions","4.16.0","PSF-2.0","https://github.com/python/typing_extensions"
 "tzdata","2026.6","Apache-2.0","https://github.com/python/tzdata"

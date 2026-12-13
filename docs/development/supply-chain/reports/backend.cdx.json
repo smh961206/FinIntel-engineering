@@ -579,49 +579,56 @@
       "version": "1.2.0"
     },
     {
-      "bom-ref": "types-pyyaml-81@6.0.12.20261206",
+      "bom-ref": "types-jsonschema-81@4.26.0.20261006",
+      "name": "types-jsonschema",
+      "purl": "pkg:pypi/types-jsonschema@4.26.0.20261006",
+      "type": "library",
+      "version": "4.26.0.20261006"
+    },
+    {
+      "bom-ref": "types-pyyaml-82@6.0.12.20261206",
       "name": "types-pyyaml",
       "purl": "pkg:pypi/types-pyyaml@6.0.12.20261206",
       "type": "library",
       "version": "6.0.12.20261206"
     },
     {
-      "bom-ref": "typing-extensions-82@4.16.0",
+      "bom-ref": "typing-extensions-83@4.16.0",
       "name": "typing-extensions",
       "purl": "pkg:pypi/typing-extensions@4.16.0",
       "type": "library",
       "version": "4.16.0"
     },
     {
-      "bom-ref": "typing-inspection-83@0.4.5",
+      "bom-ref": "typing-inspection-84@0.4.5",
       "name": "typing-inspection",
       "purl": "pkg:pypi/typing-inspection@0.4.5",
       "type": "library",
       "version": "0.4.5"
     },
     {
-      "bom-ref": "tzdata-84@2026.6",
+      "bom-ref": "tzdata-85@2026.6",
       "name": "tzdata",
       "purl": "pkg:pypi/tzdata@2026.6",
       "type": "library",
       "version": "2026.6"
     },
     {
-      "bom-ref": "urllib3-85@2.8.0",
+      "bom-ref": "urllib3-86@2.8.0",
       "name": "urllib3",
       "purl": "pkg:pypi/urllib3@2.8.0",
       "type": "library",
       "version": "2.8.0"
     },
     {
-      "bom-ref": "uvicorn-86@0.56.0",
+      "bom-ref": "uvicorn-87@0.56.0",
       "name": "uvicorn",
       "purl": "pkg:pypi/uvicorn@0.56.0",
       "type": "library",
       "version": "0.56.0"
     },
     {
-      "bom-ref": "uvloop-87@0.24.0",
+      "bom-ref": "uvloop-88@0.24.0",
       "name": "uvloop",
       "properties": [
         {
@@ -634,21 +641,21 @@
       "version": "0.24.0"
     },
     {
-      "bom-ref": "watchfiles-88@1.3.0",
+      "bom-ref": "watchfiles-89@1.3.0",
       "name": "watchfiles",
       "purl": "pkg:pypi/watchfiles@1.3.0",
       "type": "library",
       "version": "1.3.0"
     },
     {
-      "bom-ref": "wcwidth-89@0.9.6",
+      "bom-ref": "wcwidth-90@0.9.6",
       "name": "wcwidth",
       "purl": "pkg:pypi/wcwidth@0.9.6",
       "type": "library",
       "version": "0.9.6"
     },
     {
-      "bom-ref": "websockets-90@17.4",
+      "bom-ref": "websockets-91@17.4",
       "name": "websockets",
       "purl": "pkg:pypi/websockets@17.4",
       "type": "library",
@@ -660,7 +667,7 @@
       "dependsOn": [
         "mako-35@1.4.3",
         "sqlalchemy-77@2.1.10",
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
       "ref": "alembic-2@1.20.1"
     },
@@ -675,7 +682,7 @@
     {
       "dependsOn": [
         "idna-29@3.22",
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
       "ref": "anyio-5@4.16.0"
     },
@@ -755,7 +762,7 @@
         "packageurl-python-43@0.17.6",
         "py-serializable-60@2.2.0",
         "sortedcontainers-76@2.4.0",
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
       "ref": "cyclonedx-python-lib-20@11.14.0"
     },
@@ -770,8 +777,8 @@
         "opentelemetry-api-42@1.46.1",
         "pydantic-62@2.14.4",
         "starlette-78@1.10.0",
-        "typing-extensions-82@4.16.0",
-        "typing-inspection-83@0.4.5"
+        "typing-extensions-83@4.16.0",
+        "typing-inspection-84@0.4.5"
       ],
       "ref": "fastapi-22@0.168.0"
     },
@@ -872,7 +879,7 @@
         "librt-33@0.17.0",
         "mypy-extensions-41@1.2.0",
         "pathspec-45@1.1.1",
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
       "ref": "mypy-40@2.4.1"
     },
@@ -882,7 +889,7 @@
     },
     {
       "dependsOn": [
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
       "ref": "opentelemetry-api-42@1.46.1"
     },
@@ -956,7 +963,7 @@
     },
     {
       "dependsOn": [
-        "wcwidth-89@0.9.6"
+        "wcwidth-90@0.9.6"
       ],
       "ref": "prettytable-55@3.19.0"
     },
@@ -969,8 +976,8 @@
         "packaging-44@26.4",
         "psycopg-57@3.3.10",
         "python-dateutil-68@4.0.0",
-        "typing-extensions-82@4.16.0",
-        "tzdata-84@2026.6"
+        "typing-extensions-83@4.16.0",
+        "tzdata-85@2026.6"
       ],
       "ref": "procrastinate-56@3.12.0"
     },
@@ -978,8 +985,8 @@
       "dependsOn": [
         "psycopg-binary-58@3.3.10",
         "psycopg-pool-59@3.3.4",
-        "typing-extensions-82@4.16.0",
-        "tzdata-84@2026.6"
+        "typing-extensions-83@4.16.0",
+        "tzdata-85@2026.6"
       ],
       "ref": "psycopg-57@3.3.10"
     },
@@ -989,7 +996,7 @@
     },
     {
       "dependsOn": [
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
       "ref": "psycopg-pool-59@3.3.4"
     },
@@ -1007,14 +1014,14 @@
       "dependsOn": [
         "annotated-types-4@0.8.0",
         "pydantic-core-63@2.50.5",
-        "typing-extensions-82@4.16.0",
-        "typing-inspection-83@0.4.5"
+        "typing-extensions-83@4.16.0",
+        "typing-inspection-84@0.4.5"
       ],
       "ref": "pydantic-62@2.14.4"
     },
     {
       "dependsOn": [
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
       "ref": "pydantic-core-63@2.50.5"
     },
@@ -1022,8 +1029,8 @@
       "dependsOn": [
         "pydantic-62@2.14.4",
         "python-dotenv-69@1.2.4",
-        "typing-extensions-82@4.16.0",
-        "typing-inspection-83@0.4.5"
+        "typing-extensions-83@4.16.0",
+        "typing-inspection-84@0.4.5"
       ],
       "ref": "pydantic-settings-64@2.16.4"
     },
@@ -1047,7 +1054,7 @@
     },
     {
       "dependsOn": [
-        "tzdata-84@2026.6"
+        "tzdata-85@2026.6"
       ],
       "ref": "python-dateutil-68@4.0.0"
     },
@@ -1063,7 +1070,7 @@
       "dependsOn": [
         "attrs-10@26.1.0",
         "rpds-py-74@2026.9.1",
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
       "ref": "referencing-71@0.37.0"
     },
@@ -1072,7 +1079,7 @@
         "certifi-13@2026.11.20",
         "charset-normalizer-15@3.5.3",
         "idna-29@3.22",
-        "urllib3-85@2.8.0"
+        "urllib3-86@2.8.0"
       ],
       "ref": "requests-72@2.34.2"
     },
@@ -1097,14 +1104,14 @@
     },
     {
       "dependsOn": [
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
       "ref": "sqlalchemy-77@2.1.10"
     },
     {
       "dependsOn": [
         "anyio-5@4.16.0",
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
       "ref": "starlette-78@1.10.0"
     },
@@ -1117,26 +1124,32 @@
       "ref": "tomli-w-80@1.2.0"
     },
     {
-      "dependsOn": [],
-      "ref": "types-pyyaml-81@6.0.12.20261206"
+      "dependsOn": [
+        "referencing-71@0.37.0"
+      ],
+      "ref": "types-jsonschema-81@4.26.0.20261006"
     },
     {
       "dependsOn": [],
-      "ref": "typing-extensions-82@4.16.0"
+      "ref": "types-pyyaml-82@6.0.12.20261206"
+    },
+    {
+      "dependsOn": [],
+      "ref": "typing-extensions-83@4.16.0"
     },
     {
       "dependsOn": [
-        "typing-extensions-82@4.16.0"
+        "typing-extensions-83@4.16.0"
       ],
-      "ref": "typing-inspection-83@0.4.5"
+      "ref": "typing-inspection-84@0.4.5"
     },
     {
       "dependsOn": [],
-      "ref": "tzdata-84@2026.6"
+      "ref": "tzdata-85@2026.6"
     },
     {
       "dependsOn": [],
-      "ref": "urllib3-85@2.8.0"
+      "ref": "urllib3-86@2.8.0"
     },
     {
       "dependsOn": [
@@ -1145,29 +1158,29 @@
         "httptools-27@0.9.0",
         "python-dotenv-69@1.2.4",
         "pyyaml-70@6.0.4",
-        "uvloop-87@0.24.0",
-        "watchfiles-88@1.3.0",
-        "websockets-90@17.4"
+        "uvloop-88@0.24.0",
+        "watchfiles-89@1.3.0",
+        "websockets-91@17.4"
       ],
-      "ref": "uvicorn-86@0.56.0"
+      "ref": "uvicorn-87@0.56.0"
     },
     {
       "dependsOn": [],
-      "ref": "uvloop-87@0.24.0"
+      "ref": "uvloop-88@0.24.0"
     },
     {
       "dependsOn": [
         "anyio-5@4.16.0"
       ],
-      "ref": "watchfiles-88@1.3.0"
+      "ref": "watchfiles-89@1.3.0"
     },
     {
       "dependsOn": [],
-      "ref": "wcwidth-89@0.9.6"
+      "ref": "wcwidth-90@0.9.6"
     },
     {
       "dependsOn": [],
-      "ref": "websockets-90@17.4"
+      "ref": "websockets-91@17.4"
     }
   ],
   "metadata": {
@@ -1185,7 +1198,7 @@
       }
     ]
   },
-  "serialNumber": "urn:uuid:4e168668-6bd6-5a20-bae2-163c0b2f91c9",
+  "serialNumber": "urn:uuid:9bed035a-8728-5e06-8304-b8cc65a373ad",
   "specVersion": "1.5",
   "version": 1
 }

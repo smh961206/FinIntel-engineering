@@ -1,0 +1,49 @@
+ Network finintel-m003-db_default Creating
+ Network finintel-m003-db_default Created
+ Container finintel-m003-db-db-1 Creating
+ Container finintel-m003-db-db-1 Created
+ Container finintel-m003-db-db-1 Starting
+ Container finintel-m003-db-db-1 Started
+ Container finintel-m003-db-db-1 Waiting
+ Container finintel-m003-db-db-1 Healthy
+CREATE ROLE
+CREATE ROLE
+CREATE ROLE
+ALTER DATABASE
+CREATE EXTENSION
+CREATE EXTENSION
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> m002_0001, Bootstrap extensions and the single FinIntel schema.
+INFO  [alembic.runtime.migration] Running upgrade m002_0001 -> m002_0002, Create identity, collection, recording and media tables.
+INFO  [alembic.runtime.migration] Running upgrade m002_0002 -> m002_0003, Create task, attempt, agent and versioned-document tables.
+INFO  [alembic.runtime.migration] Running upgrade m002_0003 -> m002_0004, Create financial intelligence, evidence and prediction tables.
+INFO  [alembic.runtime.migration] Running upgrade m002_0004 -> m002_0005, Create research, search, budget, scheduling and operations tables.
+INFO  [alembic.runtime.migration] Running upgrade m002_0005 -> m002_0006, Add dependency-resolving constraints, indexes and the SSE cursor seed.
+INFO  [alembic.runtime.migration] Running upgrade m002_0006 -> m002_0007, Apply the reviewed POC runtime extension as an upgradeable baseline.
+INFO  [alembic.runtime.migration] Running upgrade m002_0007 -> m002_0008, Close reviewed runtime DDL gaps and install integrity guards.
+INFO  [alembic.runtime.migration] Running upgrade m002_0008 -> m003_0001, Add persistent local sessions and login throttling.
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.schemas
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.tables
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.types
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.constraints
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.defaults
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.comments
+INFO  [alembic.autogenerate.compare.constraints] Ignoring nullable change on identity column 'search_chunks.search_vector'
+No new upgrade operations detected.
+PASS: Procrastinate 3.12.0 schema applied
+PASS: owner/app/backup runtime grants applied
+PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
+.                                                                        [100%]
+1 passed in 1.14s
+.......                                                                  [100%]
+7 passed in 1.83s
+PASS: M0-06 real PostgreSQL 17, Procrastinate and AI runtime integration suite
+ Container finintel-m003-db-db-1 Stopping
+ Container finintel-m003-db-db-1 Stopped
+ Container finintel-m003-db-db-1 Removing
+ Container finintel-m003-db-db-1 Removed
+ Network finintel-m003-db_default Removing
+ Network finintel-m003-db_default Removed

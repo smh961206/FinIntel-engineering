@@ -1,5 +1,5 @@
 version: '2.1'
-note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 request-budget guard passed offline with persistent container recovery, while historical Stage B real request-budget/live-media failures remain unresolved; M0-01, M0-02 and M0-03 passed on linux/arm64; M0-04 is integrated with M0-03 and passed the real Nginx/PG17/Procrastinate Compose E2E plus its original 42-test scope.
+note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 request-budget guard passed offline with persistent container recovery, while historical Stage B real request-budget/live-media failures remain unresolved; M0-01, M0-02 and M0-03 passed on linux/arm64; M0-04 is integrated with M0-03 and passed the real Nginx/PG17/Procrastinate Compose E2E plus its original 42-test scope; M0-06 passed its offline Fake AI runtime scope with real PG17 concurrent budgets and Worker SIGKILL recovery, while POC-04 real DeepSeek quality/pricing/latency remains gated.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -555,8 +555,45 @@ tasks:
     status: not_started
     evidence: []
   M0-06:
-    status: not_started
-    evidence: []
+    status: passed
+    evidence:
+      - docs/development/M0-06/report.md
+      - docs/development/M0-06/evidence/ai-runtime-integration.txt
+      - docs/development/M0-06/evidence/worker-sigkill/worker-sigkill.json
+      - docs/development/M0-06/evidence/code-checks.txt
+      - docs/development/M0-06/evidence/MANIFEST.sha256
+      - docs/development/M0-04-integration/evidence/compose-e2e.json
+      - backend/src/finintel/db/invariants.py
+      - backend/src/finintel/runtime/service.py
+      - backend/src/finintel/runtime/worker.py
+      - backend/tests/test_ai_prompts.py
+      - backend/tests/test_ai_providers.py
+      - backend/tests/test_ai_strict_validation.py
+      - backend/tests/test_ai_tools.py
+      - backend/tests/integration/test_ai_runtime_integration.py
+      - scripts/test_m0_06.sh
+    acceptance:
+      AI-04: passed_offline_prompt_import_compile_freeze_publish_rollback_diff
+      AI-05: passed_32_schema_strict_json_semantic_ref_time_entity_numeric_validation
+      AI-12: passed_50_concurrent_budget_unknown_cost_and_fake_cost_labeling
+      DB-09: passed_real_pg17_two_engine_50_way_day_month_atomic_reservation
+      FLOW-06: passed_unknown_no_release_old_fence_rejection_and_worker_recovery
+      AT-015: passed_waiting_budget_without_recording_or_ai_failure_coupling
+    verification:
+      make_check: passed_58_python_28_expected_integration_skip_1_web_and_build
+      make_test_db: passed_12_real_pg17_invariants
+      m0_06_real_pg_suite: 7_passed
+      worker_sigkill_target: 1_passed
+      make_supply_chain: passed_no_known_vulnerabilities_license_policy_sbom
+      make_test_compose: passed_on_isolated_loopback_ports_28082_28083
+      offline_contracts: passed_32_schemas_24_prompts_14_tools
+      provider_calls: fake_only_zero_real_ai_or_financial_spend
+    limitations:
+      - POC-04 real DeepSeek capability, JSON/tool quality, pricing, latency and bill reconciliation remain unverified.
+      - Provider quota and supplier-side idempotency remain POC/follow-up requirements; unknown results are conservatively held.
+      - Fake financial/search results are synthetic and cannot establish real provider coverage or data facts.
+      - M1 live analysis, M2 work analysis and M3 complete financial business remain out of scope.
+      - linux/amd64, 72-hour soak and production restore were not run.
   M1-01:
     status: not_started
     evidence: []

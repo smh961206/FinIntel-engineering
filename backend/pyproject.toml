@@ -10,11 +10,13 @@ dependencies = [
   "cryptography>=50,<51",
   "fastapi>=0.168,<1",
   "greenlet>=3.2,<4",
+  "jsonschema>=4.26,<5",
   "pgvector>=0.4,<1",
   "procrastinate[alembic]==3.12.0",
   "psycopg[binary,pool]>=3.3,<4",
   "pydantic>=2.14,<3",
   "pydantic-settings>=2.10,<3",
+  "PyYAML>=6.0,<7",
   "sqlalchemy>=2.1,<3",
   "uvicorn[standard]>=0.56,<1",
 ]
@@ -27,14 +29,13 @@ browser = [
 [dependency-groups]
 dev = [
   "httpx>=0.28,<1",
-  "jsonschema>=4.26,<5",
   "mypy==2.4.1",
   "pip-audit>=2.10,<3",
   "pip-licenses>=5,<6",
   "pytest==9.2.0",
-  "PyYAML>=6.0,<7",
   "ruff==0.17.7",
   "types-PyYAML>=6.0,<7",
+  "types-jsonschema>=4.26,<5",
 ]
 
 [build-system]

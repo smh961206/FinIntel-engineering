@@ -1,0 +1,7 @@
+{
+  "recovered_attempt_state": "LOST",
+  "safe_retry_candidates": 1,
+  "task_state": "RETRY_WAITING",
+  "unknown_side_effect_holds": 0,
+  "worker_exit": "SIGKILL"
+}

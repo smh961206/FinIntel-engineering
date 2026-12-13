@@ -1,0 +1,44 @@
+M0-06 代码与回归门禁
+日期：2026-12-14
+基线：a097806f2d54257c1e0174931e4727ff1e9babaf
+分支：codex/M0-06-ai-runtime
+
+make check
+exit=0
+- Ruff check/format：115 files
+- mypy strict：104 source files
+- Backend pytest：58 passed，28 个真实 PG 集成节点因未配置 DSN 按预期跳过
+- Web lint/typecheck/Vitest/build：通过，1 test passed
+- uv lock/build：通过
+- AI contracts：32 schemas、24 templates、14 tools
+- Runtime contracts：107 paths、121 operations、111 component schemas
+- Final design：35 backlog tasks、150 acceptance/POC IDs、84 confirmed ADRs
+
+make test-db
+exit=0
+- PostgreSQL 17，revision m003_0001
+- 82 business tables
+- 12 passed，原有 M0-02/M0-03 真实数据库不变量回归通过
+
+make supply-chain
+exit=0
+- pip-audit：No known vulnerabilities found
+- Python license policy：allowed
+- Node license inventory：8 license types
+- CycloneDX SBOM：generated
+
+./scripts/test_m0_06.sh
+exit=0
+- Real PG17 + Procrastinate 3.12.0
+- Worker SIGKILL/lease recovery targeted test：1 passed
+- M0-06 AI runtime integration：7 passed
+- 50-way budget gate：10 admitted / 40 waiting
+- Daily/monthly exhaustion、unknown cost、cancel、one repair、fake refs、
+  raw transcript protection、old fence rejection：passed
+
+FININTEL_M003_HTTP_PORT=28082 FININTEL_M003_FAIL_PORT=28083 make test-compose
+exit=0
+- Six resident services and migrate/recover：passed
+- Nginx/session/CSRF/task/SSE/recovery：passed
+- Existing M0-03/M0-04 Compose Fake regression：passed
+- 18080 与 18082 已被其他本地测试容器占用；最终使用已确认空闲的 28082/28083。
