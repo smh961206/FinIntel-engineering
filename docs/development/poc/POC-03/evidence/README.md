@@ -13,6 +13,7 @@
 - `security-scan.txt`：可执行代码的 shell/TLS/sandbox/secret 模式扫描。
 - `container.stdout.log`、`container.stderr.log`：容器运行日志。
 - `stage-b/`：用户授权后的真实平台脱敏证据、请求预算、能力矩阵和最终镜像安全门禁。
+- `stage-b1/`：请求预算守卫、并发/重定向/媒体/Fail Closed 故障注入及跨容器重启证据。
 - `MANIFEST.sha256`：除清单自身外的证据 SHA-256。
 
 本目录不包含真实 Cookie值、二维码、带签名授权 URL或付费 AI 输出。`stage-b/` 只保留脱敏后的平台公开元数据和请求统计。

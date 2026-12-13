@@ -1,0 +1,75 @@
+{
+  "task": "POC-03",
+  "stage": "B1",
+  "baseline_commit": "ade2f6b",
+  "precommit_head": "4b56806",
+  "real_platform_access": false,
+  "paid_interface_calls": false,
+  "host": {
+    "ruff": "PASS",
+    "ruff_format": "PASS",
+    "mypy_strict": "PASS",
+    "pytest": {
+      "passed": 42,
+      "skipped": 3,
+      "skipped_reason": "Playwright Chromium is executed in the isolated container gate"
+    }
+  },
+  "container": {
+    "platform": "linux/arm64",
+    "network": "none",
+    "root_filesystem": "read-only",
+    "user": "10001:10001",
+    "chromium_sandbox": "enabled",
+    "pytest": {
+      "passed": 45,
+      "subtests_passed": 11,
+      "failed": 0
+    },
+    "image_high_critical_findings": 0,
+    "image_digest": "sha256:ca543b4db13132a9dc3eb420ccec4dd6786c518f86e8e56a0647828b4960a720"
+  },
+  "container_restart": {
+    "status": "PASS",
+    "pre_restart_requests": 299,
+    "post_restart_concurrent_attempts": 16,
+    "post_restart_allowed": 1,
+    "post_restart_denied": 15,
+    "local_server_hits": 300,
+    "ledger_total_requests": 300,
+    "cleanup": "no containers or networks retained"
+  },
+  "guard_scenarios": {
+    "request_301_blocked": "PASS",
+    "concurrent_last_slot": "PASS",
+    "failure_retry_accounting": "PASS",
+    "http_and_browser_redirect_preflight": "PASS",
+    "new_context_budget_persistence": "PASS",
+    "container_restart_budget_persistence": "PASS",
+    "authorization_expiry": "PASS",
+    "authorization_revocation": "PASS",
+    "unknown_category_deny": "PASS",
+    "media_byte_limit": "PASS",
+    "storage_failure_fail_closed": "PASS",
+    "service_worker_disabled": "PASS",
+    "worker_webtransport_webrtc_beacon_disabled": "PASS",
+    "websocket_blocked": "PASS",
+    "popup_guarded": "PASS",
+    "secret_redaction": "PASS",
+    "automatic_authorization": "PASS_NOT_CREATED"
+  },
+  "historical_stage_b_budget_failure": {
+    "bilibili": "777/300",
+    "douyin": "574/300",
+    "preserved": true
+  },
+  "original_contract_regression": {
+    "clean_worktree_base": "4b56806",
+    "clean_worktree_status": "PASS",
+    "current_shared_worktree_status": "BLOCKED_BY_PARALLEL_M0_03_UNCOMMITTED_SECRET_SHAPE",
+    "parallel_worktree_modified_by_poc03": false
+  },
+  "poc03_status": "IN_PROGRESS",
+  "stage_b1_gate_status": "PASS_OFFLINE",
+  "next_gate": "BLOCKED_AWAITING_NEW_STAGE_B2_B3_AUTHORIZATION"
+}

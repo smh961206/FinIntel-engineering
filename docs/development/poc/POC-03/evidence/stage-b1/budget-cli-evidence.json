@@ -1,0 +1,25 @@
+{
+  "authorization_id": "cli-fixture",
+  "approval_reference": "offline-cli-test",
+  "allowed_origin": "https://example.invalid",
+  "server_accessed": false,
+  "created_limits": {
+    "total_requests": 3,
+    "business_requests": 3,
+    "login_requests": 3,
+    "navigation_requests": 3,
+    "static_requests": 3,
+    "media_requests": 3,
+    "media_bytes": 1024
+  },
+  "initial_usage": {
+    "total_requests": 0,
+    "business_requests": 0,
+    "login_requests": 0,
+    "navigation_requests": 0,
+    "static_requests": 0,
+    "media_requests": 0,
+    "media_bytes": 0
+  },
+  "revocation": "PASS"
+}

@@ -1,0 +1,5 @@
+Scanner: Docker Scout CLI 1.28.0
+Severity gate: HIGH,CRITICAL
+Image: finintel-poc03:stage-b1
+Findings: 0
+Result: PASS

@@ -1,0 +1,10 @@
+Container restart gate cleanup verification
+
+docker ps --all --filter name=poc03-budget
+result: no containers
+
+docker network ls --filter name=poc03-budget
+result: no networks
+
+Stage B1 test processes are scoped to ephemeral `docker run --rm` workers.
+The local HTTP server container is explicitly removed by the gate trap.

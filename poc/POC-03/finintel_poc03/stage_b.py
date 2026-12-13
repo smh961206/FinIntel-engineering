@@ -13,9 +13,23 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urljoin, urlsplit
 
-from playwright.sync_api import Browser, BrowserContext, Request, Response, sync_playwright
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    Request,
+    Response,
+    sync_playwright,
+)
 
 from .auth import EncryptedStorageStateStore
+from .budget_guard import (
+    BudgetedPlaywrightApiClient,
+    RequestBudgetGuard,
+    RequestCategory,
+    SQLiteBudgetLedger,
+    guarded_browser_context,
+    guarded_browser_launch,
+)
 from .models import Platform
 
 MEDIA_SUFFIXES = (".flv", ".m3u8", ".m4s", ".mp4", ".mpd", ".ts", ".webm")
@@ -127,6 +141,7 @@ class PageProbe:
     platform: Platform
     url: str
     output_dir: Path
+    budget: RequestBudgetGuard
     wait_ms: int = 8000
 
 
@@ -139,6 +154,7 @@ class LoginRun:
     state_dir: Path
     key_file: Path
     output_dir: Path
+    budget: RequestBudgetGuard
     timeout_s: int = 900
 
 
@@ -150,6 +166,7 @@ class ResumeRun:
     state_dir: Path
     key_file: Path
     output_dir: Path
+    budget: RequestBudgetGuard
 
 
 @dataclass(frozen=True)
@@ -161,6 +178,7 @@ class LiveCaptureRun:
     key_file: Path
     output_dir: Path
     media_dir: Path
+    budget: RequestBudgetGuard
     target_duration_s: int = 90
     max_media_bytes: int = 268_435_456
 
@@ -173,13 +191,17 @@ class PublicationProbeRun:
     state_dir: Path
     key_file: Path
     output_dir: Path
+    budget: RequestBudgetGuard
 
 
 def _new_context(
     browser: Browser,
+    budget: RequestBudgetGuard,
     storage_state: Any = None,
 ) -> BrowserContext:
-    return browser.new_context(
+    return guarded_browser_context(
+        browser,
+        budget,
         locale="zh-CN",
         timezone_id="Asia/Shanghai",
         viewport={"width": 1440, "height": 1100},
@@ -225,7 +247,7 @@ def _candidate_elements(page: Any) -> list[dict[str, Any]]:
 
 
 def _probe(browser: Browser, probe: PageProbe) -> dict[str, Any]:
-    context = _new_context(browser)
+    context = _new_context(browser, probe.budget)
     meter = RequestMeter()
     context.on("request", meter.request)
     context.on("response", meter.response)
@@ -260,6 +282,7 @@ def _probe(browser: Browser, probe: PageProbe) -> dict[str, Any]:
         "navigation_error": navigation_error,
         "browser_version": browser.version,
         "network": meter.payload(),
+        "request_budget": probe.budget.evidence(),
         "cookies_persisted": False,
         "credential_values_logged": False,
     }
@@ -267,10 +290,16 @@ def _probe(browser: Browser, probe: PageProbe) -> dict[str, Any]:
     return result
 
 
-def probe_login(platform: Platform, url: str, output_dir: Path, wait_ms: int) -> Path:
+def probe_login(
+    platform: Platform,
+    url: str,
+    output_dir: Path,
+    wait_ms: int,
+    budget: RequestBudgetGuard,
+) -> Path:
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        result = _probe(browser, PageProbe(platform, url, output_dir, wait_ms))
+        browser = guarded_browser_launch(playwright)
+        result = _probe(browser, PageProbe(platform, url, output_dir, budget, wait_ms))
         browser.close()
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"{platform.value}-probe.json"
@@ -453,15 +482,15 @@ def _douyin_publications(
     return creator, publications
 
 
-def _bilibili_auth(context: BrowserContext) -> dict[str, Any] | None:
-    response = context.request.get(
+def _bilibili_auth(
+    context: BrowserContext,
+    budget: RequestBudgetGuard,
+) -> dict[str, Any] | None:
+    payload, _ = BudgetedPlaywrightApiClient(context.request, budget).get_json(
         "https://api.bilibili.com/x/web-interface/nav",
+        category=RequestCategory.LOGIN,
         headers={"Referer": "https://www.bilibili.com/"},
-        timeout=30_000,
     )
-    if not response.ok:
-        return None
-    payload = cast(dict[str, Any], response.json())
     data = payload.get("data")
     if payload.get("code") != 0 or not isinstance(data, dict) or data.get("isLogin") is not True:
         return None
@@ -526,8 +555,8 @@ def login(lm: LoginRun) -> Path:
         },
     )
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        context = _new_context(browser)
+        browser = guarded_browser_launch(playwright)
+        context = _new_context(browser, lm.budget)
         meter = RequestMeter()
         context.on("request", meter.request)
         context.on("response", meter.response)
@@ -540,6 +569,17 @@ def login(lm: LoginRun) -> Path:
             else:
                 qr = page.locator("img[aria-label='二维码']").first
             qr.wait_for(state="visible", timeout=30_000)
+            if lm.platform == Platform.BILIBILI:
+                for _ in range(5):
+                    if not page.get_by_text("二维码失效").is_visible():
+                        break
+                    refresh = page.get_by_text("点击刷新")
+                    if not refresh.is_visible():
+                        raise RuntimeError("Bilibili QR expired without a refresh control")
+                    refresh.click()
+                    page.wait_for_timeout(2_000)
+                if page.get_by_text("二维码失效").is_visible():
+                    raise RuntimeError("Bilibili QR remained expired after refresh")
             qr.screenshot(path=str(qr_path))
             page.screenshot(path=str(page_path), full_page=True)
             _write_json(
@@ -557,7 +597,7 @@ def login(lm: LoginRun) -> Path:
             while datetime.now(UTC).timestamp() < deadline:
                 page.wait_for_timeout(2_000)
                 if lm.platform == Platform.BILIBILI:
-                    auth_identity = _bilibili_auth(context)
+                    auth_identity = _bilibili_auth(context, lm.budget)
                 else:
                     auth_identity = _douyin_auth(context, page, lm.target_url)
                 if auth_identity is not None:
@@ -588,6 +628,7 @@ def login(lm: LoginRun) -> Path:
                 "storage_state_encrypted": True,
                 "credential_values_logged": False,
                 "network": meter.payload(),
+                "request_budget": lm.budget.evidence(),
                 "browser_version": browser.version,
             }
             _write_json(result_path, result)
@@ -633,8 +674,8 @@ def resume_session(run: ResumeRun) -> Path:
     output = run.output_dir
     output.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        context = _new_context(browser, storage_state=state)
+        browser = guarded_browser_launch(playwright)
+        context = _new_context(browser, run.budget, storage_state=state)
         meter = RequestMeter()
         context.on("request", meter.request)
         context.on("response", meter.response)
@@ -643,7 +684,7 @@ def resume_session(run: ResumeRun) -> Path:
             page.goto(run.target_url, wait_until="domcontentloaded", timeout=90_000)
             page.wait_for_timeout(8_000)
             if run.platform == Platform.BILIBILI:
-                identity = _bilibili_auth(context)
+                identity = _bilibili_auth(context, run.budget)
             else:
                 identity = _douyin_auth(context, page, run.target_url)
             if identity is None:
@@ -665,6 +706,7 @@ def resume_session(run: ResumeRun) -> Path:
                     else _douyin_creator_summary(meter, run.target_url)
                 ),
                 "network": meter.payload(),
+                "request_budget": run.budget.evidence(),
                 "credential_values_logged": False,
             }
         finally:
@@ -708,20 +750,23 @@ def _media_playlist_entries(
 
 def _fetch_with_retry(
     context: BrowserContext,
+    budget: RequestBudgetGuard,
     url: str,
     *,
     referer: str,
+    media_bytes: bool,
     attempts: int = 3,
 ) -> tuple[bytes, float]:
     started = time.perf_counter()
     for attempt in range(1, attempts + 1):
-        response = context.request.get(
+        response = BudgetedPlaywrightApiClient(context.request, budget).get(
             url,
+            category=RequestCategory.MEDIA,
             headers={"Referer": referer, "Origin": "https://live.bilibili.com"},
-            timeout=45_000,
+            media_bytes=media_bytes,
         )
-        if response.ok:
-            return response.body(), (time.perf_counter() - started) * 1000
+        if 200 <= response.status < 300:
+            return response.body, (time.perf_counter() - started) * 1000
         retry_after = response.headers.get("retry-after")
         if response.status != 429 or attempt == attempts:
             raise RuntimeError(f"media request failed with status {response.status}")
@@ -742,8 +787,8 @@ def live_capture(run: LiveCaptureRun) -> Path:
     run.output_dir.mkdir(parents=True, exist_ok=True)
     run.media_dir.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        context = _new_context(browser, storage_state=state)
+        browser = guarded_browser_launch(playwright)
+        context = _new_context(browser, run.budget, storage_state=state)
         meter = RequestMeter()
         context.on("request", meter.request)
         context.on("response", meter.response)
@@ -776,13 +821,16 @@ def live_capture(run: LiveCaptureRun) -> Path:
                         "page_title": page.title()[:200],
                         "final_route": _safe_route(page.url),
                         "network": meter.payload(),
+                        "request_budget": run.budget.evidence(),
                     },
                 )
                 raise RuntimeError("no HLS media playlist observed")
             playlist_body, playlist_latency_ms = _fetch_with_retry(
                 context,
+                run.budget,
                 playlist_url,
                 referer=run.live_url,
+                media_bytes=False,
             )
             playlist_text = playlist_body.decode("utf-8", errors="replace")
             variant = _playlist_variant(playlist_text, playlist_url)
@@ -790,8 +838,10 @@ def live_capture(run: LiveCaptureRun) -> Path:
                 playlist_url = variant
                 playlist_body, playlist_latency_ms = _fetch_with_retry(
                     context,
+                    run.budget,
                     playlist_url,
                     referer=run.live_url,
+                    media_bytes=False,
                 )
                 playlist_text = playlist_body.decode("utf-8", errors="replace")
             seen: set[str] = set()
@@ -816,8 +866,10 @@ def live_capture(run: LiveCaptureRun) -> Path:
                     seen.add(segment_url)
                     body, latency_ms = _fetch_with_retry(
                         context,
+                        run.budget,
                         segment_url,
                         referer=run.live_url,
+                        media_bytes=True,
                     )
                     if total_bytes + len(body) > run.max_media_bytes:
                         break
@@ -850,8 +902,10 @@ def live_capture(run: LiveCaptureRun) -> Path:
                 page.wait_for_timeout(3_000)
                 playlist_body, _ = _fetch_with_retry(
                     context,
+                    run.budget,
                     playlist_url,
                     referer=run.live_url,
+                    media_bytes=False,
                 )
                 playlist_text = playlist_body.decode("utf-8", errors="replace")
             local_playlist_lines.append("#EXT-X-ENDLIST")
@@ -873,6 +927,7 @@ def live_capture(run: LiveCaptureRun) -> Path:
                 "local_playlist": str(local_playlist),
                 "remote_media_urls_logged": False,
                 "network": meter.payload(),
+                "request_budget": run.budget.evidence(),
                 "browser_version": browser.version,
             }
         finally:
@@ -933,8 +988,8 @@ def probe_publications(run: PublicationProbeRun) -> Path:
     if run.platform == Platform.DOUYIN:
         return _probe_douyin_publications(run, state)
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        context = _new_context(browser, storage_state=state)
+        browser = guarded_browser_launch(playwright)
+        context = _new_context(browser, run.budget, storage_state=state)
         page = context.new_page()
         try:
             space_meter = RequestMeter()
@@ -1033,6 +1088,7 @@ def probe_publications(run: PublicationProbeRun) -> Path:
                     _as_dict(item.get("request_counters")).get("media_requests", 0)
                     for item in [*video_details, *article_details]
                 ),
+                "request_budget": run.budget.evidence(),
             }
             if total_business_requests > 300:
                 result["status"] = "REQUEST_BUDGET_EXCEEDED"
@@ -1049,8 +1105,8 @@ def _probe_douyin_publications(
     state: dict[str, Any],
 ) -> Path:
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=True)
-        context = _new_context(browser, storage_state=state)
+        browser = guarded_browser_launch(playwright)
+        context = _new_context(browser, run.budget, storage_state=state)
         page = context.new_page()
         space_meter = RequestMeter()
         page.on("request", space_meter.request)
@@ -1129,6 +1185,7 @@ def _probe_douyin_publications(
                     for item in details
                 ),
                 "media_requests": total_media,
+                "request_budget": run.budget.evidence(),
             }
             if total_business > 300:
                 result["status"] = "REQUEST_BUDGET_EXCEEDED"
@@ -1156,6 +1213,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--state-dir", type=Path)
     parser.add_argument("--key-file", type=Path)
     parser.add_argument("--media-dir", type=Path)
+    parser.add_argument("--budget-db", required=True, type=Path)
+    parser.add_argument("--authorization-id", required=True)
     parser.add_argument("--duration-s", type=int, default=90)
     parser.add_argument("--max-media-bytes", type=int, default=268_435_456)
     parser.add_argument("--timeout-s", type=int, default=900)
@@ -1165,6 +1224,11 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     platform = Platform(args.platform)
+    budget = RequestBudgetGuard(
+        SQLiteBudgetLedger(args.budget_db),
+        args.authorization_id,
+    )
+    budget.ensure_active()
     if args.mode == "login":
         if not args.target_url or not args.credential_id or not args.state_dir or not args.key_file:
             raise SystemExit(
@@ -1179,6 +1243,7 @@ def main() -> int:
                 state_dir=args.state_dir,
                 key_file=args.key_file,
                 output_dir=args.output_dir,
+                budget=budget,
                 timeout_s=args.timeout_s,
             )
         )
@@ -1194,6 +1259,7 @@ def main() -> int:
                 state_dir=args.state_dir,
                 key_file=args.key_file,
                 output_dir=args.output_dir,
+                budget=budget,
             )
         )
         print(f"PASS: authorized session restored and re-encrypted; evidence={path}")
@@ -1212,6 +1278,7 @@ def main() -> int:
                 key_file=args.key_file,
                 output_dir=args.output_dir,
                 media_dir=args.media_dir,
+                budget=budget,
                 target_duration_s=args.duration_s,
                 max_media_bytes=args.max_media_bytes,
             )
@@ -1230,11 +1297,12 @@ def main() -> int:
                 state_dir=args.state_dir,
                 key_file=args.key_file,
                 output_dir=args.output_dir,
+                budget=budget,
             )
         )
         print(f"PASS: publication capability probe written to {path}")
     else:
-        path = probe_login(platform, args.url, args.output_dir, args.wait_ms)
+        path = probe_login(platform, args.url, args.output_dir, args.wait_ms, budget)
         print(f"PASS: safe page probe written to {path}")
     return 0
 

@@ -8,8 +8,9 @@
 - 关联验收：CAP-01、CAP-02、CAP-07、CAP-11、AT-018
 - 阶段A：离线 Fake、Adapter 契约、安全状态机、限频、游标、能力矩阵和容器环境
 - 阶段B：已完成两平台真实扫码登录、加密状态保存、新容器恢复、目标解析和有限作品探测
+- 阶段B1：离线完成持久化预请求预算守卫、并发、重定向、媒体字节、Fail Closed 和容器重启验证
 
-POC-03 当前状态为 **IN_PROGRESS / PARTIAL_PASS**。真实登录和恢复已通过，但请求预算保守口径失败、直播媒体未取得、图文/文章/分P/字幕和 Cookie 失效仍未完成，不得标记 POC-03 PASSED。
+POC-03 当前状态为 **IN_PROGRESS / PARTIAL_PASS**。真实登录和恢复已通过，Stage B1 离线预算守卫已通过；但历史真实请求预算失败仍保留，直播媒体未取得，图文/文章/分P/字幕和 Cookie 失效仍未完成，不得标记 POC-03 PASSED。
 
 ## 1. 阶段A授权边界（历史）
 
@@ -202,3 +203,15 @@ Fake 结果只验证本地接口和错误路径，不替代任何真实平台能
 | 抖音 | 574（含早期探针） | 1 次过期扫码尝试 | FAIL |
 
 后续实现必须在发起请求前执行硬预算和平台级并发拦截，而不是在响应后再统计。该失败不改变已批准的 ARCH-15～23，但需要在不扩大架构范围的前提下补充测试工具约束。
+
+## 11. 阶段B1离线收敛
+
+Stage B1 已实现独立 Request Budget Guard 候选，并通过本地 HTTP、合成 Playwright 和真实容器重启验证。详细实现、ADR-015 提案、故障注入矩阵和新的 B2/B3 授权清单见：
+
+- `stage-b1-report.md`
+- `adr-015-proposal.md`
+- `evidence/stage-b1/`
+- `stage-b2-b3-plan.md`
+- `real-authorization-checklist-stage-b2-b3.md`
+
+Stage B1 不访问真实平台，也不改变历史 `777/300`、`574/300` 的 FAIL 结论。真实复测必须等待新的显式授权。

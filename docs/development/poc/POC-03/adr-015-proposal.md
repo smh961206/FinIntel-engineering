@@ -1,0 +1,58 @@
+# ADR-015 提案 · 持久化预请求预算守卫
+
+- 状态：Proposed，等待架构评审；未修改正式 ADR 索引
+- 编号：ADR-015（ADR-014 已被并行 M0-02 占用）
+- 日期：2026-12-13
+- 范围：POC-03 阶段B1、平台采集、未来 AI/金融工具额度复用边界
+- 关联：ARCH-17、28、38、49、54、60、61、76、77、78、80
+
+## 背景
+
+POC-03 阶段B的请求在响应事件发生后才计数。浏览器自动重定向、辅助遥测、失败重试和早期探针无法在统一预算下阻止，最终保守统计为 B站 777/300、抖音 574/300。历史超限证据必须保留，不能通过重新分类抹除。
+
+## 候选
+
+1. 进程内 semaphore：实现简单，但新 Context、新 Worker 或容器重启会重置，不采用。
+2. 响应后计数：不能阻止第 301 次请求发出，不采用。
+3. 单一受控出口代理：可统一约束所有协议和浏览器内部流量，但增加常驻网络组件与运维复杂度，当前 POC 不采用。
+4. SQLite 事务账本 + Playwright/HTTP/媒体适配器：使用 `BEGIN IMMEDIATE` 在请求前原子预占，Service Worker、WebSocket、WebRTC 和 WebTransport 默认阻断。作为阶段B1候选采用。
+
+## 建议决策
+
+1. 每次真实测试必须由用户显式创建独立授权记录；授权 ID、批准引用、目标 origin、有效期、请求通道上限和媒体字节上限缺一不可。
+2. 每个请求在发出前完成范围、有效期、撤销状态和额度检查；额度以持久化事务原子预占。
+3. 业务 API、登录、页面导航、静态资源和媒体请求独立计数，同时受总请求上限约束。
+4. 所有失败尝试、重试和重定向每一跳都建立新预留；失败不返还请求次数。
+5. 媒体下载在读取正文前检查 Content-Length；未知长度按有界 chunk 原子预留并停止在字节上限。
+6. 未知分类、不支持的方法、跨出允许 origin 的跳转和无法控制的网络通道默认拒绝。
+7. Playwright 使用 `route.fetch(max_redirects=0)` 逐跳预检后再 fulfill；禁用 Service Worker、Worker、WebRTC、WebTransport 和 beacon。媒体正文必须由独立预算下载器读取。
+8. 新 Context 和 Worker 通过共享持久账本继承剩余额度；容器重启不创建新授权。
+9. 账本不存在、损坏、锁定异常或策略不一致时 Fail Closed，不退回进程内计数。
+10. 测试执行器不得自动创建、延期、扩容或恢复授权。
+
+## 与正式 FinIntel 模块的关系
+
+- 平台请求限频：阶段B2继续复用本守卫的请求预占和通道计数；平台自身 429/Retry-After 仍按 ARCH-17 处理，重试必须再次预占。
+- AI 预算：费用预留应使用同一“预占、提交、释放、未知结果对账”语义，但金额使用 PostgreSQL `numeric`/Decimal，不使用 SQLite 浮点数。
+- 金融工具预算：读取次数、查询点数及供应商配额可映射为不同 channel，仍须由 Tool Registry 做权限交集。
+- 审计账本：正式实现应写入不可变审计字段和业务 Task/Attempt 关联；POC SQLite 账本只验证语义，不作为最终业务数据库。
+- 并发与恢复：正式实现可用 PG 事务或在现有数据库上建立适配器；不提前引入 Redis 或新常驻服务。
+
+## 影响
+
+- 浏览器请求全部经过 Playwright route，静态资源也产生 Python 侧 forwarding 开销；真实性能需在阶段B2测量。
+- 自动跟随重定向被禁用；平台若要求 POST 重定向或 WebRTC/WebSocket，将默认阻断，需单独评审受控出口。
+- 预算表、授权记录和审计事件需要持久卷；本阶段不上正式迁移。
+
+## 验证证据
+
+- `poc/POC-03/finintel_poc03/budget_guard.py`
+- `poc/POC-03/tests/test_budget_guard.py`
+- `docs/development/poc/POC-03/evidence/stage-b1/`
+- `scripts/poc03_stage_b1_budget_container_gate.sh`
+
+## 重新评审条件
+
+- 阶段B2发现 Playwright `route.fetch` 改变登录 Cookie、POST/跳转语义或造成不可接受性能。
+- 任一平台依赖 Service Worker、WebRTC、WebTransport 或 WebSocket 才能合法采集。
+- 正式 PostgreSQL 预算事务无法保证与 POC 等价的原子性和 Fail Closed 行为。

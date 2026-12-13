@@ -206,3 +206,80 @@ Evidence:
 NOT RUN in POC-03 Stage B: real Cookie expiry/permission denial, valid live media/ADR-013 protocol,
 Bilibili article/dynamic/parts/subtitles/short-link, Douyin image-text/article/parts/subtitles,
 linux/amd64 platform runtime and long-duration platform testing.
+
+POC-03 Stage B1 request-budget guard update (2026-12-13)
+
+[Scope]
+Offline local HTTP and synthetic Playwright only.
+Real platform access: none.
+Paid interface calls: none.
+Historical Stage B budget FAIL preserved: Bilibili 777/300, Douyin 574/300.
+POC-03 remains IN_PROGRESS.
+
+[Implementation]
+SQLite authorization/usage ledger with BEGIN IMMEDIATE atomic reservation.
+Pre-request checks cover authorization, expiration/revocation, origin, method, category and quota.
+Playwright, APIRequestContext, HTTP client and media downloader use the same guard.
+Playwright redirects use route.fetch(max_redirects=0) with per-hop authorization.
+Service Worker, Worker, SharedWorker, WebRTC, WebTransport and beacon are disabled.
+WebSocket connections are intercepted and closed before server connection.
+Media requests are blocked in browser route and must use the bounded media downloader.
+
+[Host checks]
+./scripts/poc03_code_checks.sh: exit 0
+Ruff and format: PASS
+mypy strict: PASS
+pytest: 42 passed, 3 skipped, 11 subtests passed.
+The three skips are Playwright tests executed in the isolated container.
+
+[Isolated container checks]
+./scripts/poc03_offline_check.sh /tmp/finintel-poc03-stage-b1-runtime-final-20261213
+exit 0; linux/arm64; network=none; read-only root; UID/GID 10001.
+pytest: 45 passed, 11 subtests passed.
+Image: finintel-poc03:stage-b1 sha256:ca543b4db13132a9dc3eb420ccec4dd6786c518f86e8e56a0647828b4960a720.
+Docker Scout High+Critical findings: 0.
+
+[Container restart budget gate]
+./scripts/poc03_stage_b1_budget_container_gate.sh /tmp/finintel-poc03-stage-b1-container-runtime-final-20261213
+exit 0
+Worker A persisted 299 requests then exited.
+Worker B in a new container issued 16 concurrent requests.
+Allowed=1, denied=15, local server hits=300, ledger total=300.
+No test container or local test network remained.
+
+[Original offline contracts in current shared worktree]
+./scripts/poc00_offline_check.sh: exit 1
+Failure is unrelated to POC-03: parallel uncommitted M0-03 changes make an old
+validate_final_design.py secret assertion receive a dictionary instead of a secret name.
+Raw log: docs/development/poc/POC-03/evidence/stage-b1/contract-current-worktree-conflict.txt.
+
+[Original offline contracts in clean detached worktree]
+Base: 4b56806 with POC-03 Stage B1 files overlaid; parallel M0-03 uncommitted files absent.
+validate_ai_contracts.py: exit 0
+validate_runtime_contracts.py: exit 0
+validate_final_design.py: exit 0
+Backlog: 35 tasks, 14 ADRs, progress={in_progress:1, not_started:29, passed:5}.
+docker compose --env-file .env.example config --quiet: exit 0
+
+[Fault injection]
+PASS: 301st request blocked before server.
+PASS: concurrent final quota admitted once.
+PASS: failed retries count every attempt.
+PASS: HTTP and Playwright redirects rechecked hop by hop.
+PASS: new Context and container restart did not reset quota.
+PASS: expiry and revocation blocked subsequent requests.
+PASS: media bytes stopped at limit.
+PASS: ledger corruption fail closed before network.
+PASS: unknown category denied.
+PASS: logs/errors/evidence had no URL query, Cookie, QR or key values.
+
+Evidence:
+- docs/development/poc/POC-03/stage-b1-report.md
+- docs/development/poc/POC-03/adr-015-proposal.md
+- docs/development/poc/POC-03/stage-b2-b3-plan.md
+- docs/development/poc/POC-03/real-authorization-checklist-stage-b2-b3.md
+- docs/development/poc/POC-03/evidence/stage-b1/
+- scripts/poc03_stage_b1_budget_container_gate.sh
+
+NOT RUN in Stage B1: real platform requests, real live media, real Cookie expiry/permission denial,
+AI cost ledger, financial tool quota, production PostgreSQL audit migration or AMD64 runtime.

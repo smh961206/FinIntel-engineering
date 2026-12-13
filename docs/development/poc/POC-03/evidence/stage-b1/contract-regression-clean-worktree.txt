@@ -1,0 +1,18 @@
+Base commit: 4b56806
+Worktree: detached clean checkout with current POC-03 Stage B1 files overlaid
+Parallel M0-03 uncommitted files: absent
+
+[validate_ai_contracts.py] exit=0
+PASS: 32 schemas meta-validated; 24 templates; 14 tools; 16 valid + 2 invalid schema fixtures.
+
+[validate_runtime_contracts.py] exit=0
+OpenAPI internal lint: 107 paths, 121 operations, 111 component schemas.
+14 workflows, 116 nodes, 8 queues, 32 SSE topics, 13 schedules.
+Architecture decisions: 84 confirmed, 0 proposed.
+
+[validate_final_design.py] exit=0
+Backlog: 35 tasks, 150 acceptance/POC IDs, 14 ADRs.
+progress={in_progress:1, not_started:29, passed:5}
+
+[docker compose config] exit=0
+Executed with --env-file .env.example.

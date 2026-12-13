@@ -13,7 +13,7 @@ AI 调用和产品 Worker 仍未实现，AMD64 仍未实际运行。
 - [开发路线](docs/development/roadmap.md)、[任务清单](docs/development/backlog.yaml)、[POC矩阵](docs/development/poc-matrix.md)、[验收映射](docs/development/traceability.md)。
 - [POC-00 环境与上游审计](docs/development/poc/POC-00/report.md)、[POC-01/02 执行计划](docs/development/poc/POC-01-POC-02-plan.md)。
 - [POC-01 合成流录制与容器恢复](docs/development/poc/POC-01/report.md)、[POC-01 容器门禁](scripts/poc01_container_gate.sh)。
-- [POC-03 阶段A/B真实平台结果](docs/development/poc/POC-03/report.md)、[阶段B能力矩阵](docs/development/poc/POC-03/evidence/stage-b/matrices/bilibili.capability-matrix.md)、[抖音矩阵](docs/development/poc/POC-03/evidence/stage-b/matrices/douyin.capability-matrix.md)。
+- [POC-03 阶段A/B真实平台结果](docs/development/poc/POC-03/report.md)、[Stage B1预算守卫](docs/development/poc/POC-03/stage-b1-report.md)、[阶段B能力矩阵](docs/development/poc/POC-03/evidence/stage-b/matrices/bilibili.capability-matrix.md)、[抖音矩阵](docs/development/poc/POC-03/evidence/stage-b/matrices/douyin.capability-matrix.md)。
 - [M0-01 基础工程报告](docs/development/M0-01/report.md)、[供应链基线](docs/development/supply-chain/README.md)。
 - [M0-02 数据库工程报告](docs/development/M0-02/report.md)、[DDL 逐项处置](docs/development/M0-02/ddl-remediation.md)。
 - [PRD](docs/product/PRD.md)、[UI/UX](docs/design/ui-ux.md)、[架构决策](docs/architecture/decisions.md)、[ADR](docs/adr/README.md)。

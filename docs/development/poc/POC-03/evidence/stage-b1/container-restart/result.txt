@@ -1,0 +1,12 @@
+Command:
+./scripts/poc03_stage_b1_budget_container_gate.sh /tmp/finintel-poc03-stage-b1-container-evidence-20261213
+
+Result: exit 0
+seed container requests: 299
+post-restart concurrent attempts: 16
+allowed after restart: 1
+denied after restart: 15
+denial reason: total_quota_exhausted
+local server actual hits: 300
+persistent ledger total_requests: 300
+server container, worker containers and internal network cleaned after gate.

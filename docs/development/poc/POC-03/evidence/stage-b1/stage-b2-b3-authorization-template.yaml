@@ -1,0 +1,44 @@
+version: "1.0"
+status: BLOCKED_AWAITING_NEW_EXPLICIT_AUTHORIZATION
+approval:
+  approved_by: null
+  approval_reference: null
+  approved_at: null
+platforms:
+  bilibili:
+    creator_url: null
+    live_room_url: null
+  douyin:
+    creator_url: null
+    live_room_url: null
+limits:
+  recent_publications: 5
+  videos: 2
+  image_text: 2
+  articles: 2
+  total_requests: null
+  login_requests: null
+  business_requests: null
+  navigation_requests: null
+  static_resources: null
+  media_requests: null
+  media_bytes: null
+  live_recording_minutes: 15
+  test_duration_hours: null
+  media_retention_hours: null
+scope:
+  live_media: null
+  video_media: null
+  image_media: null
+  articles: null
+  subtitles: null
+  video_parts: null
+  incremental_pagination: null
+  short_links: null
+  revocable_test_identity: null
+security:
+  manual_qr_only: true
+  encrypted_storage_state: true
+  platform_write_operations: false
+  access_control_or_drm_bypass: false
+  paid_ai_calls: false

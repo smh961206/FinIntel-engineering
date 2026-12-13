@@ -1,5 +1,5 @@
-version: '1.9'
-note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage A passed and Stage B has partial platform evidence but failed request-budget/live-media gates; M0-01 and M0-02 passed on linux/arm64, with M0-02 covering 80 business tables, formal migrations, real PG17 invariants and zero Critical/High current images.
+version: '2.0'
+note: POC-00, POC-01 and POC-02 completed; ADR-013 and ADR-014 accepted; POC-03 Stage B1 request-budget guard passed offline with persistent container recovery, while historical Stage B real request-budget/live-media failures remain unresolved; M0-01 and M0-02 passed on linux/arm64.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -113,10 +113,16 @@ tasks:
       - scripts/poc03_offline_check.sh
       - scripts/poc03_code_checks.sh
       - scripts/poc03_stage_b_security_gate.sh
+      - scripts/poc03_stage_b_run.sh
+      - scripts/poc03_stage_b1_budget_container_gate.sh
       - docs/development/poc/POC-03/report.md
       - docs/development/poc/POC-03/environment.yaml
       - docs/development/poc/POC-03/real-authorization-checklist.md
       - docs/development/poc/POC-03/stage-b-adr-recommendations.md
+      - docs/development/poc/POC-03/stage-b1-report.md
+      - docs/development/poc/POC-03/adr-015-proposal.md
+      - docs/development/poc/POC-03/stage-b2-b3-plan.md
+      - docs/development/poc/POC-03/real-authorization-checklist-stage-b2-b3.md
       - docs/development/poc/POC-03/evidence/stage-a-summary.json
       - docs/development/poc/POC-03/evidence/container-summary.json
       - docs/development/poc/POC-03/evidence/bilibili.capability-matrix.json
@@ -142,6 +148,14 @@ tasks:
       - docs/development/poc/POC-03/evidence/stage-b/runtime/douyin-resume-result.json
       - docs/development/poc/POC-03/evidence/stage-b/runtime/douyin-publication-probe.json
       - docs/development/poc/POC-03/evidence/stage-b/runtime/user-supplied/observations.json
+      - poc/POC-03/finintel_poc03/budget_guard.py
+      - poc/POC-03/finintel_poc03/budget_cli.py
+      - poc/POC-03/finintel_poc03/budget_container_gate.py
+      - poc/POC-03/tests/test_budget_guard.py
+      - docs/development/poc/POC-03/evidence/stage-b1/test-summary.json
+      - docs/development/poc/POC-03/evidence/stage-b1/fault-injection-matrix.md
+      - docs/development/poc/POC-03/evidence/stage-b1/container-restart/final-result.json
+      - docs/development/poc/POC-03/evidence/stage-b1/security/image-critical-high.sarif.json
     stage_a:
       status: passed_offline_fake_container
       platform_adapters: bilibili_and_douyin
@@ -155,6 +169,22 @@ tasks:
       login_and_container_restart: passed
       request_budget: failed_conservative_all_xhr_accounting
       live_media: not_tested_no_active_live_stream
+    stage_b1:
+      status: passed_offline_request_budget_control
+      scope: local_http_and_synthetic_playwright_only
+      baseline_commit: ade2f6b
+      precommit_head: 4b56806
+      real_platform_access: false
+      image_digest: sha256:ca543b4db13132a9dc3eb420ccec4dd6786c518f86e8e56a0647828b4960a720
+      request_budget_preflight: passed
+      atomic_concurrency: 299_consumed_then_one_of_16_allowed
+      redirect_recheck: passed_http_and_playwright
+      new_context_and_container_restart: passed_persistent_ledger
+      media_byte_limit: passed
+      fail_closed: passed
+      high_critical_findings: 0
+      tests: pytest_45_plus_11_subtests_in_container
+      historical_stage_b_budget_fail_preserved: true
     acceptance:
       CAP-01: partial_pass_real_login_encrypted_state_restart_identity_expiry_not_tested
       CAP-02: partial_pass_bilibili_and_douyin_rooms_observed_offline_no_live_sample
@@ -168,6 +198,8 @@ tasks:
       - Douyin observed three publication response pages, cursor, pinned items and two real video detail schemas; user screenshots confirm article/image-text UI presence without automated article DTO.
       - Conservative all-XHR request totals exceeded 300 for both platforms and some failed attempts were not fully accounted; request-budget gate is FAIL and no further platform calls were made.
       - The final linux/arm64 image has zero High/Critical findings; linux/amd64 and long-duration platform behavior remain for M5-03/M5-04.
+      - Stage B1 fixed pre-request budget control offline; it did not reset or reinterpret the historical Stage B real-platform budget failure.
+      - Real platform Stage B2/B3 remains blocked until a new explicit authorization is supplied; the previous platform authorization does not carry forward.
   POC-04:
     status: not_started
     evidence: []
