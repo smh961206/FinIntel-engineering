@@ -3,8 +3,9 @@
 状态：ARCH-01～84 已确认（V1.0 定稿）、全部 POC 保留。本文与
 `config/runtime/queues.yaml`、`task-states.yaml`、`config/workflows/dags.yaml` 配套，
 优先遵守已确认 PRD/数据库/AI 不变量；不是完整产品运行时。Procrastinate 3.12.0 已由
-ADR-002 收敛为正式执行器，M0-02 已落地数据库扩展与 DDL 修复；Scheduler/Recovery/
-Worker 生产级故障注入仍属于 M0-04。
+ADR-002 收敛为正式执行器，M0-02 已落地数据库扩展与 DDL 修复；M0-04 已实现并验证
+Task/Attempt、Worker、Scheduler/Recovery 骨架与本地故障注入，72 小时、linux/amd64、
+正式部署入口及后续业务 Handler 仍保留门槛。
 
 ## 1. 职责与部署
 

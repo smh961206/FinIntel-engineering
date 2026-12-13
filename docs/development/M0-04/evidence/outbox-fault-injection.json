@@ -1,0 +1,7 @@
+{
+  "defer_ack": "job existed with lease, recovered without duplicate artifact",
+  "final_state": "SUCCESS",
+  "lost_job": "generation incremented and task completed",
+  "postcommit": "QUEUED with unpublished outbox, recovered",
+  "precommit": "SIGKILL, no task/outbox"
+}

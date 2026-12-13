@@ -152,7 +152,7 @@ tasks:
   - FLOW-11
   - FLOW-12
   approval: offline
-  status: not_started
+  status: passed
 - id: M0-05
   title: 前端Shell与客户端
   depends_on:

@@ -1,0 +1,7 @@
+{
+  "dependent_final_state": "SUCCESS",
+  "dependent_job_before_release": 0,
+  "dependent_state_after_release": "QUEUED",
+  "dependent_state_during_prerequisite": "WAITING_DEPENDENCY",
+  "worker_concurrency": 1
+}

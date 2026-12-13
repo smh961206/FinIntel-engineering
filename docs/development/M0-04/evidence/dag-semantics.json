@@ -1,0 +1,40 @@
+{
+  "blocked_success_dependency": {
+    "attempts": 0,
+    "kind": "backup.hold_files",
+    "state": "FAILED"
+  },
+  "finally_compensation": {
+    "attempts": 1,
+    "kind": "backup.release_holds",
+    "state": "FAILED"
+  },
+  "success_nodes": [
+    {
+      "kind": "verify_claim.conclude",
+      "state": "SUCCESS"
+    },
+    {
+      "kind": "verify_claim.fetch_evidence",
+      "state": "SUCCESS"
+    },
+    {
+      "kind": "verify_claim.fetch_evidence",
+      "state": "SUCCESS"
+    },
+    {
+      "kind": "verify_claim.freeze_claim",
+      "state": "SUCCESS"
+    },
+    {
+      "kind": "verify_claim.plan",
+      "state": "SUCCESS"
+    },
+    {
+      "kind": "verify_claim.publish",
+      "state": "SUCCESS"
+    }
+  ],
+  "success_workflow": "SUCCESS",
+  "terminal_available": "respected in verify_claim fan-in"
+}
