@@ -1,5 +1,5 @@
-version: '1.5'
-note: POC-00, POC-01 and POC-02 completed; M0-01 foundation is built but remains blocked by SEC-10 image vulnerabilities.
+version: '1.6'
+note: POC-00, POC-01 and POC-02 completed; ADR-013 accepted; M0-01 foundation is built but remains blocked by SEC-10 image vulnerabilities.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -66,10 +66,10 @@ tasks:
       AUDIO_ISOLATION: passed_single_upstream_six_second_spool_independent_worker
       SEGMENTATION: pass_actual_pts_measured
     limitations:
-      - Audio candidate uses one upstream FFmpeg with MKV plus 6-second local TS spool and a separate worker; the topology is a proposed ADR pending user review.
-      - Container recovery passed on linux/arm64 only; linux/amd64 runtime and final release image pin remain follow-up work.
-      - Disk-full, spool write blocking, 72-hour duration and real platform stream behavior remain untested.
-      - Real platform media protocols, signed URLs, authentication and rate limits remain untested.
+      - ADR-013 is accepted: one upstream with 60-second MKV plus 6-second bounded TS spool and an independent audio worker.
+      - Real platform protocol/CDN/codec compatibility remains for POC-03 and M1-02; synthetic POC-01 evidence is not extrapolated.
+      - Spool capacity/high-water/cleanup and disk-full behavior remain for M2-04 and M5-03.
+      - linux/amd64 runtime, long-term spool backpressure, final image pin and 72-hour duration remain for M5-03/M5-04.
       - Resource and sealing latency are synthetic Apple M2 host measurements, not production guarantees.
   POC-02:
     status: passed

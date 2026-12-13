@@ -13,9 +13,9 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | CAP-07 | 增量发现 | POC-03, M2-01 | NOT_RUN |
 | CAP-08 | 指纹 | POC-05, M2-02 | NOT_RUN |
 | CAP-09 | 并发归并 | POC-05, M2-02 | NOT_RUN |
-| CAP-10 | 媒体清理 | M2-04 | NOT_RUN |
+| CAP-10 | 媒体清理 | M2-04 | NOT_RUN（含Spool容量/高水位/磁盘写满） |
 | CAP-11 | 采集安全 | POC-03 | NOT_RUN |
-| CAP-12 | 72小时 | M5-03 | NOT_RUN |
+| CAP-12 | 72小时 | M5-03 | NOT_RUN（POC-01仅合成短时） |
 | DB-01 | DDL/迁移 | POC-02, M0-02 | NOT_RUN |
 | DB-02 | 双平台身份 | M1-01 | NOT_RUN |
 | DB-03 | 并发归并 | POC-05, M2-02 | NOT_RUN |
@@ -72,8 +72,10 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | DEP-02 | Compose 假服务启动与健康 | M0-03 | NOT_RUN |
 | DEP-03 | 文件/密钥权限及网络 | M0-03 | NOT_RUN |
 | DEP-04 | 升级/恢复/停机演练 | M5-01 | NOT_RUN |
-| DEP-05 | AMD64及ARM64构建 | M5-03 | NOT_RUN |
-| DEP-06 | 5路/72h资源与性能 | M5-03 | NOT_RUN |
+| DEP-05 | AMD64及ARM64构建 | M5-03 | NOT_RUN（POC-01仅实际运行linux/arm64） |
+| DEP-06 | 5路/72h资源与性能 | M5-03 | NOT_RUN（含Spool长期背压、磁盘写满） |
 | DEP-07 | 最终发布核对 | M5-04 | NOT_RUN |
 | QUEUE-01 | Procrastinate可靠执行/并发/事务/恢复；失败走ADR评估备选 | POC-02 | NOT_RUN |
 | EMBED-01 | BGE-small-zh-v1.5候选评测，词汇/数字/CPU/版本/检索召回 | POC-06 | NOT_RUN |
+
+POC-01/CAP-03/04/06 的通过范围仅为合成媒体及 linux/arm64 容器，不代表真实平台协议、AMD64、磁盘写满、Spool 长期背压或 72 小时验证通过。

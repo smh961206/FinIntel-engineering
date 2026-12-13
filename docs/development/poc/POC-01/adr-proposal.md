@@ -1,10 +1,10 @@
 # ADR 草案 · 合成流 POC 得到的媒体策略建议
 
-- 状态：proposed_for_user_review
+- 状态：accepted_as_ADR-013
 - 日期：2026-12-13
 - 关联：ARCH-19～22、ARCH-40、POC-01
 - 约束：本文件不修改已批准的 `docs/architecture/decisions.md`
-- 正式提案：`docs/adr/ADR-013.md`（仍待用户审核）
+- 正式决策：`docs/adr/ADR-013.md`（用户已于 2026-12-13 接受）
 
 ## 背景
 
@@ -40,4 +40,4 @@ POC-01 需要确认原始录像格式、音频旁路和浏览器回放策略。�
 - 每路增加 6 秒 TS spool、一个音频 worker 和短生命周期提取 FFmpeg；5 路目标下需要独立 watchdog、并发限制和 spool 积压指标。
 - 本地原始媒体、short spool 和派生音频/播放媒体会增加磁盘占用，必须沿用 7 天、依赖 hold、磁盘阈值与清理规则。
 - 需要按 session/run/segment 保存 PTS、samples、hash 和派生映射，不能使用序号乘固定时长。
-- 本建议仍需用户审核后才能写入正式架构决策；POC-01 媒体与容器门禁已经通过，不代表真实平台或 linux/amd64 已验证。
+- 本建议已写入 ADR-013；POC-01 媒体与容器门禁已经通过，不代表真实平台或 linux/amd64 已验证。

@@ -92,6 +92,13 @@ PASS: exactly one source URL connection per collector in normal/audio-block/audi
 PASS: 6s TS spool; normal complete 30s audio task availability median 6.423s.
 PASS: audio worker SIGSTOP, SIGKILL and 18s backlog preserve the video PID; worker restores from spool with hashes/PCM16/sample/run mappings intact.
 
+[POC-01 architecture convergence]
+PASS: ADR-013 accepted by user on 2026-12-13.
+PASS: capture-media.md now specifies one upstream, 6s bounded TS spool, independent audio worker and rejects FIFO-blocking audio outputs on upstream FFmpeg.
+FOLLOW-UP: real platform protocol/CDN/codec compatibility belongs to POC-03/M1-02.
+FOLLOW-UP: spool capacity/cleanup and disk-full behavior belong to M2-04/M5-03.
+FOLLOW-UP: linux/amd64, long-term spool backpressure, image pin and 72h belong to M5-03/M5-04.
+
 [code checks] exit=0
 PASS: uv lock, Ruff check/format, mypy strict, pytest 17, unittest 17.
 

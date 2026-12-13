@@ -43,7 +43,7 @@ tasks:
   depends_on:
   - POC-00
   - POC-01
-  deliverable: 扫码、重启会话、直播/动态/视频/图文/文章/链接分页能力矩阵
+  deliverable: 扫码、重启会话、真实直播协议/CDN/编码兼容、动态/视频/图文/文章/链接分页能力矩阵
   acceptance:
   - CAP-01
   - CAP-02
@@ -206,7 +206,7 @@ tasks:
   - M1-01
   - POC-01
   - M0-04
-  deliverable: Collector Supervisor、录制Lease、分片、gap、播放器
+  deliverable: Collector Supervisor、录制Lease、单上游/6秒有界Spool/独立音频Worker、PTS/gap/Runtime Epoch恢复、播放器
   acceptance:
   - AT-001
   - AT-002
@@ -308,7 +308,7 @@ tasks:
   depends_on:
   - M1-02
   - M2-02
-  deliverable: Blob/Artifact/Hold、7天、清理补偿、磁盘保护、受控访问
+  deliverable: Blob/Artifact/Hold、7天、清理补偿、Spool容量/高水位、磁盘写满及背压保护、受控访问
   acceptance:
   - AT-013
   - AT-014
@@ -498,7 +498,7 @@ tasks:
   depends_on:
   - M5-02
   - M4-03
-  deliverable: amd64/arm64、5路、延迟及资源、72h、故障注入
+  deliverable: linux amd64/arm64真实运行、5路、Spool长期背压、磁盘写满、延迟及资源、72h、故障注入
   acceptance:
   - CAP-12
   - FLOW-15
@@ -520,7 +520,7 @@ tasks:
   depends_on:
   - M5-03
   - M3-01
-  deliverable: 全部适用AT/UI/POC追踪、回滚演练、人工审核发布
+  deliverable: 全部适用AT/UI/POC追踪、真实平台协议证据、AMD64/磁盘/Spool/72h门禁、回滚演练、人工审核发布
   acceptance:
   - DEP-07
   - AT-001..038

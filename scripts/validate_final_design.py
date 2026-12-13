@@ -59,6 +59,9 @@ assert required<=refs,required-refs
 for path,prefixes in [('docs/development/traceability.md',{'AT','UI','NFR'}),('docs/development/poc-matrix.md',{'CAP','DB','AI','FLOW','SEC','DEP','QUEUE','EMBED'})]:
     found=set(re.findall(r'^\| ([A-Z]+-\d+) \|',read(path),re.M)); assert found=={x for x in required if x.split('-')[0] in prefixes}
 assert len(list((ROOT/'docs/adr').glob('ADR-*.md')))==13
+assert '- 状态：accepted' in read('docs/adr/ADR-013.md')
+assert '| [ADR-013](ADR-013.md) |' in read('docs/adr/README.md')
+assert '| accepted |' in next(line for line in read('docs/adr/README.md').splitlines() if '[ADR-013](ADR-013.md)' in line)
 poc=y('docs/development/poc/POC-00/upstreams.yaml'); assert poc['version']=='1.0'; assert len(poc['repositories'])==3
 for repo in poc['repositories']:
     assert re.fullmatch(r'[0-9a-f]{40}',repo['commit']),repo['key']

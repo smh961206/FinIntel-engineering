@@ -97,7 +97,7 @@ POC-01 的主要门禁已完成，任务可记为 **PASSED（合成媒体、linu
 2. 独立 Python 音频 worker 只读取本地 TS spool，按 5 个完整 6 秒片生成 30 秒 PCM16 WAV。
 3. worker 被 SIGSTOP、SIGKILL 或积压时，上游 FFmpeg 与录像 PID 保持不变；worker 恢复后从磁盘 spool 补处理，不重复 task。
 
-三个容器故障场景均只有一个进程包含 `http://source:8080`，证明没有额外上游媒体连接。完整建议见 `docs/adr/ADR-013.md`，状态为 `proposed_poc_validated`，正式 decisions 尚未修改。
+三个容器故障场景均只有一个进程包含 `http://source:8080`，证明没有额外上游媒体连接。技术方向已由用户批准并记录于 `docs/adr/ADR-013.md`，状态为 `accepted`；ARCH-01～84 的业务约束不变。
 
 ## 6. 故障注入与时间映射
 
@@ -188,10 +188,10 @@ POC-01 的主要门禁已完成，任务可记为 **PASSED（合成媒体、linu
 
 ## 10. 必需后续
 
-1. 用户审核“单上游 6 秒 TS spool + 独立音频 worker”ADR 草案；未批准前不修改正式 decisions。
+1. M1-02 按 ADR-013 实现单上游、6 秒有界 spool、独立音频 worker、PTS/Run/Gap/Runtime Epoch 恢复。
 2. 将 PTS 真实时长、`live_start_index=-1`、runtime epoch/PID1 start ticks、manifest 幂等和恢复扫描列入 M1 回归。
-3. linux/amd64 容器、镜像最终 digest、磁盘满/写入阻塞、72 小时和真实平台异常仍由 M0/M1/M5 或后续授权 POC 完成。
-4. 真实平台源协议、编码变化、签名 URL 和限频仍需独立授权，不得沿用本次合成结论冒充已通过。
+3. linux/amd64、磁盘写满、Spool 容量/长期背压和 72 小时由 M2-04/M5-03/M5-04 门禁验证。
+4. 真实平台源协议、编码变化、签名 URL 和限频由 POC-03/M1 的独立授权验证完成，不得沿用本次合成结论冒充已通过。
 
 ## 11. 复现与清理
 
