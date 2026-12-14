@@ -1735,12 +1735,12 @@ tasks:
       - docs/adr/ADR-038.md
       - docs/architecture/bilibili-video-parts.md
       - docs/architecture/douyin-video-series.md
+      - docs/architecture/platform-session-lifecycle.md
       - docs/development/M2-preimplementation/README.md
       - docs/development/M2-preimplementation/data-model-and-migration.md
       - docs/development/M2-preimplementation/openapi-and-dto.md
       - docs/development/M2-preimplementation/workflow-and-idempotency.md
       - docs/development/M2-preimplementation/acceptance-matrix.md
-      - docs/architecture/platform-session-lifecycle.md
     required_session_boundary: all_platform_data_access_uses_validated_credential_lease
     bilibili_submission_channels:
       videos: /x/space/wbi/arc/search
@@ -1761,6 +1761,7 @@ tasks:
       - docs/development/M2-preimplementation/README.md
       - docs/development/M2-preimplementation/openapi-and-dto.md
       - docs/development/M2-preimplementation/workflow-and-idempotency.md
+      - docs/development/M2-preimplementation/acceptance-matrix.md
   M2-04:
     status: not_started
     evidence: []
