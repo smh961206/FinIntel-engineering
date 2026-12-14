@@ -12,7 +12,7 @@ def secret_sources(service):
 compose=y('compose.yaml'); s=compose['services']
 assert set(s)=={'db','migrate','recover','api','collector','worker','scheduler','web'}
 assert [k for k,v in s.items() if 'ports' in v]==['web']
-assert s['web']['ports']==['127.0.0.1:${FININTEL_PORT:-8080}:8080']
+assert s['web']['ports']==['${FININTEL_BIND:-127.0.0.1}:${FININTEL_PORT:-8080}:8080']
 for k in ('api','collector','worker','scheduler','migrate','recover'):
     assert s[k]['user']=='10001:10001' and s[k]['read_only'] and 'ALL' in s[k]['cap_drop']
     assert 'no-new-privileges:true' in s[k]['security_opt']
@@ -37,7 +37,7 @@ assert all('edge' not in s[k].get('networks',[]) for k in ('db','api','collector
 c=y('config/defaults.yaml'); assert c['runtime']['mode']=='fake' and not c['runtime']['capture_enabled'] and not c['runtime']['paid_calls_enabled']
 assert c['budget']['daily_limit']==c['budget']['monthly_limit']=='0'
 assert c['media']['retention_days']==7 and c['media']['keep_images'] and c['media']['keep_text'] and c['media']['protect_pending']
-assert c['access']['bind']=='127.0.0.1' and not c['access']['remote_enabled']
+assert c['access']['bind']=='127.0.0.1' and not c['access']['lan_enabled'] and not c['access']['remote_enabled']
 for p in c['contracts'].values(): assert (ROOT/p).is_file(),p
 print('Compose structural lint: 6 resident + 2 one-shot services; loopback, secret scopes, startup and safe defaults checked (NOT docker compose config)')
 b=y('docs/development/backlog.yaml'); ts=b['tasks']; ids={t['id'] for t in ts}; assert len(ids)==len(ts)

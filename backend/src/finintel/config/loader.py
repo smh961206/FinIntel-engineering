@@ -75,10 +75,12 @@ class EnvironmentOverrides(BaseSettings):
     export_dir: Path | None = None
     backup_dir: Path | None = None
     heartbeat_file: Path | None = None
+    bind: str | None = None
     public_origin: str | None = None
     allowed_hosts: str | None = None
     allowed_origins: str | None = None
     password_required: bool | None = None
+    lan_enabled: bool | None = None
     remote_enabled: bool | None = None
     cookie_secure: bool | None = None
     session_idle_seconds: int | None = Field(default=None, ge=60, le=86400)
@@ -248,6 +250,10 @@ def _apply_overrides(
         runtime["timezone"] = env.timezone
     if env.password_required is not None:
         access["password_required"] = env.password_required
+    if env.bind is not None:
+        access["bind"] = env.bind
+    if env.lan_enabled is not None:
+        access["lan_enabled"] = env.lan_enabled
     if env.remote_enabled is not None:
         access["remote_enabled"] = env.remote_enabled
     if env.public_origin is not None:

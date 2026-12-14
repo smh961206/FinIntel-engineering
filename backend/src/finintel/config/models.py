@@ -5,11 +5,50 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 from enum import StrEnum
+from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_PRIVATE_LAN_NETWORKS = (
+    IPv4Network("10.0.0.0/8"),
+    IPv4Network("172.16.0.0/12"),
+    IPv4Network("192.168.0.0/16"),
+)
+
+
+def _is_private_lan_ipv4(host: str) -> bool:
+    try:
+        address = IPv4Address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in _PRIVATE_LAN_NETWORKS)
+
+
+def _validate_exact_origin(origin: str, allowed_hosts: set[str]) -> str:
+    parsed = urlsplit(origin)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or parsed.hostname is None
+        or parsed.hostname not in allowed_hosts
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+        or origin != f"{parsed.scheme}://{parsed.netloc}"
+    ):
+        raise ValueError("allowed_origins must contain exact scheme, host and port origins")
+    try:
+        port = parsed.port
+    except ValueError as error:
+        raise ValueError("allowed_origins contains an invalid port") from error
+    if port == 0:
+        raise ValueError("allowed_origins contains an invalid port")
+    return parsed.hostname
 
 
 class StrictModel(BaseModel):
@@ -46,6 +85,7 @@ class AccessConfig(StrictModel):
     bind: str = "127.0.0.1"
     public_origin: str = "http://localhost:8080"
     password_required: bool = False
+    lan_enabled: bool = False
     remote_enabled: bool = False
     cookie_secure: bool = False
     session_idle_seconds: int = Field(default=1800, ge=60, le=86400)
@@ -60,7 +100,7 @@ class AccessConfig(StrictModel):
     )
 
     @model_validator(mode="after")
-    def enforce_local_access(self) -> AccessConfig:
+    def enforce_access_boundary(self) -> AccessConfig:
         if self.remote_enabled:
             raise ValueError(
                 "remote access is disabled until password, TLS and trusted-proxy "
@@ -73,16 +113,38 @@ class AccessConfig(StrictModel):
         forbidden_hosts = {"*", "0.0.0.0", "::"}
         if forbidden_hosts.intersection(self.allowed_hosts):
             raise ValueError("wildcard or remote bind values are forbidden in allowed_hosts")
-        loopback_hosts = {"localhost", "127.0.0.1", "::1"}
-        if not set(self.allowed_hosts).issubset(loopback_hosts):
-            raise ValueError("M0-03 only permits loopback hosts")
+        allowed_host_set = set(self.allowed_hosts)
+        private_lan_hosts = {host for host in allowed_host_set if _is_private_lan_ipv4(host)}
+        if not allowed_host_set.issubset(_LOOPBACK_HOSTS | private_lan_hosts):
+            raise ValueError(
+                "allowed_hosts must contain only loopback names or explicit RFC1918 IPv4 hosts"
+            )
+        if self.lan_enabled:
+            if not self.password_required:
+                raise ValueError("private LAN mode requires password authentication")
+            if not private_lan_hosts:
+                raise ValueError("private LAN mode requires an explicit RFC1918 IPv4 host")
+            if self.bind not in {"0.0.0.0", *private_lan_hosts}:
+                raise ValueError(
+                    "private LAN bind must be an allowed RFC1918 IPv4 address or 0.0.0.0"
+                )
+        else:
+            if private_lan_hosts:
+                raise ValueError("non-loopback hosts require private LAN mode")
+            if self.bind not in {"127.0.0.1", "::1"}:
+                raise ValueError("local mode bind must use a loopback address")
         if self.public_origin not in self.allowed_origins:
             raise ValueError("public_origin must be present in allowed_origins")
         parsed = urlsplit(self.public_origin)
-        if parsed.scheme not in {"http", "https"} or parsed.hostname not in loopback_hosts:
-            raise ValueError("public_origin must use an explicit loopback host")
+        if parsed.scheme not in {"http", "https"} or parsed.hostname not in allowed_host_set:
+            raise ValueError("public_origin must use an explicit allowed host")
         if parsed.scheme != "https" and self.cookie_secure:
             raise ValueError("Secure cookies require an HTTPS public origin")
+        origin_hosts = {
+            _validate_exact_origin(origin, allowed_host_set) for origin in self.allowed_origins
+        }
+        if self.lan_enabled and not origin_hosts.intersection(private_lan_hosts):
+            raise ValueError("private LAN mode requires an exact private LAN origin")
         return self
 
 

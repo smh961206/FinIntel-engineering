@@ -36,6 +36,22 @@ def environment(tmp_path: Path, *, password_required: bool = False) -> dict[str,
     }
 
 
+def private_lan_environment(tmp_path: Path) -> dict[str, str]:
+    env = environment(tmp_path, password_required=True)
+    env.update(
+        {
+            "FININTEL_BIND": "192.168.100.151",
+            "FININTEL_LAN_ENABLED": "true",
+            "FININTEL_PUBLIC_ORIGIN": "http://192.168.100.151:8080",
+            "FININTEL_ALLOWED_HOSTS": "localhost,127.0.0.1,::1,192.168.100.151",
+            "FININTEL_ALLOWED_ORIGINS": (
+                "http://localhost:8080,http://127.0.0.1:8080,http://192.168.100.151:8080"
+            ),
+        }
+    )
+    return env
+
+
 def test_yaml_defaults_are_versioned_and_fake_safe(tmp_path: Path) -> None:
     settings = load_effective_settings(
         role=Role.API,
@@ -50,6 +66,7 @@ def test_yaml_defaults_are_versioned_and_fake_safe(tmp_path: Path) -> None:
     assert settings.budget.daily_limit == 0
     assert settings.budget.monthly_limit == 0
     assert settings.access.password_required is False
+    assert settings.access.lan_enabled is False
     assert settings.queues.executor.queue_schema == "procrastinate"
 
 
@@ -93,6 +110,42 @@ def test_unsafe_environment_fails_closed(
             config_dir=CONFIG_DIR,
             environment=env,
         )
+
+
+def test_private_lan_mode_is_explicit_exact_and_password_protected(tmp_path: Path) -> None:
+    settings = load_effective_settings(
+        role=Role.API,
+        config_dir=CONFIG_DIR,
+        environment=private_lan_environment(tmp_path),
+    )
+
+    assert settings.access.lan_enabled is True
+    assert settings.access.password_required is True
+    assert settings.access.bind == "192.168.100.151"
+    assert settings.access.public_origin == "http://192.168.100.151:8080"
+    assert "192.168.100.151" in settings.access.allowed_hosts
+
+    invalid_overrides = (
+        ("FININTEL_PASSWORD_REQUIRED", "false"),
+        ("FININTEL_LAN_ENABLED", "false"),
+        ("FININTEL_BIND", "127.0.0.1"),
+        ("FININTEL_ALLOWED_HOSTS", "localhost,127.0.0.1,::1,0.0.0.0"),
+        ("FININTEL_ALLOWED_HOSTS", "localhost,127.0.0.1,::1,8.8.8.8"),
+        ("FININTEL_PUBLIC_ORIGIN", "http://192.168.100.152:8080"),
+        (
+            "FININTEL_ALLOWED_ORIGINS",
+            "http://localhost:8080,http://127.0.0.1:8080",
+        ),
+    )
+    for key, value in invalid_overrides:
+        env = private_lan_environment(tmp_path)
+        env[key] = value
+        with pytest.raises(ConfigLoadError):
+            load_effective_settings(
+                role=Role.API,
+                config_dir=CONFIG_DIR,
+                environment=env,
+            )
 
 
 def test_unknown_database_config_and_negative_budget_fail_closed(tmp_path: Path) -> None:

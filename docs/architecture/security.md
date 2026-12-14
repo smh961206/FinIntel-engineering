@@ -15,7 +15,7 @@ Collector 专用凭证通道，不能通过放宽通用角色权限解决。
 
 | 边界 | 控制 | 验收 |
 |---|---|---|
-| 浏览器→Gateway | 仅 loopback 绑定；Host allowlist；同源无通配 CORS | SEC-01 |
+| 浏览器→Gateway | 默认仅 loopback 绑定；ADR-035 私有 LAN 显式启用；Host allowlist；同源无通配 CORS | SEC-01 |
 | Gateway→API | 仅信任内部 gateway；不接受伪造转发头；session + CSRF | SEC-02 |
 | API→媒体 | 按ID授权、Range/路径检查、reader hold，不直接暴露目录 | SEC-03 |
 | Collector→平台 | 独立 context、用户授权、限频、仅可读请求 | SEC-04 |
@@ -25,6 +25,10 @@ Collector 专用凭证通道，不能通过放宽通用角色权限解决。
 
 ## 访问控制
 本地无密码模式仍要求 GET /session 发放短时同源会话，HttpOnly、SameSite=Strict，HTTPS 时 Secure，随机高熵 token，服务端仅存 digest，闲置30分钟/最长12小时候选，可配置。密码模式采用 Argon2id（成熟库，参数基于机器 POC），失败限速且无账号枚举，登录后旋转 token；退出、改密码、恢复时撤销会话。所有写接口包括登录/退出需 CSRF、Origin/Host校验，幂等回执不含凭证；不以 X-Forwarded-For 判断是否可免密码。GET session/health/二维码不缓存；二维码仅授权会话可读，短时过期，禁止日志/备份。SSE 同源 cookie；过期/撤销后关闭流，客户端重新鉴权。无密码仅在固定 localhost 监听且 Host 验证通过。远程模式需要明确开启、密码必需、TLS 可信证书/私有网络，不允许公网默认发布；无安全远程配置则拒绝启动。远程覆盖配置不在此包内自动开启。
+
+ADR-035（待用户复核）在不改变默认 loopback 的前提下，允许显式开启受信私有局域网模式：
+只接受精确 RFC1918 IPv4、密码必需、HttpOnly/SameSite Strict Cookie、精确 Host/Origin
+白名单；该局域网模式允许 `IP:端口` 的明文 HTTP，但不降低公网远程模式仍拒绝启动的边界。
 
 ## 密钥与凭证
 平台 Storage State、供应商 key 使用 AES-256-GCM，随机 96-bit nonce（同 key 不重用），AAD 绑定安装/记录/用途/版本，保存 ciphertext、nonce、key_id、format_version；认证失败不返回明文。平台/供应商/会话密钥独立，文件挂载只读；平台 key 仅 collector；供应商 key 仅 API 配置管理与 worker；session key 仅 API。API 写入平台授权控制任务而不是读取 Cookie。禁止在 URL、环境变量值、日志、SSE、导出、LLM 输入或异常堆栈泄露。首次部署生成随机密钥，非默认；权限 0400/0440，宿主机和容器 UID/GID 可读性 POC。密钥轮换：新增 key_id→双读单写→批量加密迁移→验证备份可恢复→退役旧 key；密钥丢失需重新授权，不能破解密文。配置界面只显示 masked、状态、验证时间。备份密文与密钥分别存储；不要把 secrets 目录打入普通备份。平台退出删除本地会话并使新授权请求停止，不宣称已撤销平台服务端权限。

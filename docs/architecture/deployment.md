@@ -1,7 +1,7 @@
 # Docker 部署与发布架构 V1.0
 
 ## 拓扑
-六类常驻：web(Nginx)、api、collector、worker、scheduler、db。migrate 与 recover 是一次性任务，不属于常驻服务。仅 web 发布宿主机 127.0.0.1:8080；DB、API、浏览器调试、指标不发布端口。db 使用内部网络，api/collector/worker 所需出站独立网络；Docker 网络分离本身不等于域名出站限制。web 不挂载媒体目录，API 执行授权、Range/HLS。默认无外部通知、无自动采集、Fake 模型，真实功能经明确配置及 POC 开启。
+六类常驻：web(Nginx)、api、collector、worker、scheduler、db。migrate 与 recover 是一次性任务，不属于常驻服务。默认仅 web 发布宿主机 127.0.0.1:8080；ADR-035 显式私有局域网模式可改为指定私有 IPv4。DB、API、浏览器调试、指标不发布端口。db 使用内部网络，api/collector/worker 所需出站独立网络；Docker 网络分离本身不等于域名出站限制。web 不挂载媒体目录，API 执行授权、Range/HLS。默认无外部通知、无自动采集、Fake 模型，真实功能经明确配置及 POC 开启。
 
 启动：DB health→migrate（单一迁移进程，advisory lock，扩展预装）→recover（恢复、心跳/孤儿进程/费用及媒体检查）→API/Collector/Worker/Scheduler→web。Compose 支持 service_healthy 和 service_completed_successfully，见 https://docs.docker.com/compose/how-tos/startup-order/ 。长期重启不重新执行所有一次性任务；每个角色启动也要自行检查 schema/执行权与恢复门闩。更新前停止新任务并封存录制、等待或标记未知外部费用、备份及检查；不假定 depends_on 会自动恢复依赖。
 
@@ -33,7 +33,8 @@ PostgreSQL client 17.12 包版本，以 UID 10001 运行，仅提供 `psql/pg_du
 - 常驻：web、api、collector、worker、scheduler、db；一次性：migrate、recover。
 - 启动顺序实际验证为 DB health → migrate → recover → API/Collector/Worker/Scheduler →
   web。migrate 失败时所有下游服务不会启动。
-- 仅 web 通过 `127.0.0.1:${FININTEL_PORT}:8080` 发布。frontend/database 网络保持
+- 仅 web 通过 `${FININTEL_BIND:-127.0.0.1}:${FININTEL_PORT}:8080` 发布，默认仍为
+  loopback；ADR-035 的显式私有局域网模式可把 `FININTEL_BIND` 设为指定私有 IPv4。frontend/database 网络保持
   `internal: true`；Web 额外连接仅用于发布端口的最小 `edge` 网络。DB/API 无 host port。
 - 所有应用容器 UID/GID 10001、只读根、cap-drop ALL、no-new-privileges 和 tmpfs。
   Collector 保留 Playwright Chromium Sandbox 与 FFmpeg；Fake 模式不启动真实采集。

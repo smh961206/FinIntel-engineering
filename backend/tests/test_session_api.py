@@ -46,7 +46,12 @@ def make_keyring(path: Path) -> KeyRing:
     return KeyRing.from_file(path)
 
 
-def settings_for(tmp_path: Path, *, password_required: bool = False) -> EffectiveSettings:
+def settings_for(
+    tmp_path: Path,
+    *,
+    password_required: bool = False,
+    overrides: dict[str, str] | None = None,
+) -> EffectiveSettings:
     env = {
         "FININTEL_CONFIG_DIR": str(CONFIG_DIR),
         "FININTEL_DB_HOST": "db",
@@ -65,6 +70,8 @@ def settings_for(tmp_path: Path, *, password_required: bool = False) -> Effectiv
         "FININTEL_SESSION_MAX_SECONDS": "43200",
         "FININTEL_LOGIN_MAX_FAILURES": "3",
     }
+    if overrides is not None:
+        env.update(overrides)
     return load_effective_settings(
         role=Role.API,
         config_dir=CONFIG_DIR,
@@ -239,3 +246,69 @@ def test_password_api_login_rotates_cookie(tmp_path: Path) -> None:
         assert login.status_code == 200
         assert login.json()["authenticated"] is True
         assert client.cookies.get("finintel_session") != old_cookie
+
+
+def test_private_lan_api_requires_password_and_exact_host_and_origin(tmp_path: Path) -> None:
+    lan_origin = "http://192.168.100.151:8080"
+    settings = settings_for(
+        tmp_path,
+        password_required=True,
+        overrides={
+            "FININTEL_BIND": "192.168.100.151",
+            "FININTEL_LAN_ENABLED": "true",
+            "FININTEL_PUBLIC_ORIGIN": lan_origin,
+            "FININTEL_ALLOWED_HOSTS": "localhost,127.0.0.1,::1,192.168.100.151",
+            "FININTEL_ALLOWED_ORIGINS": (
+                f"http://localhost:8080,http://127.0.0.1:8080,{lan_origin}"
+            ),
+        },
+    )
+    service = SessionService(
+        settings=settings,
+        store=MemorySessionStore(),
+        keyring=make_keyring(tmp_path / "session_key"),
+        password_verifier=Argon2PasswordVerifier(PasswordHasher().hash("lan-secret")),
+    )
+    app = create_app(
+        runtime=cast(
+            RuntimeContext,
+            RuntimeStub(settings=settings, session_service=service),
+        )
+    )
+
+    with TestClient(app, base_url=lan_origin) as client:
+        preauth = client.get("/api/v1/session")
+        assert preauth.status_code == 200
+        assert preauth.json()["authenticated"] is False
+        assert preauth.json()["password_required"] is True
+        cookie = preauth.headers["set-cookie"].lower()
+        assert "httponly" in cookie
+        assert "samesite=strict" in cookie
+        assert "secure" not in cookie
+
+        login = client.post(
+            "/api/v1/session/login",
+            headers={
+                "origin": lan_origin,
+                "x-csrf-token": preauth.json()["csrf_token"],
+            },
+            json={"password": "lan-secret"},
+        )
+        assert login.status_code == 200
+        assert login.json()["authenticated"] is True
+
+        wrong_host = client.get(
+            "/api/v1/session",
+            headers={"host": "192.168.100.152:8080"},
+        )
+        assert wrong_host.status_code == 421
+
+        wrong_origin = client.post(
+            "/api/v1/session/logout",
+            headers={
+                "origin": "http://192.168.100.152:8080",
+                "x-csrf-token": login.json()["csrf_token"],
+                "idempotency-key": "lan-wrong-origin",
+            },
+        )
+        assert wrong_origin.status_code == 403

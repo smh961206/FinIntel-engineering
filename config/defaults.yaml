@@ -10,6 +10,7 @@ access:
   bind: 127.0.0.1
   public_origin: http://localhost:8080
   password_required: false
+  lan_enabled: false
   remote_enabled: false
   cookie_secure: false
   session_idle_seconds: 1800

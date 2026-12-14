@@ -32,6 +32,10 @@ Pydantic Settings 叠加版本化 YAML、DB 白名单配置和部署环境，最
 - 队列并发必须为 1～32；配置校验失败不会发布 setup 成功或启动业务服务。
 - `public_origin` 必须为 loopback HTTP(S) 且存在于精确 Origin allowlist；Host 仅允许
   `localhost`、`127.0.0.1`、`::1`。远程模式在完整 TLS、密码、可信代理和审计未实现前拒绝。
+- ADR-035（待用户复核）新增显式 `lan_enabled=true` 私有局域网模式：默认仍关闭；
+  开启时仅允许 RFC1918 IPv4，必须 `password_required=true`、`public_origin` 和
+  `allowed_origins` 精确匹配、`allowed_hosts` 显式列出该 IP，且 `bind` 为该私有 IP
+  或 `0.0.0.0`。公网 `remote_enabled=true` 继续拒绝。
 
 ### 热更新边界
 
