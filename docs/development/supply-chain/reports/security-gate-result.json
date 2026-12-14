@@ -1,21 +1,21 @@
 {
   "version": "1.0",
   "platform": "linux/arm64",
-  "evaluated_at": "2026-12-13T18:23:33.955602Z",
+  "evaluated_at": "2026-12-14T10:50:47.181556Z",
   "passed": true,
   "image_counts": {
     "backend": {
       "critical": 0,
       "high": 0,
-      "medium": 39,
+      "medium": 56,
       "low": 5,
       "unknown": 0
     },
     "collector": {
       "critical": 0,
       "high": 0,
-      "medium": 207,
-      "low": 17,
+      "medium": 221,
+      "low": 15,
       "unknown": 0
     },
     "web": {
@@ -28,7 +28,7 @@
     "maintenance": {
       "critical": 0,
       "high": 0,
-      "medium": 23,
+      "medium": 21,
       "low": 3,
       "unknown": 0
     }

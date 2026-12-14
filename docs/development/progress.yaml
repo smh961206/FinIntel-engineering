@@ -1,5 +1,5 @@
-version: '2.19'
-note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-05 passed on linux/arm64; M0-05 adds the formal frontend shell, generated OpenAPI client, Session and browser-native SSE plus real Compose Playwright E2E. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
+version: '2.20'
+note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-05 passed on linux/arm64. The M0-02 through M0-04 closeout adds ADR-034 DB-12 scope separation, real SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -1204,6 +1204,7 @@ tasks:
       - scripts/db_m0_02.sh
       - scripts/db_migrate.sh
       - docs/adr/ADR-014.md
+      - docs/adr/ADR-034.md
       - docs/architecture/database/runtime-extension-v0.6.sql
       - docs/architecture/database/integrity-v0.6.sql
       - docs/architecture/database/data-dictionary.md
@@ -1224,6 +1225,7 @@ tasks:
       - docs/development/M0-02/evidence/security-gate.txt
       - docs/development/M0-02/evidence/compose-config.txt
       - docs/development/M0-02/evidence/MANIFEST.sha256
+      - docs/development/M0-03/evidence/database-integration.txt
       - docs/development/M0-02/evidence/image-scans/before-remediation/maintenance-base-linux-arm64.sarif.json
       - docs/development/M0-02/evidence/image-scans/after-remediation/backend-linux-arm64.sarif.json
       - docs/development/M0-02/evidence/image-scans/after-remediation/collector-linux-arm64.sarif.json
@@ -1239,14 +1241,14 @@ tasks:
       - docs/development/supply-chain/reports/image-sboms/maintenance-linux-arm64.cdx.json
     acceptance:
       DB-01: passed_linux_arm64_empty_database_staged_migration_failure_recovery_and_drift_check
-      DB-12: passed_linux_arm64_owner_app_backup_isolation_and_secret_column_boundary
+      DB-12: passed_adr_034_m0_database_role_secret_column_and_sql_injection_boundary
       SEC-07: passed_linux_arm64_runtime_roles_no_ddl_extension_or_role_admin
       FLOW-01: passed_linux_arm64_alembic_and_procrastinate_official_migration
       SEC-10: passed_current_linux_arm64_images_zero_critical_high_without_exception_or_vex
     verification:
       make_check: passed
       offline_contracts: 3_passed
-      make_test_db: passed_11_real_postgresql_invariants
+      make_test_db: passed_13_real_postgresql_invariants
       make_supply_chain: passed
       arm64_images_and_smoke: passed
       arm64_chromium_ffmpeg_media_regression: passed
@@ -1322,6 +1324,7 @@ tasks:
       - docs/development/M0-03/evidence/secret-missing.txt
       - docs/development/M0-03/evidence/secret-wrong-mode.txt
       - docs/development/M0-03/evidence/migration-failure.txt
+      - docs/development/M0-03/evidence/recover-failure.txt
       - docs/development/M0-03/evidence/supply-chain.txt
       - docs/development/M0-03/evidence/release-check.txt
       - docs/development/M0-03/evidence/MANIFEST.sha256
@@ -1329,16 +1332,16 @@ tasks:
       - docs/development/supply-chain/reports/security-gate-result.json
       - docs/development/supply-chain/reports/image-scans/current/scan-manifest.json
     acceptance:
-      DEP-02: passed_linux_arm64_isolated_compose_empty_volume_migration_health_and_failure_block
-      DEP-03: passed_linux_arm64_uid_gid_readonly_capdrop_loopback_secret_tmpfs_and_persistence
+      DEP-02: passed_linux_arm64_isolated_compose_empty_volume_migration_and_recover_failure_blocks
+      DEP-03: passed_linux_arm64_container_security_force_recreate_and_volume_persistence
       SEC-01: passed_linux_arm64_loopback_host_origin_proxy_header_and_network_isolation
       SEC-02: passed_linux_arm64_session_csrf_argon2id_rate_limit_expiry_rotation_revocation
       SEC-09: passed_current_linux_arm64_local_secret_and_image_scan_scope_ci_not_run
     verification:
-      make_check: passed_37_python_1_web_12_db_integration_skipped_outside_db_suite
-      offline_contracts: 3_passed
-      make_test_db: passed_m003_0001_82_tables_12_real_postgresql_invariants
-      make_test_compose: passed_six_resident_two_one_shot_session_csrf_persistence_failure_block
+      make_check: passed_45_python_22_db_integration_skipped_outside_db_suite_9_web
+      offline_contracts: 4_passed
+      make_test_db: passed_m003_0001_82_tables_13_real_postgresql_invariants
+      make_test_compose: passed_six_resident_two_one_shot_session_forced_recreate_and_both_failure_blocks
       make_supply_chain: passed_zero_known_python_vulnerabilities
       arm64_images_and_smoke: passed_four_images
       arm64_chromium_sandbox_ffmpeg_media: passed
@@ -1413,12 +1416,12 @@ tasks:
       FLOW-02: passed_precommit_postcommit_defer_ack_and_lost_job_windows
       FLOW-03: passed_worker_sigkill_lease_recovery_monotonic_fence_and_stale_result_rejection
       FLOW-11: passed_concurrent_commit_order_and_rollback_gap_regression
-      FLOW-12: passed_http_sse_replay_last_event_id_heartbeat_cursor_prune_and_epoch_change
+      FLOW-12: passed_http_sse_replay_heartbeat_slow_client_cursor_schema_and_snapshot_consistency
       DEP-02: passed_final_m0_03_m0_04_compose_integration
       SEC-01: passed_real_host_origin_sse_session_boundary
       SEC-02: passed_real_nginx_session_csrf_logout_expiry_sse_invalidation
     verification:
-      real_pg17_suite: 42_passed
+      real_pg17_suite: 47_passed_2_deselected
       procrastinate_worker: real_process_passed
       worker_sigkill: passed
       outbox_fault_injection: passed
@@ -1428,9 +1431,9 @@ tasks:
       mypy: passed
       backend_build: passed
       offline_contracts: passed
-      integrated_make_check: passed_41_python_21_db_skip_1_web
-      integrated_make_test_db: passed_m003_0001_82_tables_12_invariants
-      m0_04_original_scope: 42_passed_2_m003_only_deselected
+      integrated_make_check: passed_45_python_22_db_skip_9_web
+      integrated_make_test_db: passed_m003_0001_82_tables_13_invariants
+      m0_04_original_scope: 47_passed_2_m003_only_deselected
       integrated_make_test_compose: passed_full_fake_task_sse_recovery_e2e
       integrated_supply_chain: passed
       integrated_images_sbom_smoke: passed
@@ -1444,8 +1447,8 @@ tasks:
       - Dynamic DAG execution is implemented for explicit persisted child sets; M1/M2 business node handlers and late-arriving domain revisions remain subsequent tasks.
       - Unknown external side effects are held without retry; provider reconciliation and cost settlement remain M0-06.
       - No 72-hour soak, linux/amd64 runtime, real external API or production backup restore was run.
-      - SSE was verified through Nginx with a real HTTP streaming client; browser-native EventSource automation remains M0-05.
-      - OpenAPI official validation and generated TS client remain M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
+      - SSE was verified through Nginx with a real HTTP streaming client; browser-native EventSource automation was subsequently completed by M0-05.
+      - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
     evidence:

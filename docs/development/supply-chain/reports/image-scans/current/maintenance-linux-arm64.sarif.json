@@ -228,30 +228,6 @@
               }
             },
             {
-              "id": "CVE-2026-120666",
-              "name": "OsPackageVulnerability",
-              "shortDescription": {
-                "text": "CVE-2026-120666"
-              },
-              "helpUri": "https://scout.docker.com/v/CVE-2026-120666?s=ubuntu&n=openssl&ns=ubuntu&t=deb&osn=ubuntu&osv=24.04&vr=%3E%3D0",
-              "help": {
-                "text": "Issue summary: An application that passes additional authenticated data to EVP_EncryptUpdate() or EVP_DecryptUpdate() after the plaintext when using AES-SIV may have that data excluded from authentication, while the call still reports success.  Impact summary: Data an application intended to authenticate within a message is silently left unauthenticated. An attacker can forge the AAD in messages sent or received by such an application.  CWE: CWE-345: Insufficient Verification of Data Authenticity  Description: AES-SIV in the default provider is an AEAD mode, and EVP_EncryptUpdate() and EVP_DecryptUpdate() are expected to fold every piece of additional authenticated data (AAD) into the S2V state before the tag is computed. When an application supplies AAD after the plaintext, aes_siv_cipher() still hands it to ossl_siv128_aad(), but the tag has already been computed and that state is never read again. The call returns success and leaves nothing on the error queue.  Only applications that use AES-SIV through the default provider and pass AAD in that order are exposed. The usual sequence, setting the tag and supplying AAD before the ciphertext, is unaffected, and OpenSSL's own TLS, QUIC and CMS implementations do not use AES-SIV this way. Other AEAD ciphers either reject late AAD or authenticate it.  A signer that supplies AAD after the plaintext produces a tag covering only the AAD sent before it, so an attacker can drop the later AAD and the message still verifies. The severity is Low because the flaw depends on an unusual call order chosen by the application.  FIPS impact: no The AES-SIV algorithms are not FIPS validated.\n",
-                "markdown": "> Issue summary: An application that passes additional authenticated data to EVP_EncryptUpdate() or EVP_DecryptUpdate() after the plaintext when using AES-SIV may have that data excluded from authentication, while the call still reports success.  Impact summary: Data an application intended to authenticate within a message is silently left unauthenticated. An attacker can forge the AAD in messages sent or received by such an application.  CWE: CWE-345: Insufficient Verification of Data Authenticity  Description: AES-SIV in the default provider is an AEAD mode, and EVP_EncryptUpdate() and EVP_DecryptUpdate() are expected to fold every piece of additional authenticated data (AAD) into the S2V state before the tag is computed. When an application supplies AAD after the plaintext, aes_siv_cipher() still hands it to ossl_siv128_aad(), but the tag has already been computed and that state is never read again. The call returns success and leaves nothing on the error queue.  Only applications that use AES-SIV through the default provider and pass AAD in that order are exposed. The usual sequence, setting the tag and supplying AAD before the ciphertext, is unaffected, and OpenSSL's own TLS, QUIC and CMS implementations do not use AES-SIV this way. Other AEAD ciphers either reject late AAD or authenticate it.  A signer that supplies AAD after the plaintext produces a tag covering only the AAD sent before it, so an attacker can drop the later AAD and the message still verifies. The severity is Low because the flaw depends on an unusual call order chosen by the application.  FIPS impact: no The AES-SIV algorithms are not FIPS validated.\n\n|                                                                                                           |\n|Package         pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3.18?os_distro=noble&os_name=ubuntu&os_version=24.04  |\n|Affected range  >=0                                                                                        |\n|Fixed version   not fixed                                                                                  |\n"
-              },
-              "properties": {
-                "affected_version": ">=0",
-                "cvssV3_severity": "MEDIUM",
-                "fixed_version": "not fixed",
-                "purls": [
-                  "pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3.18?os_distro=noble&os_name=ubuntu&os_version=24.04"
-                ],
-                "security-severity": "4.1",
-                "tags": [
-                  "MEDIUM"
-                ]
-              }
-            },
-            {
               "id": "CVE-2026-121481",
               "name": "OsPackageVulnerability",
               "shortDescription": {
@@ -348,22 +324,22 @@
               }
             },
             {
-              "id": "CVE-2026-127039",
+              "id": "CVE-2026-145112",
               "name": "OsPackageVulnerability",
               "shortDescription": {
-                "text": "CVE-2026-127039"
+                "text": "CVE-2026-145112"
               },
-              "helpUri": "https://scout.docker.com/v/CVE-2026-127039?s=ubuntu&n=gnutls28&ns=ubuntu&t=deb&osn=ubuntu&osv=24.04&vr=%3E%3D0",
+              "helpUri": "https://scout.docker.com/v/CVE-2026-145112?s=ubuntu&n=glibc&ns=ubuntu&t=deb&osn=ubuntu&osv=24.04&vr=%3E%3D0",
               "help": {
-                "text": "The certificate authentication info handling in gnutls from 2.5.9 up to 3.8.13 does not reset the certificate count and list pointer when re-allocation of raw_certificate_list fails, which allows remote attackers to cause a denial of service for a peer under heap pressure.\n",
-                "markdown": "> The certificate authentication info handling in gnutls from 2.5.9 up to 3.8.13 does not reset the certificate count and list pointer when re-allocation of raw_certificate_list fails, which allows remote attackers to cause a denial of service for a peer under heap pressure.\n\n|                                                                                                            |\n|Package         pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  |\n|Affected range  >=0                                                                                         |\n|Fixed version   not fixed                                                                                   |\n"
+                "text": "[Double free after allocation failure in regcomp and regexec]\n",
+                "markdown": "> [Double free after allocation failure in regcomp and regexec]\n\n|                                                                                                       |\n|Package         pkg:deb/ubuntu/glibc@2.39-0ubuntu8.13?os_distro=noble&os_name=ubuntu&os_version=24.04  |\n|Affected range  >=0                                                                                    |\n|Fixed version   not fixed                                                                              |\n"
               },
               "properties": {
                 "affected_version": ">=0",
                 "cvssV3_severity": "MEDIUM",
                 "fixed_version": "not fixed",
                 "purls": [
-                  "pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04"
+                  "pkg:deb/ubuntu/glibc@2.39-0ubuntu8.13?os_distro=noble&os_name=ubuntu&os_version=24.04"
                 ],
                 "security-severity": "4.1",
                 "tags": [
@@ -372,22 +348,22 @@
               }
             },
             {
-              "id": "CVE-2026-127040",
+              "id": "CVE-2026-148636",
               "name": "OsPackageVulnerability",
               "shortDescription": {
-                "text": "CVE-2026-127040"
+                "text": "CVE-2026-148636"
               },
-              "helpUri": "https://scout.docker.com/v/CVE-2026-127040?s=ubuntu&n=gnutls28&ns=ubuntu&t=deb&osn=ubuntu&osv=24.04&vr=%3E%3D0",
+              "helpUri": "https://scout.docker.com/v/CVE-2026-148636?s=ubuntu&n=perl&ns=ubuntu&t=deb&osn=ubuntu&osv=24.04&vr=%3E%3D0",
               "help": {
-                "text": "The RSA-PSK ClientKeyExchange handler in gnutls before 3.8.14 does not return after detecting a memory allocation failure when copying the PSK username, which allows remote attackers to cause a denial of service for a peer under heap pressure.\n",
-                "markdown": "> The RSA-PSK ClientKeyExchange handler in gnutls before 3.8.14 does not return after detecting a memory allocation failure when copying the PSK username, which allows remote attackers to cause a denial of service for a peer under heap pressure.\n\n|                                                                                                            |\n|Package         pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  |\n|Affected range  >=0                                                                                         |\n|Fixed version   not fixed                                                                                   |\n"
+                "text": "CPAN::Meta::YAML versions before 0.021 for Perl take quadratic time to load a value containing a long run of whitespace.  CPAN::Meta::YAML reads and writes a subset of YAML for CPAN Meta files.  Trailing whitespace is stripped from each scalar value with s/\\s*\\z//. Because \\s* can match the empty string, the match is attempted at every offset, and inside a run of whitespace followed by another character each attempt scans the rest of the run before failing. The time grows with the square of the run's length.  An attacker who can supply a YAML document can exhaust CPU with a single long line.\n",
+                "markdown": "> CPAN::Meta::YAML versions before 0.021 for Perl take quadratic time to load a value containing a long run of whitespace.  CPAN::Meta::YAML reads and writes a subset of YAML for CPAN Meta files.  Trailing whitespace is stripped from each scalar value with s/\\s*\\z//. Because \\s* can match the empty string, the match is attempted at every offset, and inside a run of whitespace followed by another character each attempt scans the rest of the run before failing. The time grows with the square of the run's length.  An attacker who can supply a YAML document can exhaust CPU with a single long line.\n\n|                                                                                                         |\n|Package         pkg:deb/ubuntu/perl@5.38.2-3.2ubuntu0.7?os_distro=noble&os_name=ubuntu&os_version=24.04  |\n|Affected range  >=0                                                                                      |\n|Fixed version   not fixed                                                                                |\n"
               },
               "properties": {
                 "affected_version": ">=0",
                 "cvssV3_severity": "MEDIUM",
                 "fixed_version": "not fixed",
                 "purls": [
-                  "pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04"
+                  "pkg:deb/ubuntu/perl@5.38.2-3.2ubuntu0.7?os_distro=noble&os_name=ubuntu&os_version=24.04"
                 ],
                 "security-severity": "4.1",
                 "tags": [
@@ -412,30 +388,6 @@
                 "fixed_version": "not fixed",
                 "purls": [
                   "pkg:deb/ubuntu/dpkg@1.22.6ubuntu6.6?os_distro=noble&os_name=ubuntu&os_version=24.04"
-                ],
-                "security-severity": "4.1",
-                "tags": [
-                  "MEDIUM"
-                ]
-              }
-            },
-            {
-              "id": "CVE-2026-40558",
-              "name": "OsPackageVulnerability",
-              "shortDescription": {
-                "text": "CVE-2026-40558"
-              },
-              "helpUri": "https://scout.docker.com/v/CVE-2026-40558?s=ubuntu&n=perl&ns=ubuntu&t=deb&osn=ubuntu&osv=24.04&vr=%3E%3D0",
-              "help": {
-                "text": "Net::FTP versions before 3.17 for Perl connect the passive data channel to the address named in the server's PASV reply.  The pasv method uses the IP address from the server's 227 reply for the data connection and never compares it with the control connection's peer.  A malicious FTP server can make the client open TCP connections to arbitrary hosts and ports, including internal addresses reachable only from the client.\n",
-                "markdown": "> Net::FTP versions before 3.17 for Perl connect the passive data channel to the address named in the server's PASV reply.  The pasv method uses the IP address from the server's 227 reply for the data connection and never compares it with the control connection's peer.  A malicious FTP server can make the client open TCP connections to arbitrary hosts and ports, including internal addresses reachable only from the client.\n\n|                                                                                                         |\n|Package         pkg:deb/ubuntu/perl@5.38.2-3.2ubuntu0.7?os_distro=noble&os_name=ubuntu&os_version=24.04  |\n|Affected range  >=0                                                                                      |\n|Fixed version   not fixed                                                                                |\n"
-              },
-              "properties": {
-                "affected_version": ">=0",
-                "cvssV3_severity": "MEDIUM",
-                "fixed_version": "not fixed",
-                "purls": [
-                  "pkg:deb/ubuntu/perl@5.38.2-3.2ubuntu0.7?os_distro=noble&os_name=ubuntu&os_version=24.04"
                 ],
                 "security-severity": "4.1",
                 "tags": [
@@ -646,7 +598,7 @@
           "kind": "fail",
           "level": "note",
           "message": {
-            "text": "Vulnerability    :CVE-2024-56433                                                                                     \nSeverity         :LOW                                                                                                \nPackage          :pkg:deb/ubuntu/shadow@1%3A4.13%2Bdfsg1-4ubuntu3.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                                \nFixed version    :not fixed                                                                                          \nEPSS Score       :0.004260                                                                                           \nEPSS Percentile  :0.388420                                                                                           \n"
+            "text": "Vulnerability    :CVE-2024-56433                                                                                     \nSeverity         :LOW                                                                                                \nPackage          :pkg:deb/ubuntu/shadow@1%3A4.13%2Bdfsg1-4ubuntu3.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                                \nFixed version    :not fixed                                                                                          \nEPSS Score       :0.004260                                                                                           \nEPSS Percentile  :0.388390                                                                                           \n"
           },
           "locations": [
             {
@@ -1098,7 +1050,7 @@
           "kind": "fail",
           "level": "note",
           "message": {
-            "text": "Vulnerability    :CVE-2026-105712                                                                          \nSeverity         :LOW                                                                                      \nPackage          :pkg:deb/ubuntu/gnupg2@2.4.4-2ubuntu17.7?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                      \nFixed version    :not fixed                                                                                \nEPSS Score       :0.001280                                                                                 \nEPSS Percentile  :0.025770                                                                                 \n"
+            "text": "Vulnerability    :CVE-2026-105712                                                                          \nSeverity         :LOW                                                                                      \nPackage          :pkg:deb/ubuntu/gnupg2@2.4.4-2ubuntu17.7?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                      \nFixed version    :not fixed                                                                                \nEPSS Score       :0.001280                                                                                 \nEPSS Percentile  :0.025700                                                                                 \n"
           },
           "locations": [
             {
@@ -1158,7 +1110,7 @@
           "kind": "fail",
           "level": "note",
           "message": {
-            "text": "Vulnerability    :CVE-2026-40228                                                                            \nSeverity         :LOW                                                                                       \nPackage          :pkg:deb/ubuntu/systemd@255.4-1ubuntu8.19?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                       \nFixed version    :not fixed                                                                                 \nCVSS Score       :3.3                                                                                       \nCVSS Vector      :CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:L/A:N                                              \nEPSS Score       :0.001950                                                                                  \nEPSS Percentile  :0.094420                                                                                  \n"
+            "text": "Vulnerability    :CVE-2026-40228                                                                            \nSeverity         :LOW                                                                                       \nPackage          :pkg:deb/ubuntu/systemd@255.4-1ubuntu8.19?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                       \nFixed version    :not fixed                                                                                 \nCVSS Score       :3.3                                                                                       \nCVSS Vector      :CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:N/I:L/A:N                                              \nEPSS Score       :0.001950                                                                                  \nEPSS Percentile  :0.094290                                                                                  \n"
           },
           "locations": [
             {
@@ -1348,7 +1300,7 @@
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-102474                                                                      \nSeverity         :MEDIUM                                                                               \nPackage          :pkg:deb/ubuntu/dash@0.5.12-6ubuntu5?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                  \nFixed version    :not fixed                                                                            \nEPSS Score       :0.001130                                                                             \nEPSS Percentile  :0.015260                                                                             \n"
+            "text": "Vulnerability    :CVE-2026-102474                                                                      \nSeverity         :MEDIUM                                                                               \nPackage          :pkg:deb/ubuntu/dash@0.5.12-6ubuntu5?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                  \nFixed version    :not fixed                                                                            \nEPSS Score       :0.001130                                                                             \nEPSS Percentile  :0.015240                                                                             \n"
           },
           "locations": [
             {
@@ -1450,7 +1402,7 @@
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-114690                                                                                \nSeverity         :MEDIUM                                                                                         \nPackage          :pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                            \nFixed version    :not fixed                                                                                      \nEPSS Score       :0.001960                                                                                       \nEPSS Percentile  :0.095340                                                                                       \n"
+            "text": "Vulnerability    :CVE-2026-114690                                                                                \nSeverity         :MEDIUM                                                                                         \nPackage          :pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                            \nFixed version    :not fixed                                                                                      \nEPSS Score       :0.001960                                                                                       \nEPSS Percentile  :0.095200                                                                                       \n"
           },
           "locations": [
             {
@@ -1566,7 +1518,7 @@
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-114691                                                                                \nSeverity         :MEDIUM                                                                                         \nPackage          :pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                            \nFixed version    :not fixed                                                                                      \nEPSS Score       :0.006190                                                                                       \nEPSS Percentile  :0.513770                                                                                       \n"
+            "text": "Vulnerability    :CVE-2026-114691                                                                                \nSeverity         :MEDIUM                                                                                         \nPackage          :pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                            \nFixed version    :not fixed                                                                                      \nEPSS Score       :0.006190                                                                                       \nEPSS Percentile  :0.513380                                                                                       \n"
           },
           "locations": [
             {
@@ -1682,7 +1634,7 @@
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-115455                                                                                \nSeverity         :MEDIUM                                                                                         \nPackage          :pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                            \nFixed version    :not fixed                                                                                      \nEPSS Score       :0.005350                                                                                       \nEPSS Percentile  :0.468180                                                                                       \n"
+            "text": "Vulnerability    :CVE-2026-115455                                                                                \nSeverity         :MEDIUM                                                                                         \nPackage          :pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                            \nFixed version    :not fixed                                                                                      \nEPSS Score       :0.005350                                                                                       \nEPSS Percentile  :0.468240                                                                                       \n"
           },
           "locations": [
             {
@@ -1798,7 +1750,7 @@
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-115456                                                                                \nSeverity         :MEDIUM                                                                                         \nPackage          :pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                            \nFixed version    :not fixed                                                                                      \nEPSS Score       :0.005470                                                                                       \nEPSS Percentile  :0.474870                                                                                       \n"
+            "text": "Vulnerability    :CVE-2026-115456                                                                                \nSeverity         :MEDIUM                                                                                         \nPackage          :pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                            \nFixed version    :not fixed                                                                                      \nEPSS Score       :0.005470                                                                                       \nEPSS Percentile  :0.474930                                                                                       \n"
           },
           "locations": [
             {
@@ -1909,177 +1861,12 @@
           ]
         },
         {
-          "ruleId": "CVE-2026-120666",
+          "ruleId": "CVE-2026-121481",
           "ruleIndex": 9,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-120666                                                                            \nSeverity         :MEDIUM                                                                                     \nPackage          :pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3.18?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                        \nFixed version    :not fixed                                                                                  \nEPSS Score       :0.004110                                                                                   \nEPSS Percentile  :0.374510                                                                                   \n"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libssl3t64/copyright"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/libssl3t64:arm64.md5sums"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/openssl.conffiles"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/openssl.list"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/openssl.md5sums"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/openssl.postinst"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/status"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/etc/ssl/openssl.cnf"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/c_rehash"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/openssl"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/aarch64-linux-gnu/engines-3/afalg.so"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/aarch64-linux-gnu/engines-3/loader_attic.so"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/aarch64-linux-gnu/engines-3/padlock.so"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/aarch64-linux-gnu/libcrypto.so.3"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/aarch64-linux-gnu/libssl.so.3"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/aarch64-linux-gnu/ossl-modules/legacy.so"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/ssl/misc/CA.pl"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/ssl/misc/tsget.pl"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libssl3t64/changelog.Debian.gz"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libssl3t64/copyright"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/lintian/overrides/libssl3t64"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/lintian/overrides/openssl"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "ruleId": "CVE-2026-121481",
-          "ruleIndex": 10,
-          "kind": "fail",
-          "level": "warning",
-          "message": {
-            "text": "Vulnerability    :CVE-2026-121481                                                                            \nSeverity         :MEDIUM                                                                                     \nPackage          :pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3.18?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                        \nFixed version    :not fixed                                                                                  \nEPSS Score       :0.005880                                                                                   \nEPSS Percentile  :0.497540                                                                                   \n"
+            "text": "Vulnerability    :CVE-2026-121481                                                                            \nSeverity         :MEDIUM                                                                                     \nPackage          :pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3.18?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                        \nFixed version    :not fixed                                                                                  \nEPSS Score       :0.005880                                                                                   \nEPSS Percentile  :0.497490                                                                                   \n"
           },
           "locations": [
             {
@@ -2240,11 +2027,11 @@
         },
         {
           "ruleId": "CVE-2026-121757",
-          "ruleIndex": 11,
+          "ruleIndex": 10,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-121757                                                                        \nSeverity         :MEDIUM                                                                                 \nPackage          :pkg:deb/ubuntu/glibc@2.39-0ubuntu8.13?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                    \nFixed version    :not fixed                                                                              \nEPSS Score       :0.003970                                                                               \nEPSS Percentile  :0.359890                                                                               \n"
+            "text": "Vulnerability    :CVE-2026-121757                                                                        \nSeverity         :MEDIUM                                                                                 \nPackage          :pkg:deb/ubuntu/glibc@2.39-0ubuntu8.13?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                    \nFixed version    :not fixed                                                                              \nEPSS Score       :0.003970                                                                               \nEPSS Percentile  :0.359860                                                                               \n"
           },
           "locations": [
             {
@@ -4505,11 +4292,11 @@
         },
         {
           "ruleId": "CVE-2026-121876",
-          "ruleIndex": 12,
+          "ruleIndex": 11,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-121876                                                                           \nSeverity         :MEDIUM                                                                                    \nPackage          :pkg:deb/ubuntu/systemd@255.4-1ubuntu8.19?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                       \nFixed version    :not fixed                                                                                 \nEPSS Score       :0.001770                                                                                  \nEPSS Percentile  :0.073070                                                                                  \n"
+            "text": "Vulnerability    :CVE-2026-121876                                                                           \nSeverity         :MEDIUM                                                                                    \nPackage          :pkg:deb/ubuntu/systemd@255.4-1ubuntu8.19?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                       \nFixed version    :not fixed                                                                                 \nEPSS Score       :0.001770                                                                                  \nEPSS Percentile  :0.072880                                                                                  \n"
           },
           "locations": [
             {
@@ -4593,11 +4380,11 @@
         },
         {
           "ruleId": "CVE-2026-125709",
-          "ruleIndex": 13,
+          "ruleIndex": 12,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-125709                                                                                \nSeverity         :MEDIUM                                                                                         \nPackage          :pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                            \nFixed version    :not fixed                                                                                      \nEPSS Score       :0.002770                                                                                       \nEPSS Percentile  :0.213400                                                                                       \n"
+            "text": "Vulnerability    :CVE-2026-125709                                                                                \nSeverity         :MEDIUM                                                                                         \nPackage          :pkg:deb/ubuntu/gcc-14@14.2.0-4ubuntu2~24.04.2?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                            \nFixed version    :not fixed                                                                                      \nEPSS Score       :0.002770                                                                                       \nEPSS Percentile  :0.213230                                                                                       \n"
           },
           "locations": [
             {
@@ -4708,437 +4495,2277 @@
           ]
         },
         {
-          "ruleId": "CVE-2026-127039",
+          "ruleId": "CVE-2026-145112",
+          "ruleIndex": 13,
+          "kind": "fail",
+          "level": "warning",
+          "message": {
+            "text": "Vulnerability    :CVE-2026-145112                                                                        \nSeverity         :MEDIUM                                                                                 \nPackage          :pkg:deb/ubuntu/glibc@2.39-0ubuntu8.13?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                    \nFixed version    :not fixed                                                                              \nEPSS Score       :0.003880                                                                               \nEPSS Percentile  :0.350210                                                                               \n"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/libc-bin/copyright"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/libc6/copyright"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/libc-bin.conffiles"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/libc-bin.list"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/libc-bin.md5sums"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/libc-bin.postinst"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/libc-bin.triggers"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/libc6:arm64.conffiles"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/libc6:arm64.md5sums"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/status"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/etc/bindresvport.blacklist"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/etc/gai.conf"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/etc/ld.so.conf"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/etc/ld.so.conf.d/aarch64-linux-gnu.conf"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/etc/ld.so.conf.d/libc.conf"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/getconf"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/getent"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/iconv"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/ldd"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/locale"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/localedef"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/pldd"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/tzselect"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/zdump"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ANSI_X3.110.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ARMSCII-8.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ASMO_449.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/BIG5.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/BIG5HKSCS.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/BRF.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP10007.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP1125.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP1250.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP1251.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP1252.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP1253.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP1254.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP1255.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP1256.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP1257.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP1258.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP737.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP770.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP771.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP772.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP773.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP774.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP775.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CP932.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CSN_369103.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/CWI.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/DEC-MCS.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-AT-DE-A.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-AT-DE.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-CA-FR.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-DK-NO-A.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-DK-NO.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-ES-A.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-ES-S.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-ES.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-FI-SE-A.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-FI-SE.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-FR.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-IS-FRISS.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-IT.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-PT.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-UK.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EBCDIC-US.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ECMA-CYRILLIC.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EUC-CN.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EUC-JISX0213.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EUC-JP-MS.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EUC-JP.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EUC-KR.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/EUC-TW.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/GB18030.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/GBBIG5.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/GBGBK.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/GBK.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/GEORGIAN-ACADEMY.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/GEORGIAN-PS.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/GOST_19768-74.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/GREEK-CCITT.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/GREEK7-OLD.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/GREEK7.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/HP-GREEK8.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/HP-ROMAN8.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/HP-ROMAN9.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/HP-THAI8.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/HP-TURKISH8.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM037.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM038.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1004.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1008.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1008_420.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1025.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1026.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1046.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1047.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1097.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1112.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1122.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1123.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1124.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1129.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1130.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1132.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1133.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1137.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1140.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1141.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1142.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1143.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1144.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1145.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1146.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1147.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1148.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1149.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1153.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1154.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1155.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1156.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1157.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1158.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1160.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1161.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1162.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1163.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1164.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1166.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1167.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM12712.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1364.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1371.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1388.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1390.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM1399.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM16804.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM256.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM273.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM274.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM275.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM277.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM278.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM280.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM281.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM284.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM285.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM290.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM297.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM420.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM423.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM424.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM437.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM4517.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM4899.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM4909.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM4971.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM500.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM5347.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM803.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM850.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM851.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM852.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM855.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM856.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM857.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM858.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM860.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM861.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM862.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM863.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM864.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM865.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM866.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM866NAV.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM868.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM869.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM870.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM871.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM874.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM875.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM880.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM891.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM901.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM902.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM903.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM9030.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM904.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM905.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM9066.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM918.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM921.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM922.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM930.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM932.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM933.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM935.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM937.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM939.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM943.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IBM9448.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/IEC_P27-1.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/INIS-8.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/INIS-CYRILLIC.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/INIS.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISIRI-3342.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO-2022-CN-EXT.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO-2022-CN.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO-2022-JP-3.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO-2022-JP.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO-2022-KR.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO-IR-197.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO-IR-209.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO646.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-1.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-10.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-11.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-13.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-14.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-15.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-16.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-2.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-3.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-4.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-5.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-6.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-7.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-8.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-9.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO8859-9E.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO_10367-BOX.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO_11548-1.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO_2033.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO_5427-EXT.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO_5427.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO_5428.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO_6937-2.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/ISO_6937.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/JOHAB.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/KOI-8.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/KOI8-R.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/KOI8-RU.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/KOI8-T.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/KOI8-U.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/LATIN-GREEK-1.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/LATIN-GREEK.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/MAC-CENTRALEUROPE.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/MAC-IS.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/MAC-SAMI.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/MAC-UK.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/MACINTOSH.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/MIK.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/NATS-DANO.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/NATS-SEFI.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/PT154.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/RK1048.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/SAMI-WS2.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/SHIFT_JISX0213.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/SJIS.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/T.61.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/TCVN5712-1.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/TIS-620.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/TSCII.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/UHC.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/UNICODE.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/UTF-16.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/UTF-32.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/UTF-7.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/VISCII.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/gconv-modules"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/gconv-modules.cache"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/gconv-modules.d/gconv-modules-extra.conf"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/libCNS.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/libGB.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/libISOIR165.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/libJIS.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/libJISX0213.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/gconv/libKSC.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libBrokenLocale.so.1"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libanl.so.1"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libc.so.6"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libc_malloc_debug.so.0"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libdl.so.2"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libm.so.6"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libmemusage.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libmvec.so.1"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libnsl.so.1"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libnss_compat.so.2"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libnss_dns.so.2"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libnss_files.so.2"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libnss_hesiod.so.2"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libpcprofile.so"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libpthread.so.0"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libresolv.so.2"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/librt.so.1"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libthread_db.so.1"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/aarch64-linux-gnu/libutil.so.1"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_ADDRESS"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_COLLATE"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_CTYPE"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_IDENTIFICATION"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_MEASUREMENT"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_MESSAGES/SYS_LC_MESSAGES"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_MONETARY"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_NAME"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_NUMERIC"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_PAPER"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_TELEPHONE"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/locale/C.utf8/LC_TIME"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/sbin/iconvconfig"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/sbin/ldconfig"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/sbin/ldconfig.real"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/sbin/zic"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/libc-bin/copyright"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/libc6/changelog.Debian.gz"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/libc6/copyright"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/libc-bin/nsswitch.conf"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/lintian/overrides/libc-bin"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/lintian/overrides/libc6"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "CVE-2026-148636",
           "ruleIndex": 14,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-127039                                                                             \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.004110                                                                                    \nEPSS Percentile  :0.374100                                                                                    \n"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libgnutls30t64/copyright"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/libgnutls30t64:arm64.conffiles"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/libgnutls30t64:arm64.md5sums"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/status"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/etc/gnutls/config"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/aarch64-linux-gnu/libgnutls.so.30.37.1"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libgnutls30t64/changelog.Debian.gz"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libgnutls30t64/copyright"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/lintian/overrides/libgnutls30t64"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "ruleId": "CVE-2026-127040",
-          "ruleIndex": 15,
-          "kind": "fail",
-          "level": "warning",
-          "message": {
-            "text": "Vulnerability    :CVE-2026-127040                                                                             \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.005870                                                                                    \nEPSS Percentile  :0.497310                                                                                    \n"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libgnutls30t64/copyright"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/libgnutls30t64:arm64.conffiles"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/libgnutls30t64:arm64.md5sums"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/status"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/etc/gnutls/config"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/aarch64-linux-gnu/libgnutls.so.30.37.1"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libgnutls30t64/changelog.Debian.gz"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/libgnutls30t64/copyright"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/lintian/overrides/libgnutls30t64"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "ruleId": "CVE-2026-2219",
-          "ruleIndex": 16,
-          "kind": "fail",
-          "level": "warning",
-          "message": {
-            "text": "Vulnerability    :CVE-2026-2219                                                                        \nSeverity         :MEDIUM                                                                               \nPackage          :pkg:deb/ubuntu/dpkg@1.22.6ubuntu6.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                  \nFixed version    :not fixed                                                                            \nEPSS Score       :0.004540                                                                             \nEPSS Percentile  :0.412000                                                                             \n"
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/dpkg/copyright"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/dpkg.conffiles"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/dpkg.list"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/dpkg.md5sums"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/dpkg.postinst"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/info/dpkg.postrm"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/var/lib/dpkg/status"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/etc/alternatives/README"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/etc/cron.daily/dpkg"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/etc/dpkg/dpkg.cfg"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/etc/logrotate.d/alternatives"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/etc/logrotate.d/dpkg"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/dpkg"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/dpkg-deb"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/dpkg-divert"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/dpkg-maintscript-helper"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/dpkg-query"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/dpkg-realpath"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/dpkg-split"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/dpkg-statoverride"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/dpkg-trigger"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/bin/update-alternatives"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/systemd/system/dpkg-db-backup.service"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/lib/systemd/system/dpkg-db-backup.timer"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/libexec/dpkg/dpkg-db-backup"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/libexec/dpkg/dpkg-db-keeper"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/sbin/start-stop-daemon"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/bug/dpkg"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/dpkg/changelog.gz"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/doc/dpkg/copyright"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/dpkg/abitable"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/dpkg/cputable"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/dpkg/ostable"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/dpkg/sh/dpkg-error.sh"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/dpkg/tupletable"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/lintian/overrides/dpkg"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/lintian/profiles/dpkg/main.profile"
-                }
-              }
-            },
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "/usr/share/polkit-1/actions/org.dpkg.pkexec.update-alternatives.policy"
-                }
-              }
-            }
-          ]
-        },
-        {
-          "ruleId": "CVE-2026-40558",
-          "ruleIndex": 17,
-          "kind": "fail",
-          "level": "warning",
-          "message": {
-            "text": "Vulnerability    :CVE-2026-40558                                                                           \nSeverity         :MEDIUM                                                                                   \nPackage          :pkg:deb/ubuntu/perl@5.38.2-3.2ubuntu0.7?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                      \nFixed version    :not fixed                                                                                \nEPSS Score       :0.005100                                                                                 \nEPSS Percentile  :0.451720                                                                                 \n"
+            "text": "Vulnerability    :CVE-2026-148636                                                                          \nSeverity         :MEDIUM                                                                                   \nPackage          :pkg:deb/ubuntu/perl@5.38.2-3.2ubuntu0.7?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                      \nFixed version    :not fixed                                                                                \nEPSS Score       :0.010930                                                                                 \nEPSS Percentile  :0.670430                                                                                 \n"
           },
           "locations": [
             {
@@ -21034,12 +22661,289 @@
           ]
         },
         {
-          "ruleId": "CVE-2026-67693",
-          "ruleIndex": 18,
+          "ruleId": "CVE-2026-2219",
+          "ruleIndex": 15,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-67693                                                                              \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.001980                                                                                    \nEPSS Percentile  :0.097990                                                                                    \n"
+            "text": "Vulnerability    :CVE-2026-2219                                                                        \nSeverity         :MEDIUM                                                                               \nPackage          :pkg:deb/ubuntu/dpkg@1.22.6ubuntu6.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                  \nFixed version    :not fixed                                                                            \nEPSS Score       :0.004540                                                                             \nEPSS Percentile  :0.411990                                                                             \n"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/dpkg/copyright"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/dpkg.conffiles"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/dpkg.list"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/dpkg.md5sums"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/dpkg.postinst"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/info/dpkg.postrm"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/var/lib/dpkg/status"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/etc/alternatives/README"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/etc/cron.daily/dpkg"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/etc/dpkg/dpkg.cfg"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/etc/logrotate.d/alternatives"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/etc/logrotate.d/dpkg"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/dpkg"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/dpkg-deb"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/dpkg-divert"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/dpkg-maintscript-helper"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/dpkg-query"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/dpkg-realpath"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/dpkg-split"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/dpkg-statoverride"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/dpkg-trigger"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/bin/update-alternatives"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/systemd/system/dpkg-db-backup.service"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/lib/systemd/system/dpkg-db-backup.timer"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/libexec/dpkg/dpkg-db-backup"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/libexec/dpkg/dpkg-db-keeper"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/sbin/start-stop-daemon"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/bug/dpkg"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/dpkg/changelog.gz"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/doc/dpkg/copyright"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/dpkg/abitable"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/dpkg/cputable"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/dpkg/ostable"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/dpkg/sh/dpkg-error.sh"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/dpkg/tupletable"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/lintian/overrides/dpkg"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/lintian/profiles/dpkg/main.profile"
+                }
+              }
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "/usr/share/polkit-1/actions/org.dpkg.pkexec.update-alternatives.policy"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "CVE-2026-67693",
+          "ruleIndex": 16,
+          "kind": "fail",
+          "level": "warning",
+          "message": {
+            "text": "Vulnerability    :CVE-2026-67693                                                                              \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.001980                                                                                    \nEPSS Percentile  :0.097850                                                                                    \n"
           },
           "locations": [
             {
@@ -21109,11 +23013,11 @@
         },
         {
           "ruleId": "CVE-2026-88647",
-          "ruleIndex": 19,
+          "ruleIndex": 17,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-88647                                                                              \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.002680                                                                                    \nEPSS Percentile  :0.199190                                                                                    \n"
+            "text": "Vulnerability    :CVE-2026-88647                                                                              \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.002680                                                                                    \nEPSS Percentile  :0.199100                                                                                    \n"
           },
           "locations": [
             {
@@ -21183,11 +23087,11 @@
         },
         {
           "ruleId": "CVE-2026-88648",
-          "ruleIndex": 20,
+          "ruleIndex": 18,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-88648                                                                              \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.002400                                                                                    \nEPSS Percentile  :0.159730                                                                                    \n"
+            "text": "Vulnerability    :CVE-2026-88648                                                                              \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.002400                                                                                    \nEPSS Percentile  :0.159530                                                                                    \n"
           },
           "locations": [
             {
@@ -21257,11 +23161,11 @@
         },
         {
           "ruleId": "CVE-2026-91094",
-          "ruleIndex": 21,
+          "ruleIndex": 19,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-91094                                                                       \nSeverity         :MEDIUM                                                                               \nPackage          :pkg:deb/ubuntu/dpkg@1.22.6ubuntu6.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                  \nFixed version    :not fixed                                                                            \nEPSS Score       :0.002500                                                                             \nEPSS Percentile  :0.172690                                                                             \n"
+            "text": "Vulnerability    :CVE-2026-91094                                                                       \nSeverity         :MEDIUM                                                                               \nPackage          :pkg:deb/ubuntu/dpkg@1.22.6ubuntu6.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                  \nFixed version    :not fixed                                                                            \nEPSS Score       :0.002500                                                                             \nEPSS Percentile  :0.172540                                                                             \n"
           },
           "locations": [
             {
@@ -21534,11 +23438,11 @@
         },
         {
           "ruleId": "CVE-2026-95184",
-          "ruleIndex": 22,
+          "ruleIndex": 20,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-95184                                                                              \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.002860                                                                                    \nEPSS Percentile  :0.225070                                                                                    \n"
+            "text": "Vulnerability    :CVE-2026-95184                                                                              \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.002860                                                                                    \nEPSS Percentile  :0.224910                                                                                    \n"
           },
           "locations": [
             {
@@ -21608,7 +23512,7 @@
         },
         {
           "ruleId": "CVE-2026-95209",
-          "ruleIndex": 23,
+          "ruleIndex": 21,
           "kind": "fail",
           "level": "warning",
           "message": {
@@ -21682,11 +23586,11 @@
         },
         {
           "ruleId": "CVE-2026-95210",
-          "ruleIndex": 24,
+          "ruleIndex": 22,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-95210                                                                              \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.002040                                                                                    \nEPSS Percentile  :0.107630                                                                                    \n"
+            "text": "Vulnerability    :CVE-2026-95210                                                                              \nSeverity         :MEDIUM                                                                                      \nPackage          :pkg:deb/ubuntu/gnutls28@3.8.3-1.1ubuntu3.6?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                         \nFixed version    :not fixed                                                                                   \nEPSS Score       :0.002040                                                                                    \nEPSS Percentile  :0.107500                                                                                    \n"
           },
           "locations": [
             {
@@ -21756,11 +23660,11 @@
         },
         {
           "ruleId": "CVE-2026-95690",
-          "ruleIndex": 25,
+          "ruleIndex": 23,
           "kind": "fail",
           "level": "warning",
           "message": {
-            "text": "Vulnerability    :CVE-2026-95690                                                                             \nSeverity         :MEDIUM                                                                                     \nPackage          :pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3.18?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                        \nFixed version    :not fixed                                                                                  \nEPSS Score       :0.002730                                                                                   \nEPSS Percentile  :0.208020                                                                                   \n"
+            "text": "Vulnerability    :CVE-2026-95690                                                                             \nSeverity         :MEDIUM                                                                                     \nPackage          :pkg:deb/ubuntu/openssl@3.0.13-0ubuntu3.18?os_distro=noble&os_name=ubuntu&os_version=24.04  \nAffected range   :>=0                                                                                        \nFixed version    :not fixed                                                                                  \nEPSS Score       :0.002730                                                                                   \nEPSS Percentile  :0.207910                                                                                   \n"
           },
           "locations": [
             {
