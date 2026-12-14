@@ -59,6 +59,7 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "RATE_LIMITED"
     NETWORK_ERROR = "NETWORK_ERROR"
     PLATFORM_UNAVAILABLE = "PLATFORM_UNAVAILABLE"
+    TARGET_ABSENT = "TARGET_ABSENT"
     CONTENT_DELETED = "CONTENT_DELETED"
     MEDIA_EXPIRED = "MEDIA_EXPIRED"
     UNSUPPORTED_FEATURE = "UNSUPPORTED_FEATURE"
@@ -154,8 +155,15 @@ class LiveSnapshot(StrictModel):
         if self.platform == Platform.BILIBILI:
             if not self.room_id or self.web_rid is not None:
                 raise ValueError("Bilibili live snapshots require room_id only")
-        elif self.platform == Platform.DOUYIN and (not self.web_rid or self.room_id is not None):
-            raise ValueError("Douyin live snapshots require web_rid only")
+        elif self.platform == Platform.DOUYIN:
+            if self.room_id is not None:
+                raise ValueError("Douyin live snapshots use web_rid, not room_id")
+            if (
+                self.state == LiveState.LIVE
+                and self.web_rid is None
+                and self.provider_session_id is None
+            ):
+                raise ValueError("Douyin LIVE snapshots require web_rid or provider_session_id")
         if self.state in {LiveState.OFFLINE, LiveState.UNKNOWN} and self.started_at is not None:
             raise ValueError("non-LIVE snapshots must not assert started_at")
         return self
@@ -280,6 +288,7 @@ class PlatformError(Exception):
         retryable: bool,
         retry_after_s: float | None = None,
         trace_id: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -287,6 +296,7 @@ class PlatformError(Exception):
         self.retryable = retryable
         self.retry_after_s = retry_after_s
         self.trace_id = trace_id
+        self.details = details
 
     def to_public_dict(self) -> dict[str, Any]:
         return {
@@ -295,4 +305,5 @@ class PlatformError(Exception):
             "retry_after_s": self.retry_after_s,
             "trace_id": self.trace_id,
             "message": self.message,
+            "details": self.details,
         }

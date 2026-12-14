@@ -15,6 +15,8 @@ from urllib.parse import quote, urlencode, urljoin, urlsplit
 from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
 from .auth import EncryptedStorageStateStore
+from .capture_security import redact_sensitive_text, scope_storage_state
+from .egress_security import browser_egress_proxy
 from .links import LinkKind, LinkPolicyError, parse_platform_link
 from .models import ErrorCode, Platform, PlatformError
 from .platform_session import LoginRun, authorize_with_qr, ensure_authorized_session
@@ -140,7 +142,10 @@ def _storage_state(run: StageB3Run) -> dict[str, Any]:
         key_id="poc03-stage-b-v1",
         key=run.key_file.read_bytes(),
     )
-    return store.load()
+    scoped = scope_storage_state(run.platform, store.load())
+    if not scoped.has_platform_state:
+        raise ValueError("storage state contains no platform-scoped authentication")
+    return scoped.state
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
@@ -157,6 +162,28 @@ def _fingerprint(value: Any) -> str | None:
     if value is None or value == "":
         return None
     return hashlib.sha256(str(value).encode("utf-8")).hexdigest()
+
+
+def _status_from_evidence(evidence: dict[str, bool]) -> str:
+    if evidence and all(evidence.values()):
+        return "PASS"
+    if any(evidence.values()):
+        return "PARTIAL_PASS"
+    return "FAIL"
+
+
+def _target_and_acceptance_status(
+    identity_matches: bool,
+    *,
+    target_evidence: dict[str, bool],
+    acceptance_evidence: dict[str, bool],
+) -> tuple[str, str]:
+    if not identity_matches:
+        return "FAIL", "FAIL"
+    return (
+        _status_from_evidence(target_evidence),
+        _status_from_evidence(acceptance_evidence),
+    )
 
 
 def _url_host(value: Any) -> str | None:
@@ -455,11 +482,21 @@ def collect_bilibili_publications(
         if not (author_mid := str(_as_dict(publication.get("author")).get("mid") or ""))
         or author_mid == mid
     ]
+    recent_image_text = next(
+        (
+            publication
+            for publication in opus_unique.values()
+            if publication.get("kind") == "IMAGE_TEXT"
+            and str(_as_dict(publication.get("author")).get("mid") or "") == mid
+        ),
+        {},
+    )
     return {
         "platform_creator_id": mid,
         "identity_label": identity_name or mid,
         "author_mids": sorted(author_mids),
         "publications": publications,
+        "recent_image_text": recent_image_text,
         "pagination": {
             "pages": [*video_pages, *opus_pages],
             "observed_page_count": len(video_pages) + len(opus_pages),
@@ -1370,7 +1407,7 @@ def _manual_content_records(
                         if isinstance(exc, PlatformError)
                         else {
                             "code": ErrorCode.INVALID_INPUT.value,
-                            "message": str(exc)[:300],
+                            "message": redact_sensitive_text(exc),
                             "retryable": False,
                         }
                     ),
@@ -1414,11 +1451,8 @@ def _run_bilibili(
             for item in _as_list(snapshot.get("publications"))
             if _as_dict(item).get("kind") == "VIDEO"
         ][:MAX_VIDEOS]
-        publications = [_as_dict(item) for item in _as_list(snapshot.get("publications"))]
-        image_text_publications = [
-            item for item in publications if item.get("kind") == "IMAGE_TEXT"
-        ][:MAX_IMAGE_TEXT]
-        content_publications = image_text_publications
+        recent_image_text = _as_dict(snapshot.get("recent_image_text"))
+        content_publications = [recent_image_text] if recent_image_text else []
         video_details = [_bilibili_video_record(context, item) for item in videos]
         content_details = [_bilibili_content_record(context, item) for item in content_publications]
         manual_content_details = _manual_content_records(
@@ -1439,36 +1473,53 @@ def _run_bilibili(
                 for item in video_details
             ),
             "part_or_cid": part_count > 0,
+            "new_image_text_discovered": bool(recent_image_text)
+            and recent_image_text.get("kind") == "IMAGE_TEXT"
+            and str(_as_dict(recent_image_text.get("author")).get("mid") or "")
+            == _target_bilibili_mid(run.target_url),
             "image_text_detail": any(
-                item.get("kind") == "IMAGE_TEXT"
+                item.get("publication_id") == recent_image_text.get("publication_id")
+                and item.get("kind") == "IMAGE_TEXT"
+                and item.get("opus_type") == 0
+                and item.get("opus_content_form") == "IMAGE_TEXT_OPUS"
+                and str(_as_dict(item.get("author")).get("mid") or "")
+                == _target_bilibili_mid(run.target_url)
                 and (
                     int(item.get("image_count") or 0) > 0
                     or int(item.get("body_text_length") or 0) > 0
                 )
                 for item in content_details
-            )
-            or any(
-                item.get("status") == "COMPLETED"
-                and item.get("kind") == "IMAGE_TEXT"
-                and (
-                    int(item.get("body_text_length") or 0) > 0
-                    or int(item.get("image_count") or 0) > 0
-                )
-                for item in manual_content_details
-            ),
-            "opus_type_1_normalized_as_image_text": any(
-                item.get("opus_type") == 1
-                and item.get("kind") == "IMAGE_TEXT"
-                and (
-                    int(item.get("body_text_length") or 0) > 0
-                    or int(item.get("image_count") or 0) > 0
-                )
-                for item in [*content_details, *manual_content_details]
-                if item.get("status", "COMPLETED") == "COMPLETED"
             ),
         }
+        selected_video_details_completed = all(
+            bool(item.get("view_api_schema_observed")) and bool(item.get("title"))
+            for item in video_details
+        )
+        selected_image_text_details_completed = all(
+            item.get("kind") == "IMAGE_TEXT"
+            and (
+                int(item.get("image_count") or 0) > 0 or int(item.get("body_text_length") or 0) > 0
+            )
+            for item in content_details
+        )
+        target_evidence = {
+            "publication_list": bool(snapshot.get("publications")),
+            "content_detail": bool(video_details or content_details or manual_content_details),
+            "selected_video_details_completed": selected_video_details_completed,
+            "selected_image_text_details_completed": selected_image_text_details_completed,
+            "manual_content_requests_completed": all(
+                item.get("status") == "COMPLETED" for item in manual_content_details
+            ),
+        }
+        target_status, acceptance_status = _target_and_acceptance_status(
+            identity_matches,
+            target_evidence=target_evidence,
+            acceptance_evidence=evidence,
+        )
         return {
-            "status": ("PASS" if identity_matches and all(evidence.values()) else "PARTIAL_PASS"),
+            "status": target_status,
+            "target_status": target_status,
+            "acceptance_status": acceptance_status,
             "platform": "bilibili",
             "completed_at": _now(),
             "approval_reference": run.approval_reference,
@@ -1493,7 +1544,10 @@ def _run_bilibili(
                 "second_publication_ids": snapshot_ids,
                 "same_recent_set": first_ids == snapshot_ids,
             },
+            "target_evidence": target_evidence,
+            "acceptance_evidence": evidence,
             "evidence": evidence,
+            "recent_image_text": recent_image_text,
             "endpoint_paths": snapshot.get("endpoint_paths", []),
             "remote_media_urls_logged": False,
         }
@@ -1596,15 +1650,32 @@ def _run_douyin(
             ),
         }
         compatible_part_metadata = any(int(item.get("part_count") or 0) > 0 for item in details)
-        required_evidence = (
-            evidence["publication_list"],
-            evidence["pagination_three_pages"],
-            evidence["video_detail"],
-            evidence["image_text_detail"],
-            evidence["article_detail"],
+        acceptance_evidence = {
+            "publication_list": evidence["publication_list"],
+            "pagination_three_pages": evidence["pagination_three_pages"],
+            "video_detail": evidence["video_detail"],
+            "image_text_detail": evidence["image_text_detail"],
+            "article_detail": evidence["article_detail"],
+        }
+        target_evidence = {
+            "publication_list": bool(snapshot.get("publications")),
+            "content_detail": bool(details or manual_content_details),
+            "selected_details_completed": all(
+                bool(item.get("detail_schema_observed")) for item in details
+            ),
+            "manual_content_requests_completed": all(
+                item.get("status") == "COMPLETED" for item in manual_content_details
+            ),
+        }
+        target_status, acceptance_status = _target_and_acceptance_status(
+            identity_matches,
+            target_evidence=target_evidence,
+            acceptance_evidence=acceptance_evidence,
         )
         return {
-            "status": ("PASS" if identity_matches and all(required_evidence) else "PARTIAL_PASS"),
+            "status": target_status,
+            "target_status": target_status,
+            "acceptance_status": acceptance_status,
             "platform": "douyin",
             "completed_at": _now(),
             "approval_reference": run.approval_reference,
@@ -1639,6 +1710,8 @@ def _run_douyin(
                 "second_publication_ids": snapshot_ids,
                 "same_recent_set": first_ids == snapshot_ids,
             },
+            "target_evidence": target_evidence,
+            "acceptance_evidence": acceptance_evidence,
             "evidence": evidence,
             "optional_capabilities": {
                 "compatible_video_parts_observed": compatible_part_metadata,
@@ -1734,6 +1807,7 @@ def run_stage_b3(run: StageB3Run) -> Path:
                 )
             finally:
                 browser.close()
+        result["browser_egress_proxy"] = browser_egress_proxy().snapshot()
         result["auth_preflight"] = auth_preflight
         result["session"] = session_evidence
     except PlatformError as exc:
@@ -1787,7 +1861,11 @@ def main() -> int:
         )
     )
     result = _as_dict(json.loads(path.read_text(encoding="utf-8")))
-    print(f"{result.get('status', 'UNKNOWN')}: Stage B3 content evidence written to {path}")
+    print(
+        f"target={result.get('target_status', result.get('status', 'UNKNOWN'))} "
+        f"acceptance={result.get('acceptance_status', 'UNKNOWN')}: "
+        f"Stage B3 content evidence written to {path}"
+    )
     return 0 if result.get("status") in {"PASS", "PARTIAL_PASS"} else 1
 
 

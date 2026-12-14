@@ -53,16 +53,17 @@ Content-Type: application/json
 
 ## 媒体访问
 
-### 直播房间绑定待实施契约（ADR-025、ADR-027）
+### 直播房间绑定待实施契约（ADR-025、ADR-027、ADR-029）
 
 `Account` 响应在 M1-01 实现时须增加只读自动绑定字段：
 
 ```text
 room_id                 B站标准房间号，其他平台为空
+platform_user_id       抖音数字主播 UID，其他平台为空
 web_rid                 抖音长期直播标识，其他平台为空
 room_binding_state      UNRESOLVED | RESOLVING | VERIFIED |
                         UNKNOWN | INVALID | CONFLICT
-room_id_source          BILIBILI_PROFILE_API | DOUYIN_PROFILE
+room_id_source          BILIBILI_PROFILE_API | DOUYIN_PROFILE | DOUYIN_REFLOW
 room_checked_at
 room_error_code
 room_binding_revision
@@ -73,14 +74,18 @@ room_binding_revision
 `If-Match` 与幂等键。解析失败不得回滚平台账号。上述字段尚未进入当前 `openapi.yaml`，
 不得宣称接口已实现。详细语义见 `docs/architecture/live-room-binding-v2.md`。
 
-抖音绑定刷新按 ADR-027 分为两个独立语义：
+抖音监控与房间绑定按 ADR-029 分为独立语义：
 
-1. 从 `sec_uid` 主页取得合法 `web_rid` 后，绑定即可为 `VERIFIED`；
-2. 使用已保存 `web_rid` 查询 `web/enter` 当前状态，结果为 `LIVE/OFFLINE/UNKNOWN`。
+1. 从 `sec_uid` 主页保存数字 `platform_user_id`，账号即可进入直播监控；
+2. 使用数字 UID 查询当前状态，结果为 `LIVE/OFFLINE/UNKNOWN`；
+3. 状态为 LIVE 时，用当次 `provider_room_id` 经首方 reflow 解析/确认长期 `web_rid`；
+4. 随后使用 `web_rid` 进入 `web/enter` 取流。
 
-`OFFLINE/UNKNOWN` 不得清空 `web_rid` 或回滚绑定版本；只有明确的标准变化才更新
-`web_rid` 并增加 `room_binding_revision`。`provider_room_id` 不进入 Account 响应，
-只出现在 LiveSession。
+未开播时允许 `web_rid=null`。`OFFLINE/UNKNOWN` 不得清空已知 `web_rid` 或回滚绑定
+版本；只有 UID/reflow 身份校验成功且标准地址明确变化时，才更新 `web_rid` 并增加
+`room_binding_revision`。`provider_room_id` 不进入 Account 响应，只出现在 LiveSession。
+结构完整且目标 UID 缺失的状态响应映射 `OFFLINE`；空 `data`、结构损坏、鉴权/网络/风控
+或非零业务码保持 `UNKNOWN`，不能用于下播判断。
 
 `GET /media/{media_id}/file` 支持 Range 200/206/416；仅在有效授权、媒体 READY、路径归属于 data root 且非 symlink escape 时提供；Nginx internal location 或受控文件流。HLS playlist 只能引用服务器生成的媒体 segment ID，`/media/{media_id}/segments/{segment_id}` 验证归属及状态；禁止任意文件名。流开始先获取短时 reader hold，续期及结束释放；清理流程必须协调 hold；expired=410，missing 明确区分。导出任务冻结选择，已清理原媒体列入 missing_media_ids，不因缺文件伪称完整。下载文件名安全编码，限制 Range 与体积、并发；不公开真实磁盘目录。
 

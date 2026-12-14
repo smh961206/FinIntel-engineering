@@ -79,10 +79,13 @@ Base `/api/v1`. `openapi.yaml` 为机器契约；DTO 为业务投影，不是表
 | GET | /backups | listBackups | settings | BackupPage | — | 200 |
 | POST | /backups | createBackup | settings | Accepted | — | 202 |
 
-> ADR-016/ADR-027/M1-01：现有 `GET/POST /creators/{creator_id}/accounts` 与
+> ADR-016/ADR-027/ADR-029/M1-01：现有 `GET/POST /creators/{creator_id}/accounts` 与
 > `PATCH /accounts/{account_id}` 将在实现时扩展直播间绑定 DTO 和并发版本字段。
-> 抖音绑定响应先持久化长期 `web_rid`，当前开播状态单独查询；`OFFLINE/UNKNOWN` 不得
-> 回滚绑定。`openapi.yaml` 尚未修改，当前端点清单不代表房间绑定接口已经实现。
+> 抖音账号响应先保存 `sec_uid` 和数字主播 UID，开播状态按数字 UID 单独轮询；
+> 只在开播后通过当次 `provider_room_id` 的 reflow 响应解析长期 `web_rid`。
+> 结构完整且目标 UID 缺失映射 `OFFLINE`；空 `data`、结构损坏或异常保持 `UNKNOWN`。
+> `OFFLINE/UNKNOWN` 不得清空已有 `web_rid` 或回滚绑定。`openapi.yaml` 尚未修改，
+> 当前端点清单不代表房间绑定接口已经实现。
 | GET | /backups/{id} | getBackupsItem | settings | Backup | — | 200 |
 | GET | /exports | listExports | exports | ExportPage | — | 200 |
 | POST | /exports | createExport | exports | Accepted | Selection | 202 |

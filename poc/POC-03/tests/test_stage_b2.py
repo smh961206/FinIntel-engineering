@@ -6,10 +6,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from finintel_poc03 import stage_b2
-from finintel_poc03.douyin_web import DouyinStreamCandidate, DouyinWebStreamData
+from finintel_poc03.douyin_web import (
+    DouyinLiveRoomIdentity,
+    DouyinStreamCandidate,
+    DouyinUserLiveStatus,
+    DouyinWebStreamData,
+)
 from finintel_poc03.models import ErrorCode, Platform, PlatformError
 from finintel_poc03.platform_session import SessionResult, SessionSource, SessionStateStatus
 from playwright.sync_api import BrowserContext
@@ -126,6 +132,316 @@ def test_get_json_stops_after_redirect_limit(monkeypatch: pytest.MonkeyPatch) ->
             "https://api.example.com/0",
             headers={},
         )
+
+
+def test_probe_douyin_live_queries_uid_status_then_room_reflow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    status_response = _Response(
+        status=200,
+        headers={},
+        payload={
+            "status_code": 0,
+            "data": [
+                {
+                    "user_live": [
+                        {
+                            "user_id": 123456789,
+                            "live_status": 1,
+                            "room_id": 987654321,
+                            "room_id_str": "987654321",
+                        }
+                    ]
+                }
+            ],
+        },
+    )
+    reflow_response = _Response(
+        status=200,
+        headers={},
+        payload={
+            "status_code": 0,
+            "data": {
+                "room": {
+                    "id": 987654321,
+                    "id_str": "987654321",
+                    "status": 2,
+                    "owner": {
+                        "sec_uid": "sec-fixture",
+                        "web_rid": "352031498645",
+                    },
+                }
+            },
+        },
+    )
+
+    class ProbeContext(_Context):
+        def close(self) -> None:
+            return None
+
+    class ProbeBrowser:
+        def close(self) -> None:
+            return None
+
+    context = ProbeContext([status_response, reflow_response])
+    monkeypatch.setattr(stage_b2, "_validated_api_url", lambda _url: None)
+    monkeypatch.setattr(stage_b2, "_storage_state", lambda _run: None)
+    monkeypatch.setattr(stage_b2, "sync_playwright", lambda: _PlaywrightContext())
+    monkeypatch.setattr(stage_b2, "_launch_browser", lambda _playwright: ProbeBrowser())
+    monkeypatch.setattr(
+        stage_b2,
+        "_new_context",
+        lambda _browser, storage_state=None: context,
+    )
+    run = stage_b2.PlatformRun(
+        platform=Platform.DOUYIN,
+        target_url="https://www.douyin.com/user/sec-fixture",
+        output_dir=Path("/tmp"),
+        media_dir=Path("/tmp"),
+        approval_reference="offline-test",
+    )
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid=None,
+        evidence={},
+    )
+
+    probe = stage_b2._probe_douyin_live(run, profile)
+
+    assert probe.status.status == 1
+    assert probe.status.provider_room_id == "987654321"
+    assert probe.room is not None
+    assert probe.room.web_rid == "352031498645"
+    assert probe.evidence["status_response_shape"]["classification"] == "EXPECTED_USER_PRESENT"
+    assert probe.evidence["status_response_shape"]["matched_live_status"] == 1
+    assert probe.evidence["reflow_response_shape"]["classification"] == "ROOM_PRESENT"
+    assert probe.evidence["reflow_response_shape"]["room_id_matches"] is True
+    assert probe.evidence["reflow_response_shape"]["owner_sec_uid_matches"] is True
+    assert probe.evidence["reflow_response_shape"]["web_rid_present"] is True
+    first_url = context.request.calls[0][0]
+    second_url = context.request.calls[1][0]
+    assert urlsplit(first_url).path == "/webcast/distribution/check_user_live_status/"
+    assert parse_qs(urlsplit(first_url).query)["user_ids"] == ["123456789"]
+    assert urlsplit(second_url).path == "/webcast/room/reflow/info/"
+    assert parse_qs(urlsplit(second_url).query)["room_id"] == ["987654321"]
+
+
+def test_probe_douyin_live_compares_login_and_anonymous_cookie_contexts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    status_live = _Response(
+        status=200,
+        headers={},
+        payload={
+            "status_code": 0,
+            "data": [
+                {
+                    "user_live": [
+                        {
+                            "user_id": 123456789,
+                            "live_status": 1,
+                            "room_id": 987654321,
+                        }
+                    ]
+                }
+            ],
+        },
+    )
+    status_anonymous = _Response(
+        status=200,
+        headers={},
+        payload={"status_code": 0, "data": [{"user_live": []}]},
+    )
+    reflow_payload = {
+        "status_code": 0,
+        "data": {
+            "room": {
+                "id": 987654321,
+                "status": 2,
+                "owner": {
+                    "sec_uid": "sec-fixture",
+                    "web_rid": "352031498645",
+                },
+            }
+        },
+    }
+    reflow_authenticated = _Response(status=200, headers={}, payload=reflow_payload)
+    reflow_anonymous = _Response(status=200, headers={}, payload=reflow_payload)
+
+    class ProbeContext(_Context):
+        def close(self) -> None:
+            return None
+
+    class ProbeBrowser:
+        def close(self) -> None:
+            return None
+
+    contexts = [
+        ProbeContext([status_live, reflow_authenticated]),
+        ProbeContext([status_anonymous]),
+        ProbeContext([reflow_anonymous]),
+    ]
+    storage_states: list[Any] = []
+
+    def fresh_context(_browser: object, storage_state: Any = None) -> ProbeContext:
+        storage_states.append(storage_state)
+        return contexts.pop(0)
+
+    monkeypatch.setattr(stage_b2, "_validated_api_url", lambda _url: None)
+    monkeypatch.setattr(
+        stage_b2,
+        "_storage_state",
+        lambda _run: {"cookies": [{"name": "sessionid"}], "origins": []},
+    )
+    monkeypatch.setattr(stage_b2, "sync_playwright", lambda: _PlaywrightContext())
+    monkeypatch.setattr(stage_b2, "_launch_browser", lambda _playwright: ProbeBrowser())
+    monkeypatch.setattr(stage_b2, "_new_context", fresh_context)
+    run = stage_b2.PlatformRun(
+        platform=Platform.DOUYIN,
+        target_url="https://www.douyin.com/user/sec-fixture",
+        output_dir=Path("/tmp"),
+        media_dir=Path("/tmp"),
+        approval_reference="offline-test",
+        douyin_status_cookie_compare=True,
+    )
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid=None,
+        evidence={},
+    )
+
+    probe = stage_b2._probe_douyin_live(run, profile)
+
+    status_comparison = probe.evidence["status_cookie_context_comparison"]
+    reflow_comparison = probe.evidence["reflow_cookie_context_comparison"]
+    assert status_comparison["status"] == "OBSERVED"
+    assert status_comparison["expected_user_presence_matches"] is False
+    assert status_comparison["authenticated_context"]["classification"] == "EXPECTED_USER_PRESENT"
+    assert status_comparison["without_login_storage_state"]["classification"] == "TARGET_ABSENT"
+    assert reflow_comparison["status"] == "OBSERVED"
+    assert reflow_comparison["room_id_match_matches"] is True
+    assert reflow_comparison["owner_match_matches"] is True
+    assert storage_states == [
+        {"cookies": [{"name": "sessionid"}], "origins": []},
+        None,
+        None,
+    ]
+
+
+def test_probe_douyin_live_attaches_redacted_shape_to_empty_data_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    status_absent = _Response(
+        status=200,
+        headers={},
+        payload={
+            "status_code": 0,
+            "data": [],
+            "private_debug_value": "must-not-be-recorded",
+        },
+    )
+    status_anonymous = _Response(
+        status=200,
+        headers={},
+        payload={"status_code": 0, "data": []},
+    )
+
+    class ProbeContext(_Context):
+        def close(self) -> None:
+            return None
+
+    class ProbeBrowser:
+        def close(self) -> None:
+            return None
+
+    contexts = [ProbeContext([status_absent]), ProbeContext([status_anonymous])]
+    monkeypatch.setattr(stage_b2, "_validated_api_url", lambda _url: None)
+    monkeypatch.setattr(stage_b2, "_storage_state", lambda _run: None)
+    monkeypatch.setattr(stage_b2, "sync_playwright", lambda: _PlaywrightContext())
+    monkeypatch.setattr(stage_b2, "_launch_browser", lambda _playwright: ProbeBrowser())
+    monkeypatch.setattr(
+        stage_b2,
+        "_new_context",
+        lambda _browser, storage_state=None: contexts.pop(0),
+    )
+    run = stage_b2.PlatformRun(
+        platform=Platform.DOUYIN,
+        target_url="https://www.douyin.com/user/sec-fixture",
+        output_dir=Path("/tmp"),
+        media_dir=Path("/tmp"),
+        approval_reference="offline-test",
+        douyin_status_cookie_compare=True,
+    )
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid=None,
+        evidence={},
+    )
+
+    with pytest.raises(PlatformError) as absent:
+        stage_b2._probe_douyin_live(run, profile)
+
+    assert absent.value.code == ErrorCode.TARGET_ABSENT
+    assert absent.value.details is not None
+    evidence = absent.value.details["status_query_evidence"]
+    assert evidence["response_shape"]["classification"] == "TARGET_ABSENT"
+    assert evidence["cookie_context_comparison"]["status"] == "OBSERVED"
+    assert "private_debug_value" in evidence["response_shape"]["top_level_keys"]
+    assert "must-not-be-recorded" not in repr(absent.value.to_public_dict())
+
+
+def test_probe_douyin_live_maps_valid_target_absence_to_offline_without_reflow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    absent_payload = {"status_code": 0, "data": [{"user_live": []}]}
+
+    class ProbeContext(_Context):
+        def close(self) -> None:
+            return None
+
+    class ProbeBrowser:
+        def close(self) -> None:
+            return None
+
+    contexts = [
+        ProbeContext([_Response(status=200, headers={}, payload=absent_payload)]),
+        ProbeContext([_Response(status=200, headers={}, payload=absent_payload)]),
+    ]
+    monkeypatch.setattr(stage_b2, "_validated_api_url", lambda _url: None)
+    monkeypatch.setattr(stage_b2, "_storage_state", lambda _run: None)
+    monkeypatch.setattr(stage_b2, "sync_playwright", lambda: _PlaywrightContext())
+    monkeypatch.setattr(stage_b2, "_launch_browser", lambda _playwright: ProbeBrowser())
+    monkeypatch.setattr(
+        stage_b2,
+        "_new_context",
+        lambda _browser, storage_state=None: contexts.pop(0),
+    )
+    run = stage_b2.PlatformRun(
+        platform=Platform.DOUYIN,
+        target_url="https://www.douyin.com/user/sec-fixture",
+        output_dir=Path("/tmp"),
+        media_dir=Path("/tmp"),
+        approval_reference="offline-test",
+        douyin_status_cookie_compare=True,
+    )
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid=None,
+        evidence={},
+    )
+
+    probe = stage_b2._probe_douyin_live(run, profile)
+
+    assert probe.status.status == 0
+    assert probe.status.record_present is False
+    assert probe.room is None
+    assert probe.evidence["record_present"] is False
+    assert probe.evidence["status_response_shape"]["classification"] == "TARGET_ABSENT"
+    assert contexts == []
 
 
 def test_bilibili_auth_preflight_maps_valid_expired_and_permission_states(
@@ -315,6 +631,21 @@ def test_douyin_profile_extracts_web_rid_from_first_party_payload() -> None:
         )
         == "352031498646"
     )
+
+
+def test_douyin_profile_extracts_numeric_uid_without_requiring_web_rid() -> None:
+    assert (
+        stage_b2._douyin_profile_uid(
+            {
+                "user": {
+                    "uid": 123456789,
+                    "sec_uid": "sec-fixture",
+                }
+            }
+        )
+        == "123456789"
+    )
+    assert stage_b2._douyin_profile_uid({"user": {"sec_uid": "sec-fixture"}}) is None
 
 
 def test_stage_b2_cli_rejects_manual_live_url(
@@ -717,17 +1048,50 @@ def test_resolve_douyin_uses_web_enter_data_and_private_cookie(
         flv_candidates=(candidate,),
         observed_at=datetime.now(UTC),
     )
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid=None,
+        evidence={
+            "expected_sec_uid": "sec-fixture",
+            "actual_sec_uid": "sec-fixture",
+            "user_id": "123456789",
+            "web_rid": None,
+            "web_rid_source": None,
+        },
+    )
+    live_probe = stage_b2.DouyinLiveProbe(
+        status=DouyinUserLiveStatus(
+            user_id="123456789",
+            status=1,
+            provider_room_id="provider-room",
+            observed_at=datetime.now(UTC),
+        ),
+        room=DouyinLiveRoomIdentity(
+            web_rid="352031498645",
+            provider_room_id="provider-room",
+            status=2,
+            anchor_name="fixture anchor",
+            anchor_sec_uid="sec-fixture",
+            title="fixture live",
+            observed_at=datetime.now(UTC),
+        ),
+        evidence={
+            "status_source": "DOUYIN_USER_LIVE_STATUS",
+            "status_request_mode": "AUTHORIZED_BROWSER_CONTEXT_API",
+            "room_id_source": "DOUYIN_REFLOW",
+            "web_rid": "352031498645",
+        },
+    )
     monkeypatch.setattr(
         stage_b2,
-        "_douyin_web_rid",
-        lambda item: (
-            "352031498645",
-            {
-                "expected_sec_uid": "sec-fixture",
-                "live_url": "https://live.douyin.com/352031498645",
-                "web_rid_source": "DOUYIN_PROFILE",
-            },
-        ),
+        "_douyin_profile_identity",
+        lambda item: profile,
+    )
+    monkeypatch.setattr(
+        stage_b2,
+        "_probe_douyin_live",
+        lambda item, observed_profile: live_probe,
     )
     monkeypatch.setattr(
         stage_b2,
@@ -747,8 +1111,119 @@ def test_resolve_douyin_uses_web_enter_data_and_private_cookie(
     assert resolved.source.remote_url == "https://media.example/live.flv?token=fixture"
     assert resolved.source.remote_headers()["Cookie"] == "ttwid=secret"
     assert "ttwid=secret" not in repr(resolved.source)
+    assert resolved.evidence["web_rid"] == "352031498645"
+    assert resolved.evidence["web_rid_source"] == "DOUYIN_REFLOW"
+    assert resolved.evidence["status_query"]["status_source"] == "DOUYIN_USER_LIVE_STATUS"
     assert resolved.evidence["selected_protocol"] == "FLV"
     assert resolved.evidence["selected_quality"] == "ORIGIN"
+
+
+def test_resolve_douyin_stops_before_web_enter_when_uid_status_is_offline(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    run = stage_b2.PlatformRun(
+        platform=Platform.DOUYIN,
+        target_url="https://www.douyin.com/user/sec-fixture",
+        output_dir=tmp_path,
+        media_dir=tmp_path,
+        approval_reference="offline-test",
+    )
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid=None,
+        evidence={"expected_sec_uid": "sec-fixture"},
+    )
+    probe = stage_b2.DouyinLiveProbe(
+        status=DouyinUserLiveStatus(
+            user_id="123456789",
+            status=0,
+            observed_at=datetime.now(UTC),
+        ),
+        room=None,
+        evidence={"status_source": "DOUYIN_USER_LIVE_STATUS"},
+    )
+    monkeypatch.setattr(stage_b2, "_douyin_profile_identity", lambda item: profile)
+    monkeypatch.setattr(stage_b2, "_probe_douyin_live", lambda item, observed_profile: probe)
+    monkeypatch.setattr(
+        stage_b2,
+        "_douyin_stream_data",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("web/enter must not run while offline")
+        ),
+    )
+
+    with pytest.raises(PlatformError) as offline:
+        stage_b2._resolve_douyin(run)
+
+    assert offline.value.code == ErrorCode.NOT_LIVE
+
+
+def test_resolve_douyin_rejects_provider_room_change_before_recording(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    run = stage_b2.PlatformRun(
+        platform=Platform.DOUYIN,
+        target_url="https://www.douyin.com/user/sec-fixture",
+        output_dir=tmp_path,
+        media_dir=tmp_path,
+        approval_reference="offline-test",
+    )
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid=None,
+        evidence={"expected_sec_uid": "sec-fixture"},
+    )
+    probe = stage_b2.DouyinLiveProbe(
+        status=DouyinUserLiveStatus(
+            user_id="123456789",
+            status=1,
+            provider_room_id="provider-room-a",
+            observed_at=datetime.now(UTC),
+        ),
+        room=DouyinLiveRoomIdentity(
+            web_rid="352031498645",
+            provider_room_id="provider-room-a",
+            status=2,
+            anchor_sec_uid="sec-fixture",
+            observed_at=datetime.now(UTC),
+        ),
+        evidence={"status_source": "DOUYIN_USER_LIVE_STATUS"},
+    )
+    stream_data = DouyinWebStreamData(
+        web_rid="352031498645",
+        provider_room_id="provider-room-b",
+        status=2,
+        anchor_name="fixture anchor",
+        anchor_sec_uid="sec-fixture",
+        flv_candidates=(
+            DouyinStreamCandidate(
+                quality="ORIGIN",
+                protocol="FLV",
+                access_reference=SecretStr("https://media.example/live.flv"),
+            ),
+        ),
+        observed_at=datetime.now(UTC),
+    )
+    monkeypatch.setattr(stage_b2, "_douyin_profile_identity", lambda item: profile)
+    monkeypatch.setattr(stage_b2, "_probe_douyin_live", lambda item, observed_profile: probe)
+    monkeypatch.setattr(
+        stage_b2,
+        "_douyin_stream_data",
+        lambda item, live_url, observed_profile: (
+            stream_data,
+            {"status": "ROOM_RESOLVED"},
+            None,
+        ),
+    )
+
+    with pytest.raises(PlatformError) as changed:
+        stage_b2._resolve_douyin(run)
+
+    assert changed.value.code == ErrorCode.PLATFORM_UNAVAILABLE
 
 
 def test_douyin_live_uses_authorized_browser_response_interception(
@@ -891,7 +1366,7 @@ def test_bind_writes_verified_offline_bilibili_room(
     assert payload["canonical_url"] == "https://live.bilibili.com/545068"
 
 
-def test_bind_douyin_accepts_offline_but_verified_room(
+def test_bind_douyin_polls_uid_status_without_web_rid(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -902,32 +1377,163 @@ def test_bind_douyin_accepts_offline_but_verified_room(
         media_dir=tmp_path,
         approval_reference="offline-test",
     )
-    data = DouyinWebStreamData(
-        web_rid="352031498645",
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid=None,
+        evidence={
+            "expected_sec_uid": "sec-fixture",
+            "actual_sec_uid": "sec-fixture",
+            "user_id": "123456789",
+            "web_rid": None,
+            "web_rid_source": None,
+        },
+    )
+    status = DouyinUserLiveStatus(
+        user_id="123456789",
         status=0,
-        anchor_name="fixture anchor",
-        anchor_sec_uid="sec-fixture",
+        record_present=False,
         observed_at=datetime.now(UTC),
     )
     monkeypatch.setattr(
         stage_b2,
-        "_douyin_web_rid",
-        lambda item: (
-            "352031498645",
-            {
-                "expected_sec_uid": "sec-fixture",
-                "live_url": "https://live.douyin.com/352031498645",
-                "web_rid_source": "DOUYIN_PROFILE",
+        "_douyin_profile_identity",
+        lambda item: profile,
+    )
+    monkeypatch.setattr(
+        stage_b2,
+        "_probe_douyin_live",
+        lambda item, observed_profile: stage_b2.DouyinLiveProbe(
+            status=status,
+            room=None,
+            evidence={
+                "status_source": "DOUYIN_USER_LIVE_STATUS",
+                "live_status": 0,
+                "record_present": False,
             },
         ),
     )
     monkeypatch.setattr(
         stage_b2,
-        "_douyin_stream_data",
-        lambda item, live_url, profile: (
-            data,
-            {"platform": "douyin", "web_rid": data.web_rid},
-            None,
+        "_auth_preflight",
+        lambda **_kwargs: {"status": "VALID", "platform": "douyin"},
+    )
+
+    path = stage_b2.bind(run)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+
+    assert payload["binding_mode"] == "AUTO"
+    assert payload["identity_state"] == "VERIFIED"
+    assert payload["provider_state"] == "OFFLINE"
+    assert payload["status_query_result"] == "OFFLINE"
+    assert payload["status_query"]["record_present"] is False
+    assert payload["user_id"] == "123456789"
+    assert payload["web_rid"] is None
+    assert payload["binding_state"] == "UNRESOLVED"
+    assert "room_id" not in payload
+    assert payload["room_id_source"] is None
+
+
+def test_bind_douyin_uses_reflow_web_rid_after_live_status(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    run = stage_b2.PlatformRun(
+        platform=Platform.DOUYIN,
+        target_url="https://www.douyin.com/user/sec-fixture",
+        output_dir=tmp_path,
+        media_dir=tmp_path,
+        approval_reference="offline-test",
+    )
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid=None,
+        evidence={
+            "expected_sec_uid": "sec-fixture",
+            "actual_sec_uid": "sec-fixture",
+            "user_id": "123456789",
+            "web_rid": None,
+            "web_rid_source": None,
+        },
+    )
+    probe = stage_b2.DouyinLiveProbe(
+        status=DouyinUserLiveStatus(
+            user_id="123456789",
+            status=1,
+            provider_room_id="987654321",
+            observed_at=datetime.now(UTC),
+        ),
+        room=DouyinLiveRoomIdentity(
+            web_rid="352031498645",
+            provider_room_id="987654321",
+            status=2,
+            anchor_sec_uid="sec-fixture",
+            observed_at=datetime.now(UTC),
+        ),
+        evidence={
+            "status_source": "DOUYIN_USER_LIVE_STATUS",
+            "room_id_source": "DOUYIN_REFLOW",
+            "web_rid": "352031498645",
+        },
+    )
+    monkeypatch.setattr(stage_b2, "_douyin_profile_identity", lambda item: profile)
+    monkeypatch.setattr(
+        stage_b2,
+        "_probe_douyin_live",
+        lambda item, observed_profile: probe,
+    )
+    monkeypatch.setattr(
+        stage_b2,
+        "_auth_preflight",
+        lambda **_kwargs: {"status": "VALID", "platform": "douyin"},
+    )
+
+    path = stage_b2.bind(run)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+
+    assert payload["binding_state"] == "VERIFIED"
+    assert payload["web_rid"] == "352031498645"
+    assert payload["room_id_source"] == "DOUYIN_REFLOW"
+    assert payload["provider_state"] == "LIVE"
+    assert payload["status_query_result"] == "LIVE"
+    assert payload["provider_room_id"] == "987654321"
+    assert payload["web_enter_queried_during_bind"] is False
+
+
+def test_bind_douyin_status_failure_keeps_cached_web_rid(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    run = stage_b2.PlatformRun(
+        platform=Platform.DOUYIN,
+        target_url="https://www.douyin.com/user/sec-fixture",
+        output_dir=tmp_path,
+        media_dir=tmp_path,
+        approval_reference="offline-test",
+    )
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid="352031498645",
+        evidence={
+            "expected_sec_uid": "sec-fixture",
+            "actual_sec_uid": "sec-fixture",
+            "user_id": "123456789",
+            "web_rid": "352031498645",
+            "web_rid_source": "DOUYIN_PROFILE",
+        },
+    )
+    monkeypatch.setattr(stage_b2, "_douyin_profile_identity", lambda item: profile)
+    monkeypatch.setattr(
+        stage_b2,
+        "_probe_douyin_live",
+        lambda item, observed_profile: (_ for _ in ()).throw(
+            PlatformError(
+                ErrorCode.NETWORK_ERROR,
+                "status endpoint unavailable",
+                retryable=True,
+            )
         ),
     )
     monkeypatch.setattr(
@@ -940,26 +1546,14 @@ def test_bind_douyin_accepts_offline_but_verified_room(
     payload = json.loads(path.read_text(encoding="utf-8"))
 
     assert payload["binding_state"] == "VERIFIED"
-    assert payload["binding_mode"] == "AUTO"
-    assert payload["provider_state"] == "OFFLINE"
-    assert payload["status_query_result"] == "OFFLINE"
     assert payload["web_rid"] == "352031498645"
-    assert "room_id" not in payload
-    assert payload["room_id_source"] == "DOUYIN_PROFILE"
+    assert payload["provider_state"] == "UNKNOWN"
+    assert payload["status_query_error"]["code"] == ErrorCode.NETWORK_ERROR.value
 
 
-@pytest.mark.parametrize(
-    ("status_error", "expected_binding_state"),
-    [
-        (ErrorCode.NO_ROOM, "VERIFIED"),
-        (ErrorCode.TARGET_MISMATCH, "INVALID"),
-    ],
-)
-def test_bind_douyin_resolves_web_rid_before_status_query(
+def test_bind_douyin_target_absence_marks_offline_and_keeps_cached_web_rid(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    status_error: ErrorCode,
-    expected_binding_state: str,
 ) -> None:
     run = stage_b2.PlatformRun(
         platform=Platform.DOUYIN,
@@ -968,37 +1562,37 @@ def test_bind_douyin_resolves_web_rid_before_status_query(
         media_dir=tmp_path,
         approval_reference="offline-test",
     )
-
-    calls: list[str] = []
-
-    def resolve_web_rid(_run: stage_b2.PlatformRun) -> tuple[str, dict[str, Any]]:
-        calls.append("web_rid")
-        return (
-            "352031498645",
-            {
-                "expected_sec_uid": "sec-fixture",
-                "live_url": "https://live.douyin.com/352031498645",
-                "web_rid_source": "DOUYIN_PROFILE",
+    profile = stage_b2.DouyinProfileIdentity(
+        sec_uid="sec-fixture",
+        user_id="123456789",
+        web_rid="352031498645",
+        evidence={
+            "expected_sec_uid": "sec-fixture",
+            "actual_sec_uid": "sec-fixture",
+            "user_id": "123456789",
+            "web_rid": "352031498645",
+            "web_rid_source": "DOUYIN_PROFILE",
+        },
+    )
+    monkeypatch.setattr(stage_b2, "_douyin_profile_identity", lambda item: profile)
+    monkeypatch.setattr(
+        stage_b2,
+        "_probe_douyin_live",
+        lambda item, observed_profile: stage_b2.DouyinLiveProbe(
+            status=DouyinUserLiveStatus(
+                user_id="123456789",
+                status=0,
+                record_present=False,
+                observed_at=datetime.now(UTC),
+            ),
+            room=None,
+            evidence={
+                "status_source": "DOUYIN_USER_LIVE_STATUS",
+                "live_status": 0,
+                "record_present": False,
             },
-        )
-
-    def fail_status_probe(
-        _run: stage_b2.PlatformRun,
-        _live_url: str,
-        _profile: dict[str, Any],
-    ) -> tuple[DouyinWebStreamData, dict[str, Any], str | None]:
-        calls.append("status")
-        persisted = json.loads((tmp_path / "douyin-room-binding.json").read_text(encoding="utf-8"))
-        assert persisted["binding_state"] == "VERIFIED"
-        assert persisted["web_rid"] == "352031498645"
-        raise PlatformError(
-            status_error,
-            "Douyin live page did not expose an active room",
-            retryable=True,
-        )
-
-    monkeypatch.setattr(stage_b2, "_douyin_web_rid", resolve_web_rid)
-    monkeypatch.setattr(stage_b2, "_douyin_stream_data", fail_status_probe)
+        ),
+    )
     monkeypatch.setattr(
         stage_b2,
         "_auth_preflight",
@@ -1008,13 +1602,44 @@ def test_bind_douyin_resolves_web_rid_before_status_query(
     path = stage_b2.bind(run)
     payload = json.loads(path.read_text(encoding="utf-8"))
 
-    assert payload["binding_state"] == expected_binding_state
+    assert payload["binding_state"] == "VERIFIED"
     assert payload["web_rid"] == "352031498645"
-    assert payload["provider_state"] == "UNKNOWN"
-    assert payload["status_query_result"] == "UNKNOWN"
-    assert payload["status_query_error"]["code"] == status_error.value
-    assert payload["provider_room_id"] is None
-    assert calls == ["web_rid", "status"]
+    assert payload["provider_state"] == "OFFLINE"
+    assert payload["status_query_result"] == "OFFLINE"
+    assert payload["status_query"]["record_present"] is False
+
+
+def test_discover_not_live_preserves_offline_provider_state(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    run = stage_b2.PlatformRun(
+        platform=Platform.DOUYIN,
+        target_url="https://www.douyin.com/user/sec-fixture",
+        output_dir=tmp_path,
+        media_dir=tmp_path,
+        approval_reference="offline-test",
+    )
+    monkeypatch.setattr(
+        stage_b2,
+        "resolve_source",
+        lambda item: (_ for _ in ()).throw(
+            PlatformError(
+                ErrorCode.NOT_LIVE,
+                "target is offline",
+                retryable=False,
+            )
+        ),
+    )
+
+    with pytest.raises(PlatformError):
+        stage_b2.discover(run)
+
+    payload = json.loads(
+        (tmp_path / "douyin-live-discovery-failure.json").read_text(encoding="utf-8")
+    )
+    assert payload["provider_state"] == "OFFLINE"
+    assert payload["error"]["code"] == ErrorCode.NOT_LIVE.value
 
 
 class _Closable:

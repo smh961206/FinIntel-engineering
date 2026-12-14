@@ -90,6 +90,107 @@ class DouyinWebStreamData(StrictModel):
         return self
 
 
+class DouyinUserLiveStatus(StrictModel):
+    user_id: str
+    status: int
+    provider_room_id: str | None = None
+    record_present: bool = True
+    observed_at: datetime
+
+    @field_validator("user_id")
+    @classmethod
+    def user_id_must_be_numeric(cls, value: str) -> str:
+        if not value.isdigit() or int(value) <= 0:
+            raise ValueError("user_id must be a positive decimal string")
+        return value
+
+    @field_validator("observed_at")
+    @classmethod
+    def require_aware_time(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("observed_at must be timezone-aware")
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def live_status_requires_room(self) -> DouyinUserLiveStatus:
+        if self.status not in {0, 1}:
+            raise ValueError("status must be 0 (offline) or 1 (live)")
+        if self.status == 1 and not self.provider_room_id:
+            raise ValueError("live status requires provider_room_id")
+        if not self.record_present and (self.status != 0 or self.provider_room_id is not None):
+            raise ValueError("target-absent status must be offline without a provider room")
+        return self
+
+
+class DouyinUserLiveStatusShape(StrictModel):
+    top_level_keys: tuple[str, ...]
+    status_code: int | None = None
+    data_shape: Literal["missing", "null", "array", "object", "scalar"]
+    data_group_count: int
+    valid_group_count: int
+    invalid_group_count: int
+    user_live_entry_count: int
+    invalid_user_live_entry_count: int
+    expected_user_entry_count: int
+    expected_user_id_present: bool
+    matched_live_status: int | None = None
+    matched_room_id_present: bool = False
+    classification: Literal["EXPECTED_USER_PRESENT", "TARGET_ABSENT", "STRUCTURE_INVALID"]
+
+
+class DouyinReflowResponseShape(StrictModel):
+    top_level_keys: tuple[str, ...]
+    status_code: int | None = None
+    data_shape: Literal["missing", "null", "array", "object", "scalar"]
+    room_present: bool
+    room_id_present: bool
+    room_id_matches: bool
+    room_status: int | None = None
+    owner_present: bool
+    owner_sec_uid_present: bool
+    owner_sec_uid_matches: bool
+    web_rid_present: bool
+    classification: Literal["ROOM_PRESENT", "ROOM_ABSENT", "STRUCTURE_INVALID"]
+
+
+class DouyinLiveRoomIdentity(StrictModel):
+    web_rid: str
+    provider_room_id: str
+    status: int
+    anchor_name: str | None = None
+    anchor_sec_uid: str
+    title: str | None = None
+    observed_at: datetime
+
+    @field_validator("web_rid")
+    @classmethod
+    def web_rid_must_be_numeric(cls, value: str) -> str:
+        if not value.isdigit() or int(value) <= 0:
+            raise ValueError("web_rid must be a positive decimal string")
+        return value
+
+    @field_validator("provider_room_id")
+    @classmethod
+    def provider_room_id_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("provider_room_id must not be blank")
+        return value.strip()
+
+    @field_validator("anchor_sec_uid")
+    @classmethod
+    def anchor_sec_uid_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("anchor_sec_uid must not be blank")
+        return value.strip()
+
+    @field_validator("observed_at")
+    @classmethod
+    def require_aware_time(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("observed_at must be timezone-aware")
+        return value.astimezone(UTC)
+
+
 def configure_douyin_ab_signer(signer: AbSigner | None) -> None:
     global _AB_SIGNER
     _AB_SIGNER = signer or a_bogus_sign
@@ -428,6 +529,356 @@ def parse_douyin_web_enter_payload(
         flv_candidates=flv_candidates,
         hls_candidates=hls_candidates,
         observed_at=datetime.now(UTC),
+    )
+
+
+def _required_non_negative_int(value: Any, field_name: str) -> int:
+    if isinstance(value, bool):
+        raise PlatformError(
+            ErrorCode.SCHEMA_CHANGED,
+            f"Douyin {field_name} is missing or invalid",
+            retryable=False,
+        )
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    raise PlatformError(
+        ErrorCode.SCHEMA_CHANGED,
+        f"Douyin {field_name} is missing or invalid",
+        retryable=False,
+    )
+
+
+def _positive_decimal(value: Any) -> str | None:
+    if isinstance(value, bool):
+        return None
+    candidate = str(value or "").strip()
+    if candidate.isdigit() and int(candidate) > 0:
+        return candidate
+    return None
+
+
+def _non_negative_int_or_none(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def _response_field_shape(
+    payload: Mapping[str, Any],
+    field: str,
+) -> Literal["missing", "null", "array", "object", "scalar"]:
+    if field not in payload:
+        return "missing"
+    value = payload[field]
+    if value is None:
+        return "null"
+    if isinstance(value, list):
+        return "array"
+    if isinstance(value, dict):
+        return "object"
+    return "scalar"
+
+
+def _top_level_keys(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    return tuple(sorted(payload.keys()))
+
+
+def summarize_douyin_user_live_status_payload(
+    payload: Mapping[str, Any],
+    *,
+    expected_user_id: str,
+) -> DouyinUserLiveStatusShape:
+    groups = _list(payload.get("data"))
+    valid_groups: list[dict[str, Any]] = []
+    invalid_group_count = 0
+    for group in groups:
+        group_data = _dict(group)
+        if not group_data or not isinstance(group_data.get("user_live"), list):
+            invalid_group_count += 1
+            continue
+        valid_groups.append(group_data)
+
+    user_live_entries: list[dict[str, Any]] = []
+    invalid_user_live_entry_count = 0
+    for group in valid_groups:
+        for live in _list(group.get("user_live")):
+            live_data = _dict(live)
+            if not live_data:
+                invalid_user_live_entry_count += 1
+                continue
+            user_live_entries.append(live_data)
+
+    expected = _positive_decimal(expected_user_id)
+    expected_entries = [
+        live
+        for live in user_live_entries
+        if _positive_decimal(live.get("user_id_str") or live.get("user_id")) == expected
+    ]
+    expected_user_id_present = expected is not None and bool(expected_entries)
+    matched_live_status = (
+        _non_negative_int_or_none(expected_entries[0].get("live_status"))
+        if expected_entries
+        else None
+    )
+    matched_room_id_present = bool(
+        expected_entries
+        and _positive_decimal(
+            expected_entries[0].get("room_id_str") or expected_entries[0].get("room_id")
+        )
+    )
+
+    status_code = _non_negative_int_or_none(payload.get("status_code"))
+    data_shape = _response_field_shape(payload, "data")
+    structure_valid = (
+        status_code is not None
+        and data_shape == "array"
+        and (not groups or bool(valid_groups))
+        and invalid_group_count == 0
+        and invalid_user_live_entry_count == 0
+    )
+    if not structure_valid:
+        classification: Literal[
+            "EXPECTED_USER_PRESENT",
+            "TARGET_ABSENT",
+            "STRUCTURE_INVALID",
+        ] = "STRUCTURE_INVALID"
+    elif expected_user_id_present:
+        classification = "EXPECTED_USER_PRESENT"
+    else:
+        classification = "TARGET_ABSENT"
+
+    return DouyinUserLiveStatusShape(
+        top_level_keys=_top_level_keys(payload),
+        status_code=status_code,
+        data_shape=data_shape,
+        data_group_count=len(groups),
+        valid_group_count=len(valid_groups),
+        invalid_group_count=invalid_group_count,
+        user_live_entry_count=len(user_live_entries),
+        invalid_user_live_entry_count=invalid_user_live_entry_count,
+        expected_user_entry_count=len(expected_entries),
+        expected_user_id_present=expected_user_id_present,
+        matched_live_status=matched_live_status,
+        matched_room_id_present=matched_room_id_present,
+        classification=classification,
+    )
+
+
+def summarize_douyin_reflow_payload(
+    payload: Mapping[str, Any],
+    *,
+    expected_provider_room_id: str,
+    expected_sec_uid: str,
+) -> DouyinReflowResponseShape:
+    status_code = _non_negative_int_or_none(payload.get("status_code"))
+    data_shape = _response_field_shape(payload, "data")
+    data = _dict(payload.get("data"))
+    room = _dict(data.get("room"))
+    owner = _dict(room.get("owner"))
+    room_id = room.get("id_str") or room.get("id")
+    owner_sec_uid = str(owner.get("sec_uid") or "").strip()
+    structure_valid = status_code is not None and data_shape == "object" and bool(room)
+    classification: Literal["ROOM_PRESENT", "ROOM_ABSENT", "STRUCTURE_INVALID"] = (
+        "ROOM_PRESENT"
+        if structure_valid
+        else "STRUCTURE_INVALID"
+        if data_shape != "object" or status_code is None
+        else "ROOM_ABSENT"
+    )
+    return DouyinReflowResponseShape(
+        top_level_keys=_top_level_keys(payload),
+        status_code=status_code,
+        data_shape=data_shape,
+        room_present=bool(room),
+        room_id_present=_positive_decimal(room_id) is not None,
+        room_id_matches=_positive_decimal(room_id) == _positive_decimal(expected_provider_room_id),
+        room_status=_non_negative_int_or_none(room.get("status")),
+        owner_present=bool(owner),
+        owner_sec_uid_present=bool(owner_sec_uid),
+        owner_sec_uid_matches=bool(owner_sec_uid) and owner_sec_uid == expected_sec_uid,
+        web_rid_present=_positive_decimal(owner.get("web_rid")) is not None,
+        classification=classification,
+    )
+
+
+def parse_douyin_user_live_status_payload(
+    payload: Mapping[str, Any],
+    *,
+    expected_user_id: str,
+    observed_at: datetime | None = None,
+) -> DouyinUserLiveStatus:
+    expected = _positive_decimal(expected_user_id)
+    if expected is None:
+        raise PlatformError(
+            ErrorCode.INVALID_INPUT,
+            "expected Douyin user_id must be a positive decimal string",
+            retryable=False,
+        )
+    shape = summarize_douyin_user_live_status_payload(
+        payload,
+        expected_user_id=expected,
+    )
+    shape_details = {"response_shape": shape.model_dump(mode="json")}
+    status_code = shape.status_code
+    if status_code is None:
+        raise PlatformError(
+            ErrorCode.SCHEMA_CHANGED,
+            "Douyin status_code is missing or invalid",
+            retryable=False,
+            details=shape_details,
+        )
+    if status_code != 0:
+        raise PlatformError(
+            ErrorCode.PLATFORM_UNAVAILABLE,
+            f"Douyin user live status returned code {status_code}",
+            retryable=False,
+            details=shape_details,
+        )
+    if shape.data_shape != "array":
+        raise PlatformError(
+            ErrorCode.SCHEMA_CHANGED,
+            "Douyin user live status data is not an array",
+            retryable=False,
+            details=shape_details,
+        )
+    if shape.data_group_count == 0:
+        raise PlatformError(
+            ErrorCode.TARGET_ABSENT,
+            "Douyin live status returned no data groups",
+            retryable=False,
+            details=shape_details,
+        )
+    if shape.invalid_group_count or shape.invalid_user_live_entry_count:
+        raise PlatformError(
+            ErrorCode.SCHEMA_CHANGED,
+            "Douyin user live status contains malformed groups or entries",
+            retryable=False,
+            details=shape_details,
+        )
+    for group in _list(payload.get("data")):
+        group_data = _dict(group)
+        for live in _list(group_data.get("user_live")):
+            live_data = _dict(live)
+            user_id = _positive_decimal(live_data.get("user_id_str") or live_data.get("user_id"))
+            if user_id != expected:
+                continue
+            if shape.matched_live_status is None:
+                raise PlatformError(
+                    ErrorCode.SCHEMA_CHANGED,
+                    "Douyin live status field is missing or invalid",
+                    retryable=False,
+                    details=shape_details,
+                )
+            live_status = shape.matched_live_status
+            provider_room_id = _positive_decimal(
+                live_data.get("room_id_str") or live_data.get("room_id")
+            )
+            if live_status == 1 and provider_room_id is None:
+                raise PlatformError(
+                    ErrorCode.SCHEMA_CHANGED,
+                    "Douyin live status omitted a valid room_id",
+                    retryable=False,
+                    details=shape_details,
+                )
+            return DouyinUserLiveStatus(
+                user_id=user_id,
+                status=live_status,
+                provider_room_id=provider_room_id,
+                observed_at=observed_at or datetime.now(UTC),
+            )
+    return DouyinUserLiveStatus(
+        user_id=expected,
+        status=0,
+        provider_room_id=None,
+        record_present=False,
+        observed_at=observed_at or datetime.now(UTC),
+    )
+
+
+def parse_douyin_reflow_payload(
+    payload: Mapping[str, Any],
+    *,
+    expected_provider_room_id: str,
+    expected_sec_uid: str,
+    observed_at: datetime | None = None,
+) -> DouyinLiveRoomIdentity:
+    shape = summarize_douyin_reflow_payload(
+        payload,
+        expected_provider_room_id=expected_provider_room_id,
+        expected_sec_uid=expected_sec_uid,
+    )
+    shape_details = {"response_shape": shape.model_dump(mode="json")}
+    status_code = shape.status_code
+    if status_code is None:
+        raise PlatformError(
+            ErrorCode.SCHEMA_CHANGED,
+            "Douyin room reflow status_code is missing or invalid",
+            retryable=False,
+            details=shape_details,
+        )
+    if status_code != 0:
+        raise PlatformError(
+            ErrorCode.PLATFORM_UNAVAILABLE,
+            f"Douyin room reflow returned code {status_code}",
+            retryable=False,
+            details=shape_details,
+        )
+    room = _dict(_dict(payload.get("data")).get("room"))
+    provider_room_id = _positive_decimal(room.get("id_str") or room.get("id"))
+    expected_room_id = _positive_decimal(expected_provider_room_id)
+    if provider_room_id is None or expected_room_id is None:
+        raise PlatformError(
+            ErrorCode.SCHEMA_CHANGED,
+            "Douyin room reflow omitted a valid provider room_id",
+            retryable=False,
+            details=shape_details,
+        )
+    if provider_room_id != expected_room_id:
+        raise PlatformError(
+            ErrorCode.TARGET_MISMATCH,
+            "Douyin room reflow returned a different provider room",
+            retryable=False,
+            details=shape_details,
+        )
+    owner = _dict(room.get("owner"))
+    web_rid = _positive_decimal(owner.get("web_rid"))
+    if web_rid is None:
+        raise PlatformError(
+            ErrorCode.SCHEMA_CHANGED,
+            "Douyin room reflow omitted a valid web_rid",
+            retryable=False,
+            details=shape_details,
+        )
+    anchor_sec_uid = str(owner.get("sec_uid") or "").strip()
+    if anchor_sec_uid != expected_sec_uid:
+        raise PlatformError(
+            ErrorCode.TARGET_MISMATCH,
+            "Douyin room reflow returned a different creator",
+            retryable=False,
+            details=shape_details,
+        )
+    if shape.room_status is None:
+        raise PlatformError(
+            ErrorCode.SCHEMA_CHANGED,
+            "Douyin room reflow omitted a valid room status",
+            retryable=False,
+            details=shape_details,
+        )
+    status = shape.room_status
+    return DouyinLiveRoomIdentity(
+        web_rid=web_rid,
+        provider_room_id=provider_room_id,
+        status=status,
+        anchor_name=str(owner.get("nickname") or "").strip() or None,
+        anchor_sec_uid=anchor_sec_uid,
+        title=str(room.get("title") or "").strip() or None,
+        observed_at=observed_at or datetime.now(UTC),
     )
 
 

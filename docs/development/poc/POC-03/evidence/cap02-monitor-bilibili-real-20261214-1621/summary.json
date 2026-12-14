@@ -1,0 +1,96 @@
+{
+  "task": "POC-03",
+  "acceptance": "CAP-02",
+  "status": "PASS_POC_AUTHORIZED_NORMAL_LIVE_SCOPE",
+  "approval_reference": "cap02-monitor-bilibili-user-20261214-1621",
+  "authorization": {
+    "starts_at": "2026-12-14T16:21:36+08:00",
+    "maximum_minutes": 60
+  },
+  "platform": "bilibili",
+  "target_url": "https://space.bilibili.com/260295435",
+  "image_digest": "sha256:9e57d233c85620e468fe7b03c08697472850463ff529b65e864ad447a0228ab4",
+  "security": {
+    "architecture": "linux/arm64",
+    "packages_indexed": 751,
+    "critical_high_findings": 0,
+    "chromium_sandbox": true
+  },
+  "binding": {
+    "status": "VERIFIED",
+    "target_uid": "260295435",
+    "room_uid": "260295435",
+    "room_id": "8877477",
+    "provider_state": "OFFLINE",
+    "live_status": 0
+  },
+  "monitor": {
+    "poll_interval_s": 30,
+    "status_sample_count": 8,
+    "status_latency_p95_ms": 897.9180829919642,
+    "offline_to_live_adjacent_poll_delta_s": 30.606268,
+    "live_detected": true,
+    "unknown_preserved_active_session": true,
+    "continuous_offline_observations": 5,
+    "session_end_elapsed_s": 122.492768,
+    "session_ended": true,
+    "round_playback_live_status": 2,
+    "round_playback_maps_to": "OFFLINE"
+  },
+  "recording": {
+    "status": "PASS",
+    "duration_limit_s": 60,
+    "elapsed_s": 63.51439802999084,
+    "video_segments": [
+      {
+        "duration_s": 60.003,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "width": 1080,
+        "height": 1920,
+        "decode_exit_code": 0
+      },
+      {
+        "duration_s": 3.011,
+        "video_codec": "h264",
+        "audio_codec": "aac",
+        "width": 1080,
+        "height": 1920,
+        "decode_exit_code": 0
+      }
+    ],
+    "audio_tasks": 3,
+    "spool_segments": 11,
+    "hls_playlist_requests": 15,
+    "hls_resources": 19,
+    "bytes_transmitted": 43339514,
+    "source_size_bytes": 41682277,
+    "source_sha256": "b05f0bd6501b77146931f029d5de9c5d65d1dd04bbec0f478db0388b8d7eab43"
+  },
+  "incremental_fixes": [
+    "Sync Playwright probe moved out of the asyncio event loop before real polling.",
+    "A complete single video segment is accepted for authorized recordings up to 62.2 seconds.",
+    "Bilibili live_status=2 round playback is normalized to OFFLINE while preserving the raw value."
+  ],
+  "first_recording_failure_preserved": {
+    "path": "recording-failed-v1/live-recording.json",
+    "status": "FAIL",
+    "cause": "incorrect_short_recording_acceptance_condition",
+    "media_was_decodable": true
+  },
+  "data_disposition": {
+    "temporary_storage_state_deleted": true,
+    "secret_key_deleted": true,
+    "qr_deleted": true,
+    "media_deleted": true,
+    "media_retention_hours": 0
+  },
+  "offline_checks": {
+    "ruff": "passed",
+    "ruff_format": "passed",
+    "mypy_strict": "passed",
+    "pytest_passed": 199,
+    "pytest_skipped": 7,
+    "subtests_passed": 17
+  }
+}

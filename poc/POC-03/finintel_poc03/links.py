@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from enum import StrEnum
 from urllib.parse import urlsplit
 
@@ -15,7 +16,6 @@ class LinkKind(StrEnum):
     ARTICLE = "ARTICLE"
     OPUS = "OPUS"
     TEXT_POST = "TEXT_POST"
-    SHORT_LINK = "SHORT_LINK"
 
 
 class SupportedLink(StrictModel):
@@ -23,7 +23,6 @@ class SupportedLink(StrictModel):
     kind: LinkKind
     platform_id: str | None
     normalized_url: str
-    requires_short_resolution: bool = False
 
 
 class LinkPolicyError(ValueError):
@@ -37,31 +36,41 @@ ALLOWED_HOSTS: dict[Platform, frozenset[str]] = {
             "live.bilibili.com",
             "space.bilibili.com",
             "t.bilibili.com",
-            "b23.tv",
         }
     ),
     Platform.DOUYIN: frozenset(
         {
             "www.douyin.com",
             "www.iesdouyin.com",
-            "v.douyin.com",
             "live.douyin.com",
         }
     ),
 }
+_HOST_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_MAX_LINK_LENGTH = 2048
 
 
 def _validate_common(url: str) -> tuple[str, str, list[str]]:
+    if not isinstance(url, str) or not url or len(url) > _MAX_LINK_LENGTH:
+        raise LinkPolicyError("link is empty or too long")
+    if any(character in url for character in "\r\n\t"):
+        raise LinkPolicyError("control characters are not allowed")
     parsed = urlsplit(url)
     if parsed.scheme != "https":
         raise LinkPolicyError("only HTTPS links are allowed")
     if parsed.username is not None or parsed.password is not None:
         raise LinkPolicyError("userinfo is not allowed")
-    if parsed.port not in {None, 443}:
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise LinkPolicyError("link port is invalid") from exc
+    if port not in {None, 443}:
         raise LinkPolicyError("non-default ports are not allowed")
     host = (parsed.hostname or "").lower().rstrip(".")
     if not host:
         raise LinkPolicyError("link has no host")
+    if len(host) > 253 or any(not _HOST_LABEL.fullmatch(label) for label in host.split(".")):
+        raise LinkPolicyError("link host is invalid")
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
@@ -85,16 +94,6 @@ def parse_platform_link(platform: Platform, url: str) -> SupportedLink:
         raise LinkPolicyError(f"host is not allowed for {platform.value}")
     normalized = f"https://{host}{path.rstrip('/')}"
     if platform == Platform.BILIBILI:
-        if host == "b23.tv":
-            if not parts:
-                raise LinkPolicyError("short link has no target token")
-            return SupportedLink(
-                platform=platform,
-                kind=LinkKind.SHORT_LINK,
-                platform_id=parts[0],
-                normalized_url=normalized,
-                requires_short_resolution=True,
-            )
         if host == "live.bilibili.com" and parts:
             return SupportedLink(
                 platform=platform,
@@ -132,16 +131,6 @@ def parse_platform_link(platform: Platform, url: str) -> SupportedLink:
                 normalized_url=normalized,
             )
     else:
-        if host == "v.douyin.com":
-            if not parts:
-                raise LinkPolicyError("short link has no target token")
-            return SupportedLink(
-                platform=platform,
-                kind=LinkKind.SHORT_LINK,
-                platform_id=parts[0],
-                normalized_url=normalized,
-                requires_short_resolution=True,
-            )
         if host == "live.douyin.com" and parts:
             if len(parts) != 1 or not parts[0].isdigit():
                 raise LinkPolicyError("Douyin live room path must be one numeric web_rid")

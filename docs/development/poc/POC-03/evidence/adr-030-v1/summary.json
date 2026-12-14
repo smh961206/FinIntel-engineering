@@ -1,0 +1,43 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-030",
+  "decision_status": "accepted",
+  "scope": "douyin_status_absent_mapping",
+  "real_platform_access": false,
+  "semantic_input": "cap02-uid-status-compare-real-run-20261214-1543",
+  "offline_mapping": {
+    "conditions": {
+      "status_code": 0,
+      "data_shape": "array",
+      "valid_user_live_groups_min": 1,
+      "malformed_groups": 0,
+      "malformed_user_live_entries": 0,
+      "expected_user_present": false
+    },
+    "provider_state": "OFFLINE",
+    "record_present": false,
+    "reflow_executed": false,
+    "recording_started": false
+  },
+  "unknown_mapping": {
+    "empty_data_array": true,
+    "malformed_structure": true,
+    "network_auth_rate_limit": true,
+    "nonzero_status_code": true
+  },
+  "binding_invariants": {
+    "known_web_rid_preserved": true,
+    "provider_room_id_writeback_allowed": false,
+    "offline_unknown_start_recording": false
+  },
+  "checks": {
+    "ruff": "passed",
+    "ruff_format": "passed",
+    "mypy_strict": "passed",
+    "pytest_passed": 179,
+    "pytest_skipped": 6,
+    "subtests_passed": 15,
+    "final_design_static_validation": "passed"
+  },
+  "status": "PASS_OFFLINE_IMPLEMENTATION"
+}

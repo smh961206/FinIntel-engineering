@@ -21,7 +21,7 @@
 | AT-015 | 日/月预算耗尽 | M0-06 | NOT_RUN |
 | AT-016 | 查询历史观点 | M3-02, M3-04 | NOT_RUN |
 | AT-017 | 预测到期 | M3-04, M4-03 | NOT_RUN |
-| AT-018 | Cookie 失效 | POC-03, M1-01, M2-01 | POC 会话复用离线实现；正式持久复用/单次扫码/Collector专角色未实现，M1-01依赖M0-05与POC-03收口 |
+| AT-018 | Cookie 失效 | POC-03, M1-01, M2-01 | POC 公开目标范围通过：有效状态复用、401/主动撤销、单飞扫码、失败保留旧密文及离线 403 失败关闭有证据；ADR-032 取消真实 403/独立受限目标门槛；正式持久复用、Collector 专角色、API/UI 未实现 |
 | AT-019 | 网页含恶意指令 | M3-03 | NOT_RUN |
 | AT-020 | 批量导出 | M4-04 | NOT_RUN |
 | AT-021 | 媒体过期后点击引用 | M2-04 | NOT_RUN |
@@ -44,11 +44,11 @@
 | AT-038 | 重复作品第二次发布 | M2-02, M3-02 | NOT_RUN |
 | AT-039 | 添加已有房间的 B 站账号 | M1-01 | NOT_RUN |
 | AT-040 | B 站房间自动解析失败 | M1-01 | NOT_RUN；不提供人工房间号兜底 |
-| AT-041 | 先从 `sec_uid` 保存 `web_rid`，再用其查询开播状态；状态失败不回滚绑定 | M1-01 | NOT_RUN；POC-03 离线覆盖 |
+| AT-041 | 从 `sec_uid` 保存数字主播 UID；结构完整且目标缺失/`live_status=0` 返回 OFFLINE，异常保持 UNKNOWN；未开播允许无 `web_rid`，开播后经 reflow 解析长期 `web_rid` | M1-01 | 正式 NOT_RUN；POC-03 双目标真实对照与离线状态映射覆盖 |
 | AT-042 | 抖音 web_rid 变化后自动重解析 | M1-01 | NOT_RUN；provider_room_id 不写回账号 |
 | AT-043 | 自动解析与人工覆盖并发 | M1-01 | NOT_RUN |
 | AT-044 | 直播取流前守卫 | M1-02 | NOT_RUN |
-| AT-045 | 从已保存 `web_rid` 查询 `web/enter` 并按平台状态取流 | M1-02 | NOT_RUN；POC-03 离线覆盖顺序契约 |
+| AT-045 | 按数字 UID 确认 LIVE 后，由 room_id 经 reflow 解析/校验 `web_rid`，再查询 `web/enter` 取流 | M1-02 | 正式 NOT_RUN；POC-03 真实通过单目标完整链路，OFFLINE/UNKNOWN 不录制 |
 | NFR-01 | 正常授权、网络及平台状态下，开播检测 P95 ≤ 60 秒；动态发现 P95 ≤ 10 分钟 | M5-03 | NOT_RUN |
 | NFR-02 | 正常负载下，直播增量分析目标 30–90 秒；核验异步 | M5-03 | NOT_RUN |
 | NFR-03 | 监控 3–5 位博主，目标支持 5 场同时录制；录制与 AI 故障隔离 | M5-03 | NOT_RUN |

@@ -1,0 +1,96 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-029",
+  "approval_reference": "cap02-uid-status-compare-user-20261214-1543",
+  "authorization": {
+    "starts_at": "2026-12-14T15:43:40+08:00",
+    "ends_at": "2026-12-14T16:43:40+08:00"
+  },
+  "platform": "douyin",
+  "code": {
+    "base_head": "2ded5f5",
+    "working_tree_diagnostics_included": true,
+    "offline_pytest_passed": 170,
+    "offline_pytest_skipped": 5,
+    "final_design_validation": "PASS"
+  },
+  "image": {
+    "tag": "finintel-poc03:uid-status-compare-20261214-1543",
+    "manifest_digest": "sha256:a51851d52f43ca16ea19434bc2c09da625861f1594657fe28e50a4e1603b6a3d",
+    "architecture": "linux/arm64"
+  },
+  "security": {
+    "packages": 751,
+    "critical": 0,
+    "high": 0,
+    "medium": 240,
+    "low": 17,
+    "critical_high_gate": "PASS",
+    "all_severity_zero": false
+  },
+  "login": {
+    "first_target_qr_scan": "SUCCEEDED",
+    "second_target_session_reuse": true,
+    "second_target_qr_scan": false,
+    "auth_preflight": "VALID",
+    "qr_deleted": true
+  },
+  "live_target": {
+    "sec_uid": "MS4wLjABAAAAhpDK50pfcIShQI4EYJX83cuNqLX8HCPycKsG4DMN-po",
+    "platform_user_id": "74907973890",
+    "identity_state": "VERIFIED",
+    "provider_state": "LIVE",
+    "provider_room_id": "7719020248250288950",
+    "reflow_status": 2,
+    "web_rid": "434577089759",
+    "authenticated_context": {
+      "classification": "EXPECTED_USER_PRESENT",
+      "live_status": 1,
+      "room_id_present": true
+    },
+    "without_login_storage_state": {
+      "classification": "EXPECTED_USER_PRESENT",
+      "live_status": 1,
+      "room_id_present": true
+    },
+    "cookie_context_match": true,
+    "reflow_identity_match": true
+  },
+  "offline_target": {
+    "sec_uid": "MS4wLjABAAAAz-Nssy-G6nNshJODTK3VpEpjWsH1pMHODDPexGS5K-D6EAo5iASK_qCGRb7M5Rbe",
+    "platform_user_id": "1842377753107949",
+    "identity_state": "VERIFIED",
+    "status_result": "TARGET_ABSENT",
+    "provider_state": "UNKNOWN",
+    "status_code": 0,
+    "data_shape": "array",
+    "data_group_count": 1,
+    "valid_group_count": 1,
+    "user_live_entry_count": 0,
+    "authenticated_context": {
+      "classification": "TARGET_ABSENT",
+      "expected_user_present": false
+    },
+    "without_login_storage_state": {
+      "classification": "TARGET_ABSENT",
+      "expected_user_present": false
+    },
+    "cookie_context_match": true,
+    "reflow_executed": false,
+    "web_rid": null
+  },
+  "interpretation": {
+    "schema_change_observed": false,
+    "login_cookie_empty_response_reproduced": false,
+    "target_absent_likely_means_offline": true,
+    "provider_state_mapping_changed_at_run_time": false,
+    "approved_follow_up_mapping": "OFFLINE",
+    "approved_decision": "ADR-030"
+  },
+  "recording": {
+    "web_enter_executed": false,
+    "hls_recorded": false,
+    "media_files": 0
+  },
+  "status": "PASS_DIAGNOSTIC_ADR_030_ACCEPTED"
+}

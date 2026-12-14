@@ -1,0 +1,17 @@
+{
+  "approval_reference": "cap02-monitor-douyin-user-20261214-1650",
+  "auth_verified_by": "official_web_session_and_profile_page",
+  "checked_at": "2026-12-14T08:59:08.269818+00:00",
+  "credential_usable": true,
+  "credential_values_logged": false,
+  "identity_label": "牛栏山",
+  "live_provider_state": "NOT_QUERIED",
+  "platform": "douyin",
+  "platform_creator_id": "MS4wLjABAAAAelMsu1EshPk5gR0UbKDR_P3E-eDb4LcxmXyCys66Y9c",
+  "session": {
+    "auth_source": "STORED",
+    "qr_scan_used": false,
+    "state_reused": true
+  },
+  "status": "VALID"
+}

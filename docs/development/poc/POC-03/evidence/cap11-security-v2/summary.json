@@ -1,0 +1,74 @@
+{
+  "acceptance_id": "CAP-11",
+  "generated_at": "2026-12-14T16:22:40+08:00",
+  "scope": "OFFLINE_DNS_PIN_LOCAL_CHROMIUM_PROXY",
+  "status": "PARTIAL_PASS",
+  "real_platform_access_this_increment": false,
+  "checks": {
+    "short_link_https_pinned_transport": "PASS_OFFLINE",
+    "short_link_no_automatic_redirect_following": "PASS_OFFLINE",
+    "short_link_no_stored_credentials": "PASS_OFFLINE",
+    "mixed_public_private_address_rejection": "PASS_OFFLINE",
+    "chromium_controlled_egress_proxy": "PASS_LOCAL_CONTAINER",
+    "chromium_dns_rebinding_end_to_end": "PASS_LOCAL_CONTAINER",
+    "real_short_link_redirect_chain": "NOT_TESTED",
+    "real_403_permission_denied": "NOT_REQUIRED_PER_ADR_032_PUBLIC_TARGET_SCOPE",
+    "image_high_critical_findings": 0,
+    "linux_amd64": "NOT_TESTED",
+    "target_deployment_network": "NOT_TESTED"
+  },
+  "tests": {
+    "host_ruff": {
+      "command": ".venv/bin/ruff check finintel_poc03 tests",
+      "exit_code": 0
+    },
+    "host_ruff_format": {
+      "command": ".venv/bin/ruff format --check finintel_poc03 tests",
+      "exit_code": 0,
+      "result": "53 files already formatted"
+    },
+    "host_mypy": {
+      "command": ".venv/bin/mypy",
+      "exit_code": 0,
+      "result": "no issues in 53 source files"
+    },
+    "host_cap11_pytest": {
+      "command": ".venv/bin/pytest -q tests/test_cap11_check.py tests/test_egress_security.py tests/test_capture_security.py tests/test_links.py",
+      "exit_code": 0,
+      "passed": 24,
+      "skipped": 2,
+      "subtests_passed": 7
+    },
+    "host_pytest": {
+      "command": ".venv/bin/pytest -q",
+      "exit_code": 0,
+      "passed": 201,
+      "skipped": 7,
+      "subtests_passed": 15
+    },
+    "offline_container": {
+      "command": "./scripts/poc03_offline_check.sh /private/tmp/finintel-poc03-cap11-dns-pin-final4-20261214",
+      "exit_code": 0,
+      "network": "none",
+      "read_only_root": true,
+      "uid": 10001,
+      "gid": 10001,
+      "passed": 208,
+      "subtests_passed": 15
+    },
+    "image_security": {
+      "command": "./scripts/poc03_stage_b_security_gate.sh /private/tmp/finintel-poc03-cap11-dns-pin-security-final3-20261214",
+      "exit_code": 0,
+      "image_id": "sha256:9972443d8698a5d7ae38b78c3aca2e069c6bea624f261d89bbfd09f018ff9e79",
+      "platform": "linux/arm64",
+      "packages_indexed": 751,
+      "high_critical_findings": 0
+    }
+  },
+  "limitations": [
+    "Real Bilibili and Douyin short-link redirects remain untested until a new explicit authorization window.",
+    "Real Chromium platform background networking has not been exercised after the proxy change.",
+    "linux/amd64 and target deployment-network behavior remain untested.",
+    "ADR-032 removes real permission denial as an acceptance gate because the business monitors only public targets; offline failure semantics remain required."
+  ]
+}

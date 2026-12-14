@@ -14,6 +14,17 @@ ADR-023 将抖音直播取流改为加密 Cookie 加本地 `a_bogus` 的纯 HTTP
 ADR-024 将 B站全部 Opus 对 Adapter 调用方统一归一为图文，历史专栏形态保存在来源元数据。
 ADR-027 将抖音房间绑定与开播判断拆成两阶段：先从 `sec_uid` 主页取得并保存长期
 `web_rid`，再使用该 `web_rid` 查询当前 `web/enter` 状态；状态失败不得清空绑定。
+ADR-028 取消 POC-03 对 B站 Opus `type=1` 历史形态的验收门槛，只动态验收通过 UID
+`2137589551` 最近作品发现的新版图文；`1279068310513647637` 仅作为识别示例。
+ADR-029 将抖音直播改为按数字主播 UID 轮询状态；未开播不要求 `web_rid`，开播后由
+当前 `provider_room_id` 经首方 `reflow` 解析长期 `web_rid`，再进入 `web/enter` 录制。
+ADR-030 根据双目标真实对照，将“结构有效且无目标记录”从 `UNKNOWN` 调整为
+`OFFLINE`；空 `data`、结构损坏和异常仍保持 `UNKNOWN`。
+ADR-031 接受 CAP-11 与 AT-018 的权限拒绝验收边界：真实 403 由 AT-018/M1-01 使用独立
+测试身份验证，CAP-11 继续负责连接地址固定、短链、恶意内容和浏览器会话安全。
+ADR-032 确认业务仅处理公开可访问目标，取消真实 403、独立测试身份和受限目标的验收门槛；
+403 的失败关闭语义继续由离线契约和故障注入保证，真实授权验证使用 401 或平台明确失效率。
+ADR-033 明确不支持平台短链；手动导入只接受规范 HTTPS 直链，短链在产生网络请求前拒绝。
 
 | ADR | 主题 | 状态 |
 |---|---|---|
@@ -43,6 +54,12 @@ ADR-027 将抖音房间绑定与开播判断拆成两阶段：先从 `sec_uid` �
 | [ADR-024](ADR-024.md) | B站 Opus 统一归一为图文 | accepted_poc_changed_real_pending |
 | [ADR-025](ADR-025.md) | 直播间长期标识与仅自动绑定 | accepted_poc_offline_real_pending |
 | [ADR-026](ADR-026.md) | B站与抖音直播统一使用授权 BrowserContext | accepted_poc_changed_real_pending |
-| [ADR-027](ADR-027.md) | 抖音先解析 `web_rid` 再查询开播状态 | accepted_poc_offline_formal_pending |
+| [ADR-027](ADR-027.md) | 抖音先解析 `web_rid` 再查询开播状态 | superseded_partially_by_ADR-029 |
+| [ADR-028](ADR-028.md) | POC-03 仅验收最近发布的新版 B站图文 | accepted |
+| [ADR-029](ADR-029.md) | 抖音按 UID 轮询状态并在开播后解析 `web_rid` | accepted_poc_real_passed_formal_pending |
+| [ADR-030](ADR-030.md) | 抖音 UID 状态无目标记录映射为未开播 | accepted |
+| [ADR-031](ADR-031.md) | CAP-11 与 AT-018 的权限拒绝验收边界 | accepted_partially_superseded_by_ADR-032_and_ADR-033 |
+| [ADR-032](ADR-032.md) | 公开监控范围下取消真实 403 验收门槛 | accepted |
+| [ADR-033](ADR-033.md) | 不支持平台短链导入 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

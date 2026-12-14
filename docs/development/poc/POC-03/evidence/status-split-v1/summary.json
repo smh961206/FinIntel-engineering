@@ -1,0 +1,60 @@
+{
+  "task": "POC-03",
+  "scope": "stage_b3_target_acceptance_status_split",
+  "authorization_reference": "poc03-user-content-20261214-1404",
+  "image": {
+    "tag": "finintel-poc03:status-split-20261214",
+    "platform": "linux/arm64",
+    "digest": "sha256:9d9db5c2df3f241d628acb3ac78343c9eae67bfb8f0598696c84df0440754ae0",
+    "packages": 751,
+    "vulnerabilities": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0
+    }
+  },
+  "checks": {
+    "ruff": "passed",
+    "ruff_format": "passed",
+    "mypy": "passed",
+    "pytest": "140_passed_5_skipped_15_subtests",
+    "pytest_skipped_reason": "host Playwright Chromium unavailable"
+  },
+  "real_runs": {
+    "bilibili": {
+      "target_status": "PASS",
+      "acceptance_status": "PARTIAL_PASS",
+      "identity_matches": true,
+      "recent_publication_count": 5,
+      "recent_kinds": [
+        "VIDEO",
+        "VIDEO",
+        "VIDEO",
+        "VIDEO",
+        "VIDEO"
+      ],
+      "video_detail": true,
+      "part_or_cid": true,
+      "image_text_detail": false,
+      "opus_type_1_normalized_as_image_text": false,
+      "evidence_sha256": "2d0a2fc128279f52f48108786d48fe785c1dbd0896224a2739835670b18de8db"
+    },
+    "douyin": {
+      "target_status": "PASS",
+      "acceptance_status": "PASS",
+      "identity_matches": true,
+      "video_detail": true,
+      "image_text_detail": true,
+      "article_detail": true,
+      "manual_content_requests": 3,
+      "manual_content_completed": 3,
+      "evidence_sha256": "6ec5636a4e002b381ff9fd66a8821dbc8e24a443971b0aab07b30dd27953660d"
+    }
+  },
+  "limitations": [
+    "Raw real-run JSON remains in a local temporary directory and is not committed.",
+    "Formal M2-01 adapter persistence and retry semantics remain out of scope.",
+    "The Bilibili real run did not naturally discover an image-text item in its latest five records."
+  ]
+}

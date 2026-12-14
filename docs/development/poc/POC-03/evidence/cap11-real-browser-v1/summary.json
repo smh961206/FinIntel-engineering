@@ -1,0 +1,57 @@
+{
+  "acceptance_id": "CAP-11",
+  "status": "PASS",
+  "approval_reference": "cap11-browser-bg-20261214-1659",
+  "window": {
+    "start": "2026-12-14T16:59:19+08:00",
+    "end": "2026-12-14T17:59:19+08:00"
+  },
+  "image": {
+    "id": "sha256:16cc8d76f9a7a77a9d3e6b2356801717af32523501e3cf191030e95c4c619648",
+    "platform": "linux/arm64",
+    "post_run_code_equivalent_scan_image": "sha256:db0e7846de7315edf4ca6cfb50ae185a642c3df9edc4a6679dcd3cb7ce11b1da",
+    "post_run_scan_packages": 751,
+    "post_run_scan_high_critical_findings": 0
+  },
+  "bilibili": {
+    "target_matched": true,
+    "publication_count": 5,
+    "target_status": "PASS",
+    "content_acceptance_status": "PASS",
+    "browser_used": true,
+    "browser_egress_proxy": {
+      "resolver_calls": 1,
+      "upstream_connections": 1,
+      "rejected_connections": 0,
+      "relay_errors": 0,
+      "active_pins": 1
+    },
+    "media_files": 0
+  },
+  "douyin": {
+    "target_matched": true,
+    "publication_count": 5,
+    "target_status": "PASS",
+    "content_acceptance_status": "PARTIAL_PASS",
+    "content_partial_reason": "recent publications did not include image-text or article samples",
+    "business_requests": 98,
+    "browser_resources": 894,
+    "media_requests_blocked": 7,
+    "browser_egress_proxy": {
+      "resolver_calls": 43,
+      "upstream_connections": 43,
+      "rejected_connections": 0,
+      "relay_errors": 3,
+      "active_pins": 41
+    },
+    "media_files": 0
+  },
+  "safety": {
+    "qr_files_remaining": 0,
+    "credential_values_logged": false,
+    "platform_write_operations": false,
+    "media_downloaded": false,
+    "captcha_or_drm_bypass": false
+  },
+  "conclusion": "Real platform browser background networking passed through the controlled pinned egress proxy for both targets."
+}

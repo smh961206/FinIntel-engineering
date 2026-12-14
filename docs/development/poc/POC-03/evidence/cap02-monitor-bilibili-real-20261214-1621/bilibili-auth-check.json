@@ -1,0 +1,19 @@
+{
+  "approval_reference": "cap02-monitor-bilibili-user-20261214-1621",
+  "auth_check_redirects": 0,
+  "auth_verified_by": "official_web_nav_api",
+  "checked_at": "2026-12-14T08:23:49.987912+00:00",
+  "credential_usable": true,
+  "credential_values_logged": false,
+  "identity_label": "Catalpa198",
+  "live_provider_state": "NOT_QUERIED",
+  "platform": "bilibili",
+  "platform_creator_id": "179327115",
+  "session": {
+    "auth_source": "QR_SCAN",
+    "initial_state_status": "MISSING",
+    "qr_scan_used": true,
+    "state_reused": false
+  },
+  "status": "VALID"
+}

@@ -5,6 +5,15 @@ repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 poc_root="$repo_root/poc/POC-03"
 output_dir=${1:-"$poc_root/artifacts/stage-b-security"}
 image=${POC03_IMAGE:-finintel-poc03:stage-b}
+platform=${POC03_PLATFORM:-linux/arm64}
+
+case "$platform" in
+  linux/arm64|linux/amd64) ;;
+  *)
+    echo "BLOCKED: unsupported POC03_PLATFORM=$platform" >&2
+    exit 2
+    ;;
+esac
 
 command -v docker >/dev/null 2>&1 || {
   echo "BLOCKED: docker CLI is required" >&2
@@ -24,7 +33,7 @@ mkdir -p "$output_dir"
 output_dir=$(CDPATH= cd -- "$output_dir" && pwd)
 
 docker build \
-  --platform linux/arm64 \
+  --platform "$platform" \
   --pull=false \
   --file "$poc_root/container/Dockerfile" \
   --tag "$image" \

@@ -30,6 +30,36 @@ def _douyin_post(*items: dict[str, object], cursor: int = 100) -> dict[str, obje
     }
 
 
+def test_stage_b3_separates_target_status_from_acceptance_status() -> None:
+    target_status, acceptance_status = stage_b3._target_and_acceptance_status(
+        True,
+        target_evidence={
+            "publication_list": True,
+            "content_detail": True,
+        },
+        acceptance_evidence={
+            "publication_list": True,
+            "video_detail": True,
+            "new_image_text_discovered": False,
+            "image_text_detail": False,
+        },
+    )
+
+    assert target_status == "PASS"
+    assert acceptance_status == "PARTIAL_PASS"
+
+
+def test_stage_b3_identity_mismatch_fails_both_status_scopes() -> None:
+    target_status, acceptance_status = stage_b3._target_and_acceptance_status(
+        False,
+        target_evidence={"publication_list": True},
+        acceptance_evidence={"publication_list": True},
+    )
+
+    assert target_status == "FAIL"
+    assert acceptance_status == "FAIL"
+
+
 def test_extract_douyin_publications_deduplicates_and_classifies() -> None:
     meter = RequestMeter()
     video = {
@@ -536,6 +566,8 @@ def test_bilibili_collection_uses_submission_video_and_opus_feeds(
     assert result["publications"][0]["canonical_url"] == "https://www.bilibili.com/video/BV1"
     assert result["publications"][0]["image_hosts"] == ["i0.hdslb.com"]
     assert "token=secret" not in json.dumps(result)
+    assert result["recent_image_text"]["publication_id"] == "opus-image"
+    assert "older-opus" not in {item["publication_id"] for item in result["publications"]}
     assert result["endpoint_paths"] == [
         "/x/space/wbi/arc/search",
         "/x/polymer/web-dynamic/v1/opus/feed/space",
@@ -648,7 +680,7 @@ def test_stage_b3_requires_encrypted_storage_state_reuse(
         credential_id="credential-1",
         key_id="poc03-stage-b-v1",
         key=key,
-    ).save({"cookies": [{"name": "sessionid", "value": "secret"}]})
+    ).save({"cookies": [{"name": "sessionid", "value": "secret", "domain": ".douyin.com"}]})
     restored: list[dict[str, Any]] = []
     run = StageB3Run(
         platform=Platform.DOUYIN,
@@ -1024,7 +1056,12 @@ def test_stage_b3_auth_failure_writes_unknown_provider_evidence(
         credential_id="credential-1",
         key_id="poc03-stage-b-v1",
         key=key,
-    ).save({"cookies": [], "origins": []})
+    ).save(
+        {
+            "cookies": [{"name": "SESSDATA", "value": "reused", "domain": ".bilibili.com"}],
+            "origins": [],
+        }
+    )
     run = StageB3Run(
         platform=Platform.BILIBILI,
         target_url="https://space.bilibili.com/8739477",

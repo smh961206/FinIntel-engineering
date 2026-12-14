@@ -4,7 +4,8 @@
 - 执行代码：`stage_b2.py --mode auth`
 - 离线测试：`107 passed, 5 skipped, 15 subtests passed`
 - 真实验证：两平台 Web 会话撤销、旧状态阻断、重新扫码恢复均通过
-- 未单独验证：自然计时到期；真实 403 由 CAP-11/AT-018 跟踪
+- 未单独验证：自然计时到期
+- 403 边界：ADR-032 确认业务只处理公开目标，真实 403 不作为门槛，失败关闭由离线测试保证
 
 ## 验收目标
 
@@ -16,7 +17,7 @@
 4. 新容器可以恢复并重新验证身份；
 5. 平台会话过期或被撤销后返回 `AUTH_EXPIRED`；
 6. 授权失效时直播状态保持 `UNKNOWN`，不得误判 `OFFLINE`；
-7. 403 等权限不足映射为 `PERMISSION_DENIED`；
+7. 403 等权限不足由离线测试映射为 `PERMISSION_DENIED`，真实平台不构造受限目标；
 8. 重新扫码生成新状态后可恢复访问；
 9. 旧状态不能覆盖重新授权后的新状态；
 10. 证据、日志和能力矩阵逐项记录。
@@ -28,16 +29,19 @@
 - 两平台真实扫码；
 - 加密 Storage State；
 - 新容器恢复并校验登录身份；
+- 两平台平台侧 Web 会话撤销、失效阻断和重新扫码恢复；
 - 认证预检与 `AUTH_EXPIRED/PERMISSION_DENIED` 离线测试；
 - 登录凭证与目标账号分离；
 - 日志中未出现 Cookie 或密钥。
 
-尚未通过：
+不属于 POC-03 当前完成门槛：
 
-- 平台侧真实撤销或自然过期；
-- 真实 403/权限拒绝；
-- 撤销后的重新扫码与恢复；
-- 旧状态防覆盖的实机证据。
+- 自然计时到期（主动撤销已验证同一 `AUTH_EXPIRED` 失败路径）；
+- 正式 M1 credential revision/CAS 和数据库并发防覆盖证据。
+
+收口结论：主动撤销、失效阻断、重新扫码恢复和 POC 会话复用证据已满足 CAP-01 的
+`ACTIVE_REVOCATION_AND_REAUTH_SCOPE`，POC-03 记为 `PASS`；自然过期与正式 CAS 在
+M1-01 继续验证。
 
 ## 推荐测试身份
 
@@ -117,12 +121,8 @@ scripts/poc03_stage_b2_run.sh auth \
 随后运行一次 `bind`，仍应得到 `AUTH_EXPIRED` 和 `provider_state=UNKNOWN`，不得返回
 `OFFLINE`。
 
-若有安全授权的无权内容，可单独验证 403：
-
-- `status=PERMISSION_DENIED`
-- `credential_usable=false`
-- `permission_review=true`
-- 不得覆盖有效登录状态为用户主动撤销。
+ADR-032 不要求构造无权内容或真实 403。离线测试必须证明
+`status=PERMISSION_DENIED`、`permission_review=true`、不触发扫码、不判下播且不覆盖旧密文。
 
 ### 6. 重新扫码
 
@@ -148,4 +148,5 @@ M1 正式实现使用 credential revision/CAS。
 ## 通过条件
 
 所有输出只包含状态、时间、身份标签、请求 ID 和错误码，不包含 Cookie、二维码、密钥或
-带签名 URL。完成后 CAP-01 可从 `PARTIAL_PASS` 改为 `PASS`。
+带签名 URL。上述 POC 范围证据已齐备，因此 CAP-01 为 `PASS`；产品级并发和自然到期
+仍由 M1-01 追踪。

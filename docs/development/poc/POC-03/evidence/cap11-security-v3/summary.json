@@ -1,0 +1,93 @@
+{
+  "acceptance_id": "CAP-11",
+  "generated_at": "2026-12-14T16:46:39+08:00",
+  "scope": "NO_SHORT_LINK_CANONICAL_ONLY_CHROMIUM_PINNED_PROXY",
+  "status": "PASS",
+  "real_platform_access_this_increment": false,
+  "checks": {
+    "canonical_link_parsing": "PASS_OFFLINE",
+    "bilibili_short_link": "UNSUPPORTED_BEFORE_NETWORK",
+    "douyin_short_link": "UNSUPPORTED_BEFORE_NETWORK",
+    "mixed_public_private_address_rejection": "PASS_OFFLINE",
+    "chromium_controlled_egress_proxy": "PASS_LOCAL_CONTAINER",
+    "chromium_http_dns_rebinding": "PASS_LOCAL_CONTAINER",
+    "chromium_https_connect_dns_rebinding": "PASS_LOCAL_CONTAINER",
+    "real_platform_background_network": "PASS_BILIBILI_AND_DOUYIN",
+    "real_403_permission_denied": "NOT_REQUIRED_PER_ADR_032_PUBLIC_TARGET_SCOPE",
+    "linux_amd64": "PASS_EMULATED_QEMU_CONTAINER_AND_IMAGE_SCAN",
+    "target_deployment_network": "PASS_CURRENT_DOCKER_DESKTOP_MACOS_ARM64_BRIDGE",
+    "image_high_critical_findings": 0
+  },
+  "tests": {
+    "host_ruff": {
+      "command": ".venv/bin/ruff check finintel_poc03 tests",
+      "exit_code": 0
+    },
+    "host_ruff_format": {
+      "command": ".venv/bin/ruff format --check finintel_poc03 tests",
+      "exit_code": 0,
+      "result": "51 files already formatted"
+    },
+    "host_mypy": {
+      "command": ".venv/bin/mypy",
+      "exit_code": 0,
+      "result": "no issues in 51 source files"
+    },
+    "host_cap11_pytest": {
+      "command": ".venv/bin/pytest -q tests/test_links.py tests/test_capture_security.py tests/test_egress_security.py",
+      "exit_code": 0,
+      "passed": 15,
+      "skipped": 2,
+      "subtests_passed": 9
+    },
+    "host_pytest": {
+      "command": ".venv/bin/pytest -q",
+      "exit_code": 0,
+      "passed": 199,
+      "skipped": 7,
+      "subtests_passed": 17
+    },
+    "offline_container": {
+      "command": "POC03_IMAGE=finintel-poc03:cap11-browser-final-20261214 ./scripts/poc03_offline_check.sh /private/tmp/finintel-poc03-cap11-browser-final-offline-20261214",
+      "exit_code": 0,
+      "network": "none",
+      "read_only_root": true,
+      "uid": 10001,
+      "gid": 10001,
+      "passed": 206,
+      "subtests_passed": 17
+    },
+    "image_security": {
+      "command": "POC03_IMAGE=finintel-poc03:cap11-browser-final-20261214 ./scripts/poc03_stage_b_security_gate.sh /private/tmp/finintel-poc03-cap11-browser-final-security-20261214",
+      "exit_code": 0,
+      "image_id": "sha256:db0e7846de7315edf4ca6cfb50ae185a642c3df9edc4a6679dcd3cb7ce11b1da",
+      "platform": "linux/arm64",
+      "packages_indexed": 751,
+      "high_critical_findings": 0
+    },
+    "linux_amd64_evidence": {
+      "path": "docs/development/poc/POC-03/evidence/cap11-amd64-v1/",
+      "status": "PASS_EMULATED",
+      "target_platform": "linux/amd64",
+      "docker_host_platform": "linux/arm64"
+    },
+    "target_environment_evidence": {
+      "path": "docs/development/poc/POC-03/evidence/target-environment-v1/",
+      "status": "PASS_CURRENT_TARGET_MACHINE_SCOPE",
+      "docker_network": "bridge",
+      "dns_and_tls": "PASS_NON_PLATFORM_PROBE",
+      "uid_gid_volume_write": "PASS"
+    },
+    "real_browser_evidence": {
+      "path": "docs/development/poc/POC-03/evidence/cap11-real-browser-v1/",
+      "status": "PASS",
+      "bilibili": "PASS",
+      "douyin_target_and_network": "PASS",
+      "media_files": 0
+    }
+  },
+  "limitations": [
+    "Native linux/amd64 performance, 72-hour stability, disk-full and Spool backpressure remain CAP-12/M5 work.",
+    "Short links are unsupported by product decision ADR-033 and are rejected before network access."
+  ]
+}

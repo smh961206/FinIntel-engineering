@@ -1,0 +1,35 @@
+{
+  "acceptance_id": "CAP-11",
+  "check": "linux_amd64_compatibility",
+  "generated_at": "2026-12-14T17:12:36+08:00",
+  "status": "PASS_EMULATED",
+  "target_platform": "linux/amd64",
+  "docker_host_platform": "linux/arm64",
+  "execution_mode": "QEMU_EMULATION",
+  "real_platform_access": false,
+  "tests": {
+    "offline_container": {
+      "command": "POC03_PLATFORM=linux/amd64 POC03_IMAGE=finintel-poc03:amd64-final ./scripts/poc03_offline_check.sh /private/tmp/finintel-poc03-cap11-real-final-amd64-20261214",
+      "exit_code": 0,
+      "network": "none",
+      "read_only_root": true,
+      "uid": 10001,
+      "gid": 10001,
+      "passed": 206,
+      "subtests_passed": 17
+    },
+    "image_security": {
+      "command": "POC03_PLATFORM=linux/amd64 POC03_IMAGE=finintel-poc03:amd64-final ./scripts/poc03_stage_b_security_gate.sh /private/tmp/finintel-poc03-cap11-real-final-amd64-security-20261214",
+      "exit_code": 0,
+      "image_id": "sha256:a1029294cb1a5f19b8709e6c99e6d588449b1bf72f7b07f90adb7af1d87e7d8c",
+      "platform": "linux/amd64",
+      "packages_indexed": 756,
+      "high_critical_findings": 0
+    }
+  },
+  "limitations": [
+    "The amd64 container ran under QEMU emulation on an arm64 Docker host.",
+    "Native amd64 performance, long-duration stability and target deployment-network behavior remain untested.",
+    "No real platform browser background-network test was performed."
+  ]
+}

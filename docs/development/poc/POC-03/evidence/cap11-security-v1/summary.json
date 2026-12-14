@@ -1,0 +1,72 @@
+{
+  "acceptance_id": "CAP-11",
+  "generated_at": "2026-12-14T15:24:00+08:00",
+  "scope": "OFFLINE_CONTROLS_EXISTING_REAL_REVOCATION_CURRENT_IMAGE_SCAN",
+  "status": "PARTIAL_PASS",
+  "real_platform_access_this_increment": false,
+  "checks": {
+    "short_link_ssrf_policy": "PASS_OFFLINE",
+    "short_link_real_redirect_chain": "NOT_TESTED",
+    "storage_state_platform_scope": "PASS_OFFLINE",
+    "credential_log_redaction": "PASS_OFFLINE_AND_EXISTING_REAL_LOGS",
+    "browser_context_isolation": "PASS_OFFLINE_CONTAINER",
+    "browser_dns_rebinding_end_to_end": "NOT_TESTED",
+    "malicious_media_decode_rejection": "PASS_OFFLINE",
+    "platform_write_operations": "ABSENT_BY_STATIC_GATE",
+    "authorization_revocation": "PASS_EXISTING_REAL_CAP_01_SCOPE",
+    "real_permission_denied": "NOT_TESTED",
+    "image_high_critical_findings": 0
+  },
+  "tests": {
+    "ruff": {
+      "command": ".venv/bin/ruff check .",
+      "exit_code": 0
+    },
+    "ruff_format": {
+      "command": ".venv/bin/ruff format --check finintel_poc03 tests",
+      "exit_code": 0,
+      "result": "46 files already formatted"
+    },
+    "mypy": {
+      "command": ".venv/bin/mypy",
+      "exit_code": 0,
+      "result": "no issues in 46 source files"
+    },
+    "cap11_pytest": {
+      "command": ".venv/bin/pytest -q tests/test_capture_security.py",
+      "exit_code": 0,
+      "passed": 14
+    },
+    "host_pytest": {
+      "command": ".venv/bin/pytest -q",
+      "exit_code": 0,
+      "passed": 163,
+      "skipped": 5,
+      "subtests_passed": 15
+    },
+    "offline_container": {
+      "command": "./scripts/poc03_offline_check.sh /private/tmp/finintel-poc03-cap11-offline-final2-20261214",
+      "exit_code": 0,
+      "network": "none",
+      "read_only_root": true,
+      "uid": 10001,
+      "gid": 10001,
+      "passed": 168,
+      "subtests_passed": 15
+    },
+    "image_security": {
+      "command": "./scripts/poc03_stage_b_security_gate.sh /private/tmp/finintel-poc03-cap11-security-final2-20261214",
+      "exit_code": 0,
+      "image_id": "sha256:8fcebf4f794fcaf29a5a80b630eec5a3610440615be29619530e0ea30270d30d",
+      "platform": "linux/arm64",
+      "packages_indexed": 751,
+      "high_critical_findings": 0
+    }
+  },
+  "blocked": [
+    "A real permission-denied target with an independently revocable identity is not authorized.",
+    "The previous real test window ended at 2026-12-14T12:47:00+08:00 and must not be reused.",
+    "Chromium BrowserContext DNS resolution after preflight is not proven to be pinned to the validated address.",
+    "linux/amd64 and long-duration deployment-network behavior remain later gates."
+  ]
+}

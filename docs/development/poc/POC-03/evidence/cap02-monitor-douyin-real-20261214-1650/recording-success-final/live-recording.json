@@ -1,0 +1,257 @@
+{
+  "approval_reference": "cap02-monitor-douyin-user-20261214-1650",
+  "audio_tasks": [
+    {
+      "channels": 1,
+      "completed_at": "2026-12-14T09:38:55.034449+00:00",
+      "duration_s": 30.336,
+      "intermediate_segment_seconds": 6,
+      "kind": "poc03_local_pcm16_task",
+      "path": "/media/capture-20261214T093815Z-a221f44e/audio/audio-00000-00004.wav",
+      "provider_called": false,
+      "sample_count": 485376,
+      "sample_rate": 16000,
+      "sample_width_bytes": 2,
+      "sequence_end": 4,
+      "sequence_start": 0,
+      "sha256": "6de493a1dfab5063df2f84dc8abeda4a20d3e2ca41e3e71d931f76e4a57fe340",
+      "size_bytes": 970830,
+      "source_paths": [
+        "/media/capture-20261214T093815Z-a221f44e/spool/spool-00000.ts",
+        "/media/capture-20261214T093815Z-a221f44e/spool/spool-00001.ts",
+        "/media/capture-20261214T093815Z-a221f44e/spool/spool-00002.ts",
+        "/media/capture-20261214T093815Z-a221f44e/spool/spool-00003.ts",
+        "/media/capture-20261214T093815Z-a221f44e/spool/spool-00004.ts"
+      ],
+      "task_id": "f7d3abc5b0b9949e3bfa5a9fc8bfef8c"
+    },
+    {
+      "channels": 1,
+      "completed_at": "2026-12-14T09:39:17.457187+00:00",
+      "duration_s": 25.984,
+      "intermediate_segment_seconds": 6,
+      "kind": "poc03_local_pcm16_task",
+      "path": "/media/capture-20261214T093815Z-a221f44e/audio/audio-00005-00009.wav",
+      "provider_called": false,
+      "sample_count": 415744,
+      "sample_rate": 16000,
+      "sample_width_bytes": 2,
+      "sequence_end": 9,
+      "sequence_start": 5,
+      "sha256": "55736589904b39793a882bd17a6734fdb04d83e5e72f77f226d25c64832934a3",
+      "size_bytes": 831566,
+      "source_paths": [
+        "/media/capture-20261214T093815Z-a221f44e/spool/spool-00005.ts",
+        "/media/capture-20261214T093815Z-a221f44e/spool/spool-00006.ts",
+        "/media/capture-20261214T093815Z-a221f44e/spool/spool-00007.ts",
+        "/media/capture-20261214T093815Z-a221f44e/spool/spool-00008.ts",
+        "/media/capture-20261214T093815Z-a221f44e/spool/spool-00009.ts"
+      ],
+      "task_id": "39b41e1b67e838310e025f6132395562"
+    }
+  ],
+  "audio_worker_errors": [],
+  "capture_cleanup": {
+    "delete_after_hours": 24,
+    "media_root": "/media/capture-20261214T093815Z-a221f44e",
+    "policy": "retain_local_media_for_24_hours_after_user_review"
+  },
+  "checks": {
+    "audio_16khz_mono_pcm16": true,
+    "audio_regular_30s_segments": true,
+    "audio_worker_errors_absent": true,
+    "ffmpeg_transport_exit_ok": true,
+    "media_telemetry_recorded": true,
+    "segmenter_exit_code_zero": true,
+    "single_local_ffmpeg_upstream": true,
+    "spool_six_second_boundaries": true,
+    "video_keyframes_and_full_decode": true,
+    "video_segments_present": true,
+    "video_stream_copy_60s_boundaries": true
+  },
+  "completed_at": "2026-12-14T09:39:18.438407+00:00",
+  "controlled_duration_stop": true,
+  "elapsed_s": 62.06579715300177,
+  "external_asr_called": false,
+  "ffmpeg_exit_code": 255,
+  "platform_source_host": "pull-x3-f5-hls.douyincdn.com",
+  "recording_duration_limit_s": 60,
+  "remote_media_url_logged": false,
+  "request_telemetry": {
+    "accepted_loopback_connections": 14,
+    "active_source_ordinal": 0,
+    "bytes_transmitted": 1267699,
+    "completed_loopback_connections": 14,
+    "error_type": null,
+    "hls_playlist_requests": 14,
+    "hls_resources": 14,
+    "hls_segment_requests": 14,
+    "host_allowlist": null,
+    "max_concurrent_loopback_connections": 1,
+    "redirect_count": 0,
+    "relay_mode": "HLS",
+    "remote_media_url_logged": false,
+    "remote_requests": 28,
+    "request_limits": null,
+    "sequential_reconnects": 13,
+    "single_upstream_ok": true,
+    "source_candidate_count": 1,
+    "source_host": "pull-x3-f5-hls.douyincdn.com"
+  },
+  "segmenter_exit_code": 0,
+  "single_upstream": {
+    "accepted_loopback_connections": 14,
+    "active_source_ordinal": 0,
+    "bytes_transmitted": 1267699,
+    "completed_loopback_connections": 14,
+    "error_type": null,
+    "hls_playlist_requests": 14,
+    "hls_resources": 14,
+    "hls_segment_requests": 14,
+    "host_allowlist": null,
+    "max_concurrent_loopback_connections": 1,
+    "redirect_count": 0,
+    "relay_mode": "HLS",
+    "remote_media_url_logged": false,
+    "remote_requests": 28,
+    "request_limits": null,
+    "sequential_reconnects": 13,
+    "single_upstream_ok": true,
+    "source_candidate_count": 1,
+    "source_host": "pull-x3-f5-hls.douyincdn.com"
+  },
+  "source_capture": {
+    "file_name": "capture.mkv",
+    "sha256": "7a6a625c7a459c68ee53c91d25212ce98aea317238425fff32be522ac7bb3205",
+    "size_bytes": 931136
+  },
+  "spool_segments": [
+    {
+      "duration_s": 6.4983,
+      "file_name": "spool-00000.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 6.493556,
+      "reported_start_s": 0.0,
+      "sequence": 0,
+      "sha256": "384b45b8332b72bfbfce80fc6788a4f53d38e2eb7fc25ca36435548c9498fc87",
+      "size_bytes": 144196
+    },
+    {
+      "duration_s": 6.515333,
+      "file_name": "spool-00001.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 12.995556,
+      "reported_start_s": 6.497,
+      "sequence": 1,
+      "sha256": "edf11b7ddd5d6a7f820efd54fb4049b152523b825c74e35dbc36a2af34a90550",
+      "size_bytes": 144948
+    },
+    {
+      "duration_s": 6.5013,
+      "file_name": "spool-00002.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 19.495556,
+      "reported_start_s": 12.999,
+      "sequence": 2,
+      "sha256": "a44fb3bdba0b59ede98c16097f9e8a0498bd824ba079bfbee215bdd7c0ec45b7",
+      "size_bytes": 141000
+    },
+    {
+      "duration_s": 6.5063,
+      "file_name": "spool-00003.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 26.001556,
+      "reported_start_s": 19.5,
+      "sequence": 3,
+      "sha256": "213eb0b94665c77e4190f2d4b48342affe1451405186e6a9afa1eb605d4be9d0",
+      "size_bytes": 152656
+    },
+    {
+      "duration_s": 4.3363,
+      "file_name": "spool-00004.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 30.338556,
+      "reported_start_s": 26.007,
+      "sequence": 4,
+      "sha256": "47dd7958044a4a6b26fe4048f3fe27616a6161bf9e1c2c134f56920f9227d33e",
+      "size_bytes": 103024
+    },
+    {
+      "duration_s": 6.4983,
+      "file_name": "spool-00005.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 36.834556,
+      "reported_start_s": 30.341,
+      "sequence": 5,
+      "sha256": "1c7eb4ba0b7c7bc0acef483fd215132faaa4ff73948f0e783e724adedd4f5dec",
+      "size_bytes": 152656
+    },
+    {
+      "duration_s": 6.4993,
+      "file_name": "spool-00006.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 43.334556,
+      "reported_start_s": 36.84,
+      "sequence": 6,
+      "sha256": "e487a7ca65c776dd7226c433256e36116ec7ad1113bd62740e59bea5ac131bfc",
+      "size_bytes": 142316
+    },
+    {
+      "duration_s": 6.5073,
+      "file_name": "spool-00007.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 49.839556,
+      "reported_start_s": 43.337,
+      "sequence": 7,
+      "sha256": "6ee75204ce05726232c577a52d9081616d8aec14e9cc49d6ebcaaf8889de0a89",
+      "size_bytes": 141752
+    },
+    {
+      "duration_s": 4.3333,
+      "file_name": "spool-00008.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 54.171556,
+      "reported_start_s": 49.843,
+      "sequence": 8,
+      "sha256": "b95fa0ab49f0491d66c58e743eb5e3b9bd3b50110d51f8c38fb6ce792774fc66",
+      "size_bytes": 94188
+    },
+    {
+      "duration_s": 2.1653,
+      "file_name": "spool-00009.ts",
+      "probe_exit_code": 0,
+      "reported_end_s": 56.336556,
+      "reported_start_s": 54.176,
+      "sequence": 9,
+      "sha256": "2057ad9933721142cd25d3169225cf90a7b81291c4e273326b709786db8a9879",
+      "size_bytes": 47376
+    }
+  ],
+  "status": "PASS",
+  "video_segments": [
+    {
+      "audio_channels": 2,
+      "audio_codec": "aac",
+      "audio_sample_rate_hz": "48000",
+      "decode_exit_code": 0,
+      "detail_paths": {
+        "decode": "/output/ffprobe/video-00000.decode.log",
+        "ffprobe": "/output/ffprobe/video-00000.ffprobe.json",
+        "packets": "/output/ffprobe/video-00000.packets.json"
+      },
+      "duration_s": 56.362,
+      "file_name": "video-00000.mkv",
+      "first_pts_s": 0.0,
+      "frame_rate": "18/1",
+      "height": 1280,
+      "keyframe_start": true,
+      "last_pts_s": 56.281,
+      "packet_probe_exit_code": 0,
+      "probe_exit_code": 0,
+      "sha256": "ba691faf58e80fd7efbdab0a1421a3d20a508e5c197a00f133d4ac3f9d19c363",
+      "size_bytes": 930825,
+      "video_codec": "h264",
+      "width": 720
+    }
+  ]
+}

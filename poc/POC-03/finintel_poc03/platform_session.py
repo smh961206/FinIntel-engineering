@@ -20,6 +20,7 @@ from playwright.sync_api import BrowserContext, Page, sync_playwright
 from segno import make as make_qr
 
 from .auth import EncryptedStorageStateStore
+from .capture_security import scope_storage_state
 from .models import ErrorCode, Platform, PlatformError
 
 KEY_ID = "poc03-stage-b-v1"
@@ -184,6 +185,13 @@ def ensure_authorized_session(
             initial_status = SessionStateStatus.MISSING
             stored_state = None
         if stored_state is not None:
+            scoped_stored = scope_storage_state(run.platform, stored_state)
+            if not scoped_stored.has_platform_state:
+                initial_status = SessionStateStatus.UNREADABLE
+                stored_state = None
+            else:
+                stored_state = scoped_stored.state
+        if stored_state is not None:
             try:
                 auth = validate()
             except PlatformError as exc:
@@ -222,9 +230,17 @@ def ensure_authorized_session(
         # EncryptedStorageStateStore.save is atomic and only runs after a complete QR flow.
         # A failed or abandoned scan therefore leaves the prior file intact.
         store = _store(run)
-        store.save(authorization.storage_state)
+        scoped_authorization = scope_storage_state(run.platform, authorization.storage_state)
+        if not scoped_authorization.has_platform_state:
+            raise PlatformError(
+                ErrorCode.AUTH_EXPIRED,
+                f"{run.platform.value} authorization returned no in-scope session state",
+                retryable=False,
+            )
+        scoped_state = scoped_authorization.state
+        store.save(scoped_state)
         try:
-            persisted_state = store.load()
+            persisted_state = scope_storage_state(run.platform, store.load()).state
             auth = validate()
         except Exception:
             _restore_previous_state(state_file, previous_state)

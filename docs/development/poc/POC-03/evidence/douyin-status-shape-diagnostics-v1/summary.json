@@ -1,0 +1,43 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-029",
+  "scope": "douyin_status_shape_diagnostics",
+  "real_platform_access": false,
+  "status_response_diagnostics": {
+    "redacted_fields_only": true,
+    "raw_response_retained": false,
+    "classifications": [
+      "EXPECTED_USER_PRESENT",
+      "TARGET_ABSENT",
+      "STRUCTURE_INVALID"
+    ],
+    "target_absent_error_code": "TARGET_ABSENT",
+    "target_absent_provider_state": "UNKNOWN"
+  },
+  "cookie_context_comparison": {
+    "enabled_by": "POC03_DOUYIN_STATUS_COOKIE_COMPARE=1",
+    "status_endpoint": true,
+    "reflow_endpoint": true,
+    "login_storage_state_omitted_in_comparison_context": true,
+    "raw_cookie_or_payload_retained": false
+  },
+  "checks": {
+    "ruff": "passed",
+    "ruff_format": "passed",
+    "mypy_strict": "passed",
+    "final_design_static_validation": "passed",
+    "pytest_passed": 170,
+    "pytest_skipped": 5,
+    "subtests_passed": 15
+  },
+  "next_real_run": {
+    "authorization_required": true,
+    "required_controls": [
+      "known_live_target",
+      "explicitly_offline_target"
+    ],
+    "cookie_context_comparison_recommended": true,
+    "offline_inference_from_target_absent": false
+  },
+  "status": "STATUS_SHAPE_DIAGNOSTICS_PASSED_REAL_COMPARISON_PENDING"
+}

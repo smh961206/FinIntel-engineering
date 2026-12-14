@@ -1,0 +1,47 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-029",
+  "scope": "douyin_uid_status_first_offline",
+  "real_platform_access": false,
+  "flow": [
+    "profile_sec_uid_to_numeric_uid",
+    "uid_live_status",
+    "live_room_id",
+    "room_reflow",
+    "verified_web_rid",
+    "web_enter",
+    "record"
+  ],
+  "offline_web_rid_optional": true,
+  "cached_web_rid_preserved_on_status_failure": true,
+  "provider_room_id_writeback_allowed": false,
+  "checks": {
+    "ruff": "passed",
+    "ruff_format": "passed",
+    "mypy_strict": "passed",
+    "pytest_passed": 149,
+    "pytest_skipped": 5,
+    "subtests_passed": 15,
+    "final_design_static_validation": "passed"
+  },
+  "reference": {
+    "repository": "Johnserf-Seed/f2",
+    "commit": "f6be8c0ffba9a127075bbeafe4838716650b6325",
+    "license": "Apache-2.0",
+    "reuse_gate": "logic_reference_only",
+    "source_copy_blocked": true
+  },
+  "real_runs": {
+    "profile_numeric_uid": "PASS_REAL",
+    "first_target_uid_live_status": "BLOCKED_SCHEMA_UNKNOWN",
+    "second_target_uid_live_status": "PASS_REAL_LIVE",
+    "room_reflow": "PASS_REAL",
+    "web_enter": "PASS_REAL",
+    "hls_recording": "PASS_REAL_WITH_ONE_TRANSPORT_RETRY",
+    "evidence": [
+      "docs/development/poc/POC-03/evidence/cap02-uid-status-real-run-20261214-1455/",
+      "docs/development/poc/POC-03/evidence/cap02-uid-status-live-real-run-20261214-1508/"
+    ]
+  },
+  "status": "PASS_OFFLINE_AND_SINGLE_TARGET_REAL"
+}

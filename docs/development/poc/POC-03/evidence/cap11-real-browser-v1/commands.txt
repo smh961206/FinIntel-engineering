@@ -1,0 +1,7 @@
+POC03_DETACH=1 POC03_IMAGE=finintel-poc03:stage-b ./scripts/poc03_stage_b3_login.sh bilibili <authorized-target> cap11-bilibili-20261214 <output> <state> cap11-browser-bg-20261214-1659
+POC03_DETACH=1 POC03_IMAGE=finintel-poc03:stage-b ./scripts/poc03_stage_b3_login.sh douyin <authorized-target> cap11-douyin-20261214 <output> <state> cap11-browser-bg-20261214-1659
+
+POC03_AUTO_LOGIN=0 POC03_IMAGE=finintel-poc03:cap11-browser-final-20261214 ./scripts/poc03_stage_b3_run.sh bilibili <authorized-target> cap11-bilibili-20261214 <final-output> <state> cap11-browser-bg-20261214-1659
+POC03_AUTO_LOGIN=0 POC03_IMAGE=finintel-poc03:cap11-browser-final-20261214 ./scripts/poc03_stage_b3_run.sh douyin <authorized-target> cap11-douyin-20261214 <final-output> <state> cap11-browser-bg-20261214-1659
+
+No media download or platform write operation was performed.

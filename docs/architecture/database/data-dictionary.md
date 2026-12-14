@@ -35,6 +35,7 @@
 | `platform` | `text NOT NULL CHECK (platform IN ('bilibili','douyin'))` | 平台 |
 | `external_uid` | `text NOT NULL` | 平台稳定用户标识 |
 | `room_id` | `text` | B站标准直播间号，非 B站为空；不是会话 ID |
+| `platform_user_id` | `text` | 抖音数字主播 UID，非抖音为空；直播状态轮询键 |
 | `web_rid` | `text` | 抖音长期直播标识，非抖音为空 |
 | `live_enabled` | `boolean NOT NULL DEFAULT false` | 指定直播监控平台 |
 | `publication_enabled` | `boolean NOT NULL DEFAULT true` | 作品监控 |
@@ -46,15 +47,17 @@
 - `UNIQUE (creator_id,platform)`
 - `UNIQUE (id,creator_id)`
 - `UNIQUE (id,platform)`
+- `CHECK (platform = 'douyin' OR platform_user_id IS NULL)`
 
 > ADR-025/M1-01 取代人工绑定、B站短号和通用 `room_id` 语义。正式实现须新增
-> `web_rid`、绑定状态、来源、最近检查时间和 CAS 版本；B站 `room_id` 与抖音 `web_rid`
-> 互斥。上述字段须通过后续 Alembic 增量加入，本数据字典在真实迁移和测试完成前不得
-> 宣称已实现。
+> `platform_user_id`、`web_rid`、绑定状态、来源、最近检查时间和 CAS 版本；B站
+> `room_id` 与抖音 UID/`web_rid` 分行互斥。上述字段须通过后续 Alembic 增量加入，
+> 本数据字典在真实迁移和测试完成前不得宣称已实现。
 
-ADR-027/M1-01 进一步规定抖音先保存长期 `web_rid`，再使用该值查询
-`LIVE/OFFLINE/UNKNOWN`。当前状态不是绑定状态；状态查询失败不得清空 `web_rid` 或降低
-`room_binding_revision`。
+ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按数字 UID 查询
+`LIVE/OFFLINE/UNKNOWN`。未开播时 `web_rid` 可空；只有开播后当次
+`provider_room_id` 经首方 reflow 校验成功，才写入长期 `web_rid`。当前状态不是绑定
+状态；状态查询失败不得清空已知 `web_rid` 或降低 `room_binding_revision`。
 
 ## auth_sessions — 短时扫码状态，不持久化二维码秘密
 | 字段 | SQL 类型及约束 | 语义 |

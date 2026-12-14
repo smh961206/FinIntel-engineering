@@ -23,13 +23,17 @@
 
 ## 直播房间绑定与抖音 `web/enter` 专项
 
-ADR-025/ADR-027 的 AT-039～045、UI-033～034 至少覆盖：
+ADR-025/ADR-027/ADR-029/ADR-030 的 AT-039～045、UI-033～034 至少覆盖：
 
 - B站只自动解析标准 `room_id`；不产生 `short_id`/短号别名；UID 不匹配时拒绝。
-- 抖音先从 `sec_uid` 首方资料/当前直播入口解析并保存长期 `web_rid`；无合法
-  `web_rid` 时 `UNKNOWN`；不产生人工候选；`provider_room_id` 不写回账号。
-- 取得 `web_rid` 后必须再打开 `live.douyin.com/<web_rid>` 查询状态；未开播、状态未知、
-  超时或 `web/enter` 缺失不得清空绑定。测试必须断言调用顺序和绑定/状态分层。
+- 抖音从 `sec_uid` 首方资料保存数字主播 UID；未开播或无合法 `web_rid` 时仍可按 UID
+  轮询并返回 `OFFLINE/UNKNOWN`；不产生人工候选；`provider_room_id` 不写回账号。
+- `status_code=0`、有效 `user_live` 分组、目标 UID 缺失或 `live_status=0` 映射
+  `OFFLINE`；空 `data`、部分/全部结构损坏、目标字段无效和异常保持 `UNKNOWN`。
+- 数字 UID 状态为 LIVE 后，其 `provider_room_id` 必须经首方 reflow 查询；校验房间 ID、
+  owner `sec_uid` 和 `web_rid` 后才可写入长期绑定并进入 `web/enter`。
+- 状态/reflow/`web/enter` 三段 provider room 必须一致；未开播、状态未知、超时、reflow
+  失败或 `web/enter` 缺失不得清空已知绑定。测试必须断言调用顺序和绑定/状态分层。
 - CLI/API/UI 不存在人工直播间号、`MANUAL` 模式或 `PENDING_VERIFICATION` 输入路径。
 - 抖音授权页面精确产生 `/webcast/room/web/enter/` 响应；不得拦截推荐流、遥测或写接口；
   `data.data[0]`、`data.user`、`status=2`、`stream_url`、`pull_datas`、

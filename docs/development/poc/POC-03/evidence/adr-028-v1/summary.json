@@ -1,0 +1,56 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-028",
+  "scope": "latest_bilibili_new_image_text_only",
+  "authorization_reference": "poc03-user-content-20261214-1404",
+  "selection": {
+    "creator_uid": "2137589551",
+    "strategy": "first_IMAGE_TEXT_in_opus_feed",
+    "example_id": "1279068310513647637",
+    "fixed_id_required": false,
+    "discovery_endpoint": "/x/polymer/web-dynamic/v1/opus/feed/space",
+    "detail_endpoint": "/x/polymer/web-dynamic/v1/opus/detail",
+    "kind": "IMAGE_TEXT"
+  },
+  "image": {
+    "tag": "finintel-poc03:adr028-v3-20261214",
+    "platform": "linux/arm64",
+    "digest": "sha256:bee0252f3d267db0176c54f6b7e3a2de022af900915e88e84def77fd6d500677",
+    "packages": 751,
+    "vulnerabilities": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0,
+      "low": 0
+    }
+  },
+  "checks": {
+    "ruff": "passed",
+    "ruff_format": "passed",
+    "mypy": "passed",
+    "pytest": "149_passed_5_skipped_15_subtests",
+    "pytest_skipped_reason": "host Playwright Chromium unavailable"
+  },
+  "real_run": {
+    "target_status": "PASS",
+    "acceptance_status": "PASS",
+    "identity_matches": true,
+    "new_image_text_discovered": true,
+    "image_text_detail": true,
+    "selected_image_text_id": "1279068310513647637",
+    "opus_type": 0,
+    "opus_content_form": "IMAGE_TEXT_OPUS",
+    "body_text_length": 551,
+    "image_count": 1,
+    "author_mid": "2137589551",
+    "detail_status": "OPUS_DETAIL_API",
+    "evidence_sha256": "65fa196e1e00ff7dfe68160bbb1b41878b21da53a502321cea9ab971d237ee29"
+  },
+  "removed_acceptance_gate": "opus_type_1_normalized_as_image_text",
+  "retained_defensive_behavior": "ADR-024 normalization for Opus type=1 remains available but is not actively sampled or required.",
+  "limitations": [
+    "Raw real-run JSON remains in a local temporary directory and is not committed.",
+    "This decision changes POC-03 CAP-07 acceptance, not the approved product-wide Bilibili content scope.",
+    "The observed latest ID is evidence only; future feed order determines the selected image-text."
+  ]
+}

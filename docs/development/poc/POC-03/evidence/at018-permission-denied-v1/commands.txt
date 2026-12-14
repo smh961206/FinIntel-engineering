@@ -1,0 +1,49 @@
+[2026-12-14 AT-018 permission-denial offline validation]
+
+Working directory:
+poc/POC-03
+
+Targeted tests:
+./.venv/bin/pytest -q tests/test_errors.py::ErrorClassificationTests::test_permission_denial_requires_review_without_rescan_or_offline tests/test_platform_session.py::test_permission_denial_does_not_trigger_qr_or_replace_saved_state
+exit=0
+result=2 passed in 0.18s
+
+Related test files:
+./.venv/bin/pytest -q tests/test_errors.py tests/test_platform_session.py
+exit=0
+result=16 passed in 0.23s
+
+Static checks:
+./.venv/bin/ruff check finintel_poc03 tests
+exit=0
+result=All checks passed!
+
+./.venv/bin/ruff format --check finintel_poc03 tests
+exit=0
+result=52 files already formatted
+
+./.venv/bin/mypy
+exit=0
+result=Success: no issues found in 52 source files
+
+Full host regression with loopback sockets allowed:
+./.venv/bin/pytest -q
+exit=1
+result=192 passed, 6 skipped, 15 subtests passed, 1 failed in 28.72s
+failure=tests/test_live_monitor.py::LiveMonitorPollerTests::test_retry_after_can_extend_the_regular_poll_interval
+reason=test expects 45 seconds while current retry_max_s cap is 30 seconds
+
+Follow-up full regression after CAP-02 live-monitor fix:
+./scripts/poc03_code_checks.sh
+exit=0
+result=201 passed, 7 skipped, 15 subtests passed
+
+Final-design static validation:
+.venv/bin/python scripts/validate_final_design.py
+exit=0
+result=PASS: static design lint only
+
+Real platform 403:
+NOT REQUIRED
+decision=ADR-032
+reason=business monitors only publicly accessible targets

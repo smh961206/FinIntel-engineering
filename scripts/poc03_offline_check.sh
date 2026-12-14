@@ -4,8 +4,17 @@ set -eu
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 poc_root="$repo_root/poc/POC-03"
 image=${POC03_IMAGE:-finintel-poc03:stage-a}
+platform=${POC03_PLATFORM:-linux/arm64}
 output_dir=${1:-"$poc_root/artifacts/stage-a-$(date -u +%Y%m%dT%H%M%SZ)"}
 container_name="finintel-poc03-$(date -u +%Y%m%d%H%M%S)-$$"
+
+case "$platform" in
+  linux/arm64|linux/amd64) ;;
+  *)
+    echo "BLOCKED: unsupported POC03_PLATFORM=$platform" >&2
+    exit 2
+    ;;
+esac
 
 command -v docker >/dev/null 2>&1 || {
   echo "BLOCKED: docker CLI is required" >&2
@@ -26,13 +35,14 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 docker build \
-  --platform linux/arm64 \
+  --platform "$platform" \
   --pull=false \
   --file "$poc_root/container/Dockerfile" \
   --tag "$image" \
   "$poc_root"
 
 container_id=$(docker create \
+  --platform "$platform" \
   --name "$container_name" \
   --network none \
   --read-only \

@@ -1,0 +1,50 @@
+{
+  "status": "PASS_CURRENT_TARGET_MACHINE_SCOPE",
+  "generated_at": "2026-12-14T16:52:00+08:00",
+  "host": {
+    "os": "macOS 26.7.3",
+    "kernel": "Darwin 25.6.0",
+    "architecture": "arm64",
+    "cpu_count": 8,
+    "memory_bytes": 17179869184,
+    "root_available_kib": 205000160,
+    "dns_resolver_groups": 8,
+    "non_link_local_ipv6_interface_addresses": 1,
+    "proxy_environment_variables_set": []
+  },
+  "docker": {
+    "version": "29.10.1",
+    "server_os": "linux",
+    "server_architecture": "aarch64",
+    "cpu_count": 8,
+    "memory_bytes": 8319705088,
+    "storage_driver": "overlayfs",
+    "target_environment_probe_image": "sha256:1159654b43b0b83fb5d2088b81ff7f72b6c795f001301536beea705fc015f210"
+  },
+  "container_network_probe": {
+    "target": "example.com",
+    "dns_address_count": 2,
+    "dns_families": [
+      "ipv4"
+    ],
+    "all_dns_addresses_public": true,
+    "pinned_connection": true,
+    "tls_version": "TLSv1.3",
+    "http_status": 200
+  },
+  "container_security": {
+    "uid": 10001,
+    "gid": 10001,
+    "read_only_root": true,
+    "cap_drop_all": true,
+    "no_new_privileges": true,
+    "bind_mount_write": "PASS"
+  },
+  "real_platform_access": false,
+  "limitations": [
+    "No Bilibili or Douyin page, API, login or media was accessed.",
+    "Real platform browser background networking remains NOT_TESTED.",
+    "72-hour stability, disk-full behavior and Spool backpressure remain untested.",
+    "The target is Docker Desktop on macOS; behavior does not automatically transfer to another Linux host."
+  ]
+}

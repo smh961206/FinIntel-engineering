@@ -1,0 +1,29 @@
+Working directory: /Users/shenminghui/FinIntel-engineering
+
+UV_CACHE_DIR=/tmp/finintel-uv-cache ./scripts/poc03_code_checks.sh
+Exit: 0; uv lock resolved 26 packages; Ruff/format/mypy strict passed;
+202 passed, 7 skipped, 17 subtests passed.
+
+.venv/bin/python scripts/poc03_closeout_audit.py
+Result: PASS; POC-03 status=passed; acceptance=5/5; evidence paths present;
+final evidence manifests verified; root manifest verified.
+
+poc/POC-03/.venv/bin/ruff check finintel_poc03 tests
+Exit: 0; All checks passed.
+
+poc/POC-03/.venv/bin/ruff format --check finintel_poc03 tests
+Exit: 0; 51 files already formatted.
+
+poc/POC-03/.venv/bin/mypy
+Exit: 0; no issues found in 51 source files.
+
+poc/POC-03/.venv/bin/pytest -q
+Exit: 0; 202 passed, 7 skipped, 17 subtests passed.
+The seven skips report Playwright Chromium unavailable on the host; container evidence
+contains the executed Chromium checks.
+
+.venv/bin/python scripts/validate_final_design.py
+Result: PASS; final status/backlog static consistency.
+
+shasum -a 256 -c docs/development/poc/POC-03/evidence/MANIFEST.sha256
+Result: PASS for every root-level evidence file.

@@ -1,0 +1,49 @@
+Authorization:
+cap02-monitor-douyin-user-20261214-1650
+starts_at=2026-12-14T16:50:40+08:00
+maximum_minutes=60
+
+Image:
+docker build --platform linux/arm64 --pull=false \
+  --file poc/POC-03/container/Dockerfile \
+  --tag finintel-poc03:cap02-monitor-douyin-20261214-1740 \
+  poc/POC-03
+image_digest=sha256:58273f06b15fe405502d22bfd4201b471675b4c989675b75b0f6dd46c251d38d
+
+Security:
+docker scout cves --only-severity critical,high \
+  --format sarif \
+  --output image-critical-high-final-v3.sarif \
+  local://finintel-poc03:cap02-monitor-douyin-20261214-1740
+exit=0
+packages=751
+critical_high_findings=0
+
+Offline checks:
+./scripts/poc03_code_checks.sh
+exit=0
+ruff=passed
+ruff_format=passed
+mypy_strict=passed
+pytest=202 passed, 7 skipped, 17 subtests passed
+
+Real platform:
+Login: first QR expired; refreshed QR succeeded; official profile/session VALID.
+Identity: sec_uid matched; numeric UID 85846942059.
+Initial state: OFFLINE, valid groups, target absent, web_rid null.
+Monitor: 30-second single-flight polling; fresh provider sessions remained distinct.
+Down confirmation: 122.949 s, 123.358 s and 122.572 s of continuous OFFLINE.
+Final HLS recording: PASS.
+Video: 56.362 s H.264/AAC, 720x1280, full decode exit 0.
+Relay: one upstream, maximum one loopback connection, 14 playlists and 14 resources.
+
+Preserved failures:
+- Old monitor marked a recording path as PASS without reading its FAIL payload.
+- Spool keyframe boundary 6.611 s exceeded the old 6.5 s threshold.
+- HLS upstream ended before a complete capture in one attempt.
+- FLV upstream connection timed out.
+- PCM16 task duration 31.189 s exceeded the old 31.0 s threshold.
+
+Cleanup:
+AES-256-GCM Storage State, key, QR image and all media directories were deleted.
+Media retention=0 hours.

@@ -1,0 +1,12 @@
+Host working directory: poc/POC-03
+.venv/bin/ruff check finintel_poc03 tests
+.venv/bin/ruff format --check finintel_poc03 tests
+.venv/bin/mypy
+.venv/bin/pytest -q tests/test_links.py tests/test_capture_security.py tests/test_egress_security.py
+.venv/bin/pytest -q
+
+Repository root:
+POC03_IMAGE=finintel-poc03:cap11-browser-final-20261214 ./scripts/poc03_offline_check.sh /private/tmp/finintel-poc03-cap11-browser-final-offline-20261214
+POC03_IMAGE=finintel-poc03:cap11-browser-final-20261214 ./scripts/poc03_stage_b_security_gate.sh /private/tmp/finintel-poc03-cap11-browser-final-security-20261214
+
+No real platform, account, Cookie, QR code, media or paid API request was used.

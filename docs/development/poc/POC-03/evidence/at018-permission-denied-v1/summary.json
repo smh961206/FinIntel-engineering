@@ -1,0 +1,45 @@
+{
+  "task": "AT-018",
+  "scope": "public_target_permission_denial_failure_isolation_offline",
+  "status": "PASS_POC_PUBLIC_TARGET_SCOPE",
+  "decision": "ADR-032",
+  "real_platform_access": false,
+  "real_credentials_used": false,
+  "permission_denied": {
+    "http_status": 403,
+    "error_code": "PERMISSION_DENIED",
+    "review_action": "PERMISSION_REVIEW",
+    "requires_rescan": false,
+    "live_state": "UNKNOWN",
+    "qr_callback_calls": 0,
+    "saved_ciphertext_unchanged": true,
+    "saved_state_decryptable_after_error": true
+  },
+  "auth_expired": {
+    "http_status": 401,
+    "error_code": "AUTH_EXPIRED",
+    "review_action": "REQUIRE_RESCAN",
+    "existing_single_flight_qr_tests": "passed",
+    "existing_failed_qr_preserves_old_state_tests": "passed"
+  },
+  "checks": {
+    "targeted_permission_denial_tests": "2_passed",
+    "related_test_files": "16_passed",
+    "ruff": "passed",
+    "ruff_format": "passed",
+    "mypy_strict": "passed",
+    "full_host_suite": "192_passed_6_skipped_15_subtests_1_failed",
+    "full_suite_failure": "unrelated_rate_limit_retry_cap_expectation",
+    "follow_up_full_host_suite": "201_passed_7_skipped_15_subtests",
+    "follow_up_command": "./scripts/poc03_code_checks.sh"
+  },
+  "real_permission_denied": {
+    "status": "NOT_REQUIRED",
+    "reason": "business_monitors_only_public_targets_per_ADR_032"
+  },
+  "limitations": [
+    "No real Bilibili or Douyin request was executed.",
+    "No second account or restricted target is required for HTTP 403 acceptance.",
+    "Formal M1-01 credential CAS, AuthSession lifecycle API and UI remain unimplemented."
+  ]
+}

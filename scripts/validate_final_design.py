@@ -93,6 +93,8 @@ for adr_id,indexed_status in adr_index.items():
         assert indexed_status.startswith('accepted'),(adr_id,file_status,indexed_status)
     elif file_status.startswith('superseded'):
         assert indexed_status.startswith('superseded'),(adr_id,file_status,indexed_status)
+    elif file_status.startswith('proposed'):
+        assert indexed_status.startswith('proposed'),(adr_id,file_status,indexed_status)
     else:
         raise AssertionError((adr_id,'unknown ADR status',file_status))
 progress_adr_refs={

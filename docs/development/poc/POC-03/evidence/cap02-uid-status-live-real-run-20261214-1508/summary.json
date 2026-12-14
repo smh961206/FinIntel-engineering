@@ -1,0 +1,84 @@
+{
+  "task": "POC-03",
+  "acceptance": "CAP-02",
+  "decision": "ADR-029",
+  "approval_reference": "cap02-uid-status-live-user-20261214-1508",
+  "authorization": {
+    "starts_at": "2026-12-14T15:08:02+08:00",
+    "ends_at": "2026-12-14T17:08:02+08:00"
+  },
+  "platform": "douyin",
+  "image_digest": "sha256:797f386b9e93de2ae2698732246ca75e6a52fecd37fcd6d72b6a15dbf0808030",
+  "security": {
+    "architecture": "linux/arm64",
+    "packages": 751,
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low": 0
+  },
+  "identity": {
+    "status": "VERIFIED",
+    "sec_uid": "MS4wLjABAAAAhpDK50pfcIShQI4EYJX83cuNqLX8HCPycKsG4DMN-po",
+    "platform_user_id": "74907973890",
+    "sec_uid_matches": true
+  },
+  "binding": {
+    "status": "ROOM_RESOLVED",
+    "binding_state": "VERIFIED",
+    "uid_live_flag": 1,
+    "provider_room_id": "7719020248250288950",
+    "reflow_status": 2,
+    "web_rid": "434577089759",
+    "room_id_source": "DOUYIN_REFLOW",
+    "status_api_latency_ms": 247.94908399053384,
+    "reflow_api_latency_ms": 358.2621670066146,
+    "provider_room_id_matches": true
+  },
+  "recording": {
+    "status": "PASS",
+    "completed_at": "2026-12-14T07:33:53.404159+00:00",
+    "elapsed_s": 302.99788059899583,
+    "recording_duration_limit_s": 300,
+    "video_segments": 6,
+    "full_60s_video_segments": 5,
+    "tail_video_duration_s": 4.015,
+    "spool_segments": 51,
+    "audio_tasks": 11,
+    "hls_playlist_requests": 135,
+    "hls_resources": 154,
+    "bytes_transmitted": 770321750,
+    "source_host": "pull-hls-q26.douyincdn.com",
+    "source_capture": {
+      "size_bytes": 748974736,
+      "sha256": "82fc42b6639070b3c8e1cac422a973324e2b41460a5aceb1a75167fcfd2f8ae1"
+    },
+    "checks_passed": true
+  },
+  "attempts": {
+    "first": {
+      "status": "FAIL",
+      "elapsed_s": 284.4801888369984,
+      "reason": "HLS segment loss, corrupt packet timestamps and CDN connection timeout",
+      "evidence": "attempt-1-failed/"
+    },
+    "second": {
+      "status": "ABORTED_AFTER_REAUTH_QR",
+      "media_generated": false
+    },
+    "third": {
+      "status": "PASS",
+      "media_generated": true
+    }
+  },
+  "data_disposition": {
+    "temporary_credentials_deleted": true,
+    "remote_media_urls_logged": false,
+    "qr_in_chat_or_log": false,
+    "media_root": "/tmp/finintel-poc03-uid-status-live-20261214-1508.XH2rLi",
+    "media_deleted": true,
+    "media_retention_hours": 0,
+    "deletion_reason": "user_request_after_review"
+  },
+  "status": "PASS_WITH_ONE_TRANSPORT_RETRY"
+}

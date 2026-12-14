@@ -34,6 +34,14 @@ class ErrorClassificationTests(unittest.TestCase):
         self.assertEqual(auth_error_status(error), (True, "REQUIRE_RESCAN"))
         self.assertEqual(live_state_after_error(error), LiveState.UNKNOWN)
 
+    def test_permission_denial_requires_review_without_rescan_or_offline(self) -> None:
+        error = classify_http_error(403)
+
+        self.assertEqual(error.code, ErrorCode.PERMISSION_DENIED)
+        self.assertFalse(error.retryable)
+        self.assertEqual(auth_error_status(error), (False, "PERMISSION_REVIEW"))
+        self.assertEqual(live_state_after_error(error), LiveState.UNKNOWN)
+
     def test_retry_after_and_backoff(self) -> None:
         rate_error = PlatformError(
             ErrorCode.RATE_LIMITED,

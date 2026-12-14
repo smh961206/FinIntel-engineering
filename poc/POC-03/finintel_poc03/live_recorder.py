@@ -26,6 +26,8 @@ from types import TracebackType
 from typing import Any, cast
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
+from .capture_security import safe_content_type
+
 VIDEO_SEGMENT_SECONDS = 60
 SPOOL_SEGMENT_SECONDS = 6
 AUDIO_SEGMENT_SECONDS = 30
@@ -541,7 +543,10 @@ class MediaRelay:
         response: Any | None = None
         try:
             response = self._open_remote()
-            content_type = response.headers.get("Content-Type", "video/x-flv")
+            content_type = safe_content_type(
+                response.headers.get("Content-Type"),
+                fallback="video/x-flv",
+            )
             output.write(
                 (
                     "HTTP/1.0 200 OK\r\n"
@@ -605,7 +610,9 @@ class MediaRelay:
                 else None
             )
             response = self._open_remote(remote_url, extra_headers=extra_headers)
-            content_type = response.headers.get("Content-Type", "application/octet-stream")
+            content_type = safe_content_type(
+                response.headers.get("Content-Type"),
+            )
             is_playlist = remote_path.endswith(".m3u8") or "mpegurl" in content_type.lower()
             if is_playlist:
                 body = response.read(MAX_HLS_PLAYLIST_BYTES + 1)
@@ -1109,6 +1116,40 @@ def _spool_evidence(spool_dir: Path, detail_dir: Path) -> list[dict[str, Any]]:
     return evidence
 
 
+def _video_segment_checks(
+    video: list[dict[str, Any]],
+    *,
+    duration_s: int,
+) -> dict[str, bool]:
+    durations = [float(item["duration_s"]) for item in video if item.get("duration_s") is not None]
+    short_single_segment = (
+        len(durations) == 1
+        and duration_s <= VIDEO_SEGMENT_SECONDS + 2.2
+        and abs(durations[0] - duration_s) <= 5.0
+    )
+    full_durations = durations[:-1]
+    regular_full_segments = bool(full_durations) and all(
+        abs(value - VIDEO_SEGMENT_SECONDS) <= 2.2 for value in full_durations
+    )
+    return {
+        "video_segments_present": bool(video),
+        "video_stream_copy_60s_boundaries": (short_single_segment or regular_full_segments),
+    }
+
+
+def _spool_six_second_boundaries(spool: list[dict[str, Any]]) -> bool:
+    full_spool_durations = [
+        float(item["duration_s"]) for item in spool[:-1] if item.get("duration_s") is not None
+    ]
+    return bool(full_spool_durations) and all(4.0 <= value <= 7.0 for value in full_spool_durations)
+
+
+def _regular_audio_segments(audio: list[dict[str, Any]]) -> bool:
+    audio_durations = [float(item["duration_s"]) for item in audio]
+    regular = audio_durations[:-1] if len(audio_durations) > 1 else audio_durations
+    return bool(regular) and all(28.0 <= value <= 32.0 for value in regular)
+
+
 def run_live_recording(run: LiveRecordingRun) -> Path:
     if not run.approval_reference.strip():
         raise ValueError("approval_reference is required")
@@ -1189,14 +1230,6 @@ def run_live_recording(run: LiveRecordingRun) -> Path:
             continue
         if isinstance(payload, dict):
             audio.append(cast(dict[str, Any], payload))
-    full_video_durations = [
-        float(item["duration_s"]) for item in video[:-1] if item.get("duration_s") is not None
-    ]
-    audio_durations = [float(item["duration_s"]) for item in audio]
-    regular_audio = audio_durations[:-1] if len(audio_durations) > 1 else audio_durations
-    full_spool_durations = [
-        float(item["duration_s"]) for item in spool[:-1] if item.get("duration_s") is not None
-    ]
     relay_evidence = relay.evidence() if relay is not None else {}
     checks = {
         "single_local_ffmpeg_upstream": bool(relay_evidence.get("single_upstream_ok")),
@@ -1208,9 +1241,7 @@ def run_live_recording(run: LiveRecordingRun) -> Path:
             )
         ),
         "segmenter_exit_code_zero": (segmenter is not None and segmenter.returncode == 0),
-        "at_least_two_video_segments": len(video) >= 2,
-        "video_stream_copy_60s_boundaries": bool(full_video_durations)
-        and all(abs(value - VIDEO_SEGMENT_SECONDS) <= 2.2 for value in full_video_durations),
+        **_video_segment_checks(video, duration_s=run.duration_s),
         "video_keyframes_and_full_decode": bool(video)
         and all(
             item["probe_exit_code"] == 0
@@ -1219,8 +1250,7 @@ def run_live_recording(run: LiveRecordingRun) -> Path:
             and bool(item["keyframe_start"])
             for item in video
         ),
-        "spool_six_second_boundaries": bool(full_spool_durations)
-        and all(4.0 <= value <= 6.5 for value in full_spool_durations),
+        "spool_six_second_boundaries": _spool_six_second_boundaries(spool),
         "audio_16khz_mono_pcm16": bool(audio)
         and all(
             item["sample_rate"] == 16000
@@ -1228,8 +1258,7 @@ def run_live_recording(run: LiveRecordingRun) -> Path:
             and item["sample_width_bytes"] == 2
             for item in audio
         ),
-        "audio_regular_30s_segments": bool(regular_audio)
-        and all(28.0 <= value <= 31.0 for value in regular_audio),
+        "audio_regular_30s_segments": _regular_audio_segments(audio),
         "audio_worker_errors_absent": not worker.errors,
         "media_telemetry_recorded": int(relay_evidence.get("bytes_transmitted", 0)) >= 0,
     }

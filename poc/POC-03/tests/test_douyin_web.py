@@ -127,6 +127,206 @@ def test_get_douyin_web_stream_data_builds_request_and_parses_origin(
     assert "https://media.example" not in repr(data)
 
 
+def test_parse_douyin_user_live_status_returns_live_room() -> None:
+    status = douyin_web.parse_douyin_user_live_status_payload(
+        {
+            "status_code": 0,
+            "data": [
+                {
+                    "user_live": [
+                        {
+                            "user_id": 123456789,
+                            "user_id_str": "123456789",
+                            "live_status": 1,
+                            "room_id": 987654321,
+                            "room_id_str": "987654321",
+                        }
+                    ]
+                }
+            ],
+        },
+        expected_user_id="123456789",
+    )
+
+    assert status.user_id == "123456789"
+    assert status.status == 1
+    assert status.provider_room_id == "987654321"
+    assert status.record_present is True
+
+
+def test_parse_douyin_user_live_status_allows_offline_without_web_rid() -> None:
+    status = douyin_web.parse_douyin_user_live_status_payload(
+        {
+            "status_code": 0,
+            "data": [
+                {
+                    "user_live": [
+                        {
+                            "user_id": 123456789,
+                            "live_status": 0,
+                        }
+                    ]
+                }
+            ],
+        },
+        expected_user_id="123456789",
+    )
+
+    assert status.status == 0
+    assert status.provider_room_id is None
+    assert status.record_present is True
+
+
+def test_parse_douyin_user_live_status_maps_valid_target_absence_to_offline() -> None:
+    payload = {
+        "status_code": 0,
+        "data": [{"user_live": []}],
+        "debug_value": "fixture-secret-value",
+    }
+
+    status = douyin_web.parse_douyin_user_live_status_payload(
+        payload,
+        expected_user_id="123456789",
+    )
+
+    assert status.user_id == "123456789"
+    assert status.status == 0
+    assert status.provider_room_id is None
+    assert status.record_present is False
+    shape = douyin_web.summarize_douyin_user_live_status_payload(
+        payload,
+        expected_user_id="123456789",
+    ).model_dump(mode="json")
+    assert shape["classification"] == "TARGET_ABSENT"
+    assert shape["data_shape"] == "array"
+    assert shape["data_group_count"] == 1
+    assert shape["user_live_entry_count"] == 0
+    assert shape["expected_user_id_present"] is False
+    assert "debug_value" in shape["top_level_keys"]
+    assert "fixture-secret-value" not in repr(status)
+
+
+def test_parse_douyin_user_live_status_keeps_empty_data_unknown() -> None:
+    payload = {
+        "status_code": 0,
+        "data": [],
+        "debug_value": "fixture-secret-value",
+    }
+
+    with pytest.raises(PlatformError) as absent:
+        douyin_web.parse_douyin_user_live_status_payload(
+            payload,
+            expected_user_id="123456789",
+        )
+
+    assert absent.value.code == ErrorCode.TARGET_ABSENT
+    assert absent.value.details is not None
+    shape = absent.value.details["response_shape"]
+    assert shape["classification"] == "TARGET_ABSENT"
+    assert shape["data_shape"] == "array"
+    assert shape["data_group_count"] == 0
+    assert "fixture-secret-value" not in repr(absent.value.to_public_dict())
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"status_code": 0, "data": {}},
+        {"status_code": 0, "data": [{"unexpected": []}]},
+        {"status_code": 0, "data": [{"user_live": []}, {"unexpected": []}]},
+        {"data": []},
+    ],
+)
+def test_parse_douyin_user_live_status_maps_invalid_structure_to_schema_changed(
+    payload: dict[str, Any],
+) -> None:
+    with pytest.raises(PlatformError) as changed:
+        douyin_web.parse_douyin_user_live_status_payload(
+            payload,
+            expected_user_id="123456789",
+        )
+
+    assert changed.value.code == ErrorCode.SCHEMA_CHANGED
+    assert changed.value.details is not None
+    assert changed.value.details["response_shape"]["classification"] == "STRUCTURE_INVALID"
+
+
+def test_parse_douyin_user_live_status_attaches_shape_to_invalid_target_fields() -> None:
+    payload = {
+        "status_code": 0,
+        "data": [
+            {
+                "user_live": [
+                    {
+                        "user_id": 123456789,
+                    }
+                ]
+            }
+        ],
+    }
+
+    with pytest.raises(PlatformError) as changed:
+        douyin_web.parse_douyin_user_live_status_payload(
+            payload,
+            expected_user_id="123456789",
+        )
+
+    assert changed.value.code == ErrorCode.SCHEMA_CHANGED
+    assert changed.value.details is not None
+    shape = changed.value.details["response_shape"]
+    assert shape["classification"] == "EXPECTED_USER_PRESENT"
+    assert shape["matched_live_status"] is None
+
+
+def test_parse_douyin_reflow_resolves_web_rid_and_verifies_identity() -> None:
+    room = douyin_web.parse_douyin_reflow_payload(
+        {
+            "status_code": 0,
+            "data": {
+                "room": {
+                    "id": 987654321,
+                    "id_str": "987654321",
+                    "status": 2,
+                    "title": "fixture live",
+                    "owner": {
+                        "sec_uid": "sec-fixture",
+                        "web_rid": 434577089759,
+                        "nickname": "fixture anchor",
+                    },
+                }
+            },
+        },
+        expected_provider_room_id="987654321",
+        expected_sec_uid="sec-fixture",
+    )
+
+    assert room.web_rid == "434577089759"
+    assert room.provider_room_id == "987654321"
+    assert room.status == 2
+    assert room.anchor_sec_uid == "sec-fixture"
+
+    with pytest.raises(PlatformError) as mismatch:
+        douyin_web.parse_douyin_reflow_payload(
+            {
+                "status_code": 0,
+                "data": {
+                    "room": {
+                        "id_str": "987654321",
+                        "status": 2,
+                        "owner": {
+                            "sec_uid": "different-sec-uid",
+                            "web_rid": "434577089759",
+                        },
+                    }
+                },
+            },
+            expected_provider_room_id="987654321",
+            expected_sec_uid="sec-fixture",
+        )
+
+    assert mismatch.value.code == ErrorCode.TARGET_MISMATCH
+
+
 def test_builtin_a_bogus_signer_is_used_without_external_configuration(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

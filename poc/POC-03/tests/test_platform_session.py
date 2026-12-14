@@ -56,7 +56,12 @@ def _valid_auth() -> dict[str, object]:
 def test_valid_saved_session_is_reused_without_qr(tmp_path: Path) -> None:
     run = _run(tmp_path)
     store = _store(run)
-    store.save({"cookies": [{"name": "sessionid", "value": "stored-secret"}], "origins": []})
+    store.save(
+        {
+            "cookies": [{"name": "sessionid", "value": "stored-secret", "domain": ".douyin.com"}],
+            "origins": [],
+        }
+    )
     qr_calls = 0
 
     def should_not_scan() -> SessionAuthorization | None:
@@ -82,7 +87,7 @@ def test_valid_saved_session_is_reused_without_qr(tmp_path: Path) -> None:
 def test_missing_session_is_saved_only_after_successful_qr_auth(tmp_path: Path) -> None:
     run = _run(tmp_path)
     state = {
-        "cookies": [{"name": "sessionid", "value": "new-secret"}],
+        "cookies": [{"name": "sessionid", "value": "new-secret", "domain": ".douyin.com"}],
         "origins": [],
     }
     qr_calls = 0
@@ -122,7 +127,12 @@ def test_missing_session_is_saved_only_after_successful_qr_auth(tmp_path: Path) 
 def test_expired_saved_session_is_replaced_after_qr_auth(tmp_path: Path) -> None:
     run = _run(tmp_path)
     store = _store(run)
-    store.save({"cookies": [{"name": "sessionid", "value": "old-secret"}], "origins": []})
+    store.save(
+        {
+            "cookies": [{"name": "sessionid", "value": "old-secret", "domain": ".douyin.com"}],
+            "origins": [],
+        }
+    )
     validation_count = 0
 
     def validate() -> dict[str, object]:
@@ -136,7 +146,9 @@ def test_expired_saved_session_is_replaced_after_qr_auth(tmp_path: Path) -> None
     def scan() -> SessionAuthorization:
         return SessionAuthorization(
             identity={"platform_creator_id": "target-sec-uid"},
-            storage_state={"cookies": [{"name": "sessionid", "value": "new-secret"}]},
+            storage_state={
+                "cookies": [{"name": "sessionid", "value": "new-secret", "domain": ".douyin.com"}]
+            },
         )
 
     result = ensure_authorized_session(run, validate=validate, authorize_with_qr=scan)
@@ -149,7 +161,12 @@ def test_expired_saved_session_is_replaced_after_qr_auth(tmp_path: Path) -> None
 def test_failed_qr_auth_preserves_previous_encrypted_state(tmp_path: Path) -> None:
     run = _run(tmp_path)
     store = _store(run)
-    store.save({"cookies": [{"name": "sessionid", "value": "old-secret"}], "origins": []})
+    store.save(
+        {
+            "cookies": [{"name": "sessionid", "value": "old-secret", "domain": ".douyin.com"}],
+            "origins": [],
+        }
+    )
 
     def expired() -> dict[str, object]:
         raise PlatformError(ErrorCode.AUTH_EXPIRED, "expired", retryable=False)
@@ -166,7 +183,12 @@ def test_failed_qr_auth_preserves_previous_encrypted_state(tmp_path: Path) -> No
 def test_failed_post_scan_validation_restores_previous_encrypted_state(tmp_path: Path) -> None:
     run = _run(tmp_path)
     store = _store(run)
-    store.save({"cookies": [{"name": "sessionid", "value": "old-secret"}], "origins": []})
+    store.save(
+        {
+            "cookies": [{"name": "sessionid", "value": "old-secret", "domain": ".douyin.com"}],
+            "origins": [],
+        }
+    )
     validation_count = 0
 
     def validate() -> dict[str, object]:
@@ -177,7 +199,9 @@ def test_failed_post_scan_validation_restores_previous_encrypted_state(tmp_path:
     def scan() -> SessionAuthorization:
         return SessionAuthorization(
             identity={"platform_creator_id": "target-sec-uid"},
-            storage_state={"cookies": [{"name": "sessionid", "value": "new-secret"}]},
+            storage_state={
+                "cookies": [{"name": "sessionid", "value": "new-secret", "domain": ".douyin.com"}]
+            },
         )
 
     with pytest.raises(PlatformError):
@@ -190,7 +214,12 @@ def test_failed_post_scan_validation_restores_previous_encrypted_state(tmp_path:
 def test_transient_validation_error_does_not_trigger_qr(tmp_path: Path) -> None:
     run = _run(tmp_path)
     store = _store(run)
-    store.save({"cookies": [{"name": "sessionid", "value": "stored-secret"}], "origins": []})
+    store.save(
+        {
+            "cookies": [{"name": "sessionid", "value": "stored-secret", "domain": ".douyin.com"}],
+            "origins": [],
+        }
+    )
 
     def network_error() -> dict[str, object]:
         raise PlatformError(ErrorCode.NETWORK_ERROR, "temporary network error", retryable=True)
@@ -209,6 +238,43 @@ def test_transient_validation_error_does_not_trigger_qr(tmp_path: Path) -> None:
     assert store.load()["cookies"][0]["value"] == "stored-secret"
 
 
+def test_permission_denial_does_not_trigger_qr_or_replace_saved_state(tmp_path: Path) -> None:
+    run = _run(tmp_path)
+    store = _store(run)
+    store.save(
+        {
+            "cookies": [{"name": "sessionid", "value": "stored-secret", "domain": ".douyin.com"}],
+            "origins": [],
+        }
+    )
+    original_ciphertext = store.path.read_bytes()
+    qr_calls = 0
+
+    def permission_denied() -> dict[str, object]:
+        raise PlatformError(
+            ErrorCode.PERMISSION_DENIED,
+            "restricted target",
+            retryable=False,
+        )
+
+    def should_not_scan() -> SessionAuthorization | None:
+        nonlocal qr_calls
+        qr_calls += 1
+        raise AssertionError("permission denial must not be treated as expired credentials")
+
+    with pytest.raises(PlatformError) as error:
+        ensure_authorized_session(
+            run,
+            validate=permission_denied,
+            authorize_with_qr=should_not_scan,
+        )
+
+    assert error.value.code == ErrorCode.PERMISSION_DENIED
+    assert qr_calls == 0
+    assert store.path.read_bytes() == original_ciphertext
+    assert store.load()["cookies"][0]["value"] == "stored-secret"
+
+
 def test_unreadable_saved_session_is_recovered_by_qr(tmp_path: Path) -> None:
     run = _run(tmp_path)
     store = _store(run)
@@ -221,7 +287,9 @@ def test_unreadable_saved_session_is_recovered_by_qr(tmp_path: Path) -> None:
         qr_calls += 1
         return SessionAuthorization(
             identity={"platform_creator_id": "target-sec-uid"},
-            storage_state={"cookies": [{"name": "sessionid", "value": "recovered"}]},
+            storage_state={
+                "cookies": [{"name": "sessionid", "value": "recovered", "domain": ".douyin.com"}]
+            },
         )
 
     def validate() -> dict[str, object]:
@@ -250,7 +318,9 @@ def test_concurrent_session_bootstrap_uses_one_qr_flow(tmp_path: Path) -> None:
         assert allow_qr_completion.wait(2)
         return SessionAuthorization(
             identity={"platform_creator_id": "target-sec-uid"},
-            storage_state={"cookies": [{"name": "sessionid", "value": "shared"}]},
+            storage_state={
+                "cookies": [{"name": "sessionid", "value": "shared", "domain": ".douyin.com"}]
+            },
         )
 
     def bootstrap() -> None:
@@ -292,7 +362,12 @@ def test_login_entrypoint_reuses_saved_session_without_qr(
     tmp_path: Path,
 ) -> None:
     run = _run(tmp_path)
-    _store(run).save({"cookies": [], "origins": []})
+    _store(run).save(
+        {
+            "cookies": [{"name": "sessionid", "value": "reused", "domain": ".douyin.com"}],
+            "origins": [],
+        }
+    )
     monkeypatch.setattr(stage_b3_auth, "validate_session", lambda _run: _valid_auth())
     monkeypatch.setattr(
         stage_b3_auth,

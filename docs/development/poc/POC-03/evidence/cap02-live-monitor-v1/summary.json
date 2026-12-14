@@ -1,0 +1,49 @@
+{
+  "acceptance_id": "CAP-02",
+  "generated_at": "2026-12-14T16:30:00+08:00",
+  "scope": "OFFLINE_LIVE_MONITOR_STATE_MACHINE",
+  "status": "PASS_OFFLINE_COMPONENT",
+  "real_platform_access_this_increment": false,
+  "monitor": {
+    "default_poll_interval_s": 30,
+    "offline_confirmation_s": 120,
+    "max_in_flight_per_account": 1,
+    "retry_minimum_s": 30,
+    "retry_maximum_default_s": 30,
+    "unknown_maps_to_offline": false,
+    "unknown_ends_active_session": false,
+    "provider_session_change_creates_new_session": true,
+    "late_observation_rejected": true,
+    "poc_cli_mode": "monitor",
+    "identity_resolved_once_per_run": true,
+    "same_session_recording_attempts_max": 1,
+    "changed_provider_session_can_start_new_recording": true,
+    "monitor_event_evidence": "{platform}-live-monitor.json"
+  },
+  "uid_first_live_snapshot": {
+    "live_may_precede_web_rid": true,
+    "offline_may_omit_web_rid": true,
+    "room_id_allowed_for_douyin": false
+  },
+  "checks": {
+    "ruff": "passed",
+    "ruff_format": "passed",
+    "mypy_strict": "passed",
+    "source_files": 51,
+    "pytest_passed": 202,
+    "pytest_skipped": 7,
+    "subtests_passed": 17
+  },
+  "existing_real_evidence": {
+    "bilibili_flv_recording": "PASS_5_MINUTES",
+    "bilibili_hls_recording": "PASS_5_MINUTES",
+    "douyin_uid_status_reflow_web_enter_hls": "PASS_5_MINUTES",
+    "live_offline_uid_shape_comparison": "PASS"
+  },
+  "limitations": [
+    "Real-time OFFLINE-to-LIVE polling, detection P95 and 120-second live-off confirmation remain untested.",
+    "Real provider-session changes have not yet been exercised through a persistent collector.",
+    "The POC monitor records synchronously, so status polling pauses during recording; M1-02 must isolate the recorder process.",
+    "Formal M1-01/M1-02 database, scheduler, supervisor, API and UI implementation remain pending."
+  ]
+}

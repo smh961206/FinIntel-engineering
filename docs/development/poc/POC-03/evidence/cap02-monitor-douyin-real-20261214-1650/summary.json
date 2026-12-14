@@ -1,0 +1,86 @@
+{
+  "task": "POC-03",
+  "acceptance": "CAP-02",
+  "status": "PASS_POC_AUTHORIZED_NORMAL_LIVE_SCOPE",
+  "approval_reference": "cap02-monitor-douyin-user-20261214-1650",
+  "authorization": {
+    "starts_at": "2026-12-14T16:50:40+08:00",
+    "maximum_minutes": 60
+  },
+  "platform": "douyin",
+  "target_sec_uid": "MS4wLjABAAAAelMsu1EshPk5gR0UbKDR_P3E-eDb4LcxmXyCys66Y9c",
+  "platform_user_id": "85846942059",
+  "image_digest": "sha256:58273f06b15fe405502d22bfd4201b471675b4c989675b75b0f6dd46c251d38d",
+  "security": {
+    "architecture": "linux/arm64",
+    "packages_indexed": 751,
+    "critical_high_findings": 0,
+    "chromium_sandbox": true
+  },
+  "binding": {
+    "identity_state": "VERIFIED",
+    "initial_provider_state": "OFFLINE",
+    "initial_web_rid": null,
+    "web_rid_requires_live_reflow": true
+  },
+  "monitor": {
+    "poll_interval_s": 30,
+    "offline_confirmation_s": 120,
+    "final_status_sample_count": 7,
+    "final_status_latency_p95_ms": 1020.9465839870973,
+    "scheduled_detection_bound_s": 31.020946584,
+    "unknown_ends_active_session": false,
+    "provider_sessions_distinct": true,
+    "session_end_elapsed_samples_s": [
+      122.94929588800005,
+      123.35841888999857,
+      122.57165576399711
+    ],
+    "final_recording_status_propagated": "PASS"
+  },
+  "recording": {
+    "status": "PASS",
+    "duration_limit_s": 60,
+    "elapsed_s": 62.06579715300177,
+    "video_duration_s": 56.362,
+    "width": 720,
+    "height": 1280,
+    "video_codec": "h264",
+    "audio_codec": "aac",
+    "decode_exit_code": 0,
+    "audio_tasks": 2,
+    "spool_segments": 10,
+    "hls_playlist_requests": 14,
+    "hls_resources": 14,
+    "bytes_transmitted": 1267699,
+    "source_size_bytes": 931136,
+    "source_sha256": "7a6a625c7a459c68ee53c91d25212ce98aea317238425fff32be522ac7bb3205"
+  },
+  "incremental_fixes": [
+    "Monitor now propagates FAIL from recording JSON instead of treating a returned path as PASS.",
+    "Spool top boundary accepts observed 6.61-second keyframe-aligned chunks up to 7.0 seconds.",
+    "Regular audio task boundary accepts observed 31.19-second sample-aligned chunks up to 32.0 seconds."
+  ],
+  "preserved_failure_samples": [
+    "monitor-v3-failed-attribution",
+    "recording-failed-spool-v1",
+    "recording-failed-upstream-v1",
+    "recording-failed-flv-v1",
+    "recording-failed-audio-tolerance"
+  ],
+  "data_disposition": {
+    "temporary_storage_state_deleted": true,
+    "secret_key_deleted": true,
+    "qr_deleted": true,
+    "media_deleted": true,
+    "media_retention_hours": 0
+  },
+  "offline_checks": {
+    "ruff": "passed",
+    "ruff_format": "passed",
+    "mypy_strict": "passed",
+    "pytest_passed": 202,
+    "pytest_skipped": 7,
+    "subtests_passed": 17
+  }
+}

@@ -1,0 +1,5 @@
+./scripts/poc03_target_environment_check.sh /private/tmp/finintel-poc03-target-env-20261214
+
+The script records host OS/resource/network summaries, selected Docker information, a non-platform
+DNS/TLS bridge probe, read-only non-root container execution and a UID/GID 10001 bind-mount write.
+No real platform, account, Cookie, QR code, media or paid API request was used.

@@ -1,0 +1,130 @@
+{
+  "api_latency_ms": 131.20970799354836,
+  "api_redirects": 0,
+  "auth_preflight": {
+    "auth_check_redirects": 0,
+    "auth_verified_by": "official_web_nav_api",
+    "credential_values_logged": false,
+    "identity_label": "Catalpa198",
+    "platform": "bilibili",
+    "platform_creator_id": "179327115",
+    "status": "VALID"
+  },
+  "binding_mode": "AUTO",
+  "binding_state": "VERIFIED",
+  "canonical_url": "https://live.bilibili.com/8877477",
+  "completed_at": "2026-12-14T08:48:09.638799+00:00",
+  "live_url": "https://live.bilibili.com/8877477",
+  "platform": "bilibili",
+  "platform_code": 0,
+  "profile": {
+    "expected_uid": "260295435",
+    "final_route": "https://space.bilibili.com/260295435",
+    "live_room_url": "https://live.bilibili.com/8877477",
+    "network": {
+      "auxiliary_requests": 9,
+      "browser_resources": 54,
+      "business_requests": 35,
+      "json_capture_errors": {},
+      "json_routes": {
+        "https://api.bilibili.com/x/internal/gaia-gateway/ExClimbWuzhi": 1,
+        "https://api.bilibili.com/x/kv-frontend/namespace/data": 7,
+        "https://api.bilibili.com/x/polymer/web-space/home/seasons_series": 1,
+        "https://api.bilibili.com/x/relation/stat": 1,
+        "https://api.bilibili.com/x/space/bangumi/follow/list": 1,
+        "https://api.bilibili.com/x/space/coin/video": 1,
+        "https://api.bilibili.com/x/space/like/video": 1,
+        "https://api.bilibili.com/x/space/masterpiece": 1,
+        "https://api.bilibili.com/x/space/navnum": 1,
+        "https://api.bilibili.com/x/space/notice": 1,
+        "https://api.bilibili.com/x/space/reservation": 1,
+        "https://api.bilibili.com/x/space/setting": 1,
+        "https://api.bilibili.com/x/space/upstat": 1,
+        "https://api.bilibili.com/x/space/v2/myinfo": 1,
+        "https://api.bilibili.com/x/space/wbi/acc/info": 1,
+        "https://api.bilibili.com/x/space/wbi/acc/relation": 1,
+        "https://api.bilibili.com/x/space/wbi/arc/search": 1,
+        "https://api.bilibili.com/x/space/wbi/article": 1,
+        "https://api.bilibili.com/x/v3/fav/folder/created/list": 1,
+        "https://api.bilibili.com/x/vip/ads/materials": 2,
+        "https://api.bilibili.com/x/web-interface/dynamic/entrance": 1,
+        "https://api.bilibili.com/x/web-interface/nav": 1,
+        "https://api.bilibili.com/x/web-interface/wbi/search/default": 1,
+        "https://api.bilibili.com/x/web-show/wbi/res/locs": 1,
+        "https://api.vc.bilibili.com/link_setting/v1/link_setting/get": 1,
+        "https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread": 1,
+        "https://api.vc.bilibili.com/x/im/web/msgfeed/unread": 1,
+        "https://i0.hdslb.com/bfs/polaris_web_conf/polaris/webcnf/event.cnf": 1,
+        "https://i0.hdslb.com/bfs/svg-next/BDC/arrow_expand_line/v4.json": 1,
+        "https://le3-api.game.bilibili.com/pc/game/entrance/notify": 1,
+        "https://passport.bilibili.com/x/passport-login/web/cookie/info": 1
+      },
+      "media_requests": 0,
+      "request_hosts": {
+        "api.bilibili.com": 31,
+        "api.vc.bilibili.com": 3,
+        "data.bilibili.com": 7,
+        "hdaa.shuzilm.cn": 1,
+        "i0.hdslb.com": 8,
+        "le3-api.game.bilibili.com": 1,
+        "message.bilibili.com": 1,
+        "passport.bilibili.com": 1,
+        "s1.hdslb.com": 32,
+        "security.bilibili.com": 1,
+        "space.bilibili.com": 1,
+        "www.bilibili.com": 2
+      },
+      "responses_by_status": {
+        "200": 89
+      }
+    },
+    "profile_live_hint": {
+      "evidence_kind": "SPACE_PROFILE_HINT_REQUIRES_ROOM_CONFIRMATION",
+      "room_id": "8877477",
+      "state": "UNKNOWN",
+      "title": "冲击白银之路"
+    },
+    "request_telemetry": {
+      "approval_reference": "cap02-monitor-bilibili-user-20261214-1621",
+      "host_allowlist": null,
+      "request_limits": null
+    },
+    "room_id_requires_api_uid_recheck": true,
+    "target_url": "https://space.bilibili.com/260295435"
+  },
+  "provider_state": "OFFLINE",
+  "provider_state_reason": null,
+  "remote_media_urls_logged": false,
+  "request_telemetry": {
+    "approval_reference": "cap02-monitor-bilibili-user-20261214-1621",
+    "host_allowlist": null,
+    "request_limits": null
+  },
+  "requested_room_id": 8877477,
+  "room": {
+    "binding_mode": "AUTO",
+    "binding_state": "VERIFIED",
+    "encrypted": false,
+    "is_hidden": false,
+    "is_locked": false,
+    "live_status": 0,
+    "pwd_verified": true,
+    "room_id": 8877477,
+    "room_id_source": "BILIBILI_PROFILE_API",
+    "uid": "260295435"
+  },
+  "room_id": 8877477,
+  "room_id_source": "BILIBILI_PROFILE_API",
+  "session": {
+    "auth_source": "STORED",
+    "initial_state_status": "STORED",
+    "qr_scan_used": false,
+    "state_reused": true
+  },
+  "status": "ROOM_RESOLVED",
+  "target_uid_recheck": {
+    "actual_uid": "260295435",
+    "expected_uid": "260295435",
+    "matches": true
+  }
+}

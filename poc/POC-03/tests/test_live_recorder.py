@@ -23,9 +23,12 @@ from finintel_poc03.live_recorder import (
     MediaRelay,
     MediaSource,
     _open_pinned,
+    _regular_audio_segments,
     _same_origin,
+    _spool_six_second_boundaries,
     _validate_external_url,
     _ValidatedTarget,
+    _video_segment_checks,
     audio_from_spool_command,
     recording_command,
     segment_mkv_command,
@@ -247,6 +250,64 @@ def test_audio_worker_uses_local_spool_and_16khz_mono_pcm16(tmp_path: Path) -> N
     assert command[command.index("-c:a") + 1] == "pcm_s16le"
     assert str(AUDIO_SEGMENT_SECONDS) not in command
     assert not any(item.startswith("http://") or item.startswith("https://") for item in command)
+
+
+def test_short_recording_accepts_one_complete_video_segment() -> None:
+    checks = _video_segment_checks(
+        [{"duration_s": 58.616}],
+        duration_s=60,
+    )
+
+    assert checks == {
+        "video_segments_present": True,
+        "video_stream_copy_60s_boundaries": True,
+    }
+
+
+def test_multi_segment_recording_requires_regular_full_boundaries() -> None:
+    regular = _video_segment_checks(
+        [{"duration_s": 60.01}, {"duration_s": 59.99}, {"duration_s": 4.2}],
+        duration_s=125,
+    )
+    missing_split = _video_segment_checks(
+        [{"duration_s": 118.5}],
+        duration_s=120,
+    )
+
+    assert regular["video_stream_copy_60s_boundaries"] is True
+    assert missing_split["video_stream_copy_60s_boundaries"] is False
+
+
+def test_spool_boundaries_allow_keyframe_jitter_without_accepting_long_chunks() -> None:
+    observed = [
+        {"duration_s": 6.4963},
+        {"duration_s": 6.5763},
+        {"duration_s": 6.5923},
+        {"duration_s": 6.6113},
+        {"duration_s": 4.4183},
+        {"duration_s": 4.4343},
+    ]
+    too_long = [
+        {"duration_s": 7.2},
+        {"duration_s": 4.4},
+    ]
+
+    assert _spool_six_second_boundaries(observed) is True
+    assert _spool_six_second_boundaries(too_long) is False
+
+
+def test_regular_audio_segments_allow_sample_boundary_jitter() -> None:
+    observed = [
+        {"duration_s": 31.1893125},
+        {"duration_s": 30.1653125},
+    ]
+    too_long = [
+        {"duration_s": 32.2},
+        {"duration_s": 29.0},
+    ]
+
+    assert _regular_audio_segments(observed) is True
+    assert _regular_audio_segments(too_long) is False
 
 
 def test_relay_uses_one_loopback_connection_and_counts_remote_bytes(

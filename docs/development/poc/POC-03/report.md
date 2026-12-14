@@ -4,6 +4,7 @@
 - 日期：2026-12-13，首次真实复测与 B站 FLV/HLS、抖音 web/enter 5 分钟录制 2026-12-14
 - 阶段A提交：`038bf79`
 - 阶段B归档前 HEAD：`1ced117`（并行 M0-01 安全门禁提交；POC-03 不修改 M0/M0-02 代码）
+- 收口状态：**PASSED（POC-03 已声明范围）**
 - 关联架构：ARCH-10、15～23、28、67、71～73、76、78、80、81、83
 - 关联验收：CAP-01、CAP-02、CAP-07、CAP-11、AT-018
 - 阶段A：离线 Fake、Adapter 契约、安全状态机、限频、游标、能力矩阵和容器环境
@@ -12,11 +13,14 @@
 - 阶段B2：历史页面对话路径已完成；2026-12-14 新授权下完成 B站 FLV、B站 HLS、
   抖音 `web/enter` HLS 各 5 分钟真实录制
 
-POC-03 当前状态仍为 **IN_PROGRESS**。两平台真实登录、加密会话、房间归属和正常直播取流
-通过；B站 FLV/HLS 与抖音 `web/enter` HLS 均完成 5 分钟录制。CAP-07 已在 POC-03
-内容获取范围通过：B站最近作品、视频/分 P，以及统一归一为图文的 Opus `type=1/0`；
-抖音最近作品、分页、视频、图文和文章均有真实验证。CAP-11/AT-018 的真实权限拒绝和长期安全项仍未完成，
-因此 POC-03 整体仍为 IN_PROGRESS；平台字幕探测已按 ADR-019 移除。
+POC-03 已于 2026-12-14 完成收口审计，当前状态为 **PASSED（已声明范围）**。五项验收
+CAP-01、CAP-02、CAP-07、CAP-11、AT-018 均有最终证据映射并通过；双平台真实登录、
+加密会话、直播检测与录制、作品采集及采集安全均已完成 POC 验证。CAP-01 以真实平台
+主动撤销、旧状态阻断和重新扫码恢复作为本 POC 的过期路径；自然计时到期与正式 CAS
+归 M1-01。CAP-11 的 linux/amd64 QEMU、当前目标机器和双平台真实后台网络通过；
+ADR-033 明确不支持短链，ADR-032 取消真实 403 验收门槛。原生 amd64 性能、72 小时、
+磁盘写满和长期 Spool 背压归 CAP-12/M5。以下增量章节保留当时结论，当前状态以本节、
+第 6 节和第 32 节为准。
 
 ## 会话复用与按需扫码增量
 
@@ -66,9 +70,11 @@ Ruff、format、mypy 通过，完整 pytest 为 `130 passed, 5 skipped, 15 subte
 
 ADR-024 进一步将 B站 Opus `type=1/0` 全部归一为 `IMAGE_TEXT`；旧专栏 ID、`opus_type`
 和来源主体类型只作审计。抖音文章继续使用 `ARTICLE`。当前完整回归为
-`137 passed, 5 skipped, 15 subtests passed`，真实指定图文
-`https://www.bilibili.com/opus/1279068310513647637` 和一条 `type=1` 样本仍待新授权复验。
-离线证据见 `evidence/bilibili-opus-unified-image-text-v1/`。
+`202 passed, 7 skipped, 17 subtests passed`。ADR-028 又取消了 POC-03 的 `type=1`
+验收门槛；真实运行从独立 Opus feed 动态选择最新 `IMAGE_TEXT`，确认了 `type=0`、
+`IMAGE_TEXT_OPUS`、作者 UID 和正文/图片。示例 ID `1279068310513647637` 不是固定
+验收常量。真实脱敏证据见 `evidence/adr-028-v1/`，统一归一离线证据见
+`evidence/bilibili-opus-unified-image-text-v1/`。
 
 ## 1. 阶段A授权边界（历史）
 
@@ -147,7 +153,7 @@ Fake 契约耗时约 B站 `0.35ms`、抖音 `0.13ms`，仅表示本地函数调�
 - `get_publication`
 - `resolve_publication_media`
 
-Fake Transport 只返回显式合成 DTO，并记录 operation、参数和本地耗时。媒体 access reference 使用 `secret-ref://` 或内部 SecureStr，不在 `repr` 中显示。平台错误统一为 AUTH_EXPIRED、PERMISSION_DENIED、RATE_LIMITED、NETWORK_ERROR、PLATFORM_UNAVAILABLE、CONTENT_DELETED、MEDIA_EXPIRED、UNSUPPORTED_FEATURE、SCHEMA_CHANGED。
+Fake Transport 只返回显式合成 DTO，并记录 operation、参数和本地耗时。媒体 access reference 使用 `secret-ref://` 或内部 SecureStr，不在 `repr` 中显示。平台错误统一为 AUTH_EXPIRED、PERMISSION_DENIED、RATE_LIMITED、NETWORK_ERROR、PLATFORM_UNAVAILABLE、TARGET_ABSENT、CONTENT_DELETED、MEDIA_EXPIRED、UNSUPPORTED_FEATURE、SCHEMA_CHANGED。
 
 `AUTH_EXPIRED` 映射为需要重新扫码，直播状态保持 UNKNOWN；认证/限流/网络错误不会被映射为 OFFLINE。
 
@@ -179,19 +185,22 @@ Fake Transport 只返回显式合成 DTO，并记录 operation、参数和本地
 
 ## 6. 验收状态
 
-| ID | 状态 | 说明 |
-|---|---|---|
-| CAP-01 | **PASS（主动撤销与重新授权范围）** | 两平台真实扫码、AES-GCM Storage State、新容器恢复、平台侧 Web 会话撤销、`AUTH_EXPIRED/UNKNOWN` 阻断和重新扫码恢复通过；自然计时到期未单独等待 |
-| CAP-02 | **PASS（授权正常直播范围）** | B站 `room_id=545068`、UID 匹配，FLV 和强制 HLS 各录制 5 分钟通过；抖音 `web_rid=50141210842`、`sec_uid` 匹配，`web/enter` HLS 录制 5 分钟通过 |
-| CAP-07 | **PASS（POC-03 内容获取范围）** | B站最近 5 条、2 条视频详情、分 P，以及 `type=1/0` 共 3 条 Opus 统一图文通过；抖音最近 5 条、5 页/57 条增量、2 条视频详情、1 条图文和 1 篇文章通过。B站统一 Opus API，抖音图文使用严格首方 SSR JSON 回退；字幕不采集。ADR-024 分类变更的真实验收待新窗口 |
-| CAP-11 | **PARTIAL_PASS** | 最终镜像 High/Critical 为 0，真实 Cookie 密文保存且未进日志、sandbox 开启、无平台写操作；真实权限和过期未测 |
-| AT-018 | **NOT_TESTED** | 为避免破坏真实授权，未故意使有效 Cookie 失效；没有受限目标可安全验证 403 |
+| ID | 状态 | 说明 | 最终主证据 |
+|---|---|---|---|
+| CAP-01 | **PASS（主动撤销与重新授权范围）** | 两平台真实扫码、AES-GCM Storage State、新容器恢复、平台侧 Web 会话撤销、`AUTH_EXPIRED/UNKNOWN` 阻断和重新扫码恢复通过；自然计时到期未单独等待 | `cap-01-auth-validation.md`、`evidence/cap01-real-run-20261214-1159/`、`evidence/session-reuse-v1/` |
+| CAP-02 | **PASS（POC 授权正常范围）** | B站完成 OFFLINE→LIVE、1 分钟 H.264/AAC 录制和连续 OFFLINE 122.493 秒后结束会话；抖音 UID 状态→reflow→`web/enter` HLS 5 分钟录制通过；30 秒单飞轮询、UNKNOWN 不结束会话和会话切换已覆盖 | `evidence/cap02-uid-status-live-real-run-20261214-1508/`、`evidence/cap02-live-monitor-v1/`、`evidence/cap02-monitor-bilibili-real-20261214-1621/`、`evidence/cap02-monitor-douyin-real-20261214-1650/` |
+| CAP-07 | **PASS（POC-03 内容获取范围）** | B站最近 5 条、2 条视频详情、分 P，以及 ADR-028 动态选择的最新新版图文通过；抖音最近 5 条、5 页/57 条增量、2 条视频详情、1 条图文和 1 篇文章通过 | `evidence/cap07-real-run-20261214-1217/`、`evidence/adr-028-v1/` |
+| CAP-11 | **PASS（POC 安全范围）** | 平台会话作用域、规范直链校验、Chromium 受控出口代理、本地 HTTP/HTTPS DNS 重绑定、异常脱敏、恶意媒体拒绝和 sandbox 通过；linux/amd64 QEMU、当前目标机器和双平台真实浏览器后台网络通过 | `cap-11-security-validation.md`、`evidence/cap11-security-v3/`、`evidence/cap11-amd64-v1/`、`evidence/target-environment-v1/`、`evidence/cap11-real-browser-v1/` |
+| AT-018 | **PASS（POC-03 公开目标范围）** | 有效状态复用、401/主动撤销、单次扫码、失败保留旧密文及离线 403 失败关闭通过 | `at-018-permission-denied-validation.md`、`evidence/at018-permission-denied-v1/` |
 
 Fake 结果只验证本地接口和错误路径，不替代任何真实平台能力。
+正式持久 Collector、M1-01 CAS/API/UI、M1-02 Supervisor 和 M2 产品持久游标不属于
+POC-03 完成门槛，其状态分别由对应任务追踪。
 
 ## 7. 阶段B执行边界与未完成项
 
-用户已确认 [真实授权清单](real-authorization-checklist.md) 中的平台、账号、内容范围和资源限制。本次仍未能形成完整验收：
+以下为阶段 B 当时的历史边界与后续已收口问题，用于保留证据演进，不表示当前验收仍失败。
+用户已确认 [真实授权清单](real-authorization-checklist.md) 中的平台、账号、内容范围和资源限制：
 
 - B站 `7777` 页面返回英雄联盟预约推广页；官方 `getRoomPlayInfo` 复核返回 `live_status=1`，证明不能以推广页推断未直播。媒体 CDN 未获明确授权，预算守卫在下载前拒绝。
 - 抖音真实直播返回官方 FLV，H.264 960×540@60fps、AAC 48kHz；受 20 MiB 安全上限截断，完整文件解码和 60 秒 MKV stream copy 未测。
@@ -202,7 +211,7 @@ Fake 结果只验证本地接口和错误路径，不替代任何真实平台能
 
 该统计是当时请求预算实现的失败证据，不能由“分离后的第一方 API 计数较低”抵消。
 ADR-015 已于 2026-12-14 修订为平台采集不设请求预算和主机白名单，因此后续复测不再要求
-独立请求额度；POC-03 仍需平台、内容和录制验收才能标记 PASSED。
+独立请求额度。该历史判断后来已由 CAP-02、CAP-07、CAP-11 和 AT-018 的最终证据补齐。
 
 ## 8. 复现与清理
 
@@ -329,7 +338,8 @@ Stage B1 不访问真实平台，也不改变历史 `777/300`、`574/300` 的 FA
 - HTTP-FLV AVC：H.264 + AAC，1280×720，接口同时列出 1080P、2K、4K 清晰度
 - HTTP-HLS TS/fMP4：AVC/HEVC 描述均返回
 - 接口耗时约 `1121 ms`
-- 直播状态监听：`PARTIAL_PASS`（单次确认，持续轮询和 P95 未测）
+- 直播状态监听：`PARTIAL_PASS`（单次及单目标链路通过；监控状态机离线通过，
+  真实持续轮询和 P95 未测）
 - 授权直播媒体：`BLOCKED`（媒体 CDN 域名未获当前预算策略批准，下载 0 bytes）
 - 没有启动录制
 
@@ -493,10 +503,10 @@ Stage B3 离线执行器已接入加密 Storage State，并在输出中记录固
   图文在无 `aweme/detail` 时使用精确 ID 的首方 SSR JSON。
 - linux/arm64 最终镜像安全扫描 751 个包，Critical/High 为 0；证据见
   `evidence/cap07-real-run-20261214-1217/security/`。
-- 自然计时到期未单独等待；真实 403 权限拒绝仍未验证，AT-018 保持 `NOT_TESTED`。
+- 自然计时到期未单独等待；ADR-032 取消真实 403 门槛，403 映射由离线测试保证。
 - CAP-01 后续复测已完成用户主动撤销与重新授权：两平台旧 Web 会话均返回
   `AUTH_EXPIRED`，`bind` 保持 `UNKNOWN`，重新扫码后恢复 `VALID`。脱敏证据见
-  `evidence/cap01-real-run-20261214-1159/`。真实 403 仍归 CAP-11/AT-018。
+  `evidence/cap01-real-run-20261214-1159/`；ADR-032 不再要求单独构造真实 403。
 
 ## 16. 2026-12-14 CAP-02 直播取流与录制复测
 
@@ -549,3 +559,299 @@ Stage B3 离线执行器已接入加密 Storage State，并在输出中记录固
 - 源文件 604,413,157 bytes，SHA-256 为
   `83a1dcee7ec6da5c17c93c10208053f0ec742716b060a5d9a94a27712a131999`。
 - 临时二维码、AES-GCM Storage State 和密钥已删除；媒体保留 24 小时。
+
+## 19. 2026-12-14 抖音 UID 状态优先收敛
+
+ADR-027 的实机尝试证明：未开播主页可能不返回长期 `web_rid`，因此不能把取得
+`web_rid` 作为开始直播轮询的前置条件。用户随后确认 POC 与正式产品统一改为
+ADR-029：
+
+```text
+sec_uid + 数字 platform_user_id
+→ check_user_live_status(platform_user_id)
+→ LIVE 时取得当次 provider_room_id
+→ room reflow
+→ 校验 room_id + owner.sec_uid
+→ 保存/确认 web_rid
+→ web/enter
+→ 校验 provider_room_id + owner.sec_uid + LIVE + 媒体
+→ 录制
+```
+
+- 未开播允许 `web_rid=null`，账号仍可保存并轮询。
+- 状态或 reflow 失败保留已有 `web_rid`；只有当次房间身份匹配时才更新长期绑定。
+- `provider_room_id` 只进入当前 LiveSession，不能写回长期 `web_rid`。
+- `web/enter` 的 provider room 与状态/reflow 不一致时禁止录制。
+- 离线新增 UID 状态、reflow 和状态失败保留绑定测试；完整回归为
+  `149 passed, 5 skipped, 15 subtests passed`，Ruff、format、mypy strict 和最终设计
+  静态校验通过。
+- 本轮未访问真实平台；真实 UID 状态、reflow 和 `web/enter` 连续复验仍需新的明确授权。
+
+证据见 `evidence/douyin-uid-status-first-v1/`。GitHub 行为参考
+`Johnserf-Seed/f2@f6be8c0ffba9a127075bbeafe4838716650b6325`（Apache-2.0），不复制源码
+或签名实现。
+
+## 20. 2026-12-14 ADR-029 真实状态复验
+
+用户以 `cap02-uid-status-user-20261214-1455` 授权指定抖音主页执行 UID 状态优先复验。
+镜像为 `finintel-poc03@sha256:eaf08955219f235198fb740a36c9a3498a74ff6851e6064a726df018302aae19`，
+linux/arm64 镜像 751 个包，Critical/High/Medium/Low 均为 0。
+
+- 前两张二维码过期，第三张扫码成功；授权状态和主页身份校验通过。
+- 从主页首方资料取得数字主播 UID `1842377753107949`。
+- 按数字 UID 请求首方直播状态成功返回 JSON，但响应中没有目标用户记录。
+- 按 ADR-029 严格映射为 `SCHEMA_CHANGED`、`provider_state=UNKNOWN`。
+- 没有进入 room reflow，没有取得/更新 `web_rid`，没有执行 `web/enter` 或 HLS 录制。
+- 本次没有足够证据判为 OFFLINE；未伪造录制成功。二维码、登录态、密钥和临时目录已删除。
+
+该结果验证了主页数字 UID 提取和授权状态，但未验证“开播”分支。后续需先用脱敏响应结构
+确认空用户记录是否明确表示未开播，再在新授权窗口验证 reflow、`web_rid` 和 HLS。
+证据见 `evidence/cap02-uid-status-real-run-20261214-1455/`。
+
+## 21. 2026-12-14 ADR-029 完整真实录制
+
+用户以 `cap02-uid-status-live-user-20261214-1508` 授权第二个抖音目标。镜像为
+`finintel-poc03@sha256:797f386b9e93de2ae2698732246ca75e6a52fecd37fcd6d72b6a15dbf0808030`，
+linux/arm64 镜像 751 个包，Critical/High/Medium/Low 均为 0。
+
+- 主页数字主播 UID `74907973890`，UID 状态接口返回 LIVE。
+- 当次 `provider_room_id=7719020248250288950`。
+- reflow 返回相同 room ID、目标 `sec_uid` 和长期 `web_rid=434577089759`。
+- `web/enter` 的 provider room、主播身份和媒体响应校验通过。
+- HLS 录制 `302.998s`，6 个视频分片（5×60s + 4.015s 尾片），51 个 Spool、
+  11 个 PCM16 音频任务；135 次清单、154 个资源请求全部经单上游 loopback 中继。
+- 第一次尝试在约 `284.48s` 因 HLS 分片缺失、时间戳损坏和 CDN 连接超时失败；顺序重试
+  后完整 PASS。失败证据单独保留，未覆盖或改写。
+- 二维码、登录态和密钥已删除；两次尝试媒体经用户复核后立即删除。
+
+证据见 `evidence/cap02-uid-status-live-real-run-20261214-1508/`。
+
+## 22. 2026-12-14 CAP-11 采集安全离线收口
+
+本轮没有访问真实平台，只处理当前授权窗口结束后可安全完成的安全门禁。
+
+- Storage State 在平台校验、加密保存和 BrowserContext 恢复前，只保留当前平台自身的
+  Cookie 域与 HTTPS origin；第三方 Cookie/localStorage 被裁剪。
+- 短链解析增加逐跳策略：最多 5 跳，每跳重新校验平台域名、HTTPS、端口、路径与公共地址；
+  跨平台、私网、缺 Location 和循环重定向失败关闭，回调不携带凭证。
+- 通用异常证据中的 URL、查询串及 Cookie/Authorization/SID/Token 字段统一脱敏。
+- 媒体中继校验并规范化远端 Content-Type，阻止本地响应头注入；HLS 中间文件只用随机
+  令牌、哈希和白名单后缀；恶意媒体必须无法通过 ffprobe 与完整解码。
+- 宿主回归为 `163 passed, 5 skipped, 15 subtests passed`；无网络、只读根、非 root
+  容器为 `168 passed, 15 subtests passed`。
+- 当前 linux/arm64 镜像 `sha256:8fcebf4f794fcaf29a5a80b630eec5a3610440615be29619530e0ea30270d30d`
+  经 Docker Scout 扫描 751 个包，High/Critical 为 0。
+
+CAP-11 当时仍为 `PARTIAL_PASS`。后续固定地址与 Chromium 代理增量见第 25 节；真实短链、
+linux/amd64 和部署网络仍需验证。详细验收与命令见 `cap-11-security-validation.md`。
+
+## 23. 2026-12-14 抖音状态响应诊断离线收口
+
+首次 ADR-029 真实复验只证明响应未包含目标用户，不能据此判断 `OFFLINE` 或真实 Schema
+变化。离线新增 `DouyinUserLiveStatusShape`，只记录顶层字段名、`status_code`、`data`
+类型/分组数量、`user_live` 条目数量、目标 UID 是否出现及关键字段是否存在；不保留原始
+响应、其他用户 ID、昵称、Room ID 值、Cookie 或签名。
+
+- 结构有效但无目标记录映射为 `TARGET_ABSENT`，`provider_state` 仍为 `UNKNOWN`。
+- `status_code`、`data` 或分组结构异常映射为 `SCHEMA_CHANGED`；平台非零业务码仍映射
+  `PLATFORM_UNAVAILABLE`。
+- `POC03_DOUYIN_STATUS_COOKIE_COMPARE=1` 可在下一次显式运行时，对状态和 reflow 各做
+  一次不带登录 Storage State 的 BrowserContext 对照请求，并记录脱敏结构差异。
+- Cookie 对照失败不会绕过主请求或录制安全门禁；`TARGET_ABSENT` 不会自动改为 `OFFLINE`。
+- 宿主完整离线回归为 `170 passed, 5 skipped, 15 subtests passed`；Ruff、format 和
+  mypy strict 通过。
+
+本增量没有访问真实平台。证据见 `evidence/douyin-status-shape-diagnostics-v1/`。下一次
+真实复验仍需新授权窗口，并应同时提供已开播与明确未开播目标。
+
+## 24. 2026-12-14 抖音 UID 状态双目标真实对照
+
+用户以 `cap02-uid-status-compare-user-20261214-1543` 指定同一窗口内的已开播与明确未开播
+目标。本轮只执行身份、UID 状态和 reflow，未执行 `web/enter` 或 HLS 录制。
+
+- 已开播目标数字 UID `74907973890`，状态 LIVE；room ID
+  `7719020248250288950` 经 reflow 匹配目标 `sec_uid` 并解析
+  `web_rid=434577089759`。
+- 明确未开播目标数字 UID `1842377753107949`，身份校验通过；状态响应的顶层
+  `status_code=0`、`data` 为数组、1 个有效分组、`user_live` 为 0 条。
+- 两个目标在登录态与无登录 Storage State 下结果一致：已开播均出现目标记录，明确未开播
+  均无目标记录。
+- 未观察到 Schema 变化，也未复现登录 Cookie 导致空结果的问题。
+- 未开播目标仍按现行 ADR-029 映射 `TARGET_ABSENT/UNKNOWN`，没有自行改为 `OFFLINE`。
+- 镜像 linux/arm64，751 个包；Critical/High 为 0，Medium 240、Low 17。不能声称
+  所有严重级别均为 0。
+- 二维码、加密登录态、密钥和临时运行目录已删除；没有媒体文件。
+
+证据见 `evidence/cap02-uid-status-compare-real-run-20261214-1543/`。基于该证据提出并经
+用户批准 ADR-030，将结构完整的无目标记录映射为 `OFFLINE`。
+
+## 25. 2026-12-14 ADR-030 状态映射实现
+
+- `DouyinUserLiveStatus.record_present` 区分明确状态记录与目标缺失推导。
+- `status_code=0`、至少一个有效 `user_live` 分组、全部分组/条目结构有效且目标 UID
+  缺失时返回 `status=0`、`record_present=false`，`provider_state=OFFLINE`。
+- 空 `data` 仍返回 `TARGET_ABSENT`，保持 `UNKNOWN`；部分/全部结构损坏返回
+  `SCHEMA_CHANGED`；网络、鉴权、风控和非零业务码继续为 `UNKNOWN`。
+- `bind` 在目标缺失时返回 `OFFLINE`，已有 `web_rid` 保留、绑定保持不变。
+- `discover` 的 `NOT_LIVE` 失败证据记录 `provider_state=OFFLINE`；不执行 reflow、
+  `web/enter` 或 FFmpeg。
+- 完整宿主回归为 `179 passed, 6 skipped, 15 subtests passed`；Ruff、format、mypy strict
+  和最终设计静态检查通过。
+
+证据见 `evidence/adr-030-v1/`。这属于 POC 状态机实现；正式 M1-01/M1-02 的 API、
+数据库与 UI 状态机仍待实施。
+
+## 26. 2026-12-14 CAP-11 DNS 固定与 Chromium 受控出口
+
+本轮没有访问真实平台，补齐 CAP-11 中可由本地故障注入验证的连接安全缺口。
+
+- 短链默认传输先解析全部 A/AAAA，任一地址非公共即失败关闭；实际 HTTPS 连接只使用一个
+  已验证地址，TLS 仍校验证书主机名，且不自动跟随重定向或携带 Cookie。
+- Chromium 统一通过仅监听 `127.0.0.1` 的受控出口代理，禁用 QUIC 和 loopback bypass；
+  代理在建立上游连接前执行相同的公共地址校验和固定地址连接。
+- 本地故障注入中，解析器第一次返回测试地址，后续若再次解析则直接失败；容器内 Chromium
+  页面仍可加载，证明浏览器未绕过代理或二次解析。
+- Host 回归为 `201 passed, 7 skipped, 15 subtests passed`；无网络、只读根、非 root
+  容器实际执行 Chromium HTTP 与 HTTPS CONNECT 测试，共 `208 passed, 15 subtests passed`。
+- 最终 linux/arm64 镜像
+  `sha256:9972443d8698a5d7ae38b78c3aca2e069c6bea624f261d89bbfd09f018ff9e79`
+  扫描 751 个包，High/Critical 为 0。
+- ADR-032 进一步取消真实 403 验收门槛；公开目标业务不构造独立身份和受限目标，
+  403 失败语义继续由离线契约与故障注入测试保证。
+
+CAP-11 当时保持 `PARTIAL_PASS`。ADR-033 后续删除短链，因此本节中真实短链待验证项已失效；
+当前范围见第 29 节与 `evidence/cap11-security-v3/`。
+
+## 27. 2026-12-14 CAP-02 直播监控状态机离线收口
+
+新增 `live_monitor.py` 与 Stage B2 `monitor` 入口，把平台直播观察与录制会话生命周期分离：
+
+- `--mode monitor` 启动时只解析一次目标身份；之后轮询状态，发现 LIVE 后调用现有授权
+  取流与录制链路，并写入 `{platform}-live-monitor.json`。
+- 同一 `provider_session_id` 只允许一次录制尝试，失败也不自动重复启动 FFmpeg；
+  会话 ID 改变后允许新录制。
+- 默认 30 秒轮询；同一账号最多一个在途状态请求。
+- 首次 `LIVE` 建立会话；`provider_session_id` 改变时产生新会话，不把新旧两场合并。
+- 短暂 `OFFLINE` 只进入 `INTERRUPTED`；必须连续取得 120 秒明确 `OFFLINE` 才结束会话。
+- `UNKNOWN`、鉴权、网络、限流和风控错误均不映射为下播，并中断连续下播确认计数。
+- 重试间隔不小于常规轮询间隔，并受 `Retry-After` 和最大间隔约束。
+- 抖音 UID 状态优先链路允许 LIVE 快照先有 `provider_session_id`、尚无 `web_rid`；
+  OFFLINE/UNKNOWN 快照允许 `web_rid=null`。
+- 最近秩 P95 请求延迟统计已实现；本地 Fake 样本不能替代真实平台检测 P95。
+
+完整宿主回归为 `202 passed, 7 skipped, 17 subtests passed`。跳过项均为宿主缺少
+Playwright Chromium 的既有测试。本轮没有访问真实平台，没有新增授权、数据库迁移、
+API 或 UI。证据见 `evidence/cap02-live-monitor-v1/`。
+
+CAP-02 仍为 `PARTIAL_PASS`：单目标真实取流与录制已通过，监控状态机离线语义已通过；
+真实 OFFLINE→LIVE 持续轮询、P95≤60 秒、真实会话切换和下播确认仍待授权窗口与
+M1-02 持久 Collector 完成。POC `monitor` 在录制期间会同步阻塞同循环状态查询；
+正式产品必须由 M1-02 独立 Supervisor 隔离录制与监控。
+
+## 28. 2026-12-14 AT-018 权限拒绝离线收口
+
+本轮没有访问真实平台，补齐 AT-018 中可在本地安全验证的权限失败隔离。
+
+- HTTP 403 映射 `PERMISSION_DENIED` 和 `PERMISSION_REVIEW`，不请求重新扫码，也不映射
+  `OFFLINE`。
+- 已保存加密会话在验证时遇到 403，不调用二维码授权回调；原密文逐字节不变且仍可解密。
+- HTTP 401 继续映射 `REQUIRE_RESCAN`；既有单飞扫码、扫码失败保留旧状态和新状态复验失败
+  回滚测试继续通过。
+- 目标测试 `2 passed`，相关测试文件 `16 passed`；Ruff、format 和 mypy strict 通过。
+- 初次全量回归暴露的直播轮询重试间隔测试已由 CAP-02 增量修正；最终完整宿主回归为
+  `202 passed, 7 skipped, 17 subtests passed`，该修正不改变 AT-018 的权限失败语义。
+
+ADR-032 确认业务只处理公开可访问目标，真实 403 不再是验收门槛。POC-03 在公开目标范围
+将 AT-018 记为 `PASS`；正式 M1-01 的数据库 CAS、AuthSession API、Collector 专用角色
+和 UI 仍未实现。POC-03 仍因 CAP-11 浏览器后台网络和长期运行等门槛保持
+`IN_PROGRESS`。证据见 `at-018-permission-denied-validation.md` 与
+`evidence/at018-permission-denied-v1/`。
+
+## 29. 2026-12-14 ADR-033 删除短链支持
+
+用户明确决定不支持平台分享短链。实现和验收范围已收窄为规范直链：
+
+- 删除 `SHORT_LINK` 类型、`b23.tv`/`v.douyin.com` 域名、逐跳重定向解析器、专用 CLI
+  和真实短链授权要求。
+- B站/抖音短链在 DNS、HTTP、浏览器导航或媒体请求前明确失败；不保留隐藏开关。
+- 规范视频、图文、文章、直播间和用户主页直链继续支持。
+- Chromium 受控出口代理继续保留，服务规范直链、登录、采集和 API 后续连接。
+- Host 回归为 `199 passed, 7 skipped, 17 subtests passed`；无网络只读容器为
+  `206 passed, 17 subtests passed`，HTTP 与 HTTPS CONNECT 固定地址测试均实际执行。
+- 最终 linux/arm64 镜像 `sha256:db0e7846de7315edf4ca6cfb50ae185a642c3df9edc4a6679dcd3cb7ce11b1da`
+  扫描 751 个包，High/Critical 为 0。
+- linux/amd64 在 arm64 Docker 主机上通过 QEMU 仿真：`206 passed, 17 subtests passed`，
+  镜像 `sha256:a1029294cb1a5f19b8709e6c99e6d588449b1bf72f7b07f90adb7af1d87e7d8c`，
+  756 个包，High/Critical 为 0；功能兼容 PASS，原生性能和长期运行未测。
+- 当前 macOS arm64 机器已确认为目标部署机器；Docker bridge 公网 DNS/TLS 1.3、非 root
+  只读容器和 UID/GID 10001 绑定卷写入通过。
+- 用户授权的 B站和抖音公开目标已完成真实浏览器后台网络验证：本人扫码、目标身份匹配、
+  作品元数据成功；B站代理 1 次解析/1 个连接，抖音 43 次解析/43 个连接、0 拒绝。
+  抖音 7 次媒体请求被 Context 阻断，两个平台媒体文件均为 0。
+
+CAP-11 在 POC 安全范围标记 `PASS`。原生 amd64 性能、72 小时、磁盘写满和 Spool 长期
+背压归 CAP-12/M5。证据见 `evidence/cap11-security-v3/`、`evidence/cap11-amd64-v1/`、
+`evidence/target-environment-v1/` 和 `evidence/cap11-real-browser-v1/`。
+
+## 30. 2026-12-14 B站 CAP-02 真实持续检测与录制
+
+用户以 `cap02-monitor-bilibili-user-20261214-1621` 授权
+`https://space.bilibili.com/260295435`，允许在 60 分钟内本地扫码、开播、停止和重新开播，
+只执行只读采集，录制上限 1 分钟，媒体保留 0 小时。
+
+- QR 登录和官方 nav 校验通过；后续进程复用加密 Storage State，没有重复扫码。
+- 自动绑定解析标准房间号 `8877477`，目标 UID 与房间 UID 均为 `260295435`。
+- 最终状态机从 `OFFLINE` 检测到 `LIVE`；相邻成功轮询间隔 `30.606 s`，8 次状态请求
+  P95 为 `897.918 ms`。
+- 停止直播后连续取得 5 次明确 OFFLINE，首次 OFFLINE 后 `122.493 s` 触发
+  `SESSION_ENDED`；活动会话清空。
+- B站 `live_status=2` 为“轮播中”，不是正在直播；POC 保留原始 `2` 并归一为
+  `OFFLINE`。最终接口回到 `live_status=0`。
+- 第一次 60 秒录制因错误要求两个视频分片而标为 FAIL，但生成的 58.616 秒 H.264/AAC
+  分片可完整解码。保留原失败证据，修复短录制验收后重录。
+- 最终录制 PASS：`60.003 s + 3.011 s` H.264/AAC，1080×1920，ffprobe、packet probe
+  和 full decode 全部通过；单上游、11 个 Spool、3 个 PCM16 音频任务。
+- 最终 linux/arm64 镜像 `sha256:9e57d233...28ab4` 扫描 751 个包，High/Critical 为 0。
+- 测试后已删除 Storage State、密钥、二维码和全部媒体，媒体保留 0 小时。
+
+证据见 `evidence/cap02-monitor-bilibili-real-20261214-1621/`。CAP-02 在 POC 授权正常范围
+通过；正式 M1-02 的持久 Supervisor、多目标统计 P95、监控与录制进程隔离仍待实施。
+
+## 31. 2026-12-14 抖音 CAP-02 真实持续检测与录制
+
+用户以 `cap02-monitor-douyin-user-20261214-1650` 授权指定抖音主页，允许在 60 分钟内
+本地扫码、开播、下播和再次开播，只执行只读采集，录制上限 1 分钟，媒体保留 0 小时。
+
+- 首张二维码过期后刷新扫码成功；官方页面和当前用户会话校验通过，后续复用加密状态。
+- 自动解析目标数字 UID `85846942059`；初始状态为结构完整的 `OFFLINE`，允许
+  `web_rid=null`，未访问 `web/enter` 或 FFmpeg。
+- 真实观察到多个不同 `provider_session_id`，新开播不合并旧会话。
+- 三场会话分别在连续 OFFLINE `122.949 s`、`123.358 s`、`122.572 s` 后结束。
+- 最终监控 7 次状态请求 P95 为 `1.021 s`；30 秒轮询加请求 P95 的检测边界约 `31.021 s`。
+- 最终 HLS 录制 PASS：`56.362 s` H.264/AAC，720×1280，full decode exit 0；
+  2 个 PCM16 音频任务、10 个 Spool、单上游。
+- 真实测试发现并修复：监控读取录制 JSON 后传播 FAIL；Spool 上限放宽到 7 秒；
+  30 秒音频任务上限放宽到 32 秒。FLV 超时、旧监控误归属、Spool/音频边界失败均保留。
+- 最终 linux/arm64 镜像 `sha256:58273f06...d38d` 扫描 751 个包，
+  High/Critical 为 0。测试后已删除登录态、密钥、二维码和全部媒体。
+
+证据见 `evidence/cap02-monitor-douyin-real-20261214-1650/`。CAP-02 的双平台 POC 正常范围
+通过；正式持久 Supervisor、多目标统计 P95 和 M1-02 仍未完成。
+
+## 32. 2026-12-14 POC-03 最终收口审计
+
+最终验收表、进度账本和证据目录已完成一致性核对：
+
+- `backlog.yaml`、`progress.yaml` 和本报告统一将 POC-03 标记为 `passed`；
+- CAP-01、CAP-02、CAP-07、CAP-11、AT-018 在 `progress.yaml` 中的最终主证据路径均存在；
+- 每项验收的主证据目录均有 `MANIFEST.sha256`，并已执行 SHA-256 校验；
+- 根证据索引已移除“真实后台网络仍待验证”等过期结论，并补齐自身哈希；
+- 历史章节中的 `IN_PROGRESS`、`PARTIAL_PASS` 仅表示当时增量，当前结论以本节为准。
+
+审计时当前工作树的 Ruff、格式和 mypy strict 通过；宿主 pytest 为
+`202 passed, 7 skipped, 17 subtests passed`。跳过项仅在宿主缺少 Playwright Chromium，
+容器内 Chromium 测试已有通过证据。详细命令和最终证据映射见
+`evidence/closeout-audit-v1/`。
+
+POC-03 的归档结论为：**PASSED（已声明 POC 范围）**。正式产品 M1-01/M1-02、
+CAP-12/M5 和任何真实付费接口仍按各自任务与授权门槛实施。

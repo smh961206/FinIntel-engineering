@@ -152,7 +152,11 @@ def build_platform_matrix(platform: Platform) -> CapabilityMatrix:
                 "poc/POC-03/tests/test_links.py",
                 "docs/development/poc/POC-03/evidence/offline-tests.txt",
             ),
-            (*blocked, "离线域名/HTTPS/userinfo/端口/短链分类已验证，短链解析未联网。"),
+            (
+                *blocked,
+                "仅支持平台规范直链；域名/HTTPS/userinfo/端口离线校验已验证，"
+                "规范直链真实导入未测试。短链按ADR-033明确不支持。",
+            ),
         ),
         _row(
             platform,
@@ -160,13 +164,18 @@ def build_platform_matrix(platform: Platform) -> CapabilityMatrix:
             MatrixStatus.PARTIAL_PASS,
             EvidenceScope.OFFLINE_FAKE,
             (
+                "poc/POC-03/finintel_poc03/capture_security.py",
+                "poc/POC-03/tests/test_capture_security.py",
                 "poc/POC-03/tests/test_links.py",
                 "poc/POC-03/tests/test_auth.py",
                 "docs/development/poc/POC-03/evidence/browser-smoke.txt",
             ),
             (
-                "离线已覆盖不安全链接拒绝、凭证密文、SecretStr脱敏、无平台写操作接口。",
-                "真实凭证泄露、Cookie作用域、平台权限与浏览器重启安全仍待StageB。",
+                "离线已覆盖平台Storage State作用域、凭证与URL脱敏、"
+                "恶意媒体拒绝、SecretStr和无平台写操作接口。",
+                "离线已覆盖Chromium固定地址出口代理；短链不支持，linux/amd64 QEMU仿真"
+                "通过，真实平台后台网络和部署网络仍待验证。真实403不是公开目标业务的"
+                "验收门槛。",
             ),
         ),
         _row(

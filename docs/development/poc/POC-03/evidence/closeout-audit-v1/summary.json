@@ -1,0 +1,31 @@
+{
+  "task": "POC-03",
+  "date": "2026-12-14",
+  "status": "passed",
+  "scope": "declared_poc_scope",
+  "acceptance": {
+    "CAP-01": "pass_active_revocation_and_reauth_scope",
+    "CAP-02": "pass_bilibili_and_douyin_normal_live_scope",
+    "CAP-07": "pass_poc_content_acquisition_scope",
+    "CAP-11": "pass_poc_capture_security_scope",
+    "AT-018": "pass_public_target_scope"
+  },
+  "evidence_audit": {
+    "progress_paths_missing": 0,
+    "final_evidence_manifests_verified": true,
+    "root_manifest_verified": true,
+    "status_sources_consistent": true
+  },
+  "checks": {
+    "ruff": "pass",
+    "ruff_format": "pass",
+    "mypy_strict": "pass",
+    "pytest": "202 passed, 7 skipped, 17 subtests passed",
+    "host_skip_reason": "Playwright Chromium unavailable on host; covered by container evidence"
+  },
+  "not_poc03_completion_gates": [
+    "formal M1-01 CAS, AuthSession API, Collector role and UI",
+    "formal M1-02 persistent Supervisor and fleet-level P95",
+    "native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure"
+  ]
+}

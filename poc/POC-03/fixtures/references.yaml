@@ -99,9 +99,14 @@ supplemental_repositories:
     reuse_gate: logic_reference_only
     source_copy_blocked: true
     observed_files:
+      - f2/apps/douyin/api.py
+      - f2/apps/douyin/crawler.py
       - f2/apps/douyin/handler.py
       - f2/apps/douyin/filter.py
     observed_behavior:
+      - numeric_uid_live_status_check
+      - per_live_room_id_from_status_response
+      - room_id_reflow_returns_owner_web_rid
       - webcast_id_is_long_term_live_id
       - room_id_is_per_live_session
       - web_enter_uses_web_rid

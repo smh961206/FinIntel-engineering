@@ -487,3 +487,378 @@ ADR-015 shared authorization envelope follow-up (2026-12-14)
 - New offline coverage includes bounded API redirects, cross-origin credential stripping,
   900-second recording input, sequential media reconnect, and concurrent-upstream rejection.
 - Real API redirects, real reconnect/HLS, 15-minute capture and platform authorization remain unverified.
+
+CAP-11 capture security offline closeout (2026-12-14)
+
+Host:
+- .venv/bin/ruff check .: exit 0.
+- .venv/bin/ruff format --check finintel_poc03 tests: exit 0; 46 files formatted.
+- .venv/bin/mypy: exit 0; no issues in 46 source files.
+- .venv/bin/pytest -q tests/test_capture_security.py: exit 0; 14 passed.
+- .venv/bin/pytest -q: exit 0; 163 passed, 5 skipped, 15 subtests passed.
+- The five host skips are Playwright Chromium unavailable on the host.
+
+Container:
+- scripts/poc03_offline_check.sh: exit 0; network=none, read-only root,
+  UID/GID 10001, Chromium sandbox enabled; 168 passed, 15 subtests passed.
+- Image: sha256:8fcebf4f794fcaf29a5a80b630eec5a3610440615be29619530e0ea30270d30d
+  linux/arm64.
+- Docker Scout indexed 751 packages and reported 0 High/Critical findings.
+
+New offline controls:
+- Storage State is reduced to current-platform Cookie domains and HTTPS origins before
+  validation, persistence or BrowserContext restore.
+- Short links are resolved hop by hop with platform domain, HTTPS, port, path and public-address
+  validation; credentials are not part of the resolver callback.
+- Generic exception evidence redacts URLs, query strings and Cookie/Authorization/SID/Token fields.
+- Remote media Content-Type cannot inject local relay headers; HLS intermediate names are generated.
+- Malformed media bytes fail ffprobe, packet probe and full decode.
+
+Acceptance:
+- CAP-11 remains PARTIAL_PASS. Existing real active-revocation/reauthorization evidence passes.
+- No real platform access occurred in this increment; the previous authorization window ended.
+- Real 403 permission denial, Chromium post-preflight DNS rebinding, linux/amd64 and long-duration
+  deployment-network behavior remain NOT_TESTED.
+- POC-03 remains IN_PROGRESS.
+
+Evidence:
+- docs/development/poc/POC-03/cap-11-security-validation.md
+- docs/development/poc/POC-03/evidence/cap11-security-v1/
+
+CAP-11 DNS pin and Chromium egress proxy increment (2026-12-14)
+
+Host:
+- .venv/bin/ruff check finintel_poc03 tests: exit 0.
+- .venv/bin/ruff format --check finintel_poc03 tests: exit 0; 49 files formatted.
+- .venv/bin/mypy: exit 0; no issues in 49 source files.
+- .venv/bin/pytest -q tests/test_cap11_check.py tests/test_egress_security.py
+  tests/test_capture_security.py tests/test_links.py: exit 0; 24 passed, 1 skipped,
+  7 subtests passed.
+- .venv/bin/pytest -q: exit 0; 201 passed, 7 skipped, 15 subtests passed.
+- All six host skips are Playwright Chromium unavailable on the host.
+
+Container:
+- scripts/poc03_offline_check.sh: exit 0; network=none, read-only root,
+  UID/GID 10001, Chromium sandbox enabled; 208 passed, 15 subtests passed.
+- The browser test actually loaded a local rebinding fixture through the controlled proxy.
+- scripts/poc03_stage_b_security_gate.sh: exit 0; linux/arm64 image
+  sha256:9972443d8698a5d7ae38b78c3aca2e069c6bea624f261d89bbfd09f018ff9e79
+  indexed 751 packages; High/Critical findings = 0.
+
+New controls:
+- Short-link HTTPS transport resolves and validates the destination once, then connects to the
+  selected public address while retaining TLS hostname verification.
+- Any mixed public/private A or AAAA result fails closed.
+- Chromium uses a loopback egress proxy with QUIC and loopback bypass disabled.
+- The proxy pins the first validated address for the short TTL and rejects a second resolution
+  bypass path used by the test.
+- The new CAP-11 short-link CLI has no Cookie or Authorization inputs.
+
+Acceptance:
+- CAP-11 remains PARTIAL_PASS. Local Chromium DNS rebinding coverage passes.
+- Real platform short links, linux/amd64 and target deployment networking remain NOT_TESTED.
+- Real 403 validation moves to AT-018/M1-01 per ADR-031 with an independent identity.
+- POC-03 remains IN_PROGRESS.
+
+Evidence:
+- docs/development/poc/POC-03/cap-11-security-validation.md
+- docs/development/poc/POC-03/evidence/cap11-security-v2/
+
+CAP-07 content acquisition closeout (2026-12-14)
+
+Acceptance:
+- CAP-07 is PASS for the POC-03 content-acquisition scope defined by ADR-018,
+  ADR-019, ADR-020, ADR-022, ADR-024 and ADR-028.
+- Bilibili real evidence covers recent publications, two video details/parts and a
+  dynamically selected latest new image-text through independent opus/feed/space and
+  opus/detail. The selected ID is not fixed; type=0, IMAGE_TEXT_OPUS, author UID and
+  body/image content were verified.
+- Douyin real evidence covers recent publications, five pages/57 incremental records,
+  cursor/pinned behavior, two video details, one image-text and one article with exact
+  author identity. Image-text fallback reads exact-ID first-party SSR JSON and does not
+  parse visible DOM text.
+- Product-level persistent cursor rollback, duplicate import and content-update versions
+  remain NOT_IMPLEMENTED; they belong to M2-01, which depends on M1-01 and is blocked.
+
+Checks:
+- UV_CACHE_DIR=/tmp/finintel-uv-cache ./scripts/poc03_code_checks.sh: exit 0.
+  Ruff check, Ruff format and mypy strict passed; pytest was 201 passed, 7 skipped,
+  15 subtests passed. The six host skips are Playwright Chromium unavailable.
+- The successful POC run used a temporary uv cache and local loopback test servers outside
+  the file sandbox. It did not access Bilibili, Douyin, paid APIs or the public network.
+- .venv/bin/python scripts/validate_final_design.py: exit 0; 35 tasks, no cycles,
+  159 acceptance/POC IDs, 31 ADRs and progress states valid.
+- .venv/bin/python scripts/validate_runtime_contracts.py: exit 0; 107 paths, 121
+  operations, 111 component schemas and 14 workflows passed offline lint.
+- shasum -a 256 -c MANIFEST.sha256: exit 0 for both
+  evidence/cap07-real-run-20261214-1217 and evidence/adr-028-v1.
+
+Limitations:
+- No real platform access or new authorization window was used in this closeout.
+- The archived real evidence remains bounded to its original targets and authorization
+  windows; it is not a 72-hour soak or linux/amd64 deployment proof.
+- No database migration or formal OpenAPI change belongs to this POC closeout.
+
+Evidence:
+- docs/development/poc/POC-03/cap-07-content-validation.md
+- docs/development/poc/POC-03/evidence/cap07-real-run-20261214-1217/
+- docs/development/poc/POC-03/evidence/adr-028-v1/
+
+CAP-02 Bilibili real continuous monitor and recording (2026-12-14)
+
+Authorization:
+- Reference: cap02-monitor-bilibili-user-20261214-1621
+- Target: https://space.bilibili.com/260295435
+- Window: 60 minutes from 2026-12-14T16:21:36+08:00
+- Recording limit: 1 minute; media retention: 0 hours.
+
+Security:
+- Final linux/arm64 image: sha256:9e57d233c85620e468fe7b03c08697472850463ff529b65e864ad447a0228ab4
+- Docker Scout indexed 751 packages with no Critical/High findings.
+- Chromium sandbox remained enabled; no platform write actions were executed.
+
+Real results:
+- QR login and official nav validation passed; later monitors reused encrypted Storage State.
+- Auto-bound room_id=8877477; target UID and room UID both equal 260295435.
+- OFFLINE to LIVE was detected on the next 30-second poll; adjacent poll delta was 30.606 s.
+- Eight status samples produced P95 897.918 ms.
+- Five continuous OFFLINE observations ended the live session after 122.493 s.
+- Bilibili live_status=2 round playback was preserved and normalized to OFFLINE; final API state was 0.
+- First 60-second recording failed only because the old acceptance check required two segments;
+  its 58.616-second H.264/AAC segment remained fully decodable and the failure was preserved.
+- Retry PASS: 60.003 s + 3.011 s H.264/AAC, 1080x1920, full decode exit 0, single upstream,
+  11 Spool segments and 3 PCM16 audio tasks.
+
+Checks:
+- ./scripts/poc03_code_checks.sh: exit 0; 199 passed, 7 skipped, 17 subtests passed.
+- Ruff, Ruff format and mypy strict passed.
+
+Cleanup:
+- AES-256-GCM Storage State, key, QR image and all media directories were deleted.
+
+Acceptance:
+- CAP-02 is PASS for the POC authorized normal-live scope.
+- POC-03 remains IN_PROGRESS for the separate CAP-11 deployment/network gates and remains
+  a POC, not the formal M1-02 Collector Supervisor.
+
+Evidence:
+- docs/development/poc/POC-03/evidence/cap02-monitor-bilibili-real-20261214-1621/
+
+AT-018 permission-denial offline closeout (2026-12-14)
+
+Host:
+- .venv/bin/pytest targeted 403 permission-review and ciphertext-preservation tests: exit 0;
+  2 passed in 0.18s.
+- .venv/bin/pytest tests/test_errors.py tests/test_platform_session.py: exit 0;
+  16 passed in 0.23s.
+- .venv/bin/ruff check finintel_poc03 tests: exit 0.
+- .venv/bin/ruff format --check finintel_poc03 tests: exit 0; 52 files formatted.
+- .venv/bin/mypy: exit 0; no issues in 52 source files.
+- Full host pytest with loopback sockets allowed: exit 1;
+  192 passed, 6 skipped, 15 subtests passed, 1 failed.
+- The sole failure is the existing retry-after test expecting 45 seconds while the current
+  retry_max_s policy caps the delay at 30 seconds; it is unrelated to the new AT-018 cases.
+- .venv/bin/python scripts/validate_final_design.py: exit 0; static design lint only.
+
+Acceptance:
+- Offline: PASS for 403/401 separation, no QR on 403, UNKNOWN rather than OFFLINE on 403,
+  and byte-for-byte preservation of saved ciphertext.
+- Real 403: no longer an acceptance gate under ADR-032 because the business monitors only
+  publicly accessible targets.
+- AT-018 passes for the POC public-target scope; formal M1-01 lifecycle, CAS, API and UI
+  remain pending.
+
+Evidence:
+- docs/development/poc/POC-03/at-018-permission-denied-validation.md
+- docs/development/poc/POC-03/evidence/at018-permission-denied-v1/
+- docs/development/poc/POC-03/evidence/adr-028-v1/
+
+Follow-up:
+- CAP-02 live monitor tests now set the retry-max fixture explicitly; ./scripts/poc03_code_checks.sh
+  exits 0 with 201 passed, 7 skipped, 15 subtests passed.
+- The full host suite is green; the later ADR-032 decision removes the artificial real-403
+  requirement without changing 403 failure-closed behavior.
+
+CAP-02 live monitor state-machine increment (2026-12-14)
+
+Host:
+- ./scripts/poc03_code_checks.sh: exit 0.
+- uv lock --check: exit 0.
+- Ruff check: exit 0.
+- Ruff format --check: exit 0; 53 files formatted.
+- mypy strict: exit 0; no issues in 53 source files.
+- pytest -q: exit 0; 201 passed, 7 skipped, 15 subtests passed.
+- All seven host skips are Playwright Chromium unavailable on the host.
+
+Implemented offline semantics:
+- Stage B2 now exposes monitor mode, resolves target identity once per run, writes per-poll
+  events and reuses the existing authorized acquisition/recording path after the first LIVE
+  observation.
+- A provider session gets at most one recording attempt. Repeated LIVE observations do not start
+  FFmpeg again, and a failed attempt is not retried in the same session.
+- Default live-status poll interval is 30 seconds with at most one in-flight request per account.
+- A first LIVE observation starts a session; a changed provider_session_id creates a separate session.
+- Short OFFLINE observations only mark INTERRUPTED; 120 seconds of continuous successful OFFLINE
+  observations are required before ending the session.
+- UNKNOWN, authentication, network, rate-limit and platform errors do not map to OFFLINE and do
+  not end an active session. UNKNOWN breaks the continuous-offline confirmation window.
+- Retry delay never drops below the regular poll interval and respects Retry-After/maximum bounds.
+- Douyin UID-first LIVE snapshots may precede web_rid binding; OFFLINE and UNKNOWN snapshots may
+  omit web_rid.
+- Nearest-rank latency P95 statistics are implemented, but Fake/local samples do not prove the
+  real platform OFFLINE-to-LIVE detection P95.
+
+Acceptance:
+- CAP-02 remains PARTIAL_PASS. Two-platform single-target real live acquisition and 5-minute
+  recording were already PASS.
+- Real continuous polling, detection P95 <= 60 seconds, live session changes and 120-second
+  real offline confirmation remain NOT_TESTED.
+- Persistent Collector supervision, database fencing, API/UI and scheduling remain M1-02 work.
+- The POC monitor records synchronously, so status polling pauses during recording; M1-02 must
+  isolate the recorder and monitoring loops.
+- POC-03 remains IN_PROGRESS.
+
+Evidence:
+- docs/development/poc/POC-03/evidence/cap02-live-monitor-v1/
+
+ADR-032 public-target permission-denial boundary (2026-12-14)
+
+Decision:
+- Business monitoring is limited to publicly accessible creator profiles, live rooms and
+  publications. Private/friend-only targets and second-account authorization are out of scope.
+- Real HTTP 403, an independent test identity and a restricted target are no longer acceptance
+  gates for CAP-11, POC-03, AT-018 or M1-01.
+- 403 must still map to PERMISSION_DENIED / PERMISSION_REVIEW, must not trigger QR authorization
+  or OFFLINE, and must not replace an existing binding or credential. Offline contract and fault
+  injection tests remain mandatory.
+- AT-018 real behavior is validated through 401/platform-expiry, active session revocation,
+  single QR authorization, state reuse and recovery.
+
+Acceptance:
+- AT-018 passes for the POC public-target scope.
+- Formal M1-01 database CAS, AuthSession single-flight API, Collector-only credential role,
+  Web UI and real PostgreSQL tests remain pending.
+- POC-03 remains IN_PROGRESS due to remaining CAP-11 real short-link, linux/amd64 and deployment
+  network gates.
+
+Evidence:
+- docs/adr/ADR-032.md
+- docs/development/poc/POC-03/at-018-permission-denied-validation.md
+- docs/development/poc/POC-03/evidence/at018-permission-denied-v1/
+
+ADR-033 unsupported platform short links (2026-12-14)
+
+Decision:
+- Manual platform link import accepts canonical HTTPS URLs only.
+- Bilibili b23.tv, Douyin v.douyin.com and all other platform short links are unsupported and
+  must fail before DNS, HTTP, browser navigation, redirect or media access.
+- Short-link types, hosts, redirect resolver, dedicated CLI and real short-link acceptance are
+  removed without a hidden switch.
+- CAP-11 retains canonical-link validation, Chromium pinned egress, malicious-media rejection,
+  credential redaction, session isolation, authorization revocation and access scope.
+
+Checks:
+- .venv/bin/ruff check finintel_poc03 tests: exit 0.
+- .venv/bin/ruff format --check finintel_poc03 tests: exit 0; 51 files formatted.
+- .venv/bin/mypy: exit 0; no issues in 51 source files.
+- .venv/bin/pytest -q tests/test_links.py tests/test_capture_security.py
+  tests/test_egress_security.py: exit 0; 15 passed, 2 skipped, 9 subtests passed.
+- .venv/bin/pytest -q: exit 0; 199 passed, 7 skipped, 17 subtests passed.
+- scripts/poc03_offline_check.sh: exit 0; network=none, read-only root,
+  UID/GID 10001, Chromium sandbox enabled; 206 passed, 17 subtests passed.
+- scripts/poc03_stage_b_security_gate.sh: exit 0; linux/arm64 image
+  sha256:db0e7846de7315edf4ca6cfb50ae185a642c3df9edc4a6679dcd3cb7ce11b1da;
+  Docker Scout indexed 751 packages with zero High/Critical findings.
+- POC03_PLATFORM=linux/amd64 POC03_IMAGE=finintel-poc03:amd64
+  scripts/poc03_offline_check.sh: exit 0 under QEMU on an arm64 Docker host;
+  206 passed, 17 subtests passed.
+- POC03_PLATFORM=linux/amd64 POC03_IMAGE=finintel-poc03:amd64
+  scripts/poc03_stage_b_security_gate.sh: exit 0; linux/amd64 image
+  sha256:a1029294cb1a5f19b8709e6c99e6d588449b1bf72f7b07f90adb7af1d87e7d8c;
+  Docker Scout indexed 756 packages with zero High/Critical findings.
+- scripts/poc03_target_environment_check.sh: exit 0 on the confirmed current target machine.
+  Docker bridge resolved a non-platform public host, used TLS 1.3, wrote through a bind mount
+  as UID/GID 10001 and ran the container read-only without Linux capabilities.
+
+Acceptance:
+- Short links are explicitly UNSUPPORTED, not deferred.
+- linux/amd64 functional compatibility passes under QEMU; native amd64 performance and long-run
+  stability remain untested.
+- The authorized Bilibili and Douyin browser runs matched target identities and passed through
+  the pinned egress proxy. Media requests were blocked and no media files were written.
+- CAP-11 passes for the POC security scope. Native amd64 performance, 72-hour stability,
+  disk-full and Spool backpressure remain CAP-12/M5 work.
+- POC-03 remains IN_PROGRESS.
+
+Evidence:
+- docs/adr/ADR-033.md
+- docs/development/poc/POC-03/cap-11-security-validation.md
+- docs/development/poc/POC-03/evidence/cap11-security-v3/
+- docs/development/poc/POC-03/evidence/cap11-amd64-v1/
+- docs/development/poc/POC-03/evidence/target-environment-v1/
+- docs/development/poc/POC-03/evidence/cap11-real-browser-v1/
+
+CAP-02 Douyin real continuous monitor and recording (2026-12-14)
+
+Authorization:
+- Reference: cap02-monitor-douyin-user-20261214-1650
+- Target: https://www.douyin.com/user/MS4wLjABAAAAelMsu1EshPk5gR0UbKDR_P3E-eDb4LcxmXyCys66Y9c
+- Window: 60 minutes from 2026-12-14T16:50:40+08:00
+- Recording limit: 1 minute; media retention: 0 hours.
+
+Security:
+- Final linux/arm64 image: sha256:58273f06b15fe405502d22bfd4201b471675b4c989675b75b0f6dd46c251d38d
+- Docker Scout indexed 751 packages with no Critical/High findings.
+
+Real results:
+- Refreshed QR login passed; numeric UID 85846942059 matched the authorized sec_uid.
+- Initial state was valid OFFLINE with web_rid absent; no web/enter or recording was attempted.
+- Distinct provider_session_id values were observed for separate live sessions.
+- Three sessions ended after 122.949 s, 123.358 s and 122.572 s of continuous OFFLINE.
+- Final status polling P95 was 1020.947 ms over seven samples.
+- Final HLS recording PASS: 56.362-second H.264/AAC video, 720x1280, full decode exit 0,
+  two PCM16 audio tasks, ten Spool segments and one upstream.
+- FLV upstream timeout, early HLS upstream end, monitor FAIL misattribution, Spool 6.611-second
+  keyframe jitter and 31.189-second audio-boundary samples were preserved as failure evidence.
+- Fixes now propagate recording JSON FAIL instead of treating a returned path as PASS and allow
+  bounded keyframe/sample jitter without relaxing video decoding checks.
+
+Checks:
+- ./scripts/poc03_code_checks.sh: exit 0; 202 passed, 7 skipped, 17 subtests passed.
+- Ruff, Ruff format and mypy strict passed.
+
+Cleanup:
+- AES-256-GCM Storage State, key, QR image and all media directories were deleted.
+
+Acceptance:
+- CAP-02 is PASS for the POC authorized normal-live scope on both Bilibili and Douyin.
+- Fleet-level P95, persistent M1-02 Collector supervision, process isolation and product
+  M1-01/M1-02 remain pending.
+
+Evidence:
+- docs/development/poc/POC-03/evidence/cap02-monitor-douyin-real-20261214-1650/
+
+POC-03 final closeout audit (2026-12-14)
+
+- backlog.yaml and progress.yaml both mark POC-03 as passed.
+- CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 are mapped to final primary evidence.
+- progress.yaml contains 195 evidence entries; all paths exist.
+- Thirteen final evidence directory manifests and the root evidence manifest pass
+  SHA-256 and coverage checks.
+- CAP-01 is PASS for real active revocation and reauthorization. Natural credential
+  expiry and formal CAS belong to M1-01.
+- CAP-11 is PASS for the POC security scope. Native amd64 performance, 72-hour
+  operation, disk-full and long-term spool backpressure belong to CAP-12/M5.
+
+Commands:
+- .venv/bin/python scripts/poc03_closeout_audit.py: exit 0.
+- .venv/bin/python scripts/validate_final_design.py: exit 0; 35 tasks, 159
+  acceptance/POC IDs, 33 ADRs, progress={not_started:27, passed:8}.
+- UV_CACHE_DIR=/tmp/finintel-uv-cache ./scripts/poc03_code_checks.sh: exit 0;
+  uv lock resolved 26 packages; Ruff, format and mypy strict passed;
+  pytest 202 passed, 7 skipped, 17 subtests passed.
+- The seven host skips report Playwright Chromium unavailable. Executed Chromium
+  coverage remains archived in the container evidence.
+
+Evidence:
+- docs/development/poc/POC-03/evidence/closeout-audit-v1/

@@ -4,17 +4,17 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 
 | ID | 验证内容 | 负责任务 | 当前状态 |
 |---|---|---|---|
-| CAP-01 | 扫码授权 | POC-03, M1-01 | PARTIAL_PASS（B站/抖音真实扫码、加密状态与新容器恢复PASS；真实过期/撤销未测） |
-| CAP-02 | 直播检测 | POC-03, M1-02 | PARTIAL_PASS（B站7777官方API确认LIVE并解析媒体；历史白名单下CDN捕获BLOCKED；抖音真实FLV有界捕获PASS；ADR-015修订后须重新验证完整录制、持续监听/P95未测） |
+| CAP-01 | 扫码授权 | POC-03, M1-01 | PASS（POC-03 主动撤销与重新授权范围：B站/抖音真实扫码、加密状态、新容器恢复、平台主动撤销、旧状态阻断和重扫恢复通过；自然过期等待及正式 CAS 归 M1-01） |
+| CAP-02 | 直播检测 | POC-03, M1-02 | PASS（POC 授权正常范围：B站和抖音均完成真实 OFFLINE→LIVE、连续 OFFLINE 120 秒以上后结束会话和 1 分钟 H.264/AAC 录制；30 秒单飞轮询、UNKNOWN 不结束会话、provider 会话隔离已覆盖。正式持久 Collector、多目标统计 P95 与产品 M1-02 仍待实现） |
 | CAP-03 | 5路录制 | POC-01, M1-02 | PASS（POC-01 合成流5路） |
 | CAP-04 | 断流恢复 | POC-01, M1-02 | PASS（linux/arm64真实容器stop/start、SIGKILL、源中断与manifest恢复） |
 | CAP-05 | ASR分片 | POC-04, M1-03 | NOT_RUN |
 | CAP-06 | 浏览器播放 | POC-01, M1-02 | PASS（POC-01 MP4/Range/Chrome seek） |
-| CAP-07 | 增量发现 | POC-03, M2-01 | PARTIAL_PASS（抖音post/detail真实验证列表、3页/游标/置顶及2条视频详情；B站空间视频PASS子集；图文/文章及B站major.opus自动解析未完成） |
+| CAP-07 | 增量发现 | POC-03, M2-01 | PASS（POC-03 内容获取范围：双平台列表/分页/平台 ID，B站视频/分 P 与 ADR-028 动态新版图文，抖音视频/图文/文章均通过真实脱敏证据；产品级持久游标回滚、重复导入和内容更新版本仍由 M2-01 验收） |
 | CAP-08 | 指纹 | POC-05, M2-02 | NOT_RUN |
 | CAP-09 | 并发归并 | POC-05, M2-02 | NOT_RUN |
 | CAP-10 | 媒体清理 | M2-04 | NOT_RUN（含Spool容量/高水位/磁盘写满） |
-| CAP-11 | 采集安全 | POC-03 | PARTIAL_PASS（ADR-015已修订为共享授权信封、无请求预算和主机白名单；B1预算守卫保留为历史证据；公共地址/有界重定向/跨origin凭证隔离/900秒参数/顺序重连离线门禁PASS；真实过期/权限/长链路未测） |
+| CAP-11 | 采集安全 | POC-03 | PASS（平台Storage State作用域、规范直链校验、Chromium受控出口代理、本地HTTP/HTTPS DNS重绑定、凭证脱敏、恶意媒体及403失败关闭通过；既有真实主动撤销通过；短链按ADR-033不支持；linux/amd64 QEMU、当前目标机器和双平台真实浏览器后台网络通过，媒体落盘0；长期压力归CAP-12/M5） |
 | CAP-12 | 72小时 | M5-03 | NOT_RUN（POC-01仅合成短时） |
 | DB-01 | DDL/迁移 | POC-02, M0-02 | NOT_RUN |
 | DB-02 | 双平台身份 | M1-01 | NOT_RUN |

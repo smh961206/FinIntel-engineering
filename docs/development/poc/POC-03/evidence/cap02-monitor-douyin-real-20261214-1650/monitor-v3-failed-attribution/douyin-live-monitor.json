@@ -1,0 +1,186 @@
+{
+  "approval_reference": "cap02-monitor-douyin-user-20261214-1650",
+  "current_provider_state": "OFFLINE",
+  "current_session_key": null,
+  "current_session_phase": "IDLE",
+  "events": [
+    {
+      "action": "WAITING",
+      "checked_at": "2026-12-14T09:15:51.910630+00:00",
+      "error": null,
+      "offline_elapsed_s": 0.0,
+      "phase": "IDLE",
+      "poll_index": 1,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": null,
+      "status_latency_ms": 475.87575000943616
+    },
+    {
+      "action": "WAITING",
+      "checked_at": "2026-12-14T09:16:22.469669+00:00",
+      "error": null,
+      "offline_elapsed_s": 0.0,
+      "phase": "IDLE",
+      "poll_index": 2,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": null,
+      "status_latency_ms": 554.531001005671
+    },
+    {
+      "action": "LIVE_DETECTED",
+      "checked_at": "2026-12-14T09:18:47.479662+00:00",
+      "error": null,
+      "offline_elapsed_s": 0.0,
+      "phase": "ACTIVE",
+      "poll_index": 3,
+      "previous_session_key": null,
+      "provider_state": "LIVE",
+      "recording": {
+        "attempted_at": "2026-12-14T09:16:53.422276+00:00",
+        "completed_at": "2026-12-14T09:18:47.479642+00:00",
+        "evidence": "/output/live-recording.json",
+        "session_key": "7719086009580882726",
+        "status": "PASS"
+      },
+      "session_key": "7719086009580882726",
+      "status_latency_ms": 945.9814589936286
+    },
+    {
+      "action": "LIVE_OBSERVED",
+      "checked_at": "2026-12-14T09:19:18.720563+00:00",
+      "error": null,
+      "offline_elapsed_s": 0.0,
+      "phase": "ACTIVE",
+      "poll_index": 4,
+      "previous_session_key": null,
+      "provider_state": "LIVE",
+      "session_key": "7719086009580882726",
+      "status_latency_ms": 1231.465417004074
+    },
+    {
+      "action": "OFFLINE_CONFIRMING",
+      "checked_at": "2026-12-14T09:19:49.392990+00:00",
+      "error": null,
+      "offline_elapsed_s": 0.0,
+      "phase": "INTERRUPTED",
+      "poll_index": 5,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": "7719086009580882726",
+      "status_latency_ms": 668.2424169994192
+    },
+    {
+      "action": "OFFLINE_CONFIRMING",
+      "checked_at": "2026-12-14T09:20:20.137791+00:00",
+      "error": null,
+      "offline_elapsed_s": 30.744993846994475,
+      "phase": "INTERRUPTED",
+      "poll_index": 6,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": "7719086009580882726",
+      "status_latency_ms": 730.7288750016596
+    },
+    {
+      "action": "OFFLINE_CONFIRMING",
+      "checked_at": "2026-12-14T09:20:50.741587+00:00",
+      "error": null,
+      "offline_elapsed_s": 61.34804719500244,
+      "phase": "INTERRUPTED",
+      "poll_index": 7,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": "7719086009580882726",
+      "status_latency_ms": 595.0020419986686
+    },
+    {
+      "action": "OFFLINE_CONFIRMING",
+      "checked_at": "2026-12-14T09:21:21.330009+00:00",
+      "error": null,
+      "offline_elapsed_s": 91.93607737599814,
+      "phase": "INTERRUPTED",
+      "poll_index": 8,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": "7719086009580882726",
+      "status_latency_ms": 584.8134169937111
+    },
+    {
+      "action": "SESSION_ENDED",
+      "checked_at": "2026-12-14T09:21:51.916193+00:00",
+      "error": null,
+      "offline_elapsed_s": 122.52162243200291,
+      "phase": "IDLE",
+      "poll_index": 9,
+      "previous_session_key": "7719086009580882726",
+      "provider_state": "OFFLINE",
+      "session_key": null,
+      "status_latency_ms": 578.0452090111794
+    }
+  ],
+  "last_status_evidence": {
+    "auth_preflight": {
+      "auth_verified_by": "official_web_session_and_profile_page",
+      "credential_values_logged": false,
+      "identity_label": "牛栏山",
+      "platform": "douyin",
+      "platform_creator_id": "MS4wLjABAAAAelMsu1EshPk5gR0UbKDR_P3E-eDb4LcxmXyCys66Y9c",
+      "status": "VALID"
+    },
+    "live_status": 0,
+    "provider_room_id": null,
+    "provider_state": "OFFLINE",
+    "record_present": false,
+    "remote_request_url_logged": false,
+    "session": {
+      "auth_source": "STORED",
+      "qr_scan_used": false,
+      "state_reused": true
+    },
+    "status_api_latency_ms": 234.76537500391714,
+    "status_checked_at": "2026-12-14T09:21:51.877528+00:00",
+    "status_redirect_count": 0,
+    "status_request_mode": "AUTHORIZED_BROWSER_CONTEXT_API",
+    "status_response_shape": {
+      "classification": "TARGET_ABSENT",
+      "data_group_count": 1,
+      "data_shape": "array",
+      "expected_user_entry_count": 0,
+      "expected_user_id_present": false,
+      "invalid_group_count": 0,
+      "invalid_user_live_entry_count": 0,
+      "matched_live_status": null,
+      "matched_room_id_present": false,
+      "status_code": 0,
+      "top_level_keys": [
+        "data",
+        "extra",
+        "status_code"
+      ],
+      "user_live_entry_count": 0,
+      "valid_group_count": 1
+    },
+    "status_source": "DOUYIN_USER_LIVE_STATUS",
+    "user_id": "85846942059"
+  },
+  "offline_confirmation_s": 120.0,
+  "platform": "douyin",
+  "poll_count": 9,
+  "poll_interval_s": 30.0,
+  "recordings": [
+    {
+      "attempted_at": "2026-12-14T09:16:53.422276+00:00",
+      "completed_at": "2026-12-14T09:18:47.479642+00:00",
+      "evidence": "/output/live-recording.json",
+      "session_key": "7719086009580882726",
+      "status": "PASS"
+    }
+  ],
+  "remote_media_urls_logged": false,
+  "status": "RUNNING",
+  "status_latency_p95_ms": 1231.465417004074,
+  "status_sample_count": 9,
+  "updated_at": "2026-12-14T09:21:51.916211+00:00"
+}

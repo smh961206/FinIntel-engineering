@@ -1,0 +1,20 @@
+Command:
+./scripts/poc03_code_checks.sh
+
+Result:
+uv lock --check: exit=0
+ruff check: exit=0
+ruff format --check: exit=0; 51 files already formatted
+mypy strict: exit=0; no issues in 51 source files
+pytest: exit=0; 202 passed, 7 skipped, 17 subtests passed
+
+CLI:
+.venv/bin/python -m finintel_poc03.stage_b2 --help
+exit=0
+result=mode choices include auth, bind, discover, monitor and record
+
+Skipped:
+7 existing tests require Playwright Chromium, which is unavailable on the host.
+
+Platform access:
+none; this evidence covers offline fakes and deterministic clocks only.

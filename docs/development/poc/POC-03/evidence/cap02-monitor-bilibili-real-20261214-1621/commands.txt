@@ -1,0 +1,40 @@
+Authorization:
+cap02-monitor-bilibili-user-20261214-1621
+starts_at=2026-12-14T16:21:36+08:00
+maximum_minutes=60
+
+Image:
+docker build --platform linux/arm64 --pull=false \
+  --file poc/POC-03/container/Dockerfile \
+  --tag finintel-poc03:cap02-monitor-20261214-1643 \
+  poc/POC-03
+image_digest=sha256:9e57d233c85620e468fe7b03c08697472850463ff529b65e864ad447a0228ab4
+
+Security:
+docker scout cves --only-severity critical,high \
+  --format sarif \
+  --output image-critical-high-v3.sarif \
+  local://finintel-poc03:cap02-monitor-20261214-1643
+exit=0
+packages=751
+critical_high_findings=0
+
+Offline checks:
+./scripts/poc03_code_checks.sh
+exit=0
+ruff=passed
+ruff_format=passed
+mypy_strict=passed
+pytest=199 passed, 7 skipped, 17 subtests passed
+
+Real platform:
+Login: QR_SCAN then official nav VALID; later monitor reused STORED.
+Binding: VERIFIED; target UID 260295435; room UID 260295435; room_id 8877477.
+Monitor: OFFLINE -> LIVE detected on the next poll; status P95 897.918 ms.
+Down: five continuous OFFLINE observations; SESSION_ENDED after 122.493 s.
+Recorder attempt 1: FAIL under incorrect short-duration acceptance check; media decoded.
+Recorder attempt 2: PASS; 60.003 s + 3.011 s H.264/AAC video; all decode checks exit 0.
+
+Cleanup:
+AES-256-GCM Storage State, key, QR image and all media directories were deleted.
+Media retention=0 hours.

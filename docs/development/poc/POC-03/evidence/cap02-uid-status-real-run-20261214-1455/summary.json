@@ -1,0 +1,52 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-029",
+  "approval_reference": "cap02-uid-status-user-20261214-1455",
+  "authorization": {
+    "starts_at": "2026-12-14T14:55:12+08:00",
+    "ends_at": "2026-12-14T16:55:12+08:00"
+  },
+  "platform": "douyin",
+  "image_digest": "sha256:eaf08955219f235198fb740a36c9a3498a74ff6851e6064a726df018302aae19",
+  "security": {
+    "architecture": "linux/arm64",
+    "packages": 751,
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low": 0
+  },
+  "profile_identity": {
+    "status": "VERIFIED",
+    "sec_uid_matches": true,
+    "platform_user_id": "1842377753107949"
+  },
+  "login": {
+    "first_qr": "expired",
+    "second_qr": "expired",
+    "third_qr": "scan_succeeded",
+    "auth_preflight": "VALID",
+    "state_encrypted": true
+  },
+  "live_status": {
+    "status": "UNKNOWN",
+    "error_code": "SCHEMA_CHANGED",
+    "error_message": "Douyin live status did not contain the expected user",
+    "provider_state": "UNKNOWN",
+    "provider_room_id": null,
+    "web_rid": null,
+    "reflow_executed": false,
+    "web_enter_executed": false
+  },
+  "recording": {
+    "started": false,
+    "media_files": 0,
+    "hls_recorded": false
+  },
+  "data_disposition": {
+    "temporary_credentials_deleted": true,
+    "remote_media_urls_logged": false,
+    "qr_in_chat_or_log": false
+  },
+  "status": "BLOCKED_STATUS_SCHEMA_UNKNOWN"
+}

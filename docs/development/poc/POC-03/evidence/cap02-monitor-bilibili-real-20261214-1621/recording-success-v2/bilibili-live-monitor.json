@@ -1,0 +1,241 @@
+{
+  "approval_reference": "cap02-monitor-bilibili-user-20261214-1621",
+  "current_provider_state": "OFFLINE",
+  "current_session_key": null,
+  "current_session_phase": "IDLE",
+  "events": [
+    {
+      "action": "WAITING",
+      "checked_at": "2026-12-14T08:43:38.391493+00:00",
+      "error": null,
+      "offline_elapsed_s": 0.0,
+      "phase": "IDLE",
+      "poll_index": 1,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": null,
+      "status_latency_ms": 496.153084008256
+    },
+    {
+      "action": "LIVE_DETECTED",
+      "checked_at": "2026-12-14T08:44:08.997761+00:00",
+      "error": null,
+      "offline_elapsed_s": 0.0,
+      "phase": "ACTIVE",
+      "poll_index": 2,
+      "previous_session_key": null,
+      "provider_state": "LIVE",
+      "session_key": "8877477",
+      "status_latency_ms": 594.6012920030626
+    },
+    {
+      "action": "OFFLINE_CONFIRMING",
+      "checked_at": "2026-12-14T08:44:39.462851+00:00",
+      "error": null,
+      "offline_elapsed_s": 0.0,
+      "phase": "INTERRUPTED",
+      "poll_index": 3,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": "8877477",
+      "status_latency_ms": 457.17933400010224
+    },
+    {
+      "action": "OFFLINE_CONFIRMING",
+      "checked_at": "2026-12-14T08:45:09.959478+00:00",
+      "error": null,
+      "offline_elapsed_s": 30.4961553059984,
+      "phase": "INTERRUPTED",
+      "poll_index": 4,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": "8877477",
+      "status_latency_ms": 494.33025100734085
+    },
+    {
+      "action": "OFFLINE_CONFIRMING",
+      "checked_at": "2026-12-14T08:45:40.866327+00:00",
+      "error": null,
+      "offline_elapsed_s": 61.40326373599237,
+      "phase": "INTERRUPTED",
+      "poll_index": 5,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": "8877477",
+      "status_latency_ms": 897.9180829919642
+    },
+    {
+      "action": "OFFLINE_CONFIRMING",
+      "checked_at": "2026-12-14T08:46:11.421603+00:00",
+      "error": null,
+      "offline_elapsed_s": 91.95844820899947,
+      "phase": "INTERRUPTED",
+      "poll_index": 6,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": "8877477",
+      "status_latency_ms": 552.6396670029499
+    },
+    {
+      "action": "SESSION_ENDED",
+      "checked_at": "2026-12-14T08:46:41.955619+00:00",
+      "error": null,
+      "offline_elapsed_s": 122.49181651399704,
+      "phase": "IDLE",
+      "poll_index": 7,
+      "previous_session_key": "8877477",
+      "provider_state": "OFFLINE",
+      "session_key": null,
+      "status_latency_ms": 522.7466670039576
+    },
+    {
+      "action": "WAITING",
+      "checked_at": "2026-12-14T08:47:12.437777+00:00",
+      "error": null,
+      "offline_elapsed_s": 0.0,
+      "phase": "IDLE",
+      "poll_index": 8,
+      "previous_session_key": null,
+      "provider_state": "OFFLINE",
+      "session_key": null,
+      "status_latency_ms": 479.35308299202006
+    }
+  ],
+  "last_status_evidence": {
+    "api_latency_ms": 124.32800000533462,
+    "api_redirects": 0,
+    "auth_preflight": {
+      "auth_check_redirects": 0,
+      "auth_verified_by": "official_web_nav_api",
+      "credential_values_logged": false,
+      "identity_label": "Catalpa198",
+      "platform": "bilibili",
+      "platform_creator_id": "179327115",
+      "status": "VALID"
+    },
+    "canonical_url": "https://live.bilibili.com/8877477",
+    "completed_at": "2026-12-14T08:47:12.437369+00:00",
+    "live_url": "https://live.bilibili.com/8877477",
+    "platform": "bilibili",
+    "platform_code": 0,
+    "profile": {
+      "expected_uid": "260295435",
+      "final_route": "https://space.bilibili.com/260295435",
+      "live_room_url": "https://live.bilibili.com/8877477",
+      "network": {
+        "auxiliary_requests": 10,
+        "browser_resources": 55,
+        "business_requests": 34,
+        "json_capture_errors": {},
+        "json_routes": {
+          "https://api.bilibili.com/x/internal/gaia-gateway/ExClimbWuzhi": 1,
+          "https://api.bilibili.com/x/kv-frontend/namespace/data": 7,
+          "https://api.bilibili.com/x/polymer/web-space/home/seasons_series": 1,
+          "https://api.bilibili.com/x/relation/stat": 1,
+          "https://api.bilibili.com/x/space/bangumi/follow/list": 1,
+          "https://api.bilibili.com/x/space/coin/video": 1,
+          "https://api.bilibili.com/x/space/like/video": 1,
+          "https://api.bilibili.com/x/space/masterpiece": 1,
+          "https://api.bilibili.com/x/space/navnum": 1,
+          "https://api.bilibili.com/x/space/notice": 1,
+          "https://api.bilibili.com/x/space/reservation": 1,
+          "https://api.bilibili.com/x/space/setting": 1,
+          "https://api.bilibili.com/x/space/upstat": 1,
+          "https://api.bilibili.com/x/space/v2/myinfo": 1,
+          "https://api.bilibili.com/x/space/wbi/acc/info": 1,
+          "https://api.bilibili.com/x/space/wbi/acc/relation": 1,
+          "https://api.bilibili.com/x/space/wbi/arc/search": 1,
+          "https://api.bilibili.com/x/space/wbi/article": 1,
+          "https://api.bilibili.com/x/v3/fav/folder/created/list": 1,
+          "https://api.bilibili.com/x/vip/ads/materials": 1,
+          "https://api.bilibili.com/x/web-interface/dynamic/entrance": 1,
+          "https://api.bilibili.com/x/web-interface/nav": 1,
+          "https://api.bilibili.com/x/web-interface/wbi/search/default": 1,
+          "https://api.bilibili.com/x/web-show/wbi/res/locs": 1,
+          "https://api.vc.bilibili.com/link_setting/v1/link_setting/get": 1,
+          "https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread": 1,
+          "https://api.vc.bilibili.com/x/im/web/msgfeed/unread": 1,
+          "https://i0.hdslb.com/bfs/polaris_web_conf/polaris/webcnf/event.cnf": 1,
+          "https://i0.hdslb.com/bfs/svg-next/BDC/arrow_expand_line/v4.json": 1,
+          "https://le3-api.game.bilibili.com/pc/game/entrance/notify": 1,
+          "https://passport.bilibili.com/x/passport-login/web/cookie/info": 1
+        },
+        "media_requests": 0,
+        "request_hosts": {
+          "api.bilibili.com": 30,
+          "api.vc.bilibili.com": 3,
+          "data.bilibili.com": 8,
+          "hdaa.shuzilm.cn": 1,
+          "i0.hdslb.com": 8,
+          "le3-api.game.bilibili.com": 1,
+          "message.bilibili.com": 1,
+          "passport.bilibili.com": 1,
+          "s1.hdslb.com": 32,
+          "security.bilibili.com": 1,
+          "space.bilibili.com": 1,
+          "www.bilibili.com": 2
+        },
+        "responses_by_status": {
+          "200": 89
+        }
+      },
+      "profile_live_hint": {
+        "evidence_kind": "SPACE_PROFILE_HINT_REQUIRES_ROOM_CONFIRMATION",
+        "room_id": "8877477",
+        "state": "UNKNOWN",
+        "title": "冲击白银之路"
+      },
+      "request_telemetry": {
+        "approval_reference": "cap02-monitor-bilibili-user-20261214-1621",
+        "host_allowlist": null,
+        "request_limits": null
+      },
+      "room_id_requires_api_uid_recheck": true,
+      "target_url": "https://space.bilibili.com/260295435"
+    },
+    "provider_state": "OFFLINE",
+    "provider_state_reason": "OFFLINE",
+    "remote_media_urls_logged": false,
+    "request_telemetry": {
+      "approval_reference": "cap02-monitor-bilibili-user-20261214-1621",
+      "host_allowlist": null,
+      "request_limits": null
+    },
+    "requested_room_id": 8877477,
+    "room": {
+      "binding_mode": "AUTO",
+      "binding_state": "VERIFIED",
+      "encrypted": false,
+      "is_hidden": false,
+      "is_locked": false,
+      "live_status": 0,
+      "pwd_verified": true,
+      "room_id": 8877477,
+      "room_id_source": "BILIBILI_PROFILE_API",
+      "uid": "260295435"
+    },
+    "session": {
+      "auth_source": "STORED",
+      "initial_state_status": "STORED",
+      "qr_scan_used": false,
+      "state_reused": true
+    },
+    "status": "ROOM_RESOLVED",
+    "status_checked_at": "2026-12-14T08:47:12.437398+00:00",
+    "target_uid_recheck": {
+      "actual_uid": "260295435",
+      "expected_uid": "260295435",
+      "matches": true
+    }
+  },
+  "offline_confirmation_s": 120.0,
+  "platform": "bilibili",
+  "poll_count": 8,
+  "poll_interval_s": 30.0,
+  "recordings": [],
+  "remote_media_urls_logged": false,
+  "status": "RUNNING",
+  "status_latency_p95_ms": 897.9180829919642,
+  "status_sample_count": 8,
+  "updated_at": "2026-12-14T08:47:12.437790+00:00"
+}

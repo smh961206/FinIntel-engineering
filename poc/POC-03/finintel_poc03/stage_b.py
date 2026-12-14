@@ -34,6 +34,7 @@ from .budget_guard import (
     guarded_browser_context,
     guarded_browser_launch,
 )
+from .capture_security import redact_sensitive_text
 from .models import Platform
 
 MEDIA_SUFFIXES = (".flv", ".m3u8", ".m4s", ".mp4", ".mpd", ".ts", ".webm")
@@ -271,7 +272,7 @@ def _probe(browser: Browser, probe: PageProbe) -> dict[str, Any]:
         page.goto(probe.url, wait_until="domcontentloaded", timeout=90_000)
         page.wait_for_timeout(probe.wait_ms)
     except Exception as exc:
-        navigation_error = f"{type(exc).__name__}: {str(exc)[:300]}"
+        navigation_error = f"{type(exc).__name__}: {redact_sensitive_text(exc)}"
     probe.output_dir.mkdir(parents=True, exist_ok=True)
     screenshot = probe.output_dir / _screenshot_name(probe.platform)
     page.screenshot(path=str(screenshot), full_page=True)
@@ -694,7 +695,7 @@ def login(lm: LoginRun) -> Path:
                     "platform": lm.platform.value,
                     "completed_at": _now(),
                     "error_type": type(exc).__name__,
-                    "error": str(exc)[:300],
+                    "error": redact_sensitive_text(exc),
                     "network": meter.payload(),
                 },
             )

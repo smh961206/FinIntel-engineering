@@ -97,10 +97,6 @@ def run(output: Path) -> dict[str, Any]:
             Platform.BILIBILI,
             "https://www.bilibili.com/video/BV1POC03FIXTURE",
         ).model_dump(mode="json"),
-        "bilibili_short": parse_platform_link(
-            Platform.BILIBILI,
-            "https://b23.tv/poc03",
-        ).model_dump(mode="json"),
         "douyin_image_text": parse_platform_link(
             Platform.DOUYIN,
             "https://www.douyin.com/note/30001",

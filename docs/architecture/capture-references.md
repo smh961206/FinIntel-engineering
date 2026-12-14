@@ -16,7 +16,7 @@ ADR-022 追加登记 `gallery-dl` 的 OPUS feed 分页行为与 `yutto` 的空�
 | [hcl-z/bili-video](https://github.com/hcl-z/bili-video/commit/f298f87cd94b992a3ba74a9955df71d41618bab1) | `f298f87cd94b992a3ba74a9955df71d41618bab1` | MIT LICENSE；Copyright 2026 hcl-z | B站二维码授权、动态增量锚点、字幕/ASR流水线、分阶段重跑、加密 | 仅可参考逻辑；依赖漏洞与自动关注禁止直接复用 |
 | [mikf/gallery-dl](https://github.com/mikf/gallery-dl/commit/6eef3e3495d1f232d7d9bcfd75078e2d096dce68) | `6eef3e3495d1f232d7d9bcfd75078e2d096dce68` | GPL-2.0 | OPUS feed `host_mid`、`offset=last opus_id` 与 `has_more` 行为 | 仅可参考逻辑；禁止源码复制或依赖复用 |
 | [yutto-dev/yutto](https://github.com/yutto-dev/yutto/commit/2d71f615972a2f584f11eaad5e7cd0e07f53e2d1) | `2d71f615972a2f584f11eaad5e7cd0e07f53e2d1` | GPL-3.0 | 空间视频 `/x/space/wbi/arc/search` 与 `pn/ps` 分页 | 仅可参考逻辑；禁止源码复制或依赖复用 |
-| [Johnserf-Seed/f2](https://github.com/Johnserf-Seed/f2/commit/f6be8c0ffba9a127075bbeafe4838716650b6325) | `f6be8c0ffba9a127075bbeafe4838716650b6325` | Apache-2.0 | 抖音 `webcast_id` 与单次直播 `room_id` 的语义区分 | 仅参考行为；不复制源码、不引入依赖 |
+| [Johnserf-Seed/f2](https://github.com/Johnserf-Seed/f2/commit/f6be8c0ffba9a127075bbeafe4838716650b6325) | `f6be8c0ffba9a127075bbeafe4838716650b6325` | Apache-2.0 | 抖音数字 UID 直播状态、`room_id` 经 `reflow` 返回 `owner.web_rid`，以及 `webcast_id` 与单次 `room_id` 的语义区分 | ADR-029 仅参考字段和调用顺序；不复制源码、签名实现或依赖 |
 | [XieWxx/maxhub-api-skills](https://github.com/XieWxx/maxhub-api-skills) | `main` 文档 | 文档仓库，未作为运行依赖 | 公开说明 `fetch_user_live_videos_by_sec_uid` 可返回 `webcast_id` | 仅作候选方案证据；对应服务为第三方接口，不进入核心路径 |
 
 ## 实施约束
@@ -25,4 +25,5 @@ ADR-022 追加登记 `gallery-dl` 的 OPUS feed 分页行为与 `yutto` 的空�
 - `smh961206/DouyinLiveRecorder` 的 `src/ab_sign.py` 曾按 ADR-023 审计为本地签名探针；
   ADR-026 已恢复授权页面生成 `web/enter` 的主路径，该代码不再用于当前直播主通道。
 - 参考项目中的平台字幕能力不纳入本项目；视频文字内容由 DeepSeek ASR/校对产生（ADR-019）。
-- 不把公开说明等同于实时可用，分别验证 B站/抖音授权、直播、视频、图文、文章、分页与链接导入。
+- 不把公开说明等同于实时可用，分别验证 B站/抖音授权、直播、视频、图文、文章、分页与
+  规范直链导入；短链按 ADR-033 不支持。

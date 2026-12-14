@@ -23,9 +23,6 @@ class LinkPolicyTests(unittest.TestCase):
             parse_platform_link(Platform.BILIBILI, "https://live.bilibili.com/123").kind,
             LinkKind.LIVE_ROOM,
         )
-        self.assertTrue(
-            parse_platform_link(Platform.BILIBILI, "https://b23.tv/abc").requires_short_resolution
-        )
 
     def test_supported_douyin_links(self) -> None:
         self.assertEqual(
@@ -58,7 +55,9 @@ class LinkPolicyTests(unittest.TestCase):
             (Platform.BILIBILI, "https://www.bilibili.com:8443/video/BV1"),
             (Platform.BILIBILI, "https://127.0.0.1/video/BV1"),
             (Platform.BILIBILI, "https://example.com/video/BV1"),
+            (Platform.BILIBILI, "https://b23.tv/abc"),
             (Platform.DOUYIN, "https://www.douyin.com/private/123"),
+            (Platform.DOUYIN, "https://v.douyin.com/abc"),
             (Platform.DOUYIN, "file:///etc/passwd"),
         ]
         for platform, url in invalid:
