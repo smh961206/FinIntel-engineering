@@ -1,0 +1,31 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-027",
+  "scope": "douyin_web_rid_before_live_status",
+  "real_platform_access": false,
+  "binding_order": [
+    "resolve_profile_web_rid",
+    "persist_verified_web_rid",
+    "query_live_status_with_persisted_web_rid"
+  ],
+  "state_mapping": {
+    "status_2": "LIVE",
+    "status_0": "OFFLINE",
+    "missing_or_invalid_status": "UNKNOWN"
+  },
+  "binding_state_independent_from_provider_state": true,
+  "status_failure_preserves_web_rid": true,
+  "provider_room_id_writeback_allowed": false,
+  "owner_mismatch_binding_state": "INVALID",
+  "checks": {
+    "ruff": "PASS",
+    "ruff_format": "PASS",
+    "mypy_strict": "PASS",
+    "final_design_static_validation": "PASS",
+    "pytest_passed": 140,
+    "pytest_skipped": 5,
+    "subtests_passed": 15,
+    "skip_reason": "Host Playwright Chromium unavailable"
+  },
+  "status": "PASSED_OFFLINE_FAKE_AND_UNIT"
+}

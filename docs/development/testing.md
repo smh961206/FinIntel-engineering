@@ -23,11 +23,13 @@
 
 ## 直播房间绑定与抖音 `web/enter` 专项
 
-ADR-025 的 AT-039～045、UI-033～034 至少覆盖：
+ADR-025/ADR-027 的 AT-039～045、UI-033～034 至少覆盖：
 
 - B站只自动解析标准 `room_id`；不产生 `short_id`/短号别名；UID 不匹配时拒绝。
-- 抖音从 `sec_uid` 首方资料/当前直播入口解析长期 `web_rid`；无入口时 `UNKNOWN`；
-  不产生人工候选；`provider_room_id` 不写回账号。
+- 抖音先从 `sec_uid` 首方资料/当前直播入口解析并保存长期 `web_rid`；无合法
+  `web_rid` 时 `UNKNOWN`；不产生人工候选；`provider_room_id` 不写回账号。
+- 取得 `web_rid` 后必须再打开 `live.douyin.com/<web_rid>` 查询状态；未开播、状态未知、
+  超时或 `web/enter` 缺失不得清空绑定。测试必须断言调用顺序和绑定/状态分层。
 - CLI/API/UI 不存在人工直播间号、`MANUAL` 模式或 `PENDING_VERIFICATION` 输入路径。
 - 抖音授权页面精确产生 `/webcast/room/web/enter/` 响应；不得拦截推荐流、遥测或写接口；
   `data.data[0]`、`data.user`、`status=2`、`stream_url`、`pull_datas`、

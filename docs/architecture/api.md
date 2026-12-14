@@ -53,7 +53,7 @@ Content-Type: application/json
 
 ## 媒体访问
 
-### 直播房间绑定待实施契约（ADR-025）
+### 直播房间绑定待实施契约（ADR-025、ADR-027）
 
 `Account` 响应在 M1-01 实现时须增加只读自动绑定字段：
 
@@ -72,6 +72,15 @@ room_binding_revision
 `POST /api/v1/accounts/{account_id}/room-binding/refresh` 触发持久自动解析，并使用
 `If-Match` 与幂等键。解析失败不得回滚平台账号。上述字段尚未进入当前 `openapi.yaml`，
 不得宣称接口已实现。详细语义见 `docs/architecture/live-room-binding-v2.md`。
+
+抖音绑定刷新按 ADR-027 分为两个独立语义：
+
+1. 从 `sec_uid` 主页取得合法 `web_rid` 后，绑定即可为 `VERIFIED`；
+2. 使用已保存 `web_rid` 查询 `web/enter` 当前状态，结果为 `LIVE/OFFLINE/UNKNOWN`。
+
+`OFFLINE/UNKNOWN` 不得清空 `web_rid` 或回滚绑定版本；只有明确的标准变化才更新
+`web_rid` 并增加 `room_binding_revision`。`provider_room_id` 不进入 Account 响应，
+只出现在 LiveSession。
 
 `GET /media/{media_id}/file` 支持 Range 200/206/416；仅在有效授权、媒体 READY、路径归属于 data root 且非 symlink escape 时提供；Nginx internal location 或受控文件流。HLS playlist 只能引用服务器生成的媒体 segment ID，`/media/{media_id}/segments/{segment_id}` 验证归属及状态；禁止任意文件名。流开始先获取短时 reader hold，续期及结束释放；清理流程必须协调 hold；expired=410，missing 明确区分。导出任务冻结选择，已清理原媒体列入 missing_media_ids，不因缺文件伪称完整。下载文件名安全编码，限制 Range 与体积、并发；不公开真实磁盘目录。
 

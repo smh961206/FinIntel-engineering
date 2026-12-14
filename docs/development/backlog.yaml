@@ -43,7 +43,7 @@ tasks:
   depends_on:
   - POC-00
   - POC-01
-  deliverable: 扫码、重启会话、真实直播协议/CDN/编码兼容、双平台仅自动房间绑定、B站标准room_id、抖音sec_uid到长期web_rid、B站直播API与抖音授权页面web/enter响应拦截、视频/分页、B站Opus统一图文、抖音图文/文章及链接能力矩阵
+  deliverable: 扫码、重启会话、真实直播协议/CDN/编码兼容、双平台仅自动房间绑定、B站标准room_id、抖音先保存长期web_rid再查询开播状态、B站直播API与抖音授权页面web/enter响应拦截、视频/分页、B站Opus统一图文、抖音图文/文章及链接能力矩阵
   acceptance:
   - CAP-01
   - CAP-02
@@ -190,7 +190,7 @@ tasks:
   - M0-03
   - M0-05
   - POC-03
-  deliverable: Creator/PlatformAccount、唯一直播平台、授权状态、扫码与只读房间绑定UI；加密登录态启动复用、缺失/过期单次扫码、数据库CAS与失败回滚；仅自动解析、B站标准room_id/UID校验、抖音sec_uid到长期web_rid、会话级provider_room_id、CAS版本、审计及Fake/契约测试
+  deliverable: Creator/PlatformAccount、唯一直播平台、授权状态、扫码与只读房间绑定UI；加密登录态启动复用、缺失/过期单次扫码、数据库CAS与失败回滚；仅自动解析、B站标准room_id/UID校验、抖音先持久化sec_uid到长期web_rid再查询开播状态、会话级provider_room_id、CAS版本、审计及Fake/契约测试
   acceptance:
   - DB-02
   - CAP-01
@@ -213,7 +213,7 @@ tasks:
   - M1-01
   - POC-01
   - M0-04
-  deliverable: Collector Supervisor、取流前房间归属/状态/媒体守卫、B站授权BrowserContext直播API、抖音授权页面web/enter响应拦截、录制Lease、单上游/6秒有界Spool/独立音频Worker、PTS/gap/Runtime Epoch恢复、播放器
+  deliverable: Collector Supervisor、取流前房间归属/状态/媒体守卫、B站授权BrowserContext直播API、抖音从已保存web_rid查询web/enter并响应拦截、录制Lease、单上游/6秒有界Spool/独立音频Worker、PTS/gap/Runtime Epoch恢复、播放器
   acceptance:
   - AT-001
   - AT-002

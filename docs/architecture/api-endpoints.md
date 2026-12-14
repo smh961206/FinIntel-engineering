@@ -79,9 +79,10 @@ Base `/api/v1`. `openapi.yaml` 为机器契约；DTO 为业务投影，不是表
 | GET | /backups | listBackups | settings | BackupPage | — | 200 |
 | POST | /backups | createBackup | settings | Accepted | — | 202 |
 
-> ADR-016/M1-01：现有 `GET/POST /creators/{creator_id}/accounts` 与
+> ADR-016/ADR-027/M1-01：现有 `GET/POST /creators/{creator_id}/accounts` 与
 > `PATCH /accounts/{account_id}` 将在实现时扩展直播间绑定 DTO 和并发版本字段。
-> `openapi.yaml` 尚未修改，当前端点清单不代表房间绑定接口已经实现。
+> 抖音绑定响应先持久化长期 `web_rid`，当前开播状态单独查询；`OFFLINE/UNKNOWN` 不得
+> 回滚绑定。`openapi.yaml` 尚未修改，当前端点清单不代表房间绑定接口已经实现。
 | GET | /backups/{id} | getBackupsItem | settings | Backup | — | 200 |
 | GET | /exports | listExports | exports | ExportPage | — | 200 |
 | POST | /exports | createExport | exports | Accepted | Selection | 202 |

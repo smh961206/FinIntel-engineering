@@ -1,5 +1,5 @@
-version: '2.9'
-note: POC-00, POC-01 and POC-02 completed; ADR-013, ADR-014 and ADR-015 accepted; ADR-015 was revised on 2026-12-14 to remove platform request budgets and host allowlists; ADR-016 was accepted; ADR-021 requires reusable encrypted platform login state; ADR-022 splits Bilibili submission discovery into arc/search videos and opus/feed/space image-text; ADR-024 unifies Bilibili Opus as image-text; ADR-025 makes live-room binding automatic-only with Bilibili room_id and Douyin long-term web_rid; ADR-026 supersedes ADR-023 and uses authorized BrowserContext for both Bilibili live API and Douyin page-generated web/enter interception. Under historical authorization poc03-user-20261214-1047, real Bilibili FLV/HLS and Douyin official-page-signed web/enter HLS passed 5-minute recording; final ADR-026 real validation and product M1-01/M1-02 remain pending.
+version: '2.10'
+note: POC-00, POC-01 and POC-02 completed; ADR-013, ADR-014 and ADR-015 accepted; ADR-015 was revised on 2026-12-14 to remove platform request budgets and host allowlists; ADR-016 was accepted; ADR-021 requires reusable encrypted platform login state; ADR-022 splits Bilibili submission discovery into arc/search videos and opus/feed/space image-text; ADR-024 unifies Bilibili Opus as image-text; ADR-025 makes live-room binding automatic-only with Bilibili room_id and Douyin long-term web_rid; ADR-026 supersedes ADR-023 and uses authorized BrowserContext for both Bilibili live API and Douyin page-generated web/enter interception; ADR-027 requires Douyin to persist web_rid before querying live status so later status failures cannot erase the binding. Real Bilibili FLV/HLS and Douyin official-page-signed web/enter HLS passed 5-minute recording; final real validation and product M1-01/M1-02 remain pending.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -134,6 +134,9 @@ tasks:
       - docs/development/poc/POC-03/evidence/stage-b3-contract-v1/README.md
       - docs/development/poc/POC-03/evidence/stage-b3-contract-v1/summary.json
       - docs/development/poc/POC-03/evidence/stage-b3-contract-v1/MANIFEST.sha256
+      - docs/development/poc/POC-03/evidence/status-split-v1/README.md
+      - docs/development/poc/POC-03/evidence/status-split-v1/summary.json
+      - docs/development/poc/POC-03/evidence/status-split-v1/MANIFEST.sha256
       - docs/development/poc/POC-03/adr-015-proposal.md
       - docs/development/poc/POC-03/stage-b2-b3-plan.md
       - docs/development/poc/POC-03/stage-b2-authorization-checklist.md
@@ -175,6 +178,9 @@ tasks:
       - poc/POC-03/tests/test_live_recorder.py
       - poc/POC-03/tests/test_douyin_web.py
       - poc/POC-03/tests/test_stage_b2.py
+      - docs/adr/ADR-027.md
+      - docs/development/poc/POC-03/evidence/douyin-web-rid-first-v1/README.md
+      - docs/development/poc/POC-03/evidence/douyin-web-rid-first-v1/summary.json
       - poc/POC-03/finintel_poc03/stage_b3.py
       - poc/POC-03/finintel_poc03/stage_b3_auth.py
       - poc/POC-03/finintel_poc03/platform_session.py
@@ -336,6 +342,30 @@ tasks:
       douyin_dom_parsed: false
       media_requests_blocked_in_page_context: true
       real_platform_access_in_this_increment: false
+    adr_027_douyin_binding_before_status:
+      status: passed_offline_fake_and_unit
+      order:
+        - resolve_profile_web_rid
+        - persist_verified_web_rid
+        - query_live_status_with_persisted_web_rid
+      status_failure_preserves_web_rid: true
+      binding_state_independent_from_provider_state: true
+      status_mapping:
+        "2": LIVE
+        "0": OFFLINE
+        unknown: UNKNOWN
+      provider_room_id_writeback_allowed: false
+      owner_mismatch_binding_state: INVALID
+      evidence:
+        - docs/adr/ADR-027.md
+        - docs/development/poc/POC-03/evidence/douyin-web-rid-first-v1/README.md
+        - docs/development/poc/POC-03/evidence/douyin-web-rid-first-v1/summary.json
+      checks:
+        ruff: passed
+        ruff_format: passed
+        mypy_strict: passed
+        final_design_static_validation: passed
+        pytest: 140_passed_5_skipped_15_subtests
     cap_01:
       status: passed_for_active_revocation_and_reauth_scope
       evidence:
@@ -597,7 +627,21 @@ tasks:
         - docs/development/poc/POC-03/evidence/stage-b2/capture-interface-reference.md
         - docs/development/poc/POC-03/evidence/stage-b3-contract-v1/README.md
         - docs/development/poc/POC-03/evidence/stage-b3-contract-v1/summary.json
-      offline_tests: 138_passed_5_skipped_15_subtests
+        - docs/development/poc/POC-03/evidence/status-split-v1/README.md
+        - docs/development/poc/POC-03/evidence/status-split-v1/summary.json
+        - docs/development/poc/POC-03/evidence/status-split-v1/MANIFEST.sha256
+      status_split:
+        decision: user_approved_2026_12_14
+        compatibility_status_field: target_status
+        target_status_field: target_status
+        acceptance_status_field: acceptance_status
+        evidence_fields:
+          - target_evidence
+          - acceptance_evidence
+        bilibili_real: target_PASS_acceptance_PARTIAL_PASS
+        douyin_real: target_PASS_acceptance_PASS
+        evidence: docs/development/poc/POC-03/evidence/status-split-v1/
+      offline_tests: 140_passed_5_skipped_15_subtests
       real_bilibili_feed_and_details: prior_evidence_recent_video_parts_type1_type0_opus_real_revalidation_pending
       real_douyin_interception: pass_recent_5_pages_video_image_text_article
       real_article_image_parts: prior_bilibili_opus_type1_type0_and_douyin_article_image_text_adr024_revalidation_pending
@@ -999,6 +1043,7 @@ tasks:
       - docs/adr/ADR-021.md
       - docs/adr/ADR-025.md
       - docs/adr/ADR-026.md
+      - docs/adr/ADR-027.md
       - docs/architecture/live-room-binding-v2.md
       - docs/architecture/platform-session-lifecycle.md
     formal_session_reuse:
@@ -1015,6 +1060,7 @@ tasks:
       - docs/adr/ADR-016.md
       - docs/adr/ADR-025.md
       - docs/adr/ADR-026.md
+      - docs/adr/ADR-027.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
     status: not_started

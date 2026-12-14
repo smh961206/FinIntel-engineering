@@ -881,7 +881,7 @@ def _douyin_profile_web_rid(profile_payload: dict[str, Any]) -> str | None:
     return visit(user)
 
 
-def _douyin_live_url(run: PlatformRun) -> tuple[str, dict[str, Any]]:
+def _douyin_web_rid(run: PlatformRun) -> tuple[str, dict[str, Any]]:
     expected_sec_uid = _douyin_expected_sec_uid(run.target_url)
     storage_state = _storage_state(run)
     with sync_playwright() as playwright:
@@ -914,14 +914,14 @@ def _douyin_live_url(run: PlatformRun) -> tuple[str, dict[str, Any]]:
                 except PlatformError:
                     continue
                 break
-            live_url = f"https://live.douyin.com/{web_rid}" if web_rid else None
-            if live_url is None:
+            if web_rid is None:
                 raise PlatformError(
                     ErrorCode.PLATFORM_UNAVAILABLE,
                     "Douyin creator profile did not expose a web_rid",
                     retryable=True,
                 )
-            return live_url, {
+            live_url = f"https://live.douyin.com/{web_rid}"
+            return web_rid, {
                 "target_url": _safe_route(run.target_url),
                 "expected_sec_uid": expected_sec_uid,
                 "final_route": _safe_route(page.url),
@@ -937,6 +937,19 @@ def _douyin_live_url(run: PlatformRun) -> tuple[str, dict[str, Any]]:
         finally:
             context.close()
             browser.close()
+
+
+def _douyin_live_url(run: PlatformRun) -> tuple[str, dict[str, Any]]:
+    web_rid, profile = _douyin_web_rid(run)
+    return f"https://live.douyin.com/{web_rid}", profile
+
+
+def _douyin_provider_state(status: int) -> str:
+    if status == 2:
+        return "LIVE"
+    if status == 0:
+        return "OFFLINE"
+    return "UNKNOWN"
 
 
 def _douyin_cookie_header(run: PlatformRun) -> str | None:
@@ -1187,26 +1200,57 @@ def bind(run: PlatformRun) -> Path:
                 }
             )
         else:
-            live_url, profile = _douyin_live_url(run)
-            douyin_data, evidence, _cookie_header = _douyin_stream_data(run, live_url, profile)
-            evidence.update(
-                {
-                    "session": session_evidence,
-                    "binding_mode": "AUTO",
-                    "binding_state": "VERIFIED",
-                    "web_rid": douyin_data.web_rid,
-                    "provider_room_id": douyin_data.provider_room_id,
-                    "room_id_source": "DOUYIN_PROFILE",
-                    "provider_state": (
-                        "LIVE"
-                        if douyin_data.status == 2
-                        else "OFFLINE"
-                        if douyin_data.status == 0
-                        else "UNKNOWN"
-                    ),
-                    "canonical_url": live_url,
-                }
-            )
+            web_rid, profile = _douyin_web_rid(run)
+            canonical_url = f"https://live.douyin.com/{web_rid}"
+            evidence = {
+                **profile,
+                "session": session_evidence,
+                "status": "WEB_RID_RESOLVED",
+                "completed_at": _now(),
+                "binding_mode": "AUTO",
+                "binding_state": "VERIFIED",
+                "web_rid": web_rid,
+                "room_id_source": "DOUYIN_PROFILE",
+                "canonical_url": canonical_url,
+                "provider_state": "UNKNOWN",
+                "provider_room_id": None,
+            }
+            evidence["auth_preflight"] = auth_preflight
+            _write_json(path, evidence)
+            try:
+                douyin_data, status_evidence, _cookie_header = _douyin_stream_data(
+                    run,
+                    canonical_url,
+                    profile,
+                )
+            except PlatformError as exc:
+                evidence.update(
+                    {
+                        "status": "WEB_RID_RESOLVED_STATUS_UNKNOWN",
+                        "status_query_result": "UNKNOWN",
+                        "status_query_error": exc.to_public_dict(),
+                    }
+                )
+                if exc.code == ErrorCode.TARGET_MISMATCH:
+                    evidence["binding_state"] = "INVALID"
+            else:
+                provider_state = _douyin_provider_state(douyin_data.status)
+                evidence.update(
+                    {
+                        "status": "ROOM_RESOLVED",
+                        "status_query_result": provider_state,
+                        "provider_state": provider_state,
+                        "provider_status": douyin_data.status,
+                        "provider_room_id": douyin_data.provider_room_id,
+                        "anchor_name": douyin_data.anchor_name,
+                        "anchor_sec_uid": douyin_data.anchor_sec_uid,
+                        "title": douyin_data.title,
+                        "web_enter_mode": status_evidence.get("web_enter_mode"),
+                        "web_enter_observed": status_evidence.get("web_enter_observed"),
+                        "a_bogus_present": status_evidence.get("a_bogus_present"),
+                        "remote_media_urls_logged": False,
+                    }
+                )
         evidence["auth_preflight"] = auth_preflight
     except PlatformError as exc:
         _write_json(

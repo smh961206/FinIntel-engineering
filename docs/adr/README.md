@@ -12,6 +12,8 @@ feed。
 ADR-023 将抖音直播取流改为加密 Cookie 加本地 `a_bogus` 的纯 HTTP 直连，Chromium 不再
 参与直播 `web/enter` 请求或媒体解析；作品获取继续按 ADR-017/020/022/024 使用 Chromium。
 ADR-024 将 B站全部 Opus 对 Adapter 调用方统一归一为图文，历史专栏形态保存在来源元数据。
+ADR-027 将抖音房间绑定与开播判断拆成两阶段：先从 `sec_uid` 主页取得并保存长期
+`web_rid`，再使用该 `web_rid` 查询当前 `web/enter` 状态；状态失败不得清空绑定。
 
 | ADR | 主题 | 状态 |
 |---|---|---|
@@ -41,5 +43,6 @@ ADR-024 将 B站全部 Opus 对 Adapter 调用方统一归一为图文，历史�
 | [ADR-024](ADR-024.md) | B站 Opus 统一归一为图文 | accepted_poc_changed_real_pending |
 | [ADR-025](ADR-025.md) | 直播间长期标识与仅自动绑定 | accepted_poc_offline_real_pending |
 | [ADR-026](ADR-026.md) | B站与抖音直播统一使用授权 BrowserContext | accepted_poc_changed_real_pending |
+| [ADR-027](ADR-027.md) | 抖音先解析 `web_rid` 再查询开播状态 | accepted_poc_offline_formal_pending |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

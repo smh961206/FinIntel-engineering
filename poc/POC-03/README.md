@@ -99,8 +99,10 @@ Stage B2/B3 新执行器只要求一份共同授权信封的批准引用用于�
 ### 直播房间与授权 BrowserContext 取流
 
 - `bind` 只解析并校验直播间，不要求当前正在直播，也不接受人工房间号。B站从账号资料和
-  官方房间接口取得标准 `room_id`，不处理短号；抖音从 `sec_uid` 主页首方响应/直播入口
-  取得长期 `web_rid`，内部 `provider_room_id` 仅表示当前一场直播。
+  官方房间接口取得标准 `room_id`，不处理短号。
+- 抖音按 ADR-027 分两阶段执行：先从 `sec_uid` 主页首方响应/直播入口取得长期 `web_rid`
+  并保存；再打开 `live.douyin.com/<web_rid>` 查询当前开播状态。未开播或状态未知不会
+  清空绑定，内部 `provider_room_id` 仅表示当前一场直播。
 - `discover` 在绑定通过后要求 LIVE 并解析媒体；`record` 再进入既有单上游录制。
 - B站直播由授权 `BrowserContext.request` 请求官方 `getRoomPlayInfo` API。
 - 抖音直播由授权 Chromium 打开 `live.douyin.com/<web_rid>`，平台页面自身生成
@@ -113,7 +115,7 @@ ADR-026 已取代 ADR-023 的纯 HTTP 主路径；纯 HTTP/本地 `a_bogus` 仅�
 触发并截取首方作品 JSON；Stage B3 证据会记录
 `browser_used_for_publication_acquisition=true`。
 
-当前离线完整检查已通过：Ruff、format、mypy strict、`136 passed, 5 skipped,
+当前离线完整检查已通过：Ruff、format、mypy strict、`140 passed, 5 skipped,
 15 subtests passed`。跳过项是本机缺失 Playwright Chromium 的既有测试。
 2026-12-14 新授权复测已通过 B站 FLV、B站 HLS、抖音 `web/enter` HLS 各 5 分钟录制，
 并完成 CAP-07 双平台作品探测：B站最近 5 条、视频/分 P，以及统一归一为
