@@ -1,9 +1,9 @@
 {
   "version": "1.0",
-  "generated_at": "2026-12-13T18:18:05Z",
-  "project": "finintel-m003-20261214021455",
+  "generated_at": "2026-12-14T10:43:25Z",
+  "project": "finintel-m003-20261214183944",
   "platform": "linux/arm64",
-  "web_bind": "127.0.0.1:18083",
+  "web_bind": "127.0.0.1:18180",
   "status": "passed",
   "services": ["db", "migrate", "recover", "api", "collector", "worker", "scheduler", "web"],
   "migration": "m003_0001",
@@ -23,7 +23,9 @@
   "missing_key_blocked": true,
   "wrong_key_mode_blocked": true,
   "migration_failure_blocked_downstream": true,
+  "recover_failure_blocked_downstream": true,
   "ordinary_stop_preserved_volume": true,
+  "forced_container_recreation_preserved_volume": true,
   "real_capture": false,
   "paid_calls": false,
   "remote_access": false

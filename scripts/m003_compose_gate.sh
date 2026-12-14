@@ -7,14 +7,19 @@ python_bin="$backend_dir/.venv/bin/python"
 docker_bin=${FININTEL_DOCKER:-docker}
 port=${FININTEL_M003_HTTP_PORT:-18080}
 fail_port=${FININTEL_M003_FAIL_PORT:-18081}
+recover_fail_port=${FININTEL_M003_RECOVER_FAIL_PORT:-18082}
 run_id=$(date +%Y%m%d%H%M%S)
 project="finintel-m003-${run_id}"
 fail_project="finintel-m003-fail-${run_id}"
+recover_fail_project="finintel-m003-recover-fail-${run_id}"
 tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/finintel-m003-compose.XXXXXX")
 secret_dir="$tmp_root/secrets"
 data_dir="$tmp_root/data"
 fail_secret_dir="$tmp_root/fail-secrets"
 fail_data_dir="$tmp_root/fail-data"
+recover_fail_secret_dir="$tmp_root/recover-fail-secrets"
+recover_fail_data_dir="$tmp_root/recover-fail-data"
+recover_fail_override="$tmp_root/recover-fail-compose.yaml"
 evidence_dir="$repo_root/docs/development/M0-03/evidence"
 m004_evidence_dir="$repo_root/docs/development/M0-04-integration/evidence"
 cookie_file="$tmp_root/password-cookies.json"
@@ -27,6 +32,7 @@ mkdir -p \
   "$data_dir/models" \
   "$data_dir/exports" \
   "$data_dir/backups"
+export PYTHONPATH="$backend_dir/src${PYTHONPATH:+:$PYTHONPATH}"
 exec > >(tee "$evidence_dir/compose-gate.txt") 2>&1
 chmod 0700 "$tmp_root"
 
@@ -46,16 +52,57 @@ compose_fail() {
     "$docker_bin" compose --project-name "$fail_project" --env-file "$repo_root/.env.example" "$@"
 }
 
+compose_recover_fail() {
+  FININTEL_SECRET_DIR="$recover_fail_secret_dir" \
+  FININTEL_DATA_DIR="$recover_fail_data_dir" \
+  FININTEL_PORT="$recover_fail_port" \
+  FININTEL_PASSWORD_REQUIRED=false \
+    "$docker_bin" compose \
+      --project-name "$recover_fail_project" \
+      --env-file "$repo_root/.env.example" \
+      --file "$repo_root/compose.yaml" \
+      --file "$recover_fail_override" \
+      "$@"
+}
+
+write_manifest() {
+  manifest_dir="$1"
+  strip_prefix="$2"
+  manifest_tmp="$manifest_dir/MANIFEST.sha256.tmp"
+  (
+    cd "$manifest_dir"
+    find . -type f \
+      ! -name 'MANIFEST.sha256' \
+      ! -name 'MANIFEST.sha256.tmp' \
+      -print |
+      LC_ALL=C sort |
+      xargs shasum -a 256
+  ) |
+    if [ "$strip_prefix" = "1" ]; then
+      sed 's#  \./#  #'
+    else
+      cat
+    fi >"$manifest_tmp"
+  mv "$manifest_tmp" "$manifest_dir/MANIFEST.sha256"
+}
+
 cleanup() {
   if [ "${FININTEL_M003_KEEP:-0}" = "1" ]; then
-    echo "FININTEL_M003_KEEP=1: leaving ${project} and ${fail_project} for inspection"
+    echo "FININTEL_M003_KEEP=1: leaving ${project}, ${fail_project} and ${recover_fail_project} for inspection"
     return
   fi
   compose_main logs --no-color >"$evidence_dir/compose-logs.txt" 2>&1 || true
   compose_main down --remove-orphans >/dev/null 2>&1 || true
   compose_fail down --remove-orphans >/dev/null 2>&1 || true
-  "$docker_bin" volume rm "${project}_pgdata" "${fail_project}_pgdata" >/dev/null 2>&1 || true
+  compose_recover_fail down --remove-orphans >/dev/null 2>&1 || true
+  "$docker_bin" volume rm \
+    "${project}_pgdata" \
+    "${fail_project}_pgdata" \
+    "${recover_fail_project}_pgdata" \
+    >/dev/null 2>&1 || true
   rm -rf "$tmp_root"
+  write_manifest "$evidence_dir" 0
+  write_manifest "$repo_root/docs/development/M0-05/evidence" 1
 }
 trap cleanup EXIT INT TERM
 
@@ -171,6 +218,8 @@ FININTEL_PASSWORD_REQUIRED=false \
   --docker-bin "$docker_bin"
 
 echo "STEP inserting persistence marker then ordinary stop/start"
+db_container_before=$(compose_main ps -q db)
+test -n "$db_container_before"
 compose_main exec -T db psql -U postgres -d finintel -v ON_ERROR_STOP=1 -c \
   "INSERT INTO finintel.settings(key,value) VALUES ('m003.persistence', '{\"value\":\"preserved\"}'::jsonb) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value"
 volume_name="${project}_pgdata"
@@ -181,7 +230,19 @@ compose_main up --detach --wait --wait-timeout 180
 persisted=$(compose_main exec -T db psql -U postgres -d finintel -Atqc \
   "SELECT value->>'value' FROM finintel.settings WHERE key='m003.persistence'")
 test "$persisted" = "preserved"
-echo "PASS: ordinary stop retained named volume and persisted settings"
+db_container_after_restart=$(compose_main ps -q db)
+test "$db_container_after_restart" = "$db_container_before"
+echo "PASS: ordinary stop/start retained the same container and persisted settings"
+
+compose_main up --detach --force-recreate --wait --wait-timeout 240
+db_container_after_recreate=$(compose_main ps -q db)
+test -n "$db_container_after_recreate"
+test "$db_container_after_recreate" != "$db_container_before"
+"$docker_bin" volume inspect "$volume_name" >/dev/null
+persisted_after_recreate=$(compose_main exec -T db psql -U postgres -d finintel -Atqc \
+  "SELECT value->>'value' FROM finintel.settings WHERE key='m003.persistence'")
+test "$persisted_after_recreate" = "preserved"
+echo "PASS: forced container recreation replaced the DB container and retained persisted settings"
 
 echo "STEP switching isolated stack to password mode"
 FININTEL_PASSWORD_REQUIRED=true compose_main up --detach --wait --wait-timeout 180 api web
@@ -267,6 +328,38 @@ if compose_fail ps --status running --services | grep -Eq '^(api|collector|worke
 fi
 echo "PASS: failed migration prevented downstream services"
 
+echo "STEP proving recover failure prevents downstream services"
+mkdir -p \
+  "$recover_fail_data_dir/media" \
+  "$recover_fail_data_dir/models" \
+  "$recover_fail_data_dir/exports" \
+  "$recover_fail_data_dir/backups"
+"$python_bin" "$repo_root/scripts/init_local_secrets.py" \
+  --directory "$recover_fail_secret_dir" --confirm-local-init >/dev/null
+"$docker_bin" run --rm --user 0 \
+  -v "$recover_fail_data_dir:/data" \
+  alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc \
+  sh -c 'chown -R 10001:10001 /data && chmod 0750 /data /data/*'
+cat >"$recover_fail_override" <<'YAML'
+services:
+  recover:
+    command: ["python", "-c", "raise SystemExit(23)"]
+YAML
+set +e
+compose_recover_fail up --detach --wait --wait-timeout 180 \
+  >"$evidence_dir/recover-failure.txt" 2>&1
+recover_failure_exit=$?
+set -e
+test "$recover_failure_exit" -ne 0
+if compose_recover_fail ps --status running --services | grep -Eq '^(api|collector|worker|scheduler|web)$'; then
+  echo "FAIL: downstream service started after recover failure" >&2
+  exit 1
+fi
+recover_container=$(compose_recover_fail ps --all -q recover)
+test -n "$recover_container"
+test "$("$docker_bin" inspect "$recover_container" --format '{{.State.ExitCode}}')" = "23"
+echo "PASS: failed recover prevented downstream services"
+
 compose_main logs --no-color >"$evidence_dir/compose-logs.txt"
 SECRET_DIR="$secret_dir" PASSWORD_FILE="$password_file" \
 COMPOSE_LOG="$evidence_dir/compose-logs.txt" "$python_bin" - <<'PY'
@@ -310,7 +403,9 @@ cat >"$evidence_dir/compose-summary.json" <<EOF
   "missing_key_blocked": true,
   "wrong_key_mode_blocked": true,
   "migration_failure_blocked_downstream": true,
+  "recover_failure_blocked_downstream": true,
   "ordinary_stop_preserved_volume": true,
+  "forced_container_recreation_preserved_volume": true,
   "real_capture": false,
   "paid_calls": false,
   "remote_access": false

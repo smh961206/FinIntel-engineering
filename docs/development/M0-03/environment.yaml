@@ -41,34 +41,39 @@ compose:
     - migrate
     - recover
   host_bind: 127.0.0.1:8080
-  test_bind: 127.0.0.1:18080
+  test_bind: 127.0.0.1:18180
+  test_port_note: >-
+    最终补充门禁使用 18180-18182，避开同时运行的独立任务占用 18080；项目名、网络、
+    卷和 Secret 均保持隔离。
   startup_order: db_healthy -> migrate -> recover -> business_services -> web
   all_expected_services_ready: true
   ordinary_stop_preserved_named_volume: true
+  forced_container_recreation_preserved_named_volume: true
   migration_failure_blocked_downstream: true
+  recover_failure_blocked_downstream: true
 final_images:
   backend:
     platform: linux/arm64
-    image_id: sha256:c6625a441856952beb59a67d87418c8987e9f034a92893c18deb196517f63634
-    size_bytes: 391086629
+    image_digest: sha256:c9c925607f532818c739a79e755126321446cbf75095f63031c2cf263ed77978
+    size_bytes: 391050319
     scan:
       critical: 0
       high: 0
-      medium: 39
+      medium: 56
       low: 5
   collector:
     platform: linux/arm64
-    image_id: sha256:9c038e6154937ebe8a9bba83870eca79a998857fc5a34e392fea7d49fa4c73bd
-    size_bytes: 3949154850
+    image_digest: sha256:02c02067b5f40a68db5b0b54f40c326f1ec1794bac097926085796cbb7935936
+    size_bytes: 3949118621
     scan:
       critical: 0
       high: 0
-      medium: 207
-      low: 17
+      medium: 221
+      low: 15
   web:
     platform: linux/arm64
-    image_id: sha256:04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09
-    size_bytes: 20612443
+    image_digest: sha256:3ab147316321473682791c673f3051ba2c3e9aabbef327ddb80a516f7b280f7a
+    size_bytes: 23918286
     scan:
       critical: 0
       high: 0
@@ -76,12 +81,12 @@ final_images:
       low: 0
   maintenance:
     platform: linux/arm64
-    image_id: sha256:cca02fe821110d30d34abf54d7af7aa821b1d1cefd9491f5ca4d03734be5577d
+    image_digest: sha256:e7d699461234ab25cd9f7dd5a9638afc58fd6ba109675c41b34331927107a148
     size_bytes: 283719754
     scan:
       critical: 0
       high: 0
-      medium: 23
+      medium: 21
       low: 3
 verification:
   make_check: passed
@@ -112,5 +117,6 @@ evidence:
   - docs/development/M0-03/evidence/release-check.txt
   - docs/development/M0-03/evidence/compose-summary.json
   - docs/development/M0-03/evidence/database-integration.txt
+  - docs/development/M0-03/evidence/recover-failure.txt
   - docs/development/supply-chain/reports/image-scans/current/scan-manifest.json
   - docs/development/supply-chain/reports/security-gate-result.json

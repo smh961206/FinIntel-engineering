@@ -1,11 +1,11 @@
- Network finintel-m003-db_default Creating
- Network finintel-m003-db_default Created
- Container finintel-m003-db-db-1 Creating
- Container finintel-m003-db-db-1 Created
- Container finintel-m003-db-db-1 Starting
- Container finintel-m003-db-db-1 Started
- Container finintel-m003-db-db-1 Waiting
- Container finintel-m003-db-db-1 Healthy
+ Network finintel-m003-db_default Creating 
+ Network finintel-m003-db_default Created 
+ Container finintel-m003-db-db-1 Creating 
+ Container finintel-m003-db-db-1 Created 
+ Container finintel-m003-db-db-1 Starting 
+ Container finintel-m003-db-db-1 Started 
+ Container finintel-m003-db-db-1 Waiting 
+ Container finintel-m003-db-db-1 Healthy 
 CREATE ROLE
 CREATE ROLE
 CREATE ROLE
@@ -40,7 +40,7 @@ CONTEXT:  PL/pgSQL function inline_code_block line 17 at RAISE
 The above exception was the direct cause of the following exception:
 
 Traceback (most recent call last):
-  File "/Users/shenminghui/FinIntel-engineering/backend/.venv/bin/alembic", line 10, in <module>
+  File "/Users/shenminghui/.codex/worktrees/m0-acceptance-closeout/FinIntel-engineering/backend/.venv/bin/alembic", line 10, in <module>
     sys.exit(main())
              ^^^^^^
   File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/config.py", line 1039, in main
@@ -61,16 +61,16 @@ Traceback (most recent call last):
     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "<frozen importlib._bootstrap_external>", line 999, in exec_module
   File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed
-  File "/Users/shenminghui/FinIntel-engineering/backend/alembic/env.py", line 70, in <module>
+  File "/Users/shenminghui/.codex/worktrees/m0-acceptance-closeout/FinIntel-engineering/backend/alembic/env.py", line 70, in <module>
     run_migrations_online()
-  File "/Users/shenminghui/FinIntel-engineering/backend/alembic/env.py", line 59, in run_migrations_online
+  File "/Users/shenminghui/.codex/worktrees/m0-acceptance-closeout/FinIntel-engineering/backend/alembic/env.py", line 59, in run_migrations_online
     context.run_migrations()
   File "<string>", line 8, in run_migrations
   File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/runtime/environment.py", line 970, in run_migrations
     self.get_context().run_migrations(**kw)
   File "/Users/shenminghui/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/alembic/runtime/migration.py", line 616, in run_migrations
     step.migration_fn(**kw)
-  File "/Users/shenminghui/FinIntel-engineering/backend/alembic/versions/m002_0008_ddl_remediation.py", line 19, in upgrade
+  File "/Users/shenminghui/.codex/worktrees/m0-acceptance-closeout/FinIntel-engineering/backend/alembic/versions/m002_0008_ddl_remediation.py", line 19, in upgrade
     op.execute(SQL_FILE.read_text(encoding="utf-8"))
   File "<string>", line 8, in execute
   File "<string>", line 3, in execute
@@ -352,13 +352,13 @@ PASS: Procrastinate 3.12.0 schema applied
 PASS: owner/app/backup runtime grants applied
 PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
 STEP running real PostgreSQL 17 invariants
-............                                                             [100%]
-12 passed in 0.66s
+.............                                                            [100%]
+13 passed in 0.74s
 PASS: schema inventory wrote 82 tables at revision m003_0001
 PASS: M0-03 real PostgreSQL migration, role and invariant suite
- Container finintel-m003-db-db-1 Stopping
- Container finintel-m003-db-db-1 Stopped
- Container finintel-m003-db-db-1 Removing
- Container finintel-m003-db-db-1 Removed
- Network finintel-m003-db_default Removing
- Network finintel-m003-db_default Removed
+ Container finintel-m003-db-db-1 Stopping 
+ Container finintel-m003-db-db-1 Stopped 
+ Container finintel-m003-db-db-1 Removing 
+ Container finintel-m003-db-db-1 Removed 
+ Network finintel-m003-db_default Removing 
+ Network finintel-m003-db_default Removed 

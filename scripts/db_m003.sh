@@ -12,6 +12,7 @@ alembic_bin="$backend_dir/.venv/bin/alembic"
 evidence_dir="$repo_root/docs/development/M0-03/evidence"
 
 mkdir -p "$evidence_dir"
+export PYTHONPATH="$backend_dir/src${PYTHONPATH:+:$PYTHONPATH}"
 exec > >(tee "$evidence_dir/database-integration.txt") 2>&1
 
 compose() {

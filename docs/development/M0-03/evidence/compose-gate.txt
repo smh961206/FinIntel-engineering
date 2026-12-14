@@ -13,200 +13,545 @@ STEP validating host secret modes
 PASS: host secret directory 0700 and files 0400/current UID
 STEP preparing writable data directories for UID/GID 10001
 STEP building images
+ Image finintel-backend:linux-arm64 Building 
+ Image finintel-backend:linux-arm64 Building 
+ Image finintel-web:linux-arm64 Building 
+ Image finintel-backend:linux-arm64 Building 
+ Image finintel-backend:linux-arm64 Building 
+ Image finintel-backend:linux-arm64 Building 
+ Image finintel-collector:linux-arm64 Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 7.04kB done
+#1 DONE 0.0s
+
+#2 [web internal] load build definition from web.Dockerfile
+#2 DONE 0.0s
+
+#3 [collector uv-bin 1/1] FROM ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#3 resolve ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a 0.0s done
+#3 DONE 0.0s
+
+#4 [collector collector-base 1/3] FROM mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+#4 resolve mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0 done
+#4 DONE 0.0s
+
+#5 [collector collector-base 2/3] RUN --mount=type=cache,target=/var/cache/apt,sharing=locked     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates ffmpeg     && DEBIAN_FRONTEND=noninteractive apt-get purge -y gstreamer1.0-plugins-bad libgstreamer-plugins-bad1.0-0     && DEBIAN_FRONTEND=noninteractive apt-get autoremove -y     && rm -rf /var/lib/apt/lists/*     && groupadd -g 10001 finintel && useradd -u 10001 -g 10001 -m finintel
+#5 CACHED
+
+#6 [collector collector-base 3/3] WORKDIR /app
+#6 CACHED
+
+#7 [worker internal] load build definition from backend.Dockerfile
+#7 transferring dockerfile: 3.38kB done
+#7 DONE 0.0s
+
+#2 [web internal] load build definition from web.Dockerfile
+#2 transferring dockerfile: 1.01kB done
+#2 DONE 0.0s
+
+#8 [recover internal] load metadata for docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#8 DONE 0.0s
+
+#9 [api internal] load metadata for ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#9 DONE 0.0s
+
+#10 [collector internal] load metadata for mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+#10 DONE 0.0s
+
+#11 [web internal] load metadata for docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94
+#11 DONE 0.0s
+
+#12 [web internal] load metadata for docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#12 DONE 0.0s
+
+#13 [recover internal] load .dockerignore
+#13 transferring context: 245B done
+#13 DONE 0.0s
+
+#14 [recover runtime-base 1/3] FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#14 resolve docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 0.0s done
+#14 DONE 0.0s
+
+#15 [web stage-1 1/5] FROM docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#15 resolve docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc 0.0s done
+#15 DONE 0.0s
+
+#16 [web build 1/7] FROM docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94
+#16 resolve docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94 0.0s done
+#16 DONE 0.0s
+
+#17 [collector internal] load build context
+#17 transferring context: 1.28MB 0.0s done
+#17 DONE 0.0s
+
+#18 [web internal] load build context
+#18 transferring context: 1.24MB 0.0s done
+#18 DONE 0.0s
+
+#19 [collector collector 1/7] COPY --from=collector-builder /app/.venv ./.venv
+#19 CACHED
+
+#20 [collector collector 5/7] COPY prompts/ /app/prompts/
+#20 CACHED
+
+#21 [collector collector 3/7] RUN HOME=/tmp /usr/bin/python3 -m pip uninstall -y pip virtualenv     && rm -rf /usr/local/lib/python3.12/dist-packages/*     && rm -f /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/virtualenv
+#21 CACHED
+
+#22 [collector collector-builder 2/5] COPY backend/pyproject.toml backend/README.md backend/uv.lock ./
+#22 CACHED
+
+#23 [collector collector 6/7] COPY schemas/ /app/schemas/
+#23 CACHED
+
+#24 [collector collector 2/7] COPY backend/ ./
+#24 CACHED
+
+#25 [collector collector 4/7] COPY config/ /app/config/
+#25 CACHED
+
+#26 [collector collector-builder 1/5] COPY --from=uv-bin /uv /uvx /usr/local/bin/
+#26 CACHED
+
+#27 [collector collector-builder 4/5] COPY backend/ ./
+#27 CACHED
+
+#28 [collector collector-builder 3/5] RUN uv sync --locked --no-dev --no-install-project --extra browser
+#28 CACHED
+
+#29 [collector collector-builder 5/5] RUN uv sync --locked --no-dev --extra browser
+#29 CACHED
+
+#30 [api runtime 2/6] COPY backend/ ./
+#30 CACHED
+
+#31 [api backend-builder 4/5] COPY backend/ ./
+#31 CACHED
+
+#32 [api runtime 4/6] COPY prompts/ /app/prompts/
+#32 CACHED
+
+#33 [api backend-builder 1/5] COPY --from=uv-bin /uv /uvx /usr/local/bin/
+#33 CACHED
+
+#34 [api runtime-base 2/3] RUN --mount=type=cache,target=/var/cache/apt,sharing=locked     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates python3 python3-venv     && rm -rf /var/lib/apt/lists/*     && groupadd -g 10001 finintel     && useradd -u 10001 -g 10001 -m finintel
+#34 CACHED
+
+#35 [api runtime 1/6] COPY --from=backend-builder /app/.venv ./.venv
+#35 CACHED
+
+#36 [api backend-builder 5/5] RUN uv sync --locked --no-dev
+#36 CACHED
+
+#37 [api runtime 3/6] COPY config/ /app/config/
+#37 CACHED
+
+#38 [api runtime 5/6] COPY schemas/ /app/schemas/
+#38 CACHED
+
+#39 [api backend-builder 2/5] COPY backend/pyproject.toml backend/README.md backend/uv.lock ./
+#39 CACHED
+
+#40 [api runtime-base 3/3] WORKDIR /app
+#40 CACHED
+
+#41 [api backend-builder 3/5] RUN uv sync --locked --no-dev --no-install-project
+#41 CACHED
+
+#42 [collector collector 7/7] COPY openapi.yaml /app/openapi.yaml
+#42 CACHED
+
+#43 [api runtime 6/6] COPY openapi.yaml /app/openapi.yaml
+#43 CACHED
+
+#44 [web stage-1 4/5] COPY deploy/nginx/default.conf /etc/nginx/conf.d/finintel.conf
+#44 CACHED
+
+#45 [web build 6/7] COPY openapi.yaml /openapi.yaml
+#45 CACHED
+
+#46 [web build 4/7] RUN corepack enable && pnpm install --frozen-lockfile
+#46 CACHED
+
+#47 [web build 2/7] WORKDIR /app
+#47 CACHED
+
+#48 [web stage-1 2/5] RUN --mount=type=cache,target=/var/cache/apk,sharing=locked     apk upgrade --no-cache     && addgroup -S -g 101 nginx     && adduser -S -D -H -u 101 -G nginx nginx     && apk add --no-cache 'nginx=1.30.9-r0' ca-certificates     && rm -f /etc/nginx/http.d/default.conf
+#48 CACHED
+
+#49 [web build 3/7] COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
+#49 CACHED
+
+#50 [web build 5/7] COPY apps/web/ ./
+#50 CACHED
+
+#51 [web build 7/7] RUN pnpm build
+#51 CACHED
+
+#52 [web stage-1 3/5] COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
+#52 CACHED
+
+#53 [web stage-1 5/5] COPY --from=build /app/dist/ /usr/share/nginx/html/
+#53 CACHED
+
+#54 [web] exporting to image
+#54 exporting layers done
+#54 exporting manifest sha256:7e72d7af607ccccd9ff7785cba4fb8a84913da167fea22be13291504510cac9d 0.0s done
+#54 exporting config sha256:fa2fb969bedd5cea00de619e55e96dc9c55abb616f5a62b831c3f5f871cc5ff5
+#54 exporting config sha256:fa2fb969bedd5cea00de619e55e96dc9c55abb616f5a62b831c3f5f871cc5ff5 0.0s done
+#54 exporting attestation manifest sha256:94d186fa2132270a1a66c10eb769945274cbe2445e04e945e861305093392f62 0.0s done
+#54 exporting manifest list sha256:71bd92dbed62965592256e074a65a48735531e3ab2b191b16480b693043fada0
+#54 exporting manifest list sha256:71bd92dbed62965592256e074a65a48735531e3ab2b191b16480b693043fada0 0.0s done
+#54 naming to docker.io/library/finintel-web:linux-arm64 done
+#54 unpacking to docker.io/library/finintel-web:linux-arm64 0.0s done
+#54 DONE 0.3s
+
+#55 [collector] exporting to image
+#55 exporting layers done
+#55 exporting manifest sha256:058b6676a9f135bf148855a6007082a8cdfd857f70e77b21208f9816deffe946 0.0s done
+#55 exporting config sha256:56b014dd845b40aafbb4046402a2cdd427fb0056b17e3a173b39cf1a8ecc69db 0.0s done
+#55 exporting attestation manifest sha256:e52beb33f894425b9c4a9b89969c65805a7a7a9fc1a4261a8e3e279f009b6d2f 0.0s done
+#55 exporting manifest list sha256:d7ffd2bee633c05d68727e884748e5dfa50b59eee4e57808ed0a97ce996190ac 0.0s done
+#55 naming to docker.io/library/finintel-collector:linux-arm64 done
+#55 unpacking to docker.io/library/finintel-collector:linux-arm64
+#55 ...
+
+#56 [web] resolving provenance for metadata file
+#56 DONE 0.0s
+
+#57 [api] exporting to image
+#57 exporting layers done
+#57 exporting manifest sha256:ea4cbe70485527ac4ea51cce60456be562f243ee85fffe5f68993084b16361a4 0.0s done
+#57 exporting config sha256:2c094b40bdf83f1ba2cc12b7448d67d17e91410bc3cb73b9aa1d470ecd60886f 0.0s done
+#57 exporting attestation manifest sha256:1cbcbedac8dfdb282975c0b9077d0349ece0af7122639019760da6a5417854ea 0.0s done
+#57 exporting manifest list sha256:a1b57fd4e1ed325b7021599eec581d5ae86d0260fb403e29b4bb0a958dcf0074 0.0s done
+#57 naming to docker.io/library/finintel-backend:linux-arm64 done
+#57 unpacking to docker.io/library/finintel-backend:linux-arm64
+#57 unpacking to docker.io/library/finintel-backend:linux-arm64 1.0s done
+#57 DONE 1.2s
+
+#58 [recover] exporting to image
+#58 exporting layers done
+#58 exporting manifest sha256:f127356391c053a81033dcbab536adbd3bea4197ededd1d454708c37805200de 0.0s done
+#58 exporting config sha256:b1d7a87324375462834e8ea673c152209adbb7e99becab442a1ba1a172bfc88a 0.0s done
+#58 exporting attestation manifest sha256:86947f73e0dc5bf6d305de10c32dcc895193bedb5770ffe288d7e7e353eba9bc 0.0s done
+#58 exporting manifest list sha256:3e8cbffc575dfbba9056cb76eb6722b0d050dc519c30a02ec3301a4062047e44 0.0s done
+#58 naming to docker.io/library/finintel-backend:linux-arm64 done
+#58 unpacking to docker.io/library/finintel-backend:linux-arm64 1.0s done
+#58 DONE 1.2s
+
+#59 [scheduler] exporting to image
+#59 exporting layers done
+#59 exporting manifest sha256:e784a311f69fa0d72dc92fb42526ef5257ec82f29ca1084a5889a9b4f1a8da1e 0.0s done
+#59 exporting config sha256:d06ebf062aa41c76e6be0a6d1fd1734ffa1c56086e4e7902f52315713c16c62c 0.0s done
+#59 exporting attestation manifest sha256:8b2a83fef8641a0e2e3968b7e8dd35ad8edb2c456712dfc1a13c692bf136cd1d 0.0s done
+#59 exporting manifest list sha256:6a8cedf0c1417ec29c412c58409ff9bc9ab409f0af804fddb32fe0a99b9bf54d 0.0s done
+#59 naming to docker.io/library/finintel-backend:linux-arm64 done
+#59 unpacking to docker.io/library/finintel-backend:linux-arm64 1.5s done
+#59 DONE 1.8s
+
+#60 [migrate] exporting to image
+#60 exporting layers done
+#60 exporting manifest sha256:4691b108e5ca04fd6477432f983ee94cefa2bf159f7f3014d5d9be0e4c3426aa 0.0s done
+#60 exporting config sha256:723c1f76497d27e6dfae73fe50a8ccfa9d042b6dfc26bded30baf8696994bdb4 0.0s done
+#60 exporting attestation manifest sha256:359909ad7b4765a19fdbff97465de5c8334c221a0d8f316eb08ea6172e572e4f 0.0s done
+#60 exporting manifest list sha256:bec59b2559f8b5b76b030d629d15b404e432e470cd395e7c42f4b3f17a3ff8e1 0.0s done
+#60 naming to docker.io/library/finintel-backend:linux-arm64 0.0s done
+#60 unpacking to docker.io/library/finintel-backend:linux-arm64 1.6s done
+#60 DONE 1.8s
+
+#61 [worker] exporting to image
+#61 exporting layers done
+#61 exporting manifest sha256:ab7d8d5a13cb2b2f335635d5533b814642e75c610dea06e6104b7cdaa3b6c715 0.0s done
+#61 exporting config sha256:bcf27cde767a546be7c14f67d2cc0ef512dac6bbd3261e64ad92217f835cddfd 0.0s done
+#61 exporting attestation manifest sha256:cb7482c5734aab48386a071b4f9d393132e71f6c4b1300fe73998dcf358b00f8 0.0s done
+#61 exporting manifest list sha256:cbd66b65cf689979dda20044528d97f19c10a53027640e11bdd58d64e6c1ea97 0.0s done
+#61 naming to docker.io/library/finintel-backend:linux-arm64 done
+#61 unpacking to docker.io/library/finintel-backend:linux-arm64 1.7s done
+#61 DONE 1.9s
+
+#62 [worker] resolving provenance for metadata file
+#62 DONE 0.0s
+
+#63 [api] resolving provenance for metadata file
+#63 DONE 0.1s
+
+#64 [migrate] resolving provenance for metadata file
+#64 DONE 0.0s
+
+#65 [recover] resolving provenance for metadata file
+#65 DONE 0.2s
+
+#66 [scheduler] resolving provenance for metadata file
+#66 DONE 0.0s
+
+#55 [collector] exporting to image
+#55 unpacking to docker.io/library/finintel-collector:linux-arm64 2.3s done
+#55 DONE 2.5s
+
+#67 [collector] resolving provenance for metadata file
+#67 DONE 0.0s
+ Image finintel-backend:linux-arm64 Built 
+ Image finintel-collector:linux-arm64 Built 
+ Image finintel-backend:linux-arm64 Built 
+ Image finintel-backend:linux-arm64 Built 
+ Image finintel-backend:linux-arm64 Built 
+ Image finintel-web:linux-arm64 Built 
+ Image finintel-backend:linux-arm64 Built 
 STEP starting empty-volume Compose stack
- Network finintel-m003-20261214021455_database Creating 
- Network finintel-m003-20261214021455_egress Creating 
- Network finintel-m003-20261214021455_frontend Creating 
- Network finintel-m003-20261214021455_edge Creating 
- Volume finintel-m003-20261214021455_pgdata Creating 
- Volume finintel-m003-20261214021455_pgdata Created 
- Network finintel-m003-20261214021455_egress Created 
- Network finintel-m003-20261214021455_frontend Created 
- Network finintel-m003-20261214021455_database Created 
- Container finintel-m003-20261214021455-db-1 Creating 
- Network finintel-m003-20261214021455_edge Created 
- Container finintel-m003-20261214021455-db-1 Created 
- Container finintel-m003-20261214021455-migrate-1 Creating 
- Container finintel-m003-20261214021455-migrate-1 Created 
- Container finintel-m003-20261214021455-recover-1 Creating 
- Container finintel-m003-20261214021455-recover-1 Created 
- Container finintel-m003-20261214021455-scheduler-1 Creating 
- Container finintel-m003-20261214021455-worker-1 Creating 
- Container finintel-m003-20261214021455-collector-1 Creating 
- Container finintel-m003-20261214021455-api-1 Creating 
- Container finintel-m003-20261214021455-scheduler-1 Created 
- Container finintel-m003-20261214021455-worker-1 Created 
- Container finintel-m003-20261214021455-collector-1 Created 
- Container finintel-m003-20261214021455-api-1 Created 
- Container finintel-m003-20261214021455-web-1 Creating 
- Container finintel-m003-20261214021455-web-1 Created 
- Container finintel-m003-20261214021455-db-1 Starting 
- Container finintel-m003-20261214021455-db-1 Started 
- Container finintel-m003-20261214021455-db-1 Waiting 
- Container finintel-m003-20261214021455-db-1 Healthy 
- Container finintel-m003-20261214021455-migrate-1 Starting 
- Container finintel-m003-20261214021455-migrate-1 Started 
- Container finintel-m003-20261214021455-migrate-1 Waiting 
- Container finintel-m003-20261214021455-migrate-1 Exited 
- Container finintel-m003-20261214021455-recover-1 Starting 
- Container finintel-m003-20261214021455-recover-1 Started 
- Container finintel-m003-20261214021455-recover-1 Waiting 
- Container finintel-m003-20261214021455-recover-1 Exited 
- Container finintel-m003-20261214021455-worker-1 Starting 
- Container finintel-m003-20261214021455-scheduler-1 Starting 
- Container finintel-m003-20261214021455-api-1 Starting 
- Container finintel-m003-20261214021455-collector-1 Starting 
- Container finintel-m003-20261214021455-worker-1 Started 
- Container finintel-m003-20261214021455-scheduler-1 Started 
- Container finintel-m003-20261214021455-api-1 Started 
- Container finintel-m003-20261214021455-api-1 Waiting 
- Container finintel-m003-20261214021455-collector-1 Started 
- Container finintel-m003-20261214021455-api-1 Healthy 
- Container finintel-m003-20261214021455-web-1 Starting 
- Container finintel-m003-20261214021455-web-1 Started 
- Container finintel-m003-20261214021455-db-1 Waiting 
- Container finintel-m003-20261214021455-migrate-1 Waiting 
- Container finintel-m003-20261214021455-recover-1 Waiting 
- Container finintel-m003-20261214021455-api-1 Waiting 
- Container finintel-m003-20261214021455-collector-1 Waiting 
- Container finintel-m003-20261214021455-worker-1 Waiting 
- Container finintel-m003-20261214021455-scheduler-1 Waiting 
- Container finintel-m003-20261214021455-web-1 Waiting 
- Container finintel-m003-20261214021455-recover-1 Exited 
- Container finintel-m003-20261214021455-migrate-1 Exited 
- Container finintel-m003-20261214021455-scheduler-1 Healthy 
- Container finintel-m003-20261214021455-worker-1 Healthy 
- Container finintel-m003-20261214021455-api-1 Healthy 
- Container finintel-m003-20261214021455-db-1 Healthy 
- Container finintel-m003-20261214021455-collector-1 Healthy 
- Container finintel-m003-20261214021455-web-1 Healthy 
+ Network finintel-m003-20261214183944_database Creating 
+ Network finintel-m003-20261214183944_frontend Creating 
+ Volume finintel-m003-20261214183944_pgdata Creating 
+ Network finintel-m003-20261214183944_egress Creating 
+ Network finintel-m003-20261214183944_edge Creating 
+ Volume finintel-m003-20261214183944_pgdata Created 
+ Network finintel-m003-20261214183944_frontend Created 
+ Network finintel-m003-20261214183944_edge Created 
+ Network finintel-m003-20261214183944_egress Created 
+ Network finintel-m003-20261214183944_database Created 
+ Container finintel-m003-20261214183944-db-1 Creating 
+ Container finintel-m003-20261214183944-db-1 Created 
+ Container finintel-m003-20261214183944-migrate-1 Creating 
+ Container finintel-m003-20261214183944-migrate-1 Created 
+ Container finintel-m003-20261214183944-recover-1 Creating 
+ Container finintel-m003-20261214183944-recover-1 Created 
+ Container finintel-m003-20261214183944-worker-1 Creating 
+ Container finintel-m003-20261214183944-collector-1 Creating 
+ Container finintel-m003-20261214183944-scheduler-1 Creating 
+ Container finintel-m003-20261214183944-api-1 Creating 
+ Container finintel-m003-20261214183944-api-1 Created 
+ Container finintel-m003-20261214183944-web-1 Creating 
+ Container finintel-m003-20261214183944-scheduler-1 Created 
+ Container finintel-m003-20261214183944-worker-1 Created 
+ Container finintel-m003-20261214183944-collector-1 Created 
+ Container finintel-m003-20261214183944-web-1 Created 
+ Container finintel-m003-20261214183944-db-1 Starting 
+ Container finintel-m003-20261214183944-db-1 Started 
+ Container finintel-m003-20261214183944-db-1 Waiting 
+ Container finintel-m003-20261214183944-db-1 Healthy 
+ Container finintel-m003-20261214183944-migrate-1 Starting 
+ Container finintel-m003-20261214183944-migrate-1 Started 
+ Container finintel-m003-20261214183944-migrate-1 Waiting 
+ Container finintel-m003-20261214183944-migrate-1 Exited 
+ Container finintel-m003-20261214183944-recover-1 Starting 
+ Container finintel-m003-20261214183944-recover-1 Started 
+ Container finintel-m003-20261214183944-recover-1 Waiting 
+ Container finintel-m003-20261214183944-recover-1 Exited 
+ Container finintel-m003-20261214183944-api-1 Starting 
+ Container finintel-m003-20261214183944-scheduler-1 Starting 
+ Container finintel-m003-20261214183944-worker-1 Starting 
+ Container finintel-m003-20261214183944-collector-1 Starting 
+ Container finintel-m003-20261214183944-api-1 Started 
+ Container finintel-m003-20261214183944-api-1 Waiting 
+ Container finintel-m003-20261214183944-scheduler-1 Started 
+ Container finintel-m003-20261214183944-collector-1 Started 
+ Container finintel-m003-20261214183944-worker-1 Started 
+ Container finintel-m003-20261214183944-api-1 Healthy 
+ Container finintel-m003-20261214183944-web-1 Starting 
+ Container finintel-m003-20261214183944-web-1 Started 
+ Container finintel-m003-20261214183944-collector-1 Waiting 
+ Container finintel-m003-20261214183944-worker-1 Waiting 
+ Container finintel-m003-20261214183944-scheduler-1 Waiting 
+ Container finintel-m003-20261214183944-web-1 Waiting 
+ Container finintel-m003-20261214183944-db-1 Waiting 
+ Container finintel-m003-20261214183944-migrate-1 Waiting 
+ Container finintel-m003-20261214183944-recover-1 Waiting 
+ Container finintel-m003-20261214183944-api-1 Waiting 
+ Container finintel-m003-20261214183944-recover-1 Exited 
+ Container finintel-m003-20261214183944-migrate-1 Exited 
+ Container finintel-m003-20261214183944-scheduler-1 Healthy 
+ Container finintel-m003-20261214183944-db-1 Healthy 
+ Container finintel-m003-20261214183944-api-1 Healthy 
+ Container finintel-m003-20261214183944-collector-1 Healthy 
+ Container finintel-m003-20261214183944-worker-1 Healthy 
+ Container finintel-m003-20261214183944-web-1 Healthy 
 PASS: six resident services running and migrate/recover exited 0
 STEP validating exposed ports and container security
 PASS: read-only non-root containers; Compose source has no write bits and app copy is 0400
 STEP checking fail-closed runtime switches
 STEP exercising Web gateway, local session, CSRF, Host and proxy-header protections
-{"cross_origin_rejection": 403, "health": {"at": "2026-12-13T18:15:19.925963Z", "components": [{"name": "liveness", "status": "ok"}, {"name": "config", "status": "ok"}, {"name": "runtime", "status": "mode:fake,capture:off,paid:off,remote:off"}, {"name": "database", "status": "ok"}, {"name": "schema", "status": "ok:m003_0001"}, {"name": "table_count", "status": "ok"}, {"name": "business_runtime", "status": "ready:fake"}], "status": "ok"}, "host_rejection": 421, "local_session": "pass", "logout": "pass", "missing_csrf_rejection": 422, "proxy_header_rejection": 400}
+{"cross_origin_rejection": 403, "health": {"at": "2026-12-14T10:40:15.790399Z", "components": [{"name": "liveness", "status": "ok"}, {"name": "config", "status": "ok"}, {"name": "runtime", "status": "mode:fake,capture:off,paid:off,remote:off"}, {"name": "database", "status": "ok"}, {"name": "schema", "status": "ok:m003_0001"}, {"name": "table_count", "status": "ok"}, {"name": "business_runtime", "status": "ready:fake"}], "status": "ok"}, "host_rejection": 421, "local_session": "pass", "logout": "pass", "missing_csrf_rejection": 422, "proxy_header_rejection": 400}
 STEP running M0-04 task, SSE, recovery, control and session-invalidation E2E
-{"evidence": "/Users/shenminghui/.codex/worktrees/m0-05-app-shell/FinIntel-engineering/docs/development/M0-04-integration/evidence", "status": "passed"}
+{"evidence": "/Users/shenminghui/.codex/worktrees/m0-acceptance-closeout/FinIntel-engineering/docs/development/M0-04-integration/evidence", "status": "passed"}
 STEP inserting persistence marker then ordinary stop/start
 INSERT 0 1
- Container finintel-m003-20261214021455-web-1 Stopping 
- Container finintel-m003-20261214021455-collector-1 Stopping 
- Container finintel-m003-20261214021455-scheduler-1 Stopping 
- Container finintel-m003-20261214021455-worker-1 Stopping 
- Container finintel-m003-20261214021455-web-1 Stopped 
- Container finintel-m003-20261214021455-api-1 Stopping 
- Container finintel-m003-20261214021455-scheduler-1 Stopped 
- Container finintel-m003-20261214021455-collector-1 Stopped 
- Container finintel-m003-20261214021455-worker-1 Stopped 
- Container finintel-m003-20261214021455-api-1 Stopped 
- Container finintel-m003-20261214021455-recover-1 Stopping 
- Container finintel-m003-20261214021455-recover-1 Stopped 
- Container finintel-m003-20261214021455-migrate-1 Stopping 
- Container finintel-m003-20261214021455-migrate-1 Stopped 
- Container finintel-m003-20261214021455-db-1 Stopping 
- Container finintel-m003-20261214021455-db-1 Stopped 
- Container finintel-m003-20261214021455-db-1 Starting 
- Container finintel-m003-20261214021455-db-1 Started 
- Container finintel-m003-20261214021455-db-1 Waiting 
- Container finintel-m003-20261214021455-db-1 Healthy 
- Container finintel-m003-20261214021455-migrate-1 Starting 
- Container finintel-m003-20261214021455-migrate-1 Started 
- Container finintel-m003-20261214021455-migrate-1 Waiting 
- Container finintel-m003-20261214021455-migrate-1 Exited 
- Container finintel-m003-20261214021455-recover-1 Starting 
- Container finintel-m003-20261214021455-recover-1 Started 
- Container finintel-m003-20261214021455-recover-1 Waiting 
- Container finintel-m003-20261214021455-recover-1 Exited 
- Container finintel-m003-20261214021455-worker-1 Starting 
- Container finintel-m003-20261214021455-api-1 Starting 
- Container finintel-m003-20261214021455-scheduler-1 Starting 
- Container finintel-m003-20261214021455-collector-1 Starting 
- Container finintel-m003-20261214021455-worker-1 Started 
- Container finintel-m003-20261214021455-api-1 Started 
- Container finintel-m003-20261214021455-api-1 Waiting 
- Container finintel-m003-20261214021455-scheduler-1 Started 
- Container finintel-m003-20261214021455-collector-1 Started 
- Container finintel-m003-20261214021455-api-1 Healthy 
- Container finintel-m003-20261214021455-web-1 Starting 
- Container finintel-m003-20261214021455-web-1 Started 
- Container finintel-m003-20261214021455-worker-1 Waiting 
- Container finintel-m003-20261214021455-scheduler-1 Waiting 
- Container finintel-m003-20261214021455-web-1 Waiting 
- Container finintel-m003-20261214021455-db-1 Waiting 
- Container finintel-m003-20261214021455-migrate-1 Waiting 
- Container finintel-m003-20261214021455-recover-1 Waiting 
- Container finintel-m003-20261214021455-api-1 Waiting 
- Container finintel-m003-20261214021455-collector-1 Waiting 
- Container finintel-m003-20261214021455-migrate-1 Exited 
- Container finintel-m003-20261214021455-recover-1 Exited 
- Container finintel-m003-20261214021455-collector-1 Healthy 
- Container finintel-m003-20261214021455-api-1 Healthy 
- Container finintel-m003-20261214021455-db-1 Healthy 
- Container finintel-m003-20261214021455-scheduler-1 Healthy 
- Container finintel-m003-20261214021455-worker-1 Healthy 
- Container finintel-m003-20261214021455-web-1 Healthy 
-PASS: ordinary stop retained named volume and persisted settings
+ Container finintel-m003-20261214183944-scheduler-1 Stopping 
+ Container finintel-m003-20261214183944-collector-1 Stopping 
+ Container finintel-m003-20261214183944-web-1 Stopping 
+ Container finintel-m003-20261214183944-worker-1 Stopping 
+ Container finintel-m003-20261214183944-web-1 Stopped 
+ Container finintel-m003-20261214183944-api-1 Stopping 
+ Container finintel-m003-20261214183944-scheduler-1 Stopped 
+ Container finintel-m003-20261214183944-collector-1 Stopped 
+ Container finintel-m003-20261214183944-worker-1 Stopped 
+ Container finintel-m003-20261214183944-api-1 Stopped 
+ Container finintel-m003-20261214183944-recover-1 Stopping 
+ Container finintel-m003-20261214183944-recover-1 Stopped 
+ Container finintel-m003-20261214183944-migrate-1 Stopping 
+ Container finintel-m003-20261214183944-migrate-1 Stopped 
+ Container finintel-m003-20261214183944-db-1 Stopping 
+ Container finintel-m003-20261214183944-db-1 Stopped 
+ Container finintel-m003-20261214183944-db-1 Starting 
+ Container finintel-m003-20261214183944-db-1 Started 
+ Container finintel-m003-20261214183944-db-1 Waiting 
+ Container finintel-m003-20261214183944-db-1 Healthy 
+ Container finintel-m003-20261214183944-migrate-1 Starting 
+ Container finintel-m003-20261214183944-migrate-1 Started 
+ Container finintel-m003-20261214183944-migrate-1 Waiting 
+ Container finintel-m003-20261214183944-migrate-1 Exited 
+ Container finintel-m003-20261214183944-recover-1 Starting 
+ Container finintel-m003-20261214183944-recover-1 Started 
+ Container finintel-m003-20261214183944-recover-1 Waiting 
+ Container finintel-m003-20261214183944-recover-1 Exited 
+ Container finintel-m003-20261214183944-worker-1 Starting 
+ Container finintel-m003-20261214183944-collector-1 Starting 
+ Container finintel-m003-20261214183944-api-1 Starting 
+ Container finintel-m003-20261214183944-scheduler-1 Starting 
+ Container finintel-m003-20261214183944-collector-1 Started 
+ Container finintel-m003-20261214183944-worker-1 Started 
+ Container finintel-m003-20261214183944-api-1 Started 
+ Container finintel-m003-20261214183944-api-1 Waiting 
+ Container finintel-m003-20261214183944-scheduler-1 Started 
+ Container finintel-m003-20261214183944-api-1 Healthy 
+ Container finintel-m003-20261214183944-web-1 Starting 
+ Container finintel-m003-20261214183944-web-1 Started 
+ Container finintel-m003-20261214183944-migrate-1 Waiting 
+ Container finintel-m003-20261214183944-recover-1 Waiting 
+ Container finintel-m003-20261214183944-api-1 Waiting 
+ Container finintel-m003-20261214183944-collector-1 Waiting 
+ Container finintel-m003-20261214183944-worker-1 Waiting 
+ Container finintel-m003-20261214183944-scheduler-1 Waiting 
+ Container finintel-m003-20261214183944-web-1 Waiting 
+ Container finintel-m003-20261214183944-db-1 Waiting 
+ Container finintel-m003-20261214183944-migrate-1 Exited 
+ Container finintel-m003-20261214183944-recover-1 Exited 
+ Container finintel-m003-20261214183944-db-1 Healthy 
+ Container finintel-m003-20261214183944-api-1 Healthy 
+ Container finintel-m003-20261214183944-worker-1 Healthy 
+ Container finintel-m003-20261214183944-scheduler-1 Healthy 
+ Container finintel-m003-20261214183944-collector-1 Healthy 
+ Container finintel-m003-20261214183944-web-1 Healthy 
+PASS: ordinary stop/start retained the same container and persisted settings
+ Container finintel-m003-20261214183944-db-1 Recreate 
+ Container finintel-m003-20261214183944-db-1 Recreated 
+ Container finintel-m003-20261214183944-migrate-1 Recreate 
+ Container finintel-m003-20261214183944-migrate-1 Recreated 
+ Container finintel-m003-20261214183944-recover-1 Recreate 
+ Container finintel-m003-20261214183944-recover-1 Recreated 
+ Container finintel-m003-20261214183944-api-1 Recreate 
+ Container finintel-m003-20261214183944-worker-1 Recreate 
+ Container finintel-m003-20261214183944-scheduler-1 Recreate 
+ Container finintel-m003-20261214183944-collector-1 Recreate 
+ Container finintel-m003-20261214183944-scheduler-1 Recreated 
+ Container finintel-m003-20261214183944-worker-1 Recreated 
+ Container finintel-m003-20261214183944-collector-1 Recreated 
+ Container finintel-m003-20261214183944-api-1 Recreated 
+ Container finintel-m003-20261214183944-web-1 Recreate 
+ Container finintel-m003-20261214183944-web-1 Recreated 
+ Container finintel-m003-20261214183944-db-1 Starting 
+ Container finintel-m003-20261214183944-db-1 Started 
+ Container finintel-m003-20261214183944-db-1 Waiting 
+ Container finintel-m003-20261214183944-db-1 Healthy 
+ Container finintel-m003-20261214183944-migrate-1 Starting 
+ Container finintel-m003-20261214183944-migrate-1 Started 
+ Container finintel-m003-20261214183944-migrate-1 Waiting 
+ Container finintel-m003-20261214183944-migrate-1 Exited 
+ Container finintel-m003-20261214183944-recover-1 Starting 
+ Container finintel-m003-20261214183944-recover-1 Started 
+ Container finintel-m003-20261214183944-recover-1 Waiting 
+ Container finintel-m003-20261214183944-recover-1 Exited 
+ Container finintel-m003-20261214183944-worker-1 Starting 
+ Container finintel-m003-20261214183944-api-1 Starting 
+ Container finintel-m003-20261214183944-collector-1 Starting 
+ Container finintel-m003-20261214183944-scheduler-1 Starting 
+ Container finintel-m003-20261214183944-worker-1 Started 
+ Container finintel-m003-20261214183944-api-1 Started 
+ Container finintel-m003-20261214183944-api-1 Waiting 
+ Container finintel-m003-20261214183944-collector-1 Started 
+ Container finintel-m003-20261214183944-scheduler-1 Started 
+ Container finintel-m003-20261214183944-api-1 Healthy 
+ Container finintel-m003-20261214183944-web-1 Starting 
+ Container finintel-m003-20261214183944-web-1 Started 
+ Container finintel-m003-20261214183944-collector-1 Waiting 
+ Container finintel-m003-20261214183944-worker-1 Waiting 
+ Container finintel-m003-20261214183944-scheduler-1 Waiting 
+ Container finintel-m003-20261214183944-web-1 Waiting 
+ Container finintel-m003-20261214183944-db-1 Waiting 
+ Container finintel-m003-20261214183944-migrate-1 Waiting 
+ Container finintel-m003-20261214183944-recover-1 Waiting 
+ Container finintel-m003-20261214183944-api-1 Waiting 
+ Container finintel-m003-20261214183944-migrate-1 Exited 
+ Container finintel-m003-20261214183944-recover-1 Exited 
+ Container finintel-m003-20261214183944-db-1 Healthy 
+ Container finintel-m003-20261214183944-collector-1 Healthy 
+ Container finintel-m003-20261214183944-worker-1 Healthy 
+ Container finintel-m003-20261214183944-scheduler-1 Healthy 
+ Container finintel-m003-20261214183944-api-1 Healthy 
+ Container finintel-m003-20261214183944-web-1 Healthy 
+PASS: forced container recreation replaced the DB container and retained persisted settings
 STEP switching isolated stack to password mode
- Container finintel-m003-20261214021455-web-1 Running 
- Container finintel-m003-20261214021455-db-1 Running 
- Container finintel-m003-20261214021455-migrate-1 Recreate 
- Container finintel-m003-20261214021455-migrate-1 Recreated 
- Container finintel-m003-20261214021455-recover-1 Recreate 
- Container finintel-m003-20261214021455-recover-1 Recreated 
- Container finintel-m003-20261214021455-api-1 Recreate 
- Container finintel-m003-20261214021455-api-1 Recreated 
- Container finintel-m003-20261214021455-db-1 Waiting 
- Container finintel-m003-20261214021455-db-1 Healthy 
- Container finintel-m003-20261214021455-migrate-1 Starting 
- Container finintel-m003-20261214021455-migrate-1 Started 
- Container finintel-m003-20261214021455-migrate-1 Waiting 
- Container finintel-m003-20261214021455-migrate-1 Exited 
- Container finintel-m003-20261214021455-recover-1 Starting 
- Container finintel-m003-20261214021455-recover-1 Started 
- Container finintel-m003-20261214021455-recover-1 Waiting 
- Container finintel-m003-20261214021455-recover-1 Exited 
- Container finintel-m003-20261214021455-api-1 Starting 
- Container finintel-m003-20261214021455-api-1 Started 
- Container finintel-m003-20261214021455-api-1 Waiting 
- Container finintel-m003-20261214021455-api-1 Healthy 
- Container finintel-m003-20261214021455-web-1 Waiting 
- Container finintel-m003-20261214021455-db-1 Waiting 
- Container finintel-m003-20261214021455-migrate-1 Waiting 
- Container finintel-m003-20261214021455-recover-1 Waiting 
- Container finintel-m003-20261214021455-api-1 Waiting 
- Container finintel-m003-20261214021455-migrate-1 Exited 
- Container finintel-m003-20261214021455-recover-1 Exited 
- Container finintel-m003-20261214021455-web-1 Healthy 
- Container finintel-m003-20261214021455-db-1 Healthy 
- Container finintel-m003-20261214021455-api-1 Healthy 
+ Container finintel-m003-20261214183944-web-1 Running 
+ Container finintel-m003-20261214183944-db-1 Running 
+ Container finintel-m003-20261214183944-migrate-1 Recreate 
+ Container finintel-m003-20261214183944-migrate-1 Recreated 
+ Container finintel-m003-20261214183944-recover-1 Recreate 
+ Container finintel-m003-20261214183944-recover-1 Recreated 
+ Container finintel-m003-20261214183944-api-1 Recreate 
+ Container finintel-m003-20261214183944-api-1 Recreated 
+ Container finintel-m003-20261214183944-db-1 Waiting 
+ Container finintel-m003-20261214183944-db-1 Healthy 
+ Container finintel-m003-20261214183944-migrate-1 Starting 
+ Container finintel-m003-20261214183944-migrate-1 Started 
+ Container finintel-m003-20261214183944-migrate-1 Waiting 
+ Container finintel-m003-20261214183944-migrate-1 Exited 
+ Container finintel-m003-20261214183944-recover-1 Starting 
+ Container finintel-m003-20261214183944-recover-1 Started 
+ Container finintel-m003-20261214183944-recover-1 Waiting 
+ Container finintel-m003-20261214183944-recover-1 Exited 
+ Container finintel-m003-20261214183944-api-1 Starting 
+ Container finintel-m003-20261214183944-api-1 Started 
+ Container finintel-m003-20261214183944-api-1 Waiting 
+ Container finintel-m003-20261214183944-api-1 Healthy 
+ Container finintel-m003-20261214183944-db-1 Waiting 
+ Container finintel-m003-20261214183944-migrate-1 Waiting 
+ Container finintel-m003-20261214183944-recover-1 Waiting 
+ Container finintel-m003-20261214183944-api-1 Waiting 
+ Container finintel-m003-20261214183944-web-1 Waiting 
+ Container finintel-m003-20261214183944-migrate-1 Exited 
+ Container finintel-m003-20261214183944-recover-1 Exited 
+ Container finintel-m003-20261214183944-api-1 Healthy 
+ Container finintel-m003-20261214183944-db-1 Healthy 
+ Container finintel-m003-20261214183944-web-1 Healthy 
 {"password_login": "pass", "wrong_password_rejection": 401}
 STEP running M0-05 browser-native Session, SSE, task and responsive E2E
-[02:16:57] starting real Compose browser E2E
-[02:16:58] screenshot 01-overview-1440-light.png
-[02:16:59] screenshot 02-overview-1440-dark.png
-[02:17:26] screenshot 03-overview-390-dark.png
-[02:17:26] screenshot 05-overview-zoom-200.png
-[02:17:27] screenshot 04-tasks-1024-dark.png
-[02:17:42] SSE trace during epoch transition: [{'type': 'created', 'url': '/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159'}, {'type': 'open', 'url': '/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159'}, {'type': 'reset', 'url': '/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159', 'data': '{"reason":"epoch_changed","snapshot_url":"/api/v1/snapshot"}'}, {'type': 'created', 'url': '/api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159'}, {'type': 'open', 'url': '/api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159'}]
-[02:17:52] browser E2E complete
-{"browser": "playwright-chromium", "mode": "password", "scenarios": {"api_error_state": {"status": 503, "visible": true}, "browser_runtime": {"console_errors": ["Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING", "Failed to load resource: the server responded with a status of 503 (Service Unavailable)", "Failed to load resource: the server responded with a status of 503 (Service Unavailable)", "Failed to load resource: the server responded with a status of 503 (Service Unavailable)", "Failed to load resource: the server responded with a status of 404 (Not Found)", "Failed to load resource: the server responded with a status of 404 (Not Found)", "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)", "Failed to load resource: the server responded with a status of 403 (Forbidden)"], "failed_requests": ["GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=101: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=101: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/tasks?limit=25: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c/attempts?limit=100: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=101: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=130: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=135: net::ERR_INCOMPLETE_CHUNKED_ENCODING", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=135: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED", "GET http://127.0.0.1:18083/api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159: net::ERR_ABORTED"], "page_errors": []}, "csrf_origin_security": {"cross_origin_status": 403, "missing_csrf_status": 422}, "desktop_1024_layout": {"usable": true, "width": 1024}, "empty_state": {"filter": "WAITING_AUTH"}, "epoch_reset_snapshot_recovery": {"new_epoch_source_count": 1, "old_epoch": "98c4b419-1e5a-418d-925e-21ef8b36bd59", "reconnected_with_new_epoch": true, "stream_count": 14, "trace": [{"type": "created", "url": "/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159"}, {"type": "open", "url": "/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159"}, {"data": "{\"reason\":\"epoch_changed\",\"snapshot_url\":\"/api/v1/snapshot\"}", "type": "reset", "url": "/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159"}, {"type": "created", "url": "/api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159"}, {"type": "open", "url": "/api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159"}]}, "fake_task_outbox_worker_realtime": {"final_state": "SUCCESS", "task_id": "fb33338d-4dd7-4fdd-8304-8a1004e32b6c"}, "login_session_recovery": {"httponly_cookie": true, "password_login": true, "sse_connected": true}, "logout": {"cookie_cleared": true, "sse_closed": true}, "missing_object_tab_restore": {"route": "tasks/:taskId", "status": 404}, "mobile_layout": {"no_unintended_horizontal_scroll": true, "width": 390}, "natural_session_expiry": {"login_required": true, "sse_closed": true}, "navigation_tabs_theme_layout_persistence": {"app_tab_switch_stream_delta": 0, "dark_persisted": true, "reload_new_spa_connections": 1, "sidebar_collapsed_persisted": true, "system_theme_followed": true, "tab_count": 3}, "network_replay_last_event_id": {"duplicate_task_rows": 1, "last_event_id_headers": ["147"], "last_event_id_observed": true, "reconnect_observed": true}, "not_implemented_route": {"visible": true}, "session_revocation": {"login_required": true, "sse_closed": true}, "task_controls": {"cancel": true, "pause": true, "resume": true, "terminal_state": "CANCELLED"}, "zoom_200": {"page_scale_factor": 2, "readable": true}}, "screenshots": ["screenshots/01-overview-1440-light.png", "screenshots/02-overview-1440-dark.png", "screenshots/03-overview-390-dark.png", "screenshots/05-overview-zoom-200.png", "screenshots/04-tasks-1024-dark.png"]}
+Uninstalled 1 package in 3ms
+Installed 1 package in 5ms
+[18:42:10] starting real Compose browser E2E
+[18:42:11] screenshot 01-overview-1440-light.png
+[18:42:12] screenshot 02-overview-1440-dark.png
+[18:42:38] screenshot 03-overview-390-dark.png
+[18:42:38] screenshot 05-overview-zoom-200.png
+[18:42:38] screenshot 04-tasks-1024-dark.png
+[18:42:53] SSE trace during epoch transition: [{'type': 'created', 'url': '/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160'}, {'type': 'open', 'url': '/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160'}, {'type': 'reset', 'url': '/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160', 'data': '{"reason":"epoch_changed","snapshot_url":"/api/v1/snapshot"}'}, {'type': 'created', 'url': '/api/v1/stream?epoch=bf4b70e8-beb7-413e-9115-4fe26dbcca2b&after=160'}, {'type': 'open', 'url': '/api/v1/stream?epoch=bf4b70e8-beb7-413e-9115-4fe26dbcca2b&after=160'}]
+[18:43:04] browser E2E complete
+{"browser": "playwright-chromium", "mode": "password", "scenarios": {"api_error_state": {"status": 503, "visible": true}, "browser_runtime": {"console_errors": ["Failed to load resource: net::ERR_EMPTY_RESPONSE", "Failed to load resource: net::ERR_EMPTY_RESPONSE", "Failed to load resource: net::ERR_EMPTY_RESPONSE", "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING", "Failed to load resource: the server responded with a status of 503 (Service Unavailable)", "Failed to load resource: the server responded with a status of 503 (Service Unavailable)", "Failed to load resource: the server responded with a status of 503 (Service Unavailable)", "Failed to load resource: the server responded with a status of 404 (Not Found)", "Failed to load resource: the server responded with a status of 404 (Not Found)", "Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)", "Failed to load resource: the server responded with a status of 403 (Forbidden)"], "failed_requests": ["GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=101: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=101: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/tasks?limit=25: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/tasks/1f69b8eb-f869-426e-bc6c-89e56f9b795c: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/tasks/1f69b8eb-f869-426e-bc6c-89e56f9b795c/attempts?limit=100: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=101: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=130: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/tasks?limit=25: net::ERR_EMPTY_RESPONSE", "GET http://127.0.0.1:18180/api/v1/tasks?limit=25: net::ERR_EMPTY_RESPONSE", "GET http://127.0.0.1:18180/api/v1/tasks?limit=25: net::ERR_EMPTY_RESPONSE", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=136: net::ERR_INCOMPLETE_CHUNKED_ENCODING", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=136: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160: net::ERR_ABORTED", "GET http://127.0.0.1:18180/api/v1/stream?epoch=bf4b70e8-beb7-413e-9115-4fe26dbcca2b&after=160: net::ERR_ABORTED"], "page_errors": []}, "csrf_origin_security": {"cross_origin_status": 403, "missing_csrf_status": 422}, "desktop_1024_layout": {"usable": true, "width": 1024}, "empty_state": {"filter": "WAITING_AUTH"}, "epoch_reset_snapshot_recovery": {"new_epoch_source_count": 1, "old_epoch": "7049ae64-5285-43c2-a379-cbdc2b32f68b", "reconnected_with_new_epoch": true, "stream_count": 14, "trace": [{"type": "created", "url": "/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160"}, {"type": "open", "url": "/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160"}, {"data": "{\"reason\":\"epoch_changed\",\"snapshot_url\":\"/api/v1/snapshot\"}", "type": "reset", "url": "/api/v1/stream?epoch=7049ae64-5285-43c2-a379-cbdc2b32f68b&after=160"}, {"type": "created", "url": "/api/v1/stream?epoch=bf4b70e8-beb7-413e-9115-4fe26dbcca2b&after=160"}, {"type": "open", "url": "/api/v1/stream?epoch=bf4b70e8-beb7-413e-9115-4fe26dbcca2b&after=160"}]}, "fake_task_outbox_worker_realtime": {"final_state": "SUCCESS", "task_id": "1f69b8eb-f869-426e-bc6c-89e56f9b795c"}, "login_session_recovery": {"httponly_cookie": true, "password_login": true, "sse_connected": true}, "logout": {"cookie_cleared": true, "sse_closed": true}, "missing_object_tab_restore": {"route": "tasks/:taskId", "status": 404}, "mobile_layout": {"no_unintended_horizontal_scroll": true, "width": 390}, "natural_session_expiry": {"login_required": true, "sse_closed": true}, "navigation_tabs_theme_layout_persistence": {"app_tab_switch_stream_delta": 0, "dark_persisted": true, "reload_new_spa_connections": 1, "sidebar_collapsed_persisted": true, "system_theme_followed": true, "tab_count": 3}, "network_replay_last_event_id": {"duplicate_task_rows": 1, "last_event_id_headers": ["148"], "last_event_id_observed": true, "reconnect_observed": true}, "not_implemented_route": {"visible": true}, "session_revocation": {"login_required": true, "sse_closed": true}, "task_controls": {"cancel": true, "pause": true, "resume": true, "terminal_state": "CANCELLED"}, "zoom_200": {"page_scale_factor": 2, "readable": true}}, "screenshots": ["screenshots/01-overview-1440-light.png", "screenshots/02-overview-1440-dark.png", "screenshots/03-overview-390-dark.png", "screenshots/05-overview-zoom-200.png", "screenshots/04-tasks-1024-dark.png"]}
 UPDATE 0
 {"idle_expiry": "pass", "post_expiry_logout": "pass"}
 {"login_rate_limit": "pass", "statuses": [401, 401, 401, 401, 429]}
 STEP validating missing and wrong-mode session keys fail closed
 PASS: missing and unsafe secret files block startup
 STEP proving migration failure prevents downstream services
- Network finintel-m003-fail-20261214021455_database Creating 
- Volume finintel-m003-fail-20261214021455_pgdata Creating 
- Volume finintel-m003-fail-20261214021455_pgdata Created 
- Network finintel-m003-fail-20261214021455_database Created 
- Container finintel-m003-fail-20261214021455-db-1 Creating 
- Container finintel-m003-fail-20261214021455-db-1 Created 
- Container finintel-m003-fail-20261214021455-db-1 Starting 
- Container finintel-m003-fail-20261214021455-db-1 Started 
- Container finintel-m003-fail-20261214021455-db-1 Waiting 
- Container finintel-m003-fail-20261214021455-db-1 Healthy 
+ Network finintel-m003-fail-20261214183944_database Creating 
+ Volume finintel-m003-fail-20261214183944_pgdata Creating 
+ Volume finintel-m003-fail-20261214183944_pgdata Created 
+ Network finintel-m003-fail-20261214183944_database Created 
+ Container finintel-m003-fail-20261214183944-db-1 Creating 
+ Container finintel-m003-fail-20261214183944-db-1 Created 
+ Container finintel-m003-fail-20261214183944-db-1 Starting 
+ Container finintel-m003-fail-20261214183944-db-1 Started 
+ Container finintel-m003-fail-20261214183944-db-1 Waiting 
+ Container finintel-m003-fail-20261214183944-db-1 Healthy 
 PASS: failed migration prevented downstream services
+STEP proving recover failure prevents downstream services
+PASS: failed recover prevented downstream services
 PASS: Compose logs contain no secret-file or password values
 PASS: full M0-03 Compose Fake deployment and security gate
