@@ -206,6 +206,31 @@ def _api_task(
         return response.json()
 
 
+def _api_ai_task(
+    cookies: dict[str, str],
+    *,
+    base_url: str,
+    origin: str,
+    csrf: str,
+    scenario: str,
+) -> dict[str, Any]:
+    with httpx.Client(base_url=base_url, cookies=cookies, timeout=15, trust_env=False) as client:
+        response = client.post(
+            "/api/v1/fake/ai-tasks",
+            headers={
+                "Origin": origin,
+                "X-CSRF-Token": csrf,
+                "Idempotency-Key": f"m005-ai-{scenario}-{time.time_ns()}",
+            },
+            json={
+                "question": "总结 Fake 知识库中的示例观点。",
+                "scenario": scenario,
+            },
+        )
+        response.raise_for_status()
+        return response.json()
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     evidence = Evidence(args.evidence_dir)
     password = args.password_file.read_text(encoding="utf-8").strip()
@@ -362,7 +387,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
         _navigate(page, "任务中心")
         _wait_heading(page, "任务中心")
-        page.get_by_role("button", name="创建 Fake 测试任务").click()
+        page.get_by_role("button", name="创建 Fake 任务").click()
         page.wait_for_url(re.compile(r"/tasks/[0-9a-f-]{36}$"), timeout=20_000)
         first_task = _task_id_from_url(page)
         _wait_heading(page, "任务详情")
@@ -409,6 +434,120 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             resume=True,
             cancel=True,
             terminal_state="CANCELLED",
+        )
+
+        page.goto(f"{args.base_url}/tasks", wait_until="domcontentloaded")
+        _wait_heading(page, "任务中心")
+        page.get_by_label("Fake AI 场景").select_option("success")
+        page.get_by_role("button", name="运行 Fake AI Agent").click()
+        page.wait_for_url(re.compile(r"/tasks/[0-9a-f-]{36}$"), timeout=20_000)
+        ai_task_id = _task_id_from_url(page)
+        _wait_heading(page, "任务详情")
+        expect(page.get_by_text("成功", exact=True).first).to_be_visible(timeout=60_000)
+        ai_trace_json = compose.sql(
+            "SELECT json_build_object("
+            "'task_state', t.state,"
+            "'agent_state', ar.state,"
+            "'prompt_links', count(DISTINCT apv.prompt_version_id),"
+            "'tool_calls', count(DISTINCT tc.id),"
+            "'reservations', count(DISTINCT ur.id),"
+            "'ledger_entries', count(DISTINCT ul.id),"
+            "'real_supplier_spend', bool_and("
+            "(ul.pricing_snapshot->>'real_supplier_spend')::boolean),"
+            "'document_version_id', max(dv.id::text),"
+            "'document_body', max(dv.body)"
+            ")::text "
+            "FROM finintel.tasks t "
+            "JOIN finintel.task_attempts a ON a.task_id=t.id "
+            "JOIN finintel.agent_runs ar ON ar.task_attempt_id=a.id "
+            "LEFT JOIN finintel.agent_prompt_versions apv ON apv.agent_run_id=ar.id "
+            "LEFT JOIN finintel.tool_calls tc ON tc.agent_run_id=ar.id "
+            "LEFT JOIN finintel.usage_reservations ur ON ur.agent_run_id=ar.id "
+            "LEFT JOIN finintel.usage_ledger ul ON ul.reservation_id=ur.id "
+            "LEFT JOIN finintel.document_versions dv ON dv.agent_run_id=ar.id "
+            f"WHERE t.id='{ai_task_id}' "
+            "GROUP BY t.state, ar.state"
+        )
+        ai_trace = json.loads(ai_trace_json)
+        assert ai_trace["task_state"] == "SUCCESS"
+        assert ai_trace["agent_state"] == "VALIDATED"
+        assert ai_trace["prompt_links"] == 3
+        assert ai_trace["tool_calls"] == 1
+        assert ai_trace["reservations"] >= 2
+        assert ai_trace["ledger_entries"] >= 2
+        assert ai_trace["real_supplier_spend"] is False
+        assert "Fake 知识库结果" in ai_trace["document_body"]
+        evidence.screenshot(page, "06-agent-runtime-success.png")
+        evidence.scenario(
+            "browser_agent_runtime_success",
+            task_id=ai_task_id,
+            trace=ai_trace,
+        )
+
+        page.goto(f"{args.base_url}/tasks", wait_until="domcontentloaded")
+        _wait_heading(page, "任务中心")
+        page.get_by_label("Fake AI 场景").select_option("budget_exhausted")
+        page.get_by_role("button", name="运行 Fake AI Agent").click()
+        page.wait_for_url(re.compile(r"/tasks/[0-9a-f-]{36}$"), timeout=20_000)
+        budget_task_id = _task_id_from_url(page)
+        _wait_heading(page, "任务详情")
+        expect(page.get_by_text("等待预算", exact=True).first).to_be_visible(timeout=60_000)
+        budget_trace = json.loads(
+            compose.sql(
+                "SELECT json_build_object("
+                "'task_state', t.state,"
+                "'agent_state', ar.state,"
+                "'reservations', count(DISTINCT ur.id)"
+                ")::text "
+                "FROM finintel.tasks t "
+                "JOIN finintel.task_attempts a ON a.task_id=t.id "
+                "JOIN finintel.agent_runs ar ON ar.task_attempt_id=a.id "
+                "LEFT JOIN finintel.usage_reservations ur ON ur.agent_run_id=ar.id "
+                f"WHERE t.id='{budget_task_id}' GROUP BY t.state, ar.state"
+            )
+        )
+        assert budget_trace["task_state"] == "WAITING_BUDGET"
+        assert budget_trace["agent_state"] == "WAITING_BUDGET"
+        assert budget_trace["reservations"] == 0
+        evidence.screenshot(page, "07-agent-budget-wait.png")
+        evidence.scenario(
+            "browser_agent_budget_exhausted",
+            task_id=budget_task_id,
+            trace=budget_trace,
+        )
+
+        page.goto(f"{args.base_url}/tasks", wait_until="domcontentloaded")
+        _wait_heading(page, "任务中心")
+        page.get_by_label("Fake AI 场景").select_option("unknown_cost")
+        page.get_by_role("button", name="运行 Fake AI Agent").click()
+        page.wait_for_url(re.compile(r"/tasks/[0-9a-f-]{36}$"), timeout=20_000)
+        unknown_ai_task_id = _task_id_from_url(page)
+        _wait_heading(page, "任务详情")
+        expect(page.get_by_text("重试等待", exact=True).first).to_be_visible(timeout=60_000)
+        unknown_trace = json.loads(
+            compose.sql(
+                "SELECT json_build_object("
+                "'task_state', t.state,"
+                "'agent_state', ar.state,"
+                "'reservation_states', json_agg(DISTINCT ur.state),"
+                "'ledger_entries', count(DISTINCT ul.id)"
+                ")::text "
+                "FROM finintel.tasks t "
+                "JOIN finintel.task_attempts a ON a.task_id=t.id "
+                "JOIN finintel.agent_runs ar ON ar.task_attempt_id=a.id "
+                "LEFT JOIN finintel.usage_reservations ur ON ur.agent_run_id=ar.id "
+                "LEFT JOIN finintel.usage_ledger ul ON ul.reservation_id=ur.id "
+                f"WHERE t.id='{unknown_ai_task_id}' GROUP BY t.state, ar.state"
+            )
+        )
+        assert unknown_trace["task_state"] == "RETRY_WAITING"
+        assert unknown_trace["agent_state"] == "UNKNOWN_EXTERNAL"
+        assert unknown_trace["reservation_states"] == ["unknown"]
+        assert unknown_trace["ledger_entries"] == 0
+        evidence.scenario(
+            "browser_agent_unknown_cost",
+            task_id=unknown_ai_task_id,
+            trace=unknown_trace,
         )
 
         page.goto(f"{args.base_url}/tasks", wait_until="domcontentloaded")

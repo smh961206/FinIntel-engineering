@@ -8,6 +8,7 @@ export type AttemptPage = ApiSchemas["AttemptPage"];
 export type Rerun = ApiSchemas["Rerun"];
 export type FakeTaskWrite = ApiSchemas["FakeTaskWrite"];
 export type FakeTaskAccepted = ApiSchemas["FakeTaskAccepted"];
+export type FakeAITaskWrite = ApiSchemas["FakeAITaskWrite"];
 
 export interface TaskListQuery {
   state?: Task["state"];
@@ -70,6 +71,22 @@ export async function createFakeTask(
   });
   if (data === undefined) {
     throw new Error("fake task response was empty");
+  }
+  return data;
+}
+
+export async function createFakeAITask(
+  csrfToken: string,
+  body: FakeAITaskWrite,
+): Promise<FakeTaskAccepted> {
+  const { data } = await api.POST("/fake/ai-tasks", {
+    body,
+    params: {
+      header: writeHeaders(csrfToken, newIdempotencyKey()),
+    },
+  });
+  if (data === undefined) {
+    throw new Error("fake AI task response was empty");
   }
   return data;
 }

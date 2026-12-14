@@ -746,6 +746,7 @@ def test_application_worker_registers_ai_and_reschedules_budget_wait() -> None:
             budget_limits=BudgetLimits(Decimal("0"), Decimal("0"), "CNY"),
         )
         assert worker.task_worker.handlers["ai"] is stack.handler
+        assert "ai_unknown" in worker.task_worker.handlers
         document_id = await create_document()
         request = answer_request(fake_outputs=(final_decision(valid_answer()),))
         task = await worker.runtime.create_task(ai_worker_draft(request, document_id))

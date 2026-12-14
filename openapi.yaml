@@ -277,6 +277,59 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /fake/ai-tasks:
+    post:
+      operationId: createFakeAITask
+      tags:
+      - fake-test-harness
+      summary: Create a deterministic Fake Agent Runtime task
+      description: Available only when FININTEL_MODE=fake. Uses the formal Task, Attempt, Outbox, Worker, lease/fence, Prompt, Tool and AI budget paths.
+      x-finintel-environment: fake
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FakeAITaskWrite'
+      responses:
+        '202':
+          description: Accepted durable Fake Agent task
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FakeTaskAccepted'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: Task status endpoint
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /creators:
     get:
       operationId: listCreators
@@ -7740,6 +7793,23 @@ components:
           - partial_success
           - transient_failure
           - terminal_failure
+          default: success
+      required: []
+    FakeAITaskWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 500
+          default: 总结 Fake 知识库中的示例观点。
+        scenario:
+          type: string
+          enum:
+          - success
+          - budget_exhausted
+          - unknown_cost
           default: success
       required: []
     FakeTaskAccepted:

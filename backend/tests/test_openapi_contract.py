@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from jsonschema import Draft202012Validator, FormatChecker
 from openapi_spec_validator import validate
 
+from finintel.ai.fake_api import build_fake_ai_task_router
 from finintel.db.session import Database, DatabaseSettings
 from finintel.main import Ack, Health, Login, Session, create_app
 from finintel.runtime.api import build_event_router, build_task_router
@@ -51,6 +52,15 @@ def _runtime_openapi() -> dict[str, Any]:
         build_fake_task_router(runtime, require_session=_allow, require_csrf=_allow),
         prefix="/api/v1",
     )
+    app.include_router(
+        build_fake_ai_task_router(
+            runtime,
+            database,
+            require_session=_allow,
+            require_csrf=_allow,
+        ),
+        prefix="/api/v1",
+    )
     return app.openapi()
 
 
@@ -77,6 +87,7 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations() -> Non
         ("/snapshot", "get"): ("getSnapshot", "200"),
         ("/stream", "get"): ("streamEvents", "200"),
         ("/fake/tasks", "post"): ("createFakeTask", "202"),
+        ("/fake/ai-tasks", "post"): ("createFakeAITask", "202"),
     }
     for (path, method), (operation_id, success_status) in expected.items():
         formal_operation = formal["paths"][path][method]

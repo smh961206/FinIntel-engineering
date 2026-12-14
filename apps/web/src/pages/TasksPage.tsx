@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Square,
 } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { isProblemError } from "../api/client";
@@ -16,6 +17,7 @@ import { queryKeys } from "../api/queryKeys";
 import { getHealth, runtimeMode } from "../api/session";
 import {
   cancelTask,
+  createFakeAITask,
   createFakeTask,
   getTask,
   listAttempts,
@@ -23,6 +25,7 @@ import {
   pauseTask,
   rerunTask,
   resumeTask,
+  type FakeAITaskWrite,
   type Task,
 } from "../api/tasks";
 import {
@@ -58,6 +61,7 @@ function TaskListPage() {
   const queryClient = useQueryClient();
   const { csrfToken } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [aiScenario, setAiScenario] = useState<FakeAITaskWrite["scenario"]>("success");
   const persistedState = useLayoutStore((store) => store.taskStateFilter);
   const setPersistedState = useLayoutStore((store) => store.setTaskStateFilter);
   const requestedState = searchParams.get("state");
@@ -106,6 +110,18 @@ function TaskListPage() {
       void navigate(`/tasks/${accepted.task_id}`);
     },
   });
+  const createAIMutation = useMutation({
+    mutationFn: () =>
+      createFakeAITask(csrfToken, {
+        question: "总结 Fake 知识库中的示例观点。",
+        scenario: aiScenario,
+      }),
+    onSuccess: (accepted) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.snapshot });
+      void navigate(`/tasks/${accepted.task_id}`);
+    },
+  });
   const fakeMode = healthQuery.data !== undefined && runtimeMode(healthQuery.data) === "fake";
   const items = tasksQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const uniqueItems = [...new Map(items.map((task) => [task.id, task])).values()];
@@ -141,23 +157,42 @@ function TaskListPage() {
           </p>
         </div>
         {fakeMode ? (
-          <Button
-            variant="primary"
-            disabled={createMutation.isPending}
-            onClick={() => createMutation.mutate()}
-          >
-            <Play aria-hidden="true" />
-            {createMutation.isPending ? "正在创建…" : "创建 Fake 测试任务"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              disabled={createMutation.isPending}
+              onClick={() => createMutation.mutate()}
+            >
+              <Play aria-hidden="true" />
+              {createMutation.isPending ? "正在创建…" : "创建 Fake 任务"}
+            </Button>
+            <Select
+              aria-label="Fake AI 场景"
+              value={aiScenario}
+              onChange={(event) => setAiScenario(event.target.value as FakeAITaskWrite["scenario"])}
+            >
+              <option value="success">AI 成功与费用结算</option>
+              <option value="budget_exhausted">AI 预算耗尽</option>
+              <option value="unknown_cost">AI 未知费用</option>
+            </Select>
+            <Button
+              variant="primary"
+              disabled={createAIMutation.isPending}
+              onClick={() => createAIMutation.mutate()}
+            >
+              <Play aria-hidden="true" />
+              {createAIMutation.isPending ? "Agent 排队中…" : "运行 Fake AI Agent"}
+            </Button>
+          </div>
         ) : null}
       </div>
 
-      {createMutation.error !== null ? (
+      {createMutation.error !== null || createAIMutation.error !== null ? (
         <div
           role="alert"
           className="rounded-[6px] border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger"
         >
-          创建失败：{problemText(createMutation.error)}
+          创建失败：{problemText(createMutation.error ?? createAIMutation.error)}
         </div>
       ) : null}
 

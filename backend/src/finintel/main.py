@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from finintel import __version__
+from finintel.ai.fake_api import build_fake_ai_task_router
 from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
@@ -219,6 +220,15 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
                 application.include_router(
                     build_fake_task_router(
                         task_runtime,
+                        require_session=_require_session_dependency,
+                        require_csrf=_require_csrf_dependency,
+                    ),
+                    prefix="/api/v1",
+                )
+                application.include_router(
+                    build_fake_ai_task_router(
+                        task_runtime,
+                        active.database,
                         require_session=_require_session_dependency,
                         require_csrf=_require_csrf_dependency,
                     ),

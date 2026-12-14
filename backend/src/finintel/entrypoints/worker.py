@@ -9,6 +9,7 @@ from pathlib import Path
 from finintel.ai.bootstrap import AIStack, build_fake_ai_stack
 from finintel.ai.budget import BudgetLimits
 from finintel.ai.prompts import PromptSeedImporter
+from finintel.ai.providers import FakeProvider, FakeProviderSettings
 from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
@@ -40,12 +41,23 @@ async def build_application_worker(
         repo_root=config_dir.parent,
         budget_limits=budget_limits,
     )
+    unknown = await build_fake_ai_stack(
+        database,
+        repo_root=config_dir.parent,
+        budget_limits=budget_limits,
+        fake_provider=FakeProvider(
+            FakeProviderSettings(fault="unknown_after_send"),
+        ),
+    )
     await PromptSeedImporter(database, stack.resources).import_all(publish=True)
     worker = build_runtime_worker(
         database=database,
         queue_database_url=queue_database_url,
         config=config,
-        handlers={"ai": stack.handler},
+        handlers={
+            "ai": stack.handler,
+            "ai_unknown": unknown.handler,
+        },
     )
     return worker, stack
 

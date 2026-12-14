@@ -115,6 +115,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/fake/ai-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a deterministic Fake Agent Runtime task
+         * @description Available only when FININTEL_MODE=fake. Uses the formal Task, Attempt, Outbox, Worker, lease/fence, Prompt, Tool and AI budget paths.
+         */
+        post: operations["createFakeAITask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/creators": {
         parameters: {
             query?: never;
@@ -2422,6 +2442,15 @@ export interface components {
              */
             mode: "success" | "partial_success" | "transient_failure" | "terminal_failure";
         };
+        FakeAITaskWrite: {
+            /** @default 总结 Fake 知识库中的示例观点。 */
+            question: string;
+            /**
+             * @default success
+             * @enum {string}
+             */
+            scenario: "success" | "budget_exhausted" | "unknown_cost";
+        };
         FakeTaskAccepted: {
             /** Format: uuid */
             task_id: string;
@@ -3089,6 +3118,42 @@ export interface operations {
         };
         responses: {
             /** @description Accepted durable Fake task */
+            202: {
+                headers: {
+                    /** @description Task status endpoint */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FakeTaskAccepted"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            409: components["responses"]["HTTP409"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    createFakeAITask: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FakeAITaskWrite"];
+            };
+        };
+        responses: {
+            /** @description Accepted durable Fake Agent task */
             202: {
                 headers: {
                     /** @description Task status endpoint */
