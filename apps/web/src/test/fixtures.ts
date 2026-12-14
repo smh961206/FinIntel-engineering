@@ -37,6 +37,30 @@ export const taskFixture: Schemas["Task"] = {
   cancel_allowed: true,
 };
 
+export const credentialPageFixture: Schemas["CredentialPage"] = {
+  items: [
+    {
+      platform: "bilibili",
+      state: "valid",
+      checked_at: "2026-12-14T00:00:00Z",
+      display_name: "Fake B站测试账号",
+      reusable: true,
+      requires_scan: false,
+      error_code: null,
+    },
+    {
+      platform: "douyin",
+      state: "expired",
+      checked_at: "2026-12-13T22:00:00Z",
+      display_name: "Fake 抖音测试账号",
+      reusable: false,
+      requires_scan: true,
+      error_code: "AUTH_EXPIRED",
+    },
+  ],
+  next_cursor: null,
+};
+
 export const snapshotFixture: Schemas["Snapshot"] = {
   epoch: "00000000-0000-4000-8000-000000000001",
   cursor: "10",

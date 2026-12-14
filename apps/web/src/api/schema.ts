@@ -135,6 +135,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/fake/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List deterministic Fake platform authorization states
+         * @description Available only when FININTEL_MODE=fake. Returns safe metadata only; never real credentials, QR URLs or secrets.
+         */
+        get: operations["listFakeCredentials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/fake/credentials/{platform}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update a deterministic Fake platform authorization state
+         * @description Available only when FININTEL_MODE=fake. Simulates credential state preview only and never creates a real authorization session or QR code.
+         */
+        post: operations["updateFakeCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/creators": {
         parameters: {
             query?: never;
@@ -2041,9 +2081,12 @@ export interface components {
             /** @enum {string} */
             platform: "bilibili" | "douyin";
             /** @enum {string} */
-            state: "valid" | "expired" | "missing" | "unknown";
+            state: "valid" | "expired" | "missing" | "unreadable" | "revoked" | "unknown";
             checked_at: string | null;
             display_name: string | null;
+            reusable: boolean;
+            requires_scan: boolean;
+            error_code: string | null;
         };
         AuthStart: {
             /** @enum {string} */
@@ -2450,6 +2493,10 @@ export interface components {
              * @enum {string}
              */
             scenario: "success" | "budget_exhausted" | "unknown_cost";
+        };
+        FakeCredentialWrite: {
+            /** @enum {string} */
+            state: "valid" | "expired" | "missing" | "unreadable" | "revoked" | "unknown";
         };
         FakeTaskAccepted: {
             /** Format: uuid */
@@ -3170,6 +3217,63 @@ export interface operations {
             409: components["responses"]["HTTP409"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listFakeCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CredentialPage"];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    updateFakeCredential: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                platform: "bilibili" | "douyin";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FakeCredentialWrite"];
+            };
+        };
+        responses: {
+            /** @description Updated Fake credential state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Credential"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            422: components["responses"]["HTTP422"];
             503: components["responses"]["HTTP503"];
         };
     };

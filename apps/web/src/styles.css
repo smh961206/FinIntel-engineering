@@ -80,6 +80,112 @@
   --radius-dialog: 12px;
 }
 
+@keyframes fi-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes fi-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fi-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes fi-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.985);
+  }
+}
+
+@keyframes fi-sheet-right-in {
+  from {
+    opacity: 0.72;
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fi-sheet-right-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0.72;
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes fi-sheet-left-in {
+  from {
+    opacity: 0.72;
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fi-sheet-left-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0.72;
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+@keyframes fi-popover-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes fi-rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @layer base {
   * {
     border-color: var(--fi-border);
@@ -130,11 +236,59 @@
     border: 1px solid var(--fi-border);
     border-radius: 8px;
     background: var(--fi-surface);
+    transition:
+      background-color 180ms ease,
+      border-color 180ms ease;
   }
 
   .app-scrollbar {
     scrollbar-color: var(--fi-border) transparent;
     scrollbar-width: thin;
+  }
+
+  .fi-dialog-overlay[data-state="open"] {
+    animation: fi-fade-in 180ms ease-out both;
+  }
+
+  .fi-dialog-overlay[data-state="closed"] {
+    animation: fi-fade-out 140ms ease-in both;
+  }
+
+  .fi-dialog-center[data-state="open"] {
+    animation: fi-dialog-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .fi-dialog-center[data-state="closed"] {
+    animation: fi-dialog-out 150ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+
+  .fi-sheet-right[data-state="open"] {
+    animation: fi-sheet-right-in 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .fi-sheet-right[data-state="closed"] {
+    animation: fi-sheet-right-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+
+  .fi-sheet-left[data-state="open"] {
+    animation: fi-sheet-left-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .fi-sheet-left[data-state="closed"] {
+    animation: fi-sheet-left-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+
+  .fi-popover {
+    animation: fi-popover-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    transform-origin: top left;
+  }
+
+  .fi-rise-in {
+    animation: fi-rise-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .fi-command-item {
+    animation: fi-rise-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 }
 

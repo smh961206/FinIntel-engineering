@@ -129,7 +129,10 @@ export function OverviewPage() {
               <h2 className="font-semibold">活动任务</h2>
               <p className="text-xs text-muted">Snapshot 返回的活动队列，不伪造总量。</p>
             </div>
-            <Link className="text-sm font-medium text-accent hover:underline" to="/tasks">
+            <Link
+              className="text-sm font-medium text-accent transition-colors duration-150 hover:text-accent-hover hover:underline"
+              to="/tasks"
+            >
               查看全部
             </Link>
           </div>
@@ -208,7 +211,7 @@ export function OverviewPage() {
             {tasks.slice(0, 8).map((task) => (
               <li key={task.id}>
                 <Link
-                  className="flex flex-wrap items-center gap-3 py-2.5 text-sm hover:text-accent"
+                  className="flex flex-wrap items-center gap-3 py-2.5 text-sm transition-colors duration-150 hover:text-accent"
                   to={`/tasks/${task.id}`}
                 >
                   <span className="min-w-0 flex-1 truncate font-mono text-xs">{task.id}</span>

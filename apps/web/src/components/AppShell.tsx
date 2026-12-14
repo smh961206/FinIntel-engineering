@@ -8,6 +8,7 @@ import {
   Menu,
   Monitor,
   Moon,
+  Pin,
   Plus,
   Search,
   Sun,
@@ -17,14 +18,15 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { queryKeys } from "../api/queryKeys";
-import { getHealth, getSnapshot, type Snapshot } from "../api/session";
+import { getHealth, getSnapshot, runtimeMode, type Snapshot } from "../api/session";
 import { useSession } from "../session/SessionProvider";
 import { useSseCoordinator } from "../sse/SseCoordinator";
-import { useLayoutStore, type ThemePreference } from "../stores/layoutStore";
-import { cn, formatBeijingClock } from "../lib/utils";
+import { useLayoutStore, type AppTab, type ThemePreference } from "../stores/layoutStore";
+import { cn } from "../lib/utils";
 import { CommandPalette } from "./CommandPalette";
 import { navigationGroups, navigationItems, navigationLabelForPath } from "./navigation";
-import { Badge } from "./ui/badge";
+import { PlatformAuthStatus } from "./PlatformAuthStatus";
+import { TabContextMenu } from "./TabContextMenu";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogSheetContent, DialogTitle } from "./ui/dialog";
 
@@ -37,6 +39,8 @@ const sseLabels = {
   session_required: "等待认证",
   unavailable: "实时不可用",
 } as const;
+
+type HealthState = "ok" | "degraded" | "pending" | "error";
 
 function ThemeButton({
   preference,
@@ -55,14 +59,18 @@ function ThemeButton({
   return (
     <Button
       type="button"
-      variant={preference === value ? "secondary" : "ghost"}
+      variant={showLabel && preference === value ? "secondary" : "ghost"}
       size={showLabel ? "compact" : "iconCompact"}
       aria-label={label}
       title={label}
       aria-pressed={preference === value}
       className={cn(
         "min-w-0",
-        preference === value && "border-accent/35 bg-accent-soft text-accent",
+        showLabel
+          ? preference === value && "border-accent/35 bg-accent-soft text-accent"
+          : preference === value
+            ? "size-7 border-border bg-surface text-accent shadow-sm"
+            : "size-7 border-transparent text-muted hover:bg-surface/70 hover:text-ink",
       )}
       onClick={() => setTheme(value)}
     >
@@ -79,8 +87,9 @@ function ThemeControls({ showLabels = false }: { showLabels?: boolean }) {
       role="group"
       aria-label="界面主题"
       className={cn(
-        "items-center rounded-[6px] border border-border p-0.5",
-        showLabels ? "grid grid-cols-1 gap-1 border-0 p-0" : "flex",
+        showLabels
+          ? "grid grid-cols-1 gap-1"
+          : "flex items-center rounded-[8px] bg-surface-muted p-0.5",
       )}
     >
       <ThemeButton
@@ -145,7 +154,7 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
                         setMobileNavigationOpen(false);
                       }}
                       className={cn(
-                        "flex h-9 w-full items-center gap-2.5 rounded-[6px] px-2 text-left text-sm transition-colors",
+                        "flex h-9 w-full items-center gap-2.5 rounded-[6px] px-2 text-left text-sm transition-colors duration-150 ease-out",
                         active
                           ? "bg-accent-soft font-medium text-accent"
                           : "text-secondary hover:bg-surface-muted hover:text-ink",
@@ -171,10 +180,108 @@ function AppTabs() {
   const tabs = useLayoutStore((state) => state.tabs);
   const closeTab = useLayoutStore((state) => state.closeTab);
   const closeOtherTabs = useLayoutStore((state) => state.closeOtherTabs);
+  const closeAllTabs = useLayoutStore((state) => state.closeAllTabs);
+  const [tabMenu, setTabMenu] = useState<{
+    tab: AppTab;
+    x: number;
+    y: number;
+  } | null>(null);
   const currentPath = `${location.pathname}${location.search}`;
+
+  useEffect(() => {
+    setTabMenu(null);
+  }, [currentPath]);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [currentPath, tabs.length]);
+
+  function focusCurrentTab() {
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+    });
+  }
+
+  function focusTab(path: string) {
+    window.requestAnimationFrame(() => {
+      for (const tabButton of document.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
+        if (tabButton.dataset.tabPath === path) {
+          tabButton.focus();
+          return;
+        }
+      }
+      focusCurrentTab();
+    });
+  }
+
+  function openTabMenu(tab: AppTab, x: number, y: number) {
+    setTabMenu({ tab, x, y });
+  }
+
+  function dismissTabMenu(restoreFocus = false) {
+    const path = tabMenu?.tab.path;
+    setTabMenu(null);
+    if (restoreFocus && path !== undefined) {
+      focusTab(path);
+    }
+  }
+
+  function closeCurrentFromMenu() {
+    if (tabMenu === null || tabMenu.tab.path === "/") {
+      return;
+    }
+    const activeTabClosed = currentPath === tabMenu.tab.path;
+    closeTab(tabMenu.tab.path);
+    setTabMenu(null);
+    if (activeTabClosed) {
+      void navigate("/");
+    }
+    focusCurrentTab();
+  }
+
+  function closeOthersFromMenu() {
+    if (tabMenu === null) {
+      return;
+    }
+    const targetPath = tabMenu.tab.path;
+    const currentTabClosed = currentPath !== "/" && currentPath !== targetPath;
+    closeOtherTabs(targetPath);
+    setTabMenu(null);
+    if (currentTabClosed) {
+      void navigate(targetPath);
+    }
+    focusCurrentTab();
+  }
+
+  function closeAllFromMenu() {
+    if (tabMenu === null) {
+      return;
+    }
+    closeAllTabs();
+    setTabMenu(null);
+    if (currentPath !== "/") {
+      void navigate("/");
+    }
+    focusCurrentTab();
+  }
 
   function moveToTab(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
     const key = event.key;
+    if (key === "ContextMenu" || (event.shiftKey && key === "F10")) {
+      const tab = tabs[index];
+      if (tab === undefined) {
+        return;
+      }
+      event.preventDefault();
+      const rect = event.currentTarget.getBoundingClientRect();
+      openTabMenu(tab, rect.left, rect.bottom + 4);
+      return;
+    }
     if (!["ArrowLeft", "ArrowRight", "Home", "End", "Delete"].includes(key)) {
       return;
     }
@@ -209,81 +316,112 @@ function AppTabs() {
   }
 
   return (
-    <div className="flex h-9 shrink-0 items-stretch border-b border-border bg-sidebar">
-      <div
-        role="tablist"
-        aria-label="应用标签页"
-        className="app-scrollbar flex min-w-0 flex-1 items-stretch overflow-x-auto"
-      >
-        {tabs.map((tab, index) => {
-          const active = currentPath === tab.path;
-          return (
-            <div
-              key={tab.path}
-              role="presentation"
-              className={cn(
-                "group relative flex min-w-28 max-w-52 items-center border-r border-border px-3 text-xs",
-                active ? "bg-canvas text-ink" : "text-secondary hover:bg-surface-muted",
-              )}
-            >
-              <button
-                type="button"
-                role="tab"
-                id={`app-tab-${index}`}
-                aria-controls="app-workspace"
-                aria-selected={active}
-                tabIndex={active ? 0 : -1}
-                className="min-w-0 flex-1 truncate text-left"
-                onClick={() => {
-                  void navigate(tab.path);
-                }}
-                onKeyDown={(event) => moveToTab(event, index)}
+    <>
+      <div className="flex h-9 shrink-0 items-stretch border-b border-border bg-sidebar">
+        <div
+          role="tablist"
+          aria-label="应用标签页"
+          className="app-scrollbar flex min-w-0 flex-1 items-stretch overflow-x-auto"
+        >
+          {tabs.map((tab, index) => {
+            const active = currentPath === tab.path;
+            const pinned = tab.path === "/";
+            return (
+              <div
+                key={tab.path}
+                role="presentation"
+                className={cn(
+                  "group relative flex min-w-28 max-w-52 items-center border-r border-border px-3 text-xs transition-[background-color,color] duration-150 ease-out",
+                  active ? "bg-canvas text-ink" : "text-secondary",
+                  !active && "hover:bg-surface-muted",
+                  pinned &&
+                    "sticky left-0 z-10 shrink-0 bg-sidebar shadow-[4px_0_8px_-6px_rgba(15,23,42,0.28)]",
+                  pinned && active && "bg-canvas",
+                )}
                 onContextMenu={(event) => {
                   event.preventDefault();
-                  closeOtherTabs(tab.path);
+                  openTabMenu(tab, event.clientX, event.clientY);
                 }}
-                title={`${tab.title}（右键关闭其他标签）`}
               >
-                {tab.title}
-              </button>
-              {tab.path !== "/" ? (
                 <button
                   type="button"
-                  aria-label={`关闭 ${tab.title}`}
-                  tabIndex={-1}
-                  className="ml-2 grid size-5 place-items-center rounded-[4px] text-muted opacity-70 hover:bg-surface-muted hover:text-ink group-hover:opacity-100"
+                  role="tab"
+                  id={`app-tab-${index}`}
+                  data-tab-path={tab.path}
+                  data-pinned={pinned ? "true" : undefined}
+                  aria-controls="app-workspace"
+                  aria-selected={active}
+                  aria-haspopup="menu"
+                  tabIndex={active ? 0 : -1}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left"
                   onClick={() => {
-                    closeTab(tab.path);
-                    if (active) {
-                      void navigate("/");
-                    }
+                    void navigate(tab.path);
                   }}
+                  onKeyDown={(event) => moveToTab(event, index)}
+                  title={
+                    pinned
+                      ? `${tab.title}（固定标签，右键查看更多操作）`
+                      : `${tab.title}（右键查看更多操作）`
+                  }
                 >
-                  <X aria-hidden="true" className="size-3.5" />
+                  {pinned ? (
+                    <Pin aria-hidden="true" className="size-3 shrink-0 text-muted" />
+                  ) : null}
+                  <span className="truncate">{tab.title}</span>
                 </button>
-              ) : null}
-            </div>
-          );
-        })}
+                {tab.path !== "/" ? (
+                  <button
+                    type="button"
+                    aria-label={`关闭 ${tab.title}`}
+                    tabIndex={-1}
+                    className="ml-2 grid size-5 place-items-center rounded-[4px] text-muted opacity-70 transition-[background-color,color,opacity,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90 group-hover:opacity-100"
+                    onClick={() => {
+                      closeTab(tab.path);
+                      if (active) {
+                        void navigate("/");
+                      }
+                    }}
+                  >
+                    <X aria-hidden="true" className="size-3.5" />
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="iconCompact"
+          aria-label="新建搜索标签"
+          title="打开全局搜索"
+          className="m-0.5"
+          onClick={() =>
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))
+          }
+        >
+          <Plus aria-hidden="true" />
+        </Button>
       </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="iconCompact"
-        aria-label="新建搜索标签"
-        title="打开全局搜索"
-        className="m-0.5"
-        onClick={() =>
-          window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }))
-        }
-      >
-        <Plus aria-hidden="true" />
-      </Button>
-    </div>
+
+      {tabMenu !== null ? (
+        <TabContextMenu
+          key={`${tabMenu.tab.path}-${tabMenu.x}-${tabMenu.y}`}
+          tab={tabMenu.tab}
+          tabs={tabs}
+          x={tabMenu.x}
+          y={tabMenu.y}
+          onCloseCurrent={closeCurrentFromMenu}
+          onCloseOthers={closeOthersFromMenu}
+          onCloseAll={closeAllFromMenu}
+          onDismiss={dismissTabMenu}
+        />
+      ) : null}
+    </>
   );
 }
 
-function StatusBar() {
+function StatusBar({ healthState, fakeMode }: { healthState: HealthState; fakeMode: boolean }) {
   const { session } = useSession();
   const sse = useSseCoordinator();
   const snapshot = useQuery<Snapshot>({
@@ -291,33 +429,64 @@ function StatusBar() {
     queryFn: ({ signal }) => getSnapshot(signal),
     enabled: false,
   }).data;
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const serviceLabel =
+    healthState === "ok"
+      ? "本地服务正常"
+      : healthState === "error"
+        ? "服务状态未知"
+        : healthState === "pending"
+          ? "检查服务中"
+          : "服务降级";
+  const realtimeLabel = sseLabels[sse.status];
+  const allHealthy = healthState === "ok" && sse.status === "connected";
+  const serviceReady = healthState === "ok";
 
   return (
-    <footer className="flex h-7 items-center gap-4 overflow-hidden border-t border-border bg-sidebar px-3 text-[11px] text-muted">
-      <span className="inline-flex items-center gap-1.5">
+    <footer className="flex h-10 items-center gap-4 overflow-hidden border-t border-border bg-surface px-4 text-xs text-secondary">
+      <span
+        className={cn(
+          "inline-flex h-7 shrink-0 items-center gap-2 rounded-full border px-2.5 transition-colors duration-150",
+          allHealthy
+            ? "border-success/20 bg-success/5 text-secondary"
+            : "border-warning/25 bg-warning/5 text-warning",
+        )}
+        title={`${serviceLabel}；${realtimeLabel}`}
+      >
         <span
           aria-hidden="true"
-          className={cn(
-            "size-1.5 rounded-full",
-            sse.status === "connected" ? "bg-success" : "bg-warning",
-          )}
+          className={cn("size-1.5 rounded-full", allHealthy ? "bg-success" : "bg-warning")}
         />
-        {sseLabels[sse.status]}
+        <span className="whitespace-nowrap font-medium">{serviceLabel}</span>
+        <span aria-hidden="true" className="h-3 w-px bg-border" />
+        <span className="whitespace-nowrap">{realtimeLabel}</span>
       </span>
-      <span className="hidden sm:inline">
-        活动任务：{snapshot?.active_tasks.length ?? "不可用"}
-      </span>
-      <span className="hidden md:inline">
-        预算：{snapshot?.budget.revision === 0 ? "未配置" : (snapshot?.budget.currency ?? "不可用")}
-      </span>
-      <span className="hidden lg:inline">会话：{session?.authenticated ? "已验证" : "未验证"}</span>
-      <span className="ml-auto tabular">北京时间 {formatBeijingClock(now)}</span>
+
+      <div className="hidden min-w-0 items-center gap-3 sm:flex">
+        <span className="whitespace-nowrap">
+          任务{" "}
+          <span className="font-medium text-ink tabular">
+            {snapshot?.active_tasks.length ?? "不可用"}
+          </span>
+        </span>
+        <span aria-hidden="true" className="h-4 w-px bg-border" />
+        <span className="hidden whitespace-nowrap md:inline-flex">
+          预算{" "}
+          <span className="ml-1 font-medium text-ink tabular">
+            {snapshot?.budget.revision === 0 ? "未配置" : (snapshot?.budget.currency ?? "不可用")}
+          </span>
+        </span>
+        <span aria-hidden="true" className="hidden h-4 w-px bg-border md:block" />
+        <span className="hidden whitespace-nowrap lg:inline-flex">
+          会话{" "}
+          <span className="ml-1 font-medium text-ink">
+            {session?.authenticated ? "已验证" : "未验证"}
+          </span>
+        </span>
+      </div>
+
+      <div className="ml-auto flex shrink-0 items-center">
+        <PlatformAuthStatus serviceReady={serviceReady} fakeMode={fakeMode} />
+      </div>
     </footer>
   );
 }
@@ -363,103 +532,117 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  const healthLabel =
+  const healthState: HealthState =
     healthQuery.data === undefined
       ? healthQuery.isError
-        ? "服务状态未知"
-        : "检查服务"
+        ? "error"
+        : "pending"
       : healthQuery.data.status === "ok"
-        ? "本地服务正常"
-        : "服务降级";
+        ? "ok"
+        : "degraded";
+  const fakeMode =
+    healthQuery.data !== undefined &&
+    healthQuery.data.status === "ok" &&
+    runtimeMode(healthQuery.data) === "fake";
 
   return (
-    <div className="grid h-screen grid-rows-[56px_minmax(0,1fr)_28px] bg-canvas text-ink">
-      <header className="flex items-center gap-2 border-b border-border bg-surface px-3 sm:px-4">
-        <Button
-          ref={mobileNavigationButtonRef}
-          type="button"
-          variant="ghost"
-          size="iconCompact"
-          className="md:hidden"
-          aria-label="打开导航"
-          onClick={() => setMobileNavigationOpen(true)}
+    <div className="grid h-screen grid-rows-[56px_minmax(0,1fr)_40px] bg-canvas text-ink">
+      <header className="flex min-w-0 items-stretch border-b border-border bg-surface">
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-2 bg-surface px-2 sm:px-3 md:border-r md:border-border md:bg-sidebar",
+            sidebarCollapsed ? "md:w-14 md:justify-center md:px-0" : "md:w-[220px]",
+          )}
         >
-          <Menu aria-hidden="true" />
-        </Button>
-        <button
-          type="button"
-          className="flex shrink-0 items-center gap-2"
-          onClick={() => {
-            void navigate("/");
-          }}
-        >
-          <span className="grid size-8 place-items-center rounded-[7px] bg-accent text-xs font-semibold text-accent-foreground">
-            FI
-          </span>
-          <span className="hidden text-base font-semibold tracking-tight sm:inline">FinIntel</span>
-        </button>
-        <button
-          type="button"
-          data-testid="global-search-trigger"
-          onClick={() => setCommandOpen(true)}
-          className="ml-2 flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[6px] border border-border bg-surface-muted px-3 text-left text-xs text-muted hover:border-accent/40 sm:max-w-md"
-        >
-          <Search aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">搜索或跳转</span>
-          <span className="ml-auto hidden items-center gap-1 sm:inline-flex">
-            <Command aria-hidden="true" className="size-3" />K
-          </span>
-        </button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="compact"
-          className="hidden lg:inline-flex"
-          disabled
-        >
-          <Plus aria-hidden="true" />
-          导入链接（未接入）
-        </Button>
-        <Badge
-          className="hidden xl:inline-flex"
-          title={healthQuery.data?.components
-            .map((item) => `${item.name}: ${item.status}`)
-            .join("\n")}
-        >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-1.5 rounded-full",
-              healthQuery.data?.status === "ok" ? "bg-success" : "bg-warning",
-            )}
-          />
-          {healthLabel}
-        </Badge>
-        <Button
-          type="button"
-          variant="ghost"
-          size="iconCompact"
-          aria-label="通知，尚未接入"
-          title="通知中心尚未接入"
-          disabled
-        >
-          <Bell aria-hidden="true" />
-        </Button>
-        <div className="hidden sm:block">
-          <ThemeControls />
+          <Button
+            ref={mobileNavigationButtonRef}
+            type="button"
+            variant="ghost"
+            size="iconCompact"
+            className="md:hidden"
+            aria-label="打开导航"
+            onClick={() => setMobileNavigationOpen(true)}
+          >
+            <Menu aria-hidden="true" />
+          </Button>
+          <button
+            type="button"
+            className="flex min-w-0 shrink-0 items-center gap-2.5"
+            onClick={() => {
+              void navigate("/");
+            }}
+          >
+            <span className="grid size-8 shrink-0 place-items-center rounded-[7px] bg-accent text-xs font-semibold text-accent-foreground">
+              FI
+            </span>
+            <span
+              className={cn(
+                "hidden text-base font-semibold tracking-tight text-ink sm:inline",
+                sidebarCollapsed && "md:hidden",
+              )}
+            >
+              FinIntel
+            </span>
+          </button>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="iconCompact"
-          aria-label={logoutPending ? "正在注销" : "注销"}
-          aria-busy={logoutPending}
-          title={`注销 ${session?.authenticated ? "当前会话" : ""}`}
-          disabled={logoutPending}
-          onClick={() => void logout().catch(() => undefined)}
-        >
-          <LogOut aria-hidden="true" />
-        </Button>
+
+        <div className="flex min-w-0 flex-1 items-center gap-2 px-3 xl:gap-2.5 xl:px-4">
+          <button
+            type="button"
+            data-testid="global-search-trigger"
+            onClick={() => setCommandOpen(true)}
+            className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-[6px] border border-transparent bg-surface-muted px-3 text-left text-xs text-muted transition-colors hover:border-border hover:bg-surface sm:max-w-[280px] xl:max-w-[360px]"
+          >
+            <Search aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate">搜索或跳转</span>
+            <kbd className="ml-auto hidden h-5 items-center gap-0.5 rounded-[4px] border border-border bg-surface px-1.5 font-sans text-[10px] leading-none text-muted sm:inline-flex">
+              <Command aria-hidden="true" className="size-3" />K
+            </kbd>
+          </button>
+
+          <button
+            type="button"
+            className="hidden h-9 shrink-0 cursor-not-allowed items-center gap-1.5 rounded-[6px] px-2.5 text-xs text-muted transition-colors duration-150 hover:bg-surface-muted lg:inline-flex"
+            title="链接导入尚未接入"
+            disabled
+          >
+            <Plus aria-hidden="true" className="size-3.5" />
+            <span>导入链接</span>
+            <span className="rounded-[4px] bg-surface-muted px-1.5 py-0.5 text-[10px] leading-none">
+              未接入
+            </span>
+          </button>
+
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="iconCompact"
+              className="hidden text-muted md:inline-flex"
+              aria-label="通知，尚未接入"
+              title="通知中心尚未接入"
+              disabled
+            >
+              <Bell aria-hidden="true" />
+            </Button>
+            <div className="hidden sm:block">
+              <ThemeControls />
+            </div>
+            <span aria-hidden="true" className="mx-0.5 hidden h-5 w-px bg-border sm:block" />
+            <Button
+              type="button"
+              variant="ghost"
+              size="iconCompact"
+              aria-label={logoutPending ? "正在注销" : "注销"}
+              aria-busy={logoutPending}
+              title={`注销 ${session?.authenticated ? "当前会话" : ""}`}
+              disabled={logoutPending}
+              onClick={() => void logout().catch(() => undefined)}
+            >
+              <LogOut aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
       </header>
 
       <div
@@ -506,7 +689,7 @@ export function AppShell() {
           </div>
         </main>
       </div>
-      <StatusBar />
+      <StatusBar healthState={healthState} fakeMode={fakeMode} />
 
       <Dialog open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
         <DialogSheetContent
@@ -538,7 +721,7 @@ export function AppShell() {
       {errorMessage !== null ? (
         <div
           role="alert"
-          className="fixed top-16 right-3 z-30 max-w-sm rounded-[6px] border border-danger/30 bg-surface px-3 py-2 text-sm text-danger shadow-[var(--fi-shadow)] sm:right-4"
+          className="fi-rise-in fixed top-16 right-3 z-30 max-w-sm rounded-[6px] border border-danger/30 bg-surface px-3 py-2 text-sm text-danger shadow-[var(--fi-shadow)] sm:right-4"
         >
           {errorMessage}
         </div>

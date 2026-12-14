@@ -11,14 +11,20 @@ export const DialogClose = DialogPrimitive.Close;
 export function DialogContent({
   className,
   children,
+  motion = "center",
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content>) {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  motion?: "center" | "right-sheet";
+}) {
+  const isRightSheet = motion === "right-sheet";
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--fi-overlay)] backdrop-blur-[1px]" />
+      <DialogPrimitive.Overlay className="fi-dialog-overlay fixed inset-0 z-50 bg-[var(--fi-overlay)] backdrop-blur-[1px]" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed top-[12vh] left-1/2 z-50 w-[min(620px,calc(100vw-24px))] -translate-x-1/2 rounded-[12px] border border-border bg-surface p-5 text-ink shadow-[var(--fi-shadow)]",
+          isRightSheet
+            ? "fi-sheet-right fixed inset-y-0 right-0 z-50 flex h-full w-[min(440px,calc(100vw-16px))] flex-col border-l border-border bg-surface text-ink shadow-[var(--fi-shadow)] sm:rounded-l-[12px]"
+            : "fi-dialog-center fixed top-[12vh] left-1/2 z-50 w-[min(620px,calc(100vw-24px))] -translate-x-1/2 rounded-[12px] border border-border bg-surface p-5 text-ink shadow-[var(--fi-shadow)]",
           className,
         )}
         {...props}
@@ -26,7 +32,7 @@ export function DialogContent({
         {children}
         <DialogPrimitive.Close
           aria-label="关闭"
-          className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-[6px] text-muted hover:bg-surface-muted hover:text-ink"
+          className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-[6px] text-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90"
         >
           <X className="size-4" />
         </DialogPrimitive.Close>
@@ -45,10 +51,10 @@ export function DialogSheetContent({
 }) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--fi-overlay)] backdrop-blur-[1px]" />
+      <DialogPrimitive.Overlay className="fi-dialog-overlay fixed inset-0 z-50 bg-[var(--fi-overlay)] backdrop-blur-[1px]" />
       <DialogPrimitive.Content
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-[min(84vw,300px)] flex-col border-r border-border bg-sidebar text-ink shadow-[var(--fi-shadow)]",
+          "fi-sheet-left fixed inset-y-0 left-0 z-50 flex w-[min(84vw,300px)] flex-col border-r border-border bg-sidebar text-ink shadow-[var(--fi-shadow)]",
           className,
         )}
         {...props}
@@ -56,7 +62,7 @@ export function DialogSheetContent({
         {children}
         <DialogPrimitive.Close
           aria-label={closeLabel}
-          className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-[6px] text-muted hover:bg-surface-muted hover:text-ink"
+          className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-[6px] text-muted transition-[background-color,color,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90"
         >
           <X className="size-4" />
         </DialogPrimitive.Close>

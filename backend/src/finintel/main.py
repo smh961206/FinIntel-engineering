@@ -23,6 +23,7 @@ from finintel.app_runtime import (
     EXPECTED_BUSINESS_TABLES,
     RuntimeContext,
 )
+from finintel.auth.fake_api import build_fake_platform_auth_router
 from finintel.auth.models import (
     AuthenticationError,
     LoginRateLimited,
@@ -229,6 +230,13 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
                     build_fake_ai_task_router(
                         task_runtime,
                         active.database,
+                        require_session=_require_session_dependency,
+                        require_csrf=_require_csrf_dependency,
+                    ),
+                    prefix="/api/v1",
+                )
+                application.include_router(
+                    build_fake_platform_auth_router(
                         require_session=_require_session_dependency,
                         require_csrf=_require_csrf_dependency,
                     ),

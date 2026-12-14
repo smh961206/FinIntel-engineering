@@ -10,6 +10,10 @@ from jsonschema import Draft202012Validator, FormatChecker
 from openapi_spec_validator import validate
 
 from finintel.ai.fake_api import build_fake_ai_task_router
+from finintel.auth.fake_api import (
+    FakeCredentialPage,
+    build_fake_platform_auth_router,
+)
 from finintel.db.session import Database, DatabaseSettings
 from finintel.main import Ack, Health, Login, Session, create_app
 from finintel.runtime.api import build_event_router, build_task_router
@@ -61,6 +65,10 @@ def _runtime_openapi() -> dict[str, Any]:
         ),
         prefix="/api/v1",
     )
+    app.include_router(
+        build_fake_platform_auth_router(require_session=_allow, require_csrf=_allow),
+        prefix="/api/v1",
+    )
     return app.openapi()
 
 
@@ -88,6 +96,8 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations() -> Non
         ("/stream", "get"): ("streamEvents", "200"),
         ("/fake/tasks", "post"): ("createFakeTask", "202"),
         ("/fake/ai-tasks", "post"): ("createFakeAITask", "202"),
+        ("/fake/credentials", "get"): ("listFakeCredentials", "200"),
+        ("/fake/credentials/{platform}", "post"): ("updateFakeCredential", "200"),
     }
     for (path, method), (operation_id, success_status) in expected.items():
         formal_operation = formal["paths"][path][method]
@@ -198,3 +208,32 @@ def test_runtime_task_and_attempt_dtos_validate_against_formal_contract() -> Non
     )
     _validate_formal("Task", task.model_dump(mode="json"))
     _validate_formal("Attempt", attempt.model_dump(mode="json"))
+
+
+def test_fake_credential_page_matches_formal_contract() -> None:
+    payload = FakeCredentialPage.model_validate(
+        {
+            "items": [
+                {
+                    "platform": "bilibili",
+                    "state": "valid",
+                    "checked_at": "2026-12-14T00:00:00Z",
+                    "display_name": "Fake B站测试账号",
+                    "reusable": True,
+                    "requires_scan": False,
+                    "error_code": None,
+                },
+                {
+                    "platform": "douyin",
+                    "state": "expired",
+                    "checked_at": "2026-12-14T00:00:00Z",
+                    "display_name": "Fake 抖音测试账号",
+                    "reusable": False,
+                    "requires_scan": True,
+                    "error_code": "AUTH_EXPIRED",
+                },
+            ],
+            "next_cursor": None,
+        }
+    )
+    _validate_formal("CredentialPage", payload.model_dump(mode="json"))

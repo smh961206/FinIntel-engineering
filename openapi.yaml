@@ -330,6 +330,80 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /fake/credentials:
+    get:
+      operationId: listFakeCredentials
+      tags:
+      - fake-test-harness
+      summary: List deterministic Fake platform authorization states
+      description: Available only when FININTEL_MODE=fake. Returns safe metadata only; never real credentials, QR URLs or secrets.
+      x-finintel-environment: fake
+      parameters: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialPage'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /fake/credentials/{platform}:
+    post:
+      operationId: updateFakeCredential
+      tags:
+      - fake-test-harness
+      summary: Update a deterministic Fake platform authorization state
+      description: Available only when FININTEL_MODE=fake. Simulates credential state preview only and never creates a real authorization session or QR code.
+      x-finintel-environment: fake
+      parameters:
+      - name: platform
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+          - bilibili
+          - douyin
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FakeCredentialWrite'
+      responses:
+        '200':
+          description: Updated Fake credential state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Credential'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /creators:
     get:
       operationId: listCreators
@@ -6602,6 +6676,8 @@ components:
           - valid
           - expired
           - missing
+          - unreadable
+          - revoked
           - unknown
         checked_at:
           anyOf:
@@ -6612,11 +6688,22 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        reusable:
+          type: boolean
+        requires_scan:
+          type: boolean
+        error_code:
+          anyOf:
+          - type: string
+          - type: 'null'
       required:
       - platform
       - state
       - checked_at
       - display_name
+      - reusable
+      - requires_scan
+      - error_code
     AuthStart:
       type: object
       additionalProperties: false
@@ -7812,6 +7899,21 @@ components:
           - unknown_cost
           default: success
       required: []
+    FakeCredentialWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        state:
+          type: string
+          enum:
+          - valid
+          - expired
+          - missing
+          - unreadable
+          - revoked
+          - unknown
+      required:
+      - state
     FakeTaskAccepted:
       type: object
       additionalProperties: false

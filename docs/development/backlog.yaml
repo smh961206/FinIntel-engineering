@@ -190,7 +190,7 @@ tasks:
   - M0-03
   - M0-05
   - POC-03
-  deliverable: Creator/PlatformAccount、唯一直播平台、授权状态、扫码与只读房间绑定UI；加密登录态启动复用、缺失/过期单次扫码、数据库CAS与失败回滚；仅自动解析、B站标准room_id/UID校验、抖音持久化sec_uid与数字UID并按UID查询状态、结构完整且目标缺失映射OFFLINE且异常保持UNKNOWN、开播后由room_id经reflow解析长期web_rid、会话级provider_room_id、CAS版本、审计及Fake/契约测试
+  deliverable: Creator/PlatformAccount、唯一直播平台、授权状态、App Shell 右下角状态栏全局展示B站/抖音授权状态与脱敏详情抽屉、扫码与只读房间绑定UI；加密登录态启动复用、缺失/过期单次扫码、数据库CAS与失败回滚；绑定平台账号、解析只读直播间及该平台其他访问均以对应平台 VALID 凭证/Lease 为前置；仅自动解析、B站标准room_id/UID校验、抖音持久化sec_uid与数字UID并按UID查询状态、结构完整且目标缺失映射OFFLINE且异常保持UNKNOWN、开播后由room_id经reflow解析长期web_rid、会话级provider_room_id、CAS版本、审计及Fake/契约测试
   acceptance:
   - DB-02
   - CAP-01
@@ -205,15 +205,16 @@ tasks:
   - UI-007
   - UI-033
   - UI-034
+  - UI-035
   approval: offline
-  status: not_started
+  status: in_progress
 - id: M1-02
   title: 直播状态机与录制
   depends_on:
   - M1-01
   - POC-01
   - M0-04
-  deliverable: Collector Supervisor、取流前房间归属/状态/媒体守卫、B站授权BrowserContext直播API、抖音按数字UID轮询状态并以ADR-030结构语义区分OFFLINE/UNKNOWN、开播后经reflow解析web_rid、再查询web/enter并响应拦截、录制Lease、单上游/6秒有界Spool/独立音频Worker、PTS/gap/Runtime Epoch恢复、播放器
+  deliverable: Collector Supervisor、取流前房间归属/状态/媒体守卫、监控直播/取流/启动FFmpeg前强制对应平台 VALID 凭证/Lease 门禁、B站授权BrowserContext直播API、抖音按数字UID轮询状态并以ADR-030结构语义区分OFFLINE/UNKNOWN、开播后经reflow解析web_rid、再查询web/enter并响应拦截、录制Lease、单上游/6秒有界Spool/独立音频Worker、PTS/gap/Runtime Epoch恢复、播放器
   acceptance:
   - AT-001
   - AT-002
@@ -266,7 +267,7 @@ tasks:
   depends_on:
   - M1-01
   - M0-04
-  deliverable: 双平台新作、历史回溯与分P；B站视频使用arc/search、全部Opus使用opus/feed/space和opus/detail并统一归一为图文；抖音文章保留ARTICLE；B站不得使用动态feed；按ADR-037建立BV发布容器、稳定cid内容单元、不可变分P清单、已知BV详情复查和差异任务，区分上传关系与语义系列候选
+  deliverable: 双平台新作、历史回溯与分P；作品监控、视频下载、图文/文章详情获取均以对应平台 VALID 凭证/Lease 为前置；B站视频使用arc/search、全部Opus使用opus/feed/space和opus/detail并统一归一为图文；抖音文章保留ARTICLE；B站不得使用动态feed；按ADR-037建立BV发布容器、稳定cid内容单元、不可变分P清单、已知BV详情复查和差异任务，区分上传关系与语义系列候选
   acceptance:
   - AT-006
   - AT-007
@@ -542,7 +543,7 @@ tasks:
   acceptance:
   - DEP-07
   - AT-001..045
-  - UI-001..034
+  - UI-001..035
   - FLOW-17
   approval: offline
   status: not_started

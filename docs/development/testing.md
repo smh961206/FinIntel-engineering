@@ -8,7 +8,7 @@
 | DB集成 | pytest + disposable PG17 pgvector / Testcontainers候选 | 真实事务和迁移 | DB-01～12、并发及回滚 |
 | 队列集成 | Procrastinate真实 worker / fake upstream | 多进程、kill/restart | FLOW、queue POC |
 | 前端 | Vitest、Testing Library、MSW | API/SSE契约样本 | 组件状态、权限、事件与冲突 |
-| 浏览器 E2E | Playwright | 本地 Fake 全链路 | UI-001～034、双主题多尺寸 |
+| 浏览器 E2E | Playwright | 本地 Fake 全链路 | UI-001～035、双主题多尺寸 |
 | 故障注入 | pytest subprocess / 本地网络故障 fixture | 假直播、故障API、临时磁盘 | 无静默丢数据、未知费用对账 |
 | 真实供应商 POC | 专项脚本 + 人工授权 | 合法测试账号、真实媒体、固定预算 | 按 POC 矩阵记录通过/失败/阻塞 |
 | 长期运行 | Compose + 指标快照 | 5路本地合成，另做允许的真实采集 | 72h、资源/延迟/丢失区间/恢复 |
@@ -64,4 +64,4 @@ DTO 样本用 `scripts/validate_m2_preimplementation.py` 单独校验；通过�
 和样本一致，不能代替正式契约、真实 PG17 迁移、平台授权或模型质量评测。
 
 ## 发布 DoD
-所有适用的 PRD AT-001～052、UI-001～034、历史 POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。
+所有适用的 PRD AT-001～052、UI-001～035、历史 POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。

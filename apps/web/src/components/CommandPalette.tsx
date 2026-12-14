@@ -67,10 +67,14 @@ export function CommandPalette({
         <div className="app-scrollbar mt-3 max-h-[52vh] overflow-y-auto">
           {filtered.length > 0 ? (
             <ul aria-label="搜索结果" className="space-y-1">
-              {filtered.map((item) => {
+              {filtered.map((item, index) => {
                 const Icon = item.icon;
                 return (
-                  <li key={item.path}>
+                  <li
+                    key={`${query}-${item.path}`}
+                    className="fi-command-item"
+                    style={{ animationDelay: `${Math.min(index, 8) * 18}ms` }}
+                  >
                     <button
                       type="button"
                       onClick={() => select(item.path)}

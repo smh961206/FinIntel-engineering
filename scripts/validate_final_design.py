@@ -61,7 +61,7 @@ for task_id,state in progress.items():
             assert (ROOT/evidence).is_file(),(task_id,evidence)
 refs={a for t in ts for a in t['acceptance']}
 required=set()
-for prefix,n,digits in [('AT',52,3),('UI',34,3),('NFR',7,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',16,2),('SEC',10,2),('DEP',7,2)]:
+for prefix,n,digits in [('AT',52,3),('UI',35,3),('NFR',7,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',16,2),('SEC',10,2),('DEP',7,2)]:
     required|={f'{prefix}-{i:0{digits}d}' for i in range(1,n+1)}
 required|={'QUEUE-01','EMBED-01'}
 assert required<=refs,required-refs

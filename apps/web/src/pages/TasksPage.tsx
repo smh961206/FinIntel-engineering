@@ -256,7 +256,7 @@ function TaskListPage() {
                   {uniqueItems.map((task) => (
                     <tr
                       key={task.id}
-                      className="group border-t border-border hover:bg-surface-muted/60"
+                      className="group border-t border-border transition-colors duration-150 ease-out hover:bg-surface-muted/60"
                     >
                       <td className="max-w-64 px-4 py-2.5">
                         <Link
@@ -392,7 +392,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         <div className="min-w-0">
           <Link
             to="/tasks"
-            className="mb-2 inline-flex items-center gap-1 text-xs text-secondary hover:text-accent"
+            className="mb-2 inline-flex items-center gap-1 text-xs text-secondary transition-colors duration-150 hover:text-accent"
           >
             <ArrowLeft aria-hidden="true" className="size-3.5" />
             返回任务中心

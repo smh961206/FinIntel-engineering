@@ -5,6 +5,12 @@ import { afterAll, afterEach, beforeAll } from "vitest";
 import { useLayoutStore } from "../stores/layoutStore";
 import { server } from "./server";
 
+Object.defineProperty(Element.prototype, "scrollIntoView", {
+  configurable: true,
+  writable: true,
+  value: () => undefined,
+});
+
 class BrowserEventSource {
   static instances: BrowserEventSource[] = [];
   readonly url: string;
