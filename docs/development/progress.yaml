@@ -1,4 +1,4 @@
-version: '2.8'
+version: '2.9'
 note: POC-00, POC-01 and POC-02 completed; ADR-013, ADR-014 and ADR-015 accepted; ADR-015 was revised on 2026-12-14 to remove platform request budgets and host allowlists; ADR-016 was accepted; ADR-021 requires reusable encrypted platform login state; ADR-022 splits Bilibili submission discovery into arc/search videos and opus/feed/space image-text; ADR-024 unifies Bilibili Opus as image-text; ADR-025 makes live-room binding automatic-only with Bilibili room_id and Douyin long-term web_rid; ADR-026 supersedes ADR-023 and uses authorized BrowserContext for both Bilibili live API and Douyin page-generated web/enter interception. Under historical authorization poc03-user-20261214-1047, real Bilibili FLV/HLS and Douyin official-page-signed web/enter HLS passed 5-minute recording; final ADR-026 real validation and product M1-01/M1-02 remain pending.
 status_legend:
   not_started: No implementation evidence.
@@ -448,6 +448,37 @@ tasks:
         media_retention_hours: 24
         media_root: /tmp/finintel-poc03-cap02-20261214-1358.hm28c5
       limitation: Douyin target profile did not expose an active live room during the authorized window.
+    real_run_20261214_1418_bilibili_cap02:
+      status: observed_not_live
+      approval_reference: cap02-bilibili-user-20261214-1418
+      authorization_valid_from: 2026-12-14T14:18:27+08:00
+      authorization_valid_until: 2026-12-14T16:18:27+08:00
+      evidence:
+        - docs/development/poc/POC-03/evidence/cap02-bilibili-authorization-20261214-1418.md
+        - docs/development/poc/POC-03/evidence/cap02-bilibili-real-run-20261214-1418/README.md
+        - docs/development/poc/POC-03/evidence/cap02-bilibili-real-run-20261214-1418/summary.json
+        - docs/development/poc/POC-03/evidence/cap02-bilibili-real-run-20261214-1418/bilibili-room-binding.json
+        - docs/development/poc/POC-03/evidence/cap02-bilibili-real-run-20261214-1418/MANIFEST.sha256
+      target_url: https://space.bilibili.com/2137589551
+      binding_state: VERIFIED
+      room_id: 32770304
+      target_uid: "2137589551"
+      room_uid: "2137589551"
+      uid_matches: true
+      provider_state: OFFLINE
+      live_status: 0
+      recording_started: false
+      media_bytes: 0
+      requested_protocol: HLS
+      maximum_duration_s: 300
+      temporary_credentials_deleted: true
+      qr_deleted: true
+      remote_media_urls_logged: false
+      container_digest: sha256:e2b5a0303abcf36e6d7d39332e70f7b0cc314d924d9efca3b92a2c381aa09fde
+      relevant_tests: 49_passed_in_network_disabled_container
+      ruff: passed
+      mypy_strict: passed
+      limitation: Single OFFLINE observation; no HLS recording or media compatibility result exists for this target.
     stage_b3:
       status: real_run_passed_prior_design_adr022_adr024_revalidation_pending
       scope: bilibili_parts_pagination_douyin_image_text_article_incremental_auth_failure

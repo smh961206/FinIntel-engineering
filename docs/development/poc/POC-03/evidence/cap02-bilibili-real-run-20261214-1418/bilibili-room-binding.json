@@ -1,0 +1,54 @@
+{
+  "status": "ROOM_RESOLVED",
+  "platform": "bilibili",
+  "completed_at": "2026-12-14T06:23:13.558860+00:00",
+  "target_url": "https://space.bilibili.com/2137589551",
+  "canonical_url": "https://live.bilibili.com/32770304",
+  "binding_mode": "AUTO",
+  "binding_state": "VERIFIED",
+  "provider_state": "OFFLINE",
+  "requested_room_id": 32770304,
+  "room_id": 32770304,
+  "room_id_source": "BILIBILI_PROFILE_API",
+  "target_uid_recheck": {
+    "expected_uid": "2137589551",
+    "actual_uid": "2137589551",
+    "matches": true
+  },
+  "room": {
+    "room_id": 32770304,
+    "binding_mode": "AUTO",
+    "binding_state": "VERIFIED",
+    "room_id_source": "BILIBILI_PROFILE_API",
+    "uid": "2137589551",
+    "live_status": 0,
+    "is_hidden": false,
+    "is_locked": false,
+    "encrypted": false,
+    "pwd_verified": true
+  },
+  "profile_live_hint": {
+    "evidence_kind": "SPACE_PROFILE_HINT_REQUIRES_ROOM_CONFIRMATION",
+    "room_id": "32770304",
+    "state": "UNKNOWN",
+    "title": "从宇树上市看科技公司的估值逻辑【李大霄x杜雨说AI】"
+  },
+  "auth_preflight": {
+    "status": "VALID",
+    "platform": "bilibili",
+    "auth_verified_by": "official_web_nav_api",
+    "credential_values_logged": false
+  },
+  "session": {
+    "auth_source": "QR_SCAN",
+    "initial_state_status": "MISSING",
+    "qr_scan_used": true,
+    "state_reused": false
+  },
+  "request_telemetry": {
+    "approval_reference": "cap02-bilibili-user-20261214-1418",
+    "request_limits": null,
+    "host_allowlist": null
+  },
+  "remote_media_urls_logged": false
+}

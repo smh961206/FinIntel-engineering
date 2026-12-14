@@ -1,0 +1,61 @@
+{
+  "task": "POC-03",
+  "acceptance": "CAP-02",
+  "approval_reference": "cap02-bilibili-user-20261214-1418",
+  "authorization": {
+    "starts_at": "2026-12-14T14:18:27+08:00",
+    "ends_at": "2026-12-14T16:18:27+08:00"
+  },
+  "platform": "bilibili",
+  "target_url": "https://space.bilibili.com/2137589551",
+  "platform_access": "read_only",
+  "observed_at": "2026-12-14T14:23:13+08:00",
+  "binding": {
+    "binding_mode": "AUTO",
+    "binding_state": "VERIFIED",
+    "room_id": 32770304,
+    "room_id_source": "BILIBILI_PROFILE_API",
+    "target_uid": "2137589551",
+    "room_uid": "2137589551",
+    "uid_matches": true,
+    "provider_state": "OFFLINE",
+    "live_status": 0,
+    "is_hidden": false,
+    "is_locked": false,
+    "encrypted": false
+  },
+  "recording": {
+    "requested_protocol": "HLS",
+    "maximum_duration_s": 300,
+    "recording_started": false,
+    "status": "NOT_LIVE",
+    "media_bytes": 0,
+    "reason": "Bilibili official room API returned live_status=0"
+  },
+  "auth": {
+    "status": "VALID",
+    "auth_source": "QR_SCAN",
+    "state_reused": false,
+    "qr_scan_used": true,
+    "qr_deleted": true,
+    "temporary_credentials_deleted": true
+  },
+  "data_handling": {
+    "temporary_media_retention_hours": 24,
+    "temporary_media_created": false,
+    "cookie_or_key_logged": false,
+    "remote_media_url_logged": false
+  },
+  "runtime": {
+    "host_platform": "linux/arm64",
+    "container_image": "finintel-poc03:cap02-bilibili-20261214-1418",
+    "container_digest": "sha256:e2b5a0303abcf36e6d7d39332e70f7b0cc314d924d9efca3b92a2c381aa09fde",
+    "relevant_tests": "49 passed",
+    "ruff": "passed",
+    "mypy_strict": "passed"
+  },
+  "limitations": [
+    "This run observed the target offline once; it does not establish a long-term offline state.",
+    "No HLS media compatibility result exists because the target was not live."
+  ]
+}

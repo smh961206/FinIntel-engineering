@@ -1,0 +1,22 @@
+workdir: repository root
+
+docker build --platform linux/arm64 --pull=false --file poc/POC-03/container/Dockerfile --tag finintel-poc03:cap02-bilibili-20261214-1418 poc/POC-03
+exit=0
+
+docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,size=1g --cap-drop ALL --security-opt no-new-privileges --env HOME=/tmp/home finintel-poc03:cap02-bilibili-20261214-1418 .venv/bin/pytest -q tests/test_stage_b2.py tests/test_live_recorder.py tests/test_platform_session.py
+exit=0
+result=49 passed
+
+docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,size=256m --cap-drop ALL --security-opt no-new-privileges --env HOME=/tmp/home finintel-poc03:cap02-bilibili-20261214-1418 .venv/bin/ruff check --cache-dir /tmp/ruff-cache finintel_poc03 tests
+exit=0
+
+docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,size=512m --cap-drop ALL --security-opt no-new-privileges --env HOME=/tmp/home finintel-poc03:cap02-bilibili-20261214-1418 .venv/bin/mypy --strict --cache-dir /tmp/mypy-cache finintel_poc03 tests
+exit=0
+
+POC03_IMAGE=finintel-poc03:cap02-bilibili-20261214-1418 POC03_APPROVAL_REFERENCE=cap02-bilibili-user-20261214-1418 POC03_LIVE_SECONDS=300 POC03_BILIBILI_MEDIA=hls ./scripts/poc03_stage_b2_run.sh bind bilibili https://space.bilibili.com/2137589551 bilibili-target-2137589551 TEMP_OUTPUT TEMP_STATE TEMP_MEDIA
+exit=0
+binding_state=VERIFIED
+provider_state=OFFLINE
+recording_started=false
+
+host pytest note: 39 tests passed; 10 loopback tests could not bind sockets under the managed host sandbox. The same relevant suite passed inside the network-disabled container, so the host sandbox restriction is not treated as a code pass or failure.
