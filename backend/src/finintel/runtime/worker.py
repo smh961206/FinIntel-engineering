@@ -295,6 +295,20 @@ class TaskWorker:
 
             if guard.revoked.is_set():
                 return await self._finish_revoked(claim)
+            if outcome.state in {TaskState.WAITING_BUDGET, TaskState.WAITING_AUTH}:
+                reason = str(
+                    outcome.result_manifest.get(
+                        "wait_reason",
+                        outcome.state.value.lower(),
+                    )
+                )
+                deferred = await self.runtime.defer_attempt(
+                    claim,
+                    state=outcome.state,
+                    reason=reason,
+                    result_manifest=outcome.result_manifest,
+                )
+                return f"deferred:{deferred.task.state}"
             try:
                 completed = await self.runtime.complete_attempt(
                     claim,

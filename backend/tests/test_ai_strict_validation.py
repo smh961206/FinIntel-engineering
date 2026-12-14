@@ -1,0 +1,190 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from finintel.ai.errors import SchemaValidationError, SemanticValidationError, StrictJSONError
+from finintel.ai.models import (
+    ApprovalSet,
+    PromptAnchor,
+    PromptEnvelope,
+    PromptEvidence,
+    RunMode,
+)
+from finintel.ai.resources import AIResources
+from finintel.ai.strict_json import parse_strict_json
+from finintel.ai.tools import ToolRegistry
+from finintel.ai.validation import OutputValidator, SemanticContext
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def validator() -> OutputValidator:
+    resources = AIResources(ROOT)
+    return OutputValidator(resources, ToolRegistry(resources))
+
+
+def approvals() -> ApprovalSet:
+    return ApprovalSet(
+        task_allowed_tools=frozenset({"resolve_security", "calculate"}),
+        planning_tools=frozenset({"search_web"}),
+        user_authorized_tools=frozenset({"resolve_security", "calculate", "search_web"}),
+        provider_capabilities=frozenset({"knowledge", "compute", "search", "fetch", "financial"}),
+    )
+
+
+def test_strict_json_rejects_duplicate_keys_and_non_finite_numbers() -> None:
+    with pytest.raises(StrictJSONError, match="duplicate"):
+        parse_strict_json('{"x":1,"x":2}')
+    with pytest.raises(StrictJSONError, match="non-finite"):
+        parse_strict_json('{"x":NaN}')
+    with pytest.raises(StrictJSONError, match="non-finite"):
+        parse_strict_json('{"x":1e999}')
+
+
+def test_schema_validator_rejects_extra_fields() -> None:
+    with pytest.raises(SchemaValidationError, match="Additional"):
+        validator().parse(
+            '{"sections":[],"limitations":[],"followups":[],"fabricated":1}',
+            schema_path="schemas/ai/answer.schema.json",
+        )
+
+
+def test_semantic_validator_rejects_fake_anchor() -> None:
+    envelope = PromptEnvelope(
+        task_code="PT-020",
+        mode=RunMode.KNOWLEDGE,
+        as_of=datetime(2026, 1, 2, tzinfo=UTC),
+        knowledge_cutoff=datetime(2026, 1, 1, tzinfo=UTC),
+        payload={"question": "成交量如何？", "retrieval_results": []},
+        anchors=(PromptAnchor(ref="a1", text="成交量需要观察", location={}),),
+    )
+    output = {
+        "sections": [
+            {
+                "heading": "观点",
+                "text": "需要观察成交量",
+                "anchor_refs": ["fake"],
+                "evidence_refs": [],
+                "kind": "creator_statement",
+            }
+        ],
+        "limitations": [],
+        "followups": [],
+    }
+    with pytest.raises(SemanticValidationError, match="unknown_ref"):
+        validator().semantic(
+            "PT-020",
+            output,
+            SemanticContext(
+                envelope=envelope,
+                base_version_ref=None,
+                approvals=approvals(),
+            ),
+            schema_path="schemas/ai/answer.schema.json",
+        )
+
+
+def test_transcript_edits_must_replay_and_preserve_numbers() -> None:
+    envelope = PromptEnvelope(
+        task_code="PT-001",
+        mode=RunMode.PIPELINE,
+        as_of=datetime(2026, 1, 2, tzinfo=UTC),
+        knowledge_cutoff=None,
+        payload={
+            "segments": [
+                {"segment_ref": "s1", "raw_text": "上涨2%。"},
+            ]
+        },
+    )
+    output = {
+        "segments": [
+            {
+                "segment_ref": "s1",
+                "corrected_text": "上涨20%。",
+                "edits": [],
+                "uncertain_terms": [],
+            }
+        ]
+    }
+    with pytest.raises(SemanticValidationError, match="unsupported_numeric_correction"):
+        validator().semantic(
+            "PT-001",
+            output,
+            SemanticContext(envelope=envelope, base_version_ref=None, approvals=approvals()),
+            schema_path="schemas/ai/transcript-correction.schema.json",
+        )
+
+
+def test_verification_rejects_future_and_missing_evidence() -> None:
+    envelope = PromptEnvelope(
+        task_code="PT-009",
+        mode=RunMode.PIPELINE,
+        as_of=datetime(2026, 1, 1, tzinfo=UTC),
+        knowledge_cutoff=datetime(2026, 1, 1, tzinfo=UTC),
+        payload={"claim_ref": "c1", "claim": {"statement": "示例"}, "verification_mode": "as_of"},
+        evidence=(
+            PromptEvidence(
+                ref="ev1",
+                text="事后公告",
+                metadata={"published_at": "2026-01-02T00:00:00Z"},
+            ),
+        ),
+    )
+    output = {
+        "claim_ref": "c1",
+        "mode": "as_of",
+        "verdict": "confirmed",
+        "reason": "公告支持",
+        "supporting_evidence_refs": ["ev1"],
+        "opposing_evidence_refs": [],
+        "limitations": [],
+    }
+    with pytest.raises(SemanticValidationError, match="future_evidence"):
+        validator().semantic(
+            "PT-009",
+            output,
+            SemanticContext(envelope=envelope, base_version_ref=None, approvals=approvals()),
+            schema_path="schemas/ai/verification-result.schema.json",
+        )
+
+
+def test_research_plan_rejects_unregistered_tool() -> None:
+    envelope = PromptEnvelope(
+        task_code="PT-023",
+        mode=RunMode.DEEP,
+        as_of=datetime(2026, 1, 2, tzinfo=UTC),
+        knowledge_cutoff=datetime(2026, 1, 1, tzinfo=UTC),
+        payload={"question": "研究", "scope": {}},
+    )
+    output = {
+        "goal": "研究",
+        "steps": [
+            {
+                "local_key": "q1",
+                "goal": "执行任意代码",
+                "tool_name": "exec_shell",
+                "arguments": {},
+                "depends_on": [],
+            }
+        ],
+        "limitations": [],
+    }
+    with pytest.raises(SemanticValidationError, match="invalid_tool_plan"):
+        validator().semantic(
+            "PT-023",
+            output,
+            SemanticContext(
+                envelope=envelope,
+                base_version_ref=None,
+                approvals=ApprovalSet(
+                    task_allowed_tools=frozenset(),
+                    planning_tools=frozenset({"search_web"}),
+                    user_authorized_tools=frozenset({"search_web"}),
+                    provider_capabilities=frozenset({"search", "fetch"}),
+                ),
+            ),
+            schema_path="schemas/ai/research-plan.schema.json",
+        )

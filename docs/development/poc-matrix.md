@@ -24,22 +24,22 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | DB-06 | 持久任务 | POC-02, M0-04 | PASS（真实 PG17 + Procrastinate 3.12.0，覆盖 outbox 崩溃窗口、丢失 job 与幂等结果） |
 | DB-07 | SSE排序 | M0-04 | PASS（真实 PG17 并发提交、断线重放、游标过期与 epoch reset） |
 | DB-08 | 媒体依赖 | M2-04 | NOT_RUN |
-| DB-09 | 预算并发 | M0-06 | NOT_RUN |
+| DB-09 | 预算并发 | M0-06 | PASS（真实 PG17，50 路跨两个独立 DB engine） |
 | DB-10 | 中文检索 | POC-06, M4-01 | NOT_RUN |
 | DB-11 | 备份恢复 | M5-01 | NOT_RUN |
 | DB-12 | 最小权限 | M0-02 | NOT_RUN |
 | AI-01 | Provider能力/价格 | POC-04 | NOT_RUN |
 | AI-02 | ASR与校对 | POC-04, M1-03 | NOT_RUN |
 | AI-03 | OCR/Vision | POC-04, M2-03 | NOT_RUN |
-| AI-04 | Prompt编译发布 | M0-06, M3-01 | NOT_RUN |
-| AI-05 | Schema及语义验证 | M0-06, M3-01 | NOT_RUN |
+| AI-04 | Prompt编译发布 | M0-06, M3-01 | PASS（M0-06 离线；M3-01 UI/真实样本仍待） |
+| AI-05 | Schema及语义验证 | M0-06, M3-01 | PASS（M0-06 32 Schema/领域语义；M3-01 业务样本仍待） |
 | AI-06 | 时间轴乱序 | M1-04, M3-02 | NOT_RUN |
 | AI-07 | 工具权限/注入 | POC-07, M3-03 | NOT_RUN |
 | AI-08 | 核验时点 | POC-07, M3-03 | NOT_RUN |
 | AI-09 | 金融数据及计算 | POC-07, M3-03, M3-04 | NOT_RUN |
 | AI-10 | RAG/Embedding | POC-06, M4-01 | NOT_RUN |
 | AI-11 | 深研恢复取消 | M4-02 | NOT_RUN |
-| AI-12 | 预算对账 | M0-06 | NOT_RUN |
+| AI-12 | 预算对账 | M0-06 | PASS（Fake/PG17 预算控制；真实供应商账单对账仍待 POC-04） |
 | AI-13 | 5路全链路/迟到日报 | M3-04, M5-03 | NOT_RUN |
 | AI-14 | A/B真实评测 | M3-01 | NOT_RUN |
 | FLOW-01 | PG/队列迁移 | POC-02, M0-02 | NOT_RUN |
@@ -47,7 +47,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | FLOW-03 | Lease/Fence | POC-02, M0-04 | PASS（真实 Worker SIGKILL、租约过期、旧结果拒绝） |
 | FLOW-04 | 实时隔离 | POC-04, M1-03 | NOT_RUN |
 | FLOW-05 | DAG动态依赖 | M1-04 | NOT_RUN |
-| FLOW-06 | 预算/unknown | M0-06 | NOT_RUN |
+| FLOW-06 | 预算/unknown | M0-06 | PASS（真实 PG17、Worker SIGKILL、unknown 不释放） |
 | FLOW-07 | 暂停取消重跑 | M4-02 | NOT_RUN |
 | FLOW-08 | 定时补跑 | M4-03 | NOT_RUN |
 | FLOW-09 | OpenAPI/类型 | M0-05 | NOT_RUN |

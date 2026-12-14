@@ -608,6 +608,61 @@ class TaskRuntime:
             await uow.commit()
             return TaskView(task=task, attempt_no=claim.attempt_no)
 
+    async def defer_attempt(
+        self,
+        claim: ClaimedAttempt,
+        *,
+        state: TaskState,
+        reason: str,
+        result_manifest: dict[str, object] | None = None,
+    ) -> TaskView:
+        """Release the worker slot for a wait state without treating it as failure."""
+        if state not in {TaskState.WAITING_BUDGET, TaskState.WAITING_AUTH}:
+            raise InvalidTaskTransition("defer_attempt only supports budget or auth waits")
+        async with UnitOfWork(self.database.session_factory) as uow:
+            task = await self._lock_task(uow.session, claim.task_id)
+            attempt = await uow.session.scalar(
+                select(TaskAttempt)
+                .where(
+                    TaskAttempt.id == claim.attempt_id,
+                    TaskAttempt.task_id == claim.task_id,
+                )
+                .with_for_update()
+            )
+            await self._require_attempt_authority(uow.session, task, attempt, claim)
+            assert task is not None
+            assert attempt is not None
+            ensure_task_transition(task.state, state)
+            ensure_attempt_transition(attempt.state, AttemptState.ABORTED)
+            task.state = state.value
+            task.control_reason = reason
+            task.progress = None
+            task.updated_at = datetime.now(UTC)
+            task.revision += 1
+            task.result_manifest = {
+                **(result_manifest or {}),
+                "wait_reason": reason,
+                "published_by_fence": claim.fence,
+            }
+            attempt.state = AttemptState.ABORTED.value
+            attempt.ended_at = datetime.now(UTC)
+            attempt.error = {
+                "code": reason,
+                "reason": state.value,
+                "retryable": True,
+                "side_effect_state": "none",
+            }
+            await uow.flush()
+            await self._append_task_event(
+                uow.session,
+                task,
+                EventTopic.TASK_UPDATED,
+                attempt_no=claim.attempt_no,
+                reason=reason,
+            )
+            await uow.commit()
+            return TaskView(task=task, attempt_no=claim.attempt_no)
+
     async def complete_attempt(
         self,
         claim: ClaimedAttempt,
@@ -1094,6 +1149,8 @@ class TaskRuntime:
                                 (
                                     TaskState.PENDING.value,
                                     TaskState.WAITING_DEPENDENCY.value,
+                                    TaskState.WAITING_BUDGET.value,
+                                    TaskState.WAITING_AUTH.value,
                                     TaskState.RETRY_WAITING.value,
                                 )
                             ),
