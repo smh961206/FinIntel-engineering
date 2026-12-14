@@ -1,0 +1,32 @@
+{
+  "adr": "ADR-023",
+  "status": "offline_pass_real_pending",
+  "chromium_used_for_web_enter": false,
+  "publication_acquisition_chromium": true,
+  "publication_network_modes": {
+    "bilibili": "browser_context_request",
+    "douyin": "page_response_interception"
+  },
+  "cookie_source": "encrypted_storage_state_in_memory",
+  "a_bogus": "local_pure_python",
+  "signer_source": {
+    "repository": "https://github.com/ihmily/DouyinLiveRecorder",
+    "commit": "add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a",
+    "file": "src/ab_sign.py",
+    "sha256": "3bae4e46e405206357107c15a516f305c635de2b49dff145d41643d5e8e8ad68",
+    "license": "MIT"
+  },
+  "checks": {
+    "ruff": "pass",
+    "ruff_format": "pass",
+    "mypy_strict": "pass",
+    "final_design_static_validation": "pass",
+    "pytest": {
+      "passed": 136,
+      "skipped": 5,
+      "subtests_passed": 15,
+      "skip_reason": "local Playwright Chromium unavailable for existing tests"
+    }
+  },
+  "real_platform_validation": "not_run_authorization_required"
+}

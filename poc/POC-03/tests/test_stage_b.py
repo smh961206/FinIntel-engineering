@@ -23,12 +23,31 @@ def test_bilibili_creator_summary_uses_real_response_shape() -> None:
     meter.json_documents["/x/space/wbi/article"] = {
         "data": {"articles": [{"id": 42, "title": "fixture article", "publish_time": 1}]}
     }
+    meter.json_documents["/x/polymer/web-dynamic/v1/opus/feed/space"] = {
+        "data": {
+            "items": [
+                {
+                    "opus_id": "opus-fixture",
+                    "type": "DYNAMIC_TYPE_DRAW",
+                    "modules": {
+                        "module_dynamic": {
+                            "major": {
+                                "type": "MAJOR_TYPE_OPUS",
+                                "opus": {"pics": [{"url": "https://i0.hdslb.com/a.jpg"}]},
+                            }
+                        }
+                    },
+                }
+            ]
+        }
+    }
 
     summary = stage_b._bilibili_creator_summary(meter)
 
     assert summary["identity_label"] == "fixture creator"
     assert summary["live"]["state"] == "UNKNOWN"
     assert summary["recent_publications"][0]["publication_id"] == "BV1fixture"
+    assert summary["recent_opus"][0]["publication_id"] == "opus-fixture"
 
 
 def test_douyin_creator_summary_merges_paginated_posts() -> None:

@@ -6,6 +6,10 @@
 > `POST /api/v1/session/login`、`POST /api/v1/session/logout`。其余 OpenAPI 路径仍是契约，
 > 未注册路由返回明确 404，不返回伪造业务成功。SSE 认证与断线集成属于 M0-04。
 
+> ADR-021：正式 `credentials` 与 `auth-sessions` 必须表达“有效登录态直接复用，缺失/
+> 过期才扫码”。接口、Collector 单飞授权和数据库凭证角色尚未实现；M1-01 必须先更新并
+> 评审 OpenAPI/DTO、生成 TS 类型，再写后端路由和 UI。
+
 `openapi.yaml` 使用 OpenAPI 3.1.1，base `/api/v1`；`api-endpoints.md` 是生成的操作清单。定义所有核心功能域的首轮接口，供应商特定返回、文档 kind-specific payload 以及工作流详细 DTO 待后续实际实现补齐。本文件不宣称服务已存在。TypeScript 客户端建议 `openapi-typescript` + 类型化 fetch wrapper，版本/生成行为需 POC；CI 比对生成差异，不能把 Python ORM 暴露为 API。
 
 ## 公共规则
@@ -48,6 +52,26 @@ Content-Type: application/json
 202 表示 durable task 已创建；Location 指向 `/api/v1/tasks/{id}`。客户端通过 task.result_resource_url / research id 查询研究详情；SSE 负责实时提醒，不是唯一存储。mode/scope/cutoff 在服务端冻结，客户端不能传任意工具/API 参数。knowledge 模式仍可能使用已配置云 LLM 生成，禁止联网搜索和专业数据工具。
 
 ## 媒体访问
+
+### 直播房间绑定待实施契约（ADR-025）
+
+`Account` 响应在 M1-01 实现时须增加只读自动绑定字段：
+
+```text
+room_id                 B站标准房间号，其他平台为空
+web_rid                 抖音长期直播标识，其他平台为空
+room_binding_state      UNRESOLVED | RESOLVING | VERIFIED |
+                        UNKNOWN | INVALID | CONFLICT
+room_id_source          BILIBILI_PROFILE_API | DOUYIN_PROFILE
+room_checked_at
+room_error_code
+room_binding_revision
+```
+
+不提供人工房间号 PATCH。M1-01 只提供
+`POST /api/v1/accounts/{account_id}/room-binding/refresh` 触发持久自动解析，并使用
+`If-Match` 与幂等键。解析失败不得回滚平台账号。上述字段尚未进入当前 `openapi.yaml`，
+不得宣称接口已实现。详细语义见 `docs/architecture/live-room-binding-v2.md`。
 
 `GET /media/{media_id}/file` 支持 Range 200/206/416；仅在有效授权、媒体 READY、路径归属于 data root 且非 symlink escape 时提供；Nginx internal location 或受控文件流。HLS playlist 只能引用服务器生成的媒体 segment ID，`/media/{media_id}/segments/{segment_id}` 验证归属及状态；禁止任意文件名。流开始先获取短时 reader hold，续期及结束释放；清理流程必须协调 hold；expired=410，missing 明确区分。导出任务冻结选择，已清理原媒体列入 missing_media_ids，不因缺文件伪称完整。下载文件名安全编码，限制 Range 与体积、并发；不公开真实磁盘目录。
 

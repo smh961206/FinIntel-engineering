@@ -1,0 +1,47 @@
+{
+  "task": "POC-03",
+  "scope": "offline_session_reuse_and_on_demand_qr",
+  "real_platform_access": false,
+  "real_credentials_used": false,
+  "session_behavior": {
+    "valid_stored_state_reused_without_qr": "passed",
+    "missing_state_qr_then_encrypted_save": "passed",
+    "expired_state_qr_then_atomic_replace": "passed",
+    "failed_qr_preserves_previous_state": "passed",
+    "post_scan_validation_failure_restores_previous_state": "passed",
+    "transient_network_error_does_not_trigger_qr": "passed",
+    "unreadable_state_qr_recovery": "passed",
+    "per_credential_lock": "passed_offline",
+    "b2_auto_login_callback": "passed",
+    "b3_auto_login_callback": "passed",
+    "concurrent_bootstrap_uses_one_qr_flow": "passed"
+  },
+  "checks": {
+    "ruff": {
+      "exit_code": 0,
+      "result": "all_checks_passed"
+    },
+    "ruff_format": {
+      "exit_code": 0,
+      "result": "42_files_formatted"
+    },
+    "mypy": {
+      "exit_code": 0,
+      "result": "no_issues_in_42_source_files"
+    },
+    "pytest": {
+      "exit_code": 0,
+      "result": "128_passed_5_skipped_15_subtests",
+      "duration_s": 27.91
+    }
+  },
+  "skipped": {
+    "count": 5,
+    "reason": "host_playwright_chromium_unavailable"
+  },
+  "limitations": [
+    "No real Bilibili or Douyin login/data request was executed in this validation.",
+    "Real natural session expiry and reauthorization remain unverified in this increment.",
+    "Formal product credential revision/CAS and web login UI remain for M1-01."
+  ]
+}

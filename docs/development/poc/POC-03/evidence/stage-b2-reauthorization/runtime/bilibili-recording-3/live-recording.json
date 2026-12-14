@@ -1,0 +1,238 @@
+{
+  "audio_tasks": [],
+  "audio_worker_errors": [],
+  "capture_cleanup": {
+    "delete_after_hours": 24,
+    "media_root": "/media/capture-20261213T180017Z-6df13f23",
+    "policy": "retain_local_media_for_24_hours_after_user_review"
+  },
+  "checks": {
+    "at_least_two_video_segments": false,
+    "audio_16khz_mono_pcm16": false,
+    "audio_regular_30s_segments": false,
+    "audio_worker_errors_absent": true,
+    "ffmpeg_transport_exit_ok": false,
+    "media_bytes_match_relay": false,
+    "segmenter_exit_code_zero": false,
+    "single_local_ffmpeg_upstream": true,
+    "spool_six_second_boundaries": false,
+    "video_keyframes_and_full_decode": false,
+    "video_stream_copy_60s_boundaries": false
+  },
+  "completed_at": "2026-12-13T18:00:18.510690+00:00",
+  "controlled_duration_stop": false,
+  "elapsed_s": 0.5409257079991221,
+  "external_asr_called": false,
+  "ffmpeg_exit_code": 187,
+  "platform_source_host": "d1--cn-gotcha04.bilivideo.com",
+  "recording_duration_limit_s": 180,
+  "remote_media_url_logged": false,
+  "request_budget": {
+    "approval_reference": "user-confirmed-stage-b2-independent-20261214",
+    "authorization_id": "poc03-b2-independent-bilibili-20261214",
+    "events": [
+      {
+        "category": "media",
+        "created_at": 1797184818.208721,
+        "decision": "DENIED",
+        "host": "18803b4d1109f2c02fdf2e62a7e4cc5d.v.smtcdns.net",
+        "reason": "target_not_allowed",
+        "request_fingerprint": "e8b5fe737ce91450a017eee811029914c9239a8b1dfa84a4754157259d7c2bc2"
+      },
+      {
+        "category": "media",
+        "created_at": 1797184818.0035572,
+        "decision": "AUTHORIZED",
+        "host": "d1--cn-gotcha04.bilivideo.com",
+        "reason": "reserved",
+        "request_fingerprint": "a8a5320e828c6d330a8bef20006fc17bccdaef45101f8954fb4b63083867376a"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797184817.7808673,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "media",
+        "created_at": 1797184314.915336,
+        "decision": "AUTHORIZED",
+        "host": "d1--cn-gotcha09.bilivideo.com",
+        "reason": "reserved",
+        "request_fingerprint": "c220e1d3eeae0527b2301acb27023a5d8690d5331948f89253a77a247a8fdda0"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797184314.7166727,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797184208.7914631,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797184207.3569272,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797184205.9652245,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797184204.764837,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797184149.5660617,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797184148.3894422,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797184147.2890701,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "media",
+        "created_at": 1797184110.6836133,
+        "decision": "DENIED",
+        "host": "d1--cn-gotcha04.bilivideo.com",
+        "reason": "target_not_allowed",
+        "request_fingerprint": "4411c1bfb8c32386994ab8ca6992fd979dcda50c810f2d92eebddc01b88de7a8"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797184109.7806857,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "media",
+        "created_at": 1797183883.5291424,
+        "decision": "DENIED",
+        "host": "d1--cn-gotcha09.bilivideo.com",
+        "reason": "target_not_allowed",
+        "request_fingerprint": "bf0b92d64b0cc0a77a3b25e30f4758e828922ea764503bf9396742cc037c9c4d"
+      },
+      {
+        "category": "business_api",
+        "created_at": 1797183883.4183824,
+        "decision": "AUTHORIZED",
+        "host": "api.live.bilibili.com",
+        "reason": "reserved",
+        "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797183837.1359482,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797183836.5207415,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797183836.5047848,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      },
+      {
+        "category": "static_resource",
+        "created_at": 1797183835.4224262,
+        "decision": "DENIED",
+        "host": "data.bilibili.com",
+        "reason": "method_not_allowed",
+        "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+      }
+    ],
+    "limits": {
+      "business_requests": 100,
+      "login_requests": 150,
+      "media_bytes": 536870912,
+      "media_requests": 300,
+      "navigation_requests": 30,
+      "static_requests": 500,
+      "total_requests": 1080
+    },
+    "revoked": false,
+    "usage": {
+      "business_requests": 32,
+      "login_requests": 0,
+      "media_bytes": 40894464,
+      "media_requests": 2,
+      "navigation_requests": 2,
+      "static_requests": 28,
+      "total_requests": 64
+    },
+    "valid_from": 1797183805.0,
+    "valid_until": 1797187405.0
+  },
+  "segmenter_exit_code": null,
+  "single_upstream": {
+    "accepted_loopback_connections": 1,
+    "bytes_transmitted": 0,
+    "completed_loopback_connections": 0,
+    "error_type": "target_not_allowed",
+    "media_byte_limit_reached": false,
+    "redirect_count": 0,
+    "remote_media_url_logged": false,
+    "remote_requests": 1,
+    "single_upstream_ok": true,
+    "source_host": "d1--cn-gotcha04.bilivideo.com"
+  },
+  "source_capture": {
+    "file_name": "capture.mkv",
+    "sha256": null,
+    "size_bytes": 0
+  },
+  "spool_segments": [],
+  "status": "FAIL",
+  "video_segments": []
+}

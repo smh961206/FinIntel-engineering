@@ -183,11 +183,11 @@ def build_platform_matrix(platform: Platform) -> CapabilityMatrix:
             [
                 _row(
                     platform,
-                    "video_parts_and_subtitles",
+                    "video_parts",
                     MatrixStatus.BLOCKED,
                     EvidenceScope.REAL_AUTH_REQUIRED,
                     ("poc/POC-03/tests/test_adapters.py",),
-                    (*blocked, "Fake分P/字幕规范化通过，真实可得性未测试。"),
+                    (*blocked, "Fake 分 P 规范化通过，真实可得性未测试。"),
                 ),
                 _row(
                     platform,
@@ -212,11 +212,11 @@ def build_platform_matrix(platform: Platform) -> CapabilityMatrix:
                 ),
                 _row(
                     platform,
-                    "article_and_video_parts_subtitles",
+                    "article_and_video_parts",
                     MatrixStatus.NOT_TESTED,
                     EvidenceScope.REAL_AUTH_REQUIRED,
                     ("docs/development/poc/POC-03/real-authorization-checklist.md",),
-                    ("不得假设抖音提供与B站相同的文章、分P或字幕能力。",),
+                    ("不得假设抖音提供与B站相同的文章或分 P 能力。",),
                 ),
             ]
         )

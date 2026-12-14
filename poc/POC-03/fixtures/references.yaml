@@ -24,3 +24,95 @@ repositories:
       - production_dependency_reuse
       - automatic_follow_or_write
       - sqlite_persistence
+supplemental_repositories:
+  - key: smh_douyin_live_recorder
+    url: https://github.com/smh961206/DouyinLiveRecorder
+    default_branch: master
+    commit: f731dd283fa3035695d809e9829a56c90ac959af
+    license: MIT
+    copyright: "Copyright (c) 2025 Hmily"
+    reuse_gate: audited_adapted_code
+    notice: THIRD_PARTY_NOTICES.md
+    requested_by: user_2026-12-14
+    observed_files:
+      - src/spider.py
+      - src/stream.py
+      - src/room.py
+      - src/ab_sign.py
+      - src/douyin_profile.py
+      - src/douyin_updates.py
+      - src/douyin_browser_posts.mjs
+      - src/bilibili_updates.py
+      - src/bilibili_network.py
+    bilibili_reference_files:
+      - src/spider.py
+      - src/stream.py
+      - src/bilibili_network.py
+    blocked_patterns:
+      - blind_source_copy
+      - hardcoded_cookie
+      - disabled_tls_verification
+      - shell_string_execution
+      - swallowed_platform_exception_to_empty_identity
+    adapted_files:
+      - source: src/ab_sign.py
+        source_sha256: 3bae4e46e405206357107c15a516f305c635de2b49dff145d41643d5e8e8ad68
+        destination: poc/POC-03/finintel_poc03/douyin_ab_sign.py
+  - key: bilibili_api_collect_docs
+    url: https://github.com/SocialSisterYi/bilibili-API-collect
+    commit: cfc5fddcc8a94b74d91970bb5b4eaeb349addc47
+    license: CC-BY-NC-4.0
+    reuse_gate: documentation_reference_only
+    source_copy_blocked: true
+    observed_files:
+      - docs/opus/detail.md
+      - docs/opus/features.md
+      - docs/dynamic/dynamic_enum.md
+  - key: gallery_dl_bilibili_reference
+    url: https://github.com/mikf/gallery-dl
+    commit: 6eef3e3495d1f232d7d9bcfd75078e2d096dce68
+    license: GPL-2.0
+    reuse_gate: logic_reference_only
+    source_copy_blocked: true
+    observed_files:
+      - gallery_dl/extractor/bilibili.py
+    observed_behavior:
+      - opus_feed_space_host_mid
+      - opus_feed_space_offset_last_opus_id
+      - opus_feed_space_has_more
+  - key: yutto_bilibili_space_video_reference
+    url: https://github.com/yutto-dev/yutto
+    commit: 2d71f615972a2f584f11eaad5e7cd0e07f53e2d1
+    license: GPL-3.0
+    reuse_gate: logic_reference_only
+    source_copy_blocked: true
+    observed_files:
+      - src/yutto/api/space.py
+    observed_behavior:
+      - space_wbi_arc_search
+      - space_video_page_number_and_size
+      - wbi_signed_browser_request_required
+  - key: f2_douyin_live_identity_reference
+    url: https://github.com/Johnserf-Seed/f2
+    commit: f6be8c0ffba9a127075bbeafe4838716650b6325
+    license: Apache-2.0
+    reuse_gate: logic_reference_only
+    source_copy_blocked: true
+    observed_files:
+      - f2/apps/douyin/handler.py
+      - f2/apps/douyin/filter.py
+    observed_behavior:
+      - webcast_id_is_long_term_live_id
+      - room_id_is_per_live_session
+      - web_enter_uses_web_rid
+  - key: maxhub_sec_uid_live_reference
+    url: https://github.com/XieWxx/maxhub-api-skills
+    default_branch: main
+    license: documentation_reference_no_runtime_dependency
+    reuse_gate: documentation_reference_only
+    source_copy_blocked: true
+    observed_files:
+      - maxhub-douyin/references/live.md
+    observed_behavior:
+      - sec_uid_can_return_webcast_id
+      - third_party_paid_service_not_core_dependency

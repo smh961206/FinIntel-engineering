@@ -12,4 +12,9 @@
 - 优先使用 `stream_url.hls_pull_url_map`，同时暴露 `stream_url.flv_pull_url`。
 - 质量不可用时按质量索引回退相邻流。
 
-本项目未复制该仓库源码、依赖或实现代码。POC 使用独立 Playwright 请求观察和预算下载器实现，实际抖音页面请求返回官方 FLV 主机 `pull-flv-f13/f26.douyinliving.com`。
+本历史阶段未复制该仓库源码、依赖或实现代码，使用独立 Playwright 请求观察器；实际抖音页面
+请求返回官方 FLV 主机 `pull-flv-f13/f26.douyinliving.com`。
+
+ADR-023 后续仅将固定 commit 的 `src/ab_sign.py` 作为 MIT 许可源码参考，改写为使用
+`cryptography` SM3 的本地纯函数；变更和原文哈希见 `THIRD_PARTY_NOTICES.md`。Chromium
+页面截获路径已停止作为运行实现。

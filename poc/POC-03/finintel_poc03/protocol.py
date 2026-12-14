@@ -27,9 +27,20 @@ class PlatformAdapter(Protocol):
 
     async def resolve_creator(self, url: str) -> CreatorProfile: ...
 
-    async def get_live_status(self, account_id: str, room_id: str) -> LiveSnapshot: ...
+    async def get_live_status(
+        self,
+        account_id: str,
+        *,
+        room_id: str | None = None,
+        web_rid: str | None = None,
+    ) -> LiveSnapshot: ...
 
-    async def resolve_live_media(self, room_id: str) -> MediaDescriptor: ...
+    async def resolve_live_media(
+        self,
+        *,
+        room_id: str | None = None,
+        web_rid: str | None = None,
+    ) -> MediaDescriptor: ...
 
     async def list_publications(
         self,

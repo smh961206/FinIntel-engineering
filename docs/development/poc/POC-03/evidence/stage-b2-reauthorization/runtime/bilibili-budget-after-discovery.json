@@ -1,0 +1,187 @@
+{
+  "approval_reference": "user-confirmed-stage-b2-independent-20261214",
+  "authorization_id": "poc03-b2-independent-bilibili-20261214",
+  "events": [
+    {
+      "category": "media",
+      "created_at": 1797183883.5291424,
+      "decision": "DENIED",
+      "host": "d1--cn-gotcha09.bilivideo.com",
+      "reason": "target_not_allowed",
+      "request_fingerprint": "bf0b92d64b0cc0a77a3b25e30f4758e828922ea764503bf9396742cc037c9c4d"
+    },
+    {
+      "category": "business_api",
+      "created_at": 1797183883.4183824,
+      "decision": "AUTHORIZED",
+      "host": "api.live.bilibili.com",
+      "reason": "reserved",
+      "request_fingerprint": "d4223ceb8a5bfd56d4559509c7ae01402a24fc9cf92668799b7abc2bf8383783"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183837.1359482,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183836.5207415,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183836.5047848,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183835.4224262,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183834.479329,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183834.4533544,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183834.4076116,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183832.1295023,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183831.5045385,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183831.4033995,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183831.2050714,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183831.126744,
+      "decision": "DENIED",
+      "host": "data.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "37328272387a3b53bb6dca12c6a7ea4c62426e1a1906981cc91b9acc8987e450"
+    },
+    {
+      "category": "business_api",
+      "created_at": 1797183831.1063938,
+      "decision": "DENIED",
+      "host": "api.bilibili.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "6d94f9243a21f6bd951b7681159728a80db2f104c3a828ffe37c73b695419e8e"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183831.089146,
+      "decision": "DENIED",
+      "host": "dn-staticdown.qbox.me",
+      "reason": "target_not_allowed",
+      "request_fingerprint": "326b463e663847862a40c4f7415b53e72ea3828c7991089e190c7848991b30dd"
+    },
+    {
+      "category": "unknown",
+      "created_at": 1797183831.063473,
+      "decision": "DENIED",
+      "host": "security.bilibili.com",
+      "reason": "target_not_allowed",
+      "request_fingerprint": "7c25a76a79a6231b353a0a081e62b51a9f8ca12f79cd52a2d2d98f5d86e7530a"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183831.0309963,
+      "decision": "DENIED",
+      "host": "static.geetest.com",
+      "reason": "target_not_allowed",
+      "request_fingerprint": "2e4a4eede5d9fddc187db90e55eaf5c9684f96f6fb71f39f52e6e4578661317b"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183831.018804,
+      "decision": "DENIED",
+      "host": "api.geetest.com",
+      "reason": "target_not_allowed",
+      "request_fingerprint": "6df7ecbd27e1d8730503b6f69a04b138f1811d869d94b87a3d57a87538032ac5"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183830.999655,
+      "decision": "DENIED",
+      "host": "api.geetest.com",
+      "reason": "target_not_allowed",
+      "request_fingerprint": "6df7ecbd27e1d8730503b6f69a04b138f1811d869d94b87a3d57a87538032ac5"
+    }
+  ],
+  "limits": {
+    "business_requests": 100,
+    "login_requests": 150,
+    "media_bytes": 536870912,
+    "media_requests": 300,
+    "navigation_requests": 30,
+    "static_requests": 500,
+    "total_requests": 1080
+  },
+  "revoked": false,
+  "usage": {
+    "business_requests": 22,
+    "login_requests": 0,
+    "media_bytes": 0,
+    "media_requests": 0,
+    "navigation_requests": 2,
+    "static_requests": 28,
+    "total_requests": 52
+  },
+  "valid_from": 1797183805.0,
+  "valid_until": 1797187405.0
+}

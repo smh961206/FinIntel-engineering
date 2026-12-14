@@ -49,17 +49,32 @@
 
 共同授权清单：`real-authorization-checklist-stage-b2-b3.md`
 
+### 固定采集通道
+
+- 抖音：Playwright 从加密 Storage State 打开授权主页，由页面触发作品列表和详情请求；
+  Adapter 只截取 `/aweme/v1/web/aweme/post/`、`/aweme/v1/web/aweme/detail/` 和
+  `/aweme/v1/web/user/profile/other/` 的 2xx JSON，不把推荐卡或 DOM 文本当作品。
+- B站：使用同一加密会话直接请求 `api.bilibili.com/x/space/wbi/arc/search` 获取投稿
+  视频、`/x/polymer/web-dynamic/v1/opus/feed/space` 获取投稿图文；视频详情和分 P 通过
+  view API 获取，全部 Opus 通过 detail API 获取并按 ADR-024 归一为图文，不依赖 DOM
+  解析。平台字幕能力已按 ADR-019 移除。
+- 两条通道均输出统一作品 DTO、身份核对、游标、采集时间和错误语义；业务层和正式产品
+  只通过 PlatformAdapter 访问，不直接读取 Cookie 或拼装平台请求。
+
 ### B站
 
+- 验证投稿视频 WBI `pn/ps` 分页，以及投稿图文 `has_more` +
+  `offset=last opus_id`；失败不推进各自游标。
 - 最近作品与分页、置顶、失败不推进游标。
-- 分 P、CID、字幕列表、字幕正文及不可用原因。
+- 验证首方 view API 的分 P、CID 及不可用原因。
 - 最多 2 篇适用文章和内嵌图片顺序。
 
 ### 抖音
 
 - 最近作品与 3 页以上分页、置顶、增量游标和重复扫描幂等。
+- 验证只接受主页触发的三个精确作品 JSON 路径，忽略推荐流、遥测和无关 JSON。
 - 最多 2 条图文、2 篇适用文章及图片顺序。
-- 对适用视频解析分 P/字幕能力；不支持则明确记录。
+- 对适用视频解析分 P 能力；不支持则明确记录。平台字幕不在采集范围。
 
 ### 授权失效
 

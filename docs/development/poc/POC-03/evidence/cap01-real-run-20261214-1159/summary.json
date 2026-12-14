@@ -1,0 +1,40 @@
+{
+  "approval_reference": "cap01-user-20261214-1159",
+  "status": "PASS_FOR_REVOCATION_AND_REAUTH_SCOPE",
+  "platforms": {
+    "bilibili": {
+      "login": "AUTHORIZED",
+      "target_uid": "2137589551",
+      "login_account_uid": "260295435",
+      "storage_state_encrypted": true,
+      "new_container_auth": "VALID",
+      "revoked_auth": "AUTH_EXPIRED",
+      "revoked_bind_provider_state": "UNKNOWN",
+      "requires_rescan": true,
+      "reauth_auth": "VALID"
+    },
+    "douyin": {
+      "login": "AUTHORIZED",
+      "target_identity_label": "李大霄",
+      "current_user_profile_observed": true,
+      "storage_state_encrypted": true,
+      "new_container_auth": "VALID",
+      "revoked_auth": "AUTH_EXPIRED",
+      "revoked_bind_provider_state": "UNKNOWN",
+      "requires_rescan": true,
+      "reauth_auth": "VALID"
+    }
+  },
+  "secret_checks": {
+    "storage_state_mode": "0600",
+    "key_mode": "0600",
+    "qr_files_remaining": 0,
+    "sensitive_patterns_found": 0,
+    "credential_values_logged": false
+  },
+  "limitations": [
+    "Natural elapsed expiry was not separately awaited; the revoked stale-session path exercises AUTH_EXPIRED.",
+    "Real 403 permission-denied remains for CAP-11/AT-018.",
+    "Credential revision/CAS for stale concurrent writers remains product M1 work."
+  ]
+}

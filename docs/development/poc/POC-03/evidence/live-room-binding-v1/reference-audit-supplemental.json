@@ -1,0 +1,37 @@
+{
+  "dependency_reuse": false,
+  "result": "PASS_WITH_COPY_BLOCKED",
+  "source_copied": false,
+  "supplemental_repositories": [
+    {
+      "blocked_patterns": [
+        "blind_source_copy",
+        "hardcoded_cookie",
+        "disabled_tls_verification",
+        "shell_string_execution",
+        "unaudited_ab_sign_reuse",
+        "swallowed_platform_exception_to_empty_identity"
+      ],
+      "bilibili_reference_files": [
+        "src/spider.py",
+        "src/stream.py",
+        "src/bilibili_network.py"
+      ],
+      "commit": "f731dd283fa3035695d809e9829a56c90ac959af",
+      "copyright": "Copyright (c) 2025 Hmily",
+      "default_branch": "master",
+      "key": "smh_douyin_live_recorder",
+      "license": "MIT",
+      "observed_files": [
+        "src/spider.py",
+        "src/stream.py",
+        "src/room.py",
+        "src/ab_sign.py",
+        "src/bilibili_network.py"
+      ],
+      "requested_by": "user_2026-12-14",
+      "reuse_gate": "reference_only",
+      "url": "https://github.com/smh961206/DouyinLiveRecorder"
+    }
+  ]
+}

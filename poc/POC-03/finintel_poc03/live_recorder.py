@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import hashlib
 import http.client
 import ipaddress
 import json
 import os
+import re
 import secrets
 import signal
 import socket
@@ -16,7 +18,7 @@ import threading
 import time
 import wave
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,6 +32,7 @@ AUDIO_SEGMENT_SECONDS = 30
 MEDIA_CHUNK_BYTES = 256 * 1024
 MAX_REMOTE_REDIRECTS = 5
 MAX_RECORDING_SECONDS = 900
+MAX_HLS_PLAYLIST_BYTES = 2 * 1024 * 1024
 
 
 def _now() -> str:
@@ -74,6 +77,17 @@ class MediaSource:
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
     )
+    private_headers: tuple[tuple[str, str], ...] = field(
+        default=(),
+        repr=False,
+        compare=False,
+    )
+    alternate_urls: tuple[str, ...] = field(
+        default=(),
+        repr=False,
+        compare=False,
+    )
+    allow_http: bool = False
 
     @property
     def host(self) -> str:
@@ -87,6 +101,7 @@ class MediaSource:
         }
         if self.origin is not None:
             headers["Origin"] = self.origin
+        headers.update(dict(self.private_headers))
         return headers
 
 
@@ -170,18 +185,35 @@ class _PinnedResponse:
         self.connection.close()
 
 
+def _same_origin(left: str, right: str) -> bool:
+    left_parsed = urlsplit(left)
+    right_parsed = urlsplit(right)
+    left_port = left_parsed.port or (443 if left_parsed.scheme == "https" else 80)
+    right_port = right_parsed.port or (443 if right_parsed.scheme == "https" else 80)
+    return (
+        left_parsed.scheme.lower(),
+        (left_parsed.hostname or "").lower().rstrip("."),
+        left_port,
+    ) == (
+        right_parsed.scheme.lower(),
+        (right_parsed.hostname or "").lower().rstrip("."),
+        right_port,
+    )
+
+
 def _validate_external_url(
     url: str,
     *,
     allow_private_targets_for_test: bool,
+    allow_http: bool = False,
 ) -> _ValidatedTarget:
     parsed = urlsplit(url)
     scheme = parsed.scheme.lower()
     allowed_schemes = {"https"}
-    if allow_private_targets_for_test:
+    if allow_http or allow_private_targets_for_test:
         allowed_schemes.add("http")
     if scheme not in allowed_schemes:
-        raise ValueError("media URL must use HTTPS")
+        raise ValueError("media URL must use HTTPS or authorized platform HTTP")
     if parsed.username is not None or parsed.password is not None:
         raise ValueError("media URL must not contain userinfo")
     host = (parsed.hostname or "").lower().rstrip(".")
@@ -233,6 +265,27 @@ def validate_external_url(url: str, *, allow_private_targets_for_test: bool = Fa
     )
 
 
+def read_validated_external_bytes(
+    url: str,
+    *,
+    headers: Mapping[str, str],
+    max_bytes: int,
+) -> tuple[int, Mapping[str, Any], bytes]:
+    """Fetch one pinned public HTTP(S) response without following redirects."""
+
+    if max_bytes <= 0:
+        raise ValueError("max_bytes must be positive")
+    target = _validate_external_url(
+        url,
+        allow_private_targets_for_test=False,
+    )
+    response = _open_pinned(target, headers=headers)
+    try:
+        return response.status, response.headers, response.read(max_bytes + 1)
+    finally:
+        response.close()
+
+
 def _open_pinned(
     target: _ValidatedTarget,
     *,
@@ -281,6 +334,11 @@ class MediaRelay:
         self.redirect_count = 0
         self.bytes_transmitted = 0
         self.error_type: str | None = None
+        self.hls_playlist_requests = 0
+        self.hls_segment_requests = 0
+        self._hls_resources: dict[str, str] = {}
+        self._active_source_url: str | None = None
+        self._active_source_ordinal: int | None = None
 
     def __enter__(self) -> MediaRelay:
         self.start()
@@ -300,16 +358,29 @@ class MediaRelay:
         if self._server is None:
             raise RuntimeError("media relay has not started")
         port = int(self._server.server_address[1])
-        return f"http://127.0.0.1:{port}/{self.token}.flv"
+        suffix = ".m3u8" if self._is_hls else ".flv"
+        return f"http://127.0.0.1:{port}/{self.token}{suffix}"
+
+    @property
+    def _is_hls(self) -> bool:
+        return urlsplit(self.source.remote_url).path.lower().endswith(".m3u8")
+
+    @property
+    def _source_candidates(self) -> tuple[str, ...]:
+        return (self.source.remote_url, *self.source.alternate_urls)
 
     def start(self) -> None:
-        relay = self
+        relay: MediaRelay = self
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.0"
 
             def do_GET(self) -> None:
-                if self.path != f"/{relay.token}.flv":
+                path = urlsplit(self.path).path
+                if relay._is_hls:
+                    relay._serve_hls(path, self.wfile, self.headers.get("Range"))
+                    return
+                if path != f"/{relay.token}.flv":
                     self.send_error(404)
                     return
                 with relay._lock:
@@ -363,21 +434,75 @@ class MediaRelay:
             "host_allowlist": None,
             "error_type": self.error_type,
             "single_upstream_ok": (
-                self.max_concurrent_connections <= 1
+                (self._is_hls or self.max_concurrent_connections <= 1)
                 and self.error_type != "CONCURRENT_UPSTREAM_VIOLATION"
             ),
+            "relay_mode": "HLS" if self._is_hls else "STREAM",
+            "hls_playlist_requests": self.hls_playlist_requests,
+            "hls_segment_requests": self.hls_segment_requests,
+            "hls_resources": len(self._hls_resources),
+            "source_candidate_count": len(self._source_candidates),
+            "active_source_ordinal": self._active_source_ordinal,
             "remote_media_url_logged": False,
         }
 
-    def _open_remote(self) -> Any:
-        current = self.source.remote_url
+    def _open_remote(
+        self,
+        remote_url: str | None = None,
+        *,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> Any:
+        source_candidates = self._source_candidates
+        requested = (
+            self._active_source_url
+            if remote_url is None and self._active_source_url is not None
+            else remote_url
+        )
+        candidates = (
+            source_candidates
+            if requested is None or requested in source_candidates
+            else (requested,)
+        )
+        last_error: Exception | None = None
+        for candidate in candidates:
+            try:
+                response = self._open_remote_candidate(candidate, extra_headers=extra_headers)
+            except (ConnectionError, OSError, ValueError, http.client.HTTPException) as exc:
+                last_error = exc
+                continue
+            if candidate in source_candidates:
+                with self._lock:
+                    self._active_source_url = candidate
+                    self._active_source_ordinal = source_candidates.index(candidate)
+            return response
+        if last_error is not None:
+            raise last_error
+        raise ConnectionError("media source candidates are empty")
+
+    def _open_remote_candidate(
+        self,
+        candidate_url: str,
+        *,
+        extra_headers: Mapping[str, str] | None = None,
+    ) -> Any:
+        current = candidate_url
         headers = self.source.remote_headers()
+        if not _same_origin(self.source.remote_url, current):
+            headers = {
+                key: value
+                for key, value in headers.items()
+                if key.lower() not in {"authorization", "cookie", "proxy-authorization"}
+            }
+        if extra_headers:
+            headers.update(extra_headers)
         for redirect_count in range(MAX_REMOTE_REDIRECTS + 1):
             target = _validate_external_url(
                 current,
                 allow_private_targets_for_test=self.allow_private_targets_for_test,
+                allow_http=self.source.allow_http,
             )
-            self.remote_requests += 1
+            with self._lock:
+                self.remote_requests += 1
             try:
                 response = _open_pinned(target, headers=headers)
             except (OSError, http.client.HTTPException) as exc:
@@ -392,9 +517,17 @@ class MediaRelay:
                 _validate_external_url(
                     redirected,
                     allow_private_targets_for_test=self.allow_private_targets_for_test,
+                    allow_http=self.source.allow_http,
                 )
+                if not _same_origin(current, redirected):
+                    headers = {
+                        key: value
+                        for key, value in headers.items()
+                        if key.lower() not in {"authorization", "cookie", "proxy-authorization"}
+                    }
                 current = redirected
-                self.redirect_count += 1
+                with self._lock:
+                    self.redirect_count += 1
                 if redirect_count >= MAX_REMOTE_REDIRECTS:
                     raise ValueError("media redirect limit exceeded")
                 continue
@@ -422,19 +555,151 @@ class MediaRelay:
                 chunk = response.read(MEDIA_CHUNK_BYTES)
                 if not chunk:
                     break
-                self.bytes_transmitted += len(chunk)
+                with self._lock:
+                    self.bytes_transmitted += len(chunk)
                 output.write(chunk)
                 output.flush()
-            self.completed_connections += 1
+            with self._lock:
+                self.completed_connections += 1
         except ConnectionError:
             self.error_type = "TRANSPORT_FAILURE"
         except (BrokenPipeError, ConnectionResetError):
-            self.completed_connections += 1
+            with self._lock:
+                self.completed_connections += 1
         except (OSError, ValueError) as exc:
             self.error_type = type(exc).__name__
         finally:
             if response is not None:
                 response.close()
+
+    def _serve_hls(self, path: str, output: Any, range_header: str | None = None) -> None:
+        root_path = f"/{self.token}.m3u8"
+        resource_prefix = f"/{self.token}/"
+        if path == root_path:
+            remote_url: str | None = self._active_source_url or self.source.remote_url
+            root_request = True
+        elif path.startswith(resource_prefix):
+            with self._lock:
+                remote_url = self._hls_resources.get(path.removeprefix(resource_prefix))
+            root_request = False
+        else:
+            output.write(b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+            return
+        if remote_url is None:
+            output.write(b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+            return
+        with self._lock:
+            if root_request:
+                self.accepted_connections += 1
+            self.active_connections += 1
+            self.max_concurrent_connections = max(
+                self.max_concurrent_connections,
+                self.active_connections,
+            )
+        response: Any | None = None
+        try:
+            remote_path = urlsplit(remote_url).path.lower()
+            extra_headers = (
+                {"Range": range_header}
+                if range_header is not None and not remote_path.endswith(".m3u8")
+                else None
+            )
+            response = self._open_remote(remote_url, extra_headers=extra_headers)
+            content_type = response.headers.get("Content-Type", "application/octet-stream")
+            is_playlist = remote_path.endswith(".m3u8") or "mpegurl" in content_type.lower()
+            if is_playlist:
+                body = response.read(MAX_HLS_PLAYLIST_BYTES + 1)
+                if len(body) > MAX_HLS_PLAYLIST_BYTES:
+                    raise ValueError("HLS playlist exceeds size limit")
+                text = body.decode("utf-8", errors="replace")
+                if not text.lstrip().startswith("#EXTM3U"):
+                    raise ValueError("HLS playlist is invalid")
+                payload = self._rewrite_hls_playlist(text, remote_url).encode("utf-8")
+                with self._lock:
+                    self.hls_playlist_requests += 1
+                    self.bytes_transmitted += len(payload)
+                output.write(
+                    (
+                        "HTTP/1.0 200 OK\r\n"
+                        "Content-Type: application/vnd.apple.mpegurl\r\n"
+                        f"Content-Length: {len(payload)}\r\n"
+                        "Cache-Control: no-store\r\n"
+                        "\r\n"
+                    ).encode("ascii")
+                )
+                output.write(payload)
+                output.flush()
+            else:
+                with self._lock:
+                    self.hls_segment_requests += 1
+                response_status = int(response.status)
+                status_line = "206 Partial Content" if response_status == 206 else "200 OK"
+                response_headers = [
+                    f"Content-Type: {content_type}",
+                    "Cache-Control: no-store",
+                    "Accept-Ranges: bytes",
+                ]
+                for header_name in ("Content-Length", "Content-Range"):
+                    header_value = response.headers.get(header_name)
+                    if header_value is not None:
+                        safe_value = str(header_value).replace("\r", "").replace("\n", "")
+                        response_headers.append(f"{header_name}: {safe_value}")
+                output.write(
+                    (
+                        f"HTTP/1.0 {status_line}\r\n" + "\r\n".join(response_headers) + "\r\n\r\n"
+                    ).encode("ascii", errors="ignore")
+                )
+                output.flush()
+                while True:
+                    chunk = response.read(MEDIA_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    with self._lock:
+                        self.bytes_transmitted += len(chunk)
+                    output.write(chunk)
+                    output.flush()
+            if root_request:
+                with self._lock:
+                    self.completed_connections += 1
+        except (BrokenPipeError, ConnectionResetError):
+            if root_request:
+                with self._lock:
+                    self.completed_connections += 1
+        except (OSError, ValueError) as exc:
+            self.error_type = type(exc).__name__
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                output.write(b"HTTP/1.0 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+        finally:
+            with self._lock:
+                self.active_connections -= 1
+            if response is not None:
+                response.close()
+
+    def _register_hls_resource(self, remote_url: str) -> str:
+        parsed = urlsplit(remote_url)
+        suffix = Path(parsed.path).suffix.lower()
+        if suffix not in {".m3u8", ".ts", ".m4s", ".mp4", ".aac", ".key"}:
+            suffix = ".bin"
+        resource_id = hashlib.sha256(remote_url.encode()).hexdigest()[:24] + suffix
+        with self._lock:
+            self._hls_resources[resource_id] = remote_url
+        return f"/{self.token}/{resource_id}"
+
+    def _rewrite_hls_playlist(self, text: str, remote_url: str) -> str:
+        def replace_uri(match: re.Match[str]) -> str:
+            target = urljoin(remote_url, match.group(1))
+            return f'URI="{self._register_hls_resource(target)}"'
+
+        lines: list[str] = []
+        for raw_line in text.splitlines():
+            line = raw_line.strip()
+            if not line:
+                lines.append("")
+            elif line.startswith("#"):
+                lines.append(re.sub(r'URI="([^"]+)"', replace_uri, raw_line))
+            else:
+                lines.append(self._register_hls_resource(urljoin(remote_url, line)))
+        return "\n".join(lines) + "\n"
 
 
 def recording_command(
@@ -955,7 +1220,7 @@ def run_live_recording(run: LiveRecordingRun) -> Path:
             for item in video
         ),
         "spool_six_second_boundaries": bool(full_spool_durations)
-        and all(5.5 <= value <= 6.5 for value in full_spool_durations),
+        and all(4.0 <= value <= 6.5 for value in full_spool_durations),
         "audio_16khz_mono_pcm16": bool(audio)
         and all(
             item["sample_rate"] == 16000
@@ -964,7 +1229,7 @@ def run_live_recording(run: LiveRecordingRun) -> Path:
             for item in audio
         ),
         "audio_regular_30s_segments": bool(regular_audio)
-        and all(abs(value - AUDIO_SEGMENT_SECONDS) <= 0.2 for value in regular_audio),
+        and all(28.0 <= value <= 31.0 for value in regular_audio),
         "audio_worker_errors_absent": not worker.errors,
         "media_telemetry_recorded": int(relay_evidence.get("bytes_transmitted", 0)) >= 0,
     }

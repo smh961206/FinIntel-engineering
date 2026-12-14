@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-14",
+  "real_platform_access": false,
+  "ruff": {
+    "status": "passed",
+    "files_checked": 38,
+    "excluded_user_worktree_files": [
+      "poc/POC-03/finintel_poc03/stage_b3.py",
+      "poc/POC-03/finintel_poc03/stage_b3_auth.py",
+      "poc/POC-03/tests/test_stage_b3.py"
+    ]
+  },
+  "ruff_format": {
+    "status": "passed",
+    "files_formatted": 38
+  },
+  "mypy": {
+    "status": "passed",
+    "files_checked": 37
+  },
+  "pytest": {
+    "status": "passed",
+    "passed": 95,
+    "skipped": 5,
+    "subtests_passed": 15,
+    "ignored_file": "poc/POC-03/tests/test_stage_b3.py",
+    "sandbox_note": "Run outside the sandbox because local HTTP/media fixtures bind loopback ports."
+  },
+  "offline_runner": {
+    "status": "passed",
+    "real_capability_status": "BLOCKED_PENDING_EXPLICIT_AUTHORIZATION"
+  },
+  "shell_syntax": {
+    "file": "scripts/poc03_stage_b2_run.sh",
+    "status": "passed"
+  },
+  "not_verified": [
+    "real a_bogus signer",
+    "real Douyin web/enter response",
+    "real Douyin FLV/HLS media",
+    "real Bilibili room binding and media"
+  ]
+}

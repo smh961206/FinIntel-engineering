@@ -86,6 +86,7 @@ class BasePlatformAdapter(PlatformAdapter):
                 canonical_url=payload["canonical_url"],
                 observed_at=payload["observed_at"],
                 room_id=payload.get("room_id"),
+                web_rid=payload.get("web_rid"),
             )
         except (KeyError, ValidationError) as exc:
             raise PlatformError(
@@ -94,17 +95,25 @@ class BasePlatformAdapter(PlatformAdapter):
                 retryable=False,
             ) from exc
 
-    async def get_live_status(self, account_id: str, room_id: str) -> LiveSnapshot:
+    async def get_live_status(
+        self,
+        account_id: str,
+        *,
+        room_id: str | None = None,
+        web_rid: str | None = None,
+    ) -> LiveSnapshot:
         payload = await self.request(
             "GET_LIVE_STATUS",
             account_id=account_id,
             room_id=room_id,
+            web_rid=web_rid,
         )
         try:
             return LiveSnapshot(
                 platform=self.platform,
                 account_id=account_id,
                 room_id=room_id,
+                web_rid=web_rid,
                 state=payload["state"],
                 observed_at=payload["observed_at"],
                 started_at=payload.get("started_at"),
@@ -119,8 +128,17 @@ class BasePlatformAdapter(PlatformAdapter):
                 retryable=False,
             ) from exc
 
-    async def resolve_live_media(self, room_id: str) -> MediaDescriptor:
-        payload = await self.request("RESOLVE_LIVE_MEDIA", room_id=room_id)
+    async def resolve_live_media(
+        self,
+        *,
+        room_id: str | None = None,
+        web_rid: str | None = None,
+    ) -> MediaDescriptor:
+        payload = await self.request(
+            "RESOLVE_LIVE_MEDIA",
+            room_id=room_id,
+            web_rid=web_rid,
+        )
         try:
             return MediaDescriptor(
                 platform=self.platform,
@@ -183,7 +201,6 @@ class BasePlatformAdapter(PlatformAdapter):
                 body_text=payload.get("body_text"),
                 image_ids=tuple(payload.get("image_ids", ())),
                 video_parts=tuple(payload.get("video_parts", ())),
-                subtitles=tuple(payload.get("subtitles", ())),
                 repost_of=payload.get("repost_of"),
                 source_metadata=payload.get("source_metadata", {}),
                 observed_at=payload["observed_at"],

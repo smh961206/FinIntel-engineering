@@ -43,7 +43,7 @@ tasks:
   depends_on:
   - POC-00
   - POC-01
-  deliverable: 扫码、重启会话、真实直播协议/CDN/编码兼容、动态/视频/图文/文章/链接分页能力矩阵
+  deliverable: 扫码、重启会话、真实直播协议/CDN/编码兼容、双平台仅自动房间绑定、B站标准room_id、抖音sec_uid到长期web_rid、B站直播API与抖音授权页面web/enter响应拦截、视频/分页、B站Opus统一图文、抖音图文/文章及链接能力矩阵
   acceptance:
   - CAP-01
   - CAP-02
@@ -190,14 +190,21 @@ tasks:
   - M0-03
   - M0-05
   - POC-03
-  deliverable: Creator/PlatformAccount、唯一直播平台、授权状态及扫码UI
+  deliverable: Creator/PlatformAccount、唯一直播平台、授权状态、扫码与只读房间绑定UI；加密登录态启动复用、缺失/过期单次扫码、数据库CAS与失败回滚；仅自动解析、B站标准room_id/UID校验、抖音sec_uid到长期web_rid、会话级provider_room_id、CAS版本、审计及Fake/契约测试
   acceptance:
   - DB-02
   - CAP-01
   - AT-018
   - AT-029
   - AT-031
+  - AT-039
+  - AT-040
+  - AT-041
+  - AT-042
+  - AT-043
   - UI-007
+  - UI-033
+  - UI-034
   approval: offline
   status: not_started
 - id: M1-02
@@ -206,12 +213,15 @@ tasks:
   - M1-01
   - POC-01
   - M0-04
-  deliverable: Collector Supervisor、录制Lease、单上游/6秒有界Spool/独立音频Worker、PTS/gap/Runtime Epoch恢复、播放器
+  deliverable: Collector Supervisor、取流前房间归属/状态/媒体守卫、B站授权BrowserContext直播API、抖音授权页面web/enter响应拦截、录制Lease、单上游/6秒有界Spool/独立音频Worker、PTS/gap/Runtime Epoch恢复、播放器
   acceptance:
   - AT-001
   - AT-002
   - AT-003
   - AT-012
+  - AT-044
+  - AT-045
+  - FLOW-17
   - CAP-02
   - CAP-03
   - CAP-04
@@ -256,12 +266,13 @@ tasks:
   depends_on:
   - M1-01
   - M0-04
-  deliverable: 双平台新作、历史回溯、分P与文章/图文解析
+  deliverable: 双平台新作、历史回溯与分P；B站视频使用arc/search、全部Opus使用opus/feed/space和opus/detail并统一归一为图文；抖音文章保留ARTICLE；B站不得使用动态feed
   acceptance:
   - AT-006
   - AT-007
   - AT-029
   - CAP-07
+  - AT-018
   - SEC-05
   approval: offline
   status: not_started
@@ -523,7 +534,8 @@ tasks:
   deliverable: 全部适用AT/UI/POC追踪、真实平台协议证据、AMD64/磁盘/Spool/72h门禁、回滚演练、人工审核发布
   acceptance:
   - DEP-07
-  - AT-001..038
-  - UI-001..032
+  - AT-001..045
+  - UI-001..034
+  - FLOW-17
   approval: offline
   status: not_started

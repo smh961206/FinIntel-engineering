@@ -3,12 +3,19 @@
 状态：ARCH-01～42 已确认；M0-02 已在 PostgreSQL 17.12 + pgvector 1.0.0 +
 pg_trgm 1.6 上执行正式 ORM、分阶段 Alembic、角色隔离和真实不变量测试。
 M0-03 通过 `m003_0001` 增加持久本地 Session 摘要与登录限速，最终为 82 张业务表。
-上游 PRD V1.2.4 / UI-UX V1.0。`schema.sql` 保留 73 张基础表设计，
+上游 PRD V1.2.9 / UI-UX V1.1。ADR-016 已接受直播房间自动绑定、人工覆盖和取流前校验；
+其 `platform_accounts` 绑定字段属于 M1-01 待实施 Alembic 增量，当前 Schema 尚未包含，
+不得把本文规划字段误报为已迁移。`schema.sql` 保留 73 张基础表设计，
 `runtime-extension-v0.5.sql` 保留 POC 历史，正式 Runtime 扩展及 DDL 修复由
 `runtime-extension-v0.6.sql`、`integrity-v0.6.sql` 和 Alembic Revision 表达。
 `data-dictionary.md`、`er-model.md`、`er-full.dot` 已同步为 80 张业务表。
 Procrastinate 3.12.0 内部 4 张表由官方迁移管理，不手写或混入业务表。所有模块共享
 一个数据库 `finintel` schema；不引入多租户、分片、Redis、对象存储。
+
+ADR-021 已接受正式平台登录态持续复用与按需扫码。当前 `platform_credentials`/
+`auth_sessions` 可承载密文、状态和短时授权，但 Collector 读取/更新 ciphertext 所需专用
+数据库角色尚未设计或迁移；M1-01 实施前必须完成角色、grants、CAS 和真实 PG17 负向权限
+测试，通用 `finintel_app` 权限不得放宽。
 
 ## 1. 数据类型与模型约束
 

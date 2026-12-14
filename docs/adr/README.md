@@ -1,8 +1,17 @@
 # Architecture Decision Records
 
-ARCH 登记为权威；下列为汇总型 ADR。ARCH-01～84 方向不变；ADR-013、ADR-014、
-ADR-015 已由用户接受。ADR-015 已于 2026-12-14 再次修订为平台采集不设请求预算和主机
-白名单，POC-03 的 Stage B2/B3 共用一份授权信封。
+ARCH 登记为权威；下列为汇总型 ADR。ARCH-01～84 方向不变；ADR-013～ADR-024 已由用户
+接受。ADR-015 已于 2026-12-14 再次修订为平台采集不设请求预算和主机白名单，POC-03 的
+Stage B2/B3 共用一份授权信封；ADR-016 确认直播房间自动绑定、人工覆盖及取流前身份校验；
+ADR-017 确认抖音作品响应拦截与 B站首方 API 直连的 Adapter 通道。
+ADR-018 确认 CAP-07 不把平台字幕获取作为硬性验收。
+ADR-019 进一步移除平台字幕探测能力，视频文字内容统一由 ASR 流程产生。
+ADR-021 确认正式产品先复用已保存的加密平台登录态，仅在缺失、过期或不可解密时单飞扫码。
+ADR-022 将 B站投稿发现拆为视频 `arc/search` 与图文 `opus/feed/space`，停用空间动态
+feed。
+ADR-023 将抖音直播取流改为加密 Cookie 加本地 `a_bogus` 的纯 HTTP 直连，Chromium 不再
+参与直播 `web/enter` 请求或媒体解析；作品获取继续按 ADR-017/020/022/024 使用 Chromium。
+ADR-024 将 B站全部 Opus 对 Adapter 调用方统一归一为图文，历史专栏形态保存在来源元数据。
 
 | ADR | 主题 | 状态 |
 |---|---|---|
@@ -21,5 +30,16 @@ ADR-015 已由用户接受。ADR-015 已于 2026-12-14 再次修订为平台采�
 | [ADR-013](ADR-013.md) | 单上游短 Spool 与独立音频 Worker | accepted |
 | [ADR-014](ADR-014.md) | 镜像漏洞处置、VEX 与限时风险例外 | accepted |
 | [ADR-015](ADR-015.md) | 平台采集不设请求预算与主机白名单 | accepted |
+| [ADR-016](ADR-016.md) | 直播房间自动绑定与人工覆盖 | accepted_poc_offline_product_not_started |
+| [ADR-017](ADR-017.md) | 平台作品采集通道 | partially_superseded_for_bilibili_list_by_ADR-022 |
+| [ADR-018](ADR-018.md) | CAP-07 不要求平台字幕 | superseded_by_ADR-019 |
+| [ADR-019](ADR-019.md) | 移除平台字幕探测能力 | accepted |
+| [ADR-020](ADR-020.md) | 双平台作品分类与统一内容详情 | accepted_poc_real_run_passed |
+| [ADR-021](ADR-021.md) | 正式平台登录态持续复用与按需扫码 | accepted_requirement_implementation_blocked |
+| [ADR-022](ADR-022.md) | B站投稿视频与图文分源采集 | accepted_poc_offline_formal_pending |
+| [ADR-023](ADR-023.md) | 抖音直播流纯 HTTP 直连与本地 `a_bogus` | superseded_by_ADR-026 |
+| [ADR-024](ADR-024.md) | B站 Opus 统一归一为图文 | accepted_poc_changed_real_pending |
+| [ADR-025](ADR-025.md) | 直播间长期标识与仅自动绑定 | accepted_poc_offline_real_pending |
+| [ADR-026](ADR-026.md) | B站与抖音直播统一使用授权 BrowserContext | accepted_poc_changed_real_pending |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

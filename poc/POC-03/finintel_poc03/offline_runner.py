@@ -41,13 +41,20 @@ async def _contract_probe(platform: Platform) -> dict[str, Any]:
     started = time.perf_counter()
     auth = await adapter.check_auth()
     creator_url = (
-        "https://live.bilibili.com/20001"
+        "https://space.bilibili.com/10001"
         if platform == Platform.BILIBILI
         else "https://www.douyin.com/user/sec-10001"
     )
     creator = await adapter.resolve_creator(creator_url)
-    live = await adapter.get_live_status(creator.platform_creator_id, creator.room_id or "room")
-    live_media = await adapter.resolve_live_media(creator.room_id or "room")
+    live = await adapter.get_live_status(
+        creator.platform_creator_id,
+        room_id=creator.room_id,
+        web_rid=creator.web_rid,
+    )
+    live_media = await adapter.resolve_live_media(
+        room_id=creator.room_id,
+        web_rid=creator.web_rid,
+    )
     page = await adapter.list_publications(creator.platform_creator_id)
     detail = await adapter.get_publication(page.items[-1].publication_id)
     media = await adapter.resolve_publication_media(detail)
@@ -64,7 +71,6 @@ async def _contract_probe(platform: Platform) -> dict[str, Any]:
         "publication_count": len(page.items),
         "detail_kind": detail.summary.kind.value,
         "video_parts": len(detail.video_parts),
-        "subtitles": len(detail.subtitles),
         "live_media_secret_redacted": "secret-ref" not in repr(live_media),
         "publication_media_count": len(media),
         "limitations": "Fake transport only; not real platform evidence",

@@ -1,6 +1,6 @@
 # FinIntel · 最终工程设计 V1.0
 
-**这是已建立基础工程、但尚未实现完整产品的开发仓库。** PRD V1.2.7、UI/UX V1.0，
+**这是已建立基础工程、但尚未实现完整产品的开发仓库。** PRD V1.2.8、UI/UX V1.1，
 ARCH-01～84 全部确认。POC-00、POC-01 和 POC-02 已完成对应离线/容器门禁；
 M0-01 已建立 `backend/`、`apps/web/`、锁文件、质量命令、SBOM、许可证清单、固定 SHA
 的 CI 和独立镜像安全门禁；M0-02 已建立 80 张业务表 ORM、Alembic 迁移和真实 PG17
@@ -13,7 +13,7 @@ AI 调用和产品 Worker 仍未实现，AMD64 仍未实际运行。
 - [开发路线](docs/development/roadmap.md)、[任务清单](docs/development/backlog.yaml)、[POC矩阵](docs/development/poc-matrix.md)、[验收映射](docs/development/traceability.md)。
 - [POC-00 环境与上游审计](docs/development/poc/POC-00/report.md)、[POC-01/02 执行计划](docs/development/poc/POC-01-POC-02-plan.md)。
 - [POC-01 合成流录制与容器恢复](docs/development/poc/POC-01/report.md)、[POC-01 容器门禁](scripts/poc01_container_gate.sh)。
-- [POC-03 阶段A/B真实平台结果](docs/development/poc/POC-03/report.md)、[ADR-015 平台采集无请求预算/白名单](docs/adr/ADR-015.md)、[Stage B1预算守卫历史证据](docs/development/poc/POC-03/stage-b1-report.md)、[阶段B能力矩阵](docs/development/poc/POC-03/evidence/stage-b/matrices/bilibili.capability-matrix.md)、[抖音矩阵](docs/development/poc/POC-03/evidence/stage-b/matrices/douyin.capability-matrix.md)。
+- [POC-03 阶段A/B真实平台结果](docs/development/poc/POC-03/report.md)、[ADR-015 平台采集无请求预算/白名单](docs/adr/ADR-015.md)、[ADR-016 直播房间绑定](docs/adr/ADR-016.md)、[ADR-023 抖音纯 HTTP 取流](docs/adr/ADR-023.md)、[直播房间绑定实施规格](docs/architecture/live-room-binding.md)、[Stage B1预算守卫历史证据](docs/development/poc/POC-03/stage-b1-report.md)、[阶段B能力矩阵](docs/development/poc/POC-03/evidence/stage-b/matrices/bilibili.capability-matrix.md)、[抖音矩阵](docs/development/poc/POC-03/evidence/stage-b/matrices/douyin.capability-matrix.md)。
 - [M0-01 基础工程报告](docs/development/M0-01/report.md)、[供应链基线](docs/development/supply-chain/README.md)。
 - [M0-02 数据库工程报告](docs/development/M0-02/report.md)、[DDL 逐项处置](docs/development/M0-02/ddl-remediation.md)。
 - [PRD](docs/product/PRD.md)、[UI/UX](docs/design/ui-ux.md)、[架构决策](docs/architecture/decisions.md)、[ADR](docs/adr/README.md)。

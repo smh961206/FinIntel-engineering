@@ -1,0 +1,70 @@
+{
+  "bilibili": {
+    "classification": {
+      "source": "modules.module_dynamic.major.type",
+      "values": {
+        "MAJOR_TYPE_ARCHIVE": "VIDEO",
+      "MAJOR_TYPE_ARTICLE": "IMAGE_TEXT",
+        "MAJOR_TYPE_DRAW": "IMAGE_TEXT",
+      "MAJOR_TYPE_OPUS": "IMAGE_TEXT"
+      }
+    },
+    "opus_detail": {
+      "method": "GET",
+      "path": "/x/polymer/web-dynamic/v1/opus/detail",
+      "parameters": ["id", "timezone_offset", "features"],
+      "required_features": ["htmlNewStyle"],
+      "item_path": "data.item",
+      "identity": "data.item.id_str",
+    "type_path": "data.item.type",
+    "type_mapping": {
+      "0": "IMAGE_TEXT / IMAGE_TEXT_OPUS",
+      "1": "IMAGE_TEXT / ARTICLE_OPUS"
+    },
+      "author_paths": [
+        "data.item.modules[MODULE_TYPE_AUTHOR].module_author.mid",
+        "data.item.basic.uid"
+      ],
+      "content_paths": [
+        "data.item.modules[MODULE_TYPE_TITLE].module_title.text",
+        "data.item.modules[MODULE_TYPE_CONTENT].module_content.paragraphs"
+      ]
+    }
+  },
+  "douyin": {
+    "classification": {
+      "article_signals": ["article_info", "article"],
+      "image_text_signals": [
+        "aweme_type in {2,68}",
+        "media_type=2",
+        "images[]",
+        "image_post_info.images[]"
+      ],
+      "video_signals": ["video"]
+    },
+    "list_interception": {
+      "accepted_paths": [
+        "/aweme/v1/web/aweme/post/",
+        "/aweme/v1/web/aweme/detail/",
+        "/aweme/v1/web/user/profile/other/"
+      ],
+      "item_path": "aweme_list[]"
+    },
+    "article_detail": {
+      "path": "/aweme/v1/web/aweme/detail/",
+      "item_path": "aweme_detail",
+      "title_path": "aweme_detail.article_info.article_title",
+      "content_path": "aweme_detail.article_info.article_content",
+      "content_preference": ["markdown", "long_article_abstract"]
+    },
+    "image_text_detail_fallback": {
+      "status": "BROWSER_SSR_PACE_JSON",
+      "carrier": "script[text].self.__pace_f",
+      "identity_path": "awemeId",
+      "detail_path": "aweme.detail",
+      "author_path": "aweme.detail.authorInfo.secUid",
+      "image_path": "aweme.detail.images[]",
+      "dom_text_parsed": false
+    }
+  }
+}

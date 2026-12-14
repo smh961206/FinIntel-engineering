@@ -1,0 +1,132 @@
+{
+  "approval_reference": "poc03-user-20261214-1047",
+  "authorization": {
+    "starts_at": "2026-12-14T10:47:04+08:00",
+    "ends_at": "2026-12-14T12:47:04+08:00"
+  },
+  "status": "in_progress",
+  "login": {
+    "bilibili": {
+      "status": "AUTHORIZED",
+      "credential_values_logged": false,
+      "storage_state_encrypted": true
+    },
+    "douyin": {
+      "status": "AUTHORIZED",
+      "credential_values_logged": false,
+      "storage_state_encrypted": true
+    }
+  },
+  "bindings": {
+    "bilibili": {
+      "binding_state": "VERIFIED",
+      "room_id": 545068,
+      "short_id": 7777,
+      "uid_matches": true,
+      "provider_state": "LIVE"
+    },
+    "douyin": {
+      "binding_state": "VERIFIED",
+      "web_rid": "50141210842",
+      "provider_room_id": "7718955475999623962",
+      "sec_uid_matches": true,
+      "provider_status": 2,
+      "web_enter_mode": "OFFICIAL_PAGE_SIGNED_REQUEST",
+      "a_bogus_present": true
+    }
+  },
+  "recordings": {
+    "bilibili_flv": {
+      "status": "PASS",
+      "source_host": "d1--cn-gotcha09.bilivideo.com",
+      "relay_mode": "STREAM",
+      "covered_tail": true,
+      "video_segments": 6,
+      "full_60s_video_segments": 5,
+      "spool_segments": 51,
+      "audio_tasks": 11,
+      "source_capture": {
+        "size_bytes": 38579950,
+        "sha256": "542f3194061081fb8f524381caafa20fa9360c15c7bae4107dc5ff5ca0060630"
+      },
+      "remote_media_url_logged": false
+    },
+    "bilibili_hls": {
+      "status": "PASS",
+      "source_host": "d1--cn-gotcha104.bilivideo.com",
+      "relay_mode": "HLS",
+      "covered_tail": true,
+      "video_segments": 6,
+      "full_60s_video_segments": 5,
+      "spool_segments": 51,
+      "audio_tasks": 11,
+      "hls_playlist_requests": 91,
+      "hls_resources": 103,
+      "source_capture": {
+        "size_bytes": 33643646,
+        "sha256": "7c16fd0c7969608b70d9de303110ee1a8babcd8cbe33c7610ecb24c49d3abfbf"
+      },
+      "remote_media_url_logged": false
+    },
+    "douyin_hls": {
+      "status": "PASS",
+      "source_host": "pull-q3.douyincdn.com",
+      "relay_mode": "HLS",
+      "covered_tail": true,
+      "video_segments": 6,
+      "full_60s_video_segments": 5,
+      "spool_segments": 52,
+      "audio_tasks": 11,
+      "hls_playlist_requests": 70,
+      "hls_resources": 79,
+      "source_capture": {
+        "size_bytes": 141180215,
+        "sha256": "114b623347259240eb8a3dae0de31a024ca7b1ce28dcd11844c49f2760155c8a"
+      },
+      "remote_media_url_logged": false
+    }
+  },
+  "content_probes": {
+    "bilibili": {
+      "status": "PARTIAL_PASS",
+      "identity_matches": true,
+      "publication_list": true,
+      "repeat_scan_same_recent_set": true,
+      "video_detail": true,
+      "part_metadata": true,
+      "image_text_detail": true,
+      "article_detail": false
+    },
+    "douyin": {
+      "status": "PARTIAL_PASS",
+      "identity_matches": true,
+      "publication_list": true,
+      "repeat_scan_same_recent_set": true,
+      "observed_pages": 4,
+      "incremental_unique_publications": 39,
+      "video_detail": true,
+      "image_text_detail": false,
+      "article_detail": false
+    }
+  },
+  "security": {
+    "architecture": "linux/arm64",
+    "packages_indexed": 751,
+    "critical_high_findings": 0,
+    "image_manifest_digest": "sha256:1620c8a53d632b7ed7e49765a7af18962f48e6fbe43fe615180c68d54c0a981d"
+  },
+  "offline_checks": {
+    "pytest": "110 passed, 5 skipped, 15 subtests passed",
+    "ruff": "passed",
+    "ruff_format": "passed",
+    "mypy_strict": "passed",
+    "skipped_reason": "Playwright headless shell unavailable on host; container browser paths executed separately"
+  },
+  "unverified": [
+    "real cookie expiry and platform-side revocation",
+    "Bilibili article detail",
+    "Douyin image-text/article content samples",
+    "product AUTO/MANUAL room binding persistence and UI",
+    "linux/amd64 and 72-hour soak"
+  ]
+}

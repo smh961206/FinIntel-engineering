@@ -1,4 +1,4 @@
-# FLOW 专项验证 V0.5
+# FLOW 专项验证 V0.6
 
 > V1.0 状态同步：ARCH-57～70 已确认；全部实现参数、数据库扩展和真实运行仍须 POC。以下为 V0.5 契约技术内容。
 
@@ -22,6 +22,7 @@
 | FLOW-14 | 安全 | cookie/CSRF/Host/Origin、凭证脱敏、API 访问权限、prompt injection |
 | FLOW-15 | 限流/公平/背压 | provider quota跨进程、研究不饿死、批任务老化、Retry-After |
 | FLOW-16 | 72小时与恢复演练 | 容器重启、备份恢复、任务/事件/未知费用一致性，运行指标记录 |
+| FLOW-17 | 直播房间绑定与取流 | B站仅自动标准 room_id/UID 校验并由 BrowserContext 请求官方直播 API；抖音 sec_uid→长期 web_rid、页面自身生成 web/enter 并精确拦截 JSON、provider_room_id 仅会话级、无人工房间号、错误不启动 FFmpeg |
 
 建议故障注入矩阵按「故障时点、外部副作用、业务事实、恢复动作、验收断言」记录真实测试；mock 验证不等同供应商计费/权限验证。离线脚本 `scripts/validate_runtime_contracts.py` 仅校验 YAML/JSON、OpenAPI内部引用、操作ID、路径参数、DAG无环、状态与旧DDL一致、事件样本；独立 OpenAPI validator、真实迁移、业务状态机/并发和浏览器测试仍需执行。测试集 `tests/contracts/runtime-scenarios.yaml` 为待实现用例，非已跑通过。
 

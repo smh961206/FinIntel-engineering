@@ -34,7 +34,8 @@
 | `creator_id` | `uuid NOT NULL REFERENCES creators(id)` | 所属博主 |
 | `platform` | `text NOT NULL CHECK (platform IN ('bilibili','douyin'))` | 平台 |
 | `external_uid` | `text NOT NULL` | 平台稳定用户标识 |
-| `room_id` | `text` | 直播间标识，非会话ID |
+| `room_id` | `text` | B站标准直播间号，非 B站为空；不是会话 ID |
+| `web_rid` | `text` | 抖音长期直播标识，非抖音为空 |
 | `live_enabled` | `boolean NOT NULL DEFAULT false` | 指定直播监控平台 |
 | `publication_enabled` | `boolean NOT NULL DEFAULT true` | 作品监控 |
 | `profile` | `jsonb NOT NULL DEFAULT '{}'` | 脱敏平台资料 |
@@ -45,6 +46,11 @@
 - `UNIQUE (creator_id,platform)`
 - `UNIQUE (id,creator_id)`
 - `UNIQUE (id,platform)`
+
+> ADR-025/M1-01 取代人工绑定、B站短号和通用 `room_id` 语义。正式实现须新增
+> `web_rid`、绑定状态、来源、最近检查时间和 CAS 版本；B站 `room_id` 与抖音 `web_rid`
+> 互斥。上述字段须通过后续 Alembic 增量加入，本数据字典在真实迁移和测试完成前不得
+> 宣称已实现。
 
 ## auth_sessions — 短时扫码状态，不持久化二维码秘密
 | 字段 | SQL 类型及约束 | 语义 |
@@ -71,6 +77,10 @@
 
 表级约束：
 - `UNIQUE (account_id,kind)`
+
+`contents.kind=article` 继续用于抖音等明确区分文章的平台。B站 Opus 不写入 `article`：
+旧专栏形态和普通图文统一写入 `image_text`，`opus_type`、`legacy_article_id` 和
+`source_major_type` 保留在来源快照。
 
 ## contents — 逻辑作品，归并保留旧ID
 | 字段 | SQL 类型及约束 | 语义 |
@@ -185,7 +195,8 @@
 | `creator_id` | `uuid NOT NULL` | 博主 |
 | `account_id` | `uuid NOT NULL` | 实际直播平台账号 |
 | `external_session_key` | `text` | 可靠平台会话标识 |
-| `room_id` | `text NOT NULL` | 当时直播间ID |
+| `room_id` | `text NOT NULL` | 当时 B站标准房间号或抖音长期 `web_rid` 快照 |
+| `provider_room_id` | `text` | 抖音单次开播房间 ID，例如 `data.data[0].id_str` |
 | `platform_state` | `text NOT NULL` | LIVE/OFFLINE/UNKNOWN |
 | `state` | `text NOT NULL CHECK (state IN ('ACTIVE','SUSPECT_END','FINALIZING','CLOSED','INTERRUPTED'))` | 会话状态 |
 | `started_at` | `timestamptz` | 平台可信开播时间 |

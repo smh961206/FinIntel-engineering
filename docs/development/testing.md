@@ -1,4 +1,4 @@
-# 自动化测试及发布验收 V1.0
+# 自动化测试及发布验收 V1.1
 
 ## 测试层次
 | 层 | 工具 | 数据 | 门槛 |
@@ -8,7 +8,7 @@
 | DB集成 | pytest + disposable PG17 pgvector / Testcontainers候选 | 真实事务和迁移 | DB-01～12、并发及回滚 |
 | 队列集成 | Procrastinate真实 worker / fake upstream | 多进程、kill/restart | FLOW、queue POC |
 | 前端 | Vitest、Testing Library、MSW | API/SSE契约样本 | 组件状态、权限、事件与冲突 |
-| 浏览器 E2E | Playwright | 本地 Fake 全链路 | UI-001～032、双主题多尺寸 |
+| 浏览器 E2E | Playwright | 本地 Fake 全链路 | UI-001～034、双主题多尺寸 |
 | 故障注入 | pytest subprocess / 本地网络故障 fixture | 假直播、故障API、临时磁盘 | 无静默丢数据、未知费用对账 |
 | 真实供应商 POC | 专项脚本 + 人工授权 | 合法测试账号、真实媒体、固定预算 | 按 POC 矩阵记录通过/失败/阻塞 |
 | 长期运行 | Compose + 指标快照 | 5路本地合成，另做允许的真实采集 | 72h、资源/延迟/丢失区间/恢复 |
@@ -21,6 +21,29 @@
 - UI E2E：1440/1024/768/390 px、深浅色、200%缩放、键盘、回看不抢焦点、SSE reset、预算等待、人工版本冲突、跨平台双来源、移动阅读。视觉快照须人工审核，禁止无条件更新 snapshot。测试报告不可包含真实凭证/完整敏感逐字稿。
 - 单元覆盖率候选：总体 branch ≥80%、核心安全/预算/版本/时间口径 ≥90%，仅作回归指标，关键断言全覆盖优先。测试 skipped/xfail 要有问题ID、理由、期限；不能作为发布通过证据。
 
+## 直播房间绑定与抖音 `web/enter` 专项
+
+ADR-025 的 AT-039～045、UI-033～034 至少覆盖：
+
+- B站只自动解析标准 `room_id`；不产生 `short_id`/短号别名；UID 不匹配时拒绝。
+- 抖音从 `sec_uid` 首方资料/当前直播入口解析长期 `web_rid`；无入口时 `UNKNOWN`；
+  不产生人工候选；`provider_room_id` 不写回账号。
+- CLI/API/UI 不存在人工直播间号、`MANUAL` 模式或 `PENDING_VERIFICATION` 输入路径。
+- 抖音授权页面精确产生 `/webcast/room/web/enter/` 响应；不得拦截推荐流、遥测或写接口；
+  `data.data[0]`、`data.user`、`status=2`、`stream_url`、`pull_datas`、
+  `live_core_sdk_data`、ORIGIN 候选和 `VCodec` 非空处理。
+- 抖音直播取流必须使用授权 Chromium context；记录是否观察到 `a_bogus`，但不记录完整
+  签名 URL。媒体资源在页面 context 中阻断，后续仍走单上游 relay。
+  Chromium 参与：B站为 BrowserContext API 请求，抖音为页面首方响应截获。
+- 空响应、非 JSON、风控、`data.data` 为空、缺 `stream_url`、签名失败、平台 Schema
+  变化、媒体 URL 过期和断流重连，必须断言显式错误且不启动 FFmpeg。
+- Cookie、`msToken`、完整 query、`a_bogus`、签名媒体 URL 不出现在日志、fixture、错误
+  响应和快照；固定 Cookie 或示例 `Referer` 不得进入实现。
+- 自动与人工并发、旧 revision 迟到、重复任务、迁移回填、迁移 downgrade 和真实 PG
+  状态约束。
+- Fake Adapter 只证明本地契约；真实平台解析须另存授权证据，mock、静态 lint 和 skipped
+  不能作为 AT-039～045 通过证据。
+
 ## 故障注入必测
 Outbox 提交前/投递后/确认前；FFmpeg断流/kill；旧 fence 回写；付费 HTTP 发送前/发送后未知；ASR迟到；API 幂等冲突/旧 ETag；磁盘接近满；备份同时清理；SSE prune、断线、慢消费者；恢复到旧 epoch；浏览器重启后 Cookie 失效。每项记录初始状态、注入时刻、可观察副作用、恢复动作、最终DB与文件断言。
 
@@ -28,4 +51,4 @@ Outbox 提交前/投递后/确认前；FFmpeg断流/kill；旧 fence 回写；�
 本地统一入口为 `make check`（Ruff/mypy/pytest、pnpm lint/format/typecheck/test/build、三组离线契约）、`make supply-chain`（漏洞审计、许可证策略、SBOM）和 `make release-check`（上述检查、三镜像构建、Chromium/FFmpeg 冒烟、完整镜像扫描与安全策略门禁）。`make scan-images` 保留完整未过滤 SARIF 并绑定镜像 Digest；`make security-gate` 读取机器策略、限时例外与已审核 VEX。`.github/workflows/ci.yml` 已固定 Actions commit，增加 secret scan、报告漂移检查与 linux/amd64 镜像构建/冒烟/扫描；该工作流尚未在远程 runner 实际运行。真实PG、Playwright完整业务流和真实平台/付费调用仍未进入默认 CI。`deploy/ci/contracts.workflow.yaml` 保留为历史候选，不替代已提交 workflow。
 
 ## 发布 DoD
-所有适用的 PRD AT-001～038、UI-001～032、历史 POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。
+所有适用的 PRD AT-001～045、UI-001～034、历史 POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。

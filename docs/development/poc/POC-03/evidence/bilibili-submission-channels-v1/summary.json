@@ -1,0 +1,60 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-022",
+  "scope": "offline_bilibili_submission_channel_split",
+  "real_platform_access": false,
+  "channels": {
+    "submission_video": "/x/space/wbi/arc/search",
+    "submission_opus": "/x/polymer/web-dynamic/v1/opus/feed/space",
+    "video_detail": "/x/web-interface/view",
+    "opus_detail": "/x/polymer/web-dynamic/v1/opus/detail",
+    "forbidden_dynamic_feed": "/x/polymer/web-dynamic/v1/feed/space"
+  },
+  "verification": {
+    "wbi_wts_w_rid": "passed_offline",
+    "wbi_percent_encoding": "passed_offline",
+    "arc_pn_ps_pagination": "passed_offline",
+    "opus_has_more_and_last_id_offset": "passed_offline",
+    "two_source_merge_and_dedup": "passed_offline",
+    "dynamic_feed_removed_from_poc": "passed_static_and_unit",
+    "signed_cover_query_excluded_from_canonical_url": "passed_offline"
+  },
+  "checks": {
+    "ruff": {
+      "exit_code": 0,
+      "result": "all_checks_passed"
+    },
+    "ruff_format": {
+      "exit_code": 0,
+      "result": "42_files_formatted"
+    },
+    "mypy": {
+      "exit_code": 0,
+      "result": "no_issues_in_42_source_files"
+    },
+    "pytest": {
+      "exit_code": 0,
+      "result": "130_passed_5_skipped_15_subtests",
+      "duration_s": 28.70
+    }
+  },
+  "github_references": [
+    {
+      "repository": "mikf/gallery-dl",
+      "commit": "6eef3e3495d1f232d7d9bcfd75078e2d096dce68",
+      "license": "GPL-2.0",
+      "usage": "logic_reference_only"
+    },
+    {
+      "repository": "yutto-dev/yutto",
+      "commit": "2d71f615972a2f584f11eaad5e7cd0e07f53e2d1",
+      "license": "GPL-3.0",
+      "usage": "logic_reference_only"
+    }
+  ],
+  "limitations": [
+    "No real Bilibili request was executed in this validation.",
+    "Real WBI risk-control and pagination behavior remain unverified.",
+    "Formal M2-01 adapter implementation remains pending."
+  ]
+}

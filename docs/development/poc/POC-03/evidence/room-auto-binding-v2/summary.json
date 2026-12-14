@@ -1,0 +1,28 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-025",
+  "scope": "automatic_only_live_room_binding_offline",
+  "real_platform_access": false,
+  "bilibili": {
+    "stable_identity": "mid",
+    "binding_field": "room_id",
+    "short_id_supported": false,
+    "manual_input_supported": false
+  },
+  "douyin": {
+    "stable_identity": "sec_uid",
+    "binding_field": "web_rid",
+    "session_field": "provider_room_id",
+    "room_id_as_web_rid_allowed": false,
+    "manual_input_supported": false
+  },
+  "checks": {
+    "ruff": "passed",
+    "mypy": "passed_44_source_files",
+    "pytest": "138_passed_5_skipped_15_subtests"
+  },
+  "limitations": [
+    "Real sec_uid to web_rid resolution remains pending after the code change.",
+    "Formal M1-01/M1-02 migration and API implementation remain pending."
+  ]
+}

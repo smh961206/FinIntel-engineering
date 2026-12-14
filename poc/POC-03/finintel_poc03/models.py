@@ -42,12 +42,18 @@ class LiveState(StrEnum):
 class PublicationKind(StrEnum):
     VIDEO = "VIDEO"
     IMAGE_TEXT = "IMAGE_TEXT"
+    # Retained for platforms such as Douyin; all Bilibili Opus values normalize to IMAGE_TEXT.
     ARTICLE = "ARTICLE"
     TEXT_POST = "TEXT_POST"
     REPOST = "REPOST"
 
 
 class ErrorCode(StrEnum):
+    INVALID_INPUT = "INVALID_INPUT"
+    NO_ROOM = "NO_ROOM"
+    ROOM_NOT_FOUND = "ROOM_NOT_FOUND"
+    TARGET_MISMATCH = "TARGET_MISMATCH"
+    NOT_LIVE = "NOT_LIVE"
     AUTH_EXPIRED = "AUTH_EXPIRED"
     PERMISSION_DENIED = "PERMISSION_DENIED"
     RATE_LIMITED = "RATE_LIMITED"
@@ -56,6 +62,7 @@ class ErrorCode(StrEnum):
     CONTENT_DELETED = "CONTENT_DELETED"
     MEDIA_EXPIRED = "MEDIA_EXPIRED"
     UNSUPPORTED_FEATURE = "UNSUPPORTED_FEATURE"
+    UNSUPPORTED_LIVE_FORMAT = "UNSUPPORTED_LIVE_FORMAT"
     SCHEMA_CHANGED = "SCHEMA_CHANGED"
 
 
@@ -103,6 +110,7 @@ class CreatorProfile(StrictModel):
     canonical_url: str
     observed_at: datetime
     room_id: str | None = None
+    web_rid: str | None = None
 
     @field_validator("observed_at")
     @classmethod
@@ -111,11 +119,20 @@ class CreatorProfile(StrictModel):
             raise ValueError("observed_at must be timezone-aware")
         return value.astimezone(UTC)
 
+    @model_validator(mode="after")
+    def enforce_platform_room_identity(self) -> CreatorProfile:
+        if self.platform == Platform.BILIBILI and self.web_rid is not None:
+            raise ValueError("Bilibili profiles use room_id, not web_rid")
+        if self.platform == Platform.DOUYIN and self.room_id is not None:
+            raise ValueError("Douyin profiles use web_rid, not room_id")
+        return self
+
 
 class LiveSnapshot(StrictModel):
     platform: Platform
     account_id: str
-    room_id: str
+    room_id: str | None = None
+    web_rid: str | None = None
     state: LiveState
     observed_at: datetime
     started_at: datetime | None = None
@@ -134,6 +151,11 @@ class LiveSnapshot(StrictModel):
 
     @model_validator(mode="after")
     def unknown_must_not_claim_live_times(self) -> LiveSnapshot:
+        if self.platform == Platform.BILIBILI:
+            if not self.room_id or self.web_rid is not None:
+                raise ValueError("Bilibili live snapshots require room_id only")
+        elif self.platform == Platform.DOUYIN and (not self.web_rid or self.room_id is not None):
+            raise ValueError("Douyin live snapshots require web_rid only")
         if self.state in {LiveState.OFFLINE, LiveState.UNKNOWN} and self.started_at is not None:
             raise ValueError("non-LIVE snapshots must not assert started_at")
         return self
@@ -155,13 +177,6 @@ class MediaDescriptor(StrictModel):
         if not value.startswith("https://") and not value.startswith("secret-ref://"):
             raise ValueError("media access reference must remain an internal secret reference")
         return self
-
-
-class SubtitleTrack(StrictModel):
-    subtitle_id: str
-    language: str
-    format: str
-    available: bool
 
 
 class VideoPart(StrictModel):
@@ -212,7 +227,6 @@ class PublicationDetail(StrictModel):
     body_text: str | None = None
     image_ids: tuple[str, ...] = ()
     video_parts: tuple[VideoPart, ...] = ()
-    subtitles: tuple[SubtitleTrack, ...] = ()
     repost_of: str | None = None
     source_metadata: dict[str, Any] = Field(default_factory=dict)
     observed_at: datetime

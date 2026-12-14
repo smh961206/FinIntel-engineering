@@ -1,0 +1,43 @@
+{
+  "task": "POC-03",
+  "stage": "B3",
+  "decision": "ADR-017",
+  "scope": "publication_collection_contract_offline",
+  "approval_reference": "poc03-common-20261214-01",
+  "real_platform_access": false,
+  "real_credentials_read": false,
+  "collection_modes": {
+    "douyin": {
+      "mode": "BROWSER_INTERCEPTED_RESPONSE",
+      "accepted_paths": [
+        "/aweme/v1/web/aweme/post/",
+        "/aweme/v1/web/aweme/detail/",
+        "/aweme/v1/web/user/profile/other/"
+      ]
+    },
+    "bilibili": {
+      "mode": "DIRECT_HTTP_API",
+      "endpoints": [
+        "/x/polymer/web-dynamic/v1/feed/space",
+        "/x/web-interface/view",
+        "/x/player/v2"
+      ]
+    }
+  },
+  "encrypted_storage_state_reuse": "passed_offline",
+  "checks": {
+    "ruff": "PASS",
+    "ruff_format": "PASS",
+    "mypy_strict": "PASS",
+    "pytest_passed": 102,
+    "pytest_skipped": 5,
+    "subtests_passed": 15
+  },
+  "real_runs": {
+    "douyin_interception": "NOT_RUN",
+    "bilibili_direct_api": "NOT_RUN",
+    "article_image_parts_subtitles": "NOT_RUN",
+    "auth_expiry_revocation": "NOT_RUN"
+  },
+  "status": "OFFLINE_IMPLEMENTED_REAL_RUN_PENDING"
+}

@@ -1,0 +1,36 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-024",
+  "scope": "bilibili_opus_unified_image_text_offline",
+  "real_platform_access": false,
+  "test_url": "https://www.bilibili.com/opus/1279068310513647637",
+  "normalization": {
+    "type_0": {
+      "kind": "IMAGE_TEXT",
+      "opus_content_form": "IMAGE_TEXT_OPUS"
+    },
+    "type_1": {
+      "kind": "IMAGE_TEXT",
+      "opus_content_form": "ARTICLE_OPUS"
+    },
+    "legacy_cv_link": {
+      "kind": "IMAGE_TEXT",
+      "unified_kind": "BILIBILI_LEGACY_ARTICLE_IMAGE_TEXT"
+    },
+    "douyin_article": {
+      "kind": "ARTICLE",
+      "unchanged": true
+    }
+  },
+  "checks": {
+    "ruff_format": "passed",
+    "ruff": "passed",
+    "mypy": "passed_44_source_files",
+    "pytest": "136_passed_5_skipped_15_subtests"
+  },
+  "limitations": [
+    "No real Bilibili request was executed after ADR-024.",
+    "The specified Opus URL still requires a new authorization window for real validation.",
+    "Formal M2-01 implementation remains pending."
+  ]
+}

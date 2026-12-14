@@ -246,7 +246,7 @@ has_more, max_cursor, recent five items, pinned items and cursor observed.
 Douyin /aweme/v1/web/aweme/detail/: PARTIAL_PASS for two real video details.
 Douyin image-text/article detail and aweme_type article semantics: NOT_TESTED.
 Bilibili /x/space/wbi/arc/search: PARTIAL_PASS for recent five video IDs.
-Bilibili /x/polymer/web-dynamic/v1/feed/space major.archive/draw/opus: CANDIDATE_ONLY.
+Bilibili /x/polymer/web-dynamic/v1/feed/space major.archive/draw/opus: HISTORICAL_ONLY; superseded by ADR-022.
 Bilibili article detail, image-detail DTO, opus body, parts, subtitles and short links: NOT_TESTED.
 The user-supplied ChatGPT share is a research lead only; its license is unverified.
 Reference: docs/development/poc/POC-03/evidence/stage-b2/capture-interface-reference.md

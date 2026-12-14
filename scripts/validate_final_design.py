@@ -61,7 +61,7 @@ for task_id,state in progress.items():
             assert (ROOT/evidence).is_file(),(task_id,evidence)
 refs={a for t in ts for a in t['acceptance']}
 required=set()
-for prefix,n,digits in [('AT',38,3),('UI',32,3),('NFR',7,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',16,2),('SEC',10,2),('DEP',7,2)]:
+for prefix,n,digits in [('AT',45,3),('UI',34,3),('NFR',7,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',16,2),('SEC',10,2),('DEP',7,2)]:
     required|={f'{prefix}-{i:0{digits}d}' for i in range(1,n+1)}
 required|={'QUEUE-01','EMBED-01'}
 assert required<=refs,required-refs
@@ -72,7 +72,10 @@ adr_files={path.stem for path in adr_dir.glob('ADR-*.md')}
 assert adr_files
 adr_index={}
 for line in read('docs/adr/README.md').splitlines():
-    match=re.fullmatch(r'\| \[(ADR-\d{3})\]\((ADR-\d{3}\.md)\) \| .+ \| ([a-z_]+) \|',line)
+    match=re.fullmatch(
+        r'\| \[(ADR-\d{3})\]\((ADR-\d{3}\.md)\) \| .+ \| ([A-Za-z0-9_-]+) \|',
+        line,
+    )
     if not match: continue
     adr_id, filename, status=match.groups()
     assert adr_id not in adr_index,adr_id
@@ -81,9 +84,17 @@ for line in read('docs/adr/README.md').splitlines():
     adr_index[adr_id]=status
 assert set(adr_index)==adr_files,(adr_files-set(adr_index),set(adr_index)-adr_files)
 for adr_id,indexed_status in adr_index.items():
-    status_match=re.search(r'^- 状态：([^\s]+)$',read(f'docs/adr/{adr_id}.md'),re.M)
+    status_match=re.search(r'^- 状态：(.+?)\s*$',read(f'docs/adr/{adr_id}.md'),re.M)
     assert status_match,(adr_id,'missing status')
-    assert status_match.group(1)==indexed_status,(adr_id,status_match.group(1),indexed_status)
+    file_status=status_match.group(1)
+    if adr_id=='ADR-017':
+        assert indexed_status=='partially_superseded_for_bilibili_list_by_ADR-022'
+    elif file_status.startswith('accepted') or file_status.startswith('需求已接受'):
+        assert indexed_status.startswith('accepted'),(adr_id,file_status,indexed_status)
+    elif file_status.startswith('superseded'):
+        assert indexed_status.startswith('superseded'),(adr_id,file_status,indexed_status)
+    else:
+        raise AssertionError((adr_id,'unknown ADR status',file_status))
 progress_adr_refs={
     Path(evidence).stem
     for task in progress.values()

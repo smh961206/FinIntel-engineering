@@ -1,0 +1,16 @@
+{
+  "algorithm": "a_bogus",
+  "source": {
+    "repository": "https://github.com/ihmily/DouyinLiveRecorder",
+    "commit": "add187f8d8c7ff7d231fcbee45cbb4f1ed247d3a",
+    "file": "src/ab_sign.py",
+    "sha256": "3bae4e46e405206357107c15a516f305c635de2b49dff145d41643d5e8e8ad68",
+    "license": "MIT"
+  },
+  "input": {
+    "query": "aid=6383&app_name=douyin_web&live_id=1&device_platform=web&language=zh-CN&browser_language=zh-CN&browser_platform=Win32&browser_name=Chrome&browser_version=116.0.0.0&web_rid=352031498645&msToken=",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.5845.97 Safari/537.36 Core/1.116.567.400 QQBrowser/19.7.6764.400",
+    "timestamp_ms": 1700000000000
+  },
+  "expected": "E7mhBmg6mEVNgf6X56KLfY3q6AF3YI2I0HViMD2f6nvwqL39HMYD9exoIBGvXKWjwG/-IeYjy4hbO3xprQAjM36UHWwEUdQ2mgWkKl5Q5I0j53iruyRDntmF4vj3SFlm5XNAEOk0y75rKb70Woqe-vIlO62-zo0/9Xu="
+}

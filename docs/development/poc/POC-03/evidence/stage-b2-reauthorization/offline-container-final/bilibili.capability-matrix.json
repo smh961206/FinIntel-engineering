@@ -1,0 +1,262 @@
+{
+  "platform": "bilibili",
+  "generated_at": "2026-12-13T17:48:15.423673Z",
+  "environment": "POC-03 StageA offline fake + Playwright container smoke",
+  "rows": [
+    {
+      "capability": "official_login_page",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "docs/development/poc/POC-03/real-authorization-checklist.md"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "qr_authorization_state_machine",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "poc/POC-03/tests/test_auth.py",
+        "docs/development/poc/POC-03/evidence/offline-tests.txt"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。",
+        "离线状态机已通过，真实二维码流程未执行。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "encrypted_storage_state",
+      "platform": "bilibili",
+      "status": "PARTIAL_PASS",
+      "scope": "OFFLINE_FAKE",
+      "evidence": [
+        "poc/POC-03/tests/test_auth.py",
+        "docs/development/poc/POC-03/evidence/offline-tests.txt"
+      ],
+      "limitations": [
+        "AES-256-GCM 文件格式、AAD、0600、无明文已离线验证。",
+        "真实 Playwright storage_state 保存/恢复未授权测试。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_REAL_CREDENTIAL_USED"
+    },
+    {
+      "capability": "browser_and_container_restart_session",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "docs/development/poc/POC-03/evidence/browser-smoke.txt",
+        "docs/development/poc/POC-03/real-authorization-checklist.md"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。",
+        "容器 Chromium sandbox smoke 不等于平台会话恢复。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "cookie_expiry_and_permission_denied",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "poc/POC-03/tests/test_errors.py"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。",
+        "离线错误映射已验证，真实Cookie失效/权限拒绝未测试。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "creator_identity",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "poc/POC-03/tests/test_adapters.py"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "live_status_monitoring",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "poc/POC-03/tests/test_adapters.py"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。",
+        "Fake LIVE/OFFLINE/UNKNOWN DTO规范化，不代表平台状态可用。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "authorized_live_media_and_adr013_protocol",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "poc/POC-03/tests/test_adapters.py",
+        "docs/adr/ADR-013.md"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。",
+        "真实协议、CDN、编码、单上游Spool兼容未验证。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "publication_discovery_and_detail",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "poc/POC-03/tests/test_adapters.py"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "historical_pagination_incremental_cursor_pinned",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "poc/POC-03/tests/test_monitoring.py",
+        "docs/development/poc/POC-03/evidence/offline-tests.txt"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。",
+        "Fake分页/置顶/失败不推进游标已验证，真实平台分页未测试。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "platform_link_import",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "poc/POC-03/tests/test_links.py",
+        "docs/development/poc/POC-03/evidence/offline-tests.txt"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。",
+        "离线域名/HTTPS/userinfo/端口/短链分类已验证，短链解析未联网。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "collection_security_cap11",
+      "platform": "bilibili",
+      "status": "PARTIAL_PASS",
+      "scope": "OFFLINE_FAKE",
+      "evidence": [
+        "poc/POC-03/tests/test_links.py",
+        "poc/POC-03/tests/test_auth.py",
+        "docs/development/poc/POC-03/evidence/browser-smoke.txt"
+      ],
+      "limitations": [
+        "离线已覆盖不安全链接拒绝、凭证密文、SecretStr脱敏、无平台写操作接口。",
+        "真实凭证泄露、Cookie作用域、平台权限与浏览器重启安全仍待StageB。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_REAL_CREDENTIAL_USED"
+    },
+    {
+      "capability": "real_request_latency_and_platform_version",
+      "platform": "bilibili",
+      "status": "NOT_TESTED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "docs/development/poc/POC-03/real-authorization-checklist.md"
+      ],
+      "limitations": [
+        "真实请求耗时、平台版本、限频响应和Retry-After均未测试。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "video_parts_and_subtitles",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "poc/POC-03/tests/test_adapters.py"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。",
+        "Fake分P/字幕规范化通过，真实可得性未测试。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    },
+    {
+      "capability": "article_and_text_post",
+      "platform": "bilibili",
+      "status": "BLOCKED",
+      "scope": "REAL_AUTH_REQUIRED",
+      "evidence": [
+        "poc/POC-03/tests/test_adapters.py"
+      ],
+      "limitations": [
+        "阶段A仅验证Fake契约；真实账号、内容范围与请求上限未授权。",
+        "不得把Fake响应解释为平台能力。"
+      ],
+      "observed_latency_ms": null,
+      "platform_version": "UNKNOWN_PENDING_STAGE_B",
+      "authorization_reference": "NO_EXPLICIT_PLATFORM_AUTHORIZATION"
+    }
+  ]
+}

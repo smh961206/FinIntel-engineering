@@ -1,0 +1,27 @@
+{
+  "task": "POC-03",
+  "decision": "ADR-026",
+  "scope": "authorized_browser_context_live_acquisition_offline",
+  "real_platform_access": false,
+  "bilibili": {
+    "mode": "AUTHORIZED_BROWSER_CONTEXT_API",
+    "live_api": "/xlive/web-room/v2/index/getRoomPlayInfo"
+  },
+  "douyin": {
+    "mode": "AUTHORIZED_BROWSER_PAGE_RESPONSE_INTERCEPTION",
+    "page_url": "https://live.douyin.com/<web_rid>",
+    "accepted_path": "/webcast/room/web/enter/",
+    "dom_parsed": false,
+    "media_resources_blocked_in_page_context": true
+  },
+  "checks": {
+    "ruff": "passed",
+    "mypy": "passed_44_source_files",
+    "pytest": "138_passed_5_skipped_15_subtests"
+  },
+  "limitations": [
+    "No real platform request was executed after ADR-026.",
+    "Real page-generated web/enter and FFmpeg relay remain pending.",
+    "Formal M1-02 remains unimplemented."
+  ]
+}

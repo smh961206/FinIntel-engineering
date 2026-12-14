@@ -1,0 +1,32 @@
+workdir: poc/POC-03
+
+.venv/bin/ruff format finintel_poc03 tests
+exit=0
+
+.venv/bin/ruff check finintel_poc03 tests
+exit=0
+
+.venv/bin/mypy
+exit=0
+
+.venv/bin/pytest -q
+exit=0
+result=128 passed, 5 skipped, 15 subtests passed
+skip_reason=host Playwright Chromium unavailable
+
+docker build --platform linux/arm64 --pull=false --file poc/POC-03/container/Dockerfile --tag finintel-poc03:cap07-20261214-1217 poc/POC-03
+exit=0
+
+Bilibili final run
+exit=0
+status=PASS
+approval_reference=cap07-user-20261214-1217
+
+Douyin final run
+exit=0
+status=PASS
+approval_reference=cap07-user-20261214-1217
+
+docker scout cves --only-severity critical,high local://finintel-poc03:cap07-20261214-1217
+exit=0
+critical_high_findings=0

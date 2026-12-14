@@ -20,6 +20,19 @@
 - `stage-b/`：用户授权后的真实平台脱敏证据、请求预算、能力矩阵和最终镜像安全门禁。
 - `stage-b1/`：请求预算守卫、并发/重定向/媒体/Fail Closed 故障注入及跨容器重启证据。
 - `stage-b2/`：两平台最终直播补充验证、内容获取接口候选、最终容器回归、预算重启和镜像安全证据。
+- `stage-b3-contract-v1/`：ADR-017 的作品采集通道定稿、加密会话复用、抖音拦截契约、
+  B站直连分页/文章/图文归一化及离线测试证据；真实 B3 运行仍待执行。
+- `cap07-real-run-20261214-1217/`：CAP-07 双平台真实作品、分页、视频、分 P、Opus、
+  图文和文章脱敏证据；包含最终字段契约、哈希和限制。
+- `bilibili-opus-unified-image-text-v1/`：ADR-024 的 B站 Opus `type=1/0` 统一图文离线
+  契约与回归；指定链接的真实复验待新授权。
+- `room-auto-binding-v2/`：ADR-025 的仅自动房间绑定离线证据；删除人工输入、B站短号和
+  抖音 `room_id` 长期绑定语义，真实 `sec_uid → web_rid` 复验待授权。
+- `douyin-browser-live-v1/`：ADR-026 的授权 BrowserContext 直播取流离线证据；B站走
+  官方直播 API，抖音只截取页面自身产生的 `web/enter` JSON。
+- `session-reuse-v1/`：POC-03 加密登录态复用、按需扫码、CAS 失败回滚和并发单飞的离线证据。
+- `bilibili-submission-channels-v1/`：ADR-022 的 B站投稿视频 `arc/search` 与投稿图文
+  `opus/feed/space` 双源离线证据；包含 GitHub 参考方案门禁。
 - `joint-authorization-2026-12-14/`：Stage B2/B3 共同授权信封的脱敏批准记录。
 - `MANIFEST.sha256`：除清单自身外的证据 SHA-256。
 

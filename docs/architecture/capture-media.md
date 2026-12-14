@@ -1,8 +1,8 @@
 # FinIntel · 平台采集与媒体处理架构 V0.3
 
-- 日期：2026-12-13
-- 状态：ARCH-15～ARCH-28 已确认；POC-01 已验证本地合成媒体与 linux/arm64 容器链路，ADR-013 已接受。真实平台协议、linux/amd64、磁盘/Spool 长期背压及 72 小时仍保留后续门槛。
-- 上游：PRD V1.2.4（业务范围不变）、UI/UX V1.0、总体架构 V0.4（ARCH-01～42 已确认，队列和 Embedding 实现待 POC）。
+- 日期：2026-12-14
+- 状态：ARCH-15～ARCH-28 已确认；POC-01 已验证本地合成媒体与 linux/arm64 容器链路，ADR-013 已接受。ADR-016 已接受直播房间自动绑定、人工覆盖与取流前校验；POC-03 离线候选已通过 fixture/单元测试，正式产品实现和真实平台验证尚未开始。真实平台协议、linux/amd64、磁盘/Spool 长期背压及 72 小时仍保留后续门槛。
+- 上游：PRD V1.2.8、UI/UX V1.1、ADR-016、总体架构 V0.4（ARCH-01～42 已确认，队列和 Embedding 实现待 POC）。
 - 范围：FR-01～04、BR-01/03/06/07/09/10/12/14，3–5 位真实博主，每位唯一指定直播平台，可同时监听两个平台的作品；最多 5 路直播的设计目标。不支持本地文件导入。仅处理获授权且允许采集、录制的内容；不绕过访问控制、DRM、验证码或限频。
 
 ## 1. 进程及模块职责
@@ -51,13 +51,60 @@ class PlatformAdapter(Protocol):
 
 类型为内部 DTO 草案，不是外部 API。`LiveSnapshot`: platform, account_id, room_id, provider_session_id?（仅语义已验证才用）, state=LIVE/OFFLINE/UNKNOWN, observed_at, started_at?, title?, evidence_kind。`PublicationPage`: items, next_cursor?, has_more, observed_at。`PublicationDetail`: platform ID、类型、平台发布时间/更新时间（可缺失）、标题、文案、原始 URL、结构化正文、图片顺序、分 P、引用/转发关联、可用媒体描述。`MediaDescriptor`：实际授权范围、类型、编码/协议（可未知）、有效期（可未知）、仅 Collector 可解析的敏感临时引用；禁止把签名 URL 或 Cookie 直接传入普通 DB 记录、队列或浏览器。
 
+作品采集通道按 ADR-017 固定，并由 Adapter 隐藏平台差异：
+
+- 抖音由已授权浏览器加载目标主页，只截取 `/aweme/v1/web/aweme/post/`、
+  `/aweme/v1/web/aweme/detail/` 和 `/aweme/v1/web/user/profile/other/` 的 JSON 响应；
+  不解析推荐卡或作品 DOM，不执行页面提供的任意代码。
+- B站通过 Chromium BrowserContext 的授权请求上下文直连首方 API，不解析投稿 DOM：投稿
+  视频使用 WBI 签名
+  `/x/space/wbi/arc/search`；投稿图文使用 `/x/polymer/web-dynamic/v1/opus/feed/space`；
+  视频详情使用 view API，图文/文章详情使用 OPUS detail。不得使用空间动态
+  `/x/polymer/web-dynamic/v1/feed/space` 作为投稿发现入口。平台字幕探测已按 ADR-019
+  移除；失败不得推进持久游标。
+- B站所有 Opus 对 Adapter 统一输出 `IMAGE_TEXT`，包括详情 `type=1` 的历史专栏形态；
+  `opus_type`、`legacy_article_id` 和 `source_major_type` 保留在来源元数据。抖音文章
+  继续使用 `ARTICLE`。
+- 两个平台都使用授权 Chromium 参与作品获取，但网络模式不同：B站是
+  `BROWSER_CONTEXT_REQUEST`，抖音是 `PAGE_RESPONSE_INTERCEPTION`。两者必须复用同一
+  加密凭证、目标身份校验、`PublicationPage`/`PublicationDetail`
+  语义及统一错误映射。业务层不得直接调用 URL 或读取平台原始字段。
+
 错误统一：AUTH_EXPIRED、PERMISSION_DENIED、RATE_LIMITED、NETWORK_ERROR、PLATFORM_UNAVAILABLE、CONTENT_DELETED、MEDIA_EXPIRED、UNSUPPORTED_FEATURE、SCHEMA_CHANGED。带 retryable、retry_after?、脱敏 message 与 trace_id。授权错误、限流、无响应均映射 UNKNOWN，不等于 OFFLINE/空列表。优先官方授权接口、允许的用户会话访问；不支持则降级为明确不可用或手动授权操作。HTTP 客户端域名/跳转检查、超时、平台级限频、并发限制；遇限频按 Retry-After 或指数退避加抖动，不换账号/IP 规避。Schema 异常使用脱敏 fixtures 回归测试，不无限重试。
+
+### 2.1 直播房间绑定
+
+添加平台账号后立即异步尝试自动绑定直播间，失败不阻塞账号保存。当前只有自动模式，
+不提供人工房间号输入或 `MANUAL` 覆盖。
+
+- B站以空间 UID 为稳定身份，自动结果只保存官方房间接口返回的标准 `room_id` 并校验
+  `data.uid == external_uid`；不读取或保存短号。
+- 抖音以 `sec_uid` 为稳定身份，从授权主页首方资料/当前直播入口自动解析长期
+  `web_rid`。单次开播的 `provider_room_id` 只写入直播会话；离线无入口、字段缺失、
+  认证或网络错误均为 `UNKNOWN`，不能误标 `OFFLINE` 或 `NO_ROOM`。
+- B站直播由授权 Chromium `BrowserContext.request` 调用官方
+  `getRoomPlayInfo` API。
+- 抖音直播由授权 Chromium 打开长期 `web_rid` 对应直播间，由平台页面自身生成
+  `/webcast/room/web/enter/` 请求；Adapter 只截取该精确路径的 2xx JSON，校验主播
+  `sec_uid`、`status=2`、`stream_url` 和 ORIGIN FLV/HLS。不得解析直播 DOM、监听推荐流
+  或执行页面任意脚本。页面媒体资源被阻断，媒体仍交给本地 relay/FFmpeg。
+- 空响应、页面超时、风控、缺少 `stream_url` 和解析异常必须显式报错，不得返回空主播对象。
+- 未验证候选不得创建直播会话或启动 FFmpeg。完整状态机、数据/API/UI 契约及验收见
+  `docs/architecture/live-room-binding-v2.md`。
+
+ADR-026 已将 POC 与正式直播主路径统一为授权 BrowserContext；ADR-023 的纯 HTTP
+仅保留历史/离线兼容探针。
 
 ## 3. 扫码授权与凭证生命周期
 
 默认在 Collector 启动按需隔离 Chromium context，用户从 Web UI 请求短时 login session；只展示平台官方登录页的必要二维码图像/交互，不允许任意远程浏览、第三方密码输入或公开 CDP/VNC。若平台确需人工交互，使用仅本机可访问的限时授权视图作为 POC 备选，非默认开放服务。确认登录必须通过授权有效性及身份检查，不依据二维码消失；二维码过期允许重新生成。授权态状态：UNCONFIGURED → AUTHORIZING → VALID；EXPIRED/REVOKED/ERROR 独立；取消/超时关闭 context 并清除临时文件，失败不覆盖原有效凭证。建议登录会话 TTL 5 分钟可调。每个平台单独 context、凭证版本、账号身份与作用域；授权检查启动时及周期执行（建议 30 分钟，受平台规则限制），请求遇鉴权错误触发即时检查；无主动模拟登录或自动绕过人机校验。
 
 Playwright `storage_state` 可以包含 Cookie、localStorage，按需包含 IndexedDB；sessionStorage 不会自动持久化，不能假定保存态在容器重启后一定有效。只收集所需的授权状态；默认在内存序列化，使用 AEAD（AES-GCM 候选，每次唯一随机 nonce，绑定 platform/credential/version）加密持久化。密钥由独立只读 secret 挂载，数据库仅保存密文/版本/状态或密文引用，密钥不随普通数据库备份或源码分发。明文临时态尽量只存在内存，确需落盘则私有 tmpfs/0600 且清除。禁止凭证、登录二维码、带签名 URL 进入日志、SSE 普通事件、AI 请求、导出；账号检查返回脱敏摘要。会话更新使用版本 compare-and-swap，避免旧会话覆盖新会话。重新登录唤醒授权等待任务；已有可合法继续录制的流不因凭证失效强制结束，若流不再可用则暂停并记录缺口。退出/撤销后停止新授权访问；恢复备份时缺失解密密钥须重新扫码。
+
+ADR-021 进一步规定：Collector 启动或任何数据 Adapter 开始请求前，必须先读取并检查已保存的
+加密登录态；有效时直接复用，进程/容器重启不要求再次扫码。仅缺失、明确过期或无法解密时
+创建一个短时扫码会话。正式接口、Collector 专用 ciphertext 数据库角色、AuthSession 单飞
+和 CAS 实施门槛见 `docs/architecture/platform-session-lifecycle.md`，当前尚未实现。
 
 ## 4. 监控与直播状态机
 
@@ -104,7 +151,7 @@ stateDiagram-v2
 
 首次启用新监控目标建立基线（记录首次扫描的发布 ID 与时间/游标），不下载全部历史；基线期间新增通过扫描回看补获，不依靠单一发布时间作为唯一游标。后续轮询采用分页、重叠回看、ID 幂等与有限扫描；游标仅在本批发现记录/后续任务原子持久后推进，失败不推进。置顶、补发、更新、删除单独处理；原始内容不可访问不自动删除已保存文字。支持手动时间区间/最近 N 条回溯（预览、上限、预算提示）；与自动监控共享唯一键 `(platform, publication_id)`（若平台 ID 命名空间按类型则加入 kind）。多 P 按分 P ID/顺序保存，分别转写再合成主题与全局时间轴，不能仅处理第一 P。原始正文版本不可覆盖，正文/图片/媒体发生实质更新时生成新输入版本。
 
-手动链接导入：只接受支持的平台内容/直播/用户页类型（用户页可引导添加监控），解析规范 URL/受控短链跳转，校验域名/协议/目标，拒绝内网地址、非允许端口、文件 URI 及未经验证媒体地址；重定向每跳及实际连接 IP 均检查，防 SSRF/DNS rebinding。下载支持许可范围内的 Range 续传（ETag/版本一致且服务支持），否则重下；文件大小/并发/内容类型/解码安全检查；失败持久化，已保存原文可部分分析。图文保存原始顺序和图片字节；文章提取结构化段落、标题、内嵌图片和原文链接，禁止不受信任 HTML 直接渲染。定位使用 paragraph_id/image_id，不使用虚构时间戳。转发保留转发文字及源关联，仅在授权可读时处理原文。优先复用现有 publication/content，重复导入不得自动重跑付费分析。
+手动链接导入：只接受支持的平台内容/直播/用户页类型（用户页可引导添加监控），解析规范 URL/受控短链跳转，校验域名/协议/目标，拒绝内网地址、非允许端口、文件 URI 及未经验证媒体地址；重定向每跳及实际连接 IP 均检查，防 SSRF/DNS rebinding。下载支持许可范围内的 Range 续传（ETag/版本一致且服务支持），否则重下；文件大小/并发/内容类型/解码安全检查；失败持久化，已保存原文可部分分析。图文保存原始顺序和图片字节；文章提取结构化段落、标题、内嵌图片和原文链接，禁止不受信任 HTML 直接渲染。B站旧 `/read/cv/*` 若继续兼容导入，在 Adapter 边界归一为图文并保留旧文章 ID。定位使用 paragraph_id/image_id，不使用虚构时间戳。转发保留转发文字及源关联，仅在授权可读时处理原文。优先复用现有 publication/content，重复导入不得自动重跑付费分析。
 
 ## 8. 跨平台去重与阶段复用
 

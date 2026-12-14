@@ -1,0 +1,118 @@
+{
+  "approval_reference": "cap07-user-20261214-1217",
+  "authorization_window": {
+    "start": "2026-12-14T12:17:20+08:00",
+    "end": "2026-12-14T13:17:20+08:00"
+  },
+  "image": {
+    "tag": "finintel-poc03:cap07-20261214-1217",
+    "digest": "sha256:79f783e24a5fc36e266d4bf76340cc99d4857c0eff8ce99d71125dc130e5c9da"
+  },
+  "temporary_sessions_and_keys_deleted": true,
+  "tests": {
+    "passed": 128,
+    "skipped": 5,
+    "subtests_passed": 15,
+    "skip_reason": "宿主缺少 Playwright Chromium；最终镜像内浏览器真实运行另行通过"
+  },
+  "bilibili": {
+    "status": "PASS",
+    "completed_at": "2026-12-14T12:50:51+08:00",
+    "target_uid": "2137589551",
+    "recent_publication_ids": [
+      "BV1hv1pz2EbP",
+      "BV1MiCQzQEsd",
+      "BV1sCyAz2EkZ",
+      "BV1TzyAzJEf2",
+      "1279068310513647637"
+    ],
+    "repeated_scan_same_set": true,
+    "video_details": 2,
+    "video_parts_observed": true,
+    "opus_details": [
+      {
+        "id": "1036347188778631187",
+        "kind": "IMAGE_TEXT",
+        "raw_observed_kind": "ARTICLE",
+        "normalization": "ADR-024_ARTICLE_OPUS",
+        "type": 1,
+        "body_text_length": 1379,
+        "paragraph_count": 4,
+        "image_count": 1,
+        "image_hosts": ["i0.hdslb.com"],
+        "author_uid": "2137589551",
+        "detail_status": "OPUS_DETAIL_API"
+      },
+      {
+        "id": "1277569195099291656",
+        "kind": "IMAGE_TEXT",
+        "type": 0,
+        "body_text_length": 112,
+        "paragraph_count": 1,
+        "image_count": 2,
+        "image_hosts": ["i0.hdslb.com"],
+        "author_uid": "2137589551",
+        "detail_status": "OPUS_DETAIL_API"
+      },
+      {
+        "id": "1279068310513647637",
+        "kind": "IMAGE_TEXT",
+        "type": 0,
+        "body_text_length": 551,
+        "paragraph_count": 1,
+        "image_count": 1,
+        "image_hosts": ["i0.hdslb.com"],
+        "author_uid": "2137589551",
+        "detail_status": "OPUS_DETAIL_API"
+      }
+    ],
+    "raw_json_sha256": "21ef67628760f3bf1c7ef9b66d4fcd8189924ffe97294ca7c7539aad3761ab6b"
+  },
+  "douyin": {
+    "status": "PASS",
+    "completed_at": "2026-12-14T12:52:31+08:00",
+    "target_sec_uid": "MS4wLjABAAAAz-Nssy-G6nNshJODTK3VpEpjWsH1pMHODDPexGS5K-D6EAo5iASK_qCGRb7M5Rbe",
+    "recent_publication_ids": [
+      "7172755084856610063",
+      "7712657599027967922",
+      "7243421048664771874",
+      "7718961230488344755",
+      "7718351572280178355"
+    ],
+    "repeated_scan_same_set": true,
+    "pagination": {
+      "observed_page_count": 5,
+      "incremental_unique_publications": 57,
+      "cursor_observed": true
+    },
+    "video_details": 2,
+    "compatible_video_parts_observed": false,
+    "video_parts_required": false,
+    "image_text": {
+      "id": "7715101302238306779",
+      "description_length": 126,
+      "image_count": 1,
+      "image_hosts": [
+        "p3-pc-sign.douyinpic.com",
+        "p9-pc-sign.douyinpic.com"
+      ],
+      "author_sec_uid_matches": true,
+      "detail_status": "BROWSER_SSR_PACE_JSON"
+    },
+    "article": {
+      "id": "7716529547428617946",
+      "body_text_length": 525,
+      "image_count": 1,
+      "image_hosts": ["p11-sign.douyinpic.com"],
+      "author_sec_uid_matches": true,
+      "detail_status": "AWEME_DETAIL_API"
+    },
+    "sensitive_query_strings_archived": false,
+    "raw_json_sha256": "2182ba87ea81fe6d68c1d73c5e616ea5e4beee69f2b359e6fa23f3e4020f0313"
+  },
+  "limitations": [
+    "不包含平台字幕。",
+    "产品级持久游标回滚、重复导入和内容更新版本由 M2-01 验收。",
+    "长期稳定性和 linux/amd64 由后续里程碑验证。"
+  ]
+}

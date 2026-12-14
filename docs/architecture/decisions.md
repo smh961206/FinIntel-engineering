@@ -6,6 +6,49 @@ ADR-015 已于 2026-12-14 按用户决策修订：平台采集不设请求预算
 调用的费用预算、工具权限交集及全部安全 POC 保持不变。POC-03 的 Stage B2/B3 共用一份
 授权信封，正式产品使用基于监控目标和平台凭证的持续授权。
 
+ADR-016 已于 2026-12-14 接受，后由 ADR-025 部分修订：添加 B站或抖音账号后只执行自动
+房间解析；不再允许人工填写/修改直播间号，也不再处理 B站短号。B站保存标准 `room_id`，
+抖音以 `sec_uid` 解析长期 `web_rid`，单次 `provider_room_id` 仅进入直播会话。
+
+ADR-017 已于 2026-12-14 接受：抖音作品在授权浏览器中监听并截取首方作品接口响应；B站作品
+通过已授权首方 API 直连。POC-03 与正式产品共用该 Adapter 通道、统一 DTO、身份校验和
+失败语义，不得由业务层直接调用平台接口。
+
+ADR-020 已于 2026-12-14 接受并通过真实 POC：B站作品按 `major.type` 分类，图文和文章统一
+读取 `/x/polymer/web-dynamic/v1/opus/detail`；抖音按
+`article_info/aweme_type/media_type/images/video` 分类。独立图文页未产生
+`aweme/detail` 时，只允许从首方 `self.__pace_f` JSON 中读取精确 `awemeId`，不得解析
+可见 DOM 文本。
+
+ADR-021 已于 2026-12-14 按用户要求接受：正式 Collector 启动或执行平台数据任务前必须先
+读取并验证已保存的 AES-256-GCM Storage State；有效时跨任务、进程和容器重启复用，只有
+缺失、过期或无法解密时才创建一个 B站/抖音扫码会话。扫码失败和迟到结果不得覆盖旧状态。
+正式实施受 M0-05、POC-03 收口及 Collector 专用数据库凭证角色审核阻塞。
+
+ADR-022 已于 2026-12-14 按用户要求接受并完成 POC 离线实现：B站投稿视频只使用
+`/x/space/wbi/arc/search`，投稿图文只使用
+`/x/polymer/web-dynamic/v1/opus/feed/space`；POC-03 与正式 M2-01 均不再使用
+`/x/polymer/web-dynamic/v1/feed/space`。正式 Adapter 仍待 M2-01 实施。
+
+ADR-023 已于 2026-12-14 按用户要求接受并完成 POC 离线实现：抖音直播流获取不使用
+Chromium，而是从加密 Storage State 直接读取 Cookie，在本地生成版本化 `a_bogus` 后请求
+`live.douyin.com/webcast/room/web/enter/`。作品获取仍按 ADR-017/020/022/024 使用
+Chromium：B站通过 BrowserContext 请求首方 API，抖音截取页面首方作品响应；真实抖音直播
+直连复验仍需单独授权。
+
+ADR-024 已于 2026-12-14 按用户要求接受并完成 POC 代码调整：B站专栏与图文统一为 Opus，
+Adapter 对外一律归一为 `IMAGE_TEXT`；`type=1/0`、旧 `cv` 号保留为来源元数据。
+`ARTICLE` 枚举继续服务抖音等明确区分文章的平台。
+
+ADR-025 已于 2026-12-14 按用户要求接受：直播间绑定仅保留自动模式；B站只保存标准
+`room_id`，删除短号逻辑；抖音从 `sec_uid` 自动解析长期 `web_rid`，单次开播
+`provider_room_id` 只进入 `LiveSession`。当前规格见
+`docs/architecture/live-room-binding-v2.md`。
+
+ADR-026 已于 2026-12-14 按用户要求接受：B站直播使用授权 BrowserContext 请求官方直播
+API；抖音直播使用授权 Chromium 页面自身生成 `web/enter` 请求，只截取该路径 JSON。
+ADR-023 的纯 HTTP 抖音主路径被取代。
+
 | ID | 状态 | 方案 |
 |---|---|---|
 | ARCH-01 | 已确认 | 模块化单体、独立进程、Docker Compose |

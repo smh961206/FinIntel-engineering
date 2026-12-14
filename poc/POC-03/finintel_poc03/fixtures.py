@@ -36,10 +36,12 @@ def fixture_catalog(platform: Platform) -> dict[str, Any]:
     if platform == Platform.BILIBILI:
         creator_id = "bili-mid-10001"
         room_id = "bili-room-20001"
+        web_rid = None
         publication_id = "BV1POC03FIXTURE"
     else:
         creator_id = "douyin-sec-uid-10001"
-        room_id = "douyin-room-20001"
+        room_id = None
+        web_rid = "douyin-web-rid-20001"
         publication_id = "douyin-aweme-30001"
     return {
         "AUTH_CHECK": {
@@ -54,6 +56,7 @@ def fixture_catalog(platform: Platform) -> dict[str, Any]:
             "canonical_url": f"https://fixture.invalid/creator/{creator_id}",
             "observed_at": _iso(),
             "room_id": room_id,
+            "web_rid": web_rid,
         },
         "GET_LIVE_STATUS": {
             "state": "LIVE",
@@ -89,9 +92,6 @@ def fixture_catalog(platform: Platform) -> dict[str, Any]:
             "video_parts": [
                 {"part_id": "p1", "page_no": 1, "title": "P1", "duration_ms": 65_000},
                 {"part_id": "p2", "page_no": 2, "title": "P2", "duration_ms": 32_000},
-            ],
-            "subtitles": [
-                {"subtitle_id": "sub-zh", "language": "zh-CN", "format": "json", "available": True}
             ],
             "repost_of": None,
             "source_metadata": {"fixture": True, "platform_version": "UNKNOWN"},

@@ -1,0 +1,187 @@
+{
+  "approval_reference": "user-confirmed-stage-b2-independent-20261214",
+  "authorization_id": "poc03-b2-independent-douyin-20261214",
+  "events": [
+    {
+      "category": "static_resource",
+      "created_at": 1797183862.6981618,
+      "decision": "DENIED",
+      "host": "mon.zijieapi.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "905f7e930b65bf40af2597522ffb2d1685d83a34769f34a7a44c89cdc1f256d2"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183861.1133375,
+      "decision": "DENIED",
+      "host": "mssdk.bytedance.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "dcf428a02ef5641be97e27e859100157ac98ebf266e794a2012ca9b9b2e14e67"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183860.6762342,
+      "decision": "DENIED",
+      "host": "mon.zijieapi.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "905f7e930b65bf40af2597522ffb2d1685d83a34769f34a7a44c89cdc1f256d2"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183858.635396,
+      "decision": "DENIED",
+      "host": "mon.zijieapi.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "905f7e930b65bf40af2597522ffb2d1685d83a34769f34a7a44c89cdc1f256d2"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183856.6177313,
+      "decision": "DENIED",
+      "host": "mon.zijieapi.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "905f7e930b65bf40af2597522ffb2d1685d83a34769f34a7a44c89cdc1f256d2"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183854.6065328,
+      "decision": "DENIED",
+      "host": "mon.zijieapi.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "905f7e930b65bf40af2597522ffb2d1685d83a34769f34a7a44c89cdc1f256d2"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183854.551351,
+      "decision": "DENIED",
+      "host": "security.zijieapi.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "2bac93b870b4d5c90ad0a4c04c6873730dccaf6e4c2a71a0cc3bc8d8e757faa5"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.759006,
+      "decision": "DENIED",
+      "host": "mcs.zijieapi.com",
+      "reason": "method_not_allowed",
+      "request_fingerprint": "6ff1023f31c7362829a805fb9824e911252e12df72ebd678c270137be8b36ad4"
+    },
+    {
+      "category": "media",
+      "created_at": 1797183852.7489734,
+      "decision": "DENIED",
+      "host": "pull-flv-f26.douyinliving.com",
+      "reason": "target_not_allowed",
+      "request_fingerprint": "6edb1c455305afe54031a1387afa9267a01c94255fb9522423d9d520f2354fc4"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.6767,
+      "decision": "AUTHORIZED",
+      "host": "lf-webcast-platform.bytetos.com",
+      "reason": "reserved",
+      "request_fingerprint": "30e3a776f8b395af308d1efe094ec24f87a7c90924c717652d69f85dff8578c3"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.538037,
+      "decision": "AUTHORIZED",
+      "host": "lf-security.bytegoofy.com",
+      "reason": "reserved",
+      "request_fingerprint": "98e53d92eea7f77b4c17ff272794c6268247ef634b0c96ccb2c0ad0b42ac1a1b"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.5322936,
+      "decision": "AUTHORIZED",
+      "host": "lf-security.bytegoofy.com",
+      "reason": "reserved",
+      "request_fingerprint": "98e53d92eea7f77b4c17ff272794c6268247ef634b0c96ccb2c0ad0b42ac1a1b"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.5271134,
+      "decision": "AUTHORIZED",
+      "host": "lf-security.bytegoofy.com",
+      "reason": "reserved",
+      "request_fingerprint": "ce796e8d6b1e6faf7770881ef2b8048970b67a62ac228e22eb75be757176ef5f"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.5210125,
+      "decision": "AUTHORIZED",
+      "host": "lf-security.bytegoofy.com",
+      "reason": "reserved",
+      "request_fingerprint": "ce796e8d6b1e6faf7770881ef2b8048970b67a62ac228e22eb75be757176ef5f"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.5151327,
+      "decision": "AUTHORIZED",
+      "host": "lf-security.bytegoofy.com",
+      "reason": "reserved",
+      "request_fingerprint": "9c7bc09c6b498ce29d139673f511ba689d5fcdfe548f4b8b82e867fb6cdfbff5"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.508866,
+      "decision": "AUTHORIZED",
+      "host": "lf-security.bytegoofy.com",
+      "reason": "reserved",
+      "request_fingerprint": "9c7bc09c6b498ce29d139673f511ba689d5fcdfe548f4b8b82e867fb6cdfbff5"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.5004332,
+      "decision": "AUTHORIZED",
+      "host": "fonts.bytedance.com",
+      "reason": "reserved",
+      "request_fingerprint": "2b8eddad0c6877da8cdf66cb6d049d118248ba7e284b214b3ae21075a54a38fc"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.455139,
+      "decision": "AUTHORIZED",
+      "host": "fonts.bytedance.com",
+      "reason": "reserved",
+      "request_fingerprint": "2b8eddad0c6877da8cdf66cb6d049d118248ba7e284b214b3ae21075a54a38fc"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.4322057,
+      "decision": "AUTHORIZED",
+      "host": "lf-security.bytegoofy.com",
+      "reason": "reserved",
+      "request_fingerprint": "27eaea0bfa2d649f55874312f7172ad337cc050e29a0d6508b83d050e9f31f4f"
+    },
+    {
+      "category": "static_resource",
+      "created_at": 1797183852.4265752,
+      "decision": "AUTHORIZED",
+      "host": "lf-security.bytegoofy.com",
+      "reason": "reserved",
+      "request_fingerprint": "27eaea0bfa2d649f55874312f7172ad337cc050e29a0d6508b83d050e9f31f4f"
+    }
+  ],
+  "limits": {
+    "business_requests": 100,
+    "login_requests": 150,
+    "media_bytes": 536870912,
+    "media_requests": 300,
+    "navigation_requests": 30,
+    "static_requests": 500,
+    "total_requests": 1080
+  },
+  "revoked": false,
+  "usage": {
+    "business_requests": 0,
+    "login_requests": 0,
+    "media_bytes": 0,
+    "media_requests": 0,
+    "navigation_requests": 3,
+    "static_requests": 39,
+    "total_requests": 42
+  },
+  "valid_from": 1797183805.0,
+  "valid_until": 1797187405.0
+}

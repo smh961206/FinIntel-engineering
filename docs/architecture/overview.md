@@ -1,8 +1,8 @@
 # FinIntel · 总体架构与技术栈选型 V1.0
 
 - 状态：ARCH-01～84 全部获用户确认（全部 POC 保留）；ARCH-08 队列、ARCH-13 Embedding 具体实现保留 POC 门槛；不是已实施架构。
-- 日期：2026-12-13
-- 上游约束：PRD V1.2.7（业务基线与 V1.2 相同）、UI/UX V1.0（UX-01～36）。
+- 日期：2026-12-14
+- 上游约束：PRD V1.2.9、UI/UX V1.2（UX-01～36；UI-033～034）、ADR-016、ADR-021。
 - 范围：个人单用户、Docker Compose、3–5 位博主、最多 10 个监控目标账号；每位博主唯一指定直播平台；音视频默认 7 天、图片文字长期保留。
 - 数据库架构已确认，DDL 须 PG17 实测；本轮不锁定 API endpoint 完整清单、去重阈值、精确依赖版本及模型供应商价格；不把未经验证的外部能力写为保证。
 
@@ -58,7 +58,7 @@ flowchart TD
 | 日志 / 测试 | structlog/标准 logging + pytest + Ruff + mypy；Vitest + React Testing Library + Playwright E2E | JSON 日志脱敏，trace_id/task_id；健康检查、指标、实际验收测试 |
 | 部署 | Docker Compose + Nginx | 无 Kubernetes、默认无 Redis/ES/独立向量库；只对外暴露 Web 入口 |
 
-Python 3.12、PostgreSQL 17 是建议兼容版本而不是宣称最新。Node 建议支持当前稳定 LTS 的 24 系列，实际版本与平台镜像在 POC 锁定。shadcn/ui 组件纳入仓库并依据 UI/UX V1.0 维护。Monaco、ECharts 等重组件延迟加载，不依赖 CDN。
+Python 3.12、PostgreSQL 17 是建议兼容版本而不是宣称最新。Node 建议支持当前稳定 LTS 的 24 系列，实际版本与平台镜像在 POC 锁定。shadcn/ui 组件纳入仓库并依据 UI/UX V1.1 维护。Monaco、ECharts 等重组件延迟加载，不依赖 CDN。
 
 ## 3. 部署拓扑与职责
 

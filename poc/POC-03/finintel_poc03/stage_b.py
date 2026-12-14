@@ -52,11 +52,11 @@ CAPTURE_PATHS = (
     "/aweme/v1/web/aweme/detail/",
     "/aweme/v1/web/aweme/post/",
     "/aweme/v1/web/user/profile/other/",
+    "/webcast/room/web/enter/",
     "/x/article/view",
     "/x/article/viewinfo",
     "/x/player/playurl",
-    "/x/player/v2",
-    "/x/polymer/web-dynamic/v1/feed/space",
+    "/x/polymer/web-dynamic/v1/opus/feed/space",
     "/x/space/navnum",
     "/x/space/wbi/acc/info",
     "/x/space/wbi/arc/search",
@@ -359,40 +359,35 @@ def _bilibili_creator_summary(meter: RequestMeter) -> dict[str, Any]:
     articles = [
         {
             "publication_id": str(item.get("id", "")),
-            "kind": "ARTICLE",
+            "kind": "IMAGE_TEXT",
+            "unified_kind": "BILIBILI_LEGACY_ARTICLE_IMAGE_TEXT",
             "title": str(item.get("title", ""))[:200],
             "published_at": item.get("publish_time"),
         }
         for item in articles_raw[:5]
         if isinstance(item, dict)
     ]
-    dynamic_payload = _as_dict(
-        _as_dict(meter.json_documents.get("/x/polymer/web-dynamic/v1/feed/space")).get("data")
+    opus_payload = _as_dict(
+        _as_dict(meter.json_documents.get("/x/polymer/web-dynamic/v1/opus/feed/space")).get("data")
     )
-    dynamics_raw = _as_list(dynamic_payload.get("items"))
-    dynamics: list[dict[str, Any]] = []
-    for item in dynamics_raw[:5]:
+    opuses_raw = _as_list(opus_payload.get("items"))
+    opuses: list[dict[str, Any]] = []
+    for item in opuses_raw[:5]:
         if not isinstance(item, dict):
             continue
         modules = _as_dict(item.get("modules"))
         dynamic_module = _as_dict(modules.get("module_dynamic"))
         major = _as_dict(dynamic_module.get("major"))
         draw_items = _as_list(_as_dict(major.get("draw")).get("items"))
-        dynamic_type = str(item.get("type", ""))
-        kind = (
-            "IMAGE_TEXT"
-            if draw_items or "DRAW" in dynamic_type
-            else "TEXT_POST"
-            if "WORD" in dynamic_type
-            else "ARTICLE"
-            if "ARTICLE" in dynamic_type
-            else "VIDEO"
-        )
-        dynamics.append(
+        item_type = str(item.get("type", ""))
+        major_type = str(major.get("type", ""))
+        opuses.append(
             {
-                "publication_id": str(item.get("id_str", "")),
-                "kind": kind,
-                "platform_type": dynamic_type[:80],
+                "publication_id": str(item.get("opus_id") or item.get("id_str") or ""),
+                "kind": "IMAGE_TEXT",
+                "unified_kind": "BILIBILI_OPUS_IMAGE_TEXT",
+                "source_major_type": major_type,
+                "platform_type": item_type[:80],
                 "text": str(_as_dict(dynamic_module.get("desc")).get("text", ""))[:200],
                 "image_count": len(draw_items),
             }
@@ -414,7 +409,7 @@ def _bilibili_creator_summary(meter: RequestMeter) -> dict[str, Any]:
             "title": str(live_room.get("title", ""))[:200] or None,
         },
         "recent_publications": (videos + articles)[:5],
-        "recent_dynamics": dynamics,
+        "recent_opus": opuses,
         "live_profile_hint": {
             "live_status": live_room.get("liveStatus"),
             "room_status": live_room.get("roomStatus"),
@@ -915,7 +910,6 @@ def probe_bilibili_live(run: BilibiliLiveProbeRun) -> Path:
                 "platform_code": payload.get("code"),
                 "room": {
                     "room_id": data.get("room_id"),
-                    "short_id": data.get("short_id"),
                     "uid": data.get("uid"),
                     "live_status": data.get("live_status"),
                     "live_time": data.get("live_time"),
@@ -1227,11 +1221,8 @@ def live_capture(run: LiveCaptureRun) -> Path:
 
 def _bilibili_video_detail(meter: RequestMeter, bvid: str) -> dict[str, Any]:
     view_data = _as_dict(_as_dict(meter.json_documents.get("/x/web-interface/view")).get("data"))
-    player_data = _as_dict(_as_dict(meter.json_documents.get("/x/player/v2")).get("data"))
     playurl_data = _as_dict(_as_dict(meter.json_documents.get("/x/player/playurl")).get("data"))
     pages = _as_list(view_data.get("pages"))
-    subtitle_meta = _as_dict(player_data.get("subtitle"))
-    subtitles = _as_list(subtitle_meta.get("subtitles"))
     dash = _as_dict(playurl_data.get("dash"))
     return {
         "publication_id": bvid,
@@ -1247,14 +1238,6 @@ def _bilibili_video_detail(meter: RequestMeter, bvid: str) -> dict[str, Any]:
                 "duration_s": _as_dict(part).get("duration"),
             }
             for part in pages[:20]
-        ],
-        "subtitle_count": len(subtitles),
-        "subtitles": [
-            {
-                "language": str(_as_dict(item).get("lan", ""))[:40],
-                "format": str(_as_dict(item).get("subtitle_url", ""))[:0] or "unknown",
-            }
-            for item in subtitles[:10]
         ],
         "dash_video_streams": len(_as_list(dash.get("video"))),
         "dash_audio_streams": len(_as_list(dash.get("audio"))),
@@ -1337,7 +1320,8 @@ def probe_publications(run: PublicationProbeRun) -> Path:
                 article_details.append(
                     {
                         "publication_id": article_id,
-                        "kind": "ARTICLE",
+                        "kind": "IMAGE_TEXT",
+                        "unified_kind": "BILIBILI_LEGACY_ARTICLE_IMAGE_TEXT",
                         "page_title": page.title()[:200],
                         "final_route": _safe_route(page.url),
                         "visible_text_excerpt": visible_text,

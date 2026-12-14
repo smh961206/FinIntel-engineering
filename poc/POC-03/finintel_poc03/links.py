@@ -13,6 +13,7 @@ class LinkKind(StrEnum):
     VIDEO = "VIDEO"
     IMAGE_TEXT = "IMAGE_TEXT"
     ARTICLE = "ARTICLE"
+    OPUS = "OPUS"
     TEXT_POST = "TEXT_POST"
     SHORT_LINK = "SHORT_LINK"
 
@@ -44,6 +45,7 @@ ALLOWED_HOSTS: dict[Platform, frozenset[str]] = {
             "www.douyin.com",
             "www.iesdouyin.com",
             "v.douyin.com",
+            "live.douyin.com",
         }
     ),
 }
@@ -122,6 +124,13 @@ def parse_platform_link(platform: Platform, url: str) -> SupportedLink:
                 platform_id=parts[1],
                 normalized_url=normalized,
             )
+        if len(parts) >= 2 and parts[0] == "opus":
+            return SupportedLink(
+                platform=platform,
+                kind=LinkKind.OPUS,
+                platform_id=parts[1],
+                normalized_url=normalized,
+            )
     else:
         if host == "v.douyin.com":
             if not parts:
@@ -132,6 +141,15 @@ def parse_platform_link(platform: Platform, url: str) -> SupportedLink:
                 platform_id=parts[0],
                 normalized_url=normalized,
                 requires_short_resolution=True,
+            )
+        if host == "live.douyin.com" and parts:
+            if len(parts) != 1 or not parts[0].isdigit():
+                raise LinkPolicyError("Douyin live room path must be one numeric web_rid")
+            return SupportedLink(
+                platform=platform,
+                kind=LinkKind.LIVE_ROOM,
+                platform_id=parts[0],
+                normalized_url=normalized,
             )
         if len(parts) >= 2:
             kind_map = {

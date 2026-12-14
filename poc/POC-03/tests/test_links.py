@@ -13,6 +13,13 @@ class LinkPolicyTests(unittest.TestCase):
             LinkKind.VIDEO,
         )
         self.assertEqual(
+            parse_platform_link(
+                Platform.BILIBILI,
+                "https://www.bilibili.com/opus/1036347188778631187",
+            ).kind,
+            LinkKind.OPUS,
+        )
+        self.assertEqual(
             parse_platform_link(Platform.BILIBILI, "https://live.bilibili.com/123").kind,
             LinkKind.LIVE_ROOM,
         )
@@ -29,6 +36,20 @@ class LinkPolicyTests(unittest.TestCase):
             parse_platform_link(Platform.DOUYIN, "https://www.douyin.com/note/123").kind,
             LinkKind.IMAGE_TEXT,
         )
+        live_room = parse_platform_link(
+            Platform.DOUYIN,
+            "https://live.douyin.com/352031498645?enter_from=profile",
+        )
+        self.assertEqual(live_room.kind, LinkKind.LIVE_ROOM)
+        self.assertEqual(live_room.platform_id, "352031498645")
+        self.assertEqual(live_room.normalized_url, "https://live.douyin.com/352031498645")
+
+    def test_douyin_live_room_requires_numeric_web_rid(self) -> None:
+        with self.assertRaises(LinkPolicyError):
+            parse_platform_link(
+                Platform.DOUYIN,
+                "https://live.douyin.com/not-a-room",
+            )
 
     def test_unsafe_links_are_rejected(self) -> None:
         invalid = [

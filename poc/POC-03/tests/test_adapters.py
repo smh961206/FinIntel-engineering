@@ -15,7 +15,7 @@ class AdapterContractTests(unittest.TestCase):
             (
                 BilibiliAdapter,
                 Platform.BILIBILI,
-                "https://live.bilibili.com/20001",
+                "https://space.bilibili.com/10001",
             ),
             (
                 DouyinAdapter,
@@ -27,9 +27,20 @@ class AdapterContractTests(unittest.TestCase):
             adapter = adapter_type(transport)
             creator = asyncio.run(adapter.resolve_creator(url))
             self.assertEqual(creator.platform, platform)
-            live = asyncio.run(adapter.get_live_status(creator.platform_creator_id, "room-1"))
+            live = asyncio.run(
+                adapter.get_live_status(
+                    creator.platform_creator_id,
+                    room_id=creator.room_id,
+                    web_rid=creator.web_rid,
+                )
+            )
             self.assertEqual(live.state, LiveState.LIVE)
-            media = asyncio.run(adapter.resolve_live_media("room-1"))
+            media = asyncio.run(
+                adapter.resolve_live_media(
+                    room_id=creator.room_id,
+                    web_rid=creator.web_rid,
+                )
+            )
             self.assertNotIn("secret-ref", repr(media))
             self.assertEqual(media.platform, platform)
 
@@ -41,7 +52,6 @@ class AdapterContractTests(unittest.TestCase):
         self.assertTrue(page.items[0].pinned)
         detail = asyncio.run(adapter.get_publication("BV1POC03FIXTURE"))
         self.assertEqual(len(detail.video_parts), 2)
-        self.assertEqual(detail.subtitles[0].language, "zh-CN")
 
     def test_douyin_image_text_detail(self) -> None:
         transport = FakePlatformTransport(Platform.DOUYIN)
@@ -58,7 +68,7 @@ class AdapterContractTests(unittest.TestCase):
         transport.catalog["GET_LIVE_STATUS"] = {"state": "LIVE"}
         adapter = BilibiliAdapter(transport)
         with self.assertRaises(PlatformError) as context:
-            asyncio.run(adapter.get_live_status("creator", "room"))
+            asyncio.run(adapter.get_live_status("creator", room_id="room"))
         self.assertEqual(context.exception.code, ErrorCode.SCHEMA_CHANGED)
 
     def test_offline_capabilities_are_unverified(self) -> None:
