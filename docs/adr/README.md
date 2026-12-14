@@ -61,5 +61,6 @@ ADR-033 明确不支持平台短链；手动导入只接受规范 HTTPS 直链�
 | [ADR-031](ADR-031.md) | CAP-11 与 AT-018 的权限拒绝验收边界 | accepted_partially_superseded_by_ADR-032_and_ADR-033 |
 | [ADR-032](ADR-032.md) | 公开监控范围下取消真实 403 验收门槛 | accepted |
 | [ADR-033](ADR-033.md) | 不支持平台短链导入 | accepted |
+| [ADR-034](ADR-034.md) | 拆分数据库安全与媒体路径逃逸验收边界 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

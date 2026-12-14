@@ -1178,6 +1178,21 @@ def _read_sse_event(
             return event_name, data
 
 
+def _open_stalled_sse(port: int, path: str) -> socket.socket:
+    stream = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    stream.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)
+    stream.settimeout(5)
+    stream.connect(("127.0.0.1", port))
+    request = (
+        f"GET {path} HTTP/1.1\r\n"
+        f"Host: 127.0.0.1:{port}\r\n"
+        "Accept: text/event-stream\r\n"
+        "Connection: keep-alive\r\n\r\n"
+    )
+    stream.sendall(request.encode("ascii"))
+    return stream
+
+
 def test_http_api_sse_replay_disconnect_prune_and_epoch_reset() -> None:
     loaded = config()
     db = database()
@@ -1227,6 +1242,8 @@ def test_http_api_sse_replay_disconnect_prune_and_epoch_reset() -> None:
                 "storage",
                 "unread_notifications",
             }
+            assert snapshot["epoch"] == str(epoch)
+            assert int(snapshot["cursor"]) == first_id
 
             event_name, first = _read_sse_event(
                 port,
@@ -1248,10 +1265,99 @@ def test_http_api_sse_replay_disconnect_prune_and_epoch_reset() -> None:
             assert second["event_id"] == str(second_id)
             observations["last_event_id_precedence"] = second
 
+            _, high_watermark = asyncio.run(snapshot_control())
+            reset_name, reset = _read_sse_event(
+                port,
+                f"/api/v1/stream?epoch={epoch}&after={high_watermark + 1}",
+            )
+            assert reset_name == "stream.reset"
+            assert reset["reason"] == "cursor_ahead"
+            observations["cursor_ahead_reset"] = reset
+
+            unknown_schema_id = asyncio.run(append(EventTopic.TASK_UPDATED, uuid.uuid4()))
+            with connect() as database_connection:
+                database_connection.execute(
+                    """
+                    UPDATE finintel.domain_events
+                    SET topic = 'runtime.unknown'
+                    WHERE event_id = %s
+                    """,
+                    (unknown_schema_id,),
+                )
+            reset_name, reset = _read_sse_event(
+                port,
+                f"/api/v1/stream?epoch={epoch}&after={second_id}",
+            )
+            assert reset_name == "stream.reset"
+            assert reset["reason"] == "schema_unsupported"
+            observations["schema_unsupported_reset"] = reset
+            with connect() as database_connection:
+                database_connection.execute(
+                    """
+                    UPDATE finintel.domain_events
+                    SET topic = 'task.updated'
+                    WHERE event_id = %s
+                    """,
+                    (unknown_schema_id,),
+                )
+
+            burst_task = uuid.uuid4()
+
+            async def append_slow_client_burst() -> None:
+                from finintel.db.unit_of_work import UnitOfWork
+                from finintel.runtime.events import DomainEventWriter
+
+                async with UnitOfWork(db.session_factory) as uow:
+                    for _ in range(16):
+                        await DomainEventWriter().append(
+                            uow.session,
+                            topic=EventTopic.TASK_UPDATED,
+                            object_id=burst_task,
+                            payload={
+                                "task_id": str(burst_task),
+                                "state": "QUEUED",
+                                "attempt_no": 0,
+                                "progress": None,
+                                "reason": "slow-client-" + ("x" * 16_000),
+                            },
+                        )
+                    await uow.commit()
+
+            asyncio.run(append_slow_client_burst())
+            stalled = _open_stalled_sse(
+                port,
+                f"/api/v1/stream?epoch={epoch}&after={second_id}",
+            )
+            try:
+                time.sleep(0.2)
+                event_name, _ = _read_sse_event(
+                    port,
+                    f"/api/v1/stream?epoch={epoch}&after={second_id}",
+                )
+                assert event_name == "task.updated"
+                status, _, _ = _request_json(port, "GET", "/api/v1/snapshot")
+                assert status == 200
+            finally:
+                stalled.close()
+            _, high_after_burst = asyncio.run(snapshot_control())
+            status, _, snapshot_after_burst = _request_json(port, "GET", "/api/v1/snapshot")
+            assert status == 200
+            assert int(snapshot_after_burst["cursor"]) == high_after_burst
+            observations["slow_client"] = {
+                "stalled_receive_buffer_bytes": 1024,
+                "concurrent_fast_client_received": True,
+                "snapshot_api_remained_available": True,
+            }
+            observations["snapshot_consistency"] = {
+                "initial_cursor": baseline,
+                "after_burst_cursor": high_after_burst,
+                "snapshot_cursor_matched": True,
+            }
+
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
             connection.request(
                 "GET",
-                f"/api/v1/stream?epoch={epoch}&after={second_id}",
+                f"/api/v1/stream?epoch={epoch}&after={high_after_burst}",
             )
             response = connection.getresponse()
             assert response.readline().decode() == "retry: 3000\n"

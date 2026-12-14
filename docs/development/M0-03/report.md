@@ -12,7 +12,8 @@
 
 M0-03 在 linux/arm64 Fake 范围完成，任务状态为 `passed`。实际启动 web、api、collector、worker、scheduler、db
 六类常驻服务和 migrate、recover 一次性任务；空卷迁移、Session/CSRF、密码登录、过期、
-注销、Host/Origin/代理头拒绝、Secret 失败、普通 stop 持久化以及迁移失败阻断均通过。
+注销、Host/Origin/代理头拒绝、Secret 失败、普通 stop 持久化、数据库容器强制重建后的
+数据持久化，以及 migrate/recover 分别失败时阻断下游均通过。
 
 该结论范围仅为 M0-03 Fake/基础设施。AMD64、SSE 断线集成、真实业务 API、
 真实采集和付费调用仍未验证。
@@ -120,8 +121,8 @@ db healthy
 
 | 验收 | 结果 | 证据 |
 |---|---|---|
-| DEP-02 | PASS | 空卷 Compose 启动、8 服务、Web→API health、迁移失败阻断 |
-| DEP-03 | PASS | 非root、只读根、cap-drop、loopback port、Secret/卷权限、持久卷 |
+| DEP-02 | PASS | 空卷 Compose 启动、8 服务、Web→API health；migrate 与 recover 分别失败时下游不启动 |
+| DEP-03 | PASS | 非root、只读根、cap-drop、loopback port、Secret/卷权限；普通 stop 与强制容器重建后数据均保留 |
 | SEC-01 | PASS | 仅 Web loopback；非法 Host 421；internal DB/API |
 | SEC-02 | PASS | Session/CSRF/Origin/Cookie/Argon2id/限速/过期/注销/代理头拒绝 |
 | SEC-09 | PASS（scope） | Secret 不输出；异常脱敏；本地泄漏检查通过；Trivy secret scan/CI 配置已保留但远端未运行 |
@@ -134,10 +135,10 @@ db healthy
 
 | 镜像 | 实际镜像 ID | 大小（bytes） | Critical | High | Medium | Low |
 |---|---|---:|---:|---:|---:|---:|
-| backend | `sha256:c6625a44…63634` | 391086629 | 0 | 0 | 39 | 5 |
-| collector | `sha256:9c038e61…73bd` | 3949154850 | 0 | 0 | 207 | 17 |
-| web | `sha256:04cba44d…5ff09` | 20612443 | 0 | 0 | 0 | 0 |
-| maintenance | `sha256:cca02fe8…577d` | 283719754 | 0 | 0 | 23 | 3 |
+| backend | `sha256:c9c92560…77978` | 391050319 | 0 | 0 | 56 | 5 |
+| collector | `sha256:02c02067…5936` | 3949118621 | 0 | 0 | 221 | 15 |
+| web | `sha256:3ab14731…b280f7a` | 23918286 | 0 | 0 | 0 | 0 |
+| maintenance | `sha256:e7d69946…a148` | 283719754 | 0 | 0 | 21 | 3 |
 
 完整 digest、基础镜像多架构 manifest/子 digest 和未验证范围见
 [environment.yaml](environment.yaml) 与
@@ -148,8 +149,8 @@ db healthy
 | 命令 | 结果 |
 |---|---|
 | `make check` | PASS；Python 41 passed、21 个真实 DB 用例按设计跳过，web 1 passed；3 组离线契约通过 |
-| `make test-db` | PASS；`m003_0001`、82 表、角色与 12 项真实 PG17 不变量通过 |
-| `make test-compose` | PASS；六常驻 + migrate/recover、Session、任务、SSE、恢复、持久化与失败阻断通过 |
+| `make test-db` | PASS；`m003_0001`、82 表、角色与 13 项真实 PG17 不变量通过 |
+| `make test-compose` | PASS；六常驻 + migrate/recover、Session、任务、SSE、恢复、强制重建持久化及两类失败阻断通过 |
 | `make supply-chain` | PASS；pip-audit 0 已知漏洞，许可证和 SBOM 通过 |
 | `make images` / `make smoke-images` | PASS；四个 arm64 镜像构建、Smoke 和 Chromium Sandbox 通过 |
 | `make smoke-media` | PASS；Chromium、H264/AAC→PCM、MP4 seek 通过 |

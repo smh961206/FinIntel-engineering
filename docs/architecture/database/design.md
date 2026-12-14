@@ -110,7 +110,7 @@ WHERE model_id = '<verified-model-uuid>'::uuid;
 | DB-09 | 预算并发 | 50并发预留不超新请求准入预算；未知结算不盲释放，账本可对账 |
 | DB-10 | 中文检索/Embedding | 与精确向量基线比较召回、延迟及资源，ARCH-13 POC仍保留 |
 | DB-11 | 备份恢复 | 隔离恢复、哈希/引用验证、密钥缺失时安全降级，无重复运行旧lease |
-| DB-12 | 安全与运维 | 业务role不能迁移/读取不必要凭证；日志无秘密，SQL注入/路径逃逸测试 |
+| DB-12 | 安全与运维 | 业务role不能迁移/读取不必要凭证；日志无秘密；SQL注入由M0-02验证；路径逃逸由SEC-03/M2-04验证 |
 
 ## 7.1 M0-02 实际结果
 
@@ -125,6 +125,8 @@ WHERE model_id = '<verified-model-uuid>'::uuid;
   投递代次/fence、预算并发与 unknown 对账保护、Outbox/SSE、DAG/Barrier、全文与向量维数。
 - M0-03 的 Session token/CSRF 只存摘要；密码模式使用 Argon2id并持久登录限速。API、Collector、
   Worker、Scheduler 的 Secret key scope 已按角色隔离。
+- 按 ADR-034，M0-02 的真实库测试使用注入字符串验证 SQL 参数化；日志脱敏由 M0-03
+  Compose 证据承接，媒体路径逃逸继续由 SEC-03/M2-04 验证，不能视为已通过。
 - linux/amd64 数据库产物未实际运行；Alembic、SQLAlchemy/psycopg 依赖本身为架构无关，
   但 DEP-05 仍保留未验证。
 ## 8. 参考资料

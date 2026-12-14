@@ -2,15 +2,15 @@ $ cd backend && RUFF_CACHE_DIR=/tmp/finintel-m004-ruff ruff check .
 All checks passed!
 
 $ cd backend && RUFF_CACHE_DIR=/tmp/finintel-m004-ruff ruff format --check .
-65 files already formatted
+97 files already formatted
 
 $ cd backend && MYPY_CACHE_DIR=/tmp/finintel-m004-mypy-full mypy src tests
-Success: no issues found in 55 source files
+Success: no issues found in 86 source files
 
 $ cd backend && PYTHONPYCACHEPREFIX=/tmp/finintel-m004-pyc-full pytest -q -p no:cacheprovider
-22 passed, 20 skipped in 1.98s
+45 passed, 22 skipped
 Exit code: 0
-Note: the 20 skips are real-DB integration tests when PostgreSQL DSNs are absent.
+Note: the 22 skips are real-DB integration tests when PostgreSQL DSNs are absent.
 The same suites ran against real PG17 in runtime-integration.txt.
 
 $ cd backend && uv build --out-dir /tmp/finintel-m004-dist
@@ -19,7 +19,7 @@ Successfully built /tmp/finintel-m004-dist/finintel-0.1.0-py3-none-any.whl
 Exit code: 0
 
 $ cd backend && python ../scripts/validate_runtime_contracts.py
-OpenAPI internal lint: 107 paths, 121 operations, 111 component schemas
+OpenAPI internal lint: 110 paths, 124 operations, 113 component schemas
 API DTO samples: 12
 DAG static checks: 14 workflows, 116 nodes, 8 queues
 Task state enum matches baseline DDL: 11 states
@@ -41,6 +41,6 @@ real APIs or runtime tests.
 Exit code: 0
 
 $ ./scripts/test_m0_04.sh
-42 passed in 39.32s
+47 passed, 2 deselected in 42.97s
 PASS: M0-04 real PostgreSQL 17, Procrastinate 3.12.0 and fault-injection suite
 Exit code: 0

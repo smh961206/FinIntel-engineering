@@ -66,16 +66,18 @@ Compose healthcheck 校验 role、Fake 开关和 business runtime ready 状态�
   `proxy_buffering off`、75 秒 read timeout，并返回 `X-Accel-Buffering: no`。
 - 真实 E2E 首事件约 1 秒到达；`text/event-stream` 无 content-encoding。
 - 断线后以持久化 Last-Event-ID 重放，不依赖连接内内存缓存。
-- `cursor_expired` 与 `epoch_changed` 均通过无 id 的 `stream.reset` 通知客户端重新
-  Snapshot。
+- `cursor_expired`、`epoch_changed`、`cursor_ahead` 与 `schema_unsupported` 均通过
+  无 id 的 `stream.reset` 通知客户端重新 Snapshot。
+- 独立真实 PG17 套件还验证了慢连接不阻塞并发快客户端、Snapshot API 保持可用，以及
+  Snapshot cursor 与事件提交水位一致。
 
 ## Snapshot 边界
 
 当前 Snapshot 明确使用 `storage.state=not_available_in_m0_04`，Creator/Live Session
 聚合在 M1 接入前返回空集合。该空集合只表示模块尚未接入，不表示实际业务为空或磁盘健康。
 
-## M0-05 事项
+## M0-05 已完成事项
 
-- 正式 OAS 校验、FastAPI 与 `openapi.yaml` 生成模型对比、TS 客户端生成和 MSW。
-- 浏览器原生 EventSource 自动化；本次已用真实 HTTP streaming client 验证 Nginx SSE，
-  但浏览器级断线/重连仍属于前端客户端任务。
+- 正式 OAS 校验、FastAPI 与 `openapi.yaml` 生成模型对比、TS 客户端生成均已由 M0-05 完成。
+- 浏览器原生 EventSource、断线重连、Last-Event-ID 与 epoch reset 浏览器 E2E 已由
+  M0-05 完成。
