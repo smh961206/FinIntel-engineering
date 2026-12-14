@@ -448,6 +448,42 @@ tasks:
         media_retention_hours: 24
         media_root: /tmp/finintel-poc03-cap02-20261214-1358.hm28c5
       limitation: Douyin target profile did not expose an active live room during the authorized window.
+    real_run_20261214_1417_douyin_cap02:
+      status: passed_douyin_web_enter_hls_5m
+      approval_reference: cap02-douyin-user-20261214-1417
+      authorization_valid_from: 2026-12-14T14:17:13+08:00
+      authorization_valid_until: 2026-12-14T16:17:13+08:00
+      evidence:
+        - docs/development/poc/POC-03/evidence/cap02-douyin-authorization-20261214-1417.md
+        - docs/development/poc/POC-03/evidence/cap02-douyin-real-run-20261214-1417/README.md
+        - docs/development/poc/POC-03/evidence/cap02-douyin-real-run-20261214-1417/summary.json
+      binding:
+        binding_state: VERIFIED
+        web_rid: "434577089759"
+        provider_room_id: "7719020248250288950"
+        sec_uid_matches: true
+        provider_state: LIVE
+        web_enter_mode: OFFICIAL_PAGE_SIGNED_REQUEST
+        web_enter_observed: true
+      recording:
+        mode: HLS
+        status: PASS
+        elapsed_s: 302.42034567900555
+        video_segments: 6
+        full_60s_video_segments: 5
+        tail_video_duration_s: 2.029
+        spool_segments: 51
+        audio_tasks: 11
+        hls_playlist_requests: 136
+        hls_resources: 154
+        source_size_bytes: 604413157
+        source_sha256: 83a1dcee7ec6da5c17c93c10208053f0ec742716b060a5d9a94a27712a131999
+      data_disposition:
+        temporary_credentials_deleted: true
+        qr_in_chat_or_log: false
+        remote_media_urls_logged: false
+        media_retention_hours: 24
+        media_root: /tmp/finintel-poc03-cap02-douyin-20261214-1417.eJIw3X
     real_run_20261214_1418_bilibili_cap02:
       status: observed_not_live
       approval_reference: cap02-bilibili-user-20261214-1418

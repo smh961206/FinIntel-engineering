@@ -517,3 +517,19 @@ Stage B3 离线执行器已接入加密 Storage State，并在输出中记录固
 - 抖音扫码后目标主页未暴露正在直播的房间，执行器返回 `NO_ROOM`，
   `binding_state=UNRESOLVED`、`provider_state=UNKNOWN`；未开始录制，也未伪造成功。
 - 临时二维码、AES-GCM Storage State 和密钥已删除；媒体保留 24 小时。
+
+## 17. 2026-12-14 抖音单目标 CAP-02 录制复测
+
+用户以 `cap02-douyin-user-20261214-1417` 授权 `2026-12-14 14:17～16:17` 对指定抖音主页
+执行只读直播身份校验和 `web/enter` HLS 录制。脱敏证据见
+`evidence/cap02-douyin-real-run-20261214-1417/`。
+
+- 自动解析长期 `web_rid=434577089759`，目标 `sec_uid` 与主播 `sec_uid` 一致。
+- 授权 Chromium 页面自身生成 `/webcast/room/web/enter/` 请求，Adapter 只截取该精确路径
+  的 2xx JSON；单场 `provider_room_id=7719020248250288950`，状态为 LIVE。
+- HLS 录制时长 `302.42s`，包含 5 个完整 60 秒分片和一个 `2.029s` 尾片；51 个 Spool、
+  11 个 PCM16 音频任务，全部关键帧、流复制边界、全解码和音频校验通过。
+- 136 次清单请求和 154 个 HLS 资源请求全部经单上游 loopback 中继，未记录远端媒体 URL。
+- 源文件 604,413,157 bytes，SHA-256 为
+  `83a1dcee7ec6da5c17c93c10208053f0ec742716b060a5d9a94a27712a131999`。
+- 临时二维码、AES-GCM Storage State 和密钥已删除；媒体保留 24 小时。

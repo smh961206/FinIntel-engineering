@@ -1,0 +1,54 @@
+{
+  "task": "POC-03",
+  "acceptance": "CAP-02",
+  "approval_reference": "cap02-douyin-user-20261214-1417",
+  "authorization": {
+    "starts_at": "2026-12-14T14:17:13+08:00",
+    "ends_at": "2026-12-14T16:17:13+08:00"
+  },
+  "platform": "douyin",
+  "target_url": "https://www.douyin.com/user/MS4wLjABAAAAhpDK50pfcIShQI4EYJX83cuNqLX8HCPycKsG4DMN-po",
+  "platform_access": "read_only",
+  "temporary_credentials_deleted": true,
+  "qr_in_chat_or_log": false,
+  "remote_media_urls_logged": false,
+  "media_retention_hours": 24,
+  "media_root": "/tmp/finintel-poc03-cap02-douyin-20261214-1417.eJIw3X",
+  "identity": {
+    "anchor_name": "苏科大（下午一点开播）",
+    "target_sec_uid": "MS4wLjABAAAAhpDK50pfcIShQI4EYJX83cuNqLX8HCPycKsG4DMN-po",
+    "anchor_sec_uid": "MS4wLjABAAAAhpDK50pfcIShQI4EYJX83cuNqLX8HCPycKsG4DMN-po",
+    "sec_uid_matches": true
+  },
+  "binding": {
+    "status": "ROOM_RESOLVED",
+    "binding_state": "VERIFIED",
+    "web_rid": "434577089759",
+    "provider_room_id": "7719020248250288950",
+    "provider_state": "LIVE",
+    "provider_status": 2,
+    "web_enter_mode": "OFFICIAL_PAGE_SIGNED_REQUEST",
+    "web_enter_observed": true
+  },
+  "recording": {
+    "status": "PASS",
+    "completed_at": "2026-12-14T06:26:08.782241+00:00",
+    "elapsed_s": 302.42034567900555,
+    "recording_duration_limit_s": 300,
+    "source_host": "pull-hls-q26.douyincdn.com",
+    "video_segments": 6,
+    "full_60s_video_segments": 5,
+    "tail_video_duration_s": 2.029,
+    "spool_segments": 51,
+    "audio_tasks": 11,
+    "hls_playlist_requests": 136,
+    "hls_resource_requests": 154,
+    "bytes_transmitted": 622613683,
+    "source_capture": {
+      "size_bytes": 604413157,
+      "sha256": "83a1dcee7ec6da5c17c93c10208053f0ec742716b060a5d9a94a27712a131999"
+    },
+    "checks_passed": true
+  },
+  "status": "PASS"
+}
