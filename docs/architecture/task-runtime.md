@@ -22,7 +22,22 @@ DAG 定义采用 `requires` 边，`join=success` 要求所有必要依赖 SUCCES
 
 实时：seal 30秒 audio -> ASR -> correction -> tag/entity -> session-serialized delta -> claim/view -> priority verification -> indexing。实时处理可合并兼容轻任务，但不得丢弃 stage contract；同场 timeline 只允许一个发布者，其他分片处理可并行。上下文缺口超过90秒候选可前进，记录缺口，迟到后修订。下播封存后覆盖检查初始等待窗口 180秒候选，若已有可用稿，生成 partial standard report；预算耗尽连报告模型也不能调用，保持 WAITING_BUDGET 并显示已产物；核验独立，完成后补充报告。未处理音视频 hold 继续生效。
 
-视频：resolve -> download per part -> fingerprint -> dedup -> audio/ASR/correct + optional vision -> coverage -> final timeline -> claims/views/events -> report 与 verify 并行 -> supplement -> index。图文/文章：源快照/图片顺序 -> 指纹/归并 -> OCR/vision -> 分析 -> 情报/观点/事件 -> 报告/核验 -> 索引。文字动态/转发：原文/转发观点与来源关系分别保存，复用仅等价部分。详细机器 DAG 共14类，未将长录制本身当普通 DAG node。研究 plan/tool bounded loop 持久 checkpoint；预测计算/解释分离；导出、备份、清理有补偿。维护任务的 release_holds 为 finally 语义，不能因上游失败永久持锁；未知外部结果与未完成核心分析的 hold 仍保留。
+视频：发布清单同步按稳定分 P 标识发现新增或变化的内容单元；每个内容单元独立执行
+resolve/download -> fingerprint/dedup -> audio/ASR/correct + optional vision -> coverage ->
+final timeline -> claims/views/events -> report + verify -> supplement -> index。投稿级汇总以
+冻结分 P 清单为输入，新增 P 只生成新修订；已确认的语义系列分析另以系列关系版本驱动，
+不把多个 P 拼成连续标量时间。图文/文章：源快照/图片顺序 -> 指纹/归并 -> OCR/vision ->
+分析 -> 情报/观点/事件 -> 报告/核验 -> 索引。文字动态/转发：原文/转发观点与来源关系
+分别保存，复用仅等价部分。详细机器 DAG 共14类，未将长录制本身当普通 DAG node。
+研究 plan/tool bounded loop 持久 checkpoint；预测计算/解释分离；导出、备份、清理有补偿。
+维护任务的 release_holds 为 finally 语义，不能因上游失败永久持锁；未知外部结果与未完成
+核心分析的 hold 仍保留。B站多 P 的三层对象和差异规则见
+`docs/architecture/bilibili-video-parts.md`。
+
+抖音视频保持一个 ID 一个独立内容单元；跨 ID 的系列线索在单视频可用识别完成后生成，
+新增视频只比较受影响候选并形成追加、补齐、桥接或改序提案。系列综合只消费用户已确认的
+关系版本和成员分析版本，不把多个视频合为连续标量时间。规则见
+`docs/architecture/douyin-video-series.md`。
 
 ## 3. 调度与投递事务
 

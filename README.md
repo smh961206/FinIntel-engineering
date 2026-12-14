@@ -17,6 +17,9 @@ AI 调用和产品 Worker 仍未实现，AMD64 仍未实际运行。
 - [M0-01 基础工程报告](docs/development/M0-01/report.md)、[供应链基线](docs/development/supply-chain/README.md)。
 - [M0-02 数据库工程报告](docs/development/M0-02/report.md)、[DDL 逐项处置](docs/development/M0-02/ddl-remediation.md)。
 - [PRD](docs/product/PRD.md)、[UI/UX](docs/design/ui-ux.md)、[架构决策](docs/architecture/decisions.md)、[ADR](docs/adr/README.md)。
+- [B站多 P 视频与系列关系规格](docs/architecture/bilibili-video-parts.md)、[ADR-037](docs/adr/ADR-037.md)。
+- [抖音跨视频 ID 的语义系列规格](docs/architecture/douyin-video-series.md)、[ADR-038](docs/adr/ADR-038.md)。
+- [M2 多 P 与跨视频系列预实施包](docs/development/M2-preimplementation/README.md)：数据库迁移、OpenAPI/DTO、任务幂等与验收矩阵评审草案。
 - [部署](docs/architecture/deployment.md)、[安全](docs/architecture/security.md)、[配置](docs/architecture/configuration.md)、[可观测性](docs/architecture/observability.md)、[测试](docs/development/testing.md)、[运行手册](docs/development/runbook.md)。
 - `openapi.yaml`、`config/workflows/dags.yaml`、`config/runtime/`、`schemas/`、`prompts/` 是继承的接口与AI契约；`docs/architecture/database/` 保留 73 张基础表原始设计，并记录最终 80 张业务表、Runtime 修复与完整性触发器。
 

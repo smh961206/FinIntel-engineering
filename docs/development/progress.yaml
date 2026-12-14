@@ -1650,6 +1650,15 @@ tasks:
     requirement_documents:
       - docs/adr/ADR-021.md
       - docs/adr/ADR-022.md
+      - docs/adr/ADR-037.md
+      - docs/adr/ADR-038.md
+      - docs/architecture/bilibili-video-parts.md
+      - docs/architecture/douyin-video-series.md
+      - docs/development/M2-preimplementation/README.md
+      - docs/development/M2-preimplementation/data-model-and-migration.md
+      - docs/development/M2-preimplementation/openapi-and-dto.md
+      - docs/development/M2-preimplementation/workflow-and-idempotency.md
+      - docs/development/M2-preimplementation/acceptance-matrix.md
       - docs/architecture/platform-session-lifecycle.md
     required_session_boundary: all_platform_data_access_uses_validated_credential_lease
     bilibili_submission_channels:
@@ -1663,6 +1672,14 @@ tasks:
   M2-03:
     status: not_started
     evidence: []
+    requirement_documents:
+      - docs/adr/ADR-037.md
+      - docs/adr/ADR-038.md
+      - docs/architecture/bilibili-video-parts.md
+      - docs/architecture/douyin-video-series.md
+      - docs/development/M2-preimplementation/README.md
+      - docs/development/M2-preimplementation/openapi-and-dto.md
+      - docs/development/M2-preimplementation/workflow-and-idempotency.md
   M2-04:
     status: not_started
     evidence: []

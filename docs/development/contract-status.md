@@ -45,4 +45,9 @@
 - ADR-030 细化抖音 UID 状态响应：`status_code=0`、有效 `user_live` 分组、目标 UID
   缺失或 `live_status=0` 时为 `OFFLINE`；空 `data`、结构损坏和异常保持 `UNKNOWN`。
   POC-03 离线实现已更新为批准语义，正式契约仍由 M1-01/M1-02 落地。
+- ADR-037/038 已接受，且已在
+  `docs/development/M2-preimplementation/` 形成数据库迁移、OpenAPI/DTO、任务幂等和
+  AT-046～052 验收矩阵的预实施评审包。该目录中的 `openapi-proposal.yaml` 是独立
+  3.1.1 草案，尚未合入正式 `openapi.yaml`；数据库目标表和数值均未迁移，运行时代码仍
+  未实现，不得据此宣称多 P、系列候选或用户确认 API 可用。
 - 真正运行实现后更新契约版本、生成代码、迁移、兼容性及回归。未通过 OAS 官方规范检查及实际 HTTP 测试不能称API已实现。

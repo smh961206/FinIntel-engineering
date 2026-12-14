@@ -1,0 +1,282 @@
+[
+  {
+    "schema": "PublicationUnitPage",
+    "valid": true,
+    "data": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000101",
+          "publication_id": "00000000-0000-4000-8000-000000000100",
+          "content_id": "00000000-0000-4000-8000-000000000201",
+          "unit_kind": "bilibili_part",
+          "provider_unit_id": "cid-example-1",
+          "identity_state": "VERIFIED",
+          "availability": "AVAILABLE",
+          "observed_position": 1,
+          "title": "第一讲",
+          "duration_ms": 602000,
+          "first_seen_at": "2026-12-14T01:00:00Z",
+          "last_observed_at": "2026-12-14T03:00:00Z"
+        },
+        {
+          "id": "00000000-0000-4000-8000-000000000102",
+          "publication_id": "00000000-0000-4000-8000-000000000100",
+          "content_id": "00000000-0000-4000-8000-000000000202",
+          "unit_kind": "bilibili_part",
+          "provider_unit_id": "cid-example-2",
+          "identity_state": "VERIFIED",
+          "availability": "AVAILABLE",
+          "observed_position": 2,
+          "title": "第二讲",
+          "duration_ms": 780000,
+          "first_seen_at": "2026-12-14T03:00:00Z",
+          "last_observed_at": "2026-12-14T03:00:00Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  },
+  {
+    "schema": "PublicationUnitPage",
+    "valid": true,
+    "data": {
+      "items": [
+        {
+          "id": "00000000-0000-4000-8000-000000000111",
+          "publication_id": "00000000-0000-4000-8000-000000000110",
+          "content_id": "00000000-0000-4000-8000-000000000211",
+          "unit_kind": "douyin_video",
+          "provider_unit_id": "douyin-video-example-1",
+          "identity_state": "VERIFIED",
+          "availability": "AVAILABLE",
+          "observed_position": 1,
+          "title": "某主题上篇",
+          "duration_ms": 305000,
+          "first_seen_at": "2026-12-14T01:00:00Z",
+          "last_observed_at": "2026-12-14T03:00:00Z"
+        }
+      ],
+      "next_cursor": null
+    }
+  },
+  {
+    "schema": "SeriesDetail",
+    "valid": true,
+    "data": {
+      "id": "00000000-0000-4000-8000-000000000301",
+      "creator_id": "00000000-0000-4000-8000-000000000401",
+      "current_confirmed_version_id": null,
+      "confirmed_version": null,
+      "latest_proposal": {
+        "id": "00000000-0000-4000-8000-000000000302",
+        "series_id": "00000000-0000-4000-8000-000000000301",
+        "revision": 1,
+        "status": "CANDIDATE",
+        "change_kind": "NEW",
+        "base_confirmed_version_id": null,
+        "ordered_members": [
+          {
+            "position": 1,
+            "content_unit_id": "00000000-0000-4000-8000-000000000111",
+            "title": "某主题上篇",
+            "primary_publication_id": "00000000-0000-4000-8000-000000000110",
+            "local_duration_ms": 305000
+          },
+          {
+            "position": 2,
+            "content_unit_id": "00000000-0000-4000-8000-000000000112",
+            "title": "某主题下篇",
+            "primary_publication_id": "00000000-0000-4000-8000-000000000120",
+            "local_duration_ms": 421000
+          }
+        ],
+        "evidence": [
+          {
+            "id": "00000000-0000-4000-8000-000000000501",
+            "polarity": "SUPPORTS",
+            "content_unit_id": "00000000-0000-4000-8000-000000000111",
+            "anchor_id": "00000000-0000-4000-8000-000000000601",
+            "publication_version_id": "00000000-0000-4000-8000-000000000701",
+            "local_start_ms": 298000,
+            "local_end_ms": 303000,
+            "quote": "下一次我们接着讲这个政策的影响。",
+            "reason_code": "PROMISES_CONTINUATION"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000502",
+            "polarity": "SUPPORTS",
+            "content_unit_id": "00000000-0000-4000-8000-000000000112",
+            "anchor_id": "00000000-0000-4000-8000-000000000602",
+            "publication_version_id": "00000000-0000-4000-8000-000000000702",
+            "local_start_ms": 1000,
+            "local_end_ms": 6000,
+            "quote": "接着上次的问题，我们来看政策影响。",
+            "reason_code": "EXPLICIT_RECAP"
+          }
+        ],
+        "created_by": "MODEL_PROPOSAL",
+        "created_at": "2026-12-14T04:00:00Z",
+        "reason": "结尾承诺与下一条开头承接一致"
+      }
+    }
+  },
+  {
+    "schema": "SeriesDetail",
+    "valid": false,
+    "data": {
+      "id": "00000000-0000-4000-8000-000000000301",
+      "creator_id": "00000000-0000-4000-8000-000000000401",
+      "current_confirmed_version_id": null,
+      "confirmed_version": null,
+      "latest_proposal": {
+        "id": "00000000-0000-4000-8000-000000000302",
+        "series_id": "00000000-0000-4000-8000-000000000301",
+        "revision": 1,
+        "status": "CANDIDATE",
+        "change_kind": "NEW",
+        "base_confirmed_version_id": null,
+        "ordered_members": [],
+        "evidence": [],
+        "created_by": "MODEL_PROPOSAL",
+        "created_at": "2026-12-14T04:00:00Z",
+        "unexpected": true
+      }
+    }
+  },
+  {
+    "schema": "SeriesProposalDecision",
+    "valid": true,
+    "data": {
+      "decision": "CONFIRM",
+      "ordered_content_unit_ids": [
+        "00000000-0000-4000-8000-000000000111",
+        "00000000-0000-4000-8000-000000000112"
+      ],
+      "reason": "人工核对承接关系后确认"
+    }
+  },
+  {
+    "schema": "SeriesDecisionResult",
+    "valid": true,
+    "data": {
+      "decision_id": "00000000-0000-4000-8000-000000000801",
+      "proposal_version_id": "00000000-0000-4000-8000-000000000302",
+      "decision": "REJECT",
+      "result_version_id": null,
+      "series": {
+        "id": "00000000-0000-4000-8000-000000000301",
+        "creator_id": "00000000-0000-4000-8000-000000000401",
+        "current_confirmed_version_id": null,
+        "confirmed_version": null,
+        "latest_proposal": null
+      }
+    }
+  },
+  {
+    "schema": "SeriesProposalDecision",
+    "valid": false,
+    "data": {
+      "decision": "AUTO_CONFIRM",
+      "reason": "模型可以自行确认"
+    }
+  },
+  {
+    "schema": "SeriesCreate",
+    "valid": true,
+    "data": {
+      "creator_id": "00000000-0000-4000-8000-000000000401",
+      "ordered_content_unit_ids": [
+        "00000000-0000-4000-8000-000000000111",
+        "00000000-0000-4000-8000-000000000112"
+      ],
+      "reason": "用户手动整理连续课程"
+    }
+  },
+  {
+    "schema": "SeriesCreate",
+    "valid": false,
+    "data": {
+      "creator_id": "00000000-0000-4000-8000-000000000401",
+      "ordered_content_unit_ids": [
+        "00000000-0000-4000-8000-000000000111"
+      ],
+      "reason": "单个视频不是已确认系列"
+    }
+  },
+  {
+    "schema": "SeriesRevisionWrite",
+    "valid": true,
+    "data": {
+      "base_version_id": "00000000-0000-4000-8000-000000000302",
+      "change_kind": "INSERT",
+      "ordered_content_unit_ids": [
+        "00000000-0000-4000-8000-000000000111",
+        "00000000-0000-4000-8000-000000000113",
+        "00000000-0000-4000-8000-000000000112"
+      ],
+      "reason": "补齐中间一集"
+    }
+  },
+  {
+    "schema": "SeriesRevisionWrite",
+    "valid": false,
+    "data": {
+      "base_version_id": "00000000-0000-4000-8000-000000000302",
+      "change_kind": "MERGE",
+      "ordered_content_unit_ids": [
+        "00000000-0000-4000-8000-000000000111",
+        "00000000-0000-4000-8000-000000000112"
+      ],
+      "reason": "不能借修订命令跳过合并契约"
+    }
+  },
+  {
+    "schema": "SeriesMergeWrite",
+    "valid": true,
+    "data": {
+      "target_series_id": "00000000-0000-4000-8000-000000000301",
+      "source_versions": [
+        {
+          "series_id": "00000000-0000-4000-8000-000000000301",
+          "confirmed_version_id": "00000000-0000-4000-8000-000000000302"
+        },
+        {
+          "series_id": "00000000-0000-4000-8000-000000000303",
+          "confirmed_version_id": "00000000-0000-4000-8000-000000000304"
+        }
+      ],
+      "ordered_content_unit_ids": [
+        "00000000-0000-4000-8000-000000000111",
+        "00000000-0000-4000-8000-000000000112",
+        "00000000-0000-4000-8000-000000000113",
+        "00000000-0000-4000-8000-000000000114"
+      ],
+      "reason": "新证据确认两个系列属于同一课程"
+    }
+  },
+  {
+    "schema": "SeriesMergeWrite",
+    "valid": false,
+    "data": {
+      "target_series_id": "00000000-0000-4000-8000-000000000301",
+      "source_versions": [],
+      "ordered_content_unit_ids": [
+        "00000000-0000-4000-8000-000000000111"
+      ],
+      "reason": "缺少可合并来源"
+    }
+  },
+  {
+    "schema": "Problem",
+    "valid": true,
+    "data": {
+      "type": "about:blank",
+      "title": "Series version conflict",
+      "status": 412,
+      "detail": "该系列已被确认或修订，请刷新后重新审核。",
+      "code": "VERSION_CONFLICT",
+      "request_id": "req-series-1",
+      "retryable": false
+    }
+  }
+]

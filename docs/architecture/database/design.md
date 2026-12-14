@@ -31,6 +31,20 @@ ADR-021 已接受正式平台登录态持续复用与按需扫码。当前 `plat
 
 Creator 1:N PlatformAccount（当前仅两平台，各至多一个），直播启用账号至多一个；PlatformCredential 独立，默认每平台一个未撤销凭证。切换直播平台须锁定 Creator，停止或封存旧会话并更新唯一约束，不触发双录。Publication 是平台外部身份，PublicationVersion 是不可变原文/文案元数据快照；Content 是逻辑作品，最早发布时间与原始表达时间分离，不能用转载时间刷新观点时间。首次来源被删除仍保留历史来源。ContentRelation 表示剪辑/改编；MergeOperation 保存可逆关系变更。LiveSession 1:N RecordingRun 1:N MediaSegment；RecordingGap 记录断流，媒体时钟与实际采样时间映射。Blob 表物理文件，Artifact 表逻辑引用和派生，7天到期规则在 Artifact 而非 Blob。
 
+ADR-037 修订了 B站多 P 视频的目标逻辑模型：BV 是发布容器，每个以稳定 `cid` 识别的 P
+是独立内容单元，并可与另一平台的等价作品分别归并；P 号只是可变化顺序。当前物理基线仍
+使用单一 `publication.content_id` 并只在 Artifact/Segment/Anchor 中保存 `part_no`，不能
+表达完整的多 P 身份、重排和独立归并。M2-01 正式实施前必须先评审并执行 Alembic 增量，
+增加发布容器到多个内容单元的稳定映射与不可变分 P 清单；缺少平台稳定标识的旧记录标为
+待重新观测，不得猜造映射。该目标模型与迁移约束见
+`docs/architecture/bilibili-video-parts.md`。
+
+ADR-038 的抖音跨视频系列与跨 BV 系列还需要显式系列、不可变有序关系版本、候选/确认/
+拒绝状态和证据变更提案。当前 `content_relations` 只保存简单有向关系和映射，不能单独
+承担用户审核、多成员顺序、并发版本和增量变更历史。M2-03 正式实现前需通过独立设计评审与
+Alembic 增量增加相应对象；抖音一个视频 ID 对应一个独立发布的身份不变，旧内容默认未关联，
+不得按历史标题或发布时间批量猜造系列。规格见 `docs/architecture/douyin-video-series.md`。
+
 Document 是统一稳定文字身份，DocumentVersion 是不可变修订，保留 raw_asr/platform_caption/raw_ocr/article/transcript/timeline/intelligence/claim/verification/view/prediction/prediction_result/event/report/answer/note 类型。结构化投影表与版本同事务写入，不能独立修改；具体 kind 与投影对应关系由 application validator 强制。SourceAnchor 固定 source_version_id、原始发布快照、段落/字符/时间位置、引用文本；历史报告从 VersionCitation 或 VersionEvidence 找回生成时依据，不跟随最新版本自动改写。媒体已清理仍保留 Blob 墓碑和 Anchor。跨平台复用应独立核对时间映射与新增画面/正文；平台字幕是独立 source 类型，默认 ASR 不变。
 
 FinancialEvent 是现实世界事件的版本化聚合，IntelligenceItem 是单博主表达；EventMember 关联事件与情报的具体版本；Claim 将事实陈述拆成最小可核验单元。Evidence 保存官方材料或金融数据的授权范围快照、来源、统计口径、查询时点、哈希。Verification 关联 ClaimVersion 而非最新 Claim；预测与观点独立；PredictionResult 关联具体预测版本和精确计算规则，条件不满足与不成立不同。Report 通过 report_key 固定日/周/内容身份，DocumentVersion 保存迟到内容修订；日/周边界半开区间，23:00 生成的是截至生成时的版本，随后追加当日剩余内容，不能将23:00后遗漏归为次日。业务问答模式由消息冻结，知识库模式不主动联网搜索，但云端模型仍可能接收必要上下文。

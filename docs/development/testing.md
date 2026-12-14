@@ -56,5 +56,12 @@ Outbox 提交前/投递后/确认前；FFmpeg断流/kill；旧 fence 回写；�
 ## CI 设计
 本地统一入口为 `make check`（Ruff/mypy/pytest、pnpm lint/format/typecheck/test/build、三组离线契约）、`make supply-chain`（漏洞审计、许可证策略、SBOM）和 `make release-check`（上述检查、三镜像构建、Chromium/FFmpeg 冒烟、完整镜像扫描与安全策略门禁）。`make scan-images` 保留完整未过滤 SARIF 并绑定镜像 Digest；`make security-gate` 读取机器策略、限时例外与已审核 VEX。`.github/workflows/ci.yml` 已固定 Actions commit，增加 secret scan、报告漂移检查与 linux/amd64 镜像构建/冒烟/扫描；该工作流尚未在远程 runner 实际运行。真实PG、Playwright完整业务流和真实平台/付费调用仍未进入默认 CI。`deploy/ci/contracts.workflow.yaml` 保留为历史候选，不替代已提交 workflow。
 
+## 多 P 与跨视频系列专项
+
+AT-046～052 的具体场景、数据库/队列/契约测试边界及“不能据此通过”的条件见
+`docs/development/M2-preimplementation/acceptance-matrix.md`。预实施 OpenAPI 草案与正反
+DTO 样本用 `scripts/validate_m2_preimplementation.py` 单独校验；通过只能证明提案语法
+和样本一致，不能代替正式契约、真实 PG17 迁移、平台授权或模型质量评测。
+
 ## 发布 DoD
-所有适用的 PRD AT-001～045、UI-001～034、历史 POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。
+所有适用的 PRD AT-001～052、UI-001～034、历史 POC 和 SEC/DEP 均有实际证据；失败、未知、跳过或未获得授权的能力不能宣称可用。必要能力阻塞则不能发布为完整产品；可发布明确标识的受限开发预览。部署/备份/回滚演练、安全审查、费用限制、供应链清单、锁依赖和镜像 digest 均齐备。

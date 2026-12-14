@@ -1,0 +1,797 @@
+openapi: 3.1.1
+info:
+  title: FinIntel M2 Units and Series Proposal
+  version: 0.1.0-m2-proposal
+  description: >-
+    Review-only contract proposal for ADR-037 and ADR-038. It is not included in
+    the running FastAPI schema and must be reviewed before merging into openapi.yaml.
+servers:
+- url: /api/v1
+  description: Local API base proposed for merge into the active OpenAPI contract
+security:
+- cookieAuth: []
+paths:
+  /publications/{publication_id}/units:
+    get:
+      operationId: listPublicationUnits
+      summary: List stable content units of one platform publication
+      parameters:
+      - $ref: '#/components/parameters/PublicationId'
+      responses:
+        '200':
+          description: Current validated or unresolved content units
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicationUnitPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /publications/{publication_id}/refresh:
+    post:
+      operationId: refreshPublication
+      summary: Schedule a platform detail refresh
+      parameters:
+      - $ref: '#/components/parameters/PublicationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: Durable refresh task accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /series:
+    get:
+      operationId: listSeries
+      summary: List confirmed series or reviewable candidates
+      parameters:
+      - name: creator_id
+        in: query
+        schema:
+          type: string
+          format: uuid
+      - name: status
+        in: query
+        schema:
+          $ref: '#/components/schemas/SeriesStatus'
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Stable keyset page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeriesPage'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+    post:
+      operationId: createSeries
+      summary: Create a user-confirmed series
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeriesCreate'
+      responses:
+        '201':
+          description: User-confirmed series created
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeriesDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/InvalidDomainValue'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /series/{series_id}:
+    get:
+      operationId: getSeries
+      summary: Get confirmed version and latest proposal of one series
+      parameters:
+      - $ref: '#/components/parameters/SeriesId'
+      responses:
+        '200':
+          description: Series detail
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeriesDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /series-proposals/{proposal_id}/decision:
+    post:
+      operationId: decideSeriesProposal
+      summary: Confirm or reject one immutable candidate/change version
+      parameters:
+      - name: proposal_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeriesProposalDecision'
+      responses:
+        '200':
+          description: Immutable decision recorded and resulting series state returned
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeriesDecisionResult'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/VersionConflict'
+        '422':
+          $ref: '#/components/responses/InvalidDomainValue'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /series/{series_id}/revisions:
+    post:
+      operationId: reviseSeries
+      summary: Apply a user-confirmed append, insert, reorder, remove, or restore
+      parameters:
+      - $ref: '#/components/parameters/SeriesId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeriesRevisionWrite'
+      responses:
+        '200':
+          description: New user-confirmed version
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeriesDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/VersionConflict'
+        '422':
+          $ref: '#/components/responses/InvalidDomainValue'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /series/{series_id}/split:
+    post:
+      operationId: splitSeries
+      summary: Split one confirmed series into two or more user-confirmed series
+      parameters:
+      - $ref: '#/components/parameters/SeriesId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeriesSplitWrite'
+      responses:
+        '200':
+          description: Split committed; source and created series returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeriesSplitResult'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/VersionConflict'
+        '422':
+          $ref: '#/components/responses/InvalidDomainValue'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+  /series/merge:
+    post:
+      operationId: mergeSeries
+      summary: Merge two or more confirmed series of one creator
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeriesMergeWrite'
+      responses:
+        '200':
+          description: Merge committed; superseded history remains readable
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeriesDetail'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/VersionConflict'
+        '422':
+          $ref: '#/components/responses/InvalidDomainValue'
+        '503':
+          $ref: '#/components/responses/Unavailable'
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: finintel_session
+  parameters:
+    PublicationId:
+      name: publication_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    SeriesId:
+      name: series_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 200
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 3
+  headers:
+    ETag:
+      description: Strong ETag bound to the series state used by If-Match
+      schema:
+        type: string
+  responses:
+    NotFound:
+      description: Resource does not exist or is not visible
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Idempotency or relation-state conflict
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    VersionConflict:
+      description: ETag, base version, or proposal is stale
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InvalidDomainValue:
+      description: Request is structurally valid but violates a domain invariant
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: Caller should retry after the indicated delay
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unavailable:
+      description: Dependency unavailable or service not ready
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, code, request_id, retryable]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        code:
+          type: string
+        request_id:
+          type: string
+        retryable:
+          type: boolean
+    Accepted:
+      type: object
+      additionalProperties: false
+      required: [task_id, state, status_url, resource_id]
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [PENDING, QUEUED, WAITING_DEPENDENCY, WAITING_BUDGET, WAITING_AUTH]
+        status_url:
+          type: string
+          pattern: '^/api/v1/tasks/'
+        resource_id:
+          type: string
+          format: uuid
+    PublicationUnit:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - publication_id
+      - content_id
+      - unit_kind
+      - identity_state
+      - availability
+      - first_seen_at
+      - last_observed_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        publication_id:
+          type: string
+          format: uuid
+        content_id:
+          type: string
+          format: uuid
+        unit_kind:
+          type: string
+          enum: [bilibili_part, douyin_video]
+        provider_unit_id:
+          type: [string, 'null']
+        identity_state:
+          type: string
+          enum: [VERIFIED, UNRESOLVED, CONFLICT]
+        availability:
+          type: string
+          enum: [AVAILABLE, UNAVAILABLE, UNKNOWN]
+        observed_position:
+          type: [integer, 'null']
+          minimum: 1
+        title:
+          type: [string, 'null']
+        duration_ms:
+          type: [integer, 'null']
+          minimum: 0
+        first_seen_at:
+          type: string
+          format: date-time
+        last_observed_at:
+          type: string
+          format: date-time
+    PublicationUnitPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicationUnit'
+        next_cursor:
+          type: [string, 'null']
+    SeriesStatus:
+      type: string
+      enum: [CANDIDATE, CONFIRMED, CHANGE_PROPOSED]
+    SeriesChangeKind:
+      type: string
+      enum: [NEW, APPEND, INSERT, REORDER, REMOVE, RESTORE, MERGE, SPLIT]
+    SeriesMember:
+      type: object
+      additionalProperties: false
+      required: [position, content_unit_id, title, primary_publication_id]
+      properties:
+        position:
+          type: integer
+          minimum: 1
+        content_unit_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        primary_publication_id:
+          type: string
+          format: uuid
+        local_duration_ms:
+          type: [integer, 'null']
+          minimum: 0
+    SeriesEvidence:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - polarity
+      - content_unit_id
+      - anchor_id
+      - publication_version_id
+      - quote
+      properties:
+        id:
+          type: string
+          format: uuid
+        polarity:
+          type: string
+          enum: [SUPPORTS, CONTRADICTS]
+        content_unit_id:
+          type: string
+          format: uuid
+        anchor_id:
+          type: string
+          format: uuid
+        publication_version_id:
+          type: string
+          format: uuid
+        local_start_ms:
+          type: [integer, 'null']
+          minimum: 0
+        local_end_ms:
+          type: [integer, 'null']
+          minimum: 0
+        quote:
+          type: string
+          minLength: 1
+        reason_code:
+          type: string
+    SeriesVersion:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - series_id
+      - revision
+      - status
+      - change_kind
+      - ordered_members
+      - evidence
+      - created_by
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        series_id:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/SeriesStatus'
+        change_kind:
+          $ref: '#/components/schemas/SeriesChangeKind'
+        base_confirmed_version_id:
+          oneOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        ordered_members:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SeriesMember'
+        evidence:
+          type: array
+          items:
+            $ref: '#/components/schemas/SeriesEvidence'
+        created_by:
+          type: string
+          enum: [MODEL_PROPOSAL, USER, SYSTEM_MIGRATION]
+        created_at:
+          type: string
+          format: date-time
+        reason:
+          type: [string, 'null']
+    SeriesSummary:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - creator_id
+      - current_confirmed_version_id
+      - pending_proposal_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        creator_id:
+          type: string
+          format: uuid
+        current_confirmed_version_id:
+          oneOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        pending_proposal_count:
+          type: integer
+          minimum: 0
+    SeriesPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SeriesSummary'
+        next_cursor:
+          type: [string, 'null']
+    SeriesDetail:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - creator_id
+      - current_confirmed_version_id
+      - confirmed_version
+      - latest_proposal
+      properties:
+        id:
+          type: string
+          format: uuid
+        creator_id:
+          type: string
+          format: uuid
+        current_confirmed_version_id:
+          oneOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        confirmed_version:
+          oneOf:
+          - $ref: '#/components/schemas/SeriesVersion'
+          - type: 'null'
+        latest_proposal:
+          oneOf:
+          - $ref: '#/components/schemas/SeriesVersion'
+          - type: 'null'
+    SeriesDecisionResult:
+      type: object
+      additionalProperties: false
+      required:
+      - decision_id
+      - proposal_version_id
+      - decision
+      - result_version_id
+      - series
+      properties:
+        decision_id:
+          type: string
+          format: uuid
+        proposal_version_id:
+          type: string
+          format: uuid
+        decision:
+          type: string
+          enum: [CONFIRM, REJECT]
+        result_version_id:
+          oneOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+        series:
+          $ref: '#/components/schemas/SeriesDetail'
+    SeriesProposalDecision:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [CONFIRM, REJECT]
+        ordered_content_unit_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    SeriesCreate:
+      type: object
+      additionalProperties: false
+      required: [creator_id, ordered_content_unit_ids, reason]
+      properties:
+        creator_id:
+          type: string
+          format: uuid
+        ordered_content_unit_ids:
+          type: array
+          minItems: 2
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    SeriesRevisionWrite:
+      type: object
+      additionalProperties: false
+      required: [base_version_id, change_kind, ordered_content_unit_ids, reason]
+      properties:
+        base_version_id:
+          type: string
+          format: uuid
+        change_kind:
+          type: string
+          enum: [APPEND, INSERT, REORDER, REMOVE, RESTORE]
+        ordered_content_unit_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    SeriesGroupWrite:
+      type: object
+      additionalProperties: false
+      required: [ordered_content_unit_ids]
+      properties:
+        ordered_content_unit_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+    SeriesSplitWrite:
+      type: object
+      additionalProperties: false
+      required: [base_version_id, groups, reason]
+      properties:
+        base_version_id:
+          type: string
+          format: uuid
+        groups:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SeriesGroupWrite'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    SeriesSplitResult:
+      type: object
+      additionalProperties: false
+      required: [source_series, created_series]
+      properties:
+        source_series:
+          $ref: '#/components/schemas/SeriesDetail'
+        created_series:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SeriesDetail'
+    SeriesMergeWrite:
+      type: object
+      additionalProperties: false
+      required:
+      - target_series_id
+      - source_versions
+      - ordered_content_unit_ids
+      - reason
+      properties:
+        target_series_id:
+          type: string
+          format: uuid
+        source_versions:
+          type: array
+          minItems: 2
+          items:
+            type: object
+            additionalProperties: false
+            required: [series_id, confirmed_version_id]
+            properties:
+              series_id:
+                type: string
+                format: uuid
+              confirmed_version_id:
+                type: string
+                format: uuid
+        ordered_content_unit_ids:
+          type: array
+          minItems: 2
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
