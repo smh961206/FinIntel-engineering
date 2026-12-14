@@ -5,7 +5,7 @@
 - 请求基线：M0-01 安全收尾 `1ced117`
 - 实际父提交：`b1de6dd`（并行 POC-03 Stage B 独立提交）
 - 关联：ARCH-07、29～42、57～65、69、72、77、80～84
-- 关联验收：DB-01、DB-12、SEC-07、FLOW-01
+- 关联验收：DB-01、DB-12、SEC-07、FLOW-01；DB-12 边界按 ADR-034 拆分
 - 授权范围：本地一次性 PostgreSQL 17.12、合成测试数据、linux/arm64 镜像；无真实平台、AI、付费调用或生产数据库
 
 ## 1. 结论
@@ -36,6 +36,11 @@ POC-02 五组 DDL 缺口全部有结论：
 | DDL-03 | Barrier release 必须 seal | 未 seal release 被拒绝 |
 | DDL-04 | UUID 数组改为成员表 | 悬空/跨 workflow child 被复合 FK 拒绝 |
 | DDL-05 | 不可变投递代次登记 | 未登记 generation 被拒绝，历史 Attempt 保留 |
+
+DB-12 按 [ADR-034](../../adr/ADR-034.md) 分为三个真实边界：M0-02 证明数据库角色最小
+权限、凭证密文列不可读和 SQL 参数化；M0-03 证明日志/异常/部署输出不泄漏秘密；
+媒体路径逃逸、符号链接和越权 Range 留给 SEC-03/M2-04 在真实接口上验证。该拆分不放宽
+后续安全门槛，M0-02 也没有引入用户可控文件路径接口。
 
 详细修复前后 SQL 见 [ddl-remediation.md](ddl-remediation.md)，POC-02 原始提案和证据未被覆盖。
 
@@ -88,12 +93,15 @@ SHA-256 记录在文件内。
 - `finintel_app` 可 DML/序列/队列操作，不能 CREATE TABLE、CREATE EXTENSION 或 CREATE ROLE。
 - app 对 `platform_credentials` 只有元数据列 SELECT 和受控列 INSERT/UPDATE，不能读取
   `ciphertext`。
+- 真实 PG17 注入测试把 `' OR 1=1; DROP TABLE ...` 作为普通幂等键写入，精确读取后确认
+  表仍存在、记录数不变；查询由绑定参数执行，不拼接 SQL。
 - `finintel_backup` 可 SELECT，不能 INSERT/UPDATE/DDL。
 - `alembic_version` 对 app 撤销写权限。
 
 ## 6. 真实 PostgreSQL 回归
 
-真实库专项最终为 `11 passed`，覆盖：
+M0-02 首次收口时为 `11 passed`；加入 ADR-034 的 SQL 注入补充用例后，当前统一真实库
+专项为 `13 passed`（其中包含 M0-03 Session 用例），覆盖：
 
 - 每博主最多一个自动直播平台；
 - 平台账号/发布记录同博主，禁止跨博主归并；
@@ -108,6 +116,7 @@ SHA-256 记录在文件内。
 - `success`、`terminal_available`、`finally` 三种依赖语义；
 - GIN 全文生成列及多模型向量维数；
 - owner/app/backup 权限与凭证密文列边界；
+- 注入字符串保持普通字面值，不能改变查询结构或删除业务表；
 - 5 组 DDL 缺口对应回归。
 
 完整命令、失败迁移栈和最终结果见 [database-integration.txt](evidence/database-integration.txt)。

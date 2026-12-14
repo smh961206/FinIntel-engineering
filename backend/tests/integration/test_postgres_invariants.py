@@ -900,6 +900,36 @@ def test_runtime_role_permissions_and_secret_column_boundary() -> None:
         )
 
 
+def test_sql_injection_payload_is_stored_and_queried_as_literal(
+    app_conn: psycopg.Connection[Any],
+) -> None:
+    task_id = uuid.uuid4()
+    payload = "injection-' OR 1=1; DROP TABLE finintel.tasks; --"
+
+    with app_conn.transaction():
+        app_conn.execute(
+            """
+            INSERT INTO finintel.tasks(id, kind, state, idempotency_key)
+            VALUES (%s, 'security.injection', 'PENDING', %s)
+            """,
+            (task_id, payload),
+        )
+
+    row = app_conn.execute(
+        """
+        SELECT id, idempotency_key
+        FROM finintel.tasks
+        WHERE idempotency_key = %s
+        """,
+        (payload,),
+    ).fetchone()
+    assert row == (task_id, payload)
+    assert app_conn.execute(
+        "SELECT count(*) FROM finintel.tasks WHERE id = %s",
+        (task_id,),
+    ).fetchone() == (1,)
+
+
 def test_queue_schema_and_extension_inventory() -> None:
     with psycopg.connect(_dsn("app")) as connection:
         queue_tables = connection.execute(
