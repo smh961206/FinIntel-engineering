@@ -119,6 +119,41 @@ def build_task_router(
         return Ack()
 
     @router.post(
+        "/tasks/{id}/pause",
+        response_model=Ack,
+        operation_id="pauseTask",
+        dependencies=write_auth,
+    )
+    async def pause_task(
+        id: uuid.UUID,
+        x_csrf_token: Annotated[str, Header(alias="X-CSRF-Token", min_length=1)],
+        idempotency_key: Annotated[
+            str,
+            Header(alias="Idempotency-Key", min_length=1, max_length=128),
+        ],
+    ) -> Ack:
+        del x_csrf_token, idempotency_key
+        await runtime.request_pause(id, reason="pause_requested")
+        return Ack()
+
+    @router.post(
+        "/tasks/{id}/resume",
+        response_model=TaskDTO,
+        operation_id="resumeTask",
+        dependencies=write_auth,
+    )
+    async def resume_task(
+        id: uuid.UUID,
+        x_csrf_token: Annotated[str, Header(alias="X-CSRF-Token", min_length=1)],
+        idempotency_key: Annotated[
+            str,
+            Header(alias="Idempotency-Key", min_length=1, max_length=128),
+        ],
+    ) -> TaskDTO:
+        del x_csrf_token, idempotency_key
+        return (await runtime.resume(id)).dto()
+
+    @router.post(
         "/tasks/{id}/rerun",
         response_model=Accepted,
         status_code=202,

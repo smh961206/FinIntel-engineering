@@ -13,6 +13,8 @@ packages:
     resolution: {integrity: sha512-YQ==}
   '@rolldown/binding-linux-x64-gnu@1.4.0':
     resolution: {integrity: sha512-YQ==}
+  '@tailwindcss/oxide-linux-x64-gnu@4.3.5':
+    resolution: {integrity: sha512-YQ==}
 """.lstrip(),
         encoding="utf-8",
     )
@@ -36,6 +38,7 @@ packages:
 
     assert [package["name"] for package in inventory["MIT"]] == [
         "@rolldown/binding-linux-x64-gnu",
+        "@tailwindcss/oxide-linux-x64-gnu",
         "react",
     ]
     assert inventory["MIT"][0] == {
@@ -43,4 +46,9 @@ packages:
         "versions": ["1.4.0"],
         "license": "MIT",
     }
-    assert "paths" not in inventory["MIT"][1]
+    assert inventory["MIT"][1] == {
+        "name": "@tailwindcss/oxide-linux-x64-gnu",
+        "versions": ["4.3.5"],
+        "license": "MIT",
+    }
+    assert "paths" not in inventory["MIT"][2]

@@ -2,7 +2,7 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:787b0bd6-1ef6-4f5e-af79-6bd92956591f",
+  "serialNumber": "urn:uuid:b98b3d57-a5e7-49b4-9d31-c91496103c34",
   "version": 14,
   "metadata": {
     "tools": [
@@ -12,23 +12,23 @@
       }
     ],
     "component": {
-      "bom-ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "bom-ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "type": "container",
       "name": "finintel-web",
       "version": "linux-arm64",
-      "purl": "pkg:oci/finintel-web@sha256:04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09?repository_url=docker.io\u0026tag=linux-arm64"
+      "purl": "pkg:oci/finintel-web@sha256:1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9?repository_url=docker.io\u0026tag=linux-arm64"
     }
   },
   "components": [
     {
-      "bom-ref": "package-pkg-apk-alpine-alpine-baselayout-data-3.8.0-r0-os-name-alpine-os-version-3.25",
+      "bom-ref": "package-pkg-apk-alpine-busybox-1.38.0-r9-os-name-alpine-os-version-3.25",
       "type": "application",
       "supplier": {
-        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
+        "name": "Sören Tempel \u003csoeren+alpine@soeren-tempel.net\u003e"
       },
-      "name": "alpine-baselayout-data",
-      "version": "3.8.0-r0",
-      "description": "Alpine base dir structure and init scripts",
+      "name": "busybox",
+      "version": "1.38.0-r9",
+      "description": "Size optimized toolbox of many common UNIX utilities",
       "licenses": [
         {
           "license": {
@@ -36,847 +36,37 @@
           }
         }
       ],
-      "purl": "pkg:apk/alpine/alpine-baselayout-data@3.8.0-r0?os_name=alpine\u0026os_version=3.25",
+      "purl": "pkg:apk/alpine/busybox@1.38.0-r9?os_name=alpine\u0026os_version=3.25",
       "components": [
         {
-          "bom-ref": "File---etc-services",
+          "bom-ref": "File---etc-securetty",
           "type": "file",
-          "name": "/etc/services"
+          "name": "/etc/securetty"
         },
         {
-          "bom-ref": "File---etc-hostname",
+          "bom-ref": "File---etc-udhcpc-udhcpc.conf",
           "type": "file",
-          "name": "/etc/hostname"
+          "name": "/etc/udhcpc/udhcpc.conf"
         },
         {
-          "bom-ref": "File---etc-inittab",
+          "bom-ref": "File---usr-share-udhcpc-default.script",
           "type": "file",
-          "name": "/etc/inittab"
+          "name": "/usr/share/udhcpc/default.script"
         },
         {
-          "bom-ref": "File---etc-sysctl.conf",
+          "bom-ref": "File---etc-logrotate.d-acpid",
           "type": "file",
-          "name": "/etc/sysctl.conf"
+          "name": "/etc/logrotate.d/acpid"
         },
         {
-          "bom-ref": "File---etc-shells",
+          "bom-ref": "File---etc-busybox-paths.d-busybox",
           "type": "file",
-          "name": "/etc/shells"
+          "name": "/etc/busybox-paths.d/busybox"
         },
         {
-          "bom-ref": "File---etc-nsswitch.conf",
+          "bom-ref": "File---etc-network-if-up.d-dad",
           "type": "file",
-          "name": "/etc/nsswitch.conf"
-        },
-        {
-          "bom-ref": "File---etc-profile",
-          "type": "file",
-          "name": "/etc/profile"
-        },
-        {
-          "bom-ref": "File---etc-fstab",
-          "type": "file",
-          "name": "/etc/fstab"
-        },
-        {
-          "bom-ref": "File---etc-protocols",
-          "type": "file",
-          "name": "/etc/protocols"
-        },
-        {
-          "bom-ref": "File---etc-shadow",
-          "type": "file",
-          "name": "/etc/shadow"
-        },
-        {
-          "bom-ref": "File---etc-modules",
-          "type": "file",
-          "name": "/etc/modules"
-        },
-        {
-          "bom-ref": "File---etc-group",
-          "type": "file",
-          "name": "/etc/group"
-        },
-        {
-          "bom-ref": "File---etc-hosts",
-          "type": "file",
-          "name": "/etc/hosts"
-        },
-        {
-          "bom-ref": "File---etc-passwd",
-          "type": "file",
-          "name": "/etc/passwd"
-        }
-      ]
-    },
-    {
-      "bom-ref": "package-pkg-apk-alpine-nginx-1.30.9-r0-os-name-alpine-os-version-3.25",
-      "type": "application",
-      "supplier": {
-        "name": "Jakub Jirutka \u003cjakub@jirutka.cz\u003e"
-      },
-      "name": "nginx",
-      "version": "1.30.9-r0",
-      "description": "HTTP and reverse proxy server (stable version)",
-      "licenses": [
-        {
-          "license": {
-            "id": "BSD-2-Clause"
-          }
-        }
-      ],
-      "purl": "pkg:apk/alpine/nginx@1.30.9-r0?os_name=alpine\u0026os_version=3.25",
-      "components": [
-        {
-          "bom-ref": "File---etc-nginx-fastcgi.conf",
-          "type": "file",
-          "name": "/etc/nginx/fastcgi.conf"
-        },
-        {
-          "bom-ref": "File---etc-nginx-uwsgi_params",
-          "type": "file",
-          "name": "/etc/nginx/uwsgi_params"
-        },
-        {
-          "bom-ref": "File---usr-sbin-nginx",
-          "type": "file",
-          "name": "/usr/sbin/nginx"
-        },
-        {
-          "bom-ref": "File---var-lib-nginx-html-50x.html",
-          "type": "file",
-          "name": "/var/lib/nginx/html/50x.html"
-        },
-        {
-          "bom-ref": "File---etc-nginx-fastcgi_params",
-          "type": "file",
-          "name": "/etc/nginx/fastcgi_params"
-        },
-        {
-          "bom-ref": "File---etc-nginx-mime.types",
-          "type": "file",
-          "name": "/etc/nginx/mime.types"
-        },
-        {
-          "bom-ref": "File---usr-share-nginx-http-default_server.conf",
-          "type": "file",
-          "name": "/usr/share/nginx/http-default_server.conf"
-        },
-        {
-          "bom-ref": "File---etc-nginx-nginx.conf",
-          "type": "file",
-          "name": "/etc/nginx/nginx.conf"
-        },
-        {
-          "bom-ref": "File---var-lib-nginx-html-index.html",
-          "type": "file",
-          "name": "/var/lib/nginx/html/index.html"
-        },
-        {
-          "bom-ref": "File---etc-nginx-scgi_params",
-          "type": "file",
-          "name": "/etc/nginx/scgi_params"
-        },
-        {
-          "bom-ref": "File---etc-logrotate.d-nginx",
-          "type": "file",
-          "name": "/etc/logrotate.d/nginx"
-        }
-      ]
-    },
-    {
-      "bom-ref": "package-pkg-apk-alpine-ca-certificates-20261020-r0-os-name-alpine-os-version-3.25",
-      "type": "application",
-      "supplier": {
-        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
-      },
-      "name": "ca-certificates",
-      "version": "20261020-r0",
-      "description": "Common CA certificates PEM files from Mozilla",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        },
-        {
-          "license": {
-            "id": "MPL-2.0"
-          }
-        }
-      ],
-      "purl": "pkg:apk/alpine/ca-certificates@20261020-r0?os_name=alpine\u0026os_version=3.25",
-      "components": [
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Autoridad_de_Certificacion_Firmaprofesional_CIF_A62634068.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Autoridad_de_Certificacion_Firmaprofesional_CIF_A62634068.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Actalis_Authentication_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Actalis_Authentication_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-QuoVadis_Root_CA_2_G3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/QuoVadis_Root_CA_2_G3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Telia_EC_TLS_Root_CA_v3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Telia_EC_TLS_Root_CA_v3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-certSIGN_Root_CA_G2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/certSIGN_Root_CA_G2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-ACCVRAIZ1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/ACCVRAIZ1.crt"
-        },
-        {
-          "bom-ref": "File---etc-ssl-certs-ca-certificates.crt",
-          "type": "file",
-          "name": "/etc/ssl/certs/ca-certificates.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-ISRG_Root_X1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/ISRG_Root_X1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-TWCA_Global_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/TWCA_Global_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Sectigo_Public_Server_Authentication_Root_E46.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Sectigo_Public_Server_Authentication_Root_E46.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certainly_Root_R1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Certainly_Root_R1.crt"
-        },
-        {
-          "bom-ref": "File---etc-ca-certificates-update.d-certhash",
-          "type": "file",
-          "name": "/etc/ca-certificates/update.d/certhash"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-TrustAsia_TLS_ECC_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/TrustAsia_TLS_ECC_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Hellenic_Academic_and_Research_Institutions_ECC_RootCA_2015.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Hellenic_Academic_and_Research_Institutions_ECC_RootCA_2015.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-QuoVadis_Root_CA_3_G3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/QuoVadis_Root_CA_3_G3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-e-Szigno_Root_CA_2017.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/e-Szigno_Root_CA_2017.crt"
-        },
-        {
-          "bom-ref": "File---etc-ca-certificates.conf",
-          "type": "file",
-          "name": "/etc/ca-certificates.conf"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-TUBITAK_Kamu_SM_SSL_Kok_Sertifikasi_-_Surum_1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/TUBITAK_Kamu_SM_SSL_Kok_Sertifikasi_-_Surum_1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-AC_RAIZ_FNMT-RCM_SERVIDORES_SEGUROS.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/AC_RAIZ_FNMT-RCM_SERVIDORES_SEGUROS.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_Root_CA_-_R3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_Root_CA_-_R3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Amazon_Root_CA_1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Amazon_Root_CA_1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_Root_Class_3_CA_2_2009.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_Root_Class_3_CA_2_2009.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Hellenic_Academic_and_Research_Institutions_RootCA_2015.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Hellenic_Academic_and_Research_Institutions_RootCA_2015.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-GDCA_TrustAUTH_R5_ROOT.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/GDCA_TrustAUTH_R5_ROOT.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-ISRG_Root_X2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/ISRG_Root_X2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SECOM_TLS_ECC_Root_CA_2024.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SECOM_TLS_ECC_Root_CA_2024.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_ECC_Root_CA_-_R5.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_ECC_Root_CA_-_R5.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Amazon_Root_CA_3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Amazon_Root_CA_3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Izenpe.com.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Izenpe.com.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_BR_Root_CA_2_2023.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_BR_Root_CA_2_2023.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Security_Communication_RootCA2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Security_Communication_RootCA2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-OISTE_WISeKey_Global_Root_GC_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/OISTE_WISeKey_Global_Root_GC_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-UCA_Extended_Validation_Root.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/UCA_Extended_Validation_Root.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Buypass_Class_2_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Buypass_Class_2_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_Root_E46.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_Root_E46.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-IdenTrust_Public_Sector_Root_CA_1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/IdenTrust_Public_Sector_Root_CA_1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Telekom_Security_TLS_RSA_Root_2023.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Telekom_Security_TLS_RSA_Root_2023.crt"
-        },
-        {
-          "bom-ref": "File---usr-sbin-update-ca-certificates",
-          "type": "file",
-          "name": "/usr/sbin/update-ca-certificates"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SecureSign_Root_CA14.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SecureSign_Root_CA14.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-TWCA_CYBER_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/TWCA_CYBER_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_Root_Class_3_CA_2_EV_2009.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_Root_Class_3_CA_2_EV_2009.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_EV_Root_Certification_Authority_ECC.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SSL.com_EV_Root_Certification_Authority_ECC.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-emSign_Root_CA_-_G1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/emSign_Root_CA_-_G1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Security_Communication_ECC_RootCA1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Security_Communication_ECC_RootCA1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_Assured_ID_Root_G2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/DigiCert_Assured_ID_Root_G2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-GTS_Root_R4.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/GTS_Root_R4.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-TrustAsia_TLS_RSA_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/TrustAsia_TLS_RSA_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Amazon_Root_CA_2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Amazon_Root_CA_2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_Root_Certification_Authority_RSA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SSL.com_Root_Certification_Authority_RSA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Atos_TrustedRoot_Root_CA_ECC_TLS_2021.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Atos_TrustedRoot_Root_CA_ECC_TLS_2021.crt"
-        },
-        {
-          "bom-ref": "File---usr-bin-c_rehash",
-          "type": "file",
-          "name": "/usr/bin/c_rehash"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_Global_Root_G3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/DigiCert_Global_Root_G3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-AC_RAIZ_FNMT-RCM.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/AC_RAIZ_FNMT-RCM.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Atos_TrustedRoot_Root_CA_RSA_TLS_2021.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Atos_TrustedRoot_Root_CA_RSA_TLS_2021.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certainly_Root_E1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Certainly_Root_E1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Sectigo_Public_Server_Authentication_Root_R46.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Sectigo_Public_Server_Authentication_Root_R46.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Microsoft_RSA_Root_Certificate_Authority_2017.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Microsoft_RSA_Root_Certificate_Authority_2017.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-NetLock_Arany_=Class_Gold=_Főtanúsítvány.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/NetLock_Arany_=Class_Gold=_Főtanúsítvány.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Starfield_Services_Root_Certificate_Authority_-_G2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Starfield_Services_Root_Certificate_Authority_-_G2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_BR_Root_CA_1_2020.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_BR_Root_CA_1_2020.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-BJCA_Global_Root_CA1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/BJCA_Global_Root_CA1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Telia_RSA_TLS_Root_CA_v3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Telia_RSA_TLS_Root_CA_v3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-TWCA_Root_Certification_Authority.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/TWCA_Root_Certification_Authority.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SECOM_TLS_RSA_Root_CA_2024.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SECOM_TLS_RSA_Root_CA_2024.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Telia_Root_CA_v2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Telia_Root_CA_v2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Microsoft_ECC_Root_Certificate_Authority_2017.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Microsoft_ECC_Root_Certificate_Authority_2017.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-e-Szigno_TLS_Root_CA_2023.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/e-Szigno_TLS_Root_CA_2023.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Amazon_Root_CA_4.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Amazon_Root_CA_4.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_Trusted_Root_G4.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/DigiCert_Trusted_Root_G4.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-COMODO_RSA_Certification_Authority.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/COMODO_RSA_Certification_Authority.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certum_EC-384_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Certum_EC-384_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-BJCA_Global_Root_CA2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/BJCA_Global_Root_CA2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Starfield_Root_Certificate_Authority_-_G2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Starfield_Root_Certificate_Authority_-_G2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-T-TeleSec_GlobalRoot_Class_2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/T-TeleSec_GlobalRoot_Class_2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_TLS_RSA_Root_CA_2022.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SSL.com_TLS_RSA_Root_CA_2022.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Hongkong_Post_Root_CA_3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Hongkong_Post_Root_CA_3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Telekom_Security_TLS_ECC_Root_2020.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Telekom_Security_TLS_ECC_Root_2020.crt"
-        },
-        {
-          "bom-ref": "File---etc-apk-protected_paths.d-ca-certificates.list",
-          "type": "file",
-          "name": "/etc/apk/protected_paths.d/ca-certificates.list"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_Root_Certification_Authority_ECC.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SSL.com_Root_Certification_Authority_ECC.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-USERTrust_RSA_Certification_Authority.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/USERTrust_RSA_Certification_Authority.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certigna_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Certigna_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-OISTE_Server_Root_ECC_G1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/OISTE_Server_Root_ECC_G1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_TLS_RSA4096_Root_G5.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/DigiCert_TLS_RSA4096_Root_G5.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Microsec_e-Szigno_Root_CA_2009.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Microsec_e-Szigno_Root_CA_2009.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-TunTrust_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/TunTrust_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-IdenTrust_Commercial_Root_CA_1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/IdenTrust_Commercial_Root_CA_1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_EV_Root_CA_1_2020.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_EV_Root_CA_1_2020.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_Global_Root_G2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/DigiCert_Global_Root_G2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certum_Trusted_Network_CA_2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Certum_Trusted_Network_CA_2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_Assured_ID_Root_G3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/DigiCert_Assured_ID_Root_G3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_EV_Root_CA_2_2023.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_EV_Root_CA_2_2023.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_ECC_Root_CA_-_R4.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_ECC_Root_CA_-_R4.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-CA_Disig_Root_R2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/CA_Disig_Root_R2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-COMODO_ECC_Certification_Authority.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/COMODO_ECC_Certification_Authority.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-QuoVadis_Root_CA_1_G3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/QuoVadis_Root_CA_1_G3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_Root_CA_-_R6.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_Root_CA_-_R6.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-GTS_Root_R3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/GTS_Root_R3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SZAFIR_ROOT_CA2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SZAFIR_ROOT_CA2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-CFCA_EV_ROOT.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/CFCA_EV_ROOT.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-TrustAsia_Global_Root_CA_G4.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/TrustAsia_Global_Root_CA_G4.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-ANF_Secure_Server_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/ANF_Secure_Server_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_TLS_ECC_Root_CA_2022.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SSL.com_TLS_ECC_Root_CA_2022.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-T-TeleSec_GlobalRoot_Class_3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/T-TeleSec_GlobalRoot_Class_3.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-vTrus_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/vTrus_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-OISTE_Server_Root_RSA_G1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/OISTE_Server_Root_RSA_G1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SwissSign_RSA_TLS_Root_CA_2022_-_1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SwissSign_RSA_TLS_Root_CA_2022_-_1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-HiPKI_Root_CA_-_G1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/HiPKI_Root_CA_-_G1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-USERTrust_ECC_Certification_Authority.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/USERTrust_ECC_Certification_Authority.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-vTrus_ECC_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/vTrus_ECC_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SecureSign_Root_CA15.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SecureSign_Root_CA15.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certum_Trusted_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Certum_Trusted_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-OISTE_WISeKey_Global_Root_GB_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/OISTE_WISeKey_Global_Root_GB_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-HARICA_TLS_ECC_Root_CA_2021.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/HARICA_TLS_ECC_Root_CA_2021.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Go_Daddy_Root_Certificate_Authority_-_G2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Go_Daddy_Root_Certificate_Authority_-_G2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_Root_R46.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_Root_R46.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-GTS_Root_R1.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/GTS_Root_R1.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certum_Trusted_Network_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Certum_Trusted_Network_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-HARICA_TLS_RSA_Root_CA_2021.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/HARICA_TLS_RSA_Root_CA_2021.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-NAVER_Global_Root_Certification_Authority.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/NAVER_Global_Root_Certification_Authority.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-UCA_Global_G2_Root.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/UCA_Global_G2_Root.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-Buypass_Class_3_Root_CA.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/Buypass_Class_3_Root_CA.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_TLS_ECC_P384_Root_G5.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/DigiCert_TLS_ECC_P384_Root_G5.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_EV_Root_Certification_Authority_RSA_R2.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/SSL.com_EV_Root_Certification_Authority_RSA_R2.crt"
-        },
-        {
-          "bom-ref": "File---usr-share-ca-certificates-mozilla-TrustAsia_Global_Root_CA_G3.crt",
-          "type": "file",
-          "name": "/usr/share/ca-certificates/mozilla/TrustAsia_Global_Root_CA_G3.crt"
-        }
-      ]
-    },
-    {
-      "bom-ref": "package-pkg-apk-alpine-libssl3-3.5.10-r0-os-name-alpine-os-version-3.25",
-      "type": "application",
-      "supplier": {
-        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
-      },
-      "name": "libssl3",
-      "version": "3.5.10-r0",
-      "description": "SSL shared libraries",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "purl": "pkg:apk/alpine/libssl3@3.5.10-r0?os_name=alpine\u0026os_version=3.25",
-      "components": [
-        {
-          "bom-ref": "File---usr-lib-libssl.so.3",
-          "type": "file",
-          "name": "/usr/lib/libssl.so.3"
-        }
-      ]
-    },
-    {
-      "bom-ref": "package-pkg-apk-alpine-scanelf-1.3.11-r0-os-name-alpine-os-version-3.25",
-      "type": "application",
-      "supplier": {
-        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
-      },
-      "name": "scanelf",
-      "version": "1.3.11-r0",
-      "description": "Scan ELF binaries for stuff",
-      "licenses": [
-        {
-          "license": {
-            "id": "GPL-2.0-only"
-          }
-        }
-      ],
-      "purl": "pkg:apk/alpine/scanelf@1.3.11-r0?os_name=alpine\u0026os_version=3.25",
-      "components": [
-        {
-          "bom-ref": "File---usr-bin-scanelf",
-          "type": "file",
-          "name": "/usr/bin/scanelf"
+          "name": "/etc/network/if-up.d/dad"
         }
       ]
     },
@@ -909,12 +99,707 @@
       "purl": "pkg:apk/alpine/musl-utils@1.2.6-r7?os_name=alpine\u0026os_version=3.25"
     },
     {
-      "bom-ref": "package-pkg-apk-alpine-alpine-release-3.25.0-r0-os-name-alpine-os-version-3.25",
+      "bom-ref": "package-pkg-apk-alpine-ca-certificates-20261020-r0-os-name-alpine-os-version-3.25",
       "type": "application",
       "supplier": {
         "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
       },
-      "name": "alpine-release",
+      "name": "ca-certificates",
+      "version": "20261020-r0",
+      "description": "Common CA certificates PEM files from Mozilla",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        },
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:apk/alpine/ca-certificates@20261020-r0?os_name=alpine\u0026os_version=3.25",
+      "components": [
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SECOM_TLS_ECC_Root_CA_2024.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SECOM_TLS_ECC_Root_CA_2024.crt"
+        },
+        {
+          "bom-ref": "File---etc-ca-certificates.conf",
+          "type": "file",
+          "name": "/etc/ca-certificates.conf"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certainly_Root_R1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Certainly_Root_R1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-OISTE_WISeKey_Global_Root_GB_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/OISTE_WISeKey_Global_Root_GB_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-TWCA_CYBER_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/TWCA_CYBER_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_BR_Root_CA_1_2020.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_BR_Root_CA_1_2020.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-OISTE_Server_Root_RSA_G1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/OISTE_Server_Root_RSA_G1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Microsoft_ECC_Root_Certificate_Authority_2017.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Microsoft_ECC_Root_Certificate_Authority_2017.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_Global_Root_G2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/DigiCert_Global_Root_G2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_Global_Root_G3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/DigiCert_Global_Root_G3.crt"
+        },
+        {
+          "bom-ref": "File---etc-ca-certificates-update.d-certhash",
+          "type": "file",
+          "name": "/etc/ca-certificates/update.d/certhash"
+        },
+        {
+          "bom-ref": "File---etc-apk-protected_paths.d-ca-certificates.list",
+          "type": "file",
+          "name": "/etc/apk/protected_paths.d/ca-certificates.list"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-NAVER_Global_Root_Certification_Authority.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/NAVER_Global_Root_Certification_Authority.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-GTS_Root_R1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/GTS_Root_R1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Buypass_Class_3_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Buypass_Class_3_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-GTS_Root_R4.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/GTS_Root_R4.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-ISRG_Root_X2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/ISRG_Root_X2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Sectigo_Public_Server_Authentication_Root_E46.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Sectigo_Public_Server_Authentication_Root_E46.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_Root_R46.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_Root_R46.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_EV_Root_Certification_Authority_ECC.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SSL.com_EV_Root_Certification_Authority_ECC.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-USERTrust_ECC_Certification_Authority.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/USERTrust_ECC_Certification_Authority.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-UCA_Global_G2_Root.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/UCA_Global_G2_Root.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_TLS_RSA_Root_CA_2022.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SSL.com_TLS_RSA_Root_CA_2022.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_Trusted_Root_G4.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/DigiCert_Trusted_Root_G4.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Microsoft_RSA_Root_Certificate_Authority_2017.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Microsoft_RSA_Root_Certificate_Authority_2017.crt"
+        },
+        {
+          "bom-ref": "File---usr-bin-c_rehash",
+          "type": "file",
+          "name": "/usr/bin/c_rehash"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-COMODO_RSA_Certification_Authority.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/COMODO_RSA_Certification_Authority.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Amazon_Root_CA_3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Amazon_Root_CA_3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_Root_Class_3_CA_2_2009.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_Root_Class_3_CA_2_2009.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-TrustAsia_Global_Root_CA_G4.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/TrustAsia_Global_Root_CA_G4.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Hongkong_Post_Root_CA_3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Hongkong_Post_Root_CA_3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_ECC_Root_CA_-_R5.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_ECC_Root_CA_-_R5.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Telia_Root_CA_v2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Telia_Root_CA_v2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-TrustAsia_Global_Root_CA_G3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/TrustAsia_Global_Root_CA_G3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_Root_CA_-_R3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_Root_CA_-_R3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_TLS_ECC_Root_CA_2022.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SSL.com_TLS_ECC_Root_CA_2022.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_Assured_ID_Root_G2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/DigiCert_Assured_ID_Root_G2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Buypass_Class_2_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Buypass_Class_2_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Security_Communication_RootCA2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Security_Communication_RootCA2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Hellenic_Academic_and_Research_Institutions_RootCA_2015.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Hellenic_Academic_and_Research_Institutions_RootCA_2015.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_EV_Root_CA_1_2020.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_EV_Root_CA_1_2020.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SZAFIR_ROOT_CA2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SZAFIR_ROOT_CA2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_Root_CA_-_R6.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_Root_CA_-_R6.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-COMODO_ECC_Certification_Authority.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/COMODO_ECC_Certification_Authority.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-QuoVadis_Root_CA_2_G3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/QuoVadis_Root_CA_2_G3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-GDCA_TrustAUTH_R5_ROOT.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/GDCA_TrustAUTH_R5_ROOT.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-GTS_Root_R3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/GTS_Root_R3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-BJCA_Global_Root_CA1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/BJCA_Global_Root_CA1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Telia_RSA_TLS_Root_CA_v3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Telia_RSA_TLS_Root_CA_v3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-vTrus_ECC_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/vTrus_ECC_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Telia_EC_TLS_Root_CA_v3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Telia_EC_TLS_Root_CA_v3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-ANF_Secure_Server_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/ANF_Secure_Server_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_BR_Root_CA_2_2023.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_BR_Root_CA_2_2023.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-T-TeleSec_GlobalRoot_Class_3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/T-TeleSec_GlobalRoot_Class_3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Amazon_Root_CA_2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Amazon_Root_CA_2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-CA_Disig_Root_R2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/CA_Disig_Root_R2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_Assured_ID_Root_G3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/DigiCert_Assured_ID_Root_G3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Amazon_Root_CA_1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Amazon_Root_CA_1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_EV_Root_CA_2_2023.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_EV_Root_CA_2_2023.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-vTrus_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/vTrus_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Telekom_Security_TLS_ECC_Root_2020.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Telekom_Security_TLS_ECC_Root_2020.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-ACCVRAIZ1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/ACCVRAIZ1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-NetLock_Arany_=Class_Gold=_Főtanúsítvány.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/NetLock_Arany_=Class_Gold=_Főtanúsítvány.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-AC_RAIZ_FNMT-RCM.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/AC_RAIZ_FNMT-RCM.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-e-Szigno_TLS_Root_CA_2023.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/e-Szigno_TLS_Root_CA_2023.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-AC_RAIZ_FNMT-RCM_SERVIDORES_SEGUROS.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/AC_RAIZ_FNMT-RCM_SERVIDORES_SEGUROS.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Go_Daddy_Root_Certificate_Authority_-_G2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Go_Daddy_Root_Certificate_Authority_-_G2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certigna_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Certigna_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-QuoVadis_Root_CA_3_G3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/QuoVadis_Root_CA_3_G3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certainly_Root_E1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Certainly_Root_E1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_Root_E46.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_Root_E46.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_TLS_ECC_P384_Root_G5.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/DigiCert_TLS_ECC_P384_Root_G5.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-BJCA_Global_Root_CA2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/BJCA_Global_Root_CA2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SecureSign_Root_CA15.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SecureSign_Root_CA15.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-HiPKI_Root_CA_-_G1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/HiPKI_Root_CA_-_G1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-UCA_Extended_Validation_Root.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/UCA_Extended_Validation_Root.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-IdenTrust_Public_Sector_Root_CA_1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/IdenTrust_Public_Sector_Root_CA_1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-TrustAsia_TLS_ECC_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/TrustAsia_TLS_ECC_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Starfield_Services_Root_Certificate_Authority_-_G2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Starfield_Services_Root_Certificate_Authority_-_G2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-USERTrust_RSA_Certification_Authority.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/USERTrust_RSA_Certification_Authority.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certum_Trusted_Network_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Certum_Trusted_Network_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certum_EC-384_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Certum_EC-384_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Security_Communication_ECC_RootCA1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Security_Communication_ECC_RootCA1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-ISRG_Root_X1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/ISRG_Root_X1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-HARICA_TLS_ECC_Root_CA_2021.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/HARICA_TLS_ECC_Root_CA_2021.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_EV_Root_Certification_Authority_RSA_R2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SSL.com_EV_Root_Certification_Authority_RSA_R2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certum_Trusted_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Certum_Trusted_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-TunTrust_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/TunTrust_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SwissSign_RSA_TLS_Root_CA_2022_-_1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SwissSign_RSA_TLS_Root_CA_2022_-_1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-T-TeleSec_GlobalRoot_Class_2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/T-TeleSec_GlobalRoot_Class_2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-TWCA_Global_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/TWCA_Global_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_Root_Certification_Authority_ECC.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SSL.com_Root_Certification_Authority_ECC.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SSL.com_Root_Certification_Authority_RSA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SSL.com_Root_Certification_Authority_RSA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Microsec_e-Szigno_Root_CA_2009.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Microsec_e-Szigno_Root_CA_2009.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-CFCA_EV_ROOT.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/CFCA_EV_ROOT.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-D-TRUST_Root_Class_3_CA_2_EV_2009.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/D-TRUST_Root_Class_3_CA_2_EV_2009.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-emSign_Root_CA_-_G1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/emSign_Root_CA_-_G1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-OISTE_Server_Root_ECC_G1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/OISTE_Server_Root_ECC_G1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-QuoVadis_Root_CA_1_G3.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/QuoVadis_Root_CA_1_G3.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-HARICA_TLS_RSA_Root_CA_2021.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/HARICA_TLS_RSA_Root_CA_2021.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Izenpe.com.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Izenpe.com.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Amazon_Root_CA_4.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Amazon_Root_CA_4.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Atos_TrustedRoot_Root_CA_RSA_TLS_2021.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Atos_TrustedRoot_Root_CA_RSA_TLS_2021.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Hellenic_Academic_and_Research_Institutions_ECC_RootCA_2015.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Hellenic_Academic_and_Research_Institutions_ECC_RootCA_2015.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Sectigo_Public_Server_Authentication_Root_R46.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Sectigo_Public_Server_Authentication_Root_R46.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Starfield_Root_Certificate_Authority_-_G2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Starfield_Root_Certificate_Authority_-_G2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-certSIGN_Root_CA_G2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/certSIGN_Root_CA_G2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-OISTE_WISeKey_Global_Root_GC_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/OISTE_WISeKey_Global_Root_GC_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-IdenTrust_Commercial_Root_CA_1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/IdenTrust_Commercial_Root_CA_1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-TrustAsia_TLS_RSA_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/TrustAsia_TLS_RSA_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-e-Szigno_Root_CA_2017.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/e-Szigno_Root_CA_2017.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-TUBITAK_Kamu_SM_SSL_Kok_Sertifikasi_-_Surum_1.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/TUBITAK_Kamu_SM_SSL_Kok_Sertifikasi_-_Surum_1.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Autoridad_de_Certificacion_Firmaprofesional_CIF_A62634068.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Autoridad_de_Certificacion_Firmaprofesional_CIF_A62634068.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-DigiCert_TLS_RSA4096_Root_G5.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/DigiCert_TLS_RSA4096_Root_G5.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Actalis_Authentication_Root_CA.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Actalis_Authentication_Root_CA.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SecureSign_Root_CA14.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SecureSign_Root_CA14.crt"
+        },
+        {
+          "bom-ref": "File---usr-sbin-update-ca-certificates",
+          "type": "file",
+          "name": "/usr/sbin/update-ca-certificates"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-TWCA_Root_Certification_Authority.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/TWCA_Root_Certification_Authority.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Telekom_Security_TLS_RSA_Root_2023.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Telekom_Security_TLS_RSA_Root_2023.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Certum_Trusted_Network_CA_2.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Certum_Trusted_Network_CA_2.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-Atos_TrustedRoot_Root_CA_ECC_TLS_2021.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/Atos_TrustedRoot_Root_CA_ECC_TLS_2021.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-GlobalSign_ECC_Root_CA_-_R4.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/GlobalSign_ECC_Root_CA_-_R4.crt"
+        },
+        {
+          "bom-ref": "File---usr-share-ca-certificates-mozilla-SECOM_TLS_RSA_Root_CA_2024.crt",
+          "type": "file",
+          "name": "/usr/share/ca-certificates/mozilla/SECOM_TLS_RSA_Root_CA_2024.crt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "package-pkg-apk-alpine-musl-1.2.6-r7-os-name-alpine-os-version-3.25",
+      "type": "application",
+      "supplier": {
+        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
+      },
+      "name": "musl",
+      "version": "1.2.6-r7",
+      "description": "the musl c library (libc) implementation",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:apk/alpine/musl@1.2.6-r7?os_name=alpine\u0026os_version=3.25",
+      "components": [
+        {
+          "bom-ref": "File---sbin-ldconfig",
+          "type": "file",
+          "name": "/sbin/ldconfig"
+        },
+        {
+          "bom-ref": "File---usr-bin-getconf",
+          "type": "file",
+          "name": "/usr/bin/getconf"
+        },
+        {
+          "bom-ref": "File---usr-bin-getent",
+          "type": "file",
+          "name": "/usr/bin/getent"
+        },
+        {
+          "bom-ref": "File---usr-bin-iconv",
+          "type": "file",
+          "name": "/usr/bin/iconv"
+        },
+        {
+          "bom-ref": "File---usr-bin-ldd",
+          "type": "file",
+          "name": "/usr/bin/ldd"
+        },
+        {
+          "bom-ref": "File---lib-apk-db-installed",
+          "type": "file",
+          "name": "/lib/apk/db/installed"
+        },
+        {
+          "bom-ref": "File---lib-ld-musl-aarch64.so.1",
+          "type": "file",
+          "name": "/lib/ld-musl-aarch64.so.1"
+        }
+      ]
+    },
+    {
+      "bom-ref": "package-pkg-apk-alpine-alpine-base-3.25.0-r0-os-name-alpine-os-version-3.25",
+      "type": "application",
+      "supplier": {
+        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
+      },
+      "name": "alpine-base",
       "version": "3.25.0-r0",
       "description": "Alpine release data",
       "licenses": [
@@ -924,7 +809,59 @@
           }
         }
       ],
-      "purl": "pkg:apk/alpine/alpine-release@3.25.0-r0?os_name=alpine\u0026os_version=3.25"
+      "purl": "pkg:apk/alpine/alpine-base@3.25.0-r0?os_name=alpine\u0026os_version=3.25",
+      "components": [
+        {
+          "bom-ref": "File---usr-lib-os-release",
+          "type": "file",
+          "name": "/usr/lib/os-release"
+        },
+        {
+          "bom-ref": "File---etc-alpine-release",
+          "type": "file",
+          "name": "/etc/alpine-release"
+        },
+        {
+          "bom-ref": "File---etc-issue",
+          "type": "file",
+          "name": "/etc/issue"
+        },
+        {
+          "bom-ref": "File---etc-secfixes.d-alpine",
+          "type": "file",
+          "name": "/etc/secfixes.d/alpine"
+        }
+      ]
+    },
+    {
+      "bom-ref": "package-pkg-apk-alpine-apk-tools-3.0.12-r0-os-name-alpine-os-version-3.25",
+      "type": "application",
+      "supplier": {
+        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
+      },
+      "name": "apk-tools",
+      "version": "3.0.12-r0",
+      "description": "Alpine Package Keeper - package manager for alpine",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "purl": "pkg:apk/alpine/apk-tools@3.0.12-r0?os_name=alpine\u0026os_version=3.25",
+      "components": [
+        {
+          "bom-ref": "File---usr-lib-libapk.so.3.0.0",
+          "type": "file",
+          "name": "/usr/lib/libapk.so.3.0.0"
+        },
+        {
+          "bom-ref": "File---sbin-apk",
+          "type": "file",
+          "name": "/sbin/apk"
+        }
+      ]
     },
     {
       "bom-ref": "package-pkg-apk-alpine-busybox-binsh-1.38.0-r9-os-name-alpine-os-version-3.25",
@@ -952,45 +889,104 @@
       ]
     },
     {
-      "bom-ref": "package-pkg-apk-alpine-ca-certificates-bundle-20261020-r0-os-name-alpine-os-version-3.25",
+      "bom-ref": "package-pkg-apk-alpine-nginx-1.30.9-r0-os-name-alpine-os-version-3.25",
       "type": "application",
       "supplier": {
-        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
+        "name": "Jakub Jirutka \u003cjakub@jirutka.cz\u003e"
       },
-      "name": "ca-certificates-bundle",
-      "version": "20261020-r0",
-      "description": "Pre generated bundle of Mozilla certificates",
+      "name": "nginx",
+      "version": "1.30.9-r0",
+      "description": "HTTP and reverse proxy server (stable version)",
       "licenses": [
         {
           "license": {
-            "id": "MIT"
+            "id": "BSD-2-Clause"
           }
+        }
+      ],
+      "purl": "pkg:apk/alpine/nginx@1.30.9-r0?os_name=alpine\u0026os_version=3.25",
+      "components": [
+        {
+          "bom-ref": "File---usr-share-nginx-http-default_server.conf",
+          "type": "file",
+          "name": "/usr/share/nginx/http-default_server.conf"
         },
         {
-          "license": {
-            "id": "MPL-2.0"
-          }
+          "bom-ref": "File---usr-sbin-nginx",
+          "type": "file",
+          "name": "/usr/sbin/nginx"
+        },
+        {
+          "bom-ref": "File---etc-logrotate.d-nginx",
+          "type": "file",
+          "name": "/etc/logrotate.d/nginx"
+        },
+        {
+          "bom-ref": "File---etc-nginx-fastcgi.conf",
+          "type": "file",
+          "name": "/etc/nginx/fastcgi.conf"
+        },
+        {
+          "bom-ref": "File---etc-nginx-fastcgi_params",
+          "type": "file",
+          "name": "/etc/nginx/fastcgi_params"
+        },
+        {
+          "bom-ref": "File---etc-nginx-mime.types",
+          "type": "file",
+          "name": "/etc/nginx/mime.types"
+        },
+        {
+          "bom-ref": "File---etc-nginx-scgi_params",
+          "type": "file",
+          "name": "/etc/nginx/scgi_params"
+        },
+        {
+          "bom-ref": "File---etc-nginx-uwsgi_params",
+          "type": "file",
+          "name": "/etc/nginx/uwsgi_params"
+        },
+        {
+          "bom-ref": "File---etc-nginx-nginx.conf",
+          "type": "file",
+          "name": "/etc/nginx/nginx.conf"
+        },
+        {
+          "bom-ref": "File---var-lib-nginx-html-50x.html",
+          "type": "file",
+          "name": "/var/lib/nginx/html/50x.html"
+        },
+        {
+          "bom-ref": "File---var-lib-nginx-html-index.html",
+          "type": "file",
+          "name": "/var/lib/nginx/html/index.html"
         }
-      ],
-      "purl": "pkg:apk/alpine/ca-certificates-bundle@20261020-r0?os_name=alpine\u0026os_version=3.25"
+      ]
     },
     {
-      "bom-ref": "package-pkg-apk-alpine-pax-utils-1.3.11-r0-os-name-alpine-os-version-3.25",
+      "bom-ref": "package-pkg-apk-alpine-libssl3-3.5.10-r0-os-name-alpine-os-version-3.25",
       "type": "application",
       "supplier": {
         "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
       },
-      "name": "pax-utils",
-      "version": "1.3.11-r0",
-      "description": "Scan ELF binaries for stuff",
+      "name": "libssl3",
+      "version": "3.5.10-r0",
+      "description": "SSL shared libraries",
       "licenses": [
         {
           "license": {
-            "id": "GPL-2.0-only"
+            "id": "Apache-2.0"
           }
         }
       ],
-      "purl": "pkg:apk/alpine/pax-utils@1.3.11-r0?os_name=alpine\u0026os_version=3.25"
+      "purl": "pkg:apk/alpine/libssl3@3.5.10-r0?os_name=alpine\u0026os_version=3.25",
+      "components": [
+        {
+          "bom-ref": "File---usr-lib-libssl.so.3",
+          "type": "file",
+          "name": "/usr/lib/libssl.so.3"
+        }
+      ]
     },
     {
       "bom-ref": "package-pkg-apk-alpine-zlib-1.4-r0-os-name-alpine-os-version-3.25",
@@ -1018,71 +1014,6 @@
       ]
     },
     {
-      "bom-ref": "package-pkg-apk-alpine-alpine-baselayout-3.8.0-r0-os-name-alpine-os-version-3.25",
-      "type": "application",
-      "supplier": {
-        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
-      },
-      "name": "alpine-baselayout",
-      "version": "3.8.0-r0",
-      "description": "Alpine base dir structure and init scripts",
-      "licenses": [
-        {
-          "license": {
-            "id": "GPL-2.0-only"
-          }
-        }
-      ],
-      "purl": "pkg:apk/alpine/alpine-baselayout@3.8.0-r0?os_name=alpine\u0026os_version=3.25",
-      "components": [
-        {
-          "bom-ref": "File---etc-profile.d-20locale.sh",
-          "type": "file",
-          "name": "/etc/profile.d/20locale.sh"
-        },
-        {
-          "bom-ref": "File---etc-motd",
-          "type": "file",
-          "name": "/etc/motd"
-        },
-        {
-          "bom-ref": "File---etc-profile.d-README",
-          "type": "file",
-          "name": "/etc/profile.d/README"
-        },
-        {
-          "bom-ref": "File---etc-profile.d-color_prompt.sh.disabled",
-          "type": "file",
-          "name": "/etc/profile.d/color_prompt.sh.disabled"
-        },
-        {
-          "bom-ref": "File---usr-lib-sysctl.d-00-alpine.conf",
-          "type": "file",
-          "name": "/usr/lib/sysctl.d/00-alpine.conf"
-        },
-        {
-          "bom-ref": "File---etc-modprobe.d-blacklist.conf",
-          "type": "file",
-          "name": "/etc/modprobe.d/blacklist.conf"
-        },
-        {
-          "bom-ref": "File---etc-modprobe.d-aliases.conf",
-          "type": "file",
-          "name": "/etc/modprobe.d/aliases.conf"
-        },
-        {
-          "bom-ref": "File---etc-modprobe.d-i386.conf",
-          "type": "file",
-          "name": "/etc/modprobe.d/i386.conf"
-        },
-        {
-          "bom-ref": "File---etc-crontabs-root",
-          "type": "file",
-          "name": "/etc/crontabs/root"
-        }
-      ]
-    },
-    {
       "bom-ref": "package-pkg-apk-alpine-openssl-3.5.10-r0-os-name-alpine-os-version-3.25",
       "type": "application",
       "supplier": {
@@ -1098,55 +1029,213 @@
           }
         }
       ],
-      "purl": "pkg:apk/alpine/openssl@3.5.10-r0?os_name=alpine\u0026os_version=3.25"
+      "purl": "pkg:apk/alpine/openssl@3.5.10-r0?os_name=alpine\u0026os_version=3.25",
+      "components": [
+        {
+          "bom-ref": "File---etc-ssl-ct_log_list.cnf.dist",
+          "type": "file",
+          "name": "/etc/ssl/ct_log_list.cnf.dist"
+        },
+        {
+          "bom-ref": "File---usr-lib-engines-3-afalg.so",
+          "type": "file",
+          "name": "/usr/lib/engines-3/afalg.so"
+        },
+        {
+          "bom-ref": "File---usr-lib-engines-3-loader_attic.so",
+          "type": "file",
+          "name": "/usr/lib/engines-3/loader_attic.so"
+        },
+        {
+          "bom-ref": "File---usr-lib-libcrypto.so.3",
+          "type": "file",
+          "name": "/usr/lib/libcrypto.so.3"
+        },
+        {
+          "bom-ref": "File---usr-lib-ossl-modules-legacy.so",
+          "type": "file",
+          "name": "/usr/lib/ossl-modules/legacy.so"
+        },
+        {
+          "bom-ref": "File---usr-lib-engines-3-capi.so",
+          "type": "file",
+          "name": "/usr/lib/engines-3/capi.so"
+        },
+        {
+          "bom-ref": "File---usr-lib-engines-3-padlock.so",
+          "type": "file",
+          "name": "/usr/lib/engines-3/padlock.so"
+        },
+        {
+          "bom-ref": "File---etc-ssl-openssl.cnf.dist",
+          "type": "file",
+          "name": "/etc/ssl/openssl.cnf.dist"
+        },
+        {
+          "bom-ref": "File---etc-ssl-openssl.cnf",
+          "type": "file",
+          "name": "/etc/ssl/openssl.cnf"
+        },
+        {
+          "bom-ref": "File---etc-ssl-ct_log_list.cnf",
+          "type": "file",
+          "name": "/etc/ssl/ct_log_list.cnf"
+        }
+      ]
     },
     {
-      "bom-ref": "package-pkg-apk-alpine-busybox-1.38.0-r9-os-name-alpine-os-version-3.25",
+      "bom-ref": "package-pkg-apk-alpine-alpine-release-3.25.0-r0-os-name-alpine-os-version-3.25",
       "type": "application",
       "supplier": {
-        "name": "Sören Tempel \u003csoeren+alpine@soeren-tempel.net\u003e"
+        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
       },
-      "name": "busybox",
-      "version": "1.38.0-r9",
-      "description": "Size optimized toolbox of many common UNIX utilities",
+      "name": "alpine-release",
+      "version": "3.25.0-r0",
+      "description": "Alpine release data",
       "licenses": [
         {
           "license": {
-            "id": "GPL-2.0-only"
+            "id": "MIT"
           }
         }
       ],
-      "purl": "pkg:apk/alpine/busybox@1.38.0-r9?os_name=alpine\u0026os_version=3.25",
+      "purl": "pkg:apk/alpine/alpine-release@3.25.0-r0?os_name=alpine\u0026os_version=3.25"
+    },
+    {
+      "bom-ref": "package-pkg-apk-alpine-libcrypto3-3.5.10-r0-os-name-alpine-os-version-3.25",
+      "type": "application",
+      "supplier": {
+        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
+      },
+      "name": "libcrypto3",
+      "version": "3.5.10-r0",
+      "description": "Crypto library from openssl",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:apk/alpine/libcrypto3@3.5.10-r0?os_name=alpine\u0026os_version=3.25"
+    },
+    {
+      "bom-ref": "package-pkg-apk-alpine-alpine-keys-2.6-r0-os-name-alpine-os-version-3.25",
+      "type": "application",
+      "supplier": {
+        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
+      },
+      "name": "alpine-keys",
+      "version": "2.6-r0",
+      "description": "Public keys for Alpine Linux packages",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:apk/alpine/alpine-keys@2.6-r0?os_name=alpine\u0026os_version=3.25",
       "components": [
         {
-          "bom-ref": "File---etc-securetty",
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616adfeb.rsa.pub",
           "type": "file",
-          "name": "/etc/securetty"
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616adfeb.rsa.pub"
         },
         {
-          "bom-ref": "File---etc-busybox-paths.d-busybox",
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-66ba20fe.rsa.pub",
           "type": "file",
-          "name": "/etc/busybox-paths.d/busybox"
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-66ba20fe.rsa.pub"
         },
         {
-          "bom-ref": "File---etc-network-if-up.d-dad",
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-60ac2099.rsa.pub",
           "type": "file",
-          "name": "/etc/network/if-up.d/dad"
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-60ac2099.rsa.pub"
         },
         {
-          "bom-ref": "File---etc-udhcpc-udhcpc.conf",
+          "bom-ref": "File---etc-apk-keys-alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub",
           "type": "file",
-          "name": "/etc/udhcpc/udhcpc.conf"
+          "name": "/etc/apk/keys/alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub"
         },
         {
-          "bom-ref": "File---usr-share-udhcpc-default.script",
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub",
           "type": "file",
-          "name": "/usr/share/udhcpc/default.script"
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub"
         },
         {
-          "bom-ref": "File---etc-logrotate.d-acpid",
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub",
           "type": "file",
-          "name": "/etc/logrotate.d/acpid"
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-5e69ca50.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5e69ca50.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616abc23.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616abc23.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-524d27bb.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-524d27bb.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-61666e3f.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-61666e3f.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616db30d.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616db30d.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-58e4f17d.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58e4f17d.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616a9724.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616a9724.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-58cbb476.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58cbb476.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub"
+        },
+        {
+          "bom-ref": "File---etc-apk-keys-alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub",
+          "type": "file",
+          "name": "/etc/apk/keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-5243ef4b.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5243ef4b.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub"
+        },
+        {
+          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616ac3bc.rsa.pub",
+          "type": "file",
+          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ac3bc.rsa.pub"
         }
       ]
     },
@@ -1187,64 +1276,9 @@
       "purl": "pkg:apk/alpine/ssl_client@1.38.0-r9?os_name=alpine\u0026os_version=3.25",
       "components": [
         {
-          "bom-ref": "File---lib-apk-db-installed",
-          "type": "file",
-          "name": "/lib/apk/db/installed"
-        },
-        {
           "bom-ref": "File---usr-bin-ssl_client",
           "type": "file",
           "name": "/usr/bin/ssl_client"
-        }
-      ]
-    },
-    {
-      "bom-ref": "package-pkg-apk-alpine-musl-1.2.6-r7-os-name-alpine-os-version-3.25",
-      "type": "application",
-      "supplier": {
-        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
-      },
-      "name": "musl",
-      "version": "1.2.6-r7",
-      "description": "the musl c library (libc) implementation",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "purl": "pkg:apk/alpine/musl@1.2.6-r7?os_name=alpine\u0026os_version=3.25",
-      "components": [
-        {
-          "bom-ref": "File---usr-bin-ldd",
-          "type": "file",
-          "name": "/usr/bin/ldd"
-        },
-        {
-          "bom-ref": "File---lib-ld-musl-aarch64.so.1",
-          "type": "file",
-          "name": "/lib/ld-musl-aarch64.so.1"
-        },
-        {
-          "bom-ref": "File---sbin-ldconfig",
-          "type": "file",
-          "name": "/sbin/ldconfig"
-        },
-        {
-          "bom-ref": "File---usr-bin-getconf",
-          "type": "file",
-          "name": "/usr/bin/getconf"
-        },
-        {
-          "bom-ref": "File---usr-bin-getent",
-          "type": "file",
-          "name": "/usr/bin/getent"
-        },
-        {
-          "bom-ref": "File---usr-bin-iconv",
-          "type": "file",
-          "name": "/usr/bin/iconv"
         }
       ]
     },
@@ -1279,204 +1313,14 @@
       ]
     },
     {
-      "bom-ref": "package-pkg-apk-alpine-libcrypto3-3.5.10-r0-os-name-alpine-os-version-3.25",
+      "bom-ref": "package-pkg-apk-alpine-alpine-baselayout-data-3.8.0-r0-os-name-alpine-os-version-3.25",
       "type": "application",
       "supplier": {
         "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
       },
-      "name": "libcrypto3",
-      "version": "3.5.10-r0",
-      "description": "Crypto library from openssl",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0"
-          }
-        }
-      ],
-      "purl": "pkg:apk/alpine/libcrypto3@3.5.10-r0?os_name=alpine\u0026os_version=3.25",
-      "components": [
-        {
-          "bom-ref": "File---usr-lib-engines-3-padlock.so",
-          "type": "file",
-          "name": "/usr/lib/engines-3/padlock.so"
-        },
-        {
-          "bom-ref": "File---etc-ssl-ct_log_list.cnf.dist",
-          "type": "file",
-          "name": "/etc/ssl/ct_log_list.cnf.dist"
-        },
-        {
-          "bom-ref": "File---usr-lib-engines-3-capi.so",
-          "type": "file",
-          "name": "/usr/lib/engines-3/capi.so"
-        },
-        {
-          "bom-ref": "File---etc-ssl-ct_log_list.cnf",
-          "type": "file",
-          "name": "/etc/ssl/ct_log_list.cnf"
-        },
-        {
-          "bom-ref": "File---usr-lib-libcrypto.so.3",
-          "type": "file",
-          "name": "/usr/lib/libcrypto.so.3"
-        },
-        {
-          "bom-ref": "File---usr-lib-ossl-modules-legacy.so",
-          "type": "file",
-          "name": "/usr/lib/ossl-modules/legacy.so"
-        },
-        {
-          "bom-ref": "File---etc-ssl-openssl.cnf.dist",
-          "type": "file",
-          "name": "/etc/ssl/openssl.cnf.dist"
-        },
-        {
-          "bom-ref": "File---usr-lib-engines-3-afalg.so",
-          "type": "file",
-          "name": "/usr/lib/engines-3/afalg.so"
-        },
-        {
-          "bom-ref": "File---usr-lib-engines-3-loader_attic.so",
-          "type": "file",
-          "name": "/usr/lib/engines-3/loader_attic.so"
-        },
-        {
-          "bom-ref": "File---etc-ssl-openssl.cnf",
-          "type": "file",
-          "name": "/etc/ssl/openssl.cnf"
-        }
-      ]
-    },
-    {
-      "bom-ref": "package-pkg-apk-alpine-alpine-keys-2.6-r0-os-name-alpine-os-version-3.25",
-      "type": "application",
-      "supplier": {
-        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
-      },
-      "name": "alpine-keys",
-      "version": "2.6-r0",
-      "description": "Public keys for Alpine Linux packages",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "purl": "pkg:apk/alpine/alpine-keys@2.6-r0?os_name=alpine\u0026os_version=3.25",
-      "components": [
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616db30d.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616db30d.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5261cecb.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-6165ee59.rsa.pub"
-        },
-        {
-          "bom-ref": "File---etc-apk-keys-alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub",
-          "type": "file",
-          "name": "/etc/apk/keys/alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616a9724.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616a9724.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-58cbb476.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58cbb476.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616abc23.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616abc23.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616adfeb.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616adfeb.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-60ac2099.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-60ac2099.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-61666e3f.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-61666e3f.rsa.pub"
-        },
-        {
-          "bom-ref": "File---etc-apk-keys-alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub",
-          "type": "file",
-          "name": "/etc/apk/keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-5243ef4b.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5243ef4b.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616ac3bc.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ac3bc.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-66ba20fe.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-66ba20fe.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-58e4f17d.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58e4f17d.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-4a6a0840.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-616ae350.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-5e69ca50.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-5e69ca50.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-524d27bb.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-524d27bb.rsa.pub"
-        },
-        {
-          "bom-ref": "File---usr-share-apk-keys-alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub",
-          "type": "file",
-          "name": "/usr/share/apk/keys/alpine-devel@lists.alpinelinux.org-58199dcc.rsa.pub"
-        }
-      ]
-    },
-    {
-      "bom-ref": "package-pkg-apk-alpine-apk-tools-3.0.12-r0-os-name-alpine-os-version-3.25",
-      "type": "application",
-      "supplier": {
-        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
-      },
-      "name": "apk-tools",
-      "version": "3.0.12-r0",
-      "description": "Alpine Package Keeper - package manager for alpine",
+      "name": "alpine-baselayout-data",
+      "version": "3.8.0-r0",
+      "description": "Alpine base dir structure and init scripts",
       "licenses": [
         {
           "license": {
@@ -1484,64 +1328,222 @@
           }
         }
       ],
-      "purl": "pkg:apk/alpine/apk-tools@3.0.12-r0?os_name=alpine\u0026os_version=3.25",
+      "purl": "pkg:apk/alpine/alpine-baselayout-data@3.8.0-r0?os_name=alpine\u0026os_version=3.25",
       "components": [
         {
-          "bom-ref": "File---sbin-apk",
+          "bom-ref": "File---etc-hostname",
           "type": "file",
-          "name": "/sbin/apk"
+          "name": "/etc/hostname"
         },
         {
-          "bom-ref": "File---usr-lib-libapk.so.3.0.0",
+          "bom-ref": "File---etc-inittab",
           "type": "file",
-          "name": "/usr/lib/libapk.so.3.0.0"
+          "name": "/etc/inittab"
+        },
+        {
+          "bom-ref": "File---etc-nsswitch.conf",
+          "type": "file",
+          "name": "/etc/nsswitch.conf"
+        },
+        {
+          "bom-ref": "File---etc-profile",
+          "type": "file",
+          "name": "/etc/profile"
+        },
+        {
+          "bom-ref": "File---etc-group",
+          "type": "file",
+          "name": "/etc/group"
+        },
+        {
+          "bom-ref": "File---etc-modules",
+          "type": "file",
+          "name": "/etc/modules"
+        },
+        {
+          "bom-ref": "File---etc-services",
+          "type": "file",
+          "name": "/etc/services"
+        },
+        {
+          "bom-ref": "File---etc-passwd",
+          "type": "file",
+          "name": "/etc/passwd"
+        },
+        {
+          "bom-ref": "File---etc-shadow",
+          "type": "file",
+          "name": "/etc/shadow"
+        },
+        {
+          "bom-ref": "File---etc-shells",
+          "type": "file",
+          "name": "/etc/shells"
+        },
+        {
+          "bom-ref": "File---etc-sysctl.conf",
+          "type": "file",
+          "name": "/etc/sysctl.conf"
+        },
+        {
+          "bom-ref": "File---etc-hosts",
+          "type": "file",
+          "name": "/etc/hosts"
+        },
+        {
+          "bom-ref": "File---etc-protocols",
+          "type": "file",
+          "name": "/etc/protocols"
+        },
+        {
+          "bom-ref": "File---etc-fstab",
+          "type": "file",
+          "name": "/etc/fstab"
         }
       ]
     },
     {
-      "bom-ref": "package-pkg-apk-alpine-alpine-base-3.25.0-r0-os-name-alpine-os-version-3.25",
+      "bom-ref": "package-pkg-apk-alpine-pax-utils-1.3.11-r0-os-name-alpine-os-version-3.25",
       "type": "application",
       "supplier": {
         "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
       },
-      "name": "alpine-base",
-      "version": "3.25.0-r0",
-      "description": "Alpine release data",
+      "name": "pax-utils",
+      "version": "1.3.11-r0",
+      "description": "Scan ELF binaries for stuff",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "purl": "pkg:apk/alpine/pax-utils@1.3.11-r0?os_name=alpine\u0026os_version=3.25",
+      "components": [
+        {
+          "bom-ref": "File---usr-bin-scanelf",
+          "type": "file",
+          "name": "/usr/bin/scanelf"
+        }
+      ]
+    },
+    {
+      "bom-ref": "package-pkg-apk-alpine-scanelf-1.3.11-r0-os-name-alpine-os-version-3.25",
+      "type": "application",
+      "supplier": {
+        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
+      },
+      "name": "scanelf",
+      "version": "1.3.11-r0",
+      "description": "Scan ELF binaries for stuff",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "purl": "pkg:apk/alpine/scanelf@1.3.11-r0?os_name=alpine\u0026os_version=3.25"
+    },
+    {
+      "bom-ref": "package-pkg-apk-alpine-ca-certificates-bundle-20261020-r0-os-name-alpine-os-version-3.25",
+      "type": "application",
+      "supplier": {
+        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
+      },
+      "name": "ca-certificates-bundle",
+      "version": "20261020-r0",
+      "description": "Pre generated bundle of Mozilla certificates",
       "licenses": [
         {
           "license": {
             "id": "MIT"
           }
+        },
+        {
+          "license": {
+            "id": "MPL-2.0"
+          }
         }
       ],
-      "purl": "pkg:apk/alpine/alpine-base@3.25.0-r0?os_name=alpine\u0026os_version=3.25",
+      "purl": "pkg:apk/alpine/ca-certificates-bundle@20261020-r0?os_name=alpine\u0026os_version=3.25",
       "components": [
         {
-          "bom-ref": "File---etc-alpine-release",
+          "bom-ref": "File---etc-ssl-certs-ca-certificates.crt",
           "type": "file",
-          "name": "/etc/alpine-release"
+          "name": "/etc/ssl/certs/ca-certificates.crt"
+        }
+      ]
+    },
+    {
+      "bom-ref": "package-pkg-apk-alpine-alpine-baselayout-3.8.0-r0-os-name-alpine-os-version-3.25",
+      "type": "application",
+      "supplier": {
+        "name": "Natanael Copa \u003cncopa@alpinelinux.org\u003e"
+      },
+      "name": "alpine-baselayout",
+      "version": "3.8.0-r0",
+      "description": "Alpine base dir structure and init scripts",
+      "licenses": [
+        {
+          "license": {
+            "id": "GPL-2.0-only"
+          }
+        }
+      ],
+      "purl": "pkg:apk/alpine/alpine-baselayout@3.8.0-r0?os_name=alpine\u0026os_version=3.25",
+      "components": [
+        {
+          "bom-ref": "File---etc-motd",
+          "type": "file",
+          "name": "/etc/motd"
         },
         {
-          "bom-ref": "File---etc-issue",
+          "bom-ref": "File---etc-profile.d-20locale.sh",
           "type": "file",
-          "name": "/etc/issue"
+          "name": "/etc/profile.d/20locale.sh"
         },
         {
-          "bom-ref": "File---etc-secfixes.d-alpine",
+          "bom-ref": "File---usr-lib-sysctl.d-00-alpine.conf",
           "type": "file",
-          "name": "/etc/secfixes.d/alpine"
+          "name": "/usr/lib/sysctl.d/00-alpine.conf"
         },
         {
-          "bom-ref": "File---usr-lib-os-release",
+          "bom-ref": "File---etc-crontabs-root",
           "type": "file",
-          "name": "/usr/lib/os-release"
+          "name": "/etc/crontabs/root"
+        },
+        {
+          "bom-ref": "File---etc-modprobe.d-aliases.conf",
+          "type": "file",
+          "name": "/etc/modprobe.d/aliases.conf"
+        },
+        {
+          "bom-ref": "File---etc-profile.d-README",
+          "type": "file",
+          "name": "/etc/profile.d/README"
+        },
+        {
+          "bom-ref": "File---etc-modprobe.d-i386.conf",
+          "type": "file",
+          "name": "/etc/modprobe.d/i386.conf"
+        },
+        {
+          "bom-ref": "File---etc-modprobe.d-blacklist.conf",
+          "type": "file",
+          "name": "/etc/modprobe.d/blacklist.conf"
+        },
+        {
+          "bom-ref": "File---etc-profile.d-color_prompt.sh.disabled",
+          "type": "file",
+          "name": "/etc/profile.d/color_prompt.sh.disabled"
         }
       ]
     }
   ],
   "dependencies": [
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-alpine-base-3.25.0-r0-os-name-alpine-os-version-3.25"
       ]
@@ -1577,7 +1579,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-alpine-baselayout-data-3.8.0-r0-os-name-alpine-os-version-3.25"
       ]
@@ -1673,7 +1675,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-alpine-baselayout-3.8.0-r0-os-name-alpine-os-version-3.25"
       ]
@@ -1823,7 +1825,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-alpine-keys-2.6-r0-os-name-alpine-os-version-3.25"
       ]
@@ -1955,7 +1957,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-alpine-release-3.25.0-r0-os-name-alpine-os-version-3.25"
       ]
@@ -1991,7 +1993,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-apk-tools-3.0.12-r0-os-name-alpine-os-version-3.25"
       ]
@@ -2015,7 +2017,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-busybox-binsh-1.38.0-r9-os-name-alpine-os-version-3.25"
       ]
@@ -2033,7 +2035,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-busybox-1.38.0-r9-os-name-alpine-os-version-3.25"
       ]
@@ -2093,7 +2095,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-ca-certificates-bundle-20261020-r0-os-name-alpine-os-version-3.25"
       ]
@@ -2111,7 +2113,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-ca-certificates-20261020-r0-os-name-alpine-os-version-3.25"
       ]
@@ -2867,7 +2869,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-libapk-3.0.12-r0-os-name-alpine-os-version-3.25"
       ]
@@ -2885,7 +2887,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-libcrypto3-3.5.10-r0-os-name-alpine-os-version-3.25"
       ]
@@ -2957,7 +2959,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-libssl3-3.5.10-r0-os-name-alpine-os-version-3.25"
       ]
@@ -2975,7 +2977,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-musl-utils-1.2.6-r7-os-name-alpine-os-version-3.25"
       ]
@@ -3017,7 +3019,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-musl-1.2.6-r7-os-name-alpine-os-version-3.25"
       ]
@@ -3065,7 +3067,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-nginx-1.30.9-r0-os-name-alpine-os-version-3.25"
       ]
@@ -3143,7 +3145,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-openssl-3.5.10-r0-os-name-alpine-os-version-3.25"
       ]
@@ -3221,7 +3223,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-pax-utils-1.3.11-r0-os-name-alpine-os-version-3.25"
       ]
@@ -3239,7 +3241,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-pcre2-10.49-r0-os-name-alpine-os-version-3.25"
       ]
@@ -3263,7 +3265,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-scanelf-1.3.11-r0-os-name-alpine-os-version-3.25"
       ]
@@ -3281,7 +3283,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-ssl-client-1.38.0-r9-os-name-alpine-os-version-3.25"
       ]
@@ -3299,7 +3301,7 @@
       ]
     },
     {
-      "ref": "pkg-oci-finintel-web-sha256-04cba44dc221ccfd2758b650d13c7f30adb000a6c11eaa695fbc0f4c8975ff09-repository-url-docker.io-tag-linux-arm64",
+      "ref": "pkg-oci-finintel-web-sha256-1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9-repository-url-docker.io-tag-linux-arm64",
       "dependsOn": [
         "package-pkg-apk-alpine-zlib-1.4-r0-os-name-alpine-os-version-3.25"
       ]

@@ -1,9 +1,9 @@
 {
   "version": "1.0",
-  "generated_at": "2026-12-13T17:24:35Z",
-  "project": "finintel-m003-20261214012216",
+  "generated_at": "2026-12-13T18:18:05Z",
+  "project": "finintel-m003-20261214021455",
   "platform": "linux/arm64",
-  "web_bind": "127.0.0.1:18080",
+  "web_bind": "127.0.0.1:18083",
   "status": "passed",
   "services": ["db", "migrate", "recover", "api", "collector", "worker", "scheduler", "web"],
   "migration": "m003_0001",

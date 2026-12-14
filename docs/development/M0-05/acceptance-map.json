@@ -1,0 +1,109 @@
+{
+  "task": "M0-05",
+  "baseline": "a097806f2d54257c1e0174931e4727ff1e9babaf",
+  "actual_start_head": "0df7081",
+  "branch": "codex/m0-05-app-shell",
+  "status": "passed",
+  "scope": "linux/arm64 local Fake Compose",
+  "acceptance": {
+    "FLOW-09": {
+      "status": "passed",
+      "evidence": [
+        "openapi.yaml",
+        "apps/web/src/api/schema.ts",
+        "apps/web/scripts/generate-api.mjs",
+        "backend/tests/test_openapi_contract.py",
+        "docs/development/M0-05/evidence/make-check.txt"
+      ],
+      "validator": "openapi-spec-validator 0.9.0",
+      "openapi_paths": 110,
+      "component_schemas": 113
+    },
+    "UI-001": {
+      "status": "passed",
+      "evidence": [
+        "docs/development/M0-05/evidence/screenshots/01-overview-1440-light.png",
+        "docs/development/M0-05/evidence/screenshots/04-tasks-1024-dark.png",
+        "docs/development/M0-05/evidence/screenshots/03-overview-390-dark.png",
+        "docs/development/M0-05/evidence/result.json"
+      ],
+      "viewports": [1440, 1024, 390]
+    },
+    "UI-002": {
+      "status": "passed",
+      "evidence": [
+        "docs/development/M0-05/evidence/screenshots/01-overview-1440-light.png",
+        "docs/development/M0-05/evidence/screenshots/02-overview-1440-dark.png",
+        "apps/web/src/stores/layoutStore.test.tsx",
+        "docs/development/M0-05/evidence/result.json"
+      ],
+      "modes": ["light", "dark", "system"]
+    },
+    "UI-003": {
+      "status": "passed",
+      "evidence": [
+        "apps/web/src/stores/layoutStore.test.tsx",
+        "docs/development/M0-05/evidence/result.json"
+      ],
+      "dedupe_key": "route path",
+      "persistence_key": "finintel-layout-v1"
+    },
+    "UI-028": {
+      "status": "passed",
+      "evidence": [
+        "apps/web/src/App.test.tsx",
+        "apps/web/src/components/CommandPalette.tsx",
+        "apps/web/src/styles.css",
+        "docs/development/M0-05/evidence/result.json"
+      ],
+      "shortcut": "Cmd/Ctrl+K",
+      "reduced_motion": true
+    },
+    "UI-031": {
+      "status": "passed",
+      "evidence": [
+        "apps/web/src/pages/TasksPage.tsx",
+        "docs/development/M0-05/evidence/result.json"
+      ],
+      "http_status": 404,
+      "return_route": "/tasks"
+    },
+    "UI-032": {
+      "status": "passed_m0_05_scope",
+      "evidence": [
+        "docs/development/M0-05/evidence/screenshots/05-overview-zoom-200.png",
+        "docs/development/M0-05/evidence/result.json"
+      ],
+      "page_scale_factor": 2,
+      "mobile_width": 390,
+      "long_monetary_value": "deferred_M4_04_no_monetary_ui_in_m0_05"
+    }
+  },
+  "verification": {
+    "make_check": "passed_45_python_21_db_skip_9_web",
+    "make_test_compose": "passed",
+    "playwright": {
+      "driver": "1.66.0",
+      "browser": "chromium_headless_shell_1255",
+      "last_event_id": "147",
+      "epoch_reset_new_sources": 1,
+      "page_errors": 0
+    },
+    "supply_chain": "passed",
+    "images": "passed_linux_arm64_four_images",
+    "security_gate": {
+      "status": "passed",
+      "critical": 0,
+      "high": 0,
+      "proposed_exceptions": 0,
+      "approved_exceptions_used": 0
+    }
+  },
+  "not_tested": [
+    "linux/amd64 runtime",
+    "remote CI",
+    "72-hour soak",
+    "real platform and paid AI APIs",
+    "M1-M4 business pages"
+  ]
+}

@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --fi-canvas: #ffffff;
+  --fi-sidebar: #f7f8fa;
+  --fi-surface: #ffffff;
+  --fi-surface-muted: #f3f4f6;
+  --fi-border: #e4e7ec;
+  --fi-text: #18181b;
+  --fi-text-secondary: #52525b;
+  --fi-text-muted: #62626d;
+  --fi-accent: #2563eb;
+  --fi-accent-hover: #1d4ed8;
+  --fi-accent-soft: #eff6ff;
+  --fi-accent-foreground: #ffffff;
+  --fi-focus: #2563eb;
+  --fi-success: #15803d;
+  --fi-warning: #92400e;
+  --fi-danger: #b91c1c;
+  --fi-info: #1d4ed8;
+  --fi-market-up: #b91c1c;
+  --fi-market-down: #15803d;
+  --fi-overlay: rgb(15 23 42 / 36%);
+  --fi-shadow: 0 12px 36px rgb(15 23 42 / 12%);
+  --fi-font-sans:
+    system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+    "Noto Sans CJK SC", sans-serif;
+  --fi-font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.dark {
+  color-scheme: dark;
+  --fi-canvas: #141416;
+  --fi-sidebar: #19191d;
+  --fi-surface: #1c1c20;
+  --fi-surface-muted: #25252a;
+  --fi-border: #38383f;
+  --fi-text: #f4f4f5;
+  --fi-text-secondary: #c4c4cc;
+  --fi-text-muted: #a1a1aa;
+  --fi-accent: #60a5fa;
+  --fi-accent-hover: #93c5fd;
+  --fi-accent-soft: #1e304c;
+  --fi-accent-foreground: #101827;
+  --fi-focus: #93c5fd;
+  --fi-success: #4ade80;
+  --fi-warning: #fbbf24;
+  --fi-danger: #f87171;
+  --fi-info: #93c5fd;
+  --fi-market-up: #f87171;
+  --fi-market-down: #4ade80;
+  --fi-overlay: rgb(0 0 0 / 58%);
+  --fi-shadow: 0 16px 44px rgb(0 0 0 / 36%);
+}
+
+@theme inline {
+  --font-sans: var(--fi-font-sans);
+  --font-mono: var(--fi-font-mono);
+  --color-canvas: var(--fi-canvas);
+  --color-sidebar: var(--fi-sidebar);
+  --color-surface: var(--fi-surface);
+  --color-surface-muted: var(--fi-surface-muted);
+  --color-border: var(--fi-border);
+  --color-ink: var(--fi-text);
+  --color-secondary: var(--fi-text-secondary);
+  --color-muted: var(--fi-text-muted);
+  --color-accent: var(--fi-accent);
+  --color-accent-hover: var(--fi-accent-hover);
+  --color-accent-soft: var(--fi-accent-soft);
+  --color-accent-foreground: var(--fi-accent-foreground);
+  --color-success: var(--fi-success);
+  --color-warning: var(--fi-warning);
+  --color-danger: var(--fi-danger);
+  --color-info: var(--fi-info);
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-dialog: 12px;
+}
+
+@layer base {
+  * {
+    border-color: var(--fi-border);
+  }
+
+  html {
+    min-width: 320px;
+    background: var(--fi-canvas);
+  }
+
+  body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+    overflow: hidden;
+    background: var(--fi-canvas);
+    color: var(--fi-text);
+    font-family: var(--fi-font-sans);
+    font-size: 14px;
+    line-height: 1.6;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--fi-focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--fi-accent-soft);
+    color: var(--fi-text);
+  }
+}
+
+@layer components {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .surface-panel {
+    border: 1px solid var(--fi-border);
+    border-radius: 8px;
+    background: var(--fi-surface);
+  }
+
+  .app-scrollbar {
+    scrollbar-color: var(--fi-border) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

@@ -1,4 +1,29 @@
 {
+  "(MIT OR CC0-1.0)": [
+    {
+      "author": "Sindre Sorhus",
+      "description": "A collection of essential TypeScript types",
+      "homepage": "https://github.com/sindresorhus/type-fest#readme",
+      "license": "(MIT OR CC0-1.0)",
+      "name": "type-fest",
+      "versions": [
+        "4.41.0",
+        "5.10.0"
+      ]
+    }
+  ],
+  "0BSD": [
+    {
+      "author": "Microsoft Corp.",
+      "description": "Runtime library for TypeScript helper functions",
+      "homepage": "https://www.typescriptlang.org/",
+      "license": "0BSD",
+      "name": "tslib",
+      "versions": [
+        "2.9.1"
+      ]
+    }
+  ],
   "Apache-2.0": [
     {
       "author": "Nicholas C. Zakas",
@@ -100,12 +125,33 @@
       ]
     },
     {
+      "author": "Jesse Beach",
+      "description": "Programmatic access to the ARIA specification",
+      "homepage": "https://github.com/A11yance/aria-query#readme",
+      "license": "Apache-2.0",
+      "name": "aria-query",
+      "versions": [
+        "5.3.0",
+        "5.3.2"
+      ]
+    },
+    {
       "description": "A library for obtaining browser versions with their maximum supported Baseline feature set and Widely Available status.",
       "homepage": "https://github.com/web-platform-dx/baseline-browser-mapping#readme",
       "license": "Apache-2.0",
       "name": "baseline-browser-mapping",
       "versions": [
         "2.11.44"
+      ]
+    },
+    {
+      "author": "Joe Bell",
+      "description": "Class Variance Authority 🧬",
+      "homepage": "https://github.com/joe-bell/cva#readme",
+      "license": "Apache-2.0",
+      "name": "class-variance-authority",
+      "versions": [
+        "0.7.1"
       ]
     },
     {
@@ -146,9 +192,37 @@
       "versions": [
         "6.0.3"
       ]
+    },
+    {
+      "author": "Domenic Denicola",
+      "description": "Validates whether a string matches the production for an XML name or qualified name",
+      "homepage": "https://github.com/jsdom/xml-name-validator#readme",
+      "license": "Apache-2.0",
+      "name": "xml-name-validator",
+      "versions": [
+        "5.0.0"
+      ]
+    },
+    {
+      "homepage": "https://github.com/mulesoft-labs/yaml-ast-parser",
+      "license": "Apache-2.0",
+      "name": "yaml-ast-parser",
+      "versions": [
+        "0.0.43"
+      ]
     }
   ],
   "BSD-2-Clause": [
+    {
+      "author": "Felix Boehm",
+      "description": "Encode & decode XML and HTML entities with ease & speed",
+      "homepage": "https://github.com/fb55/entities#readme",
+      "license": "BSD-2-Clause",
+      "name": "entities",
+      "versions": [
+        "9.0.0"
+      ]
+    },
     {
       "description": "ECMAScript scope analyzer for ESLint",
       "homepage": "https://github.com/eslint/js/blob/main/packages/eslint-scope/README.md",
@@ -195,6 +269,16 @@
       "versions": [
         "4.4.1"
       ]
+    },
+    {
+      "author": "Domenic Denicola",
+      "description": "Implements the WebIDL algorithms for converting to and from JavaScript values",
+      "homepage": "https://github.com/jsdom/webidl-conversions#readme",
+      "license": "BSD-2-Clause",
+      "name": "webidl-conversions",
+      "versions": [
+        "8.0.1"
+      ]
     }
   ],
   "BSD-3-Clause": [
@@ -209,6 +293,16 @@
       ]
     },
     {
+      "author": "Vincent Le Goff",
+      "description": "Dependency-free RFC 3986 URI toolbox",
+      "homepage": "https://github.com/fastify/fast-uri",
+      "license": "BSD-3-Clause",
+      "name": "fast-uri",
+      "versions": [
+        "3.1.9"
+      ]
+    },
+    {
       "author": "Valentin 7rulnik Semirulnik",
       "description": "Generates and consumes source maps",
       "homepage": "https://github.com/7rulnik/source-map-js",
@@ -216,6 +310,16 @@
       "name": "source-map-js",
       "versions": [
         "1.3.0"
+      ]
+    },
+    {
+      "author": "Jeremy Stashewsky",
+      "description": "RFC6265 Cookies and Cookie Jar for node.js",
+      "homepage": "https://github.com/salesforce/tough-cookie",
+      "license": "BSD-3-Clause",
+      "name": "tough-cookie",
+      "versions": [
+        "6.1.1"
       ]
     }
   ],
@@ -226,6 +330,25 @@
       "name": "@isaacs/nonrecursive-glob-match",
       "versions": [
         "1.1.0"
+      ]
+    },
+    {
+      "description": "A drop-in replacement for fs, making various improvements.",
+      "homepage": "https://github.com/isaacs/node-graceful-fs#readme",
+      "license": "BlueOak-1.0.0",
+      "name": "graceful-fs",
+      "versions": [
+        "4.2.12"
+      ]
+    },
+    {
+      "author": "Isaac Z. Schlueter",
+      "description": "A cache object that deletes the least-recently-used items.",
+      "homepage": "https://github.com/isaacs/node-lru-cache#readme",
+      "license": "BlueOak-1.0.0",
+      "name": "lru-cache",
+      "versions": [
+        "11.6.0"
       ]
     },
     {
@@ -253,6 +376,26 @@
   ],
   "ISC": [
     {
+      "author": "Ilya Radchenko",
+      "description": "Get stdout window width, with two fallbacks, tty and then a default.",
+      "homepage": "https://github.com/knownasilya/cli-width",
+      "license": "ISC",
+      "name": "cli-width",
+      "versions": [
+        "4.1.0"
+      ]
+    },
+    {
+      "author": "Ben Coe",
+      "description": "easily create complex multi-column command-line-interfaces",
+      "homepage": "https://github.com/yargs/cliui#readme",
+      "license": "ISC",
+      "name": "cliui",
+      "versions": [
+        "9.0.1"
+      ]
+    },
+    {
       "author": "Kilian Valkhof",
       "description": "Provides a list of electron-to-chromium version mappings",
       "homepage": "https://github.com/Kilian/electron-to-chromium#readme",
@@ -270,6 +413,16 @@
       "name": "flatted",
       "versions": [
         "3.6.1"
+      ]
+    },
+    {
+      "author": "Stefan Penner",
+      "description": "",
+      "homepage": "https://github.com/stefanpenner/get-caller-file#readme",
+      "license": "ISC",
+      "name": "get-caller-file",
+      "versions": [
+        "2.0.5"
       ]
     },
     {
@@ -303,6 +456,36 @@
       ]
     },
     {
+      "author": "Eric Fennis",
+      "description": "A Lucide icon library package for React applications.",
+      "homepage": "https://lucide.dev",
+      "license": "ISC",
+      "name": "lucide-react",
+      "versions": [
+        "1.91.0"
+      ]
+    },
+    {
+      "author": "Isaac Z. Schlueter",
+      "description": "a glob matcher in javascript",
+      "homepage": "https://github.com/isaacs/minimatch#readme",
+      "license": "ISC",
+      "name": "minimatch",
+      "versions": [
+        "5.1.9"
+      ]
+    },
+    {
+      "author": "GitHub Inc.",
+      "description": "Bytes go in, but they don't come out (when muted).",
+      "homepage": "https://github.com/npm/mute-stream#readme",
+      "license": "ISC",
+      "name": "mute-stream",
+      "versions": [
+        "3.0.0"
+      ]
+    },
+    {
       "author": "Alexey Raspopov",
       "description": "The tiniest and the fastest library for terminal output formatting with ANSI colors",
       "homepage": "https://github.com/alexeyraspopov/picocolors#readme",
@@ -310,6 +493,16 @@
       "name": "picocolors",
       "versions": [
         "1.1.1"
+      ]
+    },
+    {
+      "author": "Louis-Dominique Dubeau",
+      "description": "An evented streaming XML parser in JavaScript",
+      "homepage": "https://github.com/lddubeau/saxes#readme",
+      "license": "ISC",
+      "name": "saxes",
+      "versions": [
+        "6.0.0"
       ]
     },
     {
@@ -324,6 +517,16 @@
       ]
     },
     {
+      "author": "Ben Coe",
+      "description": "when you want to fire an event no matter how a process exits.",
+      "homepage": "https://github.com/tapjs/signal-exit#readme",
+      "license": "ISC",
+      "name": "signal-exit",
+      "versions": [
+        "4.1.0"
+      ]
+    },
+    {
       "author": "Isaac Z. Schlueter",
       "description": "Like which(1) unix command. Find the first instance of an executable in the PATH.",
       "homepage": "https://github.com/isaacs/node-which#readme",
@@ -331,6 +534,16 @@
       "name": "which",
       "versions": [
         "2.0.2"
+      ]
+    },
+    {
+      "author": "Ben Coe",
+      "description": "the bare-bones internationalization library used by yargs",
+      "homepage": "https://github.com/yargs/y18n",
+      "license": "ISC",
+      "name": "y18n",
+      "versions": [
+        "5.0.8"
       ]
     },
     {
@@ -342,9 +555,30 @@
       "versions": [
         "3.1.1"
       ]
+    },
+    {
+      "author": "Ben Coe",
+      "description": "the mighty option parser used by yargs",
+      "homepage": "https://github.com/yargs/yargs-parser#readme",
+      "license": "ISC",
+      "name": "yargs-parser",
+      "versions": [
+        "21.1.1",
+        "22.0.0"
+      ]
     }
   ],
   "MIT": [
+    {
+      "author": "TJ Holowaychuk",
+      "description": "A modern CSS parser and stringifier with TypeScript support",
+      "homepage": "https://github.com/adobe/css-tools#readme",
+      "license": "MIT",
+      "name": "@adobe/css-tools",
+      "versions": [
+        "4.5.0"
+      ]
+    },
     {
       "author": "The Babel Team",
       "description": "Generate errors that contain a code frame that point to source locations.",
@@ -477,6 +711,16 @@
     },
     {
       "author": "The Babel Team",
+      "description": "babel's modular runtime helpers",
+      "homepage": "https://babel.dev/docs/en/next/babel-runtime",
+      "license": "MIT",
+      "name": "@babel/runtime",
+      "versions": [
+        "7.29.19"
+      ]
+    },
+    {
+      "author": "The Babel Team",
       "description": "Generate an AST from a string template.",
       "homepage": "https://babel.dev/docs/en/next/babel-template",
       "license": "MIT",
@@ -555,6 +799,65 @@
       ]
     },
     {
+      "author": "Exodus Movement, Inc.",
+      "description": "Various operations on Uint8Array data",
+      "homepage": "https://github.com/ExodusOSS/bytes",
+      "license": "MIT",
+      "name": "@exodus/bytes",
+      "versions": [
+        "1.16.0"
+      ]
+    },
+    {
+      "author": "Simon Boudrias",
+      "homepage": "https://github.com/SBoudrias/Inquirer.js/blob/HEAD/packages/ansi/README.md",
+      "license": "MIT",
+      "name": "@inquirer/ansi",
+      "versions": [
+        "2.1.2"
+      ]
+    },
+    {
+      "author": "Simon Boudrias",
+      "description": "Inquirer confirm prompt",
+      "homepage": "https://github.com/SBoudrias/Inquirer.js/blob/HEAD/packages/confirm/README.md",
+      "license": "MIT",
+      "name": "@inquirer/confirm",
+      "versions": [
+        "6.4.2"
+      ]
+    },
+    {
+      "author": "Simon Boudrias",
+      "description": "Core Inquirer prompt API",
+      "homepage": "https://github.com/SBoudrias/Inquirer.js/blob/HEAD/packages/core/README.md",
+      "license": "MIT",
+      "name": "@inquirer/core",
+      "versions": [
+        "12.1.2"
+      ]
+    },
+    {
+      "author": "Simon Boudrias",
+      "description": "Vendored version of figures, for CJS compatibility",
+      "homepage": "https://github.com/SBoudrias/Inquirer.js#readme",
+      "license": "MIT",
+      "name": "@inquirer/figures",
+      "versions": [
+        "2.1.1"
+      ]
+    },
+    {
+      "author": "Simon Boudrias",
+      "description": "Inquirer core TS types",
+      "homepage": "https://github.com/SBoudrias/Inquirer.js#readme",
+      "license": "MIT",
+      "name": "@inquirer/type",
+      "versions": [
+        "4.3.2"
+      ]
+    },
+    {
       "author": "Justin Ridgewell",
       "description": "Generate source maps",
       "homepage": "https://github.com/jridgewell/sourcemaps/tree/main/packages/gen-mapping",
@@ -625,6 +928,36 @@
       ]
     },
     {
+      "author": "Artem Zakharchenko",
+      "description": "Utilities for working with URLs.",
+      "homepage": "https://github.com/mswjs/url",
+      "license": "MIT",
+      "name": "@msw/url",
+      "versions": [
+        "0.1.3"
+      ]
+    },
+    {
+      "author": "Artem Zakharchenko",
+      "description": "Low-level network interception library for Node.js.",
+      "homepage": "https://github.com/mswjs/interceptors#readme",
+      "license": "MIT",
+      "name": "@mswjs/interceptors",
+      "versions": [
+        "0.45.15"
+      ]
+    },
+    {
+      "author": "Artem Zakharchenko",
+      "description": "Gracefully handle a Promise using async/await.",
+      "homepage": "https://github.com/open-draft/until",
+      "license": "MIT",
+      "name": "@open-draft/until",
+      "versions": [
+        "3.0.1"
+      ]
+    },
+    {
       "author": "Boshen and oxc contributors",
       "description": "Types for Oxc AST nodes",
       "homepage": "https://oxc.rs",
@@ -632,6 +965,160 @@
       "name": "@oxc-project/types",
       "versions": [
         "0.161.0"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-compose-refs",
+      "versions": [
+        "1.1.7"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-context",
+      "versions": [
+        "1.3.2"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-dialog",
+      "versions": [
+        "1.3.4"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-dismissable-layer",
+      "versions": [
+        "1.2.4"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-focus-guards",
+      "versions": [
+        "1.2.2"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-focus-scope",
+      "versions": [
+        "1.3.4"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-id",
+      "versions": [
+        "1.1.6"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-portal",
+      "versions": [
+        "1.2.3"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-presence",
+      "versions": [
+        "1.1.13"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-primitive",
+      "versions": [
+        "2.2.3"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-slot",
+      "versions": [
+        "1.5.3"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-use-callback-ref",
+      "versions": [
+        "1.1.7"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-use-controllable-state",
+      "versions": [
+        "1.3.3"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-use-effect-event",
+      "versions": [
+        "0.0.7"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-use-layout-effect",
+      "versions": [
+        "1.1.6"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/utils",
+      "versions": [
+        "0.0.5"
+      ]
+    },
+    {
+      "author": "Evgeny Poberezkin",
+      "description": "Another JSON Schema Validator",
+      "homepage": "https://ajv.js.org",
+      "license": "MIT",
+      "name": "@redocly/ajv",
+      "versions": [
+        "8.11.2"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@redocly/config",
+      "versions": [
+        "0.22.0"
+      ]
+    },
+    {
+      "description": "",
+      "homepage": "https://github.com/Redocly/redocly-cli",
+      "license": "MIT",
+      "name": "@redocly/openapi-core",
+      "versions": [
+        "1.34.25"
       ]
     },
     {
@@ -756,12 +1243,200 @@
       ]
     },
     {
+      "description": "A utility-first CSS framework for rapidly building custom user interfaces.",
+      "homepage": "https://tailwindcss.com",
+      "license": "MIT",
+      "name": "@tailwindcss/node",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "homepage": "https://github.com/tailwindlabs/tailwindcss#readme",
+      "license": "MIT",
+      "name": "@tailwindcss/oxide",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-android-arm64",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-darwin-arm64",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-darwin-x64",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-freebsd-x64",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-linux-arm-gnueabihf",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-linux-arm64-gnu",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-linux-arm64-musl",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-linux-x64-gnu",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-linux-x64-musl",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-wasm32-wasi",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-win32-arm64-msvc",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "license": "MIT",
+      "name": "@tailwindcss/oxide-win32-x64-msvc",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "description": "A utility-first CSS framework for rapidly building custom user interfaces.",
+      "homepage": "https://tailwindcss.com",
+      "license": "MIT",
+      "name": "@tailwindcss/vite",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "author": "tannerlinsley",
+      "description": "The framework agnostic core that powers TanStack Query",
+      "homepage": "https://tanstack.com/query",
+      "license": "MIT",
+      "name": "@tanstack/query-core",
+      "versions": [
+        "5.108.7"
+      ]
+    },
+    {
+      "author": "tannerlinsley",
+      "description": "Hooks for managing, caching and syncing asynchronous and remote data in React",
+      "homepage": "https://tanstack.com/query",
+      "license": "MIT",
+      "name": "@tanstack/react-query",
+      "versions": [
+        "5.108.7"
+      ]
+    },
+    {
+      "author": "Kent C. Dodds",
+      "description": "Simple and complete DOM testing utilities that encourage good testing practices.",
+      "homepage": "https://github.com/testing-library/dom-testing-library#readme",
+      "license": "MIT",
+      "name": "@testing-library/dom",
+      "versions": [
+        "10.4.2"
+      ]
+    },
+    {
+      "author": "Ernesto Garcia",
+      "description": "Custom jest matchers to test the state of the DOM",
+      "homepage": "https://github.com/testing-library/jest-dom#readme",
+      "license": "MIT",
+      "name": "@testing-library/jest-dom",
+      "versions": [
+        "8.0.0"
+      ]
+    },
+    {
+      "author": "Kent C. Dodds",
+      "description": "Simple and complete React DOM testing utilities that encourage good testing practices.",
+      "homepage": "https://github.com/testing-library/react-testing-library#readme",
+      "license": "MIT",
+      "name": "@testing-library/react",
+      "versions": [
+        "16.3.3"
+      ]
+    },
+    {
+      "author": "Giorgio Polvara",
+      "description": "Fire events the same way the user does",
+      "homepage": "https://github.com/testing-library/user-event#readme",
+      "license": "MIT",
+      "name": "@testing-library/user-event",
+      "versions": [
+        "14.6.15"
+      ]
+    },
+    {
+      "description": "TypeScript definitions for aria-query",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/aria-query",
+      "license": "MIT",
+      "name": "@types/aria-query",
+      "versions": [
+        "5.0.4"
+      ]
+    },
+    {
       "description": "TypeScript definitions for chai",
       "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/chai",
       "license": "MIT",
       "name": "@types/chai",
       "versions": [
         "5.2.3"
+      ]
+    },
+    {
+      "description": "TypeScript definitions for debug",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/debug",
+      "license": "MIT",
+      "name": "@types/debug",
+      "versions": [
+        "4.1.13"
       ]
     },
     {
@@ -792,6 +1467,24 @@
       ]
     },
     {
+      "description": "TypeScript definitions for ms",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/ms",
+      "license": "MIT",
+      "name": "@types/ms",
+      "versions": [
+        "2.1.0"
+      ]
+    },
+    {
+      "description": "TypeScript definitions for node",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node",
+      "license": "MIT",
+      "name": "@types/node",
+      "versions": [
+        "26.6.12"
+      ]
+    },
+    {
       "description": "TypeScript definitions for react",
       "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react",
       "license": "MIT",
@@ -807,6 +1500,15 @@
       "name": "@types/react-dom",
       "versions": [
         "19.3.0"
+      ]
+    },
+    {
+      "description": "TypeScript definitions for set-cookie-parser",
+      "homepage": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/set-cookie-parser",
+      "license": "MIT",
+      "name": "@types/set-cookie-parser",
+      "versions": [
+        "2.4.10"
       ]
     },
     {
@@ -946,13 +1648,66 @@
       ]
     },
     {
+      "author": "Nathan Rajlich",
+      "description": "Turn a function into an `http.Agent` instance",
+      "homepage": "https://github.com/TooTallNate/proxy-agents#readme",
+      "license": "MIT",
+      "name": "agent-base",
+      "versions": [
+        "7.1.4"
+      ]
+    },
+    {
       "author": "Evgeny Poberezkin",
       "description": "Another JSON Schema Validator",
-      "homepage": "https://github.com/ajv-validator/ajv",
+      "homepage": "https://ajv.js.org",
       "license": "MIT",
       "name": "ajv",
       "versions": [
-        "6.15.0"
+        "6.15.0",
+        "8.20.0"
+      ]
+    },
+    {
+      "author": "Evgeny Poberezkin",
+      "description": "Format validation for Ajv v7+",
+      "homepage": "https://github.com/ajv-validator/ajv-formats#readme",
+      "license": "MIT",
+      "name": "ajv-formats",
+      "versions": [
+        "3.0.1"
+      ]
+    },
+    {
+      "author": "Brian Woodward",
+      "description": "Easily add ANSI colors to your text and symbols in the terminal. A faster drop-in replacement for chalk, kleur and turbocolor (without the dependencies and rendering bugs).",
+      "homepage": "https://github.com/doowb/ansi-colors",
+      "license": "MIT",
+      "name": "ansi-colors",
+      "versions": [
+        "4.1.3"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Regular expression for matching ANSI escape codes",
+      "homepage": "https://github.com/chalk/ansi-regex#readme",
+      "license": "MIT",
+      "name": "ansi-regex",
+      "versions": [
+        "5.0.1",
+        "6.6.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "ANSI escape codes for styling strings in the terminal",
+      "homepage": "https://github.com/chalk/ansi-styles#readme",
+      "license": "MIT",
+      "name": "ansi-styles",
+      "versions": [
+        "5.2.0",
+        "6.2.3"
       ]
     },
     {
@@ -971,7 +1726,28 @@
       "license": "MIT",
       "name": "balanced-match",
       "versions": [
+        "1.0.2",
         "4.0.4"
+      ]
+    },
+    {
+      "author": "Titus Wormer",
+      "description": "Parse and stringify BCP 47 language tags",
+      "homepage": "https://github.com/wooorm/bcp-47#readme",
+      "license": "MIT",
+      "name": "bcp-47",
+      "versions": [
+        "3.0.1"
+      ]
+    },
+    {
+      "author": "Titus Wormer",
+      "description": "Match BCP 47 language tags with language ranges per RFC 4647",
+      "homepage": "https://github.com/wooorm/bcp-47-match#readme",
+      "license": "MIT",
+      "name": "bcp-47-match",
+      "versions": [
+        "3.0.0"
       ]
     },
     {
@@ -980,6 +1756,7 @@
       "license": "MIT",
       "name": "brace-expansion",
       "versions": [
+        "2.1.8",
         "5.1.4"
       ]
     },
@@ -1014,6 +1791,46 @@
       ]
     },
     {
+      "author": "Blake Embrey",
+      "description": "Transform a string between `camelCase`, `PascalCase`, `Capital Case`, `snake_case`, `kebab-case`, `CONSTANT_CASE` and others",
+      "homepage": "https://github.com/blakeembrey/change-case/tree/master/packages/change-case#readme",
+      "license": "MIT",
+      "name": "change-case",
+      "versions": [
+        "5.4.4"
+      ]
+    },
+    {
+      "author": "Titus Wormer",
+      "description": "Map of named character references",
+      "homepage": "https://github.com/wooorm/character-entities#readme",
+      "license": "MIT",
+      "name": "character-entities",
+      "versions": [
+        "2.0.2"
+      ]
+    },
+    {
+      "author": "Luke Edwards",
+      "description": "A tiny (239B) utility for constructing className strings conditionally.",
+      "homepage": "https://github.com/lukeed/clsx#readme",
+      "license": "MIT",
+      "name": "clsx",
+      "versions": [
+        "2.1.1"
+      ]
+    },
+    {
+      "author": "Jorge Bucaran",
+      "description": "Easily set the text color and style in the terminal.",
+      "homepage": "https://github.com/jorgebucaran/colorette#readme",
+      "license": "MIT",
+      "name": "colorette",
+      "versions": [
+        "1.4.0"
+      ]
+    },
+    {
       "author": "Thorsten Lorenz",
       "description": "Converts a source-map from/to  different formats and allows adding/changing properties.",
       "homepage": "https://github.com/thlorenz/convert-source-map",
@@ -1021,6 +1838,17 @@
       "name": "convert-source-map",
       "versions": [
         "2.0.0"
+      ]
+    },
+    {
+      "author": "Roman Shtylman",
+      "description": "HTTP server cookie parsing and serialization",
+      "homepage": "https://github.com/jshttp/cookie#readme",
+      "license": "MIT",
+      "name": "cookie",
+      "versions": [
+        "1.1.1",
+        "2.0.2"
       ]
     },
     {
@@ -1034,6 +1862,16 @@
       ]
     },
     {
+      "author": "Mathias Bynens",
+      "description": "A robust polyfill for the `CSS.escape` utility method as defined in CSSOM.",
+      "homepage": "https://mths.be/cssescape",
+      "license": "MIT",
+      "name": "css.escape",
+      "versions": [
+        "1.5.1"
+      ]
+    },
+    {
       "author": "Fredrik Nicol",
       "description": "Strict TypeScript and Flow types for style based on MDN data",
       "homepage": "https://github.com/frenic/csstype#readme",
@@ -1041,6 +1879,16 @@
       "name": "csstype",
       "versions": [
         "3.2.4"
+      ]
+    },
+    {
+      "author": "Domenic Denicola",
+      "description": "Parses data: URLs",
+      "homepage": "https://github.com/jsdom/data-urls#readme",
+      "license": "MIT",
+      "name": "data-urls",
+      "versions": [
+        "8.0.0"
       ]
     },
     {
@@ -1054,6 +1902,16 @@
       ]
     },
     {
+      "author": "Michael Mclaughlin",
+      "description": "An arbitrary-precision Decimal type for JavaScript.",
+      "homepage": "https://github.com/MikeMcl/decimal.js#readme",
+      "license": "MIT",
+      "name": "decimal.js",
+      "versions": [
+        "10.6.0"
+      ]
+    },
+    {
       "author": "Thorsten Lorenz",
       "description": "node's assert.deepEqual algorithm except for NaN being equal to NaN",
       "homepage": "https://github.com/thlorenz/deep-is#readme",
@@ -1061,6 +1919,56 @@
       "name": "deep-is",
       "versions": [
         "0.1.4"
+      ]
+    },
+    {
+      "author": "Luke Edwards",
+      "description": "A tiny (304B to 489B) utility for check for deep equality",
+      "homepage": "https://github.com/lukeed/dequal#readme",
+      "license": "MIT",
+      "name": "dequal",
+      "versions": [
+        "2.0.3"
+      ]
+    },
+    {
+      "author": "Ilya Kantor",
+      "description": "Detect Node.JS (as opposite to browser environment). ESM modification",
+      "homepage": "https://github.com/thekashey/detect-node",
+      "license": "MIT",
+      "name": "detect-node-es",
+      "versions": [
+        "1.1.0"
+      ]
+    },
+    {
+      "description": "Implements https://w3c.github.io/accname/",
+      "homepage": "https://github.com/eps1lon/dom-accessibility-api#readme",
+      "license": "MIT",
+      "name": "dom-accessibility-api",
+      "versions": [
+        "0.5.16",
+        "0.6.3"
+      ]
+    },
+    {
+      "author": "Mathias Bynens",
+      "description": "A regular expression to match all Emoji-only symbols as per the Unicode Standard.",
+      "homepage": "https://mths.be/emoji-regex",
+      "license": "MIT",
+      "name": "emoji-regex",
+      "versions": [
+        "10.6.0"
+      ]
+    },
+    {
+      "author": "Tobias Koppers @sokra",
+      "description": "Offers a async require.resolve function. It's highly configurable.",
+      "homepage": "https://github.com/webpack/enhanced-resolve#readme",
+      "license": "MIT",
+      "name": "enhanced-resolve",
+      "versions": [
+        "5.27.2"
       ]
     },
     {
@@ -1163,6 +2071,34 @@
       ]
     },
     {
+      "description": "A fast function for calculating where a string should be truncated, given an optional width limit and an ellipsis string.",
+      "homepage": "https://github.com/fabiospampinato/fast-string-truncated-width#readme",
+      "license": "MIT",
+      "name": "fast-string-truncated-width",
+      "versions": [
+        "3.0.3"
+      ]
+    },
+    {
+      "description": "A fast function for calculating the visual width of a string once printed to the terminal.",
+      "homepage": "https://github.com/fabiospampinato/fast-string-width#readme",
+      "license": "MIT",
+      "name": "fast-string-width",
+      "versions": [
+        "3.0.2"
+      ]
+    },
+    {
+      "author": "James Garbutt",
+      "description": "A tiny and fast text wrap library which takes ANSI escapes into account.",
+      "homepage": "https://github.com/43081j/fast-wrap-ansi#readme",
+      "license": "MIT",
+      "name": "fast-wrap-ansi",
+      "versions": [
+        "0.2.4"
+      ]
+    },
+    {
       "author": "thecodrr",
       "description": "The fastest directory crawler & globbing alternative to glob, fast-glob, & tiny-glob. Crawls 1m files in < 1s",
       "homepage": "https://github.com/thecodrr/fdir#readme",
@@ -1223,6 +2159,26 @@
     },
     {
       "author": "Sindre Sorhus",
+      "description": "Determine the East Asian Width of a Unicode character",
+      "homepage": "https://github.com/sindresorhus/get-east-asian-width#readme",
+      "license": "MIT",
+      "name": "get-east-asian-width",
+      "versions": [
+        "1.7.0"
+      ]
+    },
+    {
+      "author": "Anton Korzunov",
+      "description": "returns nonce",
+      "homepage": "https://github.com/theKashey/get-nonce",
+      "license": "MIT",
+      "name": "get-nonce",
+      "versions": [
+        "1.0.1"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
       "description": "Global identifiers from different JavaScript environments",
       "homepage": "https://github.com/sindresorhus/globals#readme",
       "license": "MIT",
@@ -1239,6 +2195,16 @@
       "name": "hashery",
       "versions": [
         "1.5.1"
+      ]
+    },
+    {
+      "author": "Artem Zakharchenko",
+      "description": "A native \"Headers\" class polyfill.",
+      "homepage": "https://github.com/mswjs/headers-polyfill#readme",
+      "license": "MIT",
+      "name": "headers-polyfill",
+      "versions": [
+        "5.0.1"
       ]
     },
     {
@@ -1271,6 +2237,26 @@
       ]
     },
     {
+      "author": "Domenic Denicola",
+      "description": "Sniff the encoding of an HTML or XML byte stream",
+      "homepage": "https://github.com/jsdom/html-encoding-sniffer#readme",
+      "license": "MIT",
+      "name": "html-encoding-sniffer",
+      "versions": [
+        "7.0.0"
+      ]
+    },
+    {
+      "author": "Nathan Rajlich",
+      "description": "An HTTP(s) proxy `http.Agent` implementation for HTTPS",
+      "homepage": "https://github.com/TooTallNate/proxy-agents#readme",
+      "license": "MIT",
+      "name": "https-proxy-agent",
+      "versions": [
+        "7.0.6"
+      ]
+    },
+    {
       "author": "kael",
       "description": "Ignore is a manager and filter for .gitignore rules, the one used by eslint, gitbook and many others.",
       "homepage": "https://github.com/kaelzhang/node-ignore#readme",
@@ -1289,6 +2275,56 @@
       "name": "imurmurhash",
       "versions": [
         "0.1.4"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Indent each line in a string",
+      "homepage": "https://github.com/sindresorhus/indent-string#readme",
+      "license": "MIT",
+      "name": "indent-string",
+      "versions": [
+        "4.0.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Convert a string index to its line and column position",
+      "homepage": "https://github.com/sindresorhus/index-to-position#readme",
+      "license": "MIT",
+      "name": "index-to-position",
+      "versions": [
+        "1.2.0"
+      ]
+    },
+    {
+      "author": "Titus Wormer",
+      "description": "Check if a character is alphabetical",
+      "homepage": "https://github.com/wooorm/is-alphabetical#readme",
+      "license": "MIT",
+      "name": "is-alphabetical",
+      "versions": [
+        "2.0.1"
+      ]
+    },
+    {
+      "author": "Titus Wormer",
+      "description": "Check if a character is alphanumerical",
+      "homepage": "https://github.com/wooorm/is-alphanumerical#readme",
+      "license": "MIT",
+      "name": "is-alphanumerical",
+      "versions": [
+        "2.0.1"
+      ]
+    },
+    {
+      "author": "Titus Wormer",
+      "description": "Check if a character is decimal",
+      "homepage": "https://github.com/wooorm/is-decimal#readme",
+      "license": "MIT",
+      "name": "is-decimal",
+      "versions": [
+        "2.0.1"
       ]
     },
     {
@@ -1312,6 +2348,44 @@
       ]
     },
     {
+      "description": "Reliably determines if the code is running in Node.js",
+      "homepage": "https://github.com/mswjs/is-node-process#readme",
+      "license": "MIT",
+      "name": "is-node-process",
+      "versions": [
+        "1.2.0"
+      ]
+    },
+    {
+      "author": "Mathias Bynens",
+      "description": "Check whether a given string matches the `PotentialCustomElementName` production as defined in the HTML Standard.",
+      "homepage": "https://github.com/mathiasbynens/is-potential-custom-element-name",
+      "license": "MIT",
+      "name": "is-potential-custom-element-name",
+      "versions": [
+        "1.0.1"
+      ]
+    },
+    {
+      "description": "Runtime typescript and ESM support for Node.js",
+      "homepage": "https://github.com/unjs/jiti#readme",
+      "license": "MIT",
+      "name": "jiti",
+      "versions": [
+        "2.7.0"
+      ]
+    },
+    {
+      "author": "Gustaf Andersson",
+      "description": "The most efficient JS implementation calculating the Levenshtein distance, i.e. the difference between two strings.",
+      "homepage": "https://github.com/gustf/js-levenshtein#readme",
+      "license": "MIT",
+      "name": "js-levenshtein",
+      "versions": [
+        "1.1.6"
+      ]
+    },
+    {
       "author": "Simon Lydell",
       "description": "A regex that tokenizes JavaScript.",
       "homepage": "https://github.com/lydell/js-tokens#readme",
@@ -1319,6 +2393,25 @@
       "name": "js-tokens",
       "versions": [
         "4.0.0"
+      ]
+    },
+    {
+      "author": "Vladimir Zapparov",
+      "description": "YAML 1.2 parser and serializer",
+      "homepage": "https://github.com/nodeca/js-yaml#readme",
+      "license": "MIT",
+      "name": "js-yaml",
+      "versions": [
+        "4.3.3"
+      ]
+    },
+    {
+      "description": "A JavaScript implementation of many web standards",
+      "homepage": "https://github.com/jsdom/jsdom#readme",
+      "license": "MIT",
+      "name": "jsdom",
+      "versions": [
+        "31.3.0"
       ]
     },
     {
@@ -1338,7 +2431,8 @@
       "license": "MIT",
       "name": "json-schema-traverse",
       "versions": [
-        "0.4.1"
+        "0.4.1",
+        "1.0.0"
       ]
     },
     {
@@ -1392,6 +2486,16 @@
       ]
     },
     {
+      "author": "pieroxy",
+      "description": "LZ-based compression algorithm",
+      "homepage": "http://pieroxy.net/blog/pages/lz-string/index.html",
+      "license": "MIT",
+      "name": "lz-string",
+      "versions": [
+        "1.5.0"
+      ]
+    },
+    {
       "author": "Rich Harris",
       "description": "Modify strings, generate sourcemaps",
       "homepage": "https://github.com/Rich-Harris/magic-string#readme",
@@ -1402,12 +2506,32 @@
       ]
     },
     {
+      "author": "James Kyle",
+      "description": "Get the shortest leading whitespace from lines in a string",
+      "homepage": "https://github.com/thejameskyle/min-indent#readme",
+      "license": "MIT",
+      "name": "min-indent",
+      "versions": [
+        "1.0.1"
+      ]
+    },
+    {
       "description": "Tiny millisecond conversion utility",
       "homepage": "https://github.com/vercel/ms#readme",
       "license": "MIT",
       "name": "ms",
       "versions": [
         "2.1.3"
+      ]
+    },
+    {
+      "author": "Artem Zakharchenko",
+      "description": "The industry standard for API mocking in JavaScript.",
+      "homepage": "https://mswjs.io",
+      "license": "MIT",
+      "name": "msw",
+      "versions": [
+        "3.0.10"
       ]
     },
     {
@@ -1458,6 +2582,36 @@
       ]
     },
     {
+      "author": "Drew Powers",
+      "description": "Fast, type-safe fetch client for your OpenAPI schema. Only 6 kb (min). Works with React, Vue, Svelte, or vanilla JS.",
+      "homepage": "https://openapi-ts.dev",
+      "license": "MIT",
+      "name": "openapi-fetch",
+      "versions": [
+        "0.17.0"
+      ]
+    },
+    {
+      "author": "Drew Powers",
+      "description": "Convert OpenAPI 3.0 & 3.1 schemas to TypeScript",
+      "homepage": "https://openapi-ts.dev",
+      "license": "MIT",
+      "name": "openapi-typescript",
+      "versions": [
+        "7.13.0"
+      ]
+    },
+    {
+      "author": "Drew Powers",
+      "description": "TypeScript helpers for consuming openapi-typescript types",
+      "homepage": "https://openapi-ts.dev",
+      "license": "MIT",
+      "name": "openapi-typescript-helpers",
+      "versions": [
+        "0.1.0"
+      ]
+    },
+    {
       "author": "George Zahariev",
       "description": "option parsing and help generation",
       "homepage": "https://github.com/gkz/optionator",
@@ -1465,6 +2619,16 @@
       "name": "optionator",
       "versions": [
         "0.9.4"
+      ]
+    },
+    {
+      "author": "Artem Zakharchenko",
+      "description": "Type-safe implementation of invariant with positionals.",
+      "homepage": "https://github.com/open-draft/outvariant#readme",
+      "license": "MIT",
+      "name": "outvariant",
+      "versions": [
+        "1.4.3"
       ]
     },
     {
@@ -1485,6 +2649,36 @@
       "name": "p-locate",
       "versions": [
         "5.0.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Parse JSON with more helpful errors",
+      "homepage": "https://github.com/sindresorhus/parse-json#readme",
+      "license": "MIT",
+      "name": "parse-json",
+      "versions": [
+        "8.3.0"
+      ]
+    },
+    {
+      "author": "Ivan Nikulin",
+      "description": "HTML parser and serializer.",
+      "homepage": "https://parse5.js.org",
+      "license": "MIT",
+      "name": "parse5",
+      "versions": [
+        "8.1.1"
+      ]
+    },
+    {
+      "author": "Ivan Nikulin",
+      "description": "Streaming HTML parser with scripting support.",
+      "homepage": "https://parse5.js.org",
+      "license": "MIT",
+      "name": "parse5-parser-stream",
+      "versions": [
+        "8.1.1"
       ]
     },
     {
@@ -1518,6 +2712,16 @@
       ]
     },
     {
+      "author": "Blake Embrey",
+      "description": "Pluralize and singularize any word",
+      "homepage": "https://github.com/blakeembrey/pluralize#readme",
+      "license": "MIT",
+      "name": "pluralize",
+      "versions": [
+        "8.0.0"
+      ]
+    },
+    {
       "author": "Andrey Sitnik",
       "description": "Tool for transforming styles with JS plugins",
       "homepage": "https://postcss.org/",
@@ -1545,6 +2749,16 @@
       "name": "prettier",
       "versions": [
         "3.10.2"
+      ]
+    },
+    {
+      "author": "James Kyle",
+      "description": "Stringify any JavaScript value.",
+      "homepage": "https://github.com/facebook/jest#readme",
+      "license": "MIT",
+      "name": "pretty-format",
+      "versions": [
+        "27.5.1"
       ]
     },
     {
@@ -1586,6 +2800,95 @@
       ]
     },
     {
+      "description": "Brand checking of React Elements.",
+      "homepage": "https://reactjs.org/",
+      "license": "MIT",
+      "name": "react-is",
+      "versions": [
+        "17.0.2"
+      ]
+    },
+    {
+      "author": "Anton Korzunov",
+      "description": "Disables scroll outside of `children` node.",
+      "homepage": "https://github.com/theKashey/react-remove-scroll#readme",
+      "license": "MIT",
+      "name": "react-remove-scroll",
+      "versions": [
+        "2.7.2"
+      ]
+    },
+    {
+      "author": "Anton Korzunov",
+      "description": "Removes body scroll without content _shake_",
+      "homepage": "https://github.com/theKashey/react-remove-scroll-bar#readme",
+      "license": "MIT",
+      "name": "react-remove-scroll-bar",
+      "versions": [
+        "2.3.9"
+      ]
+    },
+    {
+      "author": "Remix Software",
+      "description": "Declarative routing for React",
+      "homepage": "https://github.com/remix-run/react-router#readme",
+      "license": "MIT",
+      "name": "react-router",
+      "versions": [
+        "7.18.7"
+      ]
+    },
+    {
+      "author": "Remix Software",
+      "description": "Declarative routing for React web applications",
+      "homepage": "https://github.com/remix-run/react-router#readme",
+      "license": "MIT",
+      "name": "react-router-dom",
+      "versions": [
+        "7.18.7"
+      ]
+    },
+    {
+      "author": "Anton Korzunov",
+      "description": "Just create a single stylesheet...",
+      "homepage": "https://github.com/theKashey/react-style-singleton#readme",
+      "license": "MIT",
+      "name": "react-style-singleton",
+      "versions": [
+        "2.2.3"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Strip redundant indentation and indent the string",
+      "homepage": "https://github.com/sindresorhus/redent#readme",
+      "license": "MIT",
+      "name": "redent",
+      "versions": [
+        "3.0.0"
+      ]
+    },
+    {
+      "author": "Vsevolod Strukchinsky",
+      "description": "Require module from string",
+      "homepage": "https://github.com/floatdrop/require-from-string#readme",
+      "license": "MIT",
+      "name": "require-from-string",
+      "versions": [
+        "2.0.2"
+      ]
+    },
+    {
+      "author": "Artem Zakharchenko",
+      "description": "A type-safe marriage of `EventTarget` and `EventEmitter`.",
+      "homepage": "https://github.com/kettanaito/rettime#readme",
+      "license": "MIT",
+      "name": "rettime",
+      "versions": [
+        "0.11.13"
+      ]
+    },
+    {
       "description": "Fast JavaScript/TypeScript bundler in Rust with Rollup-compatible API.",
       "homepage": "https://rolldown.rs/",
       "license": "MIT",
@@ -1601,6 +2904,17 @@
       "name": "scheduler",
       "versions": [
         "0.28.0"
+      ]
+    },
+    {
+      "author": "Nathan Friedly",
+      "description": "Parses set-cookie headers into objects",
+      "homepage": "https://github.com/nfriedly/set-cookie-parser",
+      "license": "MIT",
+      "name": "set-cookie-parser",
+      "versions": [
+        "2.7.3",
+        "3.2.3"
       ]
     },
     {
@@ -1633,6 +2947,86 @@
       ]
     },
     {
+      "author": "Sindre Sorhus",
+      "description": "Get the visual width of a string - the number of columns required to display it",
+      "homepage": "https://github.com/sindresorhus/string-width#readme",
+      "license": "MIT",
+      "name": "string-width",
+      "versions": [
+        "7.2.0",
+        "8.3.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Strip ANSI escape codes from a string",
+      "homepage": "https://github.com/chalk/strip-ansi#readme",
+      "license": "MIT",
+      "name": "strip-ansi",
+      "versions": [
+        "7.2.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Strip leading whitespace from each line in a string",
+      "homepage": "https://github.com/sindresorhus/strip-indent#readme",
+      "license": "MIT",
+      "name": "strip-indent",
+      "versions": [
+        "3.0.0"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Detect whether a terminal supports color",
+      "homepage": "https://github.com/chalk/supports-color#readme",
+      "license": "MIT",
+      "name": "supports-color",
+      "versions": [
+        "10.2.2"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Unique tag for use in the type-fest Tagged type",
+      "homepage": "https://github.com/sindresorhus/tagged-tag#readme",
+      "license": "MIT",
+      "name": "tagged-tag",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
+      "author": "Dany Castillo",
+      "description": "Merge Tailwind CSS classes without style conflicts",
+      "homepage": "https://github.com/dcastil/tailwind-merge",
+      "license": "MIT",
+      "name": "tailwind-merge",
+      "versions": [
+        "3.7.3"
+      ]
+    },
+    {
+      "description": "A utility-first CSS framework for rapidly building custom user interfaces.",
+      "homepage": "https://tailwindcss.com",
+      "license": "MIT",
+      "name": "tailwindcss",
+      "versions": [
+        "4.3.5"
+      ]
+    },
+    {
+      "author": "Tobias Koppers @sokra",
+      "description": "Just a little module for plugins.",
+      "homepage": "https://github.com/webpack/tapable",
+      "license": "MIT",
+      "name": "tapable",
+      "versions": [
+        "2.3.6"
+      ]
+    },
+    {
       "description": "🔎 A simple, tiny and lightweight benchmarking library!",
       "homepage": "https://github.com/tinylibs/tinybench#readme",
       "license": "MIT",
@@ -1659,6 +3053,36 @@
       "name": "tinyglobby",
       "versions": [
         "0.2.17"
+      ]
+    },
+    {
+      "author": "Rémi Berson",
+      "description": "Library to work against complex domain names, subdomains and URIs.",
+      "homepage": "https://github.com/remusao/tldts#readme",
+      "license": "MIT",
+      "name": "tldts",
+      "versions": [
+        "7.6.8"
+      ]
+    },
+    {
+      "author": "Rémi Berson",
+      "description": "tldts core primitives (internal module)",
+      "homepage": "https://github.com/remusao/tldts#readme",
+      "license": "MIT",
+      "name": "tldts-core",
+      "versions": [
+        "7.6.8"
+      ]
+    },
+    {
+      "author": "Sebastian Mayr",
+      "description": "An implementation of the Unicode UTS #46: Unicode IDNA Compatibility Processing",
+      "homepage": "https://github.com/jsdom/tr46#readme",
+      "license": "MIT",
+      "name": "tr46",
+      "versions": [
+        "7.0.0"
       ]
     },
     {
@@ -1691,6 +3115,34 @@
       ]
     },
     {
+      "description": "An HTTP/1.1 client, written from scratch for Node.js",
+      "homepage": "https://undici.nodejs.org",
+      "license": "MIT",
+      "name": "undici",
+      "versions": [
+        "8.14.1"
+      ]
+    },
+    {
+      "description": "A stand-alone types package for Undici",
+      "homepage": "https://undici.nodejs.org",
+      "license": "MIT",
+      "name": "undici-types",
+      "versions": [
+        "8.9.0"
+      ]
+    },
+    {
+      "author": "Artem Zakharchenko",
+      "description": "Gracefully handle a Promise using async/await.",
+      "homepage": "https://github.com/kettanaito/until-async",
+      "license": "MIT",
+      "name": "until-async",
+      "versions": [
+        "3.0.3"
+      ]
+    },
+    {
       "author": "Andrey Sitnik",
       "description": "CLI tool to update caniuse-lite to refresh target browsers from Browserslist config",
       "homepage": "https://github.com/browserslist/update-db#readme",
@@ -1698,6 +3150,36 @@
       "name": "update-browserslist-db",
       "versions": [
         "1.4.0"
+      ]
+    },
+    {
+      "author": "https://github.com/andreinwald",
+      "description": "Replacement for abandoned library URI.js (uri-js)",
+      "homepage": "https://github.com/andreinwald/uri-js-replace",
+      "license": "MIT",
+      "name": "uri-js-replace",
+      "versions": [
+        "1.0.3"
+      ]
+    },
+    {
+      "author": "theKashey",
+      "description": "The same useRef, but with callback",
+      "homepage": "https://github.com/theKashey/use-callback-ref#readme",
+      "license": "MIT",
+      "name": "use-callback-ref",
+      "versions": [
+        "1.3.3"
+      ]
+    },
+    {
+      "author": "theKashey",
+      "description": "Sidecar code splitting utils",
+      "homepage": "https://github.com/theKashey/use-sidecar",
+      "license": "MIT",
+      "name": "use-sidecar",
+      "versions": [
+        "1.1.3"
       ]
     },
     {
@@ -1721,6 +3203,35 @@
       ]
     },
     {
+      "description": "A per-spec XML serializer implementation",
+      "homepage": "https://github.com/jsdom/w3c-xmlserializer#readme",
+      "license": "MIT",
+      "name": "w3c-xmlserializer",
+      "versions": [
+        "6.0.0"
+      ]
+    },
+    {
+      "author": "Domenic Denicola",
+      "description": "Parses, serializes, and manipulates MIME types, according to the WHATWG MIME Sniffing Standard",
+      "homepage": "https://github.com/jsdom/whatwg-mimetype#readme",
+      "license": "MIT",
+      "name": "whatwg-mimetype",
+      "versions": [
+        "5.0.0"
+      ]
+    },
+    {
+      "author": "Sebastian Mayr",
+      "description": "An implementation of the WHATWG URL Standard's URL API and parsing machinery",
+      "homepage": "https://github.com/jsdom/whatwg-url#readme",
+      "license": "MIT",
+      "name": "whatwg-url",
+      "versions": [
+        "17.3.2"
+      ]
+    },
+    {
       "author": "Mathias Buus",
       "description": "Node is running but you don't know why? why-is-node-running is here to help you.",
       "homepage": "https://github.com/mafintosh/why-is-node-running",
@@ -1738,6 +3249,35 @@
       "name": "word-wrap",
       "versions": [
         "1.2.5"
+      ]
+    },
+    {
+      "author": "Sindre Sorhus",
+      "description": "Wordwrap a string with ANSI escape codes",
+      "homepage": "https://github.com/chalk/wrap-ansi#readme",
+      "license": "MIT",
+      "name": "wrap-ansi",
+      "versions": [
+        "9.0.2"
+      ]
+    },
+    {
+      "author": "Louis-Dominique Dubeau",
+      "description": "Utilities for determining if characters belong to character classes defined by the XML specs.",
+      "homepage": "https://github.com/lddubeau/xmlchars#readme",
+      "license": "MIT",
+      "name": "xmlchars",
+      "versions": [
+        "2.2.0"
+      ]
+    },
+    {
+      "description": "yargs the modern, pirate-themed, successor to optimist.",
+      "homepage": "https://yargs.js.org/",
+      "license": "MIT",
+      "name": "yargs",
+      "versions": [
+        "18.2.1"
       ]
     },
     {
@@ -1768,6 +3308,16 @@
       "name": "zod-validation-error",
       "versions": [
         "4.0.2"
+      ]
+    },
+    {
+      "author": "Paul Henschel",
+      "description": "🐻 Bear necessities for state management in React",
+      "homepage": "https://github.com/pmndrs/zustand",
+      "license": "MIT",
+      "name": "zustand",
+      "versions": [
+        "5.1.0"
       ]
     }
   ],
@@ -1856,6 +3406,17 @@
       "name": "lightningcss-win32-x64-msvc",
       "versions": [
         "1.33.0"
+      ]
+    }
+  ],
+  "Python-2.0": [
+    {
+      "description": "CLI arguments parser. Native port of python's argparse.",
+      "homepage": "https://github.com/nodeca/argparse#readme",
+      "license": "Python-2.0",
+      "name": "argparse",
+      "versions": [
+        "2.0.1"
       ]
     }
   ]

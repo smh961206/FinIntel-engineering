@@ -47,13 +47,14 @@ def build_fake_task_router(
     require_session: Dependency,
     require_csrf: Dependency,
 ) -> APIRouter:
-    router = APIRouter(tags=["fake-test-harness"], include_in_schema=False)
+    router = APIRouter(tags=["fake-test-harness"])
     write_auth = [Depends(require_session), Depends(require_csrf)]
 
     @router.post(
         "/fake/tasks",
         response_model=FakeTaskAccepted,
         status_code=202,
+        operation_id="createFakeTask",
         dependencies=write_auth,
     )
     async def create_fake_task(

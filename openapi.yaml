@@ -224,6 +224,59 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /fake/tasks:
+    post:
+      operationId: createFakeTask
+      tags:
+      - fake-test-harness
+      summary: Create a deterministic Fake task
+      description: Available only when FININTEL_MODE=fake. Requires the same session, CSRF and idempotency controls as production writes.
+      x-finintel-environment: fake
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FakeTaskWrite'
+      responses:
+        '202':
+          description: Accepted durable Fake task
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FakeTaskAccepted'
+          headers:
+            Location:
+              schema:
+                type: string
+              description: Task status endpoint
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /creators:
     get:
       operationId: listCreators
@@ -4618,6 +4671,108 @@ paths:
         '503':
           $ref: '#/components/responses/HTTP503'
       description: Acknowledges requested cancellation, not necessarily terminal CANCELLED. Query Task for actual state.
+  /tasks/{id}/pause:
+    post:
+      operationId: pauseTask
+      tags:
+      - tasks
+      summary: pauseTask
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Acknowledges pause request; query Task for the observed control state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ack'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+      description: Requests a cooperative pause. The durable Task remains authoritative.
+  /tasks/{id}/resume:
+    post:
+      operationId: resumeTask
+      tags:
+      - tasks
+      summary: resumeTask
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Resumed Task after dependency and queue checks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+      description: Clears a cooperative pause and re-evaluates dependencies before dispatch.
   /tasks/{id}/rerun:
     post:
       operationId: rerunTask
@@ -7564,6 +7719,56 @@ components:
       - stage
       - use_latest_config
       - reason
+    FakeTaskWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        work_ms:
+          type: integer
+          minimum: 0
+          maximum: 600000
+          default: 100
+        steps:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 1
+        mode:
+          type: string
+          enum:
+          - success
+          - partial_success
+          - transient_failure
+          - terminal_failure
+          default: success
+      required: []
+    FakeTaskAccepted:
+      type: object
+      additionalProperties: false
+      properties:
+        task_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+          - PENDING
+          - QUEUED
+          - RUNNING
+          - WAITING_DEPENDENCY
+          - WAITING_BUDGET
+          - WAITING_AUTH
+          - RETRY_WAITING
+          - PARTIAL_SUCCESS
+          - FAILED
+          - CANCELLED
+          - SUCCESS
+        status_url:
+          type: string
+      required:
+      - task_id
+      - state
+      - status_url
     Template:
       type: object
       additionalProperties: false

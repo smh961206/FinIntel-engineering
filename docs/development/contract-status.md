@@ -10,7 +10,11 @@
   linux/amd64 与 72 小时长跑仍未通过。
 - M0-04 已与 M0-03 完成正式集成：Task/Attempt、Procrastinate Worker、Recovery、
   动态 DAG 与 SSE Router 已挂载正式 FastAPI 入口，Session/CSRF/Host/Origin 和
-  Compose 启动顺序已通过真实 Nginx/PG17 E2E。正式 OAS 校验和 TS 客户端生成属于 M0-05。
+  Compose 启动顺序已通过真实 Nginx/PG17 E2E。正式 OAS 校验和 TS 客户端生成已由
+  M0-05 完成。
+- M0-05 已使用 `openapi-spec-validator 0.9.0` 通过 OpenAPI 3.1.1 正式验证，使用
+  `openapi-typescript 7.13.0` 生成前端类型；Task pause/resume 与 Fake Task 契约已同步，
+  并通过正式子集契约测试和真实浏览器 E2E。
 - ADR-016 的直播房间绑定字段和账户编辑契约已接受，但尚未修改 `openapi.yaml`、数据库
   Schema 或服务实现。M1-01 必须先完成 OAS/DTO 评审、Alembic 增量和生成类型，不能把
   `docs/architecture/live-room-binding-v2.md` 的目标字段误认为已实现接口。

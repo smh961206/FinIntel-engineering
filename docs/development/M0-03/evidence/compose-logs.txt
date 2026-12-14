@@ -1,105 +1,231 @@
-api-1  | INFO:     Started server process [7]
-api-1  | INFO:     Waiting for application startup.
-api-1  | INFO:     Application startup complete.
-api-1  | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
-api-1  | INFO:     172.21.0.3:41932 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1  | INFO:     172.21.0.3:41934 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1  | INFO:     172.21.0.3:41946 - "POST /api/v1/session/login HTTP/1.1" 200 OK
-api-1  | INFO:     172.21.0.3:41954 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1  | INFO:     172.21.0.3:41956 - "POST /api/v1/session/logout HTTP/1.1" 200 OK
-api-1  | INFO:     172.21.0.3:41958 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1  | INFO:     172.21.0.3:41970 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1  | INFO:     172.21.0.3:41976 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1  | INFO:     172.21.0.3:41978 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1  | INFO:     172.21.0.3:41992 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1  | INFO:     172.21.0.3:41998 - "POST /api/v1/session/login HTTP/1.1" 429 Too Many Requests
+db-1  | The files belonging to this database system will be owned by user "postgres".
+db-1  | This user must also own the server process.
+db-1  | 
+db-1  | The database cluster will be initialized with locale "en_US.utf8".
+db-1  | The default database encoding has accordingly been set to "UTF8".
+db-1  | The default text search configuration will be set to "english".
+db-1  | 
+db-1  | Data page checksums are disabled.
+db-1  | 
+db-1  | fixing permissions on existing directory /var/lib/postgresql/data ... ok
+db-1  | creating subdirectories ... ok
+db-1  | selecting dynamic shared memory implementation ... posix
+db-1  | selecting default "max_connections" ... 100
+db-1  | selecting default "shared_buffers" ... 128MB
+db-1  | selecting default time zone ... UTC
+db-1  | creating configuration files ... ok
+db-1  | running bootstrap script ... ok
+db-1  | performing post-bootstrap initialization ... ok
+db-1  | syncing data to disk ... ok
+db-1  | 
+db-1  | 
+db-1  | Success. You can now start the database server using:
+db-1  | 
+db-1  |     pg_ctl -D /var/lib/postgresql/data -l logfile start
+db-1  | 
+db-1  | initdb: warning: enabling "trust" authentication for local connections
+db-1  | initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+db-1  | waiting for server to start....2026-12-13 18:14:57.605 UTC [47] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+db-1  | 2026-12-13 18:14:57.606 UTC [47] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+db-1  | 2026-12-13 18:14:57.608 UTC [50] LOG:  database system was shut down at 2026-12-13 18:14:57 UTC
+db-1  | 2026-12-13 18:14:57.610 UTC [47] LOG:  database system is ready to accept connections
+db-1  |  done
+db-1  | server started
+db-1  | CREATE DATABASE
+db-1  | 
+db-1  | 
+db-1  | /usr/local/bin/docker-entrypoint.sh: running /docker-entrypoint-initdb.d/10-bootstrap.sh
+db-1  | CREATE ROLE
+db-1  | CREATE ROLE
+db-1  | CREATE ROLE
+db-1  | REVOKE
+db-1  | REVOKE
+db-1  | GRANT
+db-1  | GRANT
+db-1  | CREATE EXTENSION
+db-1  | CREATE EXTENSION
+db-1  | CREATE SCHEMA
+db-1  | GRANT
+db-1  | 
+db-1  | waiting for server to shut down....2026-12-13 18:14:57.805 UTC [47] LOG:  received fast shutdown request
+db-1  | 2026-12-13 18:14:57.805 UTC [47] LOG:  aborting any active transactions
+db-1  | 2026-12-13 18:14:57.806 UTC [47] LOG:  background worker "logical replication launcher" (PID 53) exited with exit code 1
+db-1  | 2026-12-13 18:14:57.807 UTC [48] LOG:  shutting down
+db-1  | 2026-12-13 18:14:57.807 UTC [48] LOG:  checkpoint starting: shutdown immediate
+db-1  | 2026-12-13 18:14:57.836 UTC [48] LOG:  checkpoint complete: wrote 972 buffers (5.9%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.013 s, sync=0.015 s, total=0.029 s; sync files=308, longest=0.005 s, average=0.001 s; distance=4830 kB, estimate=4830 kB; lsn=0/19B91E8, redo lsn=0/19B91E8
+db-1  | 2026-12-13 18:14:57.840 UTC [47] LOG:  database system is shut down
+db-1  |  done
+db-1  | server stopped
+db-1  | 
+db-1  | PostgreSQL init process complete; ready for start up.
+db-1  | 
+db-1  | 2026-12-13 18:14:57.930 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+db-1  | 2026-12-13 18:14:57.931 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+db-1  | 2026-12-13 18:14:57.931 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+db-1  | 2026-12-13 18:14:57.932 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+db-1  | 2026-12-13 18:14:57.934 UTC [69] LOG:  database system was shut down at 2026-12-13 18:14:57 UTC
+db-1  | 2026-12-13 18:14:57.938 UTC [1] LOG:  database system is ready to accept connections
+db-1  | 2026-12-13 18:16:21.289 UTC [1] LOG:  received fast shutdown request
+db-1  | 2026-12-13 18:16:21.290 UTC [1] LOG:  aborting any active transactions
+db-1  | 2026-12-13 18:16:21.293 UTC [1] LOG:  background worker "logical replication launcher" (PID 72) exited with exit code 1
+db-1  | 2026-12-13 18:16:21.294 UTC [67] LOG:  shutting down
+db-1  | 2026-12-13 18:16:21.295 UTC [67] LOG:  checkpoint starting: shutdown immediate
+db-1  | 2026-12-13 18:16:21.347 UTC [67] LOG:  checkpoint complete: wrote 561 buffers (3.4%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.022 s, sync=0.028 s, total=0.054 s; sync files=534, longest=0.006 s, average=0.001 s; distance=4020 kB, estimate=4020 kB; lsn=0/1DA6530, redo lsn=0/1DA6530
+db-1  | 2026-12-13 18:16:21.351 UTC [1] LOG:  database system is shut down
+db-1  | 
+db-1  | PostgreSQL Database directory appears to contain a database; Skipping initialization
+db-1  | 
+db-1  | 2026-12-13 18:16:21.736 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+db-1  | 2026-12-13 18:16:21.737 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+db-1  | 2026-12-13 18:16:21.737 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+db-1  | 2026-12-13 18:16:21.738 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+db-1  | 2026-12-13 18:16:21.740 UTC [28] LOG:  database system was shut down at 2026-12-13 18:16:21 UTC
+db-1  | 2026-12-13 18:16:21.787 UTC [1] LOG:  database system is ready to accept connections
 migrate-1  | INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
 migrate-1  | INFO  [alembic.runtime.migration] Will assume transactional DDL.
 migrate-1  | PASS: owner/app/backup runtime grants applied
 migrate-1  | PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
 migrate-1  | PASS: one-shot migration completed at m003_0001
-recover-1  | {"attempts_cancelled": 0, "attempts_paused": 0, "business_runtime": "ready", "dependencies_released": 0, "event_cursor": 101, "event_epoch": "01087245-6158-4c34-b3d2-6edd0d6bf597", "expired_leases": 0, "lost_dispatches": 0, "mode": "fake", "safe_retries": 0, "schema": "m003_0001", "status": "ready", "tables": 82, "unknown_side_effect_holds": 0}
-db-1       | The files belonging to this database system will be owned by user "postgres".
-db-1       | This user must also own the server process.
-db-1       |
-db-1       | The database cluster will be initialized with locale "en_US.utf8".
-db-1       | The default database encoding has accordingly been set to "UTF8".
-db-1       | The default text search configuration will be set to "english".
-db-1       |
-db-1       | Data page checksums are disabled.
-db-1       |
-db-1       | fixing permissions on existing directory /var/lib/postgresql/data ... ok
-db-1       | creating subdirectories ... ok
-db-1       | selecting dynamic shared memory implementation ... posix
-db-1       | selecting default "max_connections" ... 100
-db-1       | selecting default "shared_buffers" ... 128MB
-db-1       | selecting default time zone ... UTC
-db-1       | creating configuration files ... ok
-db-1       | running bootstrap script ... ok
-db-1       | performing post-bootstrap initialization ... ok
-db-1       | syncing data to disk ... ok
-db-1       |
-db-1       |
-db-1       | Success. You can now start the database server using:
-db-1       |
-db-1       |     pg_ctl -D /var/lib/postgresql/data -l logfile start
-db-1       |
-db-1       | initdb: warning: enabling "trust" authentication for local connections
-db-1       | initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
-db-1       | waiting for server to start....2026-12-13 17:22:23.445 UTC [47] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-db-1       | 2026-12-13 17:22:23.449 UTC [47] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
-db-1       | 2026-12-13 17:22:23.456 UTC [50] LOG:  database system was shut down at 2026-12-13 17:22:23 UTC
-db-1       | 2026-12-13 17:22:23.461 UTC [47] LOG:  database system is ready to accept connections
-db-1       |  done
-db-1       | server started
-db-1       | CREATE DATABASE
-db-1       |
-db-1       |
-db-1       | /usr/local/bin/docker-entrypoint.sh: running /docker-entrypoint-initdb.d/10-bootstrap.sh
-db-1       | CREATE ROLE
-db-1       | CREATE ROLE
-db-1       | CREATE ROLE
-db-1       | REVOKE
-db-1       | REVOKE
-db-1       | GRANT
-db-1       | GRANT
-db-1       | CREATE EXTENSION
-db-1       | CREATE EXTENSION
-db-1       | CREATE SCHEMA
-db-1       | GRANT
-db-1       |
-db-1       | waiting for server to shut down....2026-12-13 17:22:24.364 UTC [47] LOG:  received fast shutdown request
-db-1       | 2026-12-13 17:22:24.382 UTC [47] LOG:  aborting any active transactions
-db-1       | 2026-12-13 17:22:24.392 UTC [47] LOG:  background worker "logical replication launcher" (PID 53) exited with exit code 1
-db-1       | 2026-12-13 17:22:24.397 UTC [48] LOG:  shutting down
-db-1       | 2026-12-13 17:22:24.404 UTC [48] LOG:  checkpoint starting: shutdown immediate
-db-1       | 2026-12-13 17:22:24.557 UTC [48] LOG:  checkpoint complete: wrote 972 buffers (5.9%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.051 s, sync=0.078 s, total=0.160 s; sync files=308, longest=0.010 s, average=0.001 s; distance=4830 kB, estimate=4830 kB; lsn=0/19B91E8, redo lsn=0/19B91E8
-db-1       | 2026-12-13 17:22:24.587 UTC [47] LOG:  database system is shut down
-db-1       |  done
-db-1       | server stopped
-db-1       |
-db-1       | PostgreSQL init process complete; ready for start up.
-db-1       |
-db-1       | 2026-12-13 17:22:24.708 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-db-1       | 2026-12-13 17:22:24.711 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
-db-1       | 2026-12-13 17:22:24.711 UTC [1] LOG:  listening on IPv6 address "::", port 5432
-db-1       | 2026-12-13 17:22:24.720 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
-db-1       | 2026-12-13 17:22:24.734 UTC [69] LOG:  database system was shut down at 2026-12-13 17:22:24 UTC
-db-1       | 2026-12-13 17:22:24.747 UTC [1] LOG:  database system is ready to accept connections
-db-1       | 2026-12-13 17:23:43.681 UTC [1] LOG:  received fast shutdown request
-db-1       | 2026-12-13 17:23:43.683 UTC [1] LOG:  aborting any active transactions
-db-1       | 2026-12-13 17:23:43.686 UTC [1] LOG:  background worker "logical replication launcher" (PID 72) exited with exit code 1
-db-1       | 2026-12-13 17:23:43.687 UTC [67] LOG:  shutting down
-db-1       | 2026-12-13 17:23:43.689 UTC [67] LOG:  checkpoint starting: shutdown immediate
-db-1       | 2026-12-13 17:23:43.698 UTC [342] FATAL:  the database system is shutting down
-db-1       | 2026-12-13 17:23:43.767 UTC [67] LOG:  checkpoint complete: wrote 554 buffers (3.4%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.012 s, sync=0.061 s, total=0.080 s; sync files=531, longest=0.006 s, average=0.001 s; distance=3967 kB, estimate=3967 kB; lsn=0/1D98E00, redo lsn=0/1D98E00
-db-1       | 2026-12-13 17:23:43.779 UTC [1] LOG:  database system is shut down
-db-1       |
-db-1       | PostgreSQL Database directory appears to contain a database; Skipping initialization
-db-1       |
-db-1       | 2026-12-13 17:23:44.802 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-db-1       | 2026-12-13 17:23:44.802 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
-db-1       | 2026-12-13 17:23:44.802 UTC [1] LOG:  listening on IPv6 address "::", port 5432
-db-1       | 2026-12-13 17:23:44.804 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
-db-1       | 2026-12-13 17:23:44.808 UTC [28] LOG:  database system was shut down at 2026-12-13 17:23:43 UTC
-db-1       | 2026-12-13 17:23:44.842 UTC [1] LOG:  database system is ready to accept connections
+recover-1  | {"attempts_cancelled": 0, "attempts_paused": 0, "business_runtime": "ready", "dependencies_released": 0, "event_cursor": 101, "event_epoch": "98c4b419-1e5a-418d-925e-21ef8b36bd59", "expired_leases": 0, "lost_dispatches": 0, "mode": "fake", "safe_retries": 0, "schema": "m003_0001", "status": "ready", "tables": 82, "unknown_side_effect_holds": 0}
+api-1      | INFO:     Started server process [7]
+api-1      | INFO:     Waiting for application startup.
+api-1      | INFO:     Application startup complete.
+api-1      | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+api-1      | INFO:     172.25.0.3:44714 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:44728 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.25.0.3:44732 - "POST /api/v1/session/login HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:53962 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:53972 - "POST /api/v1/session/login HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:53980 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54004 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:53990 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54020 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=101 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54036 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54058 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54044 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54054 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54070 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=101 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54086 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54090 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54110 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54094 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54126 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54140 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=101 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54156 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.25.0.3:54162 - "GET /api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54172 - "GET /api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54184 - "GET /api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54194 - "GET /api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54200 - "GET /api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54208 - "GET /api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54212 - "POST /api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c/rerun HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.25.0.3:54230 - "GET /api/v1/tasks/814b493f-db12-4c5b-8a16-2670acbf1289/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54238 - "GET /api/v1/tasks/814b493f-db12-4c5b-8a16-2670acbf1289 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54240 - "GET /api/v1/tasks/814b493f-db12-4c5b-8a16-2670acbf1289 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54248 - "GET /api/v1/tasks/814b493f-db12-4c5b-8a16-2670acbf1289 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54754 - "GET /api/v1/tasks/814b493f-db12-4c5b-8a16-2670acbf1289 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54762 - "GET /api/v1/tasks/814b493f-db12-4c5b-8a16-2670acbf1289 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54778 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54792 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.25.0.3:54802 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54812 - "GET /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54820 - "GET /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54826 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54824 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54838 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=130 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54848 - "GET /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54854 - "POST /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3/pause HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54872 - "GET /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54866 - "GET /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54884 - "GET /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54900 - "POST /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3/resume HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54936 - "GET /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54924 - "GET /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54914 - "POST /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3/cancel HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54956 - "GET /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54950 - "GET /api/v1/tasks/d3ca7faf-2cd1-459f-a712-da67ca0f81d3 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54958 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54968 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54972 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54978 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:54994 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=135 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:55002 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:55012 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.25.0.3:55014 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:55030 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50110 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50118 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.25.0.3:50124 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=135 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50128 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50142 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50156 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50150 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50166 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50180 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50182 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50192 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50190 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50206 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50212 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50240 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50226 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50236 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50244 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50250 - "GET /api/v1/tasks?limit=25&state=WAITING_AUTH HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50258 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50264 - "GET /api/v1/tasks/00000000-0000-4000-8000-999999999999 HTTP/1.1" 404 Not Found
+api-1      | INFO:     172.25.0.3:50278 - "GET /api/v1/tasks/00000000-0000-4000-8000-999999999999/attempts?limit=100 HTTP/1.1" 404 Not Found
+api-1      | INFO:     172.25.0.3:50292 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50300 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50316 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50318 - "POST /api/v1/fake/tasks HTTP/1.1" 422 Unprocessable Entity
+api-1      | INFO:     172.25.0.3:50326 - "POST /api/v1/fake/tasks HTTP/1.1" 403 Forbidden
+api-1      | INFO:     172.25.0.3:50340 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50366 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50354 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50352 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50372 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50374 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50396 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50388 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50398 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50410 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50424 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50462 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50436 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50452 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50464 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50474 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50482 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50492 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50508 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50516 - "GET /api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50532 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:50548 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:33786 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:33798 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:33812 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:33826 - "GET /api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:49160 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:49168 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:49184 - "POST /api/v1/session/login HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:49200 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:49188 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:49198 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:49210 - "GET /api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36314 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36324 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36336 - "POST /api/v1/session/login HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36366 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36352 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36360 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36370 - "GET /api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159 HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36384 - "POST /api/v1/session/logout HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36400 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36410 - "POST /api/v1/session/logout HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36416 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.25.0.3:36418 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.25.0.3:36426 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.25.0.3:36430 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.25.0.3:36440 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.25.0.3:36454 - "POST /api/v1/session/login HTTP/1.1" 429 Too Many Requests

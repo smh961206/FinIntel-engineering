@@ -1,8 +1,49 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
+import { BrowserRouter } from "react-router-dom";
+
+import { AppRouter } from "./appRouter";
+import { ThemeController } from "./components/themeController";
+import { isProblemError } from "./api/client";
+import { SessionProvider } from "./session/SessionProvider";
+import { SseCoordinator } from "./sse/SseCoordinator";
+
+function shouldRetry(failureCount: number, error: Error): boolean {
+  if (failureCount >= 2) {
+    return false;
+  }
+  if (isProblemError(error)) {
+    return error.status === 429 || error.status >= 500;
+  }
+  return true;
+}
+
 export function App() {
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            staleTime: 10_000,
+            retry: shouldRetry,
+          },
+          mutations: {
+            retry: false,
+          },
+        },
+      }),
+  );
+
   return (
-    <main>
-      <h1>FinIntel</h1>
-      <p>基础工程已建立，业务功能尚未实现。</p>
-    </main>
+    <QueryClientProvider client={queryClient}>
+      <ThemeController />
+      <BrowserRouter>
+        <SessionProvider>
+          <SseCoordinator>
+            <AppRouter />
+          </SseCoordinator>
+        </SessionProvider>
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 }

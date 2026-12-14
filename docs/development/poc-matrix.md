@@ -50,7 +50,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | FLOW-06 | 预算/unknown | M0-06 | NOT_RUN |
 | FLOW-07 | 暂停取消重跑 | M4-02 | NOT_RUN |
 | FLOW-08 | 定时补跑 | M4-03 | NOT_RUN |
-| FLOW-09 | OpenAPI/类型 | M0-05 | NOT_RUN |
+| FLOW-09 | OpenAPI/类型 | M0-05 | PASS（OpenAPI 3.1.1 官方验证、生成类型、真实子集契约测试） |
 | FLOW-10 | API幂等及版本 | M2-05 | NOT_RUN |
 | FLOW-11 | SSE提交顺序 | M0-04 | PASS（事务反序提交、rollback 无游标洞） |
 | FLOW-12 | SSE回放/epoch | M0-04 | PASS（Last-Event-ID、心跳、断线、prune 与恢复世代） |

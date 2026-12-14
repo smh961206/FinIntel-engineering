@@ -1,0 +1,64 @@
+import type { components } from "../api/schema";
+
+type Schemas = components["schemas"];
+
+export const sessionFixture: Schemas["Session"] = {
+  authenticated: true,
+  password_required: false,
+  csrf_token: "test-csrf-token",
+};
+
+export const healthFixture: Schemas["Health"] = {
+  status: "ok",
+  components: [
+    { name: "liveness", status: "ok" },
+    { name: "database", status: "ok" },
+    { name: "runtime", status: "mode:fake,capture:off,paid:off,remote:off" },
+    { name: "business_runtime", status: "ready:fake" },
+  ],
+  at: "2026-12-14T00:00:00Z",
+};
+
+export const taskFixture: Schemas["Task"] = {
+  id: "00000000-0000-4000-8000-000000000101",
+  kind: "runtime.fake",
+  content_id: null,
+  state: "QUEUED",
+  control: "none",
+  reason: null,
+  progress: null,
+  attempt_no: 0,
+  available_at: "2026-12-14T00:00:00Z",
+  updated_at: "2026-12-14T00:00:00Z",
+  revision: 0,
+  result_version_ids: [],
+  result_resource_url: null,
+  missing_inputs: [],
+  cancel_allowed: true,
+};
+
+export const snapshotFixture: Schemas["Snapshot"] = {
+  epoch: "00000000-0000-4000-8000-000000000001",
+  cursor: "10",
+  creators: [],
+  live_sessions: [],
+  active_tasks: [taskFixture],
+  budget: {
+    currency: "CNY",
+    daily_limit: "0.00",
+    monthly_limit: "0.00",
+    day_spent: "0.00",
+    month_spent: "0.00",
+    day_reserved: "0.00",
+    month_reserved: "0.00",
+    revision: 0,
+  },
+  storage: {
+    total_bytes: 0,
+    free_bytes: 0,
+    media_bytes: 0,
+    protected_bytes: 0,
+    state: "not_available_in_m0_04",
+  },
+  unread_notifications: 0,
+};

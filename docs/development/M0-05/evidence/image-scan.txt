@@ -1,0 +1,34 @@
+cd backend && uv run --frozen python -m finintel.security.scan_images --repo-root .. --platform linux/arm64
+    i New version 1.30.0 available (installed version is 1.28.0) at https://github.com/docker/scout-cli
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 203 packages
+    ✓ Provenance obtained from attestation
+    ✗ Detected 14 vulnerable packages with a total of 44 vulnerabilities
+    ✓ Report written to /Users/shenminghui/.codex/worktrees/m0-05-app-shell/FinIntel-engineering/docs/development/supply-chain/reports/image-scans/current/backend-linux-arm64.sarif.json.tmp
+    i New version 1.30.0 available (installed version is 1.28.0) at https://github.com/docker/scout-cli
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 765 packages
+    ✓ Provenance obtained from attestation
+    ✗ Detected 51 vulnerable packages with a total of 223 vulnerabilities
+    ✓ Report written to /Users/shenminghui/.codex/worktrees/m0-05-app-shell/FinIntel-engineering/docs/development/supply-chain/reports/image-scans/current/collector-linux-arm64.sarif.json.tmp
+    i New version 1.30.0 available (installed version is 1.28.0) at https://github.com/docker/scout-cli
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 22 packages
+    ✓ Provenance obtained from attestation
+    ✓ No vulnerable package detected
+    ✓ Report written to /Users/shenminghui/.codex/worktrees/m0-05-app-shell/FinIntel-engineering/docs/development/supply-chain/reports/image-scans/current/web-linux-arm64.sarif.json.tmp
+    i New version 1.30.0 available (installed version is 1.28.0) at https://github.com/docker/scout-cli
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 160 packages
+    ✓ Provenance obtained from attestation
+    ✗ Detected 10 vulnerable packages with a total of 26 vulnerabilities
+    ✓ Report written to /Users/shenminghui/.codex/worktrees/m0-05-app-shell/FinIntel-engineering/docs/development/supply-chain/reports/image-scans/current/maintenance-linux-arm64.sarif.json.tmp
+PASS: scanned 4 images with Docker Scout 1.28.0 for linux/arm64

@@ -10,9 +10,9 @@
       "high": 0,
       "critical": 0
     },
-    "dependencies": 202,
+    "dependencies": 379,
     "devDependencies": 0,
     "optionalDependencies": 0,
-    "totalDependencies": 202
+    "totalDependencies": 379
   }
 }

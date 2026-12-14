@@ -1304,6 +1304,39 @@ def test_http_api_sse_replay_disconnect_prune_and_epoch_reset() -> None:
             assert status == 200
             assert task["id"] == str(task_id)
             assert task["state"] == "QUEUED"
+            status, _, pause_ack = _request_json(
+                port,
+                "POST",
+                f"/api/v1/tasks/{task_id}/pause",
+                headers={
+                    "Idempotency-Key": "pause-http-1",
+                    "X-CSRF-Token": "test-csrf",
+                },
+                body={},
+            )
+            assert status == 200
+            assert pause_ack == {"ok": True}
+            status, _, paused = _request_json(
+                port,
+                "GET",
+                f"/api/v1/tasks/{task_id}",
+            )
+            assert status == 200
+            assert paused["state"] == "WAITING_DEPENDENCY"
+            assert paused["control"] == "paused"
+            status, _, resumed = _request_json(
+                port,
+                "POST",
+                f"/api/v1/tasks/{task_id}/resume",
+                headers={
+                    "Idempotency-Key": "resume-http-1",
+                    "X-CSRF-Token": "test-csrf",
+                },
+                body={},
+            )
+            assert status == 200
+            assert resumed["state"] == "QUEUED"
+            assert resumed["control"] == "none"
             status, _, ack = _request_json(
                 port,
                 "POST",
@@ -1378,6 +1411,13 @@ def test_http_api_sse_replay_disconnect_prune_and_epoch_reset() -> None:
             assert (
                 generated["paths"]["/api/v1/tasks/{id}/cancel"]["post"]["operationId"]
                 == "cancelTask"
+            )
+            assert (
+                generated["paths"]["/api/v1/tasks/{id}/pause"]["post"]["operationId"] == "pauseTask"
+            )
+            assert (
+                generated["paths"]["/api/v1/tasks/{id}/resume"]["post"]["operationId"]
+                == "resumeTask"
             )
             assert generated["paths"]["/api/v1/stream"]["get"]["operationId"] == ("streamEvents")
             write_evidence("sse-protocol.json", observations)

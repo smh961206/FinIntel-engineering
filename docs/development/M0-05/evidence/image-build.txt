@@ -1,0 +1,307 @@
+FININTEL_BUILD_PLATFORM=linux/arm64 ./scripts/build_images.sh
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from backend.Dockerfile
+#1 transferring dockerfile: 3.38kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#2 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#3 ...
+
+#4 [auth] library/ubuntu:pull token for registry-1.docker.io
+#4 DONE 0.0s
+
+#3 [internal] load metadata for docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#3 DONE 1.9s
+
+#5 [internal] load .dockerignore
+#5 transferring context: 245B done
+#5 DONE 0.0s
+
+#6 [runtime-base 1/3] FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#6 resolve docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 0.0s done
+#6 DONE 0.0s
+
+#7 [uv-bin 1/1] FROM ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#7 resolve ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a 0.0s done
+#7 DONE 0.0s
+
+#8 [internal] load build context
+#8 transferring context: 12.74kB 0.0s done
+#8 DONE 0.0s
+
+#9 [backend-builder 2/5] COPY backend/pyproject.toml backend/README.md backend/uv.lock ./
+#9 CACHED
+
+#10 [runtime-base 2/3] RUN --mount=type=cache,target=/var/cache/apt,sharing=locked     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates python3 python3-venv     && rm -rf /var/lib/apt/lists/*     && groupadd -g 10001 finintel     && useradd -u 10001 -g 10001 -m finintel
+#10 CACHED
+
+#11 [runtime-base 3/3] WORKDIR /app
+#11 CACHED
+
+#12 [backend-builder 1/5] COPY --from=uv-bin /uv /uvx /usr/local/bin/
+#12 CACHED
+
+#13 [backend-builder 3/5] RUN uv sync --locked --no-dev --no-install-project
+#13 CACHED
+
+#14 [backend-builder 4/5] COPY backend/ ./
+#14 DONE 0.1s
+
+#15 [backend-builder 5/5] RUN uv sync --locked --no-dev
+#15 0.245 Resolved 98 packages in 8ms
+#15 0.257    Building finintel @ file:///app
+#15 3.772       Built finintel @ file:///app
+#15 3.773 Prepared 1 package in 3.51s
+#15 3.775 Installed 1 package in 1ms
+#15 3.775  + finintel==0.1.0 (from file:///app)
+#15 DONE 3.8s
+
+#11 [runtime-base 3/3] WORKDIR /app
+#11 CACHED
+
+#16 [runtime 1/6] COPY --from=backend-builder /app/.venv ./.venv
+#16 DONE 0.4s
+
+#17 [runtime 2/6] COPY backend/ ./
+#17 DONE 0.0s
+
+#18 [runtime 3/6] COPY config/ /app/config/
+#18 DONE 0.0s
+
+#19 [runtime 4/6] COPY prompts/ /app/prompts/
+#19 DONE 0.0s
+
+#20 [runtime 5/6] COPY schemas/ /app/schemas/
+#20 DONE 0.0s
+
+#21 [runtime 6/6] COPY openapi.yaml /app/openapi.yaml
+#21 DONE 0.0s
+
+#22 exporting to image
+#22 exporting layers
+#22 exporting layers 2.1s done
+#22 exporting manifest sha256:4d1e82db9982c73af13d301f9e5d30aa868c746b3cced96836e91a60b1d88beb done
+#22 exporting config sha256:bd5759d5e9376c54a73c31671b9c6548a8ae3351c79286193bcf9e177e064124 done
+#22 exporting attestation manifest sha256:a99bbb656fd1b61e3df98925ef20a3cf0ef70cf5a54535a46c2a04f324e4058c done
+#22 exporting manifest list sha256:4fc0f1abca0052d5daca70d4c068ef03495e30b80f304d8532d95139822f4ce2 done
+#22 naming to docker.io/library/finintel-backend:linux-arm64 done
+#22 unpacking to docker.io/library/finintel-backend:linux-arm64
+#22 unpacking to docker.io/library/finintel-backend:linux-arm64 0.5s done
+#22 DONE 2.7s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/vga6ufwv9byfy91ic3zqmeup1
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from backend.Dockerfile
+#1 transferring dockerfile: 3.38kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#2 DONE 0.0s
+
+#3 [internal] load metadata for mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+#3 DONE 0.0s
+
+#4 [internal] load .dockerignore
+#4 transferring context: 245B done
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 12.46kB 0.0s done
+#5 DONE 0.0s
+
+#6 [collector-base 1/3] FROM mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0
+#6 resolve mcr.microsoft.com/playwright/python:v1.66.0-noble@sha256:3bf4f79ee1a783259b966e0b6f5ec2275c50090afdcb08b12bb4cc03d53396d0 0.0s done
+#6 DONE 0.0s
+
+#7 [uv-bin 1/1] FROM ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a
+#7 resolve ghcr.io/astral-sh/uv:0.9.27@sha256:143b40f4ab56a780f43377604702107b5a35f83a4453daf1e4be691358718a6a 0.0s done
+#7 DONE 0.0s
+
+#8 [collector-base 2/3] RUN --mount=type=cache,target=/var/cache/apt,sharing=locked     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends ca-certificates ffmpeg     && DEBIAN_FRONTEND=noninteractive apt-get purge -y gstreamer1.0-plugins-bad libgstreamer-plugins-bad1.0-0     && DEBIAN_FRONTEND=noninteractive apt-get autoremove -y     && rm -rf /var/lib/apt/lists/*     && groupadd -g 10001 finintel && useradd -u 10001 -g 10001 -m finintel
+#8 CACHED
+
+#9 [collector-base 3/3] WORKDIR /app
+#9 CACHED
+
+#10 [collector-builder 2/5] COPY backend/pyproject.toml backend/README.md backend/uv.lock ./
+#10 CACHED
+
+#11 [collector-builder 1/5] COPY --from=uv-bin /uv /uvx /usr/local/bin/
+#11 CACHED
+
+#12 [collector-builder 3/5] RUN uv sync --locked --no-dev --no-install-project --extra browser
+#12 CACHED
+
+#13 [collector-builder 4/5] COPY backend/ ./
+#13 DONE 0.1s
+
+#14 [collector-builder 5/5] RUN uv sync --locked --no-dev --extra browser
+#14 0.414 Resolved 98 packages in 13ms
+#14 0.436    Building finintel @ file:///app
+#14 3.911       Built finintel @ file:///app
+#14 3.915 Prepared 1 package in 3.48s
+#14 3.919 Installed 1 package in 3ms
+#14 3.919  + finintel==0.1.0 (from file:///app)
+#14 DONE 4.0s
+
+#9 [collector-base 3/3] WORKDIR /app
+#9 CACHED
+
+#15 [collector 1/7] COPY --from=collector-builder /app/.venv ./.venv
+#15 DONE 0.8s
+
+#16 [collector 2/7] COPY backend/ ./
+#16 DONE 0.0s
+
+#17 [collector 3/7] RUN HOME=/tmp /usr/bin/python3 -m pip uninstall -y pip virtualenv     && rm -rf /usr/local/lib/python3.12/dist-packages/*     && rm -f /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/virtualenv
+#17 0.291 Found existing installation: pip 26.3
+#17 0.310 Uninstalling pip-26.3:
+#17 0.587   Successfully uninstalled pip-26.3
+#17 0.597 Found existing installation: virtualenv 21.15.14
+#17 0.604 Uninstalling virtualenv-21.15.14:
+#17 0.708   Successfully uninstalled virtualenv-21.15.14
+#17 0.712 WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable. It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
+#17 DONE 0.8s
+
+#18 [collector 4/7] COPY config/ /app/config/
+#18 DONE 0.0s
+
+#19 [collector 5/7] COPY prompts/ /app/prompts/
+#19 DONE 0.0s
+
+#20 [collector 6/7] COPY schemas/ /app/schemas/
+#20 DONE 0.0s
+
+#21 [collector 7/7] COPY openapi.yaml /app/openapi.yaml
+#21 DONE 0.0s
+
+#22 exporting to image
+#22 exporting layers
+#22 exporting layers 6.3s done
+#22 exporting manifest sha256:5f5b11781f82dff1aa3934f9570451b8727a547b80bfac463508718651bd88b0 done
+#22 exporting config sha256:138076cceb953226f972136b14617d0d5739c2fcf3c437804ead279553709c2e done
+#22 exporting attestation manifest sha256:a05ba421e7afdc508868e485fce81f4cd079356da36db9267ba96381f6754399 done
+#22 exporting manifest list sha256:b86c13f844a81f9ec08402707389aab0c1cd659792414246d137e079c031464c done
+#22 naming to docker.io/library/finintel-collector:linux-arm64 done
+#22 unpacking to docker.io/library/finintel-collector:linux-arm64
+#22 unpacking to docker.io/library/finintel-collector:linux-arm64 1.0s done
+#22 DONE 7.4s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/uu4k6j88wrkeq2o40bktfumxg
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from web.Dockerfile
+#1 transferring dockerfile: 1.01kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94
+#2 ...
+
+#3 [auth] library/node:pull token for registry-1.docker.io
+#3 DONE 0.0s
+
+#4 [auth] library/alpine:pull token for registry-1.docker.io
+#4 DONE 0.0s
+
+#5 [internal] load metadata for docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#5 ...
+
+#2 [internal] load metadata for docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94
+#2 DONE 1.8s
+
+#5 [internal] load metadata for docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#5 DONE 1.8s
+
+#6 [internal] load .dockerignore
+#6 transferring context: 245B done
+#6 DONE 0.0s
+
+#7 [build 1/7] FROM docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94
+#7 resolve docker.io/library/node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca6d3ea96f16cb30df6187d94 done
+#7 DONE 0.0s
+
+#8 [stage-1 1/5] FROM docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+#8 resolve docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc done
+#8 DONE 0.0s
+
+#9 [internal] load build context
+#9 transferring context: 1.01MB 0.0s done
+#9 DONE 0.0s
+
+#10 [stage-1 4/5] COPY deploy/nginx/default.conf /etc/nginx/conf.d/finintel.conf
+#10 CACHED
+
+#11 [build 5/7] COPY apps/web/ ./
+#11 CACHED
+
+#12 [build 2/7] WORKDIR /app
+#12 CACHED
+
+#13 [build 7/7] RUN pnpm build
+#13 CACHED
+
+#14 [build 3/7] COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
+#14 CACHED
+
+#15 [build 4/7] RUN corepack enable && pnpm install --frozen-lockfile
+#15 CACHED
+
+#16 [build 6/7] COPY openapi.yaml /openapi.yaml
+#16 CACHED
+
+#17 [stage-1 2/5] RUN --mount=type=cache,target=/var/cache/apk,sharing=locked     apk upgrade --no-cache     && addgroup -S -g 101 nginx     && adduser -S -D -H -u 101 -G nginx nginx     && apk add --no-cache 'nginx=1.30.9-r0' ca-certificates     && rm -f /etc/nginx/http.d/default.conf
+#17 CACHED
+
+#18 [stage-1 3/5] COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
+#18 CACHED
+
+#19 [stage-1 5/5] COPY --from=build /app/dist/ /usr/share/nginx/html/
+#19 CACHED
+
+#20 exporting to image
+#20 exporting layers done
+#20 exporting manifest sha256:f2fa192588f04ead9192b57570592bfc621c1d37b7293b3138fec7c4d84c0fb0 done
+#20 exporting config sha256:663d460c53276fef4560bf343b877be7cff3db24a61345f0669af237447dbfac done
+#20 exporting attestation manifest sha256:934fd6fb95083d3832155df95ddd1926426a557042f035f68a09acb0e2a5c59c done
+#20 exporting manifest list sha256:1abe98f38222280feb95895c5d546ee9c779d5579d955c832d2a728aedeb53b9 done
+#20 naming to docker.io/library/finintel-web:linux-arm64 done
+#20 unpacking to docker.io/library/finintel-web:linux-arm64 done
+#20 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/p0ihynzpkj45ohqbg2rimoqiv
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from maintenance.Dockerfile
+#1 transferring dockerfile: 2.13kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 245B done
+#3 DONE 0.0s
+
+#4 [stage-0 1/2] FROM docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+#4 resolve docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 done
+#4 DONE 0.0s
+
+#5 [stage-0 2/2] RUN --mount=type=cache,target=/var/cache/apt,sharing=locked     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y         --no-install-recommends ca-certificates curl gnupg     && install -d /usr/share/postgresql-common/pgdg     && curl --fail --silent --show-error         https://www.postgresql.org/media/keys/ACCC4CF8.asc         -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc     && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main"         > /etc/apt/sources.list.d/pgdg.list     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 update     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y         --no-install-recommends         "postgresql-client-17=17.12-1.pgdg24.04+1"         "postgresql-client-common=297.pgdg24.04+1"         "libpq5=19.0-2.pgdg24.04+1"     && DEBIAN_FRONTEND=noninteractive apt-get purge -y curl gnupg     && DEBIAN_FRONTEND=noninteractive apt-get autoremove -y     && rm -rf /var/lib/apt/lists/*     && groupadd --gid 10001 finintel     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin finintel
+#5 CACHED
+
+#6 exporting to image
+#6 exporting layers done
+#6 exporting manifest sha256:5461f645efcdd787bbb898168454fac042141269bc8a18ce43bd6e0a5e943172 done
+#6 exporting config sha256:d199a509eadba336062bf999c5b829af5589d9e382d72e3af0b771ee41d8dfd0 done
+#6 exporting attestation manifest sha256:e3239881c2843b7aa266ccdf7ad41d221443f23cd67fdc911134047b78864d06 done
+#6 exporting manifest list sha256:026b673e852f1b42c6ed51f53952357227ae7755f95c4fcbf1a6edffb1721974 done
+#6 naming to docker.io/library/finintel-maintenance:linux-arm64 done
+#6 unpacking to docker.io/library/finintel-maintenance:linux-arm64 done
+#6 DONE 0.0s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/9d40xhftcwz6kxfl8qa3febfg
