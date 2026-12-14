@@ -1,0 +1,134 @@
+{
+  "api_latency_ms": 153.7253749993397,
+  "api_redirects": 0,
+  "auth_preflight": {
+    "auth_check_redirects": 0,
+    "auth_verified_by": "official_web_nav_api",
+    "credential_values_logged": false,
+    "identity_label": "股债汇三杀",
+    "platform": "bilibili",
+    "platform_creator_id": "260295435",
+    "status": "VALID"
+  },
+  "binding_state": "VERIFIED",
+  "canonical_url": "https://live.bilibili.com/545068",
+  "completed_at": "2026-12-14T06:00:15.915618+00:00",
+  "live_url": "https://live.bilibili.com/545068",
+  "platform": "bilibili",
+  "platform_code": 0,
+  "profile": {
+    "expected_uid": "8739477",
+    "final_route": "https://space.bilibili.com/8739477",
+    "live_room_url": "https://live.bilibili.com/545068",
+    "network": {
+      "auxiliary_requests": 7,
+      "browser_resources": 78,
+      "business_requests": 34,
+      "json_capture_errors": {},
+      "json_routes": {
+        "https://api.bilibili.com/x/kv-frontend/namespace/data": 7,
+        "https://api.bilibili.com/x/polymer/web-space/home/seasons_series": 1,
+        "https://api.bilibili.com/x/relation/stat": 1,
+        "https://api.bilibili.com/x/space/bangumi/follow/list": 1,
+        "https://api.bilibili.com/x/space/coin/video": 1,
+        "https://api.bilibili.com/x/space/like/video": 1,
+        "https://api.bilibili.com/x/space/masterpiece": 1,
+        "https://api.bilibili.com/x/space/navnum": 1,
+        "https://api.bilibili.com/x/space/notice": 1,
+        "https://api.bilibili.com/x/space/reservation": 1,
+        "https://api.bilibili.com/x/space/setting": 1,
+        "https://api.bilibili.com/x/space/upstat": 1,
+        "https://api.bilibili.com/x/space/v2/myinfo": 1,
+        "https://api.bilibili.com/x/space/wbi/acc/info": 1,
+        "https://api.bilibili.com/x/space/wbi/acc/relation": 1,
+        "https://api.bilibili.com/x/space/wbi/arc/search": 1,
+        "https://api.bilibili.com/x/space/wbi/article": 1,
+        "https://api.bilibili.com/x/v3/fav/folder/created/list": 1,
+        "https://api.bilibili.com/x/vip/ads/materials": 2,
+        "https://api.bilibili.com/x/web-interface/dynamic/entrance": 1,
+        "https://api.bilibili.com/x/web-interface/nav": 1,
+        "https://api.bilibili.com/x/web-interface/wbi/search/default": 1,
+        "https://api.bilibili.com/x/web-show/wbi/res/locs": 1,
+        "https://api.vc.bilibili.com/link_setting/v1/link_setting/get": 1,
+        "https://api.vc.bilibili.com/session_svr/v1/session_svr/single_unread": 1,
+        "https://api.vc.bilibili.com/x/im/web/msgfeed/unread": 1,
+        "https://i1.hdslb.com/bfs/polaris_web_conf/polaris/webcnf/event.cnf": 1,
+        "https://i1.hdslb.com/bfs/svg-next/BDC/arrow_expand_line/v4.json": 1,
+        "https://le3-api.game.bilibili.com/pc/game/entrance/notify": 1,
+        "https://passport.bilibili.com/x/passport-login/web/cookie/info": 1
+      },
+      "media_requests": 0,
+      "request_hosts": {
+        "api.bilibili.com": 30,
+        "api.vc.bilibili.com": 3,
+        "data.bilibili.com": 4,
+        "i0.hdslb.com": 3,
+        "i1.hdslb.com": 44,
+        "le3-api.game.bilibili.com": 1,
+        "message.bilibili.com": 1,
+        "passport.bilibili.com": 1,
+        "s1.hdslb.com": 24,
+        "space.bilibili.com": 1
+      },
+      "responses_by_status": {
+        "200": 112
+      }
+    },
+    "profile_live_hint": {
+      "evidence_kind": "SPACE_PROFILE_HINT_REQUIRES_ROOM_CONFIRMATION",
+      "room_id": "545068",
+      "state": "UNKNOWN",
+      "title": "德云色 韩服暴力炸十点组排"
+    },
+    "request_telemetry": {
+      "approval_reference": "cap02-user-20261214-1358",
+      "host_allowlist": null,
+      "request_limits": null
+    },
+    "room_id_requires_api_uid_recheck": true,
+    "target_url": "https://space.bilibili.com/8739477"
+  },
+  "provider_state": "LIVE",
+  "remote_media_urls_logged": false,
+  "request_telemetry": {
+    "approval_reference": "cap02-user-20261214-1358",
+    "host_allowlist": null,
+    "request_limits": null
+  },
+  "requested_room_id": 545068,
+  "room": {
+    "binding_state": "VERIFIED",
+    "encrypted": false,
+    "is_hidden": false,
+    "is_locked": false,
+    "live_status": 1,
+    "pwd_verified": true,
+    "room_id": 545068,
+    "room_id_aliases": [
+      "7777",
+      "545068"
+    ],
+    "room_id_source": "AUTO",
+    "short_id": 7777,
+    "uid": "8739477"
+  },
+  "room_id": 545068,
+  "room_id_aliases": [
+    "7777",
+    "545068"
+  ],
+  "room_id_source": "AUTO",
+  "session": {
+    "auth_source": "QR_SCAN",
+    "initial_state_status": "MISSING",
+    "qr_scan_used": true,
+    "state_reused": false
+  },
+  "short_id": 7777,
+  "status": "ROOM_RESOLVED",
+  "target_uid_recheck": {
+    "actual_uid": "8739477",
+    "expected_uid": "8739477",
+    "matches": true
+  }
+}

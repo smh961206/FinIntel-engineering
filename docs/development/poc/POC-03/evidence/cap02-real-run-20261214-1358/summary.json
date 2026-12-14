@@ -1,0 +1,65 @@
+{
+  "task": "POC-03",
+  "acceptance": "CAP-02",
+  "approval_reference": "cap02-user-20261214-1358",
+  "authorization": {
+    "starts_at": "2026-12-14T13:58:03+08:00",
+    "ends_at": "2026-12-14T15:58:03+08:00"
+  },
+  "platform_access": "read_only",
+  "temporary_credentials_deleted": true,
+  "qr_in_chat_or_log": false,
+  "remote_media_urls_logged": false,
+  "media_retention_hours": 24,
+  "media_root": "/tmp/finintel-poc03-cap02-20261214-1358.hm28c5",
+  "bilibili": {
+    "binding_state": "VERIFIED",
+    "room_id": 545068,
+    "target_uid": "8739477",
+    "room_uid": "8739477",
+    "uid_matches": true,
+    "provider_state": "LIVE",
+    "flv": {
+      "status": "PASS",
+      "elapsed_s": 301.72185967799305,
+      "video_segments": 6,
+      "full_60s_video_segments": 5,
+      "tail_video_duration_s": 0.678,
+      "spool_segments": 51,
+      "audio_tasks": 11,
+      "source_host": "d1--cn-gotcha04.bilivideo.com",
+      "source_capture": {
+        "size_bytes": 36708180,
+        "sha256": "540bac89ef7060897669afc2e7381763439aaa43f6281bbd101e2998f667131d"
+      },
+      "checks_passed": true
+    },
+    "hls": {
+      "status": "PASS",
+      "elapsed_s": 303.98626472300384,
+      "video_segments": 6,
+      "full_60s_video_segments": 5,
+      "tail_video_duration_s": 9.131,
+      "spool_segments": 52,
+      "audio_tasks": 11,
+      "hls_playlist_requests": 91,
+      "hls_resources": 104,
+      "source_host": "d1--cn-gotcha104.bilivideo.com",
+      "source_capture": {
+        "size_bytes": 38946819,
+        "sha256": "da09d159356aba2716b1e06c0887a2c12d826ab4dec2fe4e030b8ea6e815e317"
+      },
+      "checks_passed": true
+    }
+  },
+  "douyin": {
+    "login_attempt": "QR_SCAN_COMPLETED_THEN_PROFILE_OPENED",
+    "binding_state": "UNRESOLVED",
+    "provider_state": "UNKNOWN",
+    "error_code": "NO_ROOM",
+    "error_message": "Douyin creator profile did not expose an active live room",
+    "recording_started": false,
+    "media_bytes": 0
+  },
+  "status": "PARTIAL_PASS_BILIBILI_FLV_HLS_DOUYIN_NOT_LIVE"
+}

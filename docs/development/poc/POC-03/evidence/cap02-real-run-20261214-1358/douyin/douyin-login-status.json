@@ -1,0 +1,7 @@
+{
+  "observed_at": "2026-12-14T06:13:45.330897+00:00",
+  "platform": "douyin",
+  "qr_in_chat_or_log": false,
+  "qr_local_path": "/output/douyin-qr.png",
+  "status": "WAITING_FOR_QR_SCAN"
+}

@@ -497,3 +497,23 @@ Stage B3 离线执行器已接入加密 Storage State，并在输出中记录固
 - CAP-01 后续复测已完成用户主动撤销与重新授权：两平台旧 Web 会话均返回
   `AUTH_EXPIRED`，`bind` 保持 `UNKNOWN`，重新扫码后恢复 `VALID`。脱敏证据见
   `evidence/cap01-real-run-20261214-1159/`。真实 403 仍归 CAP-11/AT-018。
+
+## 16. 2026-12-14 CAP-02 直播取流与录制复测
+
+用户以 `cap02-user-20261214-1358` 授权 `2026-12-14 13:58～15:58` 对指定 B站和抖音
+主页执行只读直播身份校验、取流与录制。脱敏证据见
+`evidence/cap02-real-run-20261214-1358/`。
+
+| 路径 | 状态 | 录制时长 | 视频分片 | Spool | PCM16 音频 |
+|---|---|---:|---:|---:|---:|
+| B站 FLV | PASS | 301.72s | 6（5×60s+0.678s） | 51 | 11 |
+| B站 HLS | PASS | 303.99s | 6（5×60s+9.131s） | 52 | 11 |
+| 抖音 `web/enter` HLS | NOT_LIVE / UNKNOWN | 0s | 0 | 0 | 0 |
+
+- B站自动绑定标准房间号 `545068`，目标 UID `8739477` 与房间 UID 一致。
+- FLV 和 HLS 均完成单上游 loopback 中继、60 秒关键帧边界分段、全分片解码和
+  16 kHz 单声道 PCM16 音频提取；两条路径均未记录远端媒体 URL。
+- HLS 共经过 91 次清单请求和 104 个资源请求，全部为本地 loopback 连接。
+- 抖音扫码后目标主页未暴露正在直播的房间，执行器返回 `NO_ROOM`，
+  `binding_state=UNRESOLVED`、`provider_state=UNKNOWN`；未开始录制，也未伪造成功。
+- 临时二维码、AES-GCM Storage State 和密钥已删除；媒体保留 24 小时。

@@ -416,6 +416,38 @@ tasks:
         - Douyin FLV redirect timed out twice; HLS candidate passed.
         - Real cookie expiry, platform revocation and permission denial remain untested without an independent revocable identity.
         - Bilibili article detail and Douyin image-text/article samples remain incomplete; platform subtitle probing was removed by ADR-019.
+    real_run_20261214_1358_cap02:
+      status: partial_pass_bilibili_flv_hls_douyin_not_live
+      approval_reference: cap02-user-20261214-1358
+      authorization_valid_from: 2026-12-14T13:58:03+08:00
+      authorization_valid_until: 2026-12-14T15:58:03+08:00
+      evidence:
+        - docs/development/poc/POC-03/evidence/cap02-authorization-20261214-1358.md
+        - docs/development/poc/POC-03/evidence/cap02-real-run-20261214-1358/README.md
+        - docs/development/poc/POC-03/evidence/cap02-real-run-20261214-1358/summary.json
+      bilibili:
+        binding_state: VERIFIED
+        room_id: 545068
+        target_uid: "8739477"
+        uid_matches: true
+        provider_state: LIVE
+        flv: pass_301_72s_6_video_segments_51_spool_11_audio
+        hls: pass_303_99s_6_video_segments_52_spool_11_audio
+        hls_playlist_requests: 91
+        hls_resources: 104
+      douyin:
+        login_attempt: qr_scan_completed_then_profile_opened
+        binding_state: UNRESOLVED
+        provider_state: UNKNOWN
+        error_code: NO_ROOM
+        recording_started: false
+      data_disposition:
+        temporary_credentials_deleted: true
+        qr_in_chat_or_log: false
+        remote_media_urls_logged: false
+        media_retention_hours: 24
+        media_root: /tmp/finintel-poc03-cap02-20261214-1358.hm28c5
+      limitation: Douyin target profile did not expose an active live room during the authorized window.
     stage_b3:
       status: real_run_passed_prior_design_adr022_adr024_revalidation_pending
       scope: bilibili_parts_pagination_douyin_image_text_article_incremental_auth_failure

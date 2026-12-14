@@ -1,0 +1,14 @@
+{
+  "binding_state": "UNRESOLVED",
+  "completed_at": "2026-12-14T06:15:07.166652+00:00",
+  "error": {
+    "code": "NO_ROOM",
+    "message": "Douyin creator profile did not expose an active live room",
+    "retry_after_s": null,
+    "retryable": false,
+    "trace_id": null
+  },
+  "platform": "douyin",
+  "provider_state": "UNKNOWN",
+  "status": "BLOCKED_OR_FAILED"
+}
