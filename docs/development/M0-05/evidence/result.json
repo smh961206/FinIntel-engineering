@@ -18,23 +18,24 @@
         "Failed to load resource: the server responded with a status of 403 (Forbidden)"
       ],
       "failed_requests": [
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=101: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=101: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/tasks?limit=25: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/tasks/fb33338d-4dd7-4fdd-8304-8a1004e32b6c/attempts?limit=100: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=101: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=130: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=135: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=135: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18083/api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159: net::ERR_ABORTED"
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=101: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=101: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks?limit=25: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks/34fb1d38-f184-45ad-aa51-8f6a8e2aba43: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks/34fb1d38-f184-45ad-aa51-8f6a8e2aba43/attempts?limit=100: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=101: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=130: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=135: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=135: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=62b97b73-bcdf-4c87-bdaa-ef81d12794c5&after=159: net::ERR_ABORTED"
       ],
       "page_errors": []
     },
@@ -51,36 +52,36 @@
     },
     "epoch_reset_snapshot_recovery": {
       "new_epoch_source_count": 1,
-      "old_epoch": "98c4b419-1e5a-418d-925e-21ef8b36bd59",
+      "old_epoch": "7f3989a7-f2d6-4a9a-bd67-bd978c03f67b",
       "reconnected_with_new_epoch": true,
       "stream_count": 14,
       "trace": [
         {
           "type": "created",
-          "url": "/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159"
+          "url": "/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159"
         },
         {
           "type": "open",
-          "url": "/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159"
+          "url": "/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159"
         },
         {
           "data": "{\"reason\":\"epoch_changed\",\"snapshot_url\":\"/api/v1/snapshot\"}",
           "type": "reset",
-          "url": "/api/v1/stream?epoch=98c4b419-1e5a-418d-925e-21ef8b36bd59&after=159"
+          "url": "/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159"
         },
         {
           "type": "created",
-          "url": "/api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159"
+          "url": "/api/v1/stream?epoch=62b97b73-bcdf-4c87-bdaa-ef81d12794c5&after=159"
         },
         {
           "type": "open",
-          "url": "/api/v1/stream?epoch=b3773e8c-7ab3-45ef-9a47-7e5528bfdaa5&after=159"
+          "url": "/api/v1/stream?epoch=62b97b73-bcdf-4c87-bdaa-ef81d12794c5&after=159"
         }
       ]
     },
     "fake_task_outbox_worker_realtime": {
       "final_state": "SUCCESS",
-      "task_id": "fb33338d-4dd7-4fdd-8304-8a1004e32b6c"
+      "task_id": "34fb1d38-f184-45ad-aa51-8f6a8e2aba43"
     },
     "login_session_recovery": {
       "httponly_cookie": true,

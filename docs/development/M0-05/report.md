@@ -169,3 +169,18 @@ Coordinator、总览与任务中心真实数据接入，以及真实浏览器 Pl
 - Vite 对 774 KB（gzip 约 157 KB）的主 chunk 发出非阻断大小警告；主要来自
   CSP 安全的预编译 32-topic 事件校验器，后续可按路由/校验器拆包优化。
 - M1-M4 业务接口、真实平台、真实 AI、真实金融数据均未调用。
+
+## 13. 主线合并复验
+
+2026-12-14 将 `codex/m0-05-app-shell` 合入包含后续 POC-03 收口的当前主线后，
+重新执行了合并态检查：
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 统一离线门禁 | `make check` | PASS；后端 45 passed / 21 个真实 PG 用例跳过，前端 9 passed；OpenAPI 官方校验、生成类型漂移、构建通过 |
+| 真实 Compose 全链路 | `FININTEL_PLAYWRIGHT_CHROMIUM='<chromium-1255-path>' make test-compose` | PASS；PG17、迁移/恢复、Nginx、Session/CSRF、M0-04 SSE、M0-05 Playwright 全部通过 |
+
+首次调用 `make test-compose` 时未传 Chromium 显式路径，Playwright 1.66 按缺省值
+查找未安装的 headless shell 1259 并失败。使用 `environment.yaml` 已记录的 Chromium
+1255 覆盖 `FININTEL_PLAYWRIGHT_CHROMIUM` 后复验通过；未下载替代浏览器，也未跳过
+完整浏览器场景。本次复验刷新了浏览器证据、截图及 M0-03/M0-04 生成证据。
