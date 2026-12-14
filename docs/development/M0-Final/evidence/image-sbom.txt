@@ -1,0 +1,24 @@
+FININTEL_BUILD_PLATFORM=linux/arm64 ./scripts/generate_image_sbom.sh
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 207 packages
+    ✓ Provenance obtained from attestation
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 769 packages
+    ✓ Provenance obtained from attestation
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 22 packages
+    ✓ Provenance obtained from attestation
+    ...Storing image for indexing
+    ✓ Image stored for indexing
+    ...Indexing
+    ✓ Indexed 160 packages
+    ✓ Provenance obtained from attestation
+    ...Pulling
+    ✓ Pulled
+PASS: image CycloneDX SBOMs generated for linux/arm64

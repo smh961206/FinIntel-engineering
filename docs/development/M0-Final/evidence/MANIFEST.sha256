@@ -1,3 +1,7 @@
-598e3d8fe6117d54d8cf8f6689661c55329b19243a026e572cc3f77af9fea505  docs/development/M0-Final/report.md
+ec11b9d7173bcf1a2b353aa6e7071ba19e1d3f0dfea0b42d3cc24e8e8dc7d4a4  docs/development/M0-Final/report.md
 3f98b5c5a5ba19aba3373e18f6e3792ceaa546f3d09f2009eccab568bfcbbb5d  docs/development/M0-Final/evidence/make-check.txt
-574c5287744756514421cb5c6721266f0b12984083e8f62306e08f8e8eca0f79  docs/development/M0-Final/evidence/summary.json
+bf9528be6c6ea6b275affeca65eca9e71cbd96fb8c757a0a9a8aff2a1c21a9a7  docs/development/M0-Final/evidence/summary.json
+03933b12a11dffe6f3507b4b6accc59579b15e6c77787c94b77b6a00e2ba6d45  docs/development/M0-Final/evidence/supply-chain.txt
+a01356f3f882daba6dd4060fc365a8310d5581ccc05e43f241864808e79aae6a  docs/development/M0-Final/evidence/image-sbom.txt
+ebde8988650c789f45c1c62814a71e88734d819c93b181f52985862c70ca08b7  docs/development/M0-Final/evidence/scan-images.txt
+e1e45c37eec945b9bde9582809f8e0a1d0369d2dd2026e8655e7fa1a82daebc4  docs/development/M0-Final/evidence/security-gate.txt

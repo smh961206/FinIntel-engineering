@@ -135,9 +135,9 @@ db healthy
 
 | 镜像 | 实际镜像 ID | 大小（bytes） | Critical | High | Medium | Low |
 |---|---|---:|---:|---:|---:|---:|
-| backend | `sha256:c9c92560…77978` | 391050319 | 0 | 0 | 56 | 5 |
-| collector | `sha256:02c02067…5936` | 3949118621 | 0 | 0 | 221 | 15 |
-| web | `sha256:3ab14731…b280f7a` | 23918286 | 0 | 0 | 0 | 0 |
+| backend | `sha256:be120765…dec` | 394104154 | 0 | 0 | 56 | 5 |
+| collector | `sha256:4b024a99…f1a` | 3952147113 | 0 | 0 | 221 | 15 |
+| web | `sha256:e70ba8c5…5f5f` | 23925944 | 0 | 0 | 0 | 0 |
 | maintenance | `sha256:e7d69946…a148` | 283719754 | 0 | 0 | 21 | 3 |
 
 完整 digest、基础镜像多架构 manifest/子 digest 和未验证范围见
@@ -161,8 +161,9 @@ db healthy
 
 四组离线契约均包含在 `make check`。AMD64 未实际运行。
 
-2026-12-14 最终合并态重跑时，镜像构建由 `make test-compose` 完成，但供应链审计与
-Security Gate 未在该合并态重跑；上表对应已记录的基线证据，发布前仍需重新扫描。
+2026-12-14 最终合并态重跑时，镜像构建由 `make test-compose` 完成，并重新执行了
+`make supply-chain`、`make image-sbom`、`make scan-images` 与 `make security-gate`；
+上表和对应报告均为该合并态结果。
 
 ## 9. M0-04 最终集成状态
 

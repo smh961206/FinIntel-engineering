@@ -54,5 +54,6 @@ exit=0
 - Browser-to-Fake-Agent success、budget-exhausted、unknown-cost：passed
 
 说明
-- 当前合并态已重跑 Compose E2E 并构建四镜像；供应链审计与镜像扫描未在本次合并态重跑。
+- 当前合并态已重跑 Compose E2E 并构建四镜像，且 `make supply-chain`、`make image-sbom`、
+  `make scan-images`、`make security-gate` 均通过；四镜像 0 Critical/0 High，无例外/VEX。
 - 未调用真实 DeepSeek、平台、金融数据或付费接口。

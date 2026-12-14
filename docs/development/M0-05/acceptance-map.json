@@ -103,10 +103,10 @@
       ],
       "page_errors": 0
     },
-    "supply_chain": "baseline_passed_not_rerun_after_current_merge",
+    "supply_chain": "passed_on_final_merge_state",
     "images": "passed_linux_arm64_four_images",
     "security_gate": {
-      "status": "baseline_passed_not_rerun_after_current_merge",
+      "status": "passed_on_final_merge_state",
       "critical": 0,
       "high": 0,
       "proposed_exceptions": 0,

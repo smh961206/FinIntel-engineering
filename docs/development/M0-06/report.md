@@ -188,8 +188,8 @@ Playwright 的浏览器→Fake Agent 联合 E2E，覆盖成功结算、预算等
 - Fake Tool 的金融返回全部标记 synthetic；真实金融、搜索和网页抓取属于 POC-07。
 - 本轮未实现 M1 直播分析、M2 作品分析或 M3 完整财经业务；未增加对应 UI/API。
 - 未执行 linux/amd64、72 小时 soak、真实盘满/网络断线或生产备份恢复。
-- 当前合并态已重跑 Compose E2E 并构建四镜像；供应链审计与镜像扫描的通过证据早于本次
-  合并，发布前仍须按原门禁重新执行。
+- 当前合并态已重跑 Compose E2E、供应链审计、源码与镜像 SBOM、完整镜像扫描及
+  Security Gate；四镜像为 0 Critical/0 High，且未使用例外或 VEX 豁免。
 
 ## 8. 下一未阻塞任务
 

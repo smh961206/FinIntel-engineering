@@ -42,6 +42,30 @@
         "log": "docs/development/M0-05/evidence/e2e.log"
       },
       "log": "docs/development/M0-03/evidence/compose-gate.txt"
+    },
+    "make_supply_chain": {
+      "exit_code": 0,
+      "result": "dependency audit has no known vulnerabilities; license policy and source SBOM passed",
+      "log": "docs/development/M0-Final/evidence/supply-chain.txt"
+    },
+    "make_image_sbom": {
+      "exit_code": 0,
+      "result": "CycloneDX SBOMs generated for four linux/arm64 images",
+      "log": "docs/development/M0-Final/evidence/image-sbom.txt"
+    },
+    "make_scan_images": {
+      "exit_code": 0,
+      "result": "Docker Scout 1.28.0 produced unfiltered SARIF for four linux/arm64 images",
+      "log": "docs/development/M0-Final/evidence/scan-images.txt"
+    },
+    "make_security_gate": {
+      "exit_code": 0,
+      "result": "four linux/arm64 images cleared; backend 0/0, collector 0/0, web 0/0, maintenance 0/0 Critical/High",
+      "proposed_exceptions": 0,
+      "approved_exceptions_used": 0,
+      "vex_statements_applied": 0,
+      "log": "docs/development/M0-Final/evidence/security-gate.txt",
+      "result_file": "docs/development/supply-chain/reports/security-gate-result.json"
     }
   },
   "external_calls": {
@@ -51,8 +75,6 @@
     "paid_api": false
   },
   "not_rerun": [
-    "make supply-chain after this merge",
-    "make scan-images and make security-gate after this merge",
     "linux/amd64",
     "remote CI",
     "72-hour soak"

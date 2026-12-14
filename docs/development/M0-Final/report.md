@@ -55,6 +55,7 @@ Fake-only `POST /api/v1/fake/ai-tasks` 仍要求正式 Session、CSRF 与 `Idemp
 - POC-04 真实 DeepSeek 能力、质量、账单和限流，POC-07 真实搜索/金融数据，以及
   M1～M4 业务均未因本次集成通过。
 - linux/amd64、远程 CI 和 72 小时运行未执行。
-- 本次真实 Compose 已重新构建四个 linux/arm64 镜像；供应链审计、完整镜像扫描和
-  Security Gate 未在最终合并态重跑，发布前必须重新执行。
+- 最终合并态已重跑供应链审计、许可证与 SBOM、四个 linux/arm64 镜像的 CycloneDX SBOM、
+  完整 Docker Scout 扫描和 Security Gate；审计无已知漏洞，四镜像均为 0 Critical/0 High，
+  未使用例外或 VEX 豁免。
 - 无新增 Alembic Revision；回滚为撤销本次合并/移植提交，不涉及生产数据迁移。
