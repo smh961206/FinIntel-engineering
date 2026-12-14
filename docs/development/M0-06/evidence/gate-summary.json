@@ -1,0 +1,32 @@
+{
+  "task": "M0-06",
+  "status": "passed",
+  "commands": {
+    "targeted_unit": {
+      "command": "uv run --frozen pytest -q tests/test_ai_runtime.py",
+      "exit_code": 0,
+      "result": "6 passed"
+    },
+    "real_postgresql_gate": {
+      "command": "FININTEL_PSQL=/opt/homebrew/opt/libpq@17/bin/psql ./scripts/m006_gate.sh",
+      "exit_code": 0,
+      "result": "22 passed in 1.56s; PG17 migration, grants and Procrastinate schema verified"
+    },
+    "full_quality_gate": {
+      "command": "make check",
+      "exit_code": 0,
+      "result": "backend 51 passed, 25 integration skips without DSN; web 9 passed; build and contracts passed"
+    }
+  },
+  "security": {
+    "real_provider_network_access": false,
+    "real_credentials_used": false,
+    "secret_values_logged": false,
+    "external_transaction_held_across_io": false
+  },
+  "data_disposition": {
+    "database_container_removed": true,
+    "database_network_removed": true,
+    "named_data_volume_created": false
+  }
+}

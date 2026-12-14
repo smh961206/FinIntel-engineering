@@ -183,7 +183,7 @@ tasks:
   - FLOW-06
   - AT-015
   approval: offline
-  status: not_started
+  status: passed
 - id: M1-01
   title: 博主与双平台授权
   depends_on:

@@ -1,5 +1,5 @@
-version: '2.19'
-note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-05 passed on linux/arm64; M0-05 adds the formal frontend shell, generated OpenAPI client, Session and browser-native SSE plus real Compose Playwright E2E. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
+version: '2.20'
+note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64; M0-05 adds the formal frontend shell, generated OpenAPI client, Session and browser-native SSE plus real Compose Playwright E2E. M0-06 adds the Fake provider, trusted prompt compilation and publication CAS, schema/reference/semantic validation, and real PostgreSQL budget settlement and unknown reconciliation. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -1506,8 +1506,40 @@ tasks:
       - Playwright 1.66.0 ran with the preinstalled Chromium headless shell build 1255 through an explicit executable override.
       - linux/amd64, remote CI and 72-hour soak were not run.
   M0-06:
-    status: not_started
-    evidence: []
+    status: passed
+    evidence:
+      - backend/src/finintel/ai/__init__.py
+      - backend/src/finintel/ai/models.py
+      - backend/src/finintel/ai/providers.py
+      - backend/src/finintel/ai/prompting.py
+      - backend/src/finintel/ai/validation.py
+      - backend/src/finintel/ai/budget.py
+      - backend/src/finintel/db/invariants.py
+      - backend/tests/test_ai_runtime.py
+      - backend/tests/integration/test_ai_runtime_integration.py
+      - scripts/m006_gate.sh
+      - docs/development/M0-06/acceptance-map.json
+      - docs/development/M0-06/environment.yaml
+      - docs/development/M0-06/report.md
+      - docs/development/M0-06/evidence/gate-summary.json
+      - docs/development/M0-06/evidence/runtime-integration.txt
+      - docs/development/M0-06/evidence/MANIFEST.sha256
+    acceptance:
+      AI-04: passed_deterministic_compile_draft_revision_lock_and_publish_cas
+      AI-05: passed_json_schema_reference_report_and_transcript_edit_semantics
+      AI-12: passed_known_settlement_unknown_hold_and_usage_ledger_reconciliation
+      DB-09: passed_real_pg17_50_concurrent_no_oversell
+      FLOW-06: passed_unknown_no_retry_and_explicit_reconciliation
+      AT-015: passed_fake_provider_budget_wait_isolated_from_capture
+    verification:
+      targeted_unit: passed_6
+      real_postgresql_gate: passed_22
+      full_check: passed_backend_51_25_skipped_web_9
+      migration: no_new_revision_reused_m003_0001
+    limitations:
+      - No real DeepSeek account, protocol, billing, rate limit, latency or output-quality validation was performed.
+      - Prompt IDE, approval workflow, sample A/B and rollback UI remain M3-01.
+      - Provider-side cross-process quota enforcement and long-running fairness remain later runtime gates.
   M1-01:
     status: not_started
     evidence: []

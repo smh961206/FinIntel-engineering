@@ -1,0 +1,25 @@
+task: M0-06
+date: '2026-12-14'
+host:
+  os: macOS 26.7.3
+  architecture: arm64
+  python: 3.12.12
+  uv: 0.9.27
+database:
+  engine: PostgreSQL 17
+  image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+  migration_revision: m003_0001
+  business_tables: 82
+queue:
+  executor: Procrastinate 3.12.0
+  schema: procrastinate
+provider:
+  mode: fake
+  real_network_access: false
+  paid_calls: false
+scope:
+  - deterministic Fake provider
+  - prompt compilation and PostgreSQL publication CAS
+  - JSON Schema and host semantic validation
+  - real PostgreSQL day/month budget reservation and usage ledger
+  - disposable local DB and loopback only

@@ -1,0 +1,91 @@
+{
+  "task": "M0-06",
+  "status": "passed",
+  "scope": "offline_fake_provider_and_real_postgresql_foundation",
+  "acceptance": {
+    "AI-04": {
+      "status": "passed",
+      "evidence": [
+        "backend/src/finintel/ai/prompting.py",
+        "backend/tests/test_ai_runtime.py",
+        "backend/tests/integration/test_ai_runtime_integration.py"
+      ],
+      "assertions": [
+        "trusted layers and task template compile deterministically",
+        "untrusted payload remains in the data message",
+        "draft revisions are unique under template lock",
+        "stale expected published revision cannot overwrite the winner"
+      ]
+    },
+    "AI-05": {
+      "status": "passed",
+      "evidence": [
+        "backend/src/finintel/ai/validation.py",
+        "backend/tests/test_ai_runtime.py"
+      ],
+      "assertions": [
+        "JSON Schema 2020-12 validation",
+        "duplicate JSON keys rejected",
+        "unknown host references rejected",
+        "creator statements require anchors and verified facts require evidence",
+        "transcript edits replay exactly to corrected text"
+      ]
+    },
+    "AI-12": {
+      "status": "passed",
+      "evidence": [
+        "backend/src/finintel/ai/budget.py",
+        "backend/src/finintel/db/invariants.py",
+        "backend/tests/integration/test_ai_runtime_integration.py"
+      ],
+      "assertions": [
+        "known usage settles reserved budget into immutable ledger rows",
+        "unknown provider outcome remains held and is not retried",
+        "unknown usage is reconciled explicitly with actual cost"
+      ]
+    },
+    "DB-09": {
+      "status": "passed",
+      "evidence": [
+        "backend/src/finintel/db/invariants.py",
+        "backend/tests/integration/test_ai_runtime_integration.py"
+      ],
+      "assertions": [
+        "50 concurrent reservations against limit 7 admit exactly 7",
+        "day and month reserved amounts remain equal to 7",
+        "no oversell occurred"
+      ]
+    },
+    "FLOW-06": {
+      "status": "passed",
+      "evidence": [
+        "backend/src/finintel/ai/budget.py",
+        "backend/tests/integration/test_ai_runtime_integration.py"
+      ],
+      "assertions": [
+        "sent result unknown becomes reservation state unknown",
+        "reserved amount stays held",
+        "provider is called once and not blindly retried",
+        "reconciliation releases the hold and records actual spend"
+      ]
+    },
+    "AT-015": {
+      "status": "passed_for_fake_provider_scope",
+      "evidence": [
+        "backend/src/finintel/ai/budget.py",
+        "backend/tests/integration/test_ai_runtime_integration.py"
+      ],
+      "assertions": [
+        "budget exhaustion moves only the paid task to WAITING_BUDGET",
+        "the provider is not invoked",
+        "an independent capture task can still reach SUCCESS"
+      ]
+    }
+  },
+  "not_completion_gates": [
+    "real DeepSeek account, pricing, rate limit, latency and billed usage",
+    "real ASR/OCR/Vision quality",
+    "prompt IDE, test comparison and rollback UI",
+    "long-running provider concurrency and provider-side quota fairness"
+  ]
+}

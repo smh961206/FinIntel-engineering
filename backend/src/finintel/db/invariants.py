@@ -15,6 +15,7 @@ from finintel.db.models import (
     DomainEvent,
     EventCursor,
     Task,
+    UsageLedger,
     UsageReservation,
     WorkflowBarrier,
     WorkflowBarrierMember,
@@ -112,6 +113,166 @@ async def release_unsubmitted_reservation(
     reservation.state = "released"
 
 
+async def release_not_sent_reservation(
+    session: AsyncSession,
+    reservation_id: uuid.UUID,
+) -> UsageReservation:
+    """Release a request only after the provider confirms it was not sent."""
+    reservation = await session.scalar(
+        select(UsageReservation).where(UsageReservation.id == reservation_id).with_for_update()
+    )
+    if reservation is None:
+        raise LookupError("reservation does not exist")
+    if reservation.state == "released":
+        return reservation
+    if reservation.state not in {"reserved", "submitted"}:
+        raise ValueError("only an unsent request can be released")
+    day = await session.scalar(
+        select(BudgetPeriod).where(BudgetPeriod.id == reservation.day_budget_id).with_for_update()
+    )
+    month = await session.scalar(
+        select(BudgetPeriod).where(BudgetPeriod.id == reservation.month_budget_id).with_for_update()
+    )
+    if day is None or month is None:
+        raise RuntimeError("reservation budget period missing")
+    if (
+        day.reserved_amount < reservation.estimated_amount
+        or month.reserved_amount < reservation.estimated_amount
+    ):
+        raise RuntimeError("reservation amount is not fully held")
+    day.reserved_amount -= reservation.estimated_amount
+    month.reserved_amount -= reservation.estimated_amount
+    reservation.state = "released"
+    return reservation
+
+
+async def mark_reservation_submitted(
+    session: AsyncSession,
+    reservation_id: uuid.UUID,
+) -> UsageReservation:
+    """Record that the external request is about to be sent.
+
+    The caller commits this transition before performing network I/O. An
+    already-submitted reservation is returned unchanged so transport retries
+    cannot double-submit the local accounting transition.
+    """
+    reservation = await session.scalar(
+        select(UsageReservation).where(UsageReservation.id == reservation_id).with_for_update()
+    )
+    if reservation is None:
+        raise LookupError("reservation does not exist")
+    if reservation.state == "submitted":
+        return reservation
+    if reservation.state != "reserved":
+        raise ValueError("only a reserved request can be submitted")
+    reservation.state = "submitted"
+    return reservation
+
+
+async def mark_reservation_unknown(
+    session: AsyncSession,
+    reservation_id: uuid.UUID,
+) -> UsageReservation:
+    """Hold the reserved amount when a sent request has an unknown result."""
+    reservation = await session.scalar(
+        select(UsageReservation).where(UsageReservation.id == reservation_id).with_for_update()
+    )
+    if reservation is None:
+        raise LookupError("reservation does not exist")
+    if reservation.state == "unknown":
+        return reservation
+    if reservation.state not in {"reserved", "submitted"}:
+        raise ValueError("only reserved or submitted usage can become unknown")
+    reservation.state = "unknown"
+    return reservation
+
+
+async def settle_reservation(
+    session: AsyncSession,
+    reservation_id: uuid.UUID,
+    *,
+    actual_amount: Decimal,
+    entry_key: str,
+    provider: str,
+    native_amount: Decimal,
+    native_currency: str,
+    budget_currency: str,
+    fx_rate: Decimal,
+    pricing_snapshot: dict[str, object],
+    usage: dict[str, object],
+    quality: str,
+    provider_request_id: str | None = None,
+) -> UsageLedger:
+    """Settle a submitted or unknown request exactly once from known usage.
+
+    Reserved amounts are held through the unknown state. Settlement releases
+    the estimate and records actual spend in one short transaction.
+    """
+    if actual_amount < 0 or native_amount < 0:
+        raise ValueError("settled amounts cannot be negative")
+    if fx_rate <= 0:
+        raise ValueError("fx rate must be positive")
+    if quality not in {"estimated", "reported", "reconciled"}:
+        raise ValueError("invalid ledger quality")
+    if not entry_key.strip() or not provider.strip():
+        raise ValueError("ledger entry key and provider are required")
+
+    existing = await session.scalar(select(UsageLedger).where(UsageLedger.entry_key == entry_key))
+    if existing is not None:
+        if existing.reservation_id != reservation_id:
+            raise ValueError("ledger entry key belongs to another reservation")
+        return existing
+
+    reservation = await session.scalar(
+        select(UsageReservation).where(UsageReservation.id == reservation_id).with_for_update()
+    )
+    if reservation is None:
+        raise LookupError("reservation does not exist")
+    if reservation.state == "settled":
+        raise RuntimeError("settled reservation is missing its ledger entry")
+    if reservation.state not in {"submitted", "unknown"}:
+        raise ValueError("only submitted or unknown usage can be settled")
+
+    day = await session.scalar(
+        select(BudgetPeriod).where(BudgetPeriod.id == reservation.day_budget_id).with_for_update()
+    )
+    month = await session.scalar(
+        select(BudgetPeriod).where(BudgetPeriod.id == reservation.month_budget_id).with_for_update()
+    )
+    if day is None or month is None:
+        raise RuntimeError("reservation budget period missing")
+    if day.currency != budget_currency or month.currency != budget_currency:
+        raise ValueError("settlement currency does not match reservation budgets")
+    if (
+        day.reserved_amount < reservation.estimated_amount
+        or month.reserved_amount < reservation.estimated_amount
+    ):
+        raise RuntimeError("reservation amount is not fully held")
+
+    day.reserved_amount -= reservation.estimated_amount
+    month.reserved_amount -= reservation.estimated_amount
+    day.spent_amount += actual_amount
+    month.spent_amount += actual_amount
+    reservation.state = "settled"
+    ledger = UsageLedger(
+        reservation_id=reservation.id,
+        entry_key=entry_key,
+        provider_request_id=provider_request_id,
+        provider=provider,
+        native_amount=native_amount,
+        native_currency=native_currency,
+        budget_amount=actual_amount,
+        budget_currency=budget_currency,
+        fx_rate=fx_rate,
+        pricing_snapshot=pricing_snapshot,
+        usage=usage,
+        quality=quality,
+    )
+    session.add(ledger)
+    await session.flush()
+    return ledger
+
+
 async def append_domain_event(
     session: AsyncSession,
     *,
@@ -207,7 +368,11 @@ __all__ = [
     "TERMINAL_TASK_STATES",
     "append_domain_event",
     "barrier_can_release",
+    "mark_reservation_submitted",
+    "mark_reservation_unknown",
+    "release_not_sent_reservation",
     "release_unsubmitted_reservation",
     "reserve_budget",
+    "settle_reservation",
     "task_and_outbox",
 ]
