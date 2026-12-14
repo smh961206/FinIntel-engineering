@@ -16,7 +16,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | CAP-10 | 媒体清理 | M2-04 | NOT_RUN（含Spool容量/高水位/磁盘写满） |
 | CAP-11 | 采集安全 | POC-03 | PASS（平台Storage State作用域、规范直链校验、Chromium受控出口代理、本地HTTP/HTTPS DNS重绑定、凭证脱敏、恶意媒体及403失败关闭通过；既有真实主动撤销通过；短链按ADR-033不支持；linux/amd64 QEMU、当前目标机器和双平台真实浏览器后台网络通过，媒体落盘0；长期压力归CAP-12/M5） |
 | CAP-12 | 72小时 | M5-03 | NOT_RUN（POC-01仅合成短时） |
-| DB-01 | DDL/迁移 | POC-02, M0-02 | NOT_RUN |
+| DB-01 | DDL/迁移 | POC-02, M0-02 | PASS（POC-02 真实 PG17 执行 DDL/扩展与 bridge Alembic；M0-02 完成正式 ORM、分阶段迁移及真实数据库不变量验证） |
 | DB-02 | 双平台身份 | M1-01 | NOT_RUN |
 | DB-03 | 并发归并 | POC-05, M2-02 | NOT_RUN |
 | DB-04 | 版本冲突 | M2-05 | NOT_RUN |
@@ -42,7 +42,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | AI-12 | 预算对账 | M0-06 | NOT_RUN |
 | AI-13 | 5路全链路/迟到日报 | M3-04, M5-03 | NOT_RUN |
 | AI-14 | A/B真实评测 | M3-01 | NOT_RUN |
-| FLOW-01 | PG/队列迁移 | POC-02, M0-02 | NOT_RUN |
+| FLOW-01 | PG/队列迁移 | POC-02, M0-02 | PASS（POC-02 验证空库 PG17、pgvector、pg_trgm 与 Procrastinate schema；M0-02 验证正式 Alembic 和失败恢复流程） |
 | FLOW-02 | Outbox故障窗口 | POC-02, M0-04 | PASS（T1 前/后、defer 后标记前、job 丢失四窗口） |
 | FLOW-03 | Lease/Fence | POC-02, M0-04 | PASS（真实 Worker SIGKILL、租约过期、旧结果拒绝） |
 | FLOW-04 | 实时隔离 | POC-04, M1-03 | NOT_RUN |
@@ -75,7 +75,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | DEP-05 | AMD64及ARM64构建 | M5-03 | NOT_RUN（POC-01仅实际运行linux/arm64） |
 | DEP-06 | 5路/72h资源与性能 | M5-03 | NOT_RUN（含Spool长期背压、磁盘写满） |
 | DEP-07 | 最终发布核对 | M5-04 | NOT_RUN |
-| QUEUE-01 | Procrastinate可靠执行/并发/事务/恢复；失败走ADR评估备选 | POC-02 | NOT_RUN |
+| QUEUE-01 | Procrastinate可靠执行/并发/事务/恢复；失败走ADR评估备选 | POC-02 | PASS（Procrastinate 3.12.0 真实 Worker 覆盖队列隔离、并发、优先级、持久延期、heartbeat、事务投递、崩溃恢复和旧结果拒绝；业务 lease/fence/Outbox 仍由产品运行时执行） |
 | EMBED-01 | BGE-small-zh-v1.5候选评测，词汇/数字/CPU/版本/检索召回 | POC-06 | NOT_RUN |
 
 POC-01/CAP-03/04/06 的通过范围仅为合成媒体及 linux/arm64 容器，不代表真实平台协议、AMD64、磁盘写满、Spool 长期背压或 72 小时验证通过。
