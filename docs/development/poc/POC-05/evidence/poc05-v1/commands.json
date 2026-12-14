@@ -1,0 +1,13 @@
+{
+  "checks": [
+    "cd poc/POC-05",
+    "uv lock --check",
+    "uv run --offline ruff check finintel_poc05 tests",
+    "uv run --offline ruff format --check finintel_poc05 tests",
+    "uv run --offline mypy",
+    "uv run --offline pytest -q"
+  ],
+  "full_gate": [
+    "./scripts/poc05_run.sh /tmp/finintel-poc05-run"
+  ]
+}

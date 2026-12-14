@@ -1,0 +1,540 @@
+{
+  "decision": "No approximate threshold is approved for automatic merge.",
+  "observations": {
+    "bgm_added": {
+      "audio_match_ratio": {
+        "max": 0.875,
+        "median": 0.85,
+        "min": 0.85
+      },
+      "audio_mean_cosine": {
+        "max": 0.851034,
+        "median": 0.823977,
+        "min": 0.823672
+      },
+      "count": 3,
+      "visual_match_ratio": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "visual_median_hamming": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      }
+    },
+    "chart_added": {
+      "audio_match_ratio": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "audio_mean_cosine": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "count": 3,
+      "visual_match_ratio": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "visual_median_hamming": {
+        "max": 16.0,
+        "median": 15.0,
+        "min": 14.0
+      }
+    },
+    "clip": {
+      "audio_match_ratio": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "audio_mean_cosine": {
+        "max": 0.999968,
+        "median": 0.999426,
+        "min": 0.997481
+      },
+      "count": 3,
+      "visual_match_ratio": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "visual_median_hamming": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      }
+    },
+    "different_topic": {
+      "audio_match_ratio": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "audio_mean_cosine": {
+        "max": 0.00324,
+        "median": 0.001913,
+        "min": 0.000708
+      },
+      "count": 3,
+      "visual_match_ratio": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "visual_median_hamming": {
+        "max": 24.0,
+        "median": 21.0,
+        "min": 16.0
+      }
+    },
+    "exact_copy": {
+      "audio_match_ratio": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "audio_mean_cosine": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "count": 3,
+      "visual_match_ratio": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "visual_median_hamming": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      }
+    },
+    "reencoded": {
+      "audio_match_ratio": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 0.975
+      },
+      "audio_mean_cosine": {
+        "max": 0.99993,
+        "median": 0.999885,
+        "min": 0.991716
+      },
+      "count": 3,
+      "visual_match_ratio": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "visual_median_hamming": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      }
+    },
+    "subtitle_added": {
+      "audio_match_ratio": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "audio_mean_cosine": {
+        "max": 1.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "count": 3,
+      "visual_match_ratio": {
+        "max": 0.7,
+        "median": 0.7,
+        "min": 0.6
+      },
+      "visual_median_hamming": {
+        "max": 8.0,
+        "median": 8.0,
+        "min": 7.0
+      }
+    }
+  },
+  "sweep": {
+    "auto_path_excluded_labels": [
+      "exact_copy",
+      "image_pixel_reencode"
+    ],
+    "grid": [
+      {
+        "audio_cosine_min": 0.7,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 3,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.666667,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.5
+      },
+      {
+        "audio_cosine_min": 0.7,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 3,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.666667,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.6
+      },
+      {
+        "audio_cosine_min": 0.7,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 2,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.75,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.7
+      },
+      {
+        "audio_cosine_min": 0.7,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 0,
+        "false_positive_labels": [],
+        "positive_count": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.8
+      },
+      {
+        "audio_cosine_min": 0.7,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 0,
+        "false_positive_labels": [],
+        "positive_count": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.9
+      },
+      {
+        "audio_cosine_min": 0.8,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 3,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.666667,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.5
+      },
+      {
+        "audio_cosine_min": 0.8,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 3,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.666667,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.6
+      },
+      {
+        "audio_cosine_min": 0.8,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 2,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.75,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.7
+      },
+      {
+        "audio_cosine_min": 0.8,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 0,
+        "false_positive_labels": [],
+        "positive_count": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.8
+      },
+      {
+        "audio_cosine_min": 0.8,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 0,
+        "false_positive_labels": [],
+        "positive_count": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.9
+      },
+      {
+        "audio_cosine_min": 0.85,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 3,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.666667,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.5
+      },
+      {
+        "audio_cosine_min": 0.85,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 3,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.666667,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.6
+      },
+      {
+        "audio_cosine_min": 0.85,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 2,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.75,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.7
+      },
+      {
+        "audio_cosine_min": 0.85,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 0,
+        "false_positive_labels": [],
+        "positive_count": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.8
+      },
+      {
+        "audio_cosine_min": 0.85,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 0,
+        "false_positive_labels": [],
+        "positive_count": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.9
+      },
+      {
+        "audio_cosine_min": 0.9,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 3,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.666667,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.5
+      },
+      {
+        "audio_cosine_min": 0.9,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 3,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.666667,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.6
+      },
+      {
+        "audio_cosine_min": 0.9,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 2,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.75,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.7
+      },
+      {
+        "audio_cosine_min": 0.9,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 0,
+        "false_positive_labels": [],
+        "positive_count": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.8
+      },
+      {
+        "audio_cosine_min": 0.9,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 0,
+        "false_positive_labels": [],
+        "positive_count": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.9
+      },
+      {
+        "audio_cosine_min": 0.95,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 3,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.666667,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.5
+      },
+      {
+        "audio_cosine_min": 0.95,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 3,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.666667,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.6
+      },
+      {
+        "audio_cosine_min": 0.95,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 2,
+        "false_positive_labels": [
+          "subtitle_added",
+          "subtitle_added"
+        ],
+        "positive_count": 6,
+        "precision": 0.75,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.7
+      },
+      {
+        "audio_cosine_min": 0.95,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 0,
+        "false_positive_labels": [],
+        "positive_count": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.8
+      },
+      {
+        "audio_cosine_min": 0.95,
+        "audio_frame_cosine_min": 0.9,
+        "false_positive": 0,
+        "false_positive_labels": [],
+        "positive_count": 6,
+        "precision": 1.0,
+        "recall": 1.0,
+        "true_positive": 6,
+        "visual_hamming_max": 8,
+        "visual_match_ratio_min": 0.9
+      }
+    ],
+    "negative_labels": [
+      "bgm_added",
+      "chart_added",
+      "different_topic",
+      "subtitle_added"
+    ],
+    "positive_labels": [
+      "clip",
+      "reencoded"
+    ],
+    "status": "observation_only_pending_human_review"
+  }
+}

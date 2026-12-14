@@ -1,0 +1,170 @@
+{
+  "cpu_model": "Apple M2",
+  "database": {
+    "chunks": 10000,
+    "database_size_bytes": 92411571,
+    "embeddings": 10000,
+    "extensions": {
+      "pg_trgm": "1.6",
+      "vector": "1.0.0"
+    },
+    "relation_sizes": {
+      "chunks": 27557888,
+      "chunks_pkey": 335872,
+      "embedding_models": 65536,
+      "embedding_models_id_dimensions_key": 16384,
+      "embedding_models_model_key_key": 16384,
+      "embedding_models_pkey": 16384,
+      "embeddings": 56590336,
+      "embeddings_pkey": 516096,
+      "ix_poc06_chunks_body_trgm": 6438912,
+      "ix_poc06_chunks_creator_time": 196608,
+      "ix_poc06_chunks_exact_tokens": 352256,
+      "ix_poc06_chunks_platform_time": 155648,
+      "ix_poc06_chunks_search_vector": 5849088,
+      "ix_poc06_embeddings_model": 81920,
+      "ix_poc06_hnsw_512": 27295744
+    },
+    "settings": {
+      "jit": "on",
+      "max_parallel_workers": 8,
+      "random_page_cost": 4.0,
+      "server_version": "17.12 (Debian 17.12-1.pgdg13+1)",
+      "server_version_num": 170012,
+      "shared_buffers": "128MB",
+      "work_mem": "4MB"
+    }
+  },
+  "database_after_hnsw": {
+    "chunks": 10000,
+    "database_size_bytes": 92411571,
+    "embeddings": 10000,
+    "extensions": {
+      "pg_trgm": "1.6",
+      "vector": "1.0.0"
+    },
+    "relation_sizes": {
+      "chunks": 27557888,
+      "chunks_pkey": 335872,
+      "embedding_models": 65536,
+      "embedding_models_id_dimensions_key": 16384,
+      "embedding_models_model_key_key": 16384,
+      "embedding_models_pkey": 16384,
+      "embeddings": 56590336,
+      "embeddings_pkey": 516096,
+      "ix_poc06_chunks_body_trgm": 6438912,
+      "ix_poc06_chunks_creator_time": 196608,
+      "ix_poc06_chunks_exact_tokens": 352256,
+      "ix_poc06_chunks_platform_time": 155648,
+      "ix_poc06_chunks_search_vector": 5849088,
+      "ix_poc06_embeddings_model": 81920,
+      "ix_poc06_hnsw_512": 27295744
+    },
+    "settings": {
+      "jit": "on",
+      "max_parallel_workers": 8,
+      "random_page_cost": 4.0,
+      "server_version": "17.12 (Debian 17.12-1.pgdg13+1)",
+      "server_version_num": 170012,
+      "shared_buffers": "128MB",
+      "work_mem": "4MB"
+    }
+  },
+  "database_before_hnsw": {
+    "chunks": 10000,
+    "database_size_bytes": 65214131,
+    "embeddings": 10000,
+    "extensions": {
+      "pg_trgm": "1.6",
+      "vector": "1.0.0"
+    },
+    "relation_sizes": {
+      "chunks": 27500544,
+      "chunks_pkey": 335872,
+      "embedding_models": 65536,
+      "embedding_models_id_dimensions_key": 16384,
+      "embedding_models_model_key_key": 16384,
+      "embedding_models_pkey": 16384,
+      "embeddings": 29474816,
+      "embeddings_pkey": 516096,
+      "ix_poc06_chunks_body_trgm": 6438912,
+      "ix_poc06_chunks_creator_time": 196608,
+      "ix_poc06_chunks_exact_tokens": 303104,
+      "ix_poc06_chunks_platform_time": 155648,
+      "ix_poc06_chunks_search_vector": 5849088,
+      "ix_poc06_embeddings_model": 81920
+    },
+    "settings": {
+      "jit": "on",
+      "max_parallel_workers": 8,
+      "random_page_cost": 4.0,
+      "server_version": "17.12 (Debian 17.12-1.pgdg13+1)",
+      "server_version_num": 170012,
+      "shared_buffers": "128MB",
+      "work_mem": "4MB"
+    }
+  },
+  "database_load_seconds": 2.7428,
+  "embedding_run": {
+    "batch_size": 64,
+    "chunks": 10000,
+    "chunks_per_second": 280.743,
+    "dimensions": 512,
+    "model_load_seconds": 2.9756,
+    "non_finite_values": 0,
+    "normalized_rows_checked": 10000,
+    "rss_after_embedding_bytes": 419594240,
+    "rss_after_model_load_bytes": 379060224,
+    "seconds": 35.6198,
+    "threads": 4
+  },
+  "generated_at": "2026-12-14T11:57:28.846499+00:00",
+  "logical_cpu_count": 8,
+  "machine": "arm64",
+  "memory_total_bytes": 17179869184,
+  "model": {
+    "dimensions": 512,
+    "file_sha256": {
+      "1_Pooling/config.json": "aaa8861589f80c961a03cc86c7eeaef7605c1676b9ab55329d33a304738769c6",
+      "config.json": "3853a7979202c348751b753e36f579c41d8da7d36af617d3d907e1fc9b441f2a",
+      "model.safetensors": "354763b9b1357bc9c44f62c6be2276321081ed2567773608c0d0785b61d5a026",
+      "modules.json": "84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf",
+      "sentence_bert_config.json": "84e39fda68ccbff05bfa723ae9c0e70e23e2ec373b76e0f8c6e71af72a693cbf",
+      "special_tokens_map.json": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3",
+      "tokenizer.json": "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26",
+      "tokenizer_config.json": "e6f3b96db926a37d4039995fbf5ad17de158dfb8f6343d607e4dbaad18d75f5a",
+      "vocab.txt": "45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c"
+    },
+    "license": "MIT",
+    "license_source": "https://huggingface.co/BAAI/bge-small-zh-v1.5/blob/7999e1d3359715c523056ef9478215996d62a620/README.md",
+    "model_dir": "/Users/shenminghui/FinIntel-engineering/poc/POC-06/models/bge-small-zh-v1.5",
+    "model_key": "BAAI/bge-small-zh-v1.5@354763b9b1357bc9",
+    "normalize_embeddings": true,
+    "pooling": "cls",
+    "query_instruction": "为这个句子生成表示以用于检索相关文章：",
+    "repo_id": "BAAI/bge-small-zh-v1.5",
+    "retrieved_on": "2026-12-14",
+    "revision": "7999e1d3359715c523056ef9478215996d62a620"
+  },
+  "network_or_paid_calls": 0,
+  "packages": {
+    "huggingface-hub": "1.33.0",
+    "jieba": "0.42.1",
+    "numpy": "2.5.5",
+    "pgvector": "0.5.1",
+    "psutil": "7.2.2",
+    "psycopg": "3.3.10",
+    "torch": "2.15.0",
+    "transformers": "5.24.1"
+  },
+  "peak_rss_platform_value": 906493952,
+  "physical_cpu_count": 8,
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "process_peak_rss_bytes": 906493952,
+  "process_rss_after_embedding_bytes": 419594240,
+  "process_rss_bytes": 171458560,
+  "processor": "arm",
+  "python": "3.12.12",
+  "schema": "finintel.poc06.environment.v1",
+  "torch_threads": 4
+}

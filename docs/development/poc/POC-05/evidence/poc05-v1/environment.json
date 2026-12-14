@@ -1,0 +1,17 @@
+{
+  "cpu_count": 8,
+  "data_origin": "fully synthetic locally generated signals and charts",
+  "docker_compose_file": "poc/POC-05/compose.yaml",
+  "docker_server": "29.10.1 arm64",
+  "external_service_calls": 0,
+  "ffmpeg": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "ffprobe": "ffprobe version 9.1 Copyright (c) 2007-2026 the FFmpeg developers",
+  "git_commit": "857563f181c3fa3e4bd95ab092368d9bda24d1ee",
+  "machine": "arm64",
+  "paid_model_calls": 0,
+  "platform": "macOS-26.7.3-arm64-arm-64bit",
+  "postgres_image": "pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061",
+  "processor": "arm",
+  "psycopg": "3.3.10",
+  "python": "3.12.12"
+}

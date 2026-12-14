@@ -1,0 +1,190 @@
+{
+  "artifact_media_retained": false,
+  "checks": [
+    {
+      "detail": "automatic reuse is allowed only for verified exact canonical content",
+      "name": "no_automatic_false_merge",
+      "passed": true
+    },
+    {
+      "detail": "expected_auto=4",
+      "name": "exact_safe_paths_auto_reuse",
+      "passed": true
+    },
+    {
+      "detail": "all lossy reencodes and clips must remain candidate/review only",
+      "name": "reencoded_and_clip_require_review",
+      "passed": true
+    },
+    {
+      "detail": "exact audio plus changed visuals must not merge content",
+      "name": "visual_delta_reuses_audio_only",
+      "passed": true
+    },
+    {
+      "detail": "decisions=['CANDIDATE_REVIEW', 'CANDIDATE_REVIEW', 'CANDIDATE_REVIEW']",
+      "name": "background_music_never_auto_merges",
+      "passed": true
+    },
+    {
+      "detail": "decisions=['DISTINCT', 'DISTINCT', 'DISTINCT']",
+      "name": "different_topics_not_merged",
+      "passed": true
+    },
+    {
+      "detail": "same unordered image set in reversed order must not auto merge",
+      "name": "image_order_is_semantic",
+      "passed": true
+    },
+    {
+      "detail": "pairs=50 observed_overlap=50",
+      "name": "phase1_50_groups_started_concurrently",
+      "passed": true
+    },
+    {
+      "detail": "groups=25",
+      "name": "phase1_exact_groups_auto_merged_once",
+      "passed": true
+    },
+    {
+      "detail": "groups=25",
+      "name": "phase1_approximate_groups_not_auto_merged",
+      "passed": true
+    },
+    {
+      "detail": "pairs=25 observed_overlap=25",
+      "name": "phase2_25_confirm_races_serialized",
+      "passed": true
+    },
+    {
+      "detail": "review groups must have exactly one confirmed merge and one logical stage set",
+      "name": "phase2_each_confirmed_review_merged_once",
+      "passed": true
+    },
+    {
+      "detail": "resolved=100/100",
+      "name": "old_references_resolve_after_merge",
+      "passed": true
+    },
+    {
+      "detail": "pairs=20 observed_overlap=20",
+      "name": "phase3_20_split_races_serialized",
+      "passed": true
+    },
+    {
+      "detail": "groups=20",
+      "name": "phase3_split_restores_both_contents_once",
+      "passed": true
+    },
+    {
+      "detail": "groups=30",
+      "name": "phase3_unsplit_groups_remain_merged",
+      "passed": true
+    },
+    {
+      "detail": "duplicate_groups=0 intents=150 reuses=150",
+      "name": "no_duplicate_logical_stage_intent",
+      "passed": true
+    },
+    {
+      "detail": "active=2 stage_counts={'asr': {'intent_count': 1, 'reuse_count': 2}, 'summary': {'intent_count': 2, 'reuse_count': 2}, 'vision': {'intent_count': 2, 'reuse_count': 2}}",
+      "name": "same_audio_visual_delta_reuses_only_asr",
+      "passed": true
+    }
+  ],
+  "completed_at_utc": "2026-12-14T11:35:09.110352+00:00",
+  "database": {
+    "race_evidence": {
+      "phase1_overlap_groups": 50,
+      "phase2_overlap_groups": 25,
+      "phase3_overlap_groups": 20
+    },
+    "scenario": {
+      "discovery_attempts": 100,
+      "exact_auto_groups": 25,
+      "groups": 50,
+      "remaining_merged_groups": 30,
+      "review_confirmation_attempts": 50,
+      "review_then_confirm_groups": 25,
+      "split_attempts": 40,
+      "split_groups": 20
+    },
+    "server": {
+      "database": "poc05",
+      "max_connections": "200",
+      "postgresql_version": "17.12 (Debian 17.12-1.pgdg13+1)"
+    },
+    "status": "passed",
+    "timings_seconds": {
+      "phase1_discovery_50_groups": 0.294276,
+      "phase2_confirm_25_groups": 0.128307,
+      "phase3_split_20_groups": 0.083641
+    }
+  },
+  "elapsed_seconds": 10.352,
+  "media": {
+    "checks": [
+      {
+        "detail": "automatic reuse is allowed only for verified exact canonical content",
+        "name": "no_automatic_false_merge",
+        "passed": true
+      },
+      {
+        "detail": "expected_auto=4",
+        "name": "exact_safe_paths_auto_reuse",
+        "passed": true
+      },
+      {
+        "detail": "all lossy reencodes and clips must remain candidate/review only",
+        "name": "reencoded_and_clip_require_review",
+        "passed": true
+      },
+      {
+        "detail": "exact audio plus changed visuals must not merge content",
+        "name": "visual_delta_reuses_audio_only",
+        "passed": true
+      },
+      {
+        "detail": "decisions=['CANDIDATE_REVIEW', 'CANDIDATE_REVIEW', 'CANDIDATE_REVIEW']",
+        "name": "background_music_never_auto_merges",
+        "passed": true
+      },
+      {
+        "detail": "decisions=['DISTINCT', 'DISTINCT', 'DISTINCT']",
+        "name": "different_topics_not_merged",
+        "passed": true
+      },
+      {
+        "detail": "same unordered image set in reversed order must not auto merge",
+        "name": "image_order_is_semantic",
+        "passed": true
+      }
+    ],
+    "metrics": {
+      "auto_merge": {
+        "expected": 4,
+        "false_positive": 0,
+        "precision": 1.0,
+        "predicted": 4,
+        "recall": 1.0,
+        "true_positive": 4
+      },
+      "decision_mismatches": [],
+      "full_duplicate_candidate": {
+        "expected": 10,
+        "false_positive": 4,
+        "precision": 0.714286,
+        "recall": 1.0,
+        "true_positive": 10
+      },
+      "pair_count": 23
+    },
+    "status": "passed",
+    "threshold_status": "observation_only_pending_human_review"
+  },
+  "scope": "offline synthetic media and disposable local PostgreSQL 17",
+  "started_at_utc": "2026-12-14T11:34:58.758749+00:00",
+  "status": "passed",
+  "task_id": "POC-05",
+  "threshold_policy": "pending human review; approximate thresholds do not auto merge"
+}

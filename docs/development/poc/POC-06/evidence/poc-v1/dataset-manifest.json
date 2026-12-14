@@ -1,0 +1,20 @@
+{
+  "chunk_count": 10000,
+  "duplicate_publication_pairs": 8,
+  "filler_chunks": 9942,
+  "logical_content_count": 9992,
+  "query_count": 96,
+  "query_kinds": {
+    "cross_blogger": 12,
+    "exact_code": 24,
+    "filter_as_of": 12,
+    "number": 16,
+    "paraphrase": 24,
+    "policy_term": 8
+  },
+  "schema": "finintel.poc06.synthetic-dataset.v1",
+  "seed_chunks": 58,
+  "sha256": "19d1b373b7331d2b8b62ab8aaec6915a048a62cdd19ac87102e99f230e9b8e9b",
+  "source_publication_count": 10000,
+  "synthetic_only": true
+}

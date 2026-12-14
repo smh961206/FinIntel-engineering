@@ -1,0 +1,3216 @@
+{
+  "audio_only_visual_delta": {
+    "active_contents": 2,
+    "case": "same_exact_audio_with_visual_delta",
+    "merged_contents": 0,
+    "passed": true,
+    "stage_counts": {
+      "asr": {
+        "intent_count": 1,
+        "reuse_count": 2
+      },
+      "summary": {
+        "intent_count": 2,
+        "reuse_count": 2
+      },
+      "vision": {
+        "intent_count": 2,
+        "reuse_count": 2
+      }
+    }
+  },
+  "checks": [
+    {
+      "detail": "pairs=50 observed_overlap=50",
+      "name": "phase1_50_groups_started_concurrently",
+      "passed": true
+    },
+    {
+      "detail": "groups=25",
+      "name": "phase1_exact_groups_auto_merged_once",
+      "passed": true
+    },
+    {
+      "detail": "groups=25",
+      "name": "phase1_approximate_groups_not_auto_merged",
+      "passed": true
+    },
+    {
+      "detail": "pairs=25 observed_overlap=25",
+      "name": "phase2_25_confirm_races_serialized",
+      "passed": true
+    },
+    {
+      "detail": "review groups must have exactly one confirmed merge and one logical stage set",
+      "name": "phase2_each_confirmed_review_merged_once",
+      "passed": true
+    },
+    {
+      "detail": "resolved=100/100",
+      "name": "old_references_resolve_after_merge",
+      "passed": true
+    },
+    {
+      "detail": "pairs=20 observed_overlap=20",
+      "name": "phase3_20_split_races_serialized",
+      "passed": true
+    },
+    {
+      "detail": "groups=20",
+      "name": "phase3_split_restores_both_contents_once",
+      "passed": true
+    },
+    {
+      "detail": "groups=30",
+      "name": "phase3_unsplit_groups_remain_merged",
+      "passed": true
+    },
+    {
+      "detail": "duplicate_groups=0 intents=150 reuses=150",
+      "name": "no_duplicate_logical_stage_intent",
+      "passed": true
+    },
+    {
+      "detail": "active=2 stage_counts={'asr': {'intent_count': 1, 'reuse_count': 2}, 'summary': {'intent_count': 2, 'reuse_count': 2}, 'vision': {'intent_count': 2, 'reuse_count': 2}}",
+      "name": "same_audio_visual_delta_reuses_only_asr",
+      "passed": true
+    }
+  ],
+  "phase1_group_snapshots": [
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 0,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 1,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 2,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 3,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 4,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 5,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 6,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 7,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 8,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 9,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 10,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 11,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 12,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 13,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 14,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 15,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 16,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 17,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 18,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 19,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 20,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 21,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 22,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 23,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 24,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 25,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 26,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 27,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 28,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 29,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 30,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 31,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 32,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 33,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 34,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 35,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 36,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 37,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 38,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 39,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 40,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 41,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 42,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 43,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 44,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 45,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 46,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 47,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 48,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 49,
+      "merge_operations": [],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "PENDING"
+      ],
+      "stage_intent_count": 0,
+      "stage_reuse_count": 0
+    }
+  ],
+  "phase2_group_snapshots": [
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 0,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 1,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 2,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 3,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 4,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 5,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 6,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 7,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 8,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 9,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 10,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 11,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 12,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 13,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 14,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 15,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 16,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 17,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 18,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 19,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 20,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 21,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 22,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 23,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 24,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 25,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 26,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 27,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 28,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 29,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 30,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 31,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 32,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 33,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 34,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 35,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 36,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 37,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 38,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 39,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 40,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 41,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 42,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 43,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 44,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 45,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 46,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 47,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 48,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 49,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    }
+  ],
+  "phase3_group_snapshots": [
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 0,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 1,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 2,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 3,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 4,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 5,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 6,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 7,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 8,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 9,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 10,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 11,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 12,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 13,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 14,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 15,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 16,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 17,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 18,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 2,
+      "content_rows": 2,
+      "distinct_publication_contents": 2,
+      "distinct_resolved_external_refs": 2,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 19,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        },
+        {
+          "actor": "poc05-review-split",
+          "operation": "split"
+        }
+      ],
+      "merged_contents": 0,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 20,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 21,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 22,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 23,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 24,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 25,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 26,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 27,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 28,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 29,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 30,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 31,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 32,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 33,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 34,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 35,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 36,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 37,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 38,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 39,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 40,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 41,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 42,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 43,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 44,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 45,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 46,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 47,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": true,
+      "external_refs": 2,
+      "index": 48,
+      "merge_operations": [
+        {
+          "actor": "poc05-policy-exact",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    },
+    {
+      "active_contents": 1,
+      "content_rows": 2,
+      "distinct_publication_contents": 1,
+      "distinct_resolved_external_refs": 1,
+      "exact_group": false,
+      "external_refs": 2,
+      "index": 49,
+      "merge_operations": [
+        {
+          "actor": "poc05-review-confirmed",
+          "operation": "merge"
+        }
+      ],
+      "merged_contents": 1,
+      "resolved_external_refs": 2,
+      "reviews": [
+        "CONFIRMED"
+      ],
+      "stage_intent_count": 3,
+      "stage_reuse_count": 3
+    }
+  ],
+  "race_evidence": {
+    "phase1_overlap_groups": 50,
+    "phase2_overlap_groups": 25,
+    "phase3_overlap_groups": 20
+  },
+  "scenario": {
+    "discovery_attempts": 100,
+    "exact_auto_groups": 25,
+    "groups": 50,
+    "remaining_merged_groups": 30,
+    "review_confirmation_attempts": 50,
+    "review_then_confirm_groups": 25,
+    "split_attempts": 40,
+    "split_groups": 20
+  },
+  "server": {
+    "database": "poc05",
+    "max_connections": "200",
+    "postgresql_version": "17.12 (Debian 17.12-1.pgdg13+1)"
+  },
+  "status": "passed",
+  "timings_seconds": {
+    "phase1_discovery_50_groups": 0.294276,
+    "phase2_confirm_25_groups": 0.128307,
+    "phase3_split_20_groups": 0.083641
+  }
+}

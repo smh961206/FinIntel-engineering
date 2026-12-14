@@ -1,0 +1,1141 @@
+{
+  "configs": [
+    {
+      "config": "exact_cosine_no_hnsw",
+      "count": 96,
+      "fallback_count": 0,
+      "latency_ms": {
+        "count": 288.0,
+        "max_ms": 55.52,
+        "min_ms": 20.625,
+        "p50_ms": 47.1,
+        "p95_ms": 49.017,
+        "p99_ms": 51.913
+      },
+      "neighbor_recall_at_20_vs_exact": 1.0,
+      "plan": {
+        "query_id": "code-01",
+        "seq_scan_nodes": 0,
+        "used_indexes": [
+          "ix_poc06_embeddings_model",
+          "chunks_pkey"
+        ]
+      },
+      "repetitions": 3
+    },
+    {
+      "config": "hnsw_iterative_forced_ef40",
+      "count": 96,
+      "ef_search": 40,
+      "fallback_count": 66,
+      "filtered_index_only_recall_at_20": 0.633333,
+      "filtered_with_exact_fallback_recall_at_20": 0.633333,
+      "force_index": true,
+      "index_only_recall_at_20": 0.908333,
+      "iterative_scan_requested": true,
+      "latency_ms": {
+        "count": 288.0,
+        "max_ms": 55.914,
+        "min_ms": 3.337,
+        "p50_ms": 48.347,
+        "p95_ms": 51.071,
+        "p99_ms": 54.314
+      },
+      "observed_ef_search": [
+        40
+      ],
+      "observed_iterative_scan": [
+        "relaxed_order"
+      ],
+      "plan": {
+        "query_id": "code-01",
+        "seq_scan_nodes": 0,
+        "used_indexes": [
+          "ix_poc06_hnsw_512",
+          "chunks_pkey"
+        ]
+      },
+      "repetitions": 3,
+      "unfiltered_index_only_recall_at_20": 1.0,
+      "unfiltered_with_exact_fallback_recall_at_20": 1.0,
+      "with_exact_fallback_recall_at_20": 0.908333
+    },
+    {
+      "config": "hnsw_iterative_forced_ef100",
+      "count": 96,
+      "ef_search": 100,
+      "fallback_count": 66,
+      "filtered_index_only_recall_at_20": 0.633333,
+      "filtered_with_exact_fallback_recall_at_20": 0.633333,
+      "force_index": true,
+      "index_only_recall_at_20": 0.908333,
+      "iterative_scan_requested": true,
+      "latency_ms": {
+        "count": 288.0,
+        "max_ms": 89.608,
+        "min_ms": 3.64,
+        "p50_ms": 48.664,
+        "p95_ms": 53.11,
+        "p99_ms": 61.931
+      },
+      "observed_ef_search": [
+        100
+      ],
+      "observed_iterative_scan": [
+        "relaxed_order"
+      ],
+      "plan": {
+        "query_id": "code-01",
+        "seq_scan_nodes": 0,
+        "used_indexes": [
+          "ix_poc06_hnsw_512",
+          "chunks_pkey"
+        ]
+      },
+      "repetitions": 3,
+      "unfiltered_index_only_recall_at_20": 1.0,
+      "unfiltered_with_exact_fallback_recall_at_20": 1.0,
+      "with_exact_fallback_recall_at_20": 0.908333
+    },
+    {
+      "config": "hnsw_iterative_forced_ef200",
+      "count": 96,
+      "ef_search": 200,
+      "fallback_count": 66,
+      "filtered_index_only_recall_at_20": 0.633333,
+      "filtered_with_exact_fallback_recall_at_20": 0.633333,
+      "force_index": true,
+      "index_only_recall_at_20": 0.908333,
+      "iterative_scan_requested": true,
+      "latency_ms": {
+        "count": 288.0,
+        "max_ms": 154.643,
+        "min_ms": 2.482,
+        "p50_ms": 48.731,
+        "p95_ms": 52.034,
+        "p99_ms": 54.946
+      },
+      "observed_ef_search": [
+        200
+      ],
+      "observed_iterative_scan": [
+        "relaxed_order"
+      ],
+      "plan": {
+        "query_id": "code-01",
+        "seq_scan_nodes": 0,
+        "used_indexes": [
+          "ix_poc06_hnsw_512",
+          "chunks_pkey"
+        ]
+      },
+      "repetitions": 3,
+      "unfiltered_index_only_recall_at_20": 1.0,
+      "unfiltered_with_exact_fallback_recall_at_20": 1.0,
+      "with_exact_fallback_recall_at_20": 0.908333
+    },
+    {
+      "config": "hnsw_non_iterative_forced_ef100",
+      "count": 96,
+      "ef_search": 100,
+      "fallback_count": 72,
+      "filtered_index_only_recall_at_20": 0.633333,
+      "filtered_with_exact_fallback_recall_at_20": 0.614583,
+      "force_index": true,
+      "index_only_recall_at_20": 0.908333,
+      "iterative_scan_requested": false,
+      "latency_ms": {
+        "count": 288.0,
+        "max_ms": 153.586,
+        "min_ms": 3.201,
+        "p50_ms": 48.603,
+        "p95_ms": 54.57,
+        "p99_ms": 68.569
+      },
+      "observed_ef_search": [
+        100
+      ],
+      "observed_iterative_scan": [
+        "off"
+      ],
+      "plan": {
+        "query_id": "code-01",
+        "seq_scan_nodes": 0,
+        "used_indexes": [
+          "ix_poc06_hnsw_512",
+          "chunks_pkey"
+        ]
+      },
+      "repetitions": 3,
+      "unfiltered_index_only_recall_at_20": 1.0,
+      "unfiltered_with_exact_fallback_recall_at_20": 1.0,
+      "with_exact_fallback_recall_at_20": 0.903646
+    },
+    {
+      "config": "hnsw_iterative_natural_ef40",
+      "count": 96,
+      "ef_search": 40,
+      "fallback_count": 66,
+      "filtered_index_only_recall_at_20": 0.633333,
+      "filtered_with_exact_fallback_recall_at_20": 0.633333,
+      "force_index": false,
+      "index_only_recall_at_20": 0.908333,
+      "iterative_scan_requested": true,
+      "latency_ms": {
+        "count": 288.0,
+        "max_ms": 68.38,
+        "min_ms": 2.565,
+        "p50_ms": 48.426,
+        "p95_ms": 54.682,
+        "p99_ms": 60.678
+      },
+      "observed_ef_search": [
+        40
+      ],
+      "observed_iterative_scan": [
+        "relaxed_order"
+      ],
+      "plan": {
+        "query_id": "code-01",
+        "seq_scan_nodes": 0,
+        "used_indexes": [
+          "ix_poc06_hnsw_512",
+          "chunks_pkey"
+        ]
+      },
+      "repetitions": 3,
+      "unfiltered_index_only_recall_at_20": 1.0,
+      "unfiltered_with_exact_fallback_recall_at_20": 1.0,
+      "with_exact_fallback_recall_at_20": 0.908333
+    }
+  ],
+  "corpus_size": 10000,
+  "database_after_hnsw": {
+    "chunks": 10000,
+    "database_size_bytes": 92411571,
+    "embeddings": 10000,
+    "extensions": {
+      "pg_trgm": "1.6",
+      "vector": "1.0.0"
+    },
+    "relation_sizes": {
+      "chunks": 27557888,
+      "chunks_pkey": 335872,
+      "embedding_models": 65536,
+      "embedding_models_id_dimensions_key": 16384,
+      "embedding_models_model_key_key": 16384,
+      "embedding_models_pkey": 16384,
+      "embeddings": 56590336,
+      "embeddings_pkey": 516096,
+      "ix_poc06_chunks_body_trgm": 6438912,
+      "ix_poc06_chunks_creator_time": 196608,
+      "ix_poc06_chunks_exact_tokens": 352256,
+      "ix_poc06_chunks_platform_time": 155648,
+      "ix_poc06_chunks_search_vector": 5849088,
+      "ix_poc06_embeddings_model": 81920,
+      "ix_poc06_hnsw_512": 27295744
+    },
+    "settings": {
+      "jit": "on",
+      "max_parallel_workers": 8,
+      "random_page_cost": 4.0,
+      "server_version": "17.12 (Debian 17.12-1.pgdg13+1)",
+      "server_version_num": 170012,
+      "shared_buffers": "128MB",
+      "work_mem": "4MB"
+    }
+  },
+  "database_before_hnsw": {
+    "chunks": 10000,
+    "database_size_bytes": 65214131,
+    "embeddings": 10000,
+    "extensions": {
+      "pg_trgm": "1.6",
+      "vector": "1.0.0"
+    },
+    "relation_sizes": {
+      "chunks": 27500544,
+      "chunks_pkey": 335872,
+      "embedding_models": 65536,
+      "embedding_models_id_dimensions_key": 16384,
+      "embedding_models_model_key_key": 16384,
+      "embedding_models_pkey": 16384,
+      "embeddings": 29474816,
+      "embeddings_pkey": 516096,
+      "ix_poc06_chunks_body_trgm": 6438912,
+      "ix_poc06_chunks_creator_time": 196608,
+      "ix_poc06_chunks_exact_tokens": 303104,
+      "ix_poc06_chunks_platform_time": 155648,
+      "ix_poc06_chunks_search_vector": 5849088,
+      "ix_poc06_embeddings_model": 81920
+    },
+    "settings": {
+      "jit": "on",
+      "max_parallel_workers": 8,
+      "random_page_cost": 4.0,
+      "server_version": "17.12 (Debian 17.12-1.pgdg13+1)",
+      "server_version_num": 170012,
+      "shared_buffers": "128MB",
+      "work_mem": "4MB"
+    }
+  },
+  "database_load_seconds": 2.7428,
+  "dataset_sha256": "19d1b373b7331d2b8b62ab8aaec6915a048a62cdd19ac87102e99f230e9b8e9b",
+  "decision": {
+    "evidence": {
+      "database_size_delta_bytes": 27197440,
+      "exact_p95_ms": 49.017,
+      "hnsw_build_seconds": 2.2296,
+      "hnsw_forced_ef200_index_only_recall": 0.908333,
+      "hnsw_forced_ef200_p95_ms": 52.034,
+      "hnsw_forced_ef200_with_fallback_recall": 0.908333,
+      "hnsw_forced_ef40_p95_ms": 51.071,
+      "hnsw_natural_ef40_p95_ms": 54.682,
+      "hnsw_size_bytes": 27295744,
+      "planner_note": "natural plan chose the partial HNSW index"
+    },
+    "hnsw_candidate_ef_search": 200,
+    "hnsw_candidate_eligible_at_ef200": false,
+    "natural_hnsw_p95_faster_than_exact": false,
+    "natural_planner_uses_hnsw_at_corpus_size": true,
+    "recommendation": "keep exact cosine as default at 10000 chunks; retain HNSW candidate and re-benchmark at target 100k-500k scale",
+    "rrf_decision": "adopt_rrf_k60_with_logical_dedupe_and_creator_diversity_for_product_POC_followup",
+    "select_hnsw_as_default_at_corpus_size": false
+  },
+  "dimensions": 512,
+  "hnsw_index": {
+    "build_seconds": 2.2296,
+    "ef_construction": 64,
+    "expression": "(embedding::vector(512)) vector_cosine_ops",
+    "filter": "model_id = 'cece144a-4559-5281-899c-8b2bfa9f17c2'::uuid",
+    "m": 16,
+    "name": "ix_poc06_hnsw_512",
+    "size_bytes": 27295744
+  },
+  "manual_unit_scale_only": true,
+  "query_embedding_ms": {
+    "count": 96,
+    "max_ms": 7.763,
+    "min_ms": 4.026,
+    "p50_ms": 4.963,
+    "p95_ms": 6.995
+  },
+  "query_plans": {
+    "filtered": {
+      "exact": {
+        "plan": [
+          {
+            "Execution Time": 0.102,
+            "Plan": {
+              "Actual Loops": 1,
+              "Actual Rows": 13,
+              "Actual Startup Time": 0.091,
+              "Actual Total Time": 0.093,
+              "Async Capable": false,
+              "Local Dirtied Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Written Blocks": 0,
+              "Node Type": "Limit",
+              "Parallel Aware": false,
+              "Plan Rows": 20,
+              "Plan Width": 317,
+              "Plans": [
+                {
+                  "Actual Loops": 1,
+                  "Actual Rows": 13,
+                  "Actual Startup Time": 0.091,
+                  "Actual Total Time": 0.092,
+                  "Async Capable": false,
+                  "Local Dirtied Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Node Type": "Sort",
+                  "Parallel Aware": false,
+                  "Parent Relationship": "Outer",
+                  "Plan Rows": 21,
+                  "Plan Width": 317,
+                  "Plans": [
+                    {
+                      "Actual Loops": 1,
+                      "Actual Rows": 13,
+                      "Actual Startup Time": 0.036,
+                      "Actual Total Time": 0.087,
+                      "Async Capable": false,
+                      "Inner Unique": true,
+                      "Join Type": "Inner",
+                      "Local Dirtied Blocks": 0,
+                      "Local Hit Blocks": 0,
+                      "Local Read Blocks": 0,
+                      "Local Written Blocks": 0,
+                      "Node Type": "Nested Loop",
+                      "Parallel Aware": false,
+                      "Parent Relationship": "Outer",
+                      "Plan Rows": 21,
+                      "Plan Width": 317,
+                      "Plans": [
+                        {
+                          "Actual Loops": 1,
+                          "Actual Rows": 13,
+                          "Actual Startup Time": 0.016,
+                          "Actual Total Time": 0.019,
+                          "Alias": "c",
+                          "Async Capable": false,
+                          "Exact Heap Blocks": 4,
+                          "Local Dirtied Blocks": 0,
+                          "Local Hit Blocks": 0,
+                          "Local Read Blocks": 0,
+                          "Local Written Blocks": 0,
+                          "Lossy Heap Blocks": 0,
+                          "Node Type": "Bitmap Heap Scan",
+                          "Parallel Aware": false,
+                          "Parent Relationship": "Outer",
+                          "Plan Rows": 21,
+                          "Plan Width": 301,
+                          "Plans": [
+                            {
+                              "Actual Loops": 1,
+                              "Actual Rows": 13,
+                              "Actual Startup Time": 0.014,
+                              "Actual Total Time": 0.014,
+                              "Async Capable": false,
+                              "Index Cond": "((creator = ANY ('{林衡,周砚}'::text[])) AND (available_at <= '2026-11-01 15:59:59+00'::timestamp with time zone))",
+                              "Index Name": "ix_poc06_chunks_creator_time",
+                              "Local Dirtied Blocks": 0,
+                              "Local Hit Blocks": 0,
+                              "Local Read Blocks": 0,
+                              "Local Written Blocks": 0,
+                              "Node Type": "Bitmap Index Scan",
+                              "Parallel Aware": false,
+                              "Parent Relationship": "Outer",
+                              "Plan Rows": 21,
+                              "Plan Width": 0,
+                              "Shared Dirtied Blocks": 0,
+                              "Shared Hit Blocks": 2,
+                              "Shared Read Blocks": 0,
+                              "Shared Written Blocks": 0,
+                              "Startup Cost": 0.0,
+                              "Temp Read Blocks": 0,
+                              "Temp Written Blocks": 0,
+                              "Total Cost": 8.79
+                            }
+                          ],
+                          "Recheck Cond": "((creator = ANY ('{林衡,周砚}'::text[])) AND (available_at <= '2026-11-01 15:59:59+00'::timestamp with time zone))",
+                          "Relation Name": "chunks",
+                          "Rows Removed by Index Recheck": 0,
+                          "Shared Dirtied Blocks": 0,
+                          "Shared Hit Blocks": 6,
+                          "Shared Read Blocks": 0,
+                          "Shared Written Blocks": 0,
+                          "Startup Cost": 8.8,
+                          "Temp Read Blocks": 0,
+                          "Temp Written Blocks": 0,
+                          "Total Cost": 86.17
+                        },
+                        {
+                          "Actual Loops": 13,
+                          "Actual Rows": 1,
+                          "Actual Startup Time": 0.001,
+                          "Actual Total Time": 0.001,
+                          "Alias": "e",
+                          "Async Capable": false,
+                          "Filter": "(dimensions = '512'::smallint)",
+                          "Index Cond": "((chunk_id = c.chunk_id) AND (model_id = 'cece144a-4559-5281-899c-8b2bfa9f17c2'::uuid))",
+                          "Index Name": "embeddings_pkey",
+                          "Local Dirtied Blocks": 0,
+                          "Local Hit Blocks": 0,
+                          "Local Read Blocks": 0,
+                          "Local Written Blocks": 0,
+                          "Node Type": "Index Scan",
+                          "Parallel Aware": false,
+                          "Parent Relationship": "Inner",
+                          "Plan Rows": 1,
+                          "Plan Width": 28,
+                          "Relation Name": "embeddings",
+                          "Rows Removed by Filter": 0,
+                          "Rows Removed by Index Recheck": 0,
+                          "Scan Direction": "Forward",
+                          "Shared Dirtied Blocks": 0,
+                          "Shared Hit Blocks": 39,
+                          "Shared Read Blocks": 0,
+                          "Shared Written Blocks": 0,
+                          "Startup Cost": 0.29,
+                          "Temp Read Blocks": 0,
+                          "Temp Written Blocks": 0,
+                          "Total Cost": 7.55
+                        }
+                      ],
+                      "Shared Dirtied Blocks": 0,
+                      "Shared Hit Blocks": 123,
+                      "Shared Read Blocks": 0,
+                      "Shared Written Blocks": 0,
+                      "Startup Cost": 9.08,
+                      "Temp Read Blocks": 0,
+                      "Temp Written Blocks": 0,
+                      "Total Cost": 244.89
+                    }
+                  ],
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Hit Blocks": 123,
+                  "Shared Read Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Sort Key": [
+                    "(((e.embedding)::vector(512) <=> '[-0.04397847,-0.037375893,0.0016262505,0.014883852,-0.018278928,0.028081264,0.019748423,0.060882755,0.01867274,-0.011683986,0.101795815,-0.2174897,-0.08406895,0.0062842164,0.0073983315,-0.020301772,0.026303649,-0.03130995,-0.029394705,-0.08426128,0.0132901715,0.0383531,-0.034926686,-0.006953977,0.007616501,-0.0429907,0.028319892,0.060394064,-0.03556792,-0.018881023,0.050992116,0.055944733,-0.048798796,0.0060159774,0.035484,-0.045463894,-0.009375182,-0.022393158,-0.0015860081,0.03262977,-0.019827785,-0.020697393,-0.05108183,0.015337549,-0.050049987,-0.0316715,0.017734133,0.016053567,0.0524961,0.011279221,-0.027638843,-0.015227627,0.04028712,0.02461283,-0.03960563,-0.072801515,0.047000542,0.042436693,0.019566419,0.028634556,-0.09031043,-0.04027304,-0.013899711,-0.06415826,-0.0036593934,-0.047273565,0.0110086035,-0.038483754,-0.054372527,0.018763397,-0.067286685,0.061765634,0.012495806,-0.014950705,-0.0027414944,0.01051747,0.024303032,-0.007514628,-0.06473774,-0.062729664,-0.034639306,0.02898764,-0.10264818,0.040215254,0.007128418,0.013754661,-0.04578691,0.003692134,-0.074879,0.005623016,-0.021744994,-0.005437103,0.013565763,0.0716585,-0.052473936,0.0014956559,-0.08406674,0.012008976,-0.0058888784,0.011021132,-0.09749273,0.017269017,-0.011523614,0.015567659,-0.042722296,-0.025552064,-0.021531638,-0.02760874,0.07967655,0.0626758,-0.037028197,0.024247695,0.057172045,0.028906591,0.025525829,-0.03905797,-0.037486266,0.019600317,0.006039783,0.048458003,-0.013089614,-0.05185737,0.07339753,0.024899427,-0.00715288,0.009018619,0.02418958,0.062307738,-0.068489164,0.026479201,-0.042333756,-0.031610012,0.020439671,-0.08112297,-0.0037293138,0.020552943,0.070188515,-0.031777587,-0.02758648,-0.05613467,-0.045706727,0.010127475,-0.033395633,0.056933906,-0.04645547,-0.008280393,0.008075397,0.084667675,0.084408656,0.022227501,0.045655806,0.057717733,0.026628768,-0.015679909,-0.024137223,0.0028940213,0.050941505,-0.029459964,0.054638032,-0.037018575,0.013350005,0.031986777,0.06305462,-0.0024729015,0.015625298,0.03716106,0.06561645,0.064619645,0.016954346,-0.062902935,-0.034960028,0.029556446,-0.035108533,-0.029237295,-0.0035611442,0.013443424,0.02066756,0.04580744,0.018443862,0.0038860582,-0.02185286,-0.03439786,0.03797244,-0.0131775355,0.044010106,-0.060510274,-0.025730034,0.03221077,0.0013366796,0.017480306,0.0119347945,0.0027485008,-0.03128094,-0.027340213,0.0038708483,0.021726536,-0.008060374,0.004785152,0.011492624,-0.016226685,0.025630532,-0.018014915,0.059343006,0.044876415,-0.039298624,0.03731452,-0.14271119,-0.020417653,-0.019320799,-0.055935282,0.010476569,-0.066080295,-0.018512255,0.04390059,0.01390852,-0.03021133,0.0014285403,0.012796137,-0.024427822,-0.029122366,0.016677428,0.016814832,-0.010106941,0.030394813,-0.041048,-0.0148477135,0.055878256,-0.025533339,-0.013496899,-0.0347563,-0.04533156,-0.0027058867,-0.07089326,0.05139131,0.0036643415,-0.025549369,-0.00787405,0.03845772,-0.019334793,-0.0024761527,-0.06175955,0.08425379,-0.048252743,-0.05085953,0.032676034,0.026526988,-0.004646304,0.0041534053,-0.041708212,0.0038234468,0.044950016,-0.0007758088,-0.022669509,-0.012181899,-0.016492708,0.037874583,0.02402454,0.046519175,0.07506116,-0.020555519,-0.0044866907,0.069365956,0.027439034,0.012101283,0.049907893,-0.053919874,-0.038097057,0.026803415,-0.09016994,-0.037676636,0.004518121,0.02474684,-0.02443802,0.030319294,-0.0051989346,0.090897456,0.04716184,0.060570464,-0.024338225,-0.02390529,-0.052396607,0.038178712,-0.08739358,0.012439506,-0.07653459,-0.017928323,-0.06437849,0.038534977,0.027780155,0.024485998,0.07908916,0.0006094849,-0.00068396865,0.07224484,0.01296287,-0.004397306,-0.023677189,-0.023475671,0.050464146,0.011749656,0.04872276,0.02076072,0.023423571,-0.00774398,0.01998709,-0.024574379,0.06564428,0.009472667,-0.036460835,-0.036207028,-0.05888078,-0.028954374,-0.027382014,0.03281517,-0.0046967776,-0.039205655,0.037183624,0.020900482,0.0014735508,0.02888312,0.047291618,0.027714731,-0.045340583,0.052430004,-0.012060742,-0.1216335,0.021321995,-0.058275227,-0.007831475,-0.016605359,-0.021572126,-0.06786844,0.014836874,-0.044154074,0.031865664,-0.025532514,-0.040513556,0.012460787,-0.033455603,0.044591617,0.002702591,0.05724945,0.050423518,-0.01223167,0.012229668,0.028790893,-0.08084795,0.025682101,0.023748755,-0.0106302975,-0.056208488,-0.013464784,0.021440154,-0.08619325,-0.115522735,-0.026859106,0.09744048,0.0104575055,-0.02611478,0.024481982,-0.01454156,0.057007127,-0.07421485,-0.019412978,-0.030314837,-0.034345742,0.011853824,-0.036811996,-0.0232266,0.009916929,0.07682665,0.0491389,0.057664756,-0.038449086,-0.010309126,-0.014494241,-0.048900113,0.018622257,0.0042479183,-0.029757721,-0.06654651,0.052116908,-0.048747268,0.017156234,0.14756727,-0.07891931,-0.06239529,0.051035613,0.044916365,0.039393246,0.09752333,-0.043107595,-0.012366993,0.054189444,-0.014740398,-0.018340934,0.007453471,-0.025968501,0.05604005,0.026515767,0.0036790026,0.014254,-0.024372239,0.044779073,0.003886786,-0.08618801,0.0045706374,-0.03095162,-0.06834758,-0.048983984,0.24012247,0.029678969,0.01774408,0.011562511,0.059798114,-0.013050426,0.05392324,-0.012184096,-0.032227337,-0.009218753,0.00016239187,0.017003268,0.03180804,-0.10756544,0.0005835743,-0.0049715308,-0.0173669,-0.023084657,-0.05334395,-0.015741209,-0.026725357,-0.0011689303,0.037302233,-0.008845329,0.055523027,-0.04309242,-0.067610934,-0.040141854,0.026911674,0.022437688,-0.10280491,-0.006920011,0.06008206,-0.04321259,0.0062855557,0.0683251,0.0048908335,0.0060199443,-0.022193898,0.08302291,-0.017166212,0.041160632,-0.045983333,-0.009420769,-0.010723087,0.012517997,-0.010540113,-0.061568033,0.03419898,-0.013965561,0.046797104,-0.0030555227,0.062343393,0.061195422,-0.039466143,-0.007840409,-0.041837025,-0.046509817,-0.023078987,-0.012951974,-0.074892975,0.0087229125,-0.041872688,-0.038617518,0.0009017299,-0.013310411,-0.080572955,-0.031158345,-0.070931144,-0.035124827,0.032022703,-0.057883505,-0.03405836,0.031767957,-0.037590437,0.02306778,0.052910496,0.040660534,-0.03148151,-0.033820365,0.027767096,0.050035357,0.0027718507,0.012170027,-0.013576077,0.0011913785,-0.019655278,0.027868615,0.05703322,-0.014375995,-0.018745357,0.0070664515,-0.11965201,0.005219083,-0.026230179,0.0015177561,0.020535404,0.085358635,-0.01266617,0.063776225,0.02374848,-0.018649384]'::vector(512)))",
+                    "c.chunk_id"
+                  ],
+                  "Sort Method": "quicksort",
+                  "Sort Space Type": "Memory",
+                  "Sort Space Used": 28,
+                  "Startup Cost": 245.36,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0,
+                  "Total Cost": 245.41
+                }
+              ],
+              "Shared Dirtied Blocks": 0,
+              "Shared Hit Blocks": 123,
+              "Shared Read Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Startup Cost": 245.36,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Total Cost": 245.41
+            },
+            "Planning": {
+              "Local Dirtied Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Written Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Hit Blocks": 13,
+              "Shared Read Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning Time": 0.088,
+            "Triggers": []
+          }
+        ],
+        "query_id": "flt-10",
+        "seq_scan_nodes": 0,
+        "used_indexes": [
+          "ix_poc06_chunks_creator_time",
+          "embeddings_pkey"
+        ]
+      },
+      "hnsw_forced_ef200": {
+        "plan": [
+          {
+            "Execution Time": 0.072,
+            "Plan": {
+              "Actual Loops": 1,
+              "Actual Rows": 13,
+              "Actual Startup Time": 0.064,
+              "Actual Total Time": 0.065,
+              "Async Capable": false,
+              "Local Dirtied Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Written Blocks": 0,
+              "Node Type": "Limit",
+              "Parallel Aware": false,
+              "Plan Rows": 20,
+              "Plan Width": 317,
+              "Plans": [
+                {
+                  "Actual Loops": 1,
+                  "Actual Rows": 13,
+                  "Actual Startup Time": 0.064,
+                  "Actual Total Time": 0.064,
+                  "Async Capable": false,
+                  "Local Dirtied Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Node Type": "Sort",
+                  "Parallel Aware": false,
+                  "Parent Relationship": "Outer",
+                  "Plan Rows": 21,
+                  "Plan Width": 317,
+                  "Plans": [
+                    {
+                      "Actual Loops": 1,
+                      "Actual Rows": 13,
+                      "Actual Startup Time": 0.015,
+                      "Actual Total Time": 0.06,
+                      "Async Capable": false,
+                      "Inner Unique": true,
+                      "Join Type": "Inner",
+                      "Local Dirtied Blocks": 0,
+                      "Local Hit Blocks": 0,
+                      "Local Read Blocks": 0,
+                      "Local Written Blocks": 0,
+                      "Node Type": "Nested Loop",
+                      "Parallel Aware": false,
+                      "Parent Relationship": "Outer",
+                      "Plan Rows": 21,
+                      "Plan Width": 317,
+                      "Plans": [
+                        {
+                          "Actual Loops": 1,
+                          "Actual Rows": 13,
+                          "Actual Startup Time": 0.009,
+                          "Actual Total Time": 0.01,
+                          "Alias": "c",
+                          "Async Capable": false,
+                          "Exact Heap Blocks": 4,
+                          "Local Dirtied Blocks": 0,
+                          "Local Hit Blocks": 0,
+                          "Local Read Blocks": 0,
+                          "Local Written Blocks": 0,
+                          "Lossy Heap Blocks": 0,
+                          "Node Type": "Bitmap Heap Scan",
+                          "Parallel Aware": false,
+                          "Parent Relationship": "Outer",
+                          "Plan Rows": 21,
+                          "Plan Width": 301,
+                          "Plans": [
+                            {
+                              "Actual Loops": 1,
+                              "Actual Rows": 13,
+                              "Actual Startup Time": 0.007,
+                              "Actual Total Time": 0.007,
+                              "Async Capable": false,
+                              "Index Cond": "((creator = ANY ('{林衡,周砚}'::text[])) AND (available_at <= '2026-11-01 15:59:59+00'::timestamp with time zone))",
+                              "Index Name": "ix_poc06_chunks_creator_time",
+                              "Local Dirtied Blocks": 0,
+                              "Local Hit Blocks": 0,
+                              "Local Read Blocks": 0,
+                              "Local Written Blocks": 0,
+                              "Node Type": "Bitmap Index Scan",
+                              "Parallel Aware": false,
+                              "Parent Relationship": "Outer",
+                              "Plan Rows": 21,
+                              "Plan Width": 0,
+                              "Shared Dirtied Blocks": 0,
+                              "Shared Hit Blocks": 2,
+                              "Shared Read Blocks": 0,
+                              "Shared Written Blocks": 0,
+                              "Startup Cost": 0.0,
+                              "Temp Read Blocks": 0,
+                              "Temp Written Blocks": 0,
+                              "Total Cost": 8.79
+                            }
+                          ],
+                          "Recheck Cond": "((creator = ANY ('{林衡,周砚}'::text[])) AND (available_at <= '2026-11-01 15:59:59+00'::timestamp with time zone))",
+                          "Relation Name": "chunks",
+                          "Rows Removed by Index Recheck": 0,
+                          "Shared Dirtied Blocks": 0,
+                          "Shared Hit Blocks": 6,
+                          "Shared Read Blocks": 0,
+                          "Shared Written Blocks": 0,
+                          "Startup Cost": 8.8,
+                          "Temp Read Blocks": 0,
+                          "Temp Written Blocks": 0,
+                          "Total Cost": 86.17
+                        },
+                        {
+                          "Actual Loops": 13,
+                          "Actual Rows": 1,
+                          "Actual Startup Time": 0.001,
+                          "Actual Total Time": 0.001,
+                          "Alias": "e",
+                          "Async Capable": false,
+                          "Filter": "(dimensions = '512'::smallint)",
+                          "Index Cond": "((chunk_id = c.chunk_id) AND (model_id = 'cece144a-4559-5281-899c-8b2bfa9f17c2'::uuid))",
+                          "Index Name": "embeddings_pkey",
+                          "Local Dirtied Blocks": 0,
+                          "Local Hit Blocks": 0,
+                          "Local Read Blocks": 0,
+                          "Local Written Blocks": 0,
+                          "Node Type": "Index Scan",
+                          "Parallel Aware": false,
+                          "Parent Relationship": "Inner",
+                          "Plan Rows": 1,
+                          "Plan Width": 28,
+                          "Relation Name": "embeddings",
+                          "Rows Removed by Filter": 0,
+                          "Rows Removed by Index Recheck": 0,
+                          "Scan Direction": "Forward",
+                          "Shared Dirtied Blocks": 0,
+                          "Shared Hit Blocks": 39,
+                          "Shared Read Blocks": 0,
+                          "Shared Written Blocks": 0,
+                          "Startup Cost": 0.29,
+                          "Temp Read Blocks": 0,
+                          "Temp Written Blocks": 0,
+                          "Total Cost": 7.55
+                        }
+                      ],
+                      "Shared Dirtied Blocks": 0,
+                      "Shared Hit Blocks": 123,
+                      "Shared Read Blocks": 0,
+                      "Shared Written Blocks": 0,
+                      "Startup Cost": 9.08,
+                      "Temp Read Blocks": 0,
+                      "Temp Written Blocks": 0,
+                      "Total Cost": 244.89
+                    }
+                  ],
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Hit Blocks": 123,
+                  "Shared Read Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Sort Key": [
+                    "(((e.embedding)::vector(512) <=> '[-0.04397847,-0.037375893,0.0016262505,0.014883852,-0.018278928,0.028081264,0.019748423,0.060882755,0.01867274,-0.011683986,0.101795815,-0.2174897,-0.08406895,0.0062842164,0.0073983315,-0.020301772,0.026303649,-0.03130995,-0.029394705,-0.08426128,0.0132901715,0.0383531,-0.034926686,-0.006953977,0.007616501,-0.0429907,0.028319892,0.060394064,-0.03556792,-0.018881023,0.050992116,0.055944733,-0.048798796,0.0060159774,0.035484,-0.045463894,-0.009375182,-0.022393158,-0.0015860081,0.03262977,-0.019827785,-0.020697393,-0.05108183,0.015337549,-0.050049987,-0.0316715,0.017734133,0.016053567,0.0524961,0.011279221,-0.027638843,-0.015227627,0.04028712,0.02461283,-0.03960563,-0.072801515,0.047000542,0.042436693,0.019566419,0.028634556,-0.09031043,-0.04027304,-0.013899711,-0.06415826,-0.0036593934,-0.047273565,0.0110086035,-0.038483754,-0.054372527,0.018763397,-0.067286685,0.061765634,0.012495806,-0.014950705,-0.0027414944,0.01051747,0.024303032,-0.007514628,-0.06473774,-0.062729664,-0.034639306,0.02898764,-0.10264818,0.040215254,0.007128418,0.013754661,-0.04578691,0.003692134,-0.074879,0.005623016,-0.021744994,-0.005437103,0.013565763,0.0716585,-0.052473936,0.0014956559,-0.08406674,0.012008976,-0.0058888784,0.011021132,-0.09749273,0.017269017,-0.011523614,0.015567659,-0.042722296,-0.025552064,-0.021531638,-0.02760874,0.07967655,0.0626758,-0.037028197,0.024247695,0.057172045,0.028906591,0.025525829,-0.03905797,-0.037486266,0.019600317,0.006039783,0.048458003,-0.013089614,-0.05185737,0.07339753,0.024899427,-0.00715288,0.009018619,0.02418958,0.062307738,-0.068489164,0.026479201,-0.042333756,-0.031610012,0.020439671,-0.08112297,-0.0037293138,0.020552943,0.070188515,-0.031777587,-0.02758648,-0.05613467,-0.045706727,0.010127475,-0.033395633,0.056933906,-0.04645547,-0.008280393,0.008075397,0.084667675,0.084408656,0.022227501,0.045655806,0.057717733,0.026628768,-0.015679909,-0.024137223,0.0028940213,0.050941505,-0.029459964,0.054638032,-0.037018575,0.013350005,0.031986777,0.06305462,-0.0024729015,0.015625298,0.03716106,0.06561645,0.064619645,0.016954346,-0.062902935,-0.034960028,0.029556446,-0.035108533,-0.029237295,-0.0035611442,0.013443424,0.02066756,0.04580744,0.018443862,0.0038860582,-0.02185286,-0.03439786,0.03797244,-0.0131775355,0.044010106,-0.060510274,-0.025730034,0.03221077,0.0013366796,0.017480306,0.0119347945,0.0027485008,-0.03128094,-0.027340213,0.0038708483,0.021726536,-0.008060374,0.004785152,0.011492624,-0.016226685,0.025630532,-0.018014915,0.059343006,0.044876415,-0.039298624,0.03731452,-0.14271119,-0.020417653,-0.019320799,-0.055935282,0.010476569,-0.066080295,-0.018512255,0.04390059,0.01390852,-0.03021133,0.0014285403,0.012796137,-0.024427822,-0.029122366,0.016677428,0.016814832,-0.010106941,0.030394813,-0.041048,-0.0148477135,0.055878256,-0.025533339,-0.013496899,-0.0347563,-0.04533156,-0.0027058867,-0.07089326,0.05139131,0.0036643415,-0.025549369,-0.00787405,0.03845772,-0.019334793,-0.0024761527,-0.06175955,0.08425379,-0.048252743,-0.05085953,0.032676034,0.026526988,-0.004646304,0.0041534053,-0.041708212,0.0038234468,0.044950016,-0.0007758088,-0.022669509,-0.012181899,-0.016492708,0.037874583,0.02402454,0.046519175,0.07506116,-0.020555519,-0.0044866907,0.069365956,0.027439034,0.012101283,0.049907893,-0.053919874,-0.038097057,0.026803415,-0.09016994,-0.037676636,0.004518121,0.02474684,-0.02443802,0.030319294,-0.0051989346,0.090897456,0.04716184,0.060570464,-0.024338225,-0.02390529,-0.052396607,0.038178712,-0.08739358,0.012439506,-0.07653459,-0.017928323,-0.06437849,0.038534977,0.027780155,0.024485998,0.07908916,0.0006094849,-0.00068396865,0.07224484,0.01296287,-0.004397306,-0.023677189,-0.023475671,0.050464146,0.011749656,0.04872276,0.02076072,0.023423571,-0.00774398,0.01998709,-0.024574379,0.06564428,0.009472667,-0.036460835,-0.036207028,-0.05888078,-0.028954374,-0.027382014,0.03281517,-0.0046967776,-0.039205655,0.037183624,0.020900482,0.0014735508,0.02888312,0.047291618,0.027714731,-0.045340583,0.052430004,-0.012060742,-0.1216335,0.021321995,-0.058275227,-0.007831475,-0.016605359,-0.021572126,-0.06786844,0.014836874,-0.044154074,0.031865664,-0.025532514,-0.040513556,0.012460787,-0.033455603,0.044591617,0.002702591,0.05724945,0.050423518,-0.01223167,0.012229668,0.028790893,-0.08084795,0.025682101,0.023748755,-0.0106302975,-0.056208488,-0.013464784,0.021440154,-0.08619325,-0.115522735,-0.026859106,0.09744048,0.0104575055,-0.02611478,0.024481982,-0.01454156,0.057007127,-0.07421485,-0.019412978,-0.030314837,-0.034345742,0.011853824,-0.036811996,-0.0232266,0.009916929,0.07682665,0.0491389,0.057664756,-0.038449086,-0.010309126,-0.014494241,-0.048900113,0.018622257,0.0042479183,-0.029757721,-0.06654651,0.052116908,-0.048747268,0.017156234,0.14756727,-0.07891931,-0.06239529,0.051035613,0.044916365,0.039393246,0.09752333,-0.043107595,-0.012366993,0.054189444,-0.014740398,-0.018340934,0.007453471,-0.025968501,0.05604005,0.026515767,0.0036790026,0.014254,-0.024372239,0.044779073,0.003886786,-0.08618801,0.0045706374,-0.03095162,-0.06834758,-0.048983984,0.24012247,0.029678969,0.01774408,0.011562511,0.059798114,-0.013050426,0.05392324,-0.012184096,-0.032227337,-0.009218753,0.00016239187,0.017003268,0.03180804,-0.10756544,0.0005835743,-0.0049715308,-0.0173669,-0.023084657,-0.05334395,-0.015741209,-0.026725357,-0.0011689303,0.037302233,-0.008845329,0.055523027,-0.04309242,-0.067610934,-0.040141854,0.026911674,0.022437688,-0.10280491,-0.006920011,0.06008206,-0.04321259,0.0062855557,0.0683251,0.0048908335,0.0060199443,-0.022193898,0.08302291,-0.017166212,0.041160632,-0.045983333,-0.009420769,-0.010723087,0.012517997,-0.010540113,-0.061568033,0.03419898,-0.013965561,0.046797104,-0.0030555227,0.062343393,0.061195422,-0.039466143,-0.007840409,-0.041837025,-0.046509817,-0.023078987,-0.012951974,-0.074892975,0.0087229125,-0.041872688,-0.038617518,0.0009017299,-0.013310411,-0.080572955,-0.031158345,-0.070931144,-0.035124827,0.032022703,-0.057883505,-0.03405836,0.031767957,-0.037590437,0.02306778,0.052910496,0.040660534,-0.03148151,-0.033820365,0.027767096,0.050035357,0.0027718507,0.012170027,-0.013576077,0.0011913785,-0.019655278,0.027868615,0.05703322,-0.014375995,-0.018745357,0.0070664515,-0.11965201,0.005219083,-0.026230179,0.0015177561,0.020535404,0.085358635,-0.01266617,0.063776225,0.02374848,-0.018649384]'::vector(512)))",
+                    "c.chunk_id"
+                  ],
+                  "Sort Method": "quicksort",
+                  "Sort Space Type": "Memory",
+                  "Sort Space Used": 28,
+                  "Startup Cost": 245.36,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0,
+                  "Total Cost": 245.41
+                }
+              ],
+              "Shared Dirtied Blocks": 0,
+              "Shared Hit Blocks": 123,
+              "Shared Read Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Startup Cost": 245.36,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Total Cost": 245.41
+            },
+            "Planning": {
+              "Local Dirtied Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Written Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Hit Blocks": 13,
+              "Shared Read Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning Time": 0.069,
+            "Triggers": []
+          }
+        ],
+        "query_id": "flt-10",
+        "seq_scan_nodes": 0,
+        "used_indexes": [
+          "ix_poc06_chunks_creator_time",
+          "embeddings_pkey"
+        ]
+      },
+      "hnsw_natural": {
+        "plan": [
+          {
+            "Execution Time": 0.077,
+            "Plan": {
+              "Actual Loops": 1,
+              "Actual Rows": 13,
+              "Actual Startup Time": 0.068,
+              "Actual Total Time": 0.069,
+              "Async Capable": false,
+              "Local Dirtied Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Written Blocks": 0,
+              "Node Type": "Limit",
+              "Parallel Aware": false,
+              "Plan Rows": 20,
+              "Plan Width": 317,
+              "Plans": [
+                {
+                  "Actual Loops": 1,
+                  "Actual Rows": 13,
+                  "Actual Startup Time": 0.068,
+                  "Actual Total Time": 0.068,
+                  "Async Capable": false,
+                  "Local Dirtied Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Node Type": "Sort",
+                  "Parallel Aware": false,
+                  "Parent Relationship": "Outer",
+                  "Plan Rows": 21,
+                  "Plan Width": 317,
+                  "Plans": [
+                    {
+                      "Actual Loops": 1,
+                      "Actual Rows": 13,
+                      "Actual Startup Time": 0.017,
+                      "Actual Total Time": 0.064,
+                      "Async Capable": false,
+                      "Inner Unique": true,
+                      "Join Type": "Inner",
+                      "Local Dirtied Blocks": 0,
+                      "Local Hit Blocks": 0,
+                      "Local Read Blocks": 0,
+                      "Local Written Blocks": 0,
+                      "Node Type": "Nested Loop",
+                      "Parallel Aware": false,
+                      "Parent Relationship": "Outer",
+                      "Plan Rows": 21,
+                      "Plan Width": 317,
+                      "Plans": [
+                        {
+                          "Actual Loops": 1,
+                          "Actual Rows": 13,
+                          "Actual Startup Time": 0.01,
+                          "Actual Total Time": 0.011,
+                          "Alias": "c",
+                          "Async Capable": false,
+                          "Exact Heap Blocks": 4,
+                          "Local Dirtied Blocks": 0,
+                          "Local Hit Blocks": 0,
+                          "Local Read Blocks": 0,
+                          "Local Written Blocks": 0,
+                          "Lossy Heap Blocks": 0,
+                          "Node Type": "Bitmap Heap Scan",
+                          "Parallel Aware": false,
+                          "Parent Relationship": "Outer",
+                          "Plan Rows": 21,
+                          "Plan Width": 301,
+                          "Plans": [
+                            {
+                              "Actual Loops": 1,
+                              "Actual Rows": 13,
+                              "Actual Startup Time": 0.008,
+                              "Actual Total Time": 0.008,
+                              "Async Capable": false,
+                              "Index Cond": "((creator = ANY ('{林衡,周砚}'::text[])) AND (available_at <= '2026-11-01 15:59:59+00'::timestamp with time zone))",
+                              "Index Name": "ix_poc06_chunks_creator_time",
+                              "Local Dirtied Blocks": 0,
+                              "Local Hit Blocks": 0,
+                              "Local Read Blocks": 0,
+                              "Local Written Blocks": 0,
+                              "Node Type": "Bitmap Index Scan",
+                              "Parallel Aware": false,
+                              "Parent Relationship": "Outer",
+                              "Plan Rows": 21,
+                              "Plan Width": 0,
+                              "Shared Dirtied Blocks": 0,
+                              "Shared Hit Blocks": 2,
+                              "Shared Read Blocks": 0,
+                              "Shared Written Blocks": 0,
+                              "Startup Cost": 0.0,
+                              "Temp Read Blocks": 0,
+                              "Temp Written Blocks": 0,
+                              "Total Cost": 8.79
+                            }
+                          ],
+                          "Recheck Cond": "((creator = ANY ('{林衡,周砚}'::text[])) AND (available_at <= '2026-11-01 15:59:59+00'::timestamp with time zone))",
+                          "Relation Name": "chunks",
+                          "Rows Removed by Index Recheck": 0,
+                          "Shared Dirtied Blocks": 0,
+                          "Shared Hit Blocks": 6,
+                          "Shared Read Blocks": 0,
+                          "Shared Written Blocks": 0,
+                          "Startup Cost": 8.8,
+                          "Temp Read Blocks": 0,
+                          "Temp Written Blocks": 0,
+                          "Total Cost": 86.17
+                        },
+                        {
+                          "Actual Loops": 13,
+                          "Actual Rows": 1,
+                          "Actual Startup Time": 0.001,
+                          "Actual Total Time": 0.001,
+                          "Alias": "e",
+                          "Async Capable": false,
+                          "Filter": "(dimensions = '512'::smallint)",
+                          "Index Cond": "((chunk_id = c.chunk_id) AND (model_id = 'cece144a-4559-5281-899c-8b2bfa9f17c2'::uuid))",
+                          "Index Name": "embeddings_pkey",
+                          "Local Dirtied Blocks": 0,
+                          "Local Hit Blocks": 0,
+                          "Local Read Blocks": 0,
+                          "Local Written Blocks": 0,
+                          "Node Type": "Index Scan",
+                          "Parallel Aware": false,
+                          "Parent Relationship": "Inner",
+                          "Plan Rows": 1,
+                          "Plan Width": 28,
+                          "Relation Name": "embeddings",
+                          "Rows Removed by Filter": 0,
+                          "Rows Removed by Index Recheck": 0,
+                          "Scan Direction": "Forward",
+                          "Shared Dirtied Blocks": 0,
+                          "Shared Hit Blocks": 39,
+                          "Shared Read Blocks": 0,
+                          "Shared Written Blocks": 0,
+                          "Startup Cost": 0.29,
+                          "Temp Read Blocks": 0,
+                          "Temp Written Blocks": 0,
+                          "Total Cost": 7.55
+                        }
+                      ],
+                      "Shared Dirtied Blocks": 0,
+                      "Shared Hit Blocks": 123,
+                      "Shared Read Blocks": 0,
+                      "Shared Written Blocks": 0,
+                      "Startup Cost": 9.08,
+                      "Temp Read Blocks": 0,
+                      "Temp Written Blocks": 0,
+                      "Total Cost": 244.89
+                    }
+                  ],
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Hit Blocks": 123,
+                  "Shared Read Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Sort Key": [
+                    "(((e.embedding)::vector(512) <=> '[-0.04397847,-0.037375893,0.0016262505,0.014883852,-0.018278928,0.028081264,0.019748423,0.060882755,0.01867274,-0.011683986,0.101795815,-0.2174897,-0.08406895,0.0062842164,0.0073983315,-0.020301772,0.026303649,-0.03130995,-0.029394705,-0.08426128,0.0132901715,0.0383531,-0.034926686,-0.006953977,0.007616501,-0.0429907,0.028319892,0.060394064,-0.03556792,-0.018881023,0.050992116,0.055944733,-0.048798796,0.0060159774,0.035484,-0.045463894,-0.009375182,-0.022393158,-0.0015860081,0.03262977,-0.019827785,-0.020697393,-0.05108183,0.015337549,-0.050049987,-0.0316715,0.017734133,0.016053567,0.0524961,0.011279221,-0.027638843,-0.015227627,0.04028712,0.02461283,-0.03960563,-0.072801515,0.047000542,0.042436693,0.019566419,0.028634556,-0.09031043,-0.04027304,-0.013899711,-0.06415826,-0.0036593934,-0.047273565,0.0110086035,-0.038483754,-0.054372527,0.018763397,-0.067286685,0.061765634,0.012495806,-0.014950705,-0.0027414944,0.01051747,0.024303032,-0.007514628,-0.06473774,-0.062729664,-0.034639306,0.02898764,-0.10264818,0.040215254,0.007128418,0.013754661,-0.04578691,0.003692134,-0.074879,0.005623016,-0.021744994,-0.005437103,0.013565763,0.0716585,-0.052473936,0.0014956559,-0.08406674,0.012008976,-0.0058888784,0.011021132,-0.09749273,0.017269017,-0.011523614,0.015567659,-0.042722296,-0.025552064,-0.021531638,-0.02760874,0.07967655,0.0626758,-0.037028197,0.024247695,0.057172045,0.028906591,0.025525829,-0.03905797,-0.037486266,0.019600317,0.006039783,0.048458003,-0.013089614,-0.05185737,0.07339753,0.024899427,-0.00715288,0.009018619,0.02418958,0.062307738,-0.068489164,0.026479201,-0.042333756,-0.031610012,0.020439671,-0.08112297,-0.0037293138,0.020552943,0.070188515,-0.031777587,-0.02758648,-0.05613467,-0.045706727,0.010127475,-0.033395633,0.056933906,-0.04645547,-0.008280393,0.008075397,0.084667675,0.084408656,0.022227501,0.045655806,0.057717733,0.026628768,-0.015679909,-0.024137223,0.0028940213,0.050941505,-0.029459964,0.054638032,-0.037018575,0.013350005,0.031986777,0.06305462,-0.0024729015,0.015625298,0.03716106,0.06561645,0.064619645,0.016954346,-0.062902935,-0.034960028,0.029556446,-0.035108533,-0.029237295,-0.0035611442,0.013443424,0.02066756,0.04580744,0.018443862,0.0038860582,-0.02185286,-0.03439786,0.03797244,-0.0131775355,0.044010106,-0.060510274,-0.025730034,0.03221077,0.0013366796,0.017480306,0.0119347945,0.0027485008,-0.03128094,-0.027340213,0.0038708483,0.021726536,-0.008060374,0.004785152,0.011492624,-0.016226685,0.025630532,-0.018014915,0.059343006,0.044876415,-0.039298624,0.03731452,-0.14271119,-0.020417653,-0.019320799,-0.055935282,0.010476569,-0.066080295,-0.018512255,0.04390059,0.01390852,-0.03021133,0.0014285403,0.012796137,-0.024427822,-0.029122366,0.016677428,0.016814832,-0.010106941,0.030394813,-0.041048,-0.0148477135,0.055878256,-0.025533339,-0.013496899,-0.0347563,-0.04533156,-0.0027058867,-0.07089326,0.05139131,0.0036643415,-0.025549369,-0.00787405,0.03845772,-0.019334793,-0.0024761527,-0.06175955,0.08425379,-0.048252743,-0.05085953,0.032676034,0.026526988,-0.004646304,0.0041534053,-0.041708212,0.0038234468,0.044950016,-0.0007758088,-0.022669509,-0.012181899,-0.016492708,0.037874583,0.02402454,0.046519175,0.07506116,-0.020555519,-0.0044866907,0.069365956,0.027439034,0.012101283,0.049907893,-0.053919874,-0.038097057,0.026803415,-0.09016994,-0.037676636,0.004518121,0.02474684,-0.02443802,0.030319294,-0.0051989346,0.090897456,0.04716184,0.060570464,-0.024338225,-0.02390529,-0.052396607,0.038178712,-0.08739358,0.012439506,-0.07653459,-0.017928323,-0.06437849,0.038534977,0.027780155,0.024485998,0.07908916,0.0006094849,-0.00068396865,0.07224484,0.01296287,-0.004397306,-0.023677189,-0.023475671,0.050464146,0.011749656,0.04872276,0.02076072,0.023423571,-0.00774398,0.01998709,-0.024574379,0.06564428,0.009472667,-0.036460835,-0.036207028,-0.05888078,-0.028954374,-0.027382014,0.03281517,-0.0046967776,-0.039205655,0.037183624,0.020900482,0.0014735508,0.02888312,0.047291618,0.027714731,-0.045340583,0.052430004,-0.012060742,-0.1216335,0.021321995,-0.058275227,-0.007831475,-0.016605359,-0.021572126,-0.06786844,0.014836874,-0.044154074,0.031865664,-0.025532514,-0.040513556,0.012460787,-0.033455603,0.044591617,0.002702591,0.05724945,0.050423518,-0.01223167,0.012229668,0.028790893,-0.08084795,0.025682101,0.023748755,-0.0106302975,-0.056208488,-0.013464784,0.021440154,-0.08619325,-0.115522735,-0.026859106,0.09744048,0.0104575055,-0.02611478,0.024481982,-0.01454156,0.057007127,-0.07421485,-0.019412978,-0.030314837,-0.034345742,0.011853824,-0.036811996,-0.0232266,0.009916929,0.07682665,0.0491389,0.057664756,-0.038449086,-0.010309126,-0.014494241,-0.048900113,0.018622257,0.0042479183,-0.029757721,-0.06654651,0.052116908,-0.048747268,0.017156234,0.14756727,-0.07891931,-0.06239529,0.051035613,0.044916365,0.039393246,0.09752333,-0.043107595,-0.012366993,0.054189444,-0.014740398,-0.018340934,0.007453471,-0.025968501,0.05604005,0.026515767,0.0036790026,0.014254,-0.024372239,0.044779073,0.003886786,-0.08618801,0.0045706374,-0.03095162,-0.06834758,-0.048983984,0.24012247,0.029678969,0.01774408,0.011562511,0.059798114,-0.013050426,0.05392324,-0.012184096,-0.032227337,-0.009218753,0.00016239187,0.017003268,0.03180804,-0.10756544,0.0005835743,-0.0049715308,-0.0173669,-0.023084657,-0.05334395,-0.015741209,-0.026725357,-0.0011689303,0.037302233,-0.008845329,0.055523027,-0.04309242,-0.067610934,-0.040141854,0.026911674,0.022437688,-0.10280491,-0.006920011,0.06008206,-0.04321259,0.0062855557,0.0683251,0.0048908335,0.0060199443,-0.022193898,0.08302291,-0.017166212,0.041160632,-0.045983333,-0.009420769,-0.010723087,0.012517997,-0.010540113,-0.061568033,0.03419898,-0.013965561,0.046797104,-0.0030555227,0.062343393,0.061195422,-0.039466143,-0.007840409,-0.041837025,-0.046509817,-0.023078987,-0.012951974,-0.074892975,0.0087229125,-0.041872688,-0.038617518,0.0009017299,-0.013310411,-0.080572955,-0.031158345,-0.070931144,-0.035124827,0.032022703,-0.057883505,-0.03405836,0.031767957,-0.037590437,0.02306778,0.052910496,0.040660534,-0.03148151,-0.033820365,0.027767096,0.050035357,0.0027718507,0.012170027,-0.013576077,0.0011913785,-0.019655278,0.027868615,0.05703322,-0.014375995,-0.018745357,0.0070664515,-0.11965201,0.005219083,-0.026230179,0.0015177561,0.020535404,0.085358635,-0.01266617,0.063776225,0.02374848,-0.018649384]'::vector(512)))",
+                    "c.chunk_id"
+                  ],
+                  "Sort Method": "quicksort",
+                  "Sort Space Type": "Memory",
+                  "Sort Space Used": 28,
+                  "Startup Cost": 245.36,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0,
+                  "Total Cost": 245.41
+                }
+              ],
+              "Shared Dirtied Blocks": 0,
+              "Shared Hit Blocks": 123,
+              "Shared Read Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Startup Cost": 245.36,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Total Cost": 245.41
+            },
+            "Planning": {
+              "Local Dirtied Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Written Blocks": 0,
+              "Shared Dirtied Blocks": 0,
+              "Shared Hit Blocks": 13,
+              "Shared Read Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0
+            },
+            "Planning Time": 0.08,
+            "Triggers": []
+          }
+        ],
+        "query_id": "flt-10",
+        "seq_scan_nodes": 0,
+        "used_indexes": [
+          "ix_poc06_chunks_creator_time",
+          "embeddings_pkey"
+        ]
+      }
+    },
+    "unfiltered_exact": {
+      "plan": [
+        {
+          "Execution Time": 47.103,
+          "Plan": {
+            "Actual Loops": 1,
+            "Actual Rows": 20,
+            "Actual Startup Time": 47.089,
+            "Actual Total Time": 47.092,
+            "Async Capable": false,
+            "Local Dirtied Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Written Blocks": 0,
+            "Node Type": "Limit",
+            "Parallel Aware": false,
+            "Plan Rows": 1,
+            "Plan Width": 208,
+            "Plans": [
+              {
+                "Actual Loops": 1,
+                "Actual Rows": 20,
+                "Actual Startup Time": 47.089,
+                "Actual Total Time": 47.09,
+                "Async Capable": false,
+                "Local Dirtied Blocks": 0,
+                "Local Hit Blocks": 0,
+                "Local Read Blocks": 0,
+                "Local Written Blocks": 0,
+                "Node Type": "Sort",
+                "Parallel Aware": false,
+                "Parent Relationship": "Outer",
+                "Plan Rows": 1,
+                "Plan Width": 208,
+                "Plans": [
+                  {
+                    "Actual Loops": 1,
+                    "Actual Rows": 10000,
+                    "Actual Startup Time": 0.111,
+                    "Actual Total Time": 45.51,
+                    "Async Capable": false,
+                    "Inner Unique": true,
+                    "Join Type": "Inner",
+                    "Local Dirtied Blocks": 0,
+                    "Local Hit Blocks": 0,
+                    "Local Read Blocks": 0,
+                    "Local Written Blocks": 0,
+                    "Node Type": "Nested Loop",
+                    "Parallel Aware": false,
+                    "Parent Relationship": "Outer",
+                    "Plan Rows": 1,
+                    "Plan Width": 208,
+                    "Plans": [
+                      {
+                        "Actual Loops": 1,
+                        "Actual Rows": 10000,
+                        "Actual Startup Time": 0.102,
+                        "Actual Total Time": 0.912,
+                        "Alias": "e",
+                        "Async Capable": false,
+                        "Exact Heap Blocks": 104,
+                        "Filter": "(dimensions = '512'::smallint)",
+                        "Local Dirtied Blocks": 0,
+                        "Local Hit Blocks": 0,
+                        "Local Read Blocks": 0,
+                        "Local Written Blocks": 0,
+                        "Lossy Heap Blocks": 0,
+                        "Node Type": "Bitmap Heap Scan",
+                        "Parallel Aware": false,
+                        "Parent Relationship": "Outer",
+                        "Plan Rows": 1,
+                        "Plan Width": 64,
+                        "Plans": [
+                          {
+                            "Actual Loops": 1,
+                            "Actual Rows": 10000,
+                            "Actual Startup Time": 0.094,
+                            "Actual Total Time": 0.094,
+                            "Async Capable": false,
+                            "Index Cond": "(model_id = 'cece144a-4559-5281-899c-8b2bfa9f17c2'::uuid)",
+                            "Index Name": "ix_poc06_embeddings_model",
+                            "Local Dirtied Blocks": 0,
+                            "Local Hit Blocks": 0,
+                            "Local Read Blocks": 0,
+                            "Local Written Blocks": 0,
+                            "Node Type": "Bitmap Index Scan",
+                            "Parallel Aware": false,
+                            "Parent Relationship": "Outer",
+                            "Plan Rows": 46,
+                            "Plan Width": 0,
+                            "Shared Dirtied Blocks": 0,
+                            "Shared Hit Blocks": 9,
+                            "Shared Read Blocks": 0,
+                            "Shared Written Blocks": 0,
+                            "Startup Cost": 0.0,
+                            "Temp Read Blocks": 0,
+                            "Temp Written Blocks": 0,
+                            "Total Cost": 4.63
+                          }
+                        ],
+                        "Recheck Cond": "(model_id = 'cece144a-4559-5281-899c-8b2bfa9f17c2'::uuid)",
+                        "Relation Name": "embeddings",
+                        "Rows Removed by Filter": 0,
+                        "Rows Removed by Index Recheck": 0,
+                        "Shared Dirtied Blocks": 0,
+                        "Shared Hit Blocks": 113,
+                        "Shared Read Blocks": 0,
+                        "Shared Written Blocks": 0,
+                        "Startup Cost": 4.63,
+                        "Temp Read Blocks": 0,
+                        "Temp Written Blocks": 0,
+                        "Total Cost": 96.74
+                      },
+                      {
+                        "Actual Loops": 10000,
+                        "Actual Rows": 1,
+                        "Actual Startup Time": 0.002,
+                        "Actual Total Time": 0.002,
+                        "Alias": "c",
+                        "Async Capable": false,
+                        "Index Cond": "(chunk_id = e.chunk_id)",
+                        "Index Name": "chunks_pkey",
+                        "Local Dirtied Blocks": 0,
+                        "Local Hit Blocks": 0,
+                        "Local Read Blocks": 0,
+                        "Local Written Blocks": 0,
+                        "Node Type": "Index Scan",
+                        "Parallel Aware": false,
+                        "Parent Relationship": "Inner",
+                        "Plan Rows": 1,
+                        "Plan Width": 192,
+                        "Relation Name": "chunks",
+                        "Rows Removed by Index Recheck": 0,
+                        "Scan Direction": "Forward",
+                        "Shared Dirtied Blocks": 0,
+                        "Shared Hit Blocks": 30000,
+                        "Shared Read Blocks": 0,
+                        "Shared Written Blocks": 0,
+                        "Startup Cost": 0.29,
+                        "Temp Read Blocks": 0,
+                        "Temp Written Blocks": 0,
+                        "Total Cost": 8.31
+                      }
+                    ],
+                    "Shared Dirtied Blocks": 0,
+                    "Shared Hit Blocks": 90113,
+                    "Shared Read Blocks": 0,
+                    "Shared Written Blocks": 0,
+                    "Startup Cost": 4.92,
+                    "Temp Read Blocks": 0,
+                    "Temp Written Blocks": 0,
+                    "Total Cost": 105.06
+                  }
+                ],
+                "Shared Dirtied Blocks": 0,
+                "Shared Hit Blocks": 90113,
+                "Shared Read Blocks": 0,
+                "Shared Written Blocks": 0,
+                "Sort Key": [
+                  "(((e.embedding)::vector(512) <=> '[0.0007674796,-0.0022138064,-0.050623488,0.05586086,-0.042090874,-0.03352717,-0.06472828,0.047957454,0.07663263,-0.013705535,0.11185531,-0.2348346,-0.004853431,0.040127773,-0.05095867,-0.020032125,-0.03612761,-0.006092282,-0.074354775,0.013960685,-0.020991422,-0.015970903,-0.019128134,-0.028931554,0.0071792235,-0.036130384,-0.040716812,0.0019250677,-0.0028836725,-0.04009802,-0.008744809,0.07324335,-0.043808296,-0.054363623,-0.02691305,-0.052737463,-0.013660779,-0.05478532,0.012429974,0.023067476,-0.007863813,-0.048793834,-0.036100086,0.030988386,-0.03269417,-0.035793323,-0.007822264,-0.019111386,0.023018306,-0.03568686,-0.05937696,-0.08547817,0.06570186,-0.053308323,-0.009943681,-0.0798367,0.05221829,0.028372066,-0.03307026,-0.001628813,-0.012311592,-0.045094118,-0.09470485,-0.06585684,0.040788073,-0.03823909,-0.015948575,0.009901372,0.011451861,0.06466449,-0.07493687,0.021098377,-0.045141608,-0.0415794,0.013933119,-0.010459356,0.03244078,0.010262082,-0.08697325,-0.041142963,-0.03263539,-0.007839029,0.001241973,0.026816757,0.045453507,0.04176989,-0.028719803,-0.016412362,-0.08512525,-0.00056624005,0.032640543,-0.007437474,0.022051603,0.0274849,-0.060740203,0.0463734,-0.07181604,0.026325662,-0.008517405,-0.021731116,-0.051817145,0.0029370338,-0.01680664,0.04276959,-0.02075456,-0.009572792,7.3426694e-05,-0.02759091,0.03538651,-0.09591936,0.003498129,0.07639357,0.032157097,0.06668695,0.038440533,-0.06403155,-0.04853308,-0.021295622,0.015046388,0.0339913,0.0065661306,-0.0127247395,0.037769437,-0.025650075,-0.051016536,-0.003237184,0.07111719,0.09478561,0.041230436,0.08832267,-0.01807751,0.029242339,0.070886515,-0.04958454,-0.042574618,0.03217734,0.017504672,0.023868173,0.019289639,-0.06864744,-0.02226267,0.00093980454,-0.06360605,0.0355393,-0.009670659,-0.04660031,-0.04395047,0.013894601,-0.020793382,-0.041198343,0.015546126,-0.05032616,0.037873928,-0.010846424,-0.02527181,-0.054572385,0.043522194,-0.03498034,0.011485545,0.021983411,0.040897515,0.04084216,0.07285386,-0.006347503,0.043179795,0.04705894,0.0034599246,0.07960828,0.005072946,-0.020359164,-0.007215368,0.030038545,0.067054495,0.001755602,0.023893125,-0.0110119805,0.04024661,0.061559524,-0.03597675,0.08410498,-0.103193425,-0.07839538,0.029711986,-0.03922066,0.02820862,0.038388822,-0.03992937,-0.07336945,0.00823496,0.047037635,0.033239678,0.009693722,-0.041806985,0.02935597,0.008850666,0.0046690563,-0.004808012,0.022532409,-0.0028655464,0.017828712,-0.022621313,0.021108592,0.08654388,0.013799496,-0.014263228,0.040983543,-0.12259154,-0.028217426,0.025493234,-0.041050263,-0.05662037,-0.042270582,-0.02338773,-0.022567317,0.0072806585,-0.033226676,-0.06395846,-0.03756866,-0.011975901,0.019837542,0.031041259,-0.011913271,0.016167771,-0.006302077,0.0030818034,-0.025499579,0.05681052,0.027942492,0.00977054,-0.043415707,-0.065374084,-0.04908017,-0.059409752,0.05787033,0.030320061,-0.020341244,-0.014397014,0.050964694,0.033792622,0.033014376,0.041513495,0.071211174,0.0026657789,-0.06911242,0.037171137,0.010194205,-0.011663753,0.027344914,-0.059048187,0.009526478,0.015482459,-0.0017349044,0.036879916,-0.026610075,0.0142083345,0.07085978,0.0675231,0.080135696,0.01919241,-0.044859763,-0.02751768,0.039356846,-0.03438787,-0.00080371776,-0.004827618,-0.042649128,-0.012642987,0.033218715,-0.034615472,-0.02892865,0.07702312,0.038661767,0.037284482,0.004682049,-0.014222515,-0.011028297,-0.001617855,-0.020090105,-0.041364763,-0.008331425,0.043531384,0.05385908,-0.038012516,-0.018180441,-0.07548015,-0.010775667,-0.00924575,0.030540043,0.022571178,-0.033833962,0.040929638,0.010924271,-0.024289737,0.077268325,0.030233257,0.030626547,-0.05572194,0.025215356,0.026687758,-0.037676226,-0.014015061,-0.023702312,0.014915683,-0.005024482,-0.027928675,0.014487818,0.05036381,-0.0017564323,-0.04920381,-0.0241469,-0.006103871,-0.04539679,-0.015271139,0.020391574,0.019187402,-0.034161314,0.05002122,0.013598408,0.058410384,0.0335344,0.037069578,0.03742527,-0.06413356,0.086592846,0.031117134,-0.07911541,-0.0007661788,0.018635472,-0.0012003256,-0.0081362035,-0.06252682,-0.008677253,0.0017204044,-0.0849553,-0.0071740076,-0.007935446,0.0106278835,-0.01090293,-0.0854065,0.019290738,-0.028980136,0.06314499,0.054407015,-0.030059293,-0.06546285,0.04849007,-0.040780485,0.06081954,0.027983282,-0.03251198,0.022202013,-0.014027132,0.030041482,-0.061523393,-0.12993056,-0.037044913,0.07566543,-0.047413506,-0.012634208,-0.008066757,-0.047502093,0.025345625,-0.05523165,0.011442978,-0.014230728,-0.020345671,-0.0016526848,-0.03699587,0.023979874,0.04978635,0.035487093,-0.010721171,-0.009831411,0.049056284,-0.04659866,0.021281106,-0.017460875,0.026731163,-0.010521115,0.04044306,-0.058311924,0.015972557,-0.033295546,-0.016176261,0.075473934,-0.008597978,-0.070568405,0.061084595,-0.0007458569,-0.021691151,0.04865717,-0.006552369,-0.019453416,0.06255941,0.05732399,-0.024958106,-0.02570216,0.02437709,0.06016796,-0.016709363,0.10308731,-0.009183054,-0.05632462,0.03210632,-0.033434603,-0.02418882,-0.008018047,0.0065720864,-0.04251008,-0.059062984,0.22081085,0.009502176,0.0062849885,0.0016198996,0.011616899,0.03869785,0.09068249,0.0012517195,-0.039196257,0.0036916593,0.021714468,-0.015983105,0.026688771,-0.07219551,-0.021387575,-0.034395866,-0.06923729,-0.045390498,-0.05561268,0.006037265,-0.0032922036,-0.012838106,0.06473675,0.014285312,0.026323505,-0.01283851,-0.03382448,0.013217875,0.07971354,0.0631062,-0.09599187,-0.0078904405,0.013909556,-0.044622514,0.013630276,0.036420066,0.01773743,0.014742601,0.057626758,0.018732132,-0.033453465,0.04482788,-0.014012146,-0.009771099,-0.07014539,-0.0062303687,0.009591726,-0.030194063,-0.014184909,0.0016267648,0.040600006,-0.02371504,0.039191045,0.09932645,-0.07339996,0.00893425,-0.05821487,-0.044356924,0.006964458,0.024296513,-0.06569291,0.023046438,0.010980083,-0.032657184,-0.005248062,-0.01788308,-0.0757907,0.029212028,-0.10601754,-0.016896062,0.025675926,-0.0013081515,-0.034966692,0.026190132,0.0064815306,-0.019864623,0.0116041135,0.0503659,-0.036416676,-0.031853817,0.078153625,0.060848985,-0.02410227,-0.04020619,-0.023438208,0.100228876,-0.0011863691,0.02260687,0.08983727,-0.025966136,-0.04623381,-0.015093847,-0.056507517,0.021614626,-0.03445807,0.025073657,-0.009585354,0.06247981,-0.017186318,0.025886193,0.07051019,-0.0046178033]'::vector(512)))",
+                  "c.chunk_id"
+                ],
+                "Sort Method": "top-N heapsort",
+                "Sort Space Type": "Memory",
+                "Sort Space Used": 38,
+                "Startup Cost": 105.07,
+                "Temp Read Blocks": 0,
+                "Temp Written Blocks": 0,
+                "Total Cost": 105.07
+              }
+            ],
+            "Shared Dirtied Blocks": 0,
+            "Shared Hit Blocks": 90113,
+            "Shared Read Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Startup Cost": 105.07,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0,
+            "Total Cost": 105.07
+          },
+          "Planning": {
+            "Local Dirtied Blocks": 0,
+            "Local Hit Blocks": 0,
+            "Local Read Blocks": 0,
+            "Local Written Blocks": 0,
+            "Shared Dirtied Blocks": 0,
+            "Shared Hit Blocks": 0,
+            "Shared Read Blocks": 0,
+            "Shared Written Blocks": 0,
+            "Temp Read Blocks": 0,
+            "Temp Written Blocks": 0
+          },
+          "Planning Time": 0.081,
+          "Triggers": []
+        }
+      ],
+      "query_id": "code-01",
+      "seq_scan_nodes": 0,
+      "used_indexes": [
+        "ix_poc06_embeddings_model",
+        "chunks_pkey"
+      ]
+    }
+  },
+  "schema": "finintel.poc06.vector-benchmark.v1",
+  "synthetic_only": true
+}

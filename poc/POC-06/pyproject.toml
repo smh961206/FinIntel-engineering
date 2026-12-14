@@ -1,0 +1,66 @@
+[project]
+name = "finintel-poc-06"
+version = "0.1.0"
+description = "FinIntel POC-06 local embedding, Chinese hybrid retrieval and pgvector evaluation"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "huggingface-hub>=0.30,<2",
+  "jieba>=0.42.1,<1",
+  "numpy>=2.2,<3",
+  "pgvector>=0.4,<1",
+  "psutil>=6,<8",
+  "psycopg[binary]>=3.3,<4",
+  "torch>=2.8,<3",
+  "transformers>=4.50,<6",
+]
+
+[dependency-groups]
+dev = [
+  "mypy==2.4.1",
+  "pytest==9.2.0",
+  "ruff==0.17.7",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["finintel_poc06"]
+
+[tool.uv]
+package = true
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["finintel_poc06", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "RUF", "SIM", "PT"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+mypy_path = "."
+files = ["finintel_poc06", "tests"]
+warn_unreachable = true
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+module = ["jieba", "psutil"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-config --strict-markers"
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+  "model: requires a downloaded local BGE model",
+  "database: requires the disposable PostgreSQL 17/pgvector service",
+]

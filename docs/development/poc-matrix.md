@@ -11,21 +11,21 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | CAP-05 | ASR分片 | POC-04, M1-03 | MOCK_ONLY（PCM/尾片/乱序/迟到/超时/预算等待/5路隔离模拟通过；真实ASR与质量NOT_RUN） |
 | CAP-06 | 浏览器播放 | POC-01, M1-02 | PASS（POC-01 MP4/Range/Chrome seek） |
 | CAP-07 | 增量发现 | POC-03, M2-01 | PASS（POC-03 内容获取范围：双平台列表/分页/平台 ID，B站视频/分 P 与 ADR-028 动态新版图文，抖音视频/图文/文章均通过真实脱敏证据；产品级持久游标回滚、重复导入和内容更新版本仍由 M2-01 验收） |
-| CAP-08 | 指纹 | POC-05, M2-02 | NOT_RUN |
-| CAP-09 | 并发归并 | POC-05, M2-02 | NOT_RUN |
+| CAP-08 | 指纹 | POC-05, M2-02 | PASS（POC-05 合成标注集：23 组配对；精确自动路径 4/4、0 误归并；重编码/剪辑只进入候选；字幕/图表只复用 ASR；阈值待真实数据评审，Chromaprint 未运行；正式 M2-02 未实现） |
+| CAP-09 | 并发归并 | POC-05, M2-02 | PASS（POC-05 临时 PG17：50 组并发发现、25 组确认、20 组拆分；旧引用 100/100 可解析；同音频视觉差异只共享 ASR；正式 M2-02 未实现） |
 | CAP-10 | 媒体清理 | M2-04 | NOT_RUN（含Spool容量/高水位/磁盘写满） |
 | CAP-11 | 采集安全 | POC-03 | PASS（平台Storage State作用域、规范直链校验、Chromium受控出口代理、本地HTTP/HTTPS DNS重绑定、凭证脱敏、恶意媒体及403失败关闭通过；既有真实主动撤销通过；短链按ADR-033不支持；linux/amd64 QEMU、当前目标机器和双平台真实浏览器后台网络通过，媒体落盘0；长期压力归CAP-12/M5） |
 | CAP-12 | 72小时 | M5-03 | NOT_RUN（POC-01仅合成短时） |
 | DB-01 | DDL/迁移 | POC-02, M0-02 | PASS（POC-02 真实 PG17 执行 DDL/扩展与 bridge Alembic；M0-02 完成正式 ORM、分阶段迁移及真实数据库不变量验证） |
 | DB-02 | 双平台身份 | M1-01 | NOT_RUN |
-| DB-03 | 并发归并 | POC-05, M2-02 | NOT_RUN |
+| DB-03 | 并发归并 | POC-05, M2-02 | PASS（POC-05 专用表/真实 PG17：50 组并发重复候选无错误自动合并；150 个逻辑阶段意图无重复；合并/拆分后旧引用可访问；正式迁移与运行时仍由 M2-02 验收） |
 | DB-04 | 版本冲突 | M2-05 | NOT_RUN |
 | DB-05 | 转写分片 | M1-03 | NOT_RUN |
 | DB-06 | 持久任务 | POC-02, M0-04 | PASS（真实 PG17 + Procrastinate 3.12.0，覆盖 outbox 崩溃窗口、丢失 job 与幂等结果） |
 | DB-07 | SSE排序 | M0-04 | PASS（真实 PG17 并发提交、断线重放、游标过期与 epoch reset） |
 | DB-08 | 媒体依赖 | M2-04 | NOT_RUN |
 | DB-09 | 预算并发 | M0-06 | PASS（真实 PG17，50 路跨两个独立 DB engine/连接池；日/月原子预留无超卖） |
-| DB-10 | 中文检索 | POC-06, M4-01 | NOT_RUN |
+| DB-10 | 中文检索 | POC-06, M4-01 | PASS_SCOPE（POC-06 真实 PG17/pgvector 1.0、10,000 个真实 BGE 512 维向量与 96 条合成标注查询：RRF Recall@20=1.0、过滤/as-of 泄漏 0、P95=421 ms；HNSW 过滤后召回仅约 0.63，保留精确余弦默认。10万/50万规模、真实内容和正式 M4-01 未测） |
 | DB-11 | 备份恢复 | M5-01 | NOT_RUN |
 | DB-12 | 安全与运维 | M0-02, M0-03, M2-04 | PASS_SCOPE（ADR-034：角色、密文列、日志和 SQL 注入通过；媒体路径逃逸仍由 SEC-03/M2-04 验证） |
 | AI-01 | Provider能力/价格 | POC-04 | MOCK_ONLY（官方文档与价格快照、四种Mock HTTP契约通过；真实账号/账单/限流NOT_RUN） |
@@ -37,7 +37,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | AI-07 | 工具权限/注入 | POC-07, M3-03 | NOT_RUN |
 | AI-08 | 核验时点 | POC-07, M3-03 | NOT_RUN |
 | AI-09 | 金融数据及计算 | POC-07, M3-03, M3-04 | NOT_RUN |
-| AI-10 | RAG/Embedding | POC-06, M4-01 | NOT_RUN |
+| AI-10 | RAG/Embedding | POC-06, M4-01 | POC_PASS（BGE-small-zh-v1.5 固定 MIT 权重、512 维/CLS/归一化/查询前缀、中文四通道 RRF 与模型隔离真实运行通过；80 个真实历史问题、回答忠实度和引用正确性仍待 M4-01/M4-02） |
 | AI-11 | 深研恢复取消 | M4-02 | NOT_RUN |
 | AI-12 | 预算对账 | M0-06 | PASS（Fake/PG17 已验证 known settle、unknown 持有、禁止盲目重发、显式 usage ledger 对账与 Fake 费用标记；真实供应商账单对账仍待 POC-04） |
 | AI-13 | 5路全链路/迟到日报 | M3-04, M5-03 | NOT_RUN |
@@ -76,6 +76,6 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | DEP-06 | 5路/72h资源与性能 | M5-03 | NOT_RUN（含Spool长期背压、磁盘写满） |
 | DEP-07 | 最终发布核对 | M5-04 | NOT_RUN |
 | QUEUE-01 | Procrastinate可靠执行/并发/事务/恢复；失败走ADR评估备选 | POC-02 | PASS（Procrastinate 3.12.0 真实 Worker 覆盖队列隔离、并发、优先级、持久延期、heartbeat、事务投递、崩溃恢复和旧结果拒绝；业务 lease/fence/Outbox 仍由产品运行时执行） |
-| EMBED-01 | BGE-small-zh-v1.5候选评测，词汇/数字/CPU/版本/检索召回 | POC-06 | NOT_RUN |
+| EMBED-01 | BGE-small-zh-v1.5候选评测，词汇/数字/CPU/版本/检索召回 | POC-06 | PASS（固定提交与权重 SHA；10,000 条 4 线程 CPU 编码 35.620 s、280.743 chunk/s；查询编码 P95 6.995 ms；精确代码 Recall@10=1.0、混合 Recall@20=1.0；合成数据范围，正式模型锁定待 M4-01） |
 
 POC-01/CAP-03/04/06 的通过范围仅为合成媒体及 linux/arm64 容器，不代表真实平台协议、AMD64、磁盘写满、Spool 长期背压或 72 小时验证通过。

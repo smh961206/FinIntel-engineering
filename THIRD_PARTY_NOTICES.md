@@ -18,3 +18,17 @@ Cookies, TLS-verification disabling, shell execution, or platform write operatio
 
 The upstream license text is reproduced in
 `licenses/DouyinLiveRecorder-MIT.txt`.
+
+## BAAI `bge-small-zh-v1.5` model weights (POC-06)
+
+- Repository: https://huggingface.co/BAAI/bge-small-zh-v1.5
+- Revision: `7999e1d3359715c523056ef9478215996d62a620`
+- Model weights file: `model.safetensors`
+- Model weights SHA-256:
+  `354763b9b1357bc9c44f62c6be2276321081ed2567773608c0d0785b61d5a026`
+- License: MIT (declared in the model card at the pinned revision)
+
+FinIntel downloads these weights only for isolated POC-06 CPU evaluation. The weights are
+not committed to Git and no upstream source code is copied. Exact runs pin the revision
+and verify the file hashes recorded in
+`docs/development/poc/POC-06/evidence/poc-v1/environment.json`.

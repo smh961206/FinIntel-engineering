@@ -1,0 +1,36 @@
+task_id: POC-05
+date: '2026-12-14'
+authorization: offline
+repository_baseline_commit: 857563f181c3fa3e4bd95ab092368d9bda24d1ee
+scope:
+  - synthetic local media
+  - local FFmpeg and FFprobe
+  - disposable local PostgreSQL 17 container
+  - no real platform, model, financial API, credential or paid call
+host:
+  os: macOS 26.7.3
+  kernel: Darwin 25.6.0
+  architecture: arm64
+  cpu_model: Apple M2
+  logical_cpu_count: 8
+  memory_bytes: 17179869184
+tools:
+  python: 3.12.12
+  uv: 0.9.27
+  ffmpeg: 9.1
+  ffprobe: 9.1
+  docker_engine: 29.10.1
+  docker_engine_arch: arm64
+  psycopg: 3.3.10
+  ruff: 0.17.7
+  mypy: 2.4.1
+  pytest: 9.2.0
+database:
+  image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+  server_version: 17.12 (Debian 17.12-1.pgdg13+1)
+  bind: 127.0.0.1:55435
+  storage: container tmpfs
+network:
+  external_calls: 0
+  paid_calls: 0
+evidence_manifest: docs/development/poc/POC-05/evidence/poc05-v1/MANIFEST.sha256

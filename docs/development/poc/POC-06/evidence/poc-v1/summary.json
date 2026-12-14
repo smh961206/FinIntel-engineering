@@ -1,0 +1,72 @@
+{
+  "acceptance_scope": {
+    "AI-10": "poc_synthetic_retrieval_passed_real_80_query_product_eval_pending_M4-01",
+    "DB-10": "passed_10000_real_embeddings_synthetic_corpus_exact_vs_hnsw",
+    "EMBED-01": "passed_real_bge_cpu_poc_synthetic_corpus"
+  },
+  "criteria": {
+    "cross_platform_logical_dedupe": true,
+    "exact_code_recall_at_10_ge_0_95": true,
+    "filter_and_as_of_leaks_eq_0": true,
+    "hybrid_p95_le_3000_ms": true,
+    "hybrid_recall_at_20_ge_0_90": true,
+    "real_bge_cpu_512d_cls_normalized": true
+  },
+  "limitations": [
+    "The 10000-chunk corpus and 96 labeled questions are deterministic synthetic finance fixtures, not real creator content.",
+    "Real 80-question RAG quality, human citation fidelity and 100k-500k chunk production scale remain M4-01/M5 validation.",
+    "Linux amd64 CPU performance is not measured by this arm64 host run.",
+    "The offline gate makes no platform, paid model, financial-data or external search call."
+  ],
+  "migration_rollback": "No product migration, API, schema or runtime configuration changes; only temporary poc06 objects and isolated POC-06 files.",
+  "observed": {
+    "corpus_chunks": 10000,
+    "embedding_seconds": 35.6198,
+    "exact_code_recall_at_10": 1.0,
+    "filter_leaks": {
+      "as_of_future_distractor_leaks": 0,
+      "expected": 0,
+      "fused_violations": 0,
+      "raw_channel_violations": 0
+    },
+    "hnsw_decision": {
+      "evidence": {
+        "database_size_delta_bytes": 27197440,
+        "exact_p95_ms": 49.017,
+        "hnsw_build_seconds": 2.2296,
+        "hnsw_forced_ef200_index_only_recall": 0.908333,
+        "hnsw_forced_ef200_p95_ms": 52.034,
+        "hnsw_forced_ef200_with_fallback_recall": 0.908333,
+        "hnsw_forced_ef40_p95_ms": 51.071,
+        "hnsw_natural_ef40_p95_ms": 54.682,
+        "hnsw_size_bytes": 27295744,
+        "planner_note": "natural plan chose the partial HNSW index"
+      },
+      "hnsw_candidate_ef_search": 200,
+      "hnsw_candidate_eligible_at_ef200": false,
+      "natural_hnsw_p95_faster_than_exact": false,
+      "natural_planner_uses_hnsw_at_corpus_size": true,
+      "recommendation": "keep exact cosine as default at 10000 chunks; retain HNSW candidate and re-benchmark at target 100k-500k scale",
+      "rrf_decision": "adopt_rrf_k60_with_logical_dedupe_and_creator_diversity_for_product_POC_followup",
+      "select_hnsw_as_default_at_corpus_size": false
+    },
+    "hnsw_index": {
+      "build_seconds": 2.2296,
+      "ef_construction": 64,
+      "expression": "(embedding::vector(512)) vector_cosine_ops",
+      "filter": "model_id = 'cece144a-4559-5281-899c-8b2bfa9f17c2'::uuid",
+      "m": 16,
+      "name": "ix_poc06_hnsw_512",
+      "size_bytes": 27295744
+    },
+    "hybrid_p95_ms": 421.384,
+    "hybrid_recall_at_20": 1.0,
+    "lexical_only_recall_at_20": 1.0,
+    "model_key": "BAAI/bge-small-zh-v1.5@354763b9b1357bc9",
+    "synthetic_queries": 96,
+    "vector_only_recall_at_20": 0.989583
+  },
+  "schema": "finintel.poc06.summary.v1",
+  "status": "PASSED_OFFLINE_POC_SCOPE",
+  "task": "POC-06"
+}

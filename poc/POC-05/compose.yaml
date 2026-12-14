@@ -1,0 +1,29 @@
+name: finintel-poc05
+
+services:
+  db:
+    # Same multi-platform index digest pinned by POC-02 on 2026-12-13.
+    image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+    pull_policy: never
+    environment:
+      POSTGRES_DB: poc05
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_INITDB_ARGS: --auth-host=trust
+      TZ: UTC
+    command:
+      - postgres
+      - -c
+      - max_connections=200
+      - -c
+      - shared_buffers=128MB
+    ports:
+      - "127.0.0.1:55435:5432"
+    shm_size: 256mb
+    tmpfs:
+      - /var/lib/postgresql/data:rw,noexec,nosuid,size=1536m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d poc05"]
+      interval: 1s
+      timeout: 2s
+      retries: 40
+    stop_grace_period: 10s

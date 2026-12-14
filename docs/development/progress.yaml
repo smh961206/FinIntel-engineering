@@ -1,5 +1,5 @@
-version: '2.23'
-note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 Stage A has Mock HTTP/Fake and simulated five-session isolation evidence only; no paid DeepSeek call or real ASR/OCR/Vision quality run has occurred. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
+version: '2.25'
+note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 Stage A has Mock HTTP/Fake and simulated five-session isolation evidence only; no paid DeepSeek call or real ASR/OCR/Vision quality run has occurred. POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. Formal M1-01/M1-02, M2-02 and M4-01 product implementations remain pending.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -1120,11 +1120,92 @@ tasks:
       - FLOW-04 still requires authorized real or approved five-stream execution and does not pass from the millisecond simulation.
       - Any request whose result is unknown remains unretried until provider billing reconciliation.
   POC-05:
-    status: not_started
-    evidence: []
+    status: passed
+    evidence:
+      - poc/POC-05/README.md
+      - poc/POC-05/pyproject.toml
+      - poc/POC-05/uv.lock
+      - poc/POC-05/compose.yaml
+      - poc/POC-05/sql/001_poc05.sql
+      - poc/POC-05/finintel_poc05/fingerprint.py
+      - poc/POC-05/finintel_poc05/policy.py
+      - poc/POC-05/finintel_poc05/db_gate.py
+      - poc/POC-05/finintel_poc05/gate.py
+      - poc/POC-05/tests/test_fingerprint_math.py
+      - poc/POC-05/tests/test_policy.py
+      - scripts/poc05_code_checks.sh
+      - scripts/poc05_run.sh
+      - docs/development/poc/POC-05/plan.md
+      - docs/development/poc/POC-05/report.md
+      - docs/development/poc/POC-05/threshold-review.md
+      - docs/development/poc/POC-05/environment.yaml
+      - docs/development/poc/POC-05/evidence/poc05-v1/summary.json
+      - docs/development/poc/POC-05/evidence/poc05-v1/fixture-manifest.json
+      - docs/development/poc/POC-05/evidence/poc05-v1/pair-matrix.json
+      - docs/development/poc/POC-05/evidence/poc05-v1/pair-matrix.csv
+      - docs/development/poc/POC-05/evidence/poc05-v1/threshold-report.json
+      - docs/development/poc/POC-05/evidence/poc05-v1/db03-concurrency.json
+      - docs/development/poc/POC-05/evidence/poc05-v1/environment.json
+      - docs/development/poc/POC-05/evidence/poc05-v1/commands.json
+      - docs/development/poc/POC-05/evidence/poc05-v1/MANIFEST.sha256
+    acceptance:
+      CAP-08: passed_for_synthetic_labeled_set_real_media_not_tested
+      CAP-09: passed_for_disposable_pg17_poc_transaction_scope
+      DB-03: passed_for_poc_schema_50_groups_merge_split_scope
+      AT-033: passed_for_synthetic_exact_and_reencode_scope
+      AT-035: passed_for_synthetic_audio_reuse_visual_independent_scope
+    limitations:
+      - Synthetic media covers exact copies, metadata/title/cover changes, re-encoding, clips, subtitles/numbers, added charts, background music, different topics and reversed image order; it does not prove real finance-content accuracy.
+      - Audio approximation uses an 8-band Goertzel temporal proxy; Chromaprint/fpcalc was unavailable offline and remains untested.
+      - Approximate thresholds are observation-only and never auto-merge; real authorized labeled data and human review are still required before any product threshold change.
+      - The concurrency gate uses isolated POC tables on PostgreSQL 17, not formal Alembic tables or the M2-02 product runtime; it performs no real paid calls.
+      - Timing is limited to one Apple M2 arm64 run; linux/amd64 and large-scale performance remain untested.
   POC-06:
-    status: not_started
-    evidence: []
+    status: passed
+    evidence:
+      - poc/POC-06/README.md
+      - poc/POC-06/pyproject.toml
+      - poc/POC-06/uv.lock
+      - poc/POC-06/compose.yaml
+      - poc/POC-06/finintel_poc06/cli.py
+      - poc/POC-06/finintel_poc06/corpus.py
+      - poc/POC-06/finintel_poc06/database.py
+      - poc/POC-06/finintel_poc06/embedder.py
+      - poc/POC-06/finintel_poc06/evaluator.py
+      - poc/POC-06/finintel_poc06/finance.py
+      - poc/POC-06/finintel_poc06/metrics.py
+      - poc/POC-06/finintel_poc06/models.py
+      - poc/POC-06/tests/test_corpus.py
+      - poc/POC-06/tests/test_database.py
+      - poc/POC-06/tests/test_embedder.py
+      - poc/POC-06/tests/test_finance.py
+      - poc/POC-06/tests/test_metrics.py
+      - scripts/poc06_code_checks.sh
+      - scripts/poc06_offline_gate.sh
+      - docs/development/poc/POC-06/plan.md
+      - docs/development/poc/POC-06/report.md
+      - docs/development/poc/POC-06/evidence/poc-v1/summary.json
+      - docs/development/poc/POC-06/evidence/poc-v1/environment.json
+      - docs/development/poc/POC-06/evidence/poc-v1/dataset-manifest.json
+      - docs/development/poc/POC-06/evidence/poc-v1/retrieval-eval.json
+      - docs/development/poc/POC-06/evidence/poc-v1/vector-benchmark.json
+      - docs/development/poc/POC-06/evidence/poc-v1/MANIFEST.sha256
+      - THIRD_PARTY_NOTICES.md
+    acceptance:
+      EMBED-01: passed_real_bge_cpu_poc_synthetic_corpus
+      DB-10: passed_10000_real_embeddings_synthetic_corpus_exact_vs_hnsw
+      AI-10: poc_synthetic_retrieval_passed_real_80_query_product_eval_pending_M4-01
+    conclusions:
+      MODEL: BGE-small-zh-v1.5 pinned MIT weights, 512 dims, CLS pooling, L2 normalization and official query instruction verified on CPU
+      RRF_QUALITY: recall_at_20 1.0, exact_code_recall_at_10 1.0, MRR_at_10 0.942708, nDCG_at_10 0.953594, filter/as-of leaks 0
+      HYBRID_LATENCY: p95 421.384 ms on Apple M2 arm64 including query embedding and four channels
+      VECTOR_INDEX: keep exact cosine default at 10,000 chunks; HNSW unfiltered recall 1.0 but filtered recall 0.61-0.63, so do not enable for constrained queries without further validation
+    limitations:
+      - All 10,000 chunks and 96 labeled questions are deterministic synthetic finance fixtures; they are not real creator content or real historical queries.
+      - Real 80-question RAG quality, citation fidelity, chunk revision/rebuild behavior and authorized annotated finance data remain M4-01/M4-02.
+      - Production 100k-500k chunk scale, linux/amd64, concurrent query load and long-duration resource behavior were not measured.
+      - HNSW with post-index filters degraded recall even at ef_search 200; exact cosine remains the default and filtered HNSW needs a separately validated index/query strategy.
+      - The only measured model is the pinned BGE-small-zh-v1.5 candidate; this POC does not select a different production embedding model.
   POC-07:
     status: not_started
     evidence: []

@@ -78,7 +78,7 @@ tasks:
   - AT-033
   - AT-035
   approval: offline
-  status: not_started
+  status: passed
 - id: POC-06
   title: Embedding和中文检索
   depends_on:
@@ -89,7 +89,7 @@ tasks:
   - DB-10
   - AI-10
   approval: offline
-  status: not_started
+  status: passed
 - id: POC-07
   title: 外部搜索及金融数据能力
   depends_on:
