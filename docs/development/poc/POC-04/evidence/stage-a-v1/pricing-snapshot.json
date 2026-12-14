@@ -1,0 +1,23 @@
+{
+  "asr_concurrency": 50,
+  "asr_discount_per_hour": "0.39",
+  "asr_list_per_hour": "0.78",
+  "currency": "CNY",
+  "flash": {
+    "off_peak": {
+      "cache_hit_input": "0.02",
+      "cache_miss_input": "1",
+      "output": "4"
+    },
+    "peak": {
+      "cache_hit_input": "0.04",
+      "cache_miss_input": "2",
+      "output": "8"
+    }
+  },
+  "flash_concurrency": 2500,
+  "ocr_concurrency": 15,
+  "ocr_per_1000_pages": "1.5",
+  "pricing_date": "2026-12-14",
+  "source_url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/"
+}

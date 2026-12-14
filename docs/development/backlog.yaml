@@ -65,7 +65,7 @@ tasks:
   - AI-03
   - FLOW-04
   approval: explicit_paid_budget
-  status: not_started
+  status: mock_only
 - id: POC-05
   title: 本地跨平台指纹验证
   depends_on:

@@ -1,0 +1,32 @@
+{
+  "fixtures": {
+    "regular_30s": {
+      "channels": 1,
+      "duration_ms": 30000,
+      "path": "regular-30s.wav",
+      "sample_rate": 16000,
+      "sample_width_bytes": 2,
+      "sha256": "40abc924dc63f75aafb2400bb99fd66741e22eb9ff2450973a18db53a06286ac",
+      "size_bytes": 960044
+    },
+    "stereo_1s": {
+      "channels": 2,
+      "duration_ms": 1000,
+      "path": "stereo-1s.wav",
+      "sample_rate": 16000,
+      "sample_width_bytes": 2,
+      "sha256": "ee1cb0c155d7c174f1f9b1d0bb4f10edd3f5aa06f0fe58bf698161e6cb784727",
+      "size_bytes": 64044
+    },
+    "tail_10s": {
+      "channels": 1,
+      "duration_ms": 10000,
+      "path": "tail-10s.wav",
+      "sample_rate": 16000,
+      "sample_width_bytes": 2,
+      "sha256": "ee7bea4232762775f8fce9b3e27e4d3948c8ac6a45a87ca769f703d6eed0b448",
+      "size_bytes": 320044
+    }
+  },
+  "mode": "synthetic_silence_contract_only"
+}

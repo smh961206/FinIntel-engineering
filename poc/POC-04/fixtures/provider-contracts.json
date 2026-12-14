@@ -1,0 +1,66 @@
+{
+  "version": "1.0.0",
+  "provider": "deepseek",
+  "verified_docs_at": "2026-12-14",
+  "source_urls": [
+    "https://api-docs.deepseek.com/zh-cn/guides/asr/",
+    "https://api-docs.deepseek.com/zh-cn/guides/ocr/",
+    "https://api-docs.deepseek.com/zh-cn/guides/vision/",
+    "https://api-docs.deepseek.com/zh-cn/guides/json_mode/",
+    "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+    "https://api-docs.deepseek.com/zh-cn/quick_start/rate_limit/"
+  ],
+  "capabilities": [
+    {
+      "capability": "asr",
+      "transport": "multipart/form-data",
+      "endpoint": "/v1/tools/asr",
+      "documented_limit": "16-bit PCM WAV or Ogg Opus; 120 s; 8 MiB; non-streaming; 50 concurrent requests",
+      "real_quality_gate": "60 authorized 30-second clips with human references; Chinese CER, finance-entity recall, P50/P95 latency"
+    },
+    {
+      "capability": "ocr",
+      "transport": "multipart/form-data",
+      "endpoint": "/v1/tools/ocr",
+      "documented_limit": "100 MiB; 1000 pages; 180 s total; 15 concurrent requests",
+      "real_quality_gate": "Authorized finance image/document set with page completeness and anchor correctness review"
+    },
+    {
+      "capability": "vision",
+      "transport": "chat_completions",
+      "endpoint": "/chat/completions",
+      "documented_limit": "deepseek-flash; JPEG/PNG/GIF/WebP; inline body 48 MiB; up to 1024 image tokens; 2500 concurrency",
+      "real_quality_gate": "Authorized finance charts; distinguish legible values from uncertain values and never fabricate unreadable numbers"
+    },
+    {
+      "capability": "structured_output",
+      "transport": "chat_completions_json_object",
+      "endpoint": "/chat/completions",
+      "documented_limit": "response_format json_object; prompt must mention json; output can be empty or truncated and still requires host validation",
+      "real_quality_gate": "Executable JSON Schema 2020-12 plus domain semantic validation and one bounded repair attempt"
+    }
+  ],
+  "price": {
+    "currency": "CNY",
+    "pricing_date": "2026-12-14",
+    "source_url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+    "asr_list_per_hour": "0.78",
+    "asr_discount_per_hour": "0.39",
+    "ocr_per_1000_pages": "1.5",
+    "flash": {
+      "peak": {
+        "cache_hit_input": "0.04",
+        "cache_miss_input": "2",
+        "output": "8"
+      },
+      "off_peak": {
+        "cache_hit_input": "0.02",
+        "cache_miss_input": "1",
+        "output": "4"
+      }
+    },
+    "asr_concurrency": 50,
+    "ocr_concurrency": 15,
+    "flash_concurrency": 2500
+  }
+}

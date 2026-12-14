@@ -8,7 +8,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | CAP-02 | 直播检测 | POC-03, M1-02 | PASS（POC 授权正常范围：B站和抖音均完成真实 OFFLINE→LIVE、连续 OFFLINE 120 秒以上后结束会话和 1 分钟 H.264/AAC 录制；30 秒单飞轮询、UNKNOWN 不结束会话、provider 会话隔离已覆盖。正式持久 Collector、多目标统计 P95 与产品 M1-02 仍待实现） |
 | CAP-03 | 5路录制 | POC-01, M1-02 | PASS（POC-01 合成流5路） |
 | CAP-04 | 断流恢复 | POC-01, M1-02 | PASS（linux/arm64真实容器stop/start、SIGKILL、源中断与manifest恢复） |
-| CAP-05 | ASR分片 | POC-04, M1-03 | NOT_RUN |
+| CAP-05 | ASR分片 | POC-04, M1-03 | MOCK_ONLY（PCM/尾片/乱序/迟到/超时/预算等待/5路隔离模拟通过；真实ASR与质量NOT_RUN） |
 | CAP-06 | 浏览器播放 | POC-01, M1-02 | PASS（POC-01 MP4/Range/Chrome seek） |
 | CAP-07 | 增量发现 | POC-03, M2-01 | PASS（POC-03 内容获取范围：双平台列表/分页/平台 ID，B站视频/分 P 与 ADR-028 动态新版图文，抖音视频/图文/文章均通过真实脱敏证据；产品级持久游标回滚、重复导入和内容更新版本仍由 M2-01 验收） |
 | CAP-08 | 指纹 | POC-05, M2-02 | NOT_RUN |
@@ -28,9 +28,9 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | DB-10 | 中文检索 | POC-06, M4-01 | NOT_RUN |
 | DB-11 | 备份恢复 | M5-01 | NOT_RUN |
 | DB-12 | 安全与运维 | M0-02, M0-03, M2-04 | PASS_SCOPE（ADR-034：角色、密文列、日志和 SQL 注入通过；媒体路径逃逸仍由 SEC-03/M2-04 验证） |
-| AI-01 | Provider能力/价格 | POC-04 | NOT_RUN |
-| AI-02 | ASR与校对 | POC-04, M1-03 | NOT_RUN |
-| AI-03 | OCR/Vision | POC-04, M2-03 | NOT_RUN |
+| AI-01 | Provider能力/价格 | POC-04 | MOCK_ONLY（官方文档与价格快照、四种Mock HTTP契约通过；真实账号/账单/限流NOT_RUN） |
+| AI-02 | ASR与校对 | POC-04, M1-03 | MOCK_ONLY（分片状态语义通过；60段真实音频、CER和校对质量NOT_RUN） |
+| AI-03 | OCR/Vision | POC-04, M2-03 | MOCK_ONLY（请求/分页完整性/图像块契约通过；真实OCR与图表质量NOT_RUN） |
 | AI-04 | Prompt编译发布 | M0-06, M3-01 | PASS（导入、编译、冻结、发布、回滚、diff 与并发发布防护通过；Prompt IDE、审核和 A/B UI 仍归 M3-01） |
 | AI-05 | Schema及语义验证 | M0-06, M3-01 | PASS（Runtime 强制 JSON Schema 2020-12、重复键、ref、截止时点、预测和逐字稿 edit 可重放；完整业务评测仍归 M3-01） |
 | AI-06 | 时间轴乱序 | M1-04, M3-02 | NOT_RUN |
@@ -45,7 +45,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | FLOW-01 | PG/队列迁移 | POC-02, M0-02 | PASS（POC-02 验证空库 PG17、pgvector、pg_trgm 与 Procrastinate schema；M0-02 验证正式 Alembic 和失败恢复流程） |
 | FLOW-02 | Outbox故障窗口 | POC-02, M0-04 | PASS（T1 前/后、defer 后标记前、job 丢失四窗口） |
 | FLOW-03 | Lease/Fence | POC-02, M0-04 | PASS（真实 Worker SIGKILL、租约过期、旧结果拒绝） |
-| FLOW-04 | 实时隔离 | POC-04, M1-03 | NOT_RUN |
+| FLOW-04 | 实时隔离 | POC-04, M1-03 | MOCK_ONLY（5场模拟、全局8/单场2、预算等待不阻塞录制、显式缺口、静默丢失0；真实5路NOT_RUN） |
 | FLOW-05 | DAG动态依赖 | M1-04 | NOT_RUN |
 | FLOW-06 | 预算/unknown | M0-06 | PASS（真实 PG17、Worker SIGKILL/Fence、旧结果拒绝；unknown 不释放且禁止盲重试，人工对账后结算） |
 | FLOW-07 | 暂停取消重跑 | M4-02 | NOT_RUN |

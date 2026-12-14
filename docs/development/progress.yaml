@@ -1,5 +1,5 @@
-version: '2.21'
-note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
+version: '2.22'
+note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 Stage A has Mock HTTP/Fake and simulated five-session isolation evidence only; no paid DeepSeek call or real ASR/OCR/Vision quality run has occurred. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -1093,8 +1093,32 @@ tasks:
       - ADR-015 does not itself approve real-platform access; Stage B2/B3 are authorized by user approval poc03-common-20261214-01 through 2026-12-14T06:24:08+08:00.
       - Stage B2 and B3 use the same explicit authorization envelope; previous windows are exhausted and must not be reused.
   POC-04:
-    status: not_started
-    evidence: []
+    status: mock_only
+    evidence:
+      - poc/POC-04/README.md
+      - poc/POC-04/pyproject.toml
+      - poc/POC-04/uv.lock
+      - poc/POC-04/fixtures/provider-contracts.json
+      - scripts/poc04_code_checks.sh
+      - scripts/poc04_offline_gate.sh
+      - docs/development/poc/POC-04/plan.md
+      - docs/development/poc/POC-04/report.md
+      - docs/development/poc/POC-04/evidence/stage-a-v1/MANIFEST.sha256
+      - docs/development/poc/POC-04/evidence/stage-a-v1/provider-capabilities.json
+      - docs/development/poc/POC-04/evidence/stage-a-v1/audio-contract.json
+      - docs/development/poc/POC-04/evidence/stage-a-v1/flow04-isolation.json
+    acceptance:
+      CAP-05: mock_only_real_asr_not_run
+      AI-01: mock_only_real_provider_billing_and_rate_limit_not_run
+      AI-02: mock_only_asr_state_semantics_real_quality_not_run
+      AI-03: mock_only_ocr_vision_contract_real_quality_not_run
+      FLOW-04: mock_only_five_session_isolation_real_five_stream_not_run
+    paid_authorization: pending_explicit_budget_data_scope_and_expiry
+    limitations:
+      - Stage A uses MockTransport, synthetic silence and in-process simulation only; it does not prove DeepSeek account access, response stability, latency, billing or concurrency.
+      - CAP-05/AI-02 still require 60 authorized 30-second speech clips and human references; AI-03 requires authorized finance images/documents and human review.
+      - FLOW-04 still requires authorized real or approved five-stream execution and does not pass from the millisecond simulation.
+      - Any request whose result is unknown remains unretried until provider billing reconciliation.
   POC-05:
     status: not_started
     evidence: []

@@ -1,0 +1,104 @@
+{
+  "asr": {
+    "duration_ms": 30000,
+    "elapsed_ms": 1,
+    "request_id": "mock-asr-1",
+    "source_sha256": "40abc924dc63f75aafb2400bb99fd66741e22eb9ff2450973a18db53a06286ac",
+    "text": "比亚迪本月销量同比增长。"
+  },
+  "checks": {
+    "asr_multipart": true,
+    "authorization_header_present_on_every_request": true,
+    "ocr_multipart_and_purpose": true,
+    "structured_json_mode": true,
+    "structured_schema_validated": true,
+    "vision_data_url": true
+  },
+  "mode": "mock_transport",
+  "ocr": {
+    "elapsed_ms": 0,
+    "pages": [
+      {
+        "finish_reason": "stop",
+        "index": 0,
+        "text": "政策原文"
+      },
+      {
+        "finish_reason": "length",
+        "index": 1,
+        "text": "图表标题"
+      }
+    ],
+    "purpose": "text_recognition",
+    "request_id": "mock-ocr-1"
+  },
+  "ocr_incomplete_pages": [
+    1
+  ],
+  "real_provider_called": false,
+  "requests": [
+    {
+      "content_type": "multipart/form-data",
+      "has_authorization": true,
+      "method": "POST",
+      "multipart_has_file": true,
+      "path": "/v1/tools/asr"
+    },
+    {
+      "content_type": "multipart/form-data",
+      "has_authorization": true,
+      "method": "POST",
+      "multipart_has_file": true,
+      "multipart_has_purpose": true,
+      "path": "/v1/tools/ocr"
+    },
+    {
+      "content_type": "application/json",
+      "has_authorization": true,
+      "image_data_url": true,
+      "method": "POST",
+      "path": "/chat/completions",
+      "vision_block_count": 2
+    },
+    {
+      "content_type": "application/json",
+      "has_authorization": true,
+      "method": "POST",
+      "path": "/chat/completions",
+      "response_format": {
+        "type": "json_object"
+      },
+      "system_mentions_json": true
+    }
+  ],
+  "structured": {
+    "elapsed_ms": 0,
+    "finish_reason": "stop",
+    "model_requested": "deepseek-flash",
+    "model_returned": "deepseek-flash-mock",
+    "request_id": "mock-json-1",
+    "usage": {
+      "input_tokens": 120,
+      "output_tokens": 20,
+      "total_tokens": 140
+    },
+    "value": {
+      "headline": "收入增长但毛利率下降",
+      "numbers": [
+        "12.5%"
+      ]
+    }
+  },
+  "vision": {
+    "elapsed_ms": 0,
+    "model_requested": "deepseek-flash",
+    "model_returned": "deepseek-flash-mock",
+    "request_id": "mock-vision-1",
+    "text": "图表清晰显示收入上升、毛利率下降；未识别到单位。",
+    "usage": {
+      "input_tokens": 240,
+      "output_tokens": 30,
+      "total_tokens": 270
+    }
+  }
+}
