@@ -35,6 +35,36 @@ export function DialogContent({
   );
 }
 
+export function DialogSheetContent({
+  className,
+  children,
+  closeLabel = "关闭侧边面板",
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  closeLabel?: string;
+}) {
+  return (
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--fi-overlay)] backdrop-blur-[1px]" />
+      <DialogPrimitive.Content
+        className={cn(
+          "fixed inset-y-0 left-0 z-50 flex w-[min(84vw,300px)] flex-col border-r border-border bg-sidebar text-ink shadow-[var(--fi-shadow)]",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+        <DialogPrimitive.Close
+          aria-label={closeLabel}
+          className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-[6px] text-muted hover:bg-surface-muted hover:text-ink"
+        >
+          <X className="size-4" />
+        </DialogPrimitive.Close>
+      </DialogPrimitive.Content>
+    </DialogPrimitive.Portal>
+  );
+}
+
 export function DialogTitle({
   className,
   ...props

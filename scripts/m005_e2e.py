@@ -517,7 +517,23 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         page.reload(wait_until="domcontentloaded")
         page.get_by_label("状态筛选").select_option("WAITING_AUTH")
         expect(page.get_by_role("heading", name="当前筛选下没有任务")).to_be_visible(timeout=20_000)
+        page.wait_for_function(
+            """() => localStorage.getItem('finintel-layout-v1')
+              ?.includes('"taskStateFilter":"WAITING_AUTH"')"""
+        )
+        page.reload(wait_until="domcontentloaded")
+        _wait_heading(page, "任务中心")
+        evidence.log(f"task filter restored at {page.url}")
+        expect(page.get_by_label("状态筛选")).to_have_value("WAITING_AUTH")
         evidence.scenario("empty_state", filter="WAITING_AUTH")
+        evidence.scenario("filter_restore", filter="WAITING_AUTH", restored_after_reload=True)
+
+        page.get_by_role("tab", selected=True).focus()
+        page.keyboard.press("Home")
+        _wait_heading(page, "总览")
+        evidence.scenario("tab_keyboard_navigation", key="Home", destination="overview")
+        page.goto(f"{args.base_url}/tasks", wait_until="domcontentloaded")
+        _wait_heading(page, "任务中心")
 
         page.goto(
             f"{args.base_url}/tasks/00000000-0000-4000-8000-999999999999",
@@ -572,10 +588,31 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         page.set_viewport_size({"width": 390, "height": 844})
         page.goto(args.base_url, wait_until="domcontentloaded")
         _wait_heading(page, "总览")
-        expect(page.get_by_role("button", name="打开导航")).to_be_visible()
+        navigation = page.get_by_role("button", name="打开导航")
+        expect(navigation).to_be_visible()
+        navigation.click()
+        mobile_dialog = page.get_by_role("dialog", name="FinIntel 导航")
+        expect(mobile_dialog).to_be_visible()
+        mobile_dialog.get_by_role("button", name="浅色主题").click()
+        expect(page.locator("html")).not_to_have_class(re.compile(r"dark"))
+        page.keyboard.press("Escape")
+        expect(mobile_dialog).not_to_be_visible()
+        expect(navigation).to_be_focused()
+        navigation.click()
+        expect(mobile_dialog).to_be_visible()
+        mobile_dialog.get_by_role("button", name="跟随系统主题").click()
+        page.keyboard.press("Escape")
+        expect(page.locator("html")).to_have_class(re.compile(r"dark"))
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
         evidence.screenshot(page, "03-overview-390-dark.png")
-        evidence.scenario("mobile_layout", width=390, no_unintended_horizontal_scroll=True)
+        evidence.scenario(
+            "mobile_layout",
+            width=390,
+            no_unintended_horizontal_scroll=True,
+            accessible_navigation_dialog=True,
+            escape_restores_focus=True,
+            mobile_theme_switch=True,
+        )
 
         page.set_viewport_size({"width": 1024, "height": 768})
         page.goto(f"{args.base_url}/tasks", wait_until="domcontentloaded")
@@ -651,6 +688,37 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
 
         _login(page, args.base_url, password)
         expect(page.get_by_text("实时已连接")).to_be_visible(timeout=20_000)
+        page.route(
+            "**/api/v1/session/logout",
+            lambda route: route.fulfill(
+                status=503,
+                content_type="application/problem+json",
+                body=json.dumps(
+                    {
+                        "type": "about:blank",
+                        "title": "Service unavailable",
+                        "status": 503,
+                        "detail": "E2E injected logout failure",
+                        "code": "SERVICE_UNAVAILABLE",
+                        "request_id": "m005-logout",
+                        "retryable": True,
+                    }
+                ),
+            ),
+        )
+        page.get_by_role("button", name="注销").click()
+        expect(page.get_by_role("alert")).to_contain_text("注销未被服务端确认")
+        _wait_heading(page, "总览")
+        assert any(
+            cookie["name"] == "finintel_session" and cookie["value"] for cookie in context.cookies()
+        )
+        page.unroute("**/api/v1/session/logout")
+        evidence.scenario(
+            "logout_failure",
+            server_error=503,
+            false_success_prevented=True,
+            session_preserved=True,
+        )
         page.get_by_role("button", name="注销").click()
         _wait_heading(page, "已安全注销")
         streams_after_logout = len(requests)

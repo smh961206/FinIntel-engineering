@@ -1,8 +1,9 @@
-[18:21:16] starting real Compose browser E2E
-[18:21:23] screenshot 01-overview-1440-light.png
-[18:21:23] screenshot 02-overview-1440-dark.png
-[18:21:49] screenshot 03-overview-390-dark.png
-[18:21:49] screenshot 05-overview-zoom-200.png
-[18:21:50] screenshot 04-tasks-1024-dark.png
-[18:22:05] SSE trace during epoch transition: [{'type': 'created', 'url': '/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159'}, {'type': 'open', 'url': '/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159'}, {'type': 'reset', 'url': '/api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159', 'data': '{"reason":"epoch_changed","snapshot_url":"/api/v1/snapshot"}'}, {'type': 'created', 'url': '/api/v1/stream?epoch=62b97b73-bcdf-4c87-bdaa-ef81d12794c5&after=159'}, {'type': 'open', 'url': '/api/v1/stream?epoch=62b97b73-bcdf-4c87-bdaa-ef81d12794c5&after=159'}]
-[18:22:16] browser E2E complete
+[18:53:28] starting real Compose browser E2E
+[18:53:30] screenshot 01-overview-1440-light.png
+[18:53:31] screenshot 02-overview-1440-dark.png
+[18:53:56] task filter restored at http://127.0.0.1:18090/tasks?state=WAITING_AUTH
+[18:53:57] screenshot 03-overview-390-dark.png
+[18:53:57] screenshot 05-overview-zoom-200.png
+[18:53:57] screenshot 04-tasks-1024-dark.png
+[18:54:12] SSE trace during epoch transition: [{'type': 'created', 'url': '/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159'}, {'type': 'open', 'url': '/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159'}, {'type': 'reset', 'url': '/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159', 'data': '{"reason":"epoch_changed","snapshot_url":"/api/v1/snapshot"}'}, {'type': 'created', 'url': '/api/v1/stream?epoch=6248f46e-ca26-42d3-b9e4-5663da91d2c3&after=159'}, {'type': 'open', 'url': '/api/v1/stream?epoch=6248f46e-ca26-42d3-b9e4-5663da91d2c3&after=159'}]
+[18:54:23] browser E2E complete

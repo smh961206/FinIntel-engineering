@@ -9,8 +9,7 @@ import {
   RotateCcw,
   Square,
 } from "lucide-react";
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { isProblemError } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
@@ -39,6 +38,7 @@ import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
 import { formatBeijingTime } from "../lib/utils";
+import { useLayoutStore } from "../stores/layoutStore";
 
 const taskStates = Object.keys(taskStateLabels) as Task["state"][];
 
@@ -57,7 +57,26 @@ function TaskListPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { csrfToken } = useSession();
-  const [state, setState] = useState<Task["state"] | "">("");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const persistedState = useLayoutStore((store) => store.taskStateFilter);
+  const setPersistedState = useLayoutStore((store) => store.setTaskStateFilter);
+  const requestedState = searchParams.get("state");
+  const state: Task["state"] | "" =
+    requestedState !== null && taskStates.includes(requestedState as Task["state"])
+      ? (requestedState as Task["state"])
+      : taskStates.includes(persistedState as Task["state"])
+        ? (persistedState as Task["state"])
+        : "";
+  const setStateFilter = (nextState: Task["state"] | "") => {
+    setPersistedState(nextState);
+    const next = new URLSearchParams(searchParams);
+    if (nextState === "") {
+      next.delete("state");
+    } else {
+      next.set("state", nextState);
+    }
+    setSearchParams(next, { replace: true });
+  };
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
     queryFn: ({ signal }) => getHealth(signal),
@@ -150,7 +169,7 @@ function TaskListPage() {
           <Select
             id="task-state-filter"
             value={state}
-            onChange={(event) => setState(event.target.value as Task["state"] | "")}
+            onChange={(event) => setStateFilter(event.target.value as Task["state"] | "")}
           >
             <option value="">全部状态</option>
             {taskStates.map((taskState) => (

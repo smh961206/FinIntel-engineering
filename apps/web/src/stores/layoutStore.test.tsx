@@ -10,21 +10,30 @@ describe("layout preferences", () => {
       tabs: [{ path: "/", title: "总览" }],
       sidebarCollapsed: false,
       theme: "system",
+      taskStateFilter: "",
     });
 
+    useLayoutStore.getState().openTab({ path: "/tasks", title: "任务中心" });
+    useLayoutStore.getState().openTab({ path: "/tasks?state=WAITING_AUTH", title: "任务中心" });
     useLayoutStore.getState().openTab({ path: "/tasks/task-1", title: "任务中心" });
     useLayoutStore.getState().openTab({ path: "/tasks/task-1", title: "任务中心" });
     useLayoutStore.getState().setSidebarCollapsed(true);
 
     expect(useLayoutStore.getState().tabs).toEqual([
       { path: "/", title: "总览" },
+      { path: "/tasks?state=WAITING_AUTH", title: "任务中心" },
       { path: "/tasks/task-1", title: "任务中心" },
     ]);
     const persisted = JSON.parse(window.localStorage.getItem("finintel-layout-v1") ?? "{}") as {
       state?: { sidebarCollapsed?: boolean; tabs?: unknown[] };
     };
     expect(persisted.state?.sidebarCollapsed).toBe(true);
-    expect(persisted.state?.tabs).toHaveLength(2);
+    expect(persisted.state?.tabs).toHaveLength(3);
+    expect(persisted.state?.tabs).toContainEqual({
+      path: "/tasks?state=WAITING_AUTH",
+      title: "任务中心",
+    });
+    expect(persisted.state).toMatchObject({ taskStateFilter: "" });
   });
 
   it("resolves the system theme through prefers-color-scheme", () => {

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -9,6 +10,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 from openapi_spec_validator import validate
 
 from finintel.db.session import Database, DatabaseSettings
+from finintel.main import Ack, Health, Login, Session, create_app
 from finintel.runtime.api import build_event_router, build_task_router
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.fake_api import build_fake_task_router
@@ -95,6 +97,61 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations() -> Non
             "text/event-stream"
         ]["schema"]["type"]
         == "string"
+    )
+
+
+def test_main_fastapi_schema_matches_formal_session_system_contract() -> None:
+    formal = _formal_openapi()
+    runtime = create_app().openapi()
+    expected = {
+        ("/health", "get"): ("getHealth", "Health"),
+        ("/session", "get"): ("getSession", "Session"),
+        ("/session/login", "post"): ("login", "Session"),
+        ("/session/logout", "post"): ("logout", "Ack"),
+    }
+
+    assert runtime["openapi"] == "3.1.1"
+    assert runtime["security"] == formal["security"] == [{"sessionCookie": []}]
+    assert runtime["components"]["securitySchemes"]["sessionCookie"] == {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "finintel_session",
+    }
+
+    for (path, method), (operation_id, response_schema) in expected.items():
+        formal_operation = formal["paths"][path][method]
+        runtime_operation = runtime["paths"][f"/api/v1{path}"][method]
+        assert formal_operation["operationId"] == runtime_operation["operationId"] == operation_id
+        assert formal_operation.get("security") == runtime_operation.get("security")
+        assert (
+            formal_operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+            == (
+                runtime_operation["responses"]["200"]["content"]["application/json"]["schema"][
+                    "$ref"
+                ]
+            )
+            == f"#/components/schemas/{response_schema}"
+        )
+
+
+def test_main_runtime_dtos_validate_against_formal_contract() -> None:
+    _validate_formal(
+        "Session",
+        Session(
+            authenticated=True,
+            password_required=False,
+            csrf_token="csrf-token",
+        ).model_dump(mode="json"),
+    )
+    _validate_formal("Login", Login(password="local-secret").model_dump(mode="json"))
+    _validate_formal("Ack", Ack().model_dump(mode="json"))
+    _validate_formal(
+        "Health",
+        Health(
+            status="ok",
+            components=[{"name": "liveness", "status": "ok"}],
+            at=datetime(2026, 12, 14, tzinfo=UTC),
+        ).model_dump(mode="json"),
     )
 
 

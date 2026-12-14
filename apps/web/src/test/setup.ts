@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
 
+import { useLayoutStore } from "../stores/layoutStore";
 import { server } from "./server";
 
 class BrowserEventSource {
@@ -49,5 +50,12 @@ afterEach(() => {
   server.resetHandlers();
   window.localStorage.clear();
   window.history.replaceState({}, "", "/");
+  useLayoutStore.setState({
+    sidebarCollapsed: false,
+    mobileNavigationOpen: false,
+    theme: "system",
+    tabs: [{ path: "/", title: "总览" }],
+    taskStateFilter: "",
+  });
 });
 afterAll(() => server.close());

@@ -28,6 +28,7 @@ interface SessionContextValue {
   session: Session | null;
   csrfToken: string;
   errorMessage: string | null;
+  logoutPending: boolean;
   login: (password: string) => Promise<void>;
   logout: () => Promise<void>;
   reconnect: () => Promise<void>;
@@ -50,7 +51,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<SessionPhase>("loading");
   const [session, setSession] = useState<Session | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [logoutPending, setLogoutPending] = useState(false);
   const recoveringRef = useRef(false);
+  const logoutInFlightRef = useRef(false);
 
   const clearQueryCache = useCallback(() => {
     queryClient.clear();
@@ -162,18 +165,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     const current = session;
-    if (current === null) {
+    if (current === null || logoutInFlightRef.current) {
       return;
     }
+    logoutInFlightRef.current = true;
+    setLogoutPending(true);
+    setErrorMessage(null);
     try {
       await logoutRequest(current.csrf_token, newIdempotencyKey());
-    } finally {
       clearQueryCache();
       setSession(null);
       setPhase("logged_out");
       setErrorMessage(null);
+    } catch (error) {
+      let confirmedLogout = false;
+      try {
+        const confirmed = await getSession();
+        applySession(confirmed);
+        if (!confirmed.authenticated) {
+          clearQueryCache();
+          setPhase(confirmed.password_required ? "password_required" : "logged_out");
+          confirmedLogout = true;
+        }
+      } catch {
+        // The server could not be queried; keep the authenticated state visible.
+      }
+      if (!confirmedLogout) {
+        setErrorMessage("注销未被服务端确认，当前会话可能仍然有效。请重试或关闭浏览器。");
+        throw error;
+      }
+    } finally {
+      logoutInFlightRef.current = false;
+      setLogoutPending(false);
     }
-  }, [clearQueryCache, session]);
+  }, [applySession, clearQueryCache, session]);
 
   const reconnect = useCallback(async () => {
     await load(true);
@@ -197,6 +222,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     session,
     csrfToken: session?.csrf_token ?? "",
     errorMessage,
+    logoutPending,
     login,
     logout,
     reconnect,

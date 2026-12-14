@@ -13,7 +13,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { queryKeys } from "../api/queryKeys";
@@ -26,6 +26,7 @@ import { CommandPalette } from "./CommandPalette";
 import { navigationGroups, navigationItems, navigationLabelForPath } from "./navigation";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { Dialog, DialogDescription, DialogSheetContent, DialogTitle } from "./ui/dialog";
 
 const sseLabels = {
   initializing: "初始化",
@@ -42,26 +43,68 @@ function ThemeButton({
   value,
   label,
   icon: Icon,
+  showLabel = false,
 }: {
   preference: ThemePreference;
   value: ThemePreference;
   label: string;
   icon: typeof Sun;
+  showLabel?: boolean;
 }) {
   const setTheme = useLayoutStore((state) => state.setTheme);
   return (
     <Button
       type="button"
-      variant="ghost"
-      size="iconCompact"
+      variant={preference === value ? "secondary" : "ghost"}
+      size={showLabel ? "compact" : "iconCompact"}
       aria-label={label}
       title={label}
       aria-pressed={preference === value}
-      className={preference === value ? "bg-accent-soft text-accent" : ""}
+      className={cn(
+        "min-w-0",
+        preference === value && "border-accent/35 bg-accent-soft text-accent",
+      )}
       onClick={() => setTheme(value)}
     >
       <Icon aria-hidden="true" />
+      {showLabel ? <span className="truncate">{label}</span> : null}
     </Button>
+  );
+}
+
+function ThemeControls({ showLabels = false }: { showLabels?: boolean }) {
+  const preference = useLayoutStore((state) => state.theme);
+  return (
+    <div
+      role="group"
+      aria-label="界面主题"
+      className={cn(
+        "items-center rounded-[6px] border border-border p-0.5",
+        showLabels ? "grid grid-cols-1 gap-1 border-0 p-0" : "flex",
+      )}
+    >
+      <ThemeButton
+        preference={preference}
+        value="light"
+        label="浅色主题"
+        icon={Sun}
+        showLabel={showLabels}
+      />
+      <ThemeButton
+        preference={preference}
+        value="dark"
+        label="深色主题"
+        icon={Moon}
+        showLabel={showLabels}
+      />
+      <ThemeButton
+        preference={preference}
+        value="system"
+        label="跟随系统主题"
+        icon={Monitor}
+        showLabel={showLabels}
+      />
+    </div>
   );
 }
 
@@ -128,6 +171,42 @@ function AppTabs() {
   const tabs = useLayoutStore((state) => state.tabs);
   const closeTab = useLayoutStore((state) => state.closeTab);
   const closeOtherTabs = useLayoutStore((state) => state.closeOtherTabs);
+  const currentPath = `${location.pathname}${location.search}`;
+
+  function moveToTab(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
+    const key = event.key;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End", "Delete"].includes(key)) {
+      return;
+    }
+    event.preventDefault();
+    if (key === "Delete") {
+      const current = tabs[index];
+      if (current !== undefined && current.path !== "/") {
+        closeTab(current.path);
+        const fallback = tabs[Math.max(0, index - 1)] ?? tabs[0];
+        if (currentPath === current.path && fallback !== undefined) {
+          void navigate(fallback.path);
+        }
+      }
+      return;
+    }
+    const nextIndex =
+      key === "Home"
+        ? 0
+        : key === "End"
+          ? tabs.length - 1
+          : key === "ArrowRight"
+            ? (index + 1) % tabs.length
+            : (index - 1 + tabs.length) % tabs.length;
+    const next = tabs[nextIndex];
+    if (next === undefined) {
+      return;
+    }
+    void navigate(next.path);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`app-tab-${nextIndex}`)?.focus();
+    });
+  }
 
   return (
     <div className="flex h-9 shrink-0 items-stretch border-b border-border bg-sidebar">
@@ -136,13 +215,12 @@ function AppTabs() {
         aria-label="应用标签页"
         className="app-scrollbar flex min-w-0 flex-1 items-stretch overflow-x-auto"
       >
-        {tabs.map((tab) => {
-          const active = location.pathname === tab.path;
+        {tabs.map((tab, index) => {
+          const active = currentPath === tab.path;
           return (
             <div
               key={tab.path}
-              role="tab"
-              aria-selected={active}
+              role="presentation"
               className={cn(
                 "group relative flex min-w-28 max-w-52 items-center border-r border-border px-3 text-xs",
                 active ? "bg-canvas text-ink" : "text-secondary hover:bg-surface-muted",
@@ -150,10 +228,16 @@ function AppTabs() {
             >
               <button
                 type="button"
+                role="tab"
+                id={`app-tab-${index}`}
+                aria-controls="app-workspace"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
                 className="min-w-0 flex-1 truncate text-left"
                 onClick={() => {
                   void navigate(tab.path);
                 }}
+                onKeyDown={(event) => moveToTab(event, index)}
                 onContextMenu={(event) => {
                   event.preventDefault();
                   closeOtherTabs(tab.path);
@@ -166,6 +250,7 @@ function AppTabs() {
                 <button
                   type="button"
                   aria-label={`关闭 ${tab.title}`}
+                  tabIndex={-1}
                   className="ml-2 grid size-5 place-items-center rounded-[4px] text-muted opacity-70 hover:bg-surface-muted hover:text-ink group-hover:opacity-100"
                   onClick={() => {
                     closeTab(tab.path);
@@ -240,15 +325,21 @@ function StatusBar() {
 export function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { session, logout } = useSession();
+  const { session, logout, logoutPending, errorMessage } = useSession();
   const sse = useSseCoordinator();
   const [commandOpen, setCommandOpen] = useState(false);
+  const mobileNavigationButtonRef = useRef<HTMLButtonElement>(null);
+  const tabs = useLayoutStore((state) => state.tabs);
   const sidebarCollapsed = useLayoutStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useLayoutStore((state) => state.toggleSidebar);
   const mobileNavigationOpen = useLayoutStore((state) => state.mobileNavigationOpen);
   const setMobileNavigationOpen = useLayoutStore((state) => state.setMobileNavigationOpen);
-  const theme = useLayoutStore((state) => state.theme);
   const openTab = useLayoutStore((state) => state.openTab);
+  const currentPath = `${location.pathname}${location.search}`;
+  const currentTabIndex = Math.max(
+    0,
+    tabs.findIndex((tab) => tab.path === currentPath),
+  );
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
     queryFn: ({ signal }) => getHealth(signal),
@@ -257,9 +348,9 @@ export function AppShell() {
 
   useEffect(() => {
     const label = navigationLabelForPath(location.pathname);
-    openTab({ path: location.pathname, title: label });
+    openTab({ path: currentPath, title: label });
     document.title = `${label} · FinIntel`;
-  }, [location.pathname, openTab]);
+  }, [currentPath, location.pathname, openTab]);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -285,6 +376,7 @@ export function AppShell() {
     <div className="grid h-screen grid-rows-[56px_minmax(0,1fr)_28px] bg-canvas text-ink">
       <header className="flex items-center gap-2 border-b border-border bg-surface px-3 sm:px-4">
         <Button
+          ref={mobileNavigationButtonRef}
           type="button"
           variant="ghost"
           size="iconCompact"
@@ -353,18 +445,18 @@ export function AppShell() {
         >
           <Bell aria-hidden="true" />
         </Button>
-        <div className="hidden items-center rounded-[6px] border border-border p-0.5 sm:flex">
-          <ThemeButton preference={theme} value="light" label="浅色主题" icon={Sun} />
-          <ThemeButton preference={theme} value="dark" label="深色主题" icon={Moon} />
-          <ThemeButton preference={theme} value="system" label="跟随系统主题" icon={Monitor} />
+        <div className="hidden sm:block">
+          <ThemeControls />
         </div>
         <Button
           type="button"
           variant="ghost"
           size="iconCompact"
-          aria-label="注销"
+          aria-label={logoutPending ? "正在注销" : "注销"}
+          aria-busy={logoutPending}
           title={`注销 ${session?.authenticated ? "当前会话" : ""}`}
-          onClick={() => void logout()}
+          disabled={logoutPending}
+          onClick={() => void logout().catch(() => undefined)}
         >
           <LogOut aria-hidden="true" />
         </Button>
@@ -401,7 +493,13 @@ export function AppShell() {
         </aside>
         <main className="flex min-h-0 min-w-0 flex-col">
           <AppTabs />
-          <div className="app-scrollbar min-h-0 flex-1 overflow-y-auto bg-canvas">
+          <div
+            id="app-workspace"
+            role="tabpanel"
+            aria-labelledby={`app-tab-${currentTabIndex}`}
+            tabIndex={0}
+            className="app-scrollbar min-h-0 flex-1 overflow-y-auto bg-canvas"
+          >
             <div className="mx-auto min-h-full w-full max-w-[1600px] p-4 sm:p-6">
               <Outlet />
             </div>
@@ -410,35 +508,41 @@ export function AppShell() {
       </div>
       <StatusBar />
 
-      {mobileNavigationOpen ? (
-        <div className="fixed inset-0 z-40 md:hidden">
-          <button
-            type="button"
-            aria-label="关闭导航"
-            className="absolute inset-0 bg-[var(--fi-overlay)]"
-            onClick={() => setMobileNavigationOpen(false)}
-          />
-          <aside className="relative flex h-full w-[min(84vw,300px)] flex-col border-r border-border bg-sidebar shadow-[var(--fi-shadow)]">
-            <div className="flex h-14 items-center justify-between border-b border-border px-4">
-              <span className="font-semibold">FinIntel 导航</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="iconCompact"
-                aria-label="关闭导航"
-                onClick={() => setMobileNavigationOpen(false)}
-              >
-                <X aria-hidden="true" />
-              </Button>
-            </div>
-            <div className="min-h-0 flex-1">
-              <SidebarNavigation mobile />
-            </div>
-          </aside>
-        </div>
-      ) : null}
+      <Dialog open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
+        <DialogSheetContent
+          className="md:hidden"
+          closeLabel="关闭导航"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            mobileNavigationButtonRef.current?.focus();
+          }}
+        >
+          <div className="flex h-14 items-center border-b border-border px-4 pr-12">
+            <DialogTitle className="font-semibold">FinIntel 导航</DialogTitle>
+          </div>
+          <DialogDescription className="sr-only">
+            选择工作台、财经研究或管理中心页面。
+          </DialogDescription>
+          <div className="min-h-0 flex-1">
+            <SidebarNavigation mobile />
+          </div>
+          <div className="border-t border-border p-4">
+            <div className="mb-2 text-xs font-medium text-muted">界面主题</div>
+            <ThemeControls showLabels />
+          </div>
+        </DialogSheetContent>
+      </Dialog>
 
       <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
+
+      {errorMessage !== null ? (
+        <div
+          role="alert"
+          className="fixed top-16 right-3 z-30 max-w-sm rounded-[6px] border border-danger/30 bg-surface px-3 py-2 text-sm text-danger shadow-[var(--fi-shadow)] sm:right-4"
+        >
+          {errorMessage}
+        </div>
+      ) : null}
 
       <div className="sr-only" aria-live="polite">
         {sse.status === "reconnecting" ? "实时连接中断，正在重连" : null}

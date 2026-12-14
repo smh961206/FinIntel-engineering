@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -43,17 +44,17 @@ class ApiModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-class SessionResponse(ApiModel):
+class Session(ApiModel):
     authenticated: bool
     password_required: bool
     csrf_token: str
 
 
-class LoginRequest(ApiModel):
+class Login(ApiModel):
     password: str = Field(min_length=1, max_length=4096)
 
 
-class AckResponse(ApiModel):
+class Ack(ApiModel):
     ok: Literal[True] = True
 
 
@@ -62,7 +63,7 @@ class HealthComponent(ApiModel):
     status: str
 
 
-class HealthResponse(ApiModel):
+class Health(ApiModel):
     status: Literal["ok", "degraded", "unavailable"]
     components: list[HealthComponent]
     at: datetime
@@ -131,8 +132,8 @@ def _set_session_cookie(
     )
 
 
-def _session_payload(runtime: RuntimeContext, grant: Any) -> SessionResponse:
-    return SessionResponse(
+def _session_payload(runtime: RuntimeContext, grant: Any) -> Session:
+    return Session(
         authenticated=bool(grant.record.authenticated),
         password_required=runtime.settings.access.password_required,
         csrf_token=str(grant.csrf_token),
@@ -239,6 +240,28 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
         openapi_url=None,
         lifespan=lifespan,
     )
+
+    def custom_openapi() -> dict[str, Any]:
+        if application.openapi_schema is not None:
+            return application.openapi_schema
+        schema = get_openapi(
+            title=application.title,
+            version=application.version,
+            description=application.description,
+            routes=application.routes,
+        )
+        schema["openapi"] = "3.1.1"
+        components = schema.setdefault("components", {})
+        components.setdefault("securitySchemes", {})["sessionCookie"] = {
+            "type": "apiKey",
+            "in": "cookie",
+            "name": SESSION_COOKIE,
+        }
+        schema["security"] = [{"sessionCookie": []}]
+        application.openapi_schema = schema
+        return schema
+
+    application.openapi = custom_openapi  # type: ignore[method-assign]
     install_runtime_exception_handlers(application)
 
     @application.middleware("http")
@@ -387,8 +410,13 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
 
     router = APIRouter(prefix="/api/v1")
 
-    @router.get("/health", response_model=HealthResponse, openapi_extra={"security": []})
-    async def health(request: Request) -> HealthResponse:
+    @router.get(
+        "/health",
+        response_model=Health,
+        operation_id="getHealth",
+        openapi_extra={"security": []},
+    )
+    async def health(request: Request) -> Health:
         active = _runtime(request)
         components: list[HealthComponent] = [
             HealthComponent(name="liveness", status="ok"),
@@ -430,14 +458,19 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
         )
         if business_runtime is None:
             status = "unavailable"
-        return HealthResponse(
+        return Health(
             status=status,
             components=components,
             at=datetime.now(UTC),
         )
 
-    @router.get("/session", response_model=SessionResponse, openapi_extra={"security": []})
-    async def get_session(request: Request, response: Response) -> SessionResponse:
+    @router.get(
+        "/session",
+        response_model=Session,
+        operation_id="getSession",
+        openapi_extra={"security": []},
+    )
+    async def get_session(request: Request, response: Response) -> Session:
         active = _runtime(request)
         grant = await active.require_session_service().get_or_create(
             request.cookies.get(SESSION_COOKIE)
@@ -447,15 +480,16 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
 
     @router.post(
         "/session/login",
-        response_model=SessionResponse,
+        response_model=Session,
+        operation_id="login",
         openapi_extra={"security": []},
     )
     async def login(
         request: Request,
         response: Response,
-        payload: LoginRequest,
+        payload: Login,
         csrf_token: str = Header(alias="X-CSRF-Token", min_length=1),
-    ) -> SessionResponse:
+    ) -> Session:
         active = _runtime(request)
         grant = await active.require_session_service().login(
             request.cookies.get(SESSION_COOKIE),
@@ -465,13 +499,13 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
         _set_session_cookie(response, runtime=active, value=grant.cookie_value)
         return _session_payload(active, grant)
 
-    @router.post("/session/logout", response_model=AckResponse)
+    @router.post("/session/logout", response_model=Ack, operation_id="logout")
     async def logout(
         request: Request,
         response: Response,
         csrf_token: str = Header(alias="X-CSRF-Token", min_length=1),
         idempotency_key: str = Header(alias="Idempotency-Key", min_length=1, max_length=128),
-    ) -> AckResponse:
+    ) -> Ack:
         del idempotency_key
         active = _runtime(request)
         await active.require_session_service().logout(
@@ -479,7 +513,7 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
             csrf_token,
         )
         response.delete_cookie(SESSION_COOKIE, path="/")
-        return AckResponse()
+        return Ack()
 
     application.include_router(router)
     return application

@@ -184,3 +184,29 @@ Coordinator、总览与任务中心真实数据接入，以及真实浏览器 Pl
 查找未安装的 headless shell 1259 并失败。使用 `environment.yaml` 已记录的 Chromium
 1255 覆盖 `FININTEL_PLAYWRIGHT_CHROMIUM` 后复验通过；未下载替代浏览器，也未跳过
 完整浏览器场景。本次复验刷新了浏览器证据、截图及 M0-03/M0-04 生成证据。
+
+## 14. 实现审计整改
+
+2026-12-14 对 M0-05 原文验收项再次审计后，补齐了此前门禁未覆盖的缺口：
+
+- 注销仅在服务端确认成功后进入“已安全注销”。响应丢失或服务错误时重新查询正式
+  Session；无法确认注销则保留当前认证状态、显示可理解告警并允许重试，不再产生
+  假成功。
+- 任务状态筛选同时进入 URL 和本地布局状态，刷新后恢复；应用标签按无查询串的路由
+  去重并更新为当前工作区 URL，避免筛选切换产生重复标签。
+- Health、Session、Login、Logout 在 FastAPI 中显式声明正式 operationId，并生成
+  OpenAPI 3.1.1 的 `sessionCookie` security scheme；契约测试比较正式文档与运行
+  路由的 operationId、安全要求、成功响应引用及 DTO 样本，覆盖此前缺失的 Session
+  路由。
+- 移动导航改为具备模态语义的 Radix 抽屉，支持焦点限制、Esc 关闭和焦点归还；抽屉内
+  提供浅色、深色、跟随系统主题。应用标签补齐 roving tabindex、方向键/Home/End、
+  Delete 关闭和关联 tabpanel。
+
+验证结果：
+
+- `make check`：PASS；后端 67 passed / 32 个真实 PG 用例按环境跳过，前端 11 passed；
+  Ruff、mypy strict、ESLint、Prettier、TypeScript、Vite、OpenAPI 官方验证和生成类型
+  漂移检查通过。
+- `make test-compose`（Chromium 1255 显式路径）：PASS。新增浏览器断言确认筛选刷新
+  恢复、Home 键切换标签、移动抽屉 Esc 回焦、手机主题切换，以及注销 503 时保留正式
+  Session 且不显示假成功。

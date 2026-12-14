@@ -13,16 +13,19 @@ interface LayoutState {
   mobileNavigationOpen: boolean;
   theme: ThemePreference;
   tabs: AppTab[];
+  taskStateFilter: string;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;
   setMobileNavigationOpen: (open: boolean) => void;
   setTheme: (theme: ThemePreference) => void;
+  setTaskStateFilter: (state: string) => void;
   openTab: (tab: AppTab) => void;
   closeTab: (path: string) => void;
   closeOtherTabs: (path: string) => void;
 }
 
 const homeTab: AppTab = { path: "/", title: "总览" };
+const routeKey = (path: string): string => path.split("?")[0] ?? path;
 
 export const useLayoutStore = create<LayoutState>()(
   persist(
@@ -31,19 +34,23 @@ export const useLayoutStore = create<LayoutState>()(
       mobileNavigationOpen: false,
       theme: "system",
       tabs: [homeTab],
+      taskStateFilter: "",
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
       toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
       setMobileNavigationOpen: (mobileNavigationOpen) => set({ mobileNavigationOpen }),
       setTheme: (theme) => set({ theme }),
+      setTaskStateFilter: (taskStateFilter) => set({ taskStateFilter }),
       openTab: (tab) =>
         set((state) => {
-          const existing = state.tabs.find((candidate) => candidate.path === tab.path);
+          const existing = state.tabs.find(
+            (candidate) => routeKey(candidate.path) === routeKey(tab.path),
+          );
           if (existing !== undefined) {
-            return existing.title === tab.title
+            return existing.path === tab.path && existing.title === tab.title
               ? state
               : {
                   tabs: state.tabs.map((candidate) =>
-                    candidate.path === tab.path ? tab : candidate,
+                    routeKey(candidate.path) === routeKey(tab.path) ? tab : candidate,
                   ),
                 };
           }
@@ -63,7 +70,8 @@ export const useLayoutStore = create<LayoutState>()(
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
         theme: state.theme,
-        tabs: state.tabs.filter((tab) => !tab.path.includes("?") || tab.path === "/"),
+        taskStateFilter: state.taskStateFilter,
+        tabs: state.tabs.filter((tab) => tab.path.startsWith("/") && !tab.path.startsWith("//")),
       }),
     },
   ),

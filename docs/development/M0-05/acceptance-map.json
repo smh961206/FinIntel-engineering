@@ -13,6 +13,7 @@
         "apps/web/src/api/schema.ts",
         "apps/web/scripts/generate-api.mjs",
         "backend/tests/test_openapi_contract.py",
+        "backend/src/finintel/main.py",
         "docs/development/M0-05/evidence/make-check.txt"
       ],
       "validator": "openapi-spec-validator 0.9.0",
@@ -35,6 +36,7 @@
         "docs/development/M0-05/evidence/screenshots/01-overview-1440-light.png",
         "docs/development/M0-05/evidence/screenshots/02-overview-1440-dark.png",
         "apps/web/src/stores/layoutStore.test.tsx",
+        "apps/web/src/components/AppShell.tsx",
         "docs/development/M0-05/evidence/result.json"
       ],
       "modes": ["light", "dark", "system"]
@@ -46,18 +48,23 @@
         "docs/development/M0-05/evidence/result.json"
       ],
       "dedupe_key": "route path",
-      "persistence_key": "finintel-layout-v1"
+      "persistence_key": "finintel-layout-v1",
+      "task_filter_restored": true
     },
     "UI-028": {
       "status": "passed",
       "evidence": [
         "apps/web/src/App.test.tsx",
         "apps/web/src/components/CommandPalette.tsx",
+        "apps/web/src/components/AppShell.tsx",
+        "apps/web/src/components/ui/dialog.tsx",
         "apps/web/src/styles.css",
         "docs/development/M0-05/evidence/result.json"
       ],
       "shortcut": "Cmd/Ctrl+K",
-      "reduced_motion": true
+      "reduced_motion": true,
+      "mobile_drawer_focus_restore": true,
+      "tab_keyboard_navigation": true
     },
     "UI-031": {
       "status": "passed",
@@ -80,7 +87,7 @@
     }
   },
   "verification": {
-    "make_check": "passed_45_python_21_db_skip_9_web",
+    "make_check": "passed_67_python_32_db_skip_11_web",
     "make_test_compose": "passed",
     "playwright": {
       "driver": "1.66.0",
