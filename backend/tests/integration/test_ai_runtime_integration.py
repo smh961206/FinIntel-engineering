@@ -35,6 +35,7 @@ from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.recovery import RecoveryManager
 from finintel.runtime.service import ClaimedAttempt, ClaimRejected, TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
+from finintel.runtime.worker import TaskWorker
 
 pytestmark = [
     pytest.mark.integration,
@@ -405,6 +406,109 @@ def test_runtime_traces_task_attempt_run_prompt_tool_budget_and_document_version
         assert ledger
         assert all(item["pricing_snapshot"]["real_supplier_spend"] is False for item in ledger)
         assert all(item["usage"]["simulated"] is True for item in ledger)
+        await db.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_fake_agent_executes_through_task_worker_with_domain_event_closure() -> None:
+    async def scenario() -> None:
+        db = database()
+        await seed_published(db)
+        stack = await build_fake_ai_stack(
+            db,
+            repo_root=ROOT,
+            budget_limits=BudgetLimits(Decimal("20"), Decimal("100"), "NZD"),
+        )
+        runtime = task_runtime(db)
+        document_id = await create_document()
+        request = answer_request(
+            fake_outputs=(final_decision(valid_answer()),),
+        )
+        marker = uuid.uuid4()
+        draft = TaskDraft(
+            kind="ai.worker.e2e",
+            queue="batch_analysis",
+            workflow_key="ai_worker_e2e",
+            workflow_version="1",
+            scope_key=str(marker),
+            node_id="agent",
+            semantic_inputs={"marker": str(marker)},
+            config_signature="m006-worker-e2e-v1",
+            input_manifest={
+                "external_side_effects": True,
+                "agent_request": request.model_dump(mode="json"),
+                "result_document_id": str(document_id),
+            },
+            external_side_effects=True,
+            handler="ai",
+        )
+        task = await runtime.create_task(draft)
+        worker = TaskWorker(
+            runtime,
+            limits=runtime.limits,
+            handlers={"ai": stack.handler},
+            heartbeat_seconds=0.2,
+        )
+        worker_result = await worker.execute(
+            task_id=task.task.id,
+            dispatch_generation=task.task.dispatch_generation,
+            worker_id="m006-fake-agent-e2e",
+        )
+        assert worker_result == "completed:SUCCESS"
+
+        trace = fetch_one(
+            """
+            SELECT t.state AS task_state,
+                   a.state AS attempt_state,
+                   ar.id AS agent_run_id,
+                   ar.state AS agent_state,
+                   dv.id AS version_id,
+                   dv.agent_run_id AS version_agent_run_id
+            FROM finintel.tasks t
+            JOIN finintel.task_attempts a ON a.task_id = t.id
+            JOIN finintel.agent_runs ar ON ar.task_attempt_id = a.id
+            JOIN finintel.document_versions dv ON dv.agent_run_id = ar.id
+            WHERE t.id = %s
+            """,
+            (task.task.id,),
+        )
+        assert trace["task_state"] == "SUCCESS"
+        assert trace["attempt_state"] == "SUCCEEDED"
+        assert trace["agent_state"] == "VALIDATED"
+        assert trace["version_agent_run_id"] == trace["agent_run_id"]
+
+        ledger = fetch_all(
+            """
+            SELECT ul.provider, ul.quality, ul.usage
+            FROM finintel.usage_ledger ul
+            JOIN finintel.usage_reservations ur ON ur.id = ul.reservation_id
+            WHERE ur.agent_run_id = %s
+            """,
+            (trace["agent_run_id"],),
+        )
+        assert ledger
+        assert all(item["provider"] == "fake" for item in ledger)
+        assert all(item["usage"]["real_supplier_spend"] is False for item in ledger)
+
+        events = fetch_all(
+            """
+            SELECT topic, object_id
+            FROM finintel.domain_events
+            WHERE object_id IN (%s, %s)
+            ORDER BY event_id
+            """,
+            (task.task.id, document_id),
+        )
+        topics = [item["topic"] for item in events]
+        assert "task.started" in topics
+        assert "document.updated" in topics
+        assert "task.completed" in topics
+        document = fetch_one(
+            "SELECT current_version_id FROM finintel.documents WHERE id = %s",
+            (document_id,),
+        )
+        assert document["current_version_id"] == trace["version_id"]
         await db.dispose()
 
     asyncio.run(scenario())

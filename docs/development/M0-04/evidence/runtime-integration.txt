@@ -36,8 +36,17 @@ No new upgrade operations detected.
 PASS: Procrastinate 3.12.0 schema applied
 PASS: owner/app/backup runtime grants applied
 PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
-..........................................                               [100%]
-42 passed, 2 deselected in 44.33s
+ssssssss...........................................................      [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:174: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:219: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:257: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:304: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:414: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:517: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:575: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:645: M0-06 real PostgreSQL DSNs are not configured
+59 passed, 8 skipped, 2 deselected in 42.39s
 PASS: M0-04 real PostgreSQL 17, Procrastinate 3.12.0 and fault-injection suite
  Container finintel-m004-db-db-1 Stopping
  Container finintel-m004-db-db-1 Stopped

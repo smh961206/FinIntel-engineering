@@ -1,0 +1,65 @@
+{
+  "version": "1.0",
+  "baseline": "ccacc848e40f88e27c144593a37c3d9a5c0bf462",
+  "m0_06_source_commit": "8083bcd72fdd3c0a64707587e59e69070836f200",
+  "merge_commit": "e17088e",
+  "acceptance": {
+    "AI-04": {
+      "status": "passed",
+      "scope": "offline Fake runtime",
+      "evidence": [
+        "backend/tests/integration/test_ai_runtime_integration.py",
+        "docs/development/M0-06/report.md"
+      ]
+    },
+    "AI-05": {
+      "status": "passed",
+      "scope": "32 schemas, strict JSON and domain semantics",
+      "evidence": [
+        "backend/tests/test_ai_strict_validation.py",
+        "backend/tests/test_ai_tools.py"
+      ]
+    },
+    "AI-12": {
+      "status": "passed",
+      "scope": "Fake and real PG17 budget control; supplier bill reconciliation remains POC",
+      "evidence": [
+        "backend/tests/integration/test_ai_runtime_integration.py",
+        "docs/development/M0-06/evidence/ai-runtime-integration.txt"
+      ]
+    },
+    "DB-09": {
+      "status": "passed",
+      "scope": "50 concurrent requests across two independent DB engines",
+      "evidence": [
+        "backend/tests/integration/test_ai_runtime_integration.py",
+        "backend/src/finintel/db/invariants.py"
+      ]
+    },
+    "FLOW-06": {
+      "status": "passed",
+      "scope": "unknown cost held, stale fence rejected, Worker recovery",
+      "evidence": [
+        "docs/development/M0-06/evidence/worker-sigkill/worker-sigkill.json",
+        "backend/tests/integration/test_ai_runtime_integration.py"
+      ]
+    },
+    "AT-015": {
+      "status": "passed",
+      "scope": "AI Fake scope; AI budget wait has no recording task coupling",
+      "evidence": [
+        "backend/tests/integration/test_ai_runtime_integration.py",
+        "backend/src/finintel/runtime/service.py"
+      ]
+    }
+  },
+  "retained_boundaries": {
+    "POC-03": "in_progress",
+    "POC-04": "not_started_real_provider_gate",
+    "real_ai_calls": false,
+    "real_platform_calls": false,
+    "real_financial_calls": false,
+    "linux_amd64_runtime": "not_run",
+    "soak_72h": "not_run"
+  }
+}

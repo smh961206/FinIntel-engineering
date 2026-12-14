@@ -31,7 +31,8 @@ exit=0
 exit=0
 - Real PG17 + Procrastinate 3.12.0
 - Worker SIGKILL/lease recovery targeted test：1 passed
-- M0-06 AI runtime integration：7 passed
+- M0-06 AI runtime integration：8 passed
+- 正式 TaskWorker/AgentTaskHandler Fake Agent 闭环：passed
 - 50-way budget gate：10 admitted / 40 waiting
 - Daily/monthly exhaustion、unknown cost、cancel、one repair、fake refs、
   raw transcript protection、old fence rejection：passed

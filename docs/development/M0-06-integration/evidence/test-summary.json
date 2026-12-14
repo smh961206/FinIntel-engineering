@@ -1,0 +1,70 @@
+{
+  "version": "1.0",
+  "baseline": "ccacc848e40f88e27c144593a37c3d9a5c0bf462",
+  "m0_06_source_commit": "8083bcd72fdd3c0a64707587e59e69070836f200",
+  "merge_commit": "e17088e",
+  "checks": {
+    "make_check": {
+      "status": "passed",
+      "python": "58 passed, 29 skipped",
+      "web": "1 passed",
+      "contracts": "32 schemas, 24 prompts, 14 tools"
+    },
+    "make_test_db": {
+      "status": "passed",
+      "tests": "12 passed",
+      "migration": "m003_0001",
+      "business_tables": 82
+    },
+    "m0_04": {
+      "status": "passed",
+      "tests": "59 passed, 8 skipped, 2 deselected"
+    },
+    "m0_06": {
+      "status": "passed",
+      "worker_sigkill": "1 passed",
+      "ai_runtime": "8 passed",
+      "concurrent_budget": "50 requests, 10 admitted, 40 budget-waiting"
+    },
+    "poc03_stage_b1": {
+      "status": "passed",
+      "server_hits": 300,
+      "allowed": 1,
+      "denied": 15
+    },
+    "poc03_code": {
+      "status": "passed",
+      "tests": "53 passed, 15 subtests passed, 5 environment-skipped"
+    },
+    "compose": {
+      "status": "passed",
+      "main_loopback_port": 28082,
+      "failure_loopback_port": 28083
+    },
+    "supply_chain": {
+      "status": "passed",
+      "known_vulnerabilities": 0
+    },
+    "security_gate": {
+      "status": "passed",
+      "images": 4,
+      "critical": 0,
+      "high": 0,
+      "proposed_exceptions": 0,
+      "approved_exceptions_used": 0,
+      "vex_statements_applied": 0
+    }
+  },
+  "images": {
+    "backend": "sha256:72486faa90a433cc5c5f2ef8917f21087b24ea09c1a1fc956dd4871bdf1c8c9c",
+    "collector": "sha256:306c7de8a03fbe71bc9dfb14d93b4c5409774f6ae264500f3c5b51376ff18c04",
+    "web": "sha256:a9dbeea9164f15436677f7a9cf944784c06e7d42da78e0777fb74b6699099a46",
+    "maintenance": "sha256:cdf46db204e4196586bcef9d89080acd74b4566db05136a8a7a1ccfabc974b83"
+  },
+  "external_calls": {
+    "real_ai": false,
+    "real_financial": false,
+    "real_platform": false,
+    "paid_api": false
+  }
+}

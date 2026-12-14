@@ -85,7 +85,8 @@ M0-06 已在基线 `a097806f2d54257c1e0174931e4727ff1e9babaf` 上完成。独立
 - `backend/src/finintel/runtime/service.py`：WAITING_BUDGET/WAITING_AUTH 安全 defer。
 - `backend/src/finintel/runtime/worker.py`：AI 等待状态释放 Worker 槽。
 - `backend/tests/test_ai_*.py`：17 个离线单元测试。
-- `backend/tests/integration/test_ai_runtime_integration.py`：7 个真实 PG17 集成测试。
+- `backend/tests/integration/test_ai_runtime_integration.py`：8 个真实 PG17 集成测试，
+  其中包含正式 TaskWorker/AgentTaskHandler 的 Fake Agent 闭环。
 - `scripts/test_m0_06.sh`：真实 PG17、Procrastinate、Worker SIGKILL 门禁。
 
 ## 4. 实际验证
@@ -94,7 +95,7 @@ M0-06 已在基线 `a097806f2d54257c1e0174931e4727ff1e9babaf` 上完成。独立
 |---|---|
 | `make check` | PASS：Python 58 passed/28 integration skipped，Web 1 passed，构建与 3 组契约通过 |
 | `make test-db` | PASS：12 passed，m003_0001、82 表及原有数据库不变量 |
-| `./scripts/test_m0_06.sh` | PASS：Worker SIGKILL target 1 passed；AI runtime 7 passed |
+| `./scripts/test_m0_06.sh` | PASS：Worker SIGKILL target 1 passed；AI runtime 8 passed |
 | `make supply-chain` | PASS：pip-audit 无已知漏洞、许可证策略、SBOM |
 | `FININTEL_M003_HTTP_PORT=28082 FININTEL_M003_FAIL_PORT=28083 make test-compose` | PASS：六服务、会话/CSRF、任务/SSE、恢复与失败阻断 |
 
@@ -113,6 +114,8 @@ M0-06 已在基线 `a097806f2d54257c1e0174931e4727ff1e9babaf` 上完成。独立
 - 取消、一次结构修复、费用未知、旧 fence 拒写、原始逐字稿不可覆盖。
 - Task → Attempt → AgentRun → AgentPromptVersion → ToolCall →
   UsageReservation/UsageLedger → DocumentVersion 的可追溯关系。
+- 正式 Worker 执行 AgentTaskHandler、Fake 预算、DocumentVersion 持久化及
+  `task.started`/`document.updated`/`task.completed` Domain Event 闭环。
 
 ## 5. 验收映射
 

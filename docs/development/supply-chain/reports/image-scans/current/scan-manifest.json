@@ -1,40 +1,40 @@
 {
   "version": "1.0",
-  "generated_at": "2026-12-13T17:25:30.422055Z",
+  "generated_at": "2026-12-14T03:14:18.868216Z",
   "scanner_version": "1.28.0",
   "platform": "linux/arm64",
   "images": {
     "backend": {
       "tag": "finintel-backend:linux-arm64",
-      "image_digest": "sha256:335a222e44f5a9a8684760c913111aa8baa74018c9e453b61f29fb1c37da6ba6",
+      "image_digest": "sha256:72486faa90a433cc5c5f2ef8917f21087b24ea09c1a1fc956dd4871bdf1c8c9c",
       "architecture": "linux/arm64",
-      "size_bytes": 391095603,
+      "size_bytes": 394065417,
       "report": "docs/development/supply-chain/reports/image-scans/current/backend-linux-arm64.sarif.json",
-      "report_sha256": "98cab02c56ccdc16e5115b9fb43422244d0324ec76504618a4391da3cce35f49"
+      "report_sha256": "ecada8f817e509636ddcc45395b3b7c0dd1232c47b772433b5944db54d46b707"
     },
     "collector": {
       "tag": "finintel-collector:linux-arm64",
-      "image_digest": "sha256:c8a3348b276a14a5fe77e9b6e8e49fb91abf0cf2859f0c50765bfc57d4f594b7",
+      "image_digest": "sha256:306c7de8a03fbe71bc9dfb14d93b4c5409774f6ae264500f3c5b51376ff18c04",
       "architecture": "linux/arm64",
-      "size_bytes": 3949163809,
+      "size_bytes": 3952109399,
       "report": "docs/development/supply-chain/reports/image-scans/current/collector-linux-arm64.sarif.json",
-      "report_sha256": "caa6f565b4a94b6863e61715626b0c49e69b1c8692ea468f3a237abdd01cc9ef"
+      "report_sha256": "ce931d7babc687301b2aedfa8e80e84442cb77a44e0c79d10c5e234c50d76d68"
     },
     "web": {
       "tag": "finintel-web:linux-arm64",
-      "image_digest": "sha256:c32e10b15c827dfd14142f26a7acbad6e95a45ad009e4f90c07aab6a99145d65",
+      "image_digest": "sha256:a9dbeea9164f15436677f7a9cf944784c06e7d42da78e0777fb74b6699099a46",
       "architecture": "linux/arm64",
-      "size_bytes": 20612300,
+      "size_bytes": 23906039,
       "report": "docs/development/supply-chain/reports/image-scans/current/web-linux-arm64.sarif.json",
       "report_sha256": "44448ee6a8d53b6423d67ed2244d9b4b7719a48dca3dfed41193599fecf458ad"
     },
     "maintenance": {
       "tag": "finintel-maintenance:linux-arm64",
-      "image_digest": "sha256:8f14b5442cec335c7a806fe33d5a37e9f85674b1a6d1f2a286a362e423a3a90e",
+      "image_digest": "sha256:cdf46db204e4196586bcef9d89080acd74b4566db05136a8a7a1ccfabc974b83",
       "architecture": "linux/arm64",
       "size_bytes": 283719754,
       "report": "docs/development/supply-chain/reports/image-scans/current/maintenance-linux-arm64.sarif.json",
-      "report_sha256": "13c223f43b2a410547c14d034f8c2f37cb05debccec586f660baa02510eb1ca0"
+      "report_sha256": "eb26e9db4da63273fd2a4f7c23fcca71b38853180e266b85291faec039b92f43"
     }
   }
 }

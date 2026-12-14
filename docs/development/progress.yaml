@@ -651,6 +651,12 @@ tasks:
       - docs/development/M0-06/evidence/worker-sigkill/worker-sigkill.json
       - docs/development/M0-06/evidence/code-checks.txt
       - docs/development/M0-06/evidence/MANIFEST.sha256
+      - docs/development/M0-06-integration/report.md
+      - docs/development/M0-06-integration/acceptance-map.json
+      - docs/development/M0-06-integration/evidence/test-summary.json
+      - docs/development/M0-06-integration/evidence/make-check.txt
+      - docs/development/M0-06-integration/evidence/MANIFEST.sha256
+      - docs/development/supply-chain/reports/security-gate-result.json
       - docs/development/M0-04-integration/evidence/compose-e2e.json
       - backend/src/finintel/db/invariants.py
       - backend/src/finintel/runtime/service.py
@@ -669,13 +675,18 @@ tasks:
       FLOW-06: passed_unknown_no_release_old_fence_rejection_and_worker_recovery
       AT-015: passed_waiting_budget_without_recording_or_ai_failure_coupling
     verification:
-      make_check: passed_58_python_28_expected_integration_skip_1_web_and_build
+      make_check: passed_58_python_29_expected_integration_skip_1_web_and_build
       make_test_db: passed_12_real_pg17_invariants
-      m0_06_real_pg_suite: 7_passed
+      m0_04_full_suite: 59_passed_8_expected_m0_06_skips_2_deselected
+      m0_06_real_pg_suite: 8_passed
       worker_sigkill_target: 1_passed
+      fake_agent_worker_e2e: passed_budget_document_and_domain_event_closure
+      poc03_stage_b1_container: passed_300_hits_1_allowed_15_denied
+      poc03_code_checks: 53_passed_5_environment_skipped_15_subtests
       make_supply_chain: passed_no_known_vulnerabilities_license_policy_sbom
       make_test_compose: passed_on_isolated_loopback_ports_28082_28083
       offline_contracts: passed_32_schemas_24_prompts_14_tools
+      image_scan_security_gate: passed_4_images_zero_critical_high_zero_exceptions
       provider_calls: fake_only_zero_real_ai_or_financial_spend
     limitations:
       - POC-04 real DeepSeek capability, JSON/tool quality, pricing, latency and bill reconciliation remain unverified.

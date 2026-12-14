@@ -1,0 +1,142 @@
+./scripts/check_ci_pins.sh
+PASS: all GitHub Actions references are pinned to 40-character commit SHAs
+cd backend && uv run --frozen ruff check .
+All checks passed!
+cd backend && uv run --frozen ruff format --check .
+115 files already formatted
+pnpm --dir apps/web run lint
+
+> @finintel/web@0.1.0 lint /Users/shenminghui/.codex/worktrees/m0-06-integration/FinIntel-engineering/apps/web
+> eslint . --max-warnings 0
+
+pnpm --dir apps/web run format:check
+
+> @finintel/web@0.1.0 format:check /Users/shenminghui/.codex/worktrees/m0-06-integration/FinIntel-engineering/apps/web
+> prettier --check .
+
+Checking formatting...
+All matched files use Prettier code style!
+cd backend && uv run --frozen mypy src tests
+Success: no issues found in 104 source files
+pnpm --dir apps/web run typecheck
+
+> @finintel/web@0.1.0 typecheck /Users/shenminghui/.codex/worktrees/m0-06-integration/FinIntel-engineering/apps/web
+> tsc --noEmit
+
+cd backend && uv run --frozen pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.12, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/shenminghui/.codex/worktrees/m0-06-integration/FinIntel-engineering/backend
+configfile: pyproject.toml
+testpaths: tests
+plugins: platformdirs-4.14.10, anyio-4.16.0
+collected 87 items
+
+tests/integration/test_ai_runtime_integration.py ssssssss                [  9%]
+tests/integration/test_postgres_invariants.py ssssssssssss               [ 22%]
+tests/integration/test_runtime_integration.py sssssssss                  [ 33%]
+tests/test_ai_prompts.py ....                                            [ 37%]
+tests/test_ai_providers.py ...                                           [ 41%]
+tests/test_ai_strict_validation.py ......                                [ 48%]
+tests/test_ai_tools.py ....                                              [ 52%]
+tests/test_config.py ...........                                         [ 65%]
+tests/test_database_metadata.py ....                                     [ 70%]
+tests/test_license_policy.py ..                                          [ 72%]
+tests/test_main.py .                                                     [ 73%]
+tests/test_normalize_node_licenses.py .                                  [ 74%]
+tests/test_normalize_python_sbom.py .                                    [ 75%]
+tests/test_pnpm_sbom.py .                                                [ 77%]
+tests/test_queue.py .                                                    [ 78%]
+tests/test_runtime_contracts.py ....                                     [ 82%]
+tests/test_secrets.py ...                                                [ 86%]
+tests/test_security_gate.py ........                                     [ 95%]
+tests/test_session_api.py ....                                           [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /Users/shenminghui/.codex/worktrees/m0-06-integration/FinIntel-engineering/backend/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:174: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:219: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:257: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:304: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:414: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:517: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:575: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:645: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:103: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:170: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:229: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:284: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:386: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:512: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:620: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:694: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:795: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:876: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:903: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_postgres_invariants.py:926: real PostgreSQL integration DSNs are not configured
+SKIPPED [1] tests/integration/test_runtime_integration.py:291: M0-04 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_runtime_integration.py:356: M0-04 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_runtime_integration.py:544: M0-04 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_runtime_integration.py:644: M0-04 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_runtime_integration.py:844: M0-04 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_runtime_integration.py:921: M0-04 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_runtime_integration.py:1006: M0-04 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_runtime_integration.py:1181: M0-04 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_runtime_integration.py:1388: M0-04 real PostgreSQL DSNs are not configured
+================== 58 passed, 29 skipped, 1 warning in 4.18s ===================
+pnpm --dir apps/web run test
+
+> @finintel/web@0.1.0 test /Users/shenminghui/.codex/worktrees/m0-06-integration/FinIntel-engineering/apps/web
+> vitest run
+
+
+ RUN  v5.1.2 /Users/shenminghui/.codex/worktrees/m0-06-integration/FinIntel-engineering/apps/web
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  11:17:00
+   Duration  227ms (import 57%, transform 22%, tests 14%, worker 7%)
+
+cd backend && uv lock --check
+Resolved 91 packages in 21ms
+cd backend && uv build
+Building source distribution...
+Building wheel from source distribution...
+Successfully built dist/finintel-0.1.0.tar.gz
+Successfully built dist/finintel-0.1.0-py3-none-any.whl
+pnpm --dir apps/web run build
+
+> @finintel/web@0.1.0 build /Users/shenminghui/.codex/worktrees/m0-06-integration/FinIntel-engineering/apps/web
+> tsc --noEmit && vite build
+
+vite v8.4.2 building client environment for production...
+transforming...
+✓ 15 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  0.37 kB │ gzip:  0.24 kB
+dist/assets/index-s3oUNSqA.js  219.24 kB │ gzip: 68.70 kB │ map: 1,056.01 kB
+
+✓ built in 185ms
+cd backend && uv run --frozen python ../scripts/validate_ai_contracts.py
+PASS: 32 schemas meta-validated; 24 templates; 14 tools; 16 valid + 2 invalid schema fixtures; 9 semantic fixtures schema-checked only (NOT semantic execution).
+cd backend && uv run --frozen python ../scripts/validate_runtime_contracts.py
+OpenAPI internal lint: 107 paths, 121 operations, 111 component schemas
+API DTO samples: 12
+DAG static checks: 14 workflows, 116 nodes, 8 queues
+Task state enum matches baseline DDL: 11 states
+SSE schemas: 32 topics, 4 event samples + reset
+Schedule definitions: 13; confirmed daily/weekly times preserved
+Architecture decisions: 84 confirmed, 0 proposed
+Planned runtime scenarios: 12 (NOT executed)
+PASS: offline lint only; no official OAS validation, SQL execution, queue, browser or live tests.
+cd backend && uv run --frozen python ../scripts/validate_final_design.py
+Compose structural lint: 6 resident + 2 one-shot services; loopback, secret scopes, startup and safe defaults checked (NOT docker compose config)
+Backlog DAG: 35 tasks, no cycles; 150 acceptance/POC IDs mapped; 15 ADRs; progress={in_progress: 1, not_started: 26, passed: 8}
+PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.
