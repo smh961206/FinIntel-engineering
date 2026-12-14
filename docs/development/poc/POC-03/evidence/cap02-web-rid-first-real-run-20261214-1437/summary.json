@@ -1,0 +1,40 @@
+{
+  "task": "POC-03",
+  "acceptance": "CAP-02",
+  "approval_reference": "cap02-web-rid-first-user-20261214-1437",
+  "authorization": {
+    "starts_at": "2026-12-14T14:37:49+08:00",
+    "ends_at": "2026-12-14T16:37:49+08:00"
+  },
+  "code_commit": "089d610",
+  "image_digest": "sha256:d7f11daa14aa31c595eb3908a8fe24a587c74dc2e270047351e780a009393a89",
+  "platform": "douyin",
+  "target_url": "https://www.douyin.com/user/MS4wLjABAAAAz-Nssy-G6nNshJODTK3VpEpjWsH1pMHODDPexGS5K-D6EAo5iASK_qCGRb7M5Rbe",
+  "login": {
+    "first_qr": "EXPIRED",
+    "second_qr": "SCAN_SUCCEEDED",
+    "temporary_credentials_deleted": true
+  },
+  "binding": {
+    "phase": "WEB_RID_RESOLUTION",
+    "binding_state": "UNRESOLVED",
+    "provider_state": "UNKNOWN",
+    "web_rid_resolved": false,
+    "error_code": "PLATFORM_UNAVAILABLE",
+    "error_message": "Douyin creator profile did not expose a web_rid"
+  },
+  "status_query": {
+    "executed": false,
+    "reason": "No valid web_rid was available"
+  },
+  "recording": {
+    "started": false,
+    "media_bytes": 0
+  },
+  "data_disposition": {
+    "qr_in_chat_or_log": false,
+    "remote_media_urls_logged": false,
+    "temporary_credentials_deleted": true
+  },
+  "status": "BLOCKED_WEB_RID_NOT_EXPOSED"
+}

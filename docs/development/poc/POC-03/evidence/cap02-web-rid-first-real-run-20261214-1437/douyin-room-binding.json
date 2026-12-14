@@ -1,0 +1,14 @@
+{
+  "binding_state": "UNRESOLVED",
+  "completed_at": "2026-12-14T06:43:30.473142+00:00",
+  "error": {
+    "code": "PLATFORM_UNAVAILABLE",
+    "message": "Douyin creator profile did not expose a web_rid",
+    "retry_after_s": null,
+    "retryable": true,
+    "trace_id": null
+  },
+  "platform": "douyin",
+  "provider_state": "UNKNOWN",
+  "status": "BLOCKED_OR_FAILED"
+}

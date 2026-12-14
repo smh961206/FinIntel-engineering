@@ -518,6 +518,22 @@ Stage B3 离线执行器已接入加密 Storage State，并在输出中记录固
   `binding_state=UNRESOLVED`、`provider_state=UNKNOWN`；未开始录制，也未伪造成功。
 - 临时二维码、AES-GCM Storage State 和密钥已删除；媒体保留 24 小时。
 
+## 18. 2026-12-14 抖音 web_rid-first 实机尝试
+
+用户以 `cap02-web-rid-first-user-20261214-1437` 授权对指定抖音主页执行 ADR-027 的两阶段
+验证。代码提交为 `089d610`，镜像为
+`finintel-poc03@sha256:d7f11daa14aa31c595eb3908a8fe24a587c74dc2e270047351e780a009393a89`。
+
+- 第一次二维码过期；第二次扫码成功。
+- 目标主页首方用户资料没有返回合法数字 `web_rid`，也没有可用的当前直播入口。
+- 按 ADR-027 在阶段一停止，结果为 `UNRESOLVED`、`provider_state=UNKNOWN`。
+- 没有获得 `web_rid`，因此未执行基于 `web_rid` 的开播状态查询，也未启动 HLS 录制。
+- 未使用主播名、单次 `provider_room_id` 或猜测地址代替长期绑定值。
+- 二维码、AES-GCM Storage State 和密钥已删除；没有生成媒体文件。
+
+该结果只证明本次响应没有提供可用于长期绑定的 `web_rid`，不能外推为账号没有直播间，
+也不能记为 `OFFLINE`。证据见 `evidence/cap02-web-rid-first-real-run-20261214-1437/`。
+
 ## 17. 2026-12-14 抖音单目标 CAP-02 录制复测
 
 用户以 `cap02-douyin-user-20261214-1417` 授权 `2026-12-14 14:17～16:17` 对指定抖音主页

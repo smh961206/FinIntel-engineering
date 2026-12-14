@@ -366,6 +366,31 @@ tasks:
         mypy_strict: passed
         final_design_static_validation: passed
         pytest: 140_passed_5_skipped_15_subtests
+    real_run_20261214_1437_web_rid_first:
+      status: blocked_web_rid_not_exposed
+      approval_reference: cap02-web-rid-first-user-20261214-1437
+      authorization_valid_from: 2026-12-14T14:37:49+08:00
+      authorization_valid_until: 2026-12-14T16:37:49+08:00
+      code_commit: "089d610"
+      image_digest: sha256:d7f11daa14aa31c595eb3908a8fe24a587c74dc2e270047351e780a009393a89
+      evidence:
+        - docs/development/poc/POC-03/evidence/cap02-web-rid-first-authorization-20261214-1437.md
+        - docs/development/poc/POC-03/evidence/cap02-web-rid-first-real-run-20261214-1437/README.md
+        - docs/development/poc/POC-03/evidence/cap02-web-rid-first-real-run-20261214-1437/summary.json
+      login:
+        first_qr: expired
+        second_qr: scan_succeeded
+      binding:
+        phase: web_rid_resolution
+        binding_state: UNRESOLVED
+        provider_state: UNKNOWN
+        web_rid_resolved: false
+        error_code: PLATFORM_UNAVAILABLE
+      status_query_executed: false
+      recording_started: false
+      temporary_credentials_deleted: true
+      qr_in_chat_or_log: false
+      limitation: The target profile response did not expose a valid long-term web_rid, so no status query or recording could run.
     cap_01:
       status: passed_for_active_revocation_and_reauth_scope
       evidence:
