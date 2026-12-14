@@ -6,12 +6,42 @@
       "status": 503,
       "visible": true
     },
+    "browser_agent_budget_exhausted": {
+      "task_id": "c00e1e38-24d2-4b25-bde0-ceb2f93be2ba",
+      "trace": {
+        "agent_state": "WAITING_BUDGET",
+        "reservations": 0,
+        "task_state": "WAITING_BUDGET"
+      }
+    },
+    "browser_agent_runtime_success": {
+      "task_id": "1adb377e-e0aa-4064-9b43-d212cabf86f5",
+      "trace": {
+        "agent_state": "VALIDATED",
+        "document_body": "{\"followups\":[],\"limitations\":[\"Fake Provider/Tool 输出，仅用于 M0 集成验收。\"],\"sections\":[{\"anchor_refs\":[\"a1\"],\"evidence_refs\":[],\"heading\":\"Fake 知识库结果\",\"kind\":\"ai_analysis\",\"text\":\"总结 Fake 知识库中的示例观点。 这是确定性 Fake 输出，不代表真实财经事实。\"}]}",
+        "document_version_id": "c84f9a02-38f1-4201-935c-02d78b202027",
+        "ledger_entries": 2,
+        "prompt_links": 3,
+        "real_supplier_spend": false,
+        "reservations": 2,
+        "task_state": "SUCCESS",
+        "tool_calls": 1
+      }
+    },
+    "browser_agent_unknown_cost": {
+      "task_id": "c0dbcbb4-a756-4315-9d44-98a7223afc3d",
+      "trace": {
+        "agent_state": "UNKNOWN_EXTERNAL",
+        "ledger_entries": 0,
+        "reservation_states": [
+          "unknown"
+        ],
+        "task_state": "RETRY_WAITING"
+      }
+    },
     "browser_runtime": {
       "console_errors": [
-        "Failed to load resource: net::ERR_EMPTY_RESPONSE",
-        "Failed to load resource: net::ERR_EMPTY_RESPONSE",
         "Failed to load resource: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
-        "Failed to load resource: net::ERR_EMPTY_RESPONSE",
         "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
         "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
         "Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
@@ -22,28 +52,32 @@
         "Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
       ],
       "failed_requests": [
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=101: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=101: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/tasks?limit=25: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/tasks/b07edd56-11b9-4d3c-86ca-bf3a37aedeba: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/tasks/b07edd56-11b9-4d3c-86ca-bf3a37aedeba/attempts?limit=100: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=101: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=130: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/tasks?limit=25: net::ERR_EMPTY_RESPONSE",
-        "GET http://127.0.0.1:18090/api/v1/tasks?limit=25: net::ERR_EMPTY_RESPONSE",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=135: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
-        "GET http://127.0.0.1:18090/api/v1/tasks?limit=25: net::ERR_EMPTY_RESPONSE",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=135: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159: net::ERR_ABORTED",
-        "GET http://127.0.0.1:18090/api/v1/stream?epoch=6248f46e-ca26-42d3-b9e4-5663da91d2c3&after=159: net::ERR_ABORTED"
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=101: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=101: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks?limit=25: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks/83479204-e25d-4644-9918-ba83af75724a: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks/83479204-e25d-4644-9918-ba83af75724a/attempts?limit=100: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=101: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=130: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks?limit=25: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=135: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks?limit=25: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=139: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/tasks?limit=25: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=142: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=145: net::ERR_INCOMPLETE_CHUNKED_ENCODING",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=145: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169: net::ERR_ABORTED",
+        "GET http://127.0.0.1:18080/api/v1/stream?epoch=3c20e1e8-4e60-4fa2-af54-9462627f5992&after=169: net::ERR_ABORTED"
       ],
       "page_errors": []
     },
@@ -60,36 +94,36 @@
     },
     "epoch_reset_snapshot_recovery": {
       "new_epoch_source_count": 1,
-      "old_epoch": "7a0d4495-022e-4f75-93e4-297f3c19068b",
+      "old_epoch": "e1d263a5-f66c-42d6-8ac5-642a5a396c3d",
       "reconnected_with_new_epoch": true,
-      "stream_count": 16,
+      "stream_count": 19,
       "trace": [
         {
           "type": "created",
-          "url": "/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159"
+          "url": "/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169"
         },
         {
           "type": "open",
-          "url": "/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159"
+          "url": "/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169"
         },
         {
           "data": "{\"reason\":\"epoch_changed\",\"snapshot_url\":\"/api/v1/snapshot\"}",
           "type": "reset",
-          "url": "/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159"
+          "url": "/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169"
         },
         {
           "type": "created",
-          "url": "/api/v1/stream?epoch=6248f46e-ca26-42d3-b9e4-5663da91d2c3&after=159"
+          "url": "/api/v1/stream?epoch=3c20e1e8-4e60-4fa2-af54-9462627f5992&after=169"
         },
         {
           "type": "open",
-          "url": "/api/v1/stream?epoch=6248f46e-ca26-42d3-b9e4-5663da91d2c3&after=159"
+          "url": "/api/v1/stream?epoch=3c20e1e8-4e60-4fa2-af54-9462627f5992&after=169"
         }
       ]
     },
     "fake_task_outbox_worker_realtime": {
       "final_state": "SUCCESS",
-      "task_id": "b07edd56-11b9-4d3c-86ca-bf3a37aedeba"
+      "task_id": "83479204-e25d-4644-9918-ba83af75724a"
     },
     "filter_restore": {
       "filter": "WAITING_AUTH",
@@ -135,7 +169,7 @@
     "network_replay_last_event_id": {
       "duplicate_task_rows": 1,
       "last_event_id_headers": [
-        "147"
+        "157"
       ],
       "last_event_id_observed": true,
       "reconnect_observed": true
@@ -165,6 +199,8 @@
   "screenshots": [
     "screenshots/01-overview-1440-light.png",
     "screenshots/02-overview-1440-dark.png",
+    "screenshots/06-agent-runtime-success.png",
+    "screenshots/07-agent-budget-wait.png",
     "screenshots/03-overview-390-dark.png",
     "screenshots/05-overview-zoom-200.png",
     "screenshots/04-tasks-1024-dark.png"

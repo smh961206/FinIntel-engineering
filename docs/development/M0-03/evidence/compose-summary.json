@@ -1,7 +1,7 @@
 {
   "version": "1.0",
-  "generated_at": "2026-12-14T10:22:31Z",
-  "project": "finintel-m003-20261214181859",
+  "generated_at": "2026-12-14T11:11:40Z",
+  "project": "finintel-m003-20261214190741",
   "platform": "linux/arm64",
   "web_bind": "127.0.0.1:18080",
   "status": "passed",
@@ -23,7 +23,9 @@
   "missing_key_blocked": true,
   "wrong_key_mode_blocked": true,
   "migration_failure_blocked_downstream": true,
+  "recover_failure_blocked_downstream": true,
   "ordinary_stop_preserved_volume": true,
+  "forced_container_recreation_preserved_volume": true,
   "real_capture": false,
   "paid_calls": false,
   "remote_access": false

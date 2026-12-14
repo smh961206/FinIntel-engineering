@@ -5,7 +5,7 @@
     "offline_quality": {
       "command": "make check",
       "exit_code": 0,
-      "result": "backend 65 passed, 32 integration skips without DSN; web 9 passed; build and contracts passed"
+      "result": "backend 67 passed, 33 integration skips without DSN; web 11 passed; build and contracts passed"
     },
     "real_postgresql_gate": {
       "command": "./scripts/test_m0_06.sh",
@@ -15,7 +15,12 @@
     "runtime_regression": {
       "command": "./scripts/test_m0_04.sh",
       "exit_code": 0,
-      "result": "66 passed, 11 M0-06 expected-skips, 2 deselected"
+      "result": "69 passed, 11 M0-06 expected-skips, 2 deselected"
+    },
+    "compose_browser_e2e": {
+      "command": "FININTEL_PLAYWRIGHT_CHROMIUM='<chromium-1255-path>' make test-compose",
+      "exit_code": 0,
+      "result": "real Nginx/PG17/Procrastinate/Playwright passed; Fake Agent success, budget-exhausted and unknown-cost scenarios passed"
     }
   },
   "security": {

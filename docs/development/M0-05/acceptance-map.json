@@ -17,8 +17,8 @@
         "docs/development/M0-05/evidence/make-check.txt"
       ],
       "validator": "openapi-spec-validator 0.9.0",
-      "openapi_paths": 110,
-      "component_schemas": 113
+      "openapi_paths": 111,
+      "component_schemas": 114
     },
     "UI-001": {
       "status": "passed",
@@ -26,6 +26,8 @@
         "docs/development/M0-05/evidence/screenshots/01-overview-1440-light.png",
         "docs/development/M0-05/evidence/screenshots/04-tasks-1024-dark.png",
         "docs/development/M0-05/evidence/screenshots/03-overview-390-dark.png",
+        "docs/development/M0-05/evidence/screenshots/06-agent-runtime-success.png",
+        "docs/development/M0-05/evidence/screenshots/07-agent-budget-wait.png",
         "docs/development/M0-05/evidence/result.json"
       ],
       "viewports": [1440, 1024, 390]
@@ -87,19 +89,24 @@
     }
   },
   "verification": {
-    "make_check": "passed_67_python_32_db_skip_11_web",
-    "make_test_compose": "passed",
+    "make_check": "passed_67_python_33_db_skip_11_web",
+    "make_test_compose": "passed_current_merge",
     "playwright": {
       "driver": "1.66.0",
       "browser": "chromium_headless_shell_1255",
-      "last_event_id": "147",
+      "last_event_id": "157",
       "epoch_reset_new_sources": 1,
+      "browser_agent_scenarios": [
+        "success_validated_and_fake_spend_settled",
+        "budget_exhausted_without_reservation",
+        "unknown_cost_held_without_blind_retry"
+      ],
       "page_errors": 0
     },
-    "supply_chain": "passed",
+    "supply_chain": "baseline_passed_not_rerun_after_current_merge",
     "images": "passed_linux_arm64_four_images",
     "security_gate": {
-      "status": "passed",
+      "status": "baseline_passed_not_rerun_after_current_merge",
       "critical": 0,
       "high": 0,
       "proposed_exceptions": 0,

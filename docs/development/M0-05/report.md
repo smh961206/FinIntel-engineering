@@ -34,7 +34,7 @@ Coordinator、总览与任务中心真实数据接入，以及真实浏览器 Pl
 ## 4. OpenAPI 3.1.1 与类型化 Client
 
 - 使用独立验证器 `openapi-spec-validator 0.9.0` 验证正式 `openapi.yaml`：
-  `PASS`，110 paths、113 schemas。
+  `PASS`，当前合并态为 111 paths、114 schemas。
 - 使用 `openapi-typescript 7.13.0` 生成 `apps/web/src/api/schema.ts`。
 - 由 `apps/web/scripts/generate-api.mjs` 同时生成 32 个 SSE topic 的类型、topic 常量和
   构建时预编译的 JSON Schema validator；`api:check` 在 CI/`make check` 中检查漂移。
@@ -88,7 +88,8 @@ Coordinator、总览与任务中心真实数据接入，以及真实浏览器 Pl
 - 支持游标分页、状态筛选、Task、Control、Attempt、Progress、更新时间与详情。
 - 详情支持历史版本标识、原因、缺失输入、结果版本和 Attempt 错误码。
 - 支持正式暂停、恢复、取消、重跑；重跑保留父任务并生成新 Task ID。
-- Fake 模式才显示“创建 Fake 测试任务”，仍使用正式 Session、CSRF 与幂等要求。
+- Fake 模式才显示“创建 Fake 任务”和“运行 Fake AI Agent”及三场景选择，仍使用正式
+  Session、CSRF 与幂等要求。
 - 对象不存在显示 404 语义和返回任务中心入口，不无限加载。
 
 ### 7.3 其他模块
@@ -204,9 +205,29 @@ Coordinator、总览与任务中心真实数据接入，以及真实浏览器 Pl
 
 验证结果：
 
-- `make check`：PASS；后端 67 passed / 32 个真实 PG 用例按环境跳过，前端 11 passed；
+- `make check`：PASS；后端 67 passed / 33 个真实 PG 用例按环境跳过，前端 11 passed；
   Ruff、mypy strict、ESLint、Prettier、TypeScript、Vite、OpenAPI 官方验证和生成类型
   漂移检查通过。
 - `make test-compose`（Chromium 1255 显式路径）：PASS。新增浏览器断言确认筛选刷新
   恢复、Home 键切换标签、移动抽屉 Esc 回焦、手机主题切换，以及注销 503 时保留正式
   Session 且不显示假成功。
+
+## 15. M0 最终联合 E2E 合并复验
+
+2026-12-14 将 M0-02～M0-04 验收收口与最终浏览器→Fake Agent 测试移植到当前主线后，
+再次完整执行 `make test-compose`，结果 PASS：
+
+- 浏览器通过 Fake-only `POST /api/v1/fake/ai-tasks` 创建正式持久 Task 和 Attempt；
+  请求继续经过 Session、CSRF、Idempotency、Outbox、Procrastinate、Worker、
+  Lease/Fence、Prompt、Tool、预算、Ledger、DocumentVersion 与 SSE。
+- `success` 场景达到 `SUCCESS`/`VALIDATED`，记录 2 次预算预留、2 条费用账本、
+  3 个 Prompt 引用和 1 次工具调用，并明确 `real_supplier_spend=false`。
+- `budget_exhausted` 场景停在 `WAITING_BUDGET`，不建立预算预留。
+- `unknown_cost` 场景停在 `RETRY_WAITING`/`UNKNOWN_EXTERNAL`，保留 1 条 unknown 预留、
+  0 条费用账本，不自动释放或重试。
+
+最新机器结果见 `evidence/result.json`，截图包括
+`evidence/screenshots/06-agent-runtime-success.png` 与
+`evidence/screenshots/07-agent-budget-wait.png`。同次回归验证了全部既有 Session、SSE、
+任务控制、响应式与安全场景，最终 `make check` 为后端 67 passed/33 skipped、前端
+11 passed。

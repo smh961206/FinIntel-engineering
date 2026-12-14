@@ -12,7 +12,8 @@ M0-06 已在基线 `a097806f2d54257c1e0174931e4727ff1e9babaf` 上完成。独立
 2026-12-14 复核发现并修复了 Runtime 最终输出未执行任务 Schema、生产 Worker 未注册
 Agent Handler、预算/授权等待不重新调度、时点校验错误使用 `as_of`、预测程序结果未传入
 Runtime 五个问题。合并当前 `master` 的 M0-05/M0-06 基线后，真实 PG17 专项为 11 passed，
-M0-04 全量回归为 66 passed。
+M0-04 全量回归为 69 passed。最终合并态又通过真实 Nginx、PG17、Procrastinate Worker 与
+Playwright 的浏览器→Fake Agent 联合 E2E，覆盖成功结算、预算等待与未知费用三个场景。
 
 本任务没有调用 DeepSeek、真实搜索、金融数据、平台账号或付费接口。POC-04 的真实模型
 质量、能力、价格与延迟门槛未被 Fake 结果替代。
@@ -96,9 +97,21 @@ M0-04 全量回归为 66 passed。
 - 预算周期额度同步后显式 flush，避免加锁查询使用 `populate_existing` 时丢失同事务内的
   额度更新。
 
+### 2.8 Fake-only 浏览器联合闭环
+
+- `POST /api/v1/fake/ai-tasks` 仅在 Fake 模式挂载，仍强制 Session、CSRF 与
+  `Idempotency-Key`；它只负责创建确定性 Fake Agent Task，不绕过正式持久链路。
+- Worker 同时注册 `ai` 与 `ai_unknown` Handler。成功与预算场景使用 `ai`，
+  `unknown_cost` 使用可确定产生“已发送但结果未知”故障的 `ai_unknown`。
+- 浏览器 E2E 实际验证 `SUCCESS/VALIDATED`、`WAITING_BUDGET`、
+  `RETRY_WAITING/UNKNOWN_EXTERNAL` 以及对应预算预留、账本和不可变文档版本。
+- Fake 模式使用固定的模拟日/月预算，让成功场景可重复；正式模式仍使用配置预算。
+  Worker 工厂保留显式预算注入，因此集成测试仍可用 0 元额度验证等待与恢复。
+
 ## 3. 关键文件
 
 - `backend/src/finintel/ai/`：Runtime、Provider、Prompt、Tool、Budget、Validation、Result。
+- `backend/src/finintel/ai/bootstrap.py`、`fake_api.py`：Fake 栈装配与浏览器测试入口。
 - `backend/src/finintel/db/invariants.py`：预算行锁并发修复。
 - `backend/src/finintel/entrypoints/worker.py`：生产 Worker 的 AI Handler/Prompt 接线。
 - `backend/src/finintel/runtime/service.py`：WAITING_BUDGET/WAITING_AUTH 安全 defer。
@@ -108,23 +121,26 @@ M0-04 全量回归为 66 passed。
   其中包含正式 TaskWorker/AgentTaskHandler 的 Fake Agent 闭环。
 - `scripts/test_m0_06.sh`：真实 PG17、Procrastinate、Worker SIGKILL 门禁。
 - `scripts/m006_gate.sh`：保留的主线门禁入口，统一转调正式 M0-06 专项脚本。
+- `scripts/m005_e2e.py`：真实 Compose 下的浏览器→Fake Agent 三场景联合测试。
 
 ## 4. 实际验证
 
 | 命令 | 结果 |
 |---|---|
-| `make check` | PASS：Python 65 passed/32 integration skipped，Web 9 passed，构建与全部离线契约通过 |
-| `make test-db` | PASS：12 passed，m003_0001、82 表及原有数据库不变量 |
+| `make check` | PASS：Python 67 passed/33 integration skipped，Web 11 passed，构建与全部离线契约通过 |
+| `make test-db` | PASS：13 passed，m003_0001、82 表及数据库不变量 |
 | `./scripts/test_m0_06.sh` | PASS：Worker SIGKILL target 1 passed；AI runtime/Worker 11 passed |
-| `./scripts/test_m0_04.sh` | PASS：66 passed/11 expected-skip/2 deselected，真实 PG17/Procrastinate |
+| `./scripts/test_m0_04.sh` | PASS：69 passed/11 expected-skip/2 deselected，真实 PG17/Procrastinate |
 | `make supply-chain`（修复前证据） | PASS：pip-audit 无已知漏洞、许可证策略、SBOM |
-| `FININTEL_M003_HTTP_PORT=28082 FININTEL_M003_FAIL_PORT=28083 make test-compose`（修复前证据） | PASS：六服务、会话/CSRF、任务/SSE、恢复与失败阻断 |
+| `FININTEL_PLAYWRIGHT_CHROMIUM='<chromium-1255-path>' make test-compose` | PASS：当前合并态的六服务、Session/CSRF、任务/SSE、恢复、浏览器与 Agent 三场景 |
 
 专项证据：
 
 - [AI runtime 集成输出](evidence/ai-runtime-integration.txt)
 - [Worker SIGKILL 证据](evidence/worker-sigkill/worker-sigkill.json)
 - [Compose E2E](../M0-04-integration/evidence/compose-e2e.json)
+- [浏览器联合结果](../M0-05/evidence/result.json)
+- [成功与预算截图](../M0-05/evidence/screenshots/06-agent-runtime-success.png)
 - [代码与供应链门禁摘要](evidence/code-checks.txt)
 
 专项覆盖：
@@ -139,6 +155,8 @@ M0-04 全量回归为 66 passed。
   `task.started`/`document.updated`/`task.completed` Domain Event 闭环。
 - Runtime 拒绝任务 Schema 非法输出，并在唯一一次修复后通过；`knowledge_cutoff`、
   `program_outcome`、生产 Worker 注册和预算等待恢复均有真实 PG17 断言。
+- 浏览器创建 Fake Agent Task 后，三场景分别验证 2 次预留/2 条账本、
+  `WAITING_BUDGET` 且 0 次预留、`UNKNOWN_EXTERNAL` 且保留 unknown 预留并禁止盲重试。
 
 ## 5. 验收映射
 
@@ -170,7 +188,8 @@ M0-04 全量回归为 66 passed。
 - Fake Tool 的金融返回全部标记 synthetic；真实金融、搜索和网页抓取属于 POC-07。
 - 本轮未实现 M1 直播分析、M2 作品分析或 M3 完整财经业务；未增加对应 UI/API。
 - 未执行 linux/amd64、72 小时 soak、真实盘满/网络断线或生产备份恢复。
-- 本次代码修复后未重跑供应链审计、Compose E2E 和镜像扫描；发布前仍须按原门禁重新执行。
+- 当前合并态已重跑 Compose E2E 并构建四镜像；供应链审计与镜像扫描的通过证据早于本次
+  合并，发布前仍须按原门禁重新执行。
 
 ## 8. 下一未阻塞任务
 

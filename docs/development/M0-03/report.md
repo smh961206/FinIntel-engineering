@@ -148,7 +148,7 @@ db healthy
 
 | 命令 | 结果 |
 |---|---|
-| `make check` | PASS；Python 41 passed、21 个真实 DB 用例按设计跳过，web 1 passed；3 组离线契约通过 |
+| `make check` | PASS；Python 67 passed、33 个真实 PG 用例按环境跳过，web 11 passed；4 组离线契约通过 |
 | `make test-db` | PASS；`m003_0001`、82 表、角色与 13 项真实 PG17 不变量通过 |
 | `make test-compose` | PASS；六常驻 + migrate/recover、Session、任务、SSE、恢复、强制重建持久化及两类失败阻断通过 |
 | `make supply-chain` | PASS；pip-audit 0 已知漏洞，许可证和 SBOM 通过 |
@@ -159,7 +159,10 @@ db healthy
 | `make image-sbom` | PASS；四个最终镜像 CycloneDX SBOM 已生成 |
 | `make release-check` | M0-03 基线通过；最终集成按 check/test-db/test-compose/supply-chain/images/scan/gate 分项重跑 |
 
-三组原有离线契约包含在 `make check`。AMD64 未实际运行。
+四组离线契约均包含在 `make check`。AMD64 未实际运行。
+
+2026-12-14 最终合并态重跑时，镜像构建由 `make test-compose` 完成，但供应链审计与
+Security Gate 未在该合并态重跑；上表对应已记录的基线证据，发布前仍需重新扫描。
 
 ## 9. M0-04 最终集成状态
 

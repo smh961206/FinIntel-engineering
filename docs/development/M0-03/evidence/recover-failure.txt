@@ -1,44 +1,44 @@
- Network finintel-m003-recover-fail-20261214183944_database Creating 
- Network finintel-m003-recover-fail-20261214183944_frontend Creating 
- Network finintel-m003-recover-fail-20261214183944_edge Creating 
- Volume finintel-m003-recover-fail-20261214183944_pgdata Creating 
- Network finintel-m003-recover-fail-20261214183944_egress Creating 
- Volume finintel-m003-recover-fail-20261214183944_pgdata Created 
- Network finintel-m003-recover-fail-20261214183944_database Created 
- Container finintel-m003-recover-fail-20261214183944-db-1 Creating 
- Network finintel-m003-recover-fail-20261214183944_frontend Created 
- Network finintel-m003-recover-fail-20261214183944_edge Created 
- Network finintel-m003-recover-fail-20261214183944_egress Created 
- Container finintel-m003-recover-fail-20261214183944-db-1 Created 
- Container finintel-m003-recover-fail-20261214183944-migrate-1 Creating 
- Container finintel-m003-recover-fail-20261214183944-migrate-1 Created 
- Container finintel-m003-recover-fail-20261214183944-recover-1 Creating 
- Container finintel-m003-recover-fail-20261214183944-recover-1 Created 
- Container finintel-m003-recover-fail-20261214183944-api-1 Creating 
- Container finintel-m003-recover-fail-20261214183944-collector-1 Creating 
- Container finintel-m003-recover-fail-20261214183944-worker-1 Creating 
- Container finintel-m003-recover-fail-20261214183944-scheduler-1 Creating 
- Container finintel-m003-recover-fail-20261214183944-scheduler-1 Created 
- Container finintel-m003-recover-fail-20261214183944-worker-1 Created 
- Container finintel-m003-recover-fail-20261214183944-api-1 Created 
- Container finintel-m003-recover-fail-20261214183944-web-1 Creating 
- Container finintel-m003-recover-fail-20261214183944-collector-1 Created 
- Container finintel-m003-recover-fail-20261214183944-web-1 Created 
- Container finintel-m003-recover-fail-20261214183944-db-1 Starting 
- Container finintel-m003-recover-fail-20261214183944-db-1 Started 
- Container finintel-m003-recover-fail-20261214183944-db-1 Waiting 
- Container finintel-m003-recover-fail-20261214183944-db-1 Healthy 
- Container finintel-m003-recover-fail-20261214183944-migrate-1 Starting 
- Container finintel-m003-recover-fail-20261214183944-migrate-1 Started 
- Container finintel-m003-recover-fail-20261214183944-migrate-1 Waiting 
- Container finintel-m003-recover-fail-20261214183944-migrate-1 Exited 
- Container finintel-m003-recover-fail-20261214183944-recover-1 Starting 
- Container finintel-m003-recover-fail-20261214183944-recover-1 Started 
- Container finintel-m003-recover-fail-20261214183944-recover-1 Waiting 
- Container finintel-m003-recover-fail-20261214183944-recover-1 Error service "recover" didn't complete successfully: exit 23
- Container finintel-m003-recover-fail-20261214183944-api-1 not started: condition "service_completed_successfully" of service "recover" not met 
- Container finintel-m003-recover-fail-20261214183944-worker-1 not started: condition "service_completed_successfully" of service "recover" not met 
- Container finintel-m003-recover-fail-20261214183944-web-1 not started: condition "service_completed_successfully" of service "recover" not met 
- Container finintel-m003-recover-fail-20261214183944-scheduler-1 not started: condition "service_completed_successfully" of service "recover" not met 
- Container finintel-m003-recover-fail-20261214183944-collector-1 not started: condition "service_completed_successfully" of service "recover" not met 
+ Network finintel-m003-recover-fail-20261214190741_egress Creating 
+ Network finintel-m003-recover-fail-20261214190741_frontend Creating 
+ Volume finintel-m003-recover-fail-20261214190741_pgdata Creating 
+ Network finintel-m003-recover-fail-20261214190741_edge Creating 
+ Network finintel-m003-recover-fail-20261214190741_database Creating 
+ Volume finintel-m003-recover-fail-20261214190741_pgdata Created 
+ Network finintel-m003-recover-fail-20261214190741_edge Created 
+ Network finintel-m003-recover-fail-20261214190741_frontend Created 
+ Network finintel-m003-recover-fail-20261214190741_egress Created 
+ Network finintel-m003-recover-fail-20261214190741_database Created 
+ Container finintel-m003-recover-fail-20261214190741-db-1 Creating 
+ Container finintel-m003-recover-fail-20261214190741-db-1 Created 
+ Container finintel-m003-recover-fail-20261214190741-migrate-1 Creating 
+ Container finintel-m003-recover-fail-20261214190741-migrate-1 Created 
+ Container finintel-m003-recover-fail-20261214190741-recover-1 Creating 
+ Container finintel-m003-recover-fail-20261214190741-recover-1 Created 
+ Container finintel-m003-recover-fail-20261214190741-collector-1 Creating 
+ Container finintel-m003-recover-fail-20261214190741-scheduler-1 Creating 
+ Container finintel-m003-recover-fail-20261214190741-api-1 Creating 
+ Container finintel-m003-recover-fail-20261214190741-worker-1 Creating 
+ Container finintel-m003-recover-fail-20261214190741-scheduler-1 Created 
+ Container finintel-m003-recover-fail-20261214190741-api-1 Created 
+ Container finintel-m003-recover-fail-20261214190741-web-1 Creating 
+ Container finintel-m003-recover-fail-20261214190741-worker-1 Created 
+ Container finintel-m003-recover-fail-20261214190741-collector-1 Created 
+ Container finintel-m003-recover-fail-20261214190741-web-1 Created 
+ Container finintel-m003-recover-fail-20261214190741-db-1 Starting 
+ Container finintel-m003-recover-fail-20261214190741-db-1 Started 
+ Container finintel-m003-recover-fail-20261214190741-db-1 Waiting 
+ Container finintel-m003-recover-fail-20261214190741-db-1 Healthy 
+ Container finintel-m003-recover-fail-20261214190741-migrate-1 Starting 
+ Container finintel-m003-recover-fail-20261214190741-migrate-1 Started 
+ Container finintel-m003-recover-fail-20261214190741-migrate-1 Waiting 
+ Container finintel-m003-recover-fail-20261214190741-migrate-1 Exited 
+ Container finintel-m003-recover-fail-20261214190741-recover-1 Starting 
+ Container finintel-m003-recover-fail-20261214190741-recover-1 Started 
+ Container finintel-m003-recover-fail-20261214190741-recover-1 Waiting 
+ Container finintel-m003-recover-fail-20261214190741-recover-1 Error service "recover" didn't complete successfully: exit 23
+ Container finintel-m003-recover-fail-20261214190741-scheduler-1 not started: condition "service_completed_successfully" of service "recover" not met 
+ Container finintel-m003-recover-fail-20261214190741-worker-1 not started: condition "service_completed_successfully" of service "recover" not met 
+ Container finintel-m003-recover-fail-20261214190741-collector-1 not started: condition "service_completed_successfully" of service "recover" not met 
+ Container finintel-m003-recover-fail-20261214190741-api-1 not started: condition "service_completed_successfully" of service "recover" not met 
+ Container finintel-m003-recover-fail-20261214190741-web-1 not started: condition "service_completed_successfully" of service "recover" not met 
 service "recover" didn't complete successfully: exit 23

@@ -1,9 +1,11 @@
-[18:53:28] starting real Compose browser E2E
-[18:53:30] screenshot 01-overview-1440-light.png
-[18:53:31] screenshot 02-overview-1440-dark.png
-[18:53:56] task filter restored at http://127.0.0.1:18090/tasks?state=WAITING_AUTH
-[18:53:57] screenshot 03-overview-390-dark.png
-[18:53:57] screenshot 05-overview-zoom-200.png
-[18:53:57] screenshot 04-tasks-1024-dark.png
-[18:54:12] SSE trace during epoch transition: [{'type': 'created', 'url': '/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159'}, {'type': 'open', 'url': '/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159'}, {'type': 'reset', 'url': '/api/v1/stream?epoch=7a0d4495-022e-4f75-93e4-297f3c19068b&after=159', 'data': '{"reason":"epoch_changed","snapshot_url":"/api/v1/snapshot"}'}, {'type': 'created', 'url': '/api/v1/stream?epoch=6248f46e-ca26-42d3-b9e4-5663da91d2c3&after=159'}, {'type': 'open', 'url': '/api/v1/stream?epoch=6248f46e-ca26-42d3-b9e4-5663da91d2c3&after=159'}]
-[18:54:23] browser E2E complete
+[19:10:19] starting real Compose browser E2E
+[19:10:21] screenshot 01-overview-1440-light.png
+[19:10:21] screenshot 02-overview-1440-dark.png
+[19:10:35] screenshot 06-agent-runtime-success.png
+[19:10:37] screenshot 07-agent-budget-wait.png
+[19:10:51] task filter restored at http://127.0.0.1:18080/tasks?state=WAITING_AUTH
+[19:10:52] screenshot 03-overview-390-dark.png
+[19:10:52] screenshot 05-overview-zoom-200.png
+[19:10:52] screenshot 04-tasks-1024-dark.png
+[19:11:08] SSE trace during epoch transition: [{'type': 'created', 'url': '/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169'}, {'type': 'open', 'url': '/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169'}, {'type': 'reset', 'url': '/api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169', 'data': '{"reason":"epoch_changed","snapshot_url":"/api/v1/snapshot"}'}, {'type': 'created', 'url': '/api/v1/stream?epoch=3c20e1e8-4e60-4fa2-af54-9462627f5992&after=169'}, {'type': 'open', 'url': '/api/v1/stream?epoch=3c20e1e8-4e60-4fa2-af54-9462627f5992&after=169'}]
+[19:11:18] browser E2E complete

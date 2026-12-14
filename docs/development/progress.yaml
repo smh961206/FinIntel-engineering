@@ -1,5 +1,5 @@
-version: '2.20'
-note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64; M0-05 adds the formal frontend shell, generated OpenAPI client, Session and browser-native SSE plus real Compose Playwright E2E. M0-06 integrates the bounded Agent Runtime, Fake provider/tool registries, trusted prompt compilation and publication, runtime-forced schema and semantic validation, production Worker handler, atomic budget settlement, unknown-cost reconciliation and resumable budget/auth waits. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
+version: '2.21'
+note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -1204,6 +1204,7 @@ tasks:
       - scripts/db_m0_02.sh
       - scripts/db_migrate.sh
       - docs/adr/ADR-014.md
+      - docs/adr/ADR-034.md
       - docs/architecture/database/runtime-extension-v0.6.sql
       - docs/architecture/database/integrity-v0.6.sql
       - docs/architecture/database/data-dictionary.md
@@ -1224,6 +1225,7 @@ tasks:
       - docs/development/M0-02/evidence/security-gate.txt
       - docs/development/M0-02/evidence/compose-config.txt
       - docs/development/M0-02/evidence/MANIFEST.sha256
+      - docs/development/M0-03/evidence/database-integration.txt
       - docs/development/M0-02/evidence/image-scans/before-remediation/maintenance-base-linux-arm64.sarif.json
       - docs/development/M0-02/evidence/image-scans/after-remediation/backend-linux-arm64.sarif.json
       - docs/development/M0-02/evidence/image-scans/after-remediation/collector-linux-arm64.sarif.json
@@ -1239,14 +1241,14 @@ tasks:
       - docs/development/supply-chain/reports/image-sboms/maintenance-linux-arm64.cdx.json
     acceptance:
       DB-01: passed_linux_arm64_empty_database_staged_migration_failure_recovery_and_drift_check
-      DB-12: passed_linux_arm64_owner_app_backup_isolation_and_secret_column_boundary
+      DB-12: passed_adr_034_m0_database_role_secret_column_and_sql_injection_boundary
       SEC-07: passed_linux_arm64_runtime_roles_no_ddl_extension_or_role_admin
       FLOW-01: passed_linux_arm64_alembic_and_procrastinate_official_migration
       SEC-10: passed_current_linux_arm64_images_zero_critical_high_without_exception_or_vex
     verification:
       make_check: passed
-      offline_contracts: 3_passed
-      make_test_db: passed_11_real_postgresql_invariants
+      offline_contracts: 4_passed
+      make_test_db: passed_13_real_postgresql_invariants
       make_supply_chain: passed
       arm64_images_and_smoke: passed
       arm64_chromium_ffmpeg_media_regression: passed
@@ -1322,6 +1324,7 @@ tasks:
       - docs/development/M0-03/evidence/secret-missing.txt
       - docs/development/M0-03/evidence/secret-wrong-mode.txt
       - docs/development/M0-03/evidence/migration-failure.txt
+      - docs/development/M0-03/evidence/recover-failure.txt
       - docs/development/M0-03/evidence/supply-chain.txt
       - docs/development/M0-03/evidence/release-check.txt
       - docs/development/M0-03/evidence/MANIFEST.sha256
@@ -1329,16 +1332,16 @@ tasks:
       - docs/development/supply-chain/reports/security-gate-result.json
       - docs/development/supply-chain/reports/image-scans/current/scan-manifest.json
     acceptance:
-      DEP-02: passed_linux_arm64_isolated_compose_empty_volume_migration_health_and_failure_block
-      DEP-03: passed_linux_arm64_uid_gid_readonly_capdrop_loopback_secret_tmpfs_and_persistence
+      DEP-02: passed_linux_arm64_isolated_compose_empty_volume_migration_and_recover_failure_blocks
+      DEP-03: passed_linux_arm64_container_security_force_recreate_and_volume_persistence
       SEC-01: passed_linux_arm64_loopback_host_origin_proxy_header_and_network_isolation
       SEC-02: passed_linux_arm64_session_csrf_argon2id_rate_limit_expiry_rotation_revocation
       SEC-09: passed_current_linux_arm64_local_secret_and_image_scan_scope_ci_not_run
     verification:
-      make_check: passed_37_python_1_web_12_db_integration_skipped_outside_db_suite
-      offline_contracts: 3_passed
-      make_test_db: passed_m003_0001_82_tables_12_real_postgresql_invariants
-      make_test_compose: passed_six_resident_two_one_shot_session_csrf_persistence_failure_block
+      make_check: passed_67_python_33_db_skipped_11_web
+      offline_contracts: 4_passed
+      make_test_db: passed_m003_0001_82_tables_13_real_postgresql_invariants
+      make_test_compose: passed_six_resident_recreate_persistence_and_migrate_recover_failure_blocks
       make_supply_chain: passed_zero_known_python_vulnerabilities
       arm64_images_and_smoke: passed_four_images
       arm64_chromium_sandbox_ffmpeg_media: passed
@@ -1413,12 +1416,12 @@ tasks:
       FLOW-02: passed_precommit_postcommit_defer_ack_and_lost_job_windows
       FLOW-03: passed_worker_sigkill_lease_recovery_monotonic_fence_and_stale_result_rejection
       FLOW-11: passed_concurrent_commit_order_and_rollback_gap_regression
-      FLOW-12: passed_http_sse_replay_last_event_id_heartbeat_cursor_prune_and_epoch_change
+      FLOW-12: passed_http_sse_replay_heartbeat_slow_client_cursor_schema_and_snapshot_consistency
       DEP-02: passed_final_m0_03_m0_04_compose_integration
       SEC-01: passed_real_host_origin_sse_session_boundary
       SEC-02: passed_real_nginx_session_csrf_logout_expiry_sse_invalidation
     verification:
-      real_pg17_suite: 62_passed_11_m0_06_expected_skips_2_m0_03_only_deselected
+      real_pg17_suite: 69_passed_11_m0_06_expected_skips_2_m0_03_only_deselected
       waiting_resume: passed_budget_and_auth_available_at_gate
       procrastinate_worker: real_process_passed
       worker_sigkill: passed
@@ -1429,9 +1432,9 @@ tasks:
       mypy: passed
       backend_build: passed
       offline_contracts: passed
-      integrated_make_check: passed_41_python_21_db_skip_1_web
-      integrated_make_test_db: passed_m003_0001_82_tables_12_invariants
-      m0_04_original_scope: 62_passed_11_m0_06_expected_skips_2_m003_only_deselected
+      integrated_make_check: passed_67_python_33_db_skip_11_web
+      integrated_make_test_db: passed_m003_0001_82_tables_13_invariants
+      m0_04_original_scope: 69_passed_11_m0_06_expected_skips_2_m003_only_deselected
       integrated_make_test_compose: passed_full_fake_task_sse_recovery_e2e
       integrated_supply_chain: passed
       integrated_images_sbom_smoke: passed
@@ -1445,8 +1448,8 @@ tasks:
       - Dynamic DAG execution is implemented for explicit persisted child sets; M1/M2 business node handlers and late-arriving domain revisions remain subsequent tasks.
       - Unknown external side effects are held without retry; provider reconciliation and cost settlement remain M0-06.
       - No 72-hour soak, linux/amd64 runtime, real external API or production backup restore was run.
-      - SSE was verified through Nginx with a real HTTP streaming client; browser-native EventSource automation remains M0-05.
-      - OpenAPI official validation and generated TS client remain M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
+      - SSE was verified through Nginx with a real HTTP streaming client; browser-native EventSource automation was subsequently completed by M0-05.
+      - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
     evidence:
@@ -1480,6 +1483,8 @@ tasks:
       - docs/development/M0-05/evidence/screenshots/03-overview-390-dark.png
       - docs/development/M0-05/evidence/screenshots/04-tasks-1024-dark.png
       - docs/development/M0-05/evidence/screenshots/05-overview-zoom-200.png
+      - docs/development/M0-05/evidence/screenshots/06-agent-runtime-success.png
+      - docs/development/M0-05/evidence/screenshots/07-agent-budget-wait.png
       - docs/development/M0-05/evidence/MANIFEST.sha256
       - docs/development/M0-03/evidence/compose-gate.txt
       - docs/development/M0-04-integration/evidence/compose-e2e.json
@@ -1492,14 +1497,14 @@ tasks:
       UI-031: passed_deleted_task_404_returns_to_task_center
       UI-032: passed_m0_05_shell_zoom_long_chinese_long_amount_deferred_m4_04
     verification:
-      make_check: passed_45_python_21_db_skip_9_web
+      make_check: passed_67_python_33_db_skip_11_web
       official_openapi: passed_openapi_spec_validator_0_9_0
-      make_test_compose: passed_m003_m004_m005_real_nginx_pg17_worker_browser
-      playwright_e2e: passed_browser_native_sse_last_event_id_epoch_reset
-      supply_chain: passed_pip_and_pnpm_audit_license_sbom
+      make_test_compose: passed_m003_m004_m005_real_nginx_pg17_worker_browser_and_fake_agent
+      playwright_e2e: passed_browser_native_sse_last_event_id_epoch_reset_agent_success_budget_unknown
+      supply_chain: baseline_passed_not_rerun_after_current_merge
       images: passed_four_linux_arm64_images
-      image_scans: passed_web_zero_findings_gate_cleared_all_images
-      security_gate: passed_zero_critical_high
+      image_scans: baseline_passed_not_rerun_after_current_merge
+      security_gate: baseline_passed_not_rerun_after_current_merge
     limitations:
       - M1/M2/M3/M4 business APIs remain intentionally unimplemented and are rendered as explicit not-connected pages.
       - Overview exposes only health, Snapshot, task statistics and available system data; creators, live, knowledge and budget values are not fabricated.
@@ -1518,6 +1523,9 @@ tasks:
       - docs/development/M0-06/evidence/worker-sigkill/worker-sigkill.json
       - docs/development/M0-06/evidence/code-checks.txt
       - docs/development/M0-06/evidence/MANIFEST.sha256
+      - docs/development/M0-Final/report.md
+      - docs/development/M0-Final/evidence/summary.json
+      - docs/development/M0-Final/evidence/make-check.txt
       - docs/development/M0-06-integration/report.md
       - docs/development/M0-06-integration/acceptance-map.json
       - docs/development/M0-06-integration/evidence/test-summary.json
@@ -1525,6 +1533,12 @@ tasks:
       - docs/development/M0-06-integration/evidence/MANIFEST.sha256
       - docs/development/supply-chain/reports/security-gate-result.json
       - docs/development/M0-04-integration/evidence/compose-e2e.json
+      - docs/development/M0-05/evidence/result.json
+      - docs/development/M0-05/evidence/e2e.log
+      - docs/development/M0-05/evidence/screenshots/06-agent-runtime-success.png
+      - docs/development/M0-05/evidence/screenshots/07-agent-budget-wait.png
+      - backend/src/finintel/ai/bootstrap.py
+      - backend/src/finintel/ai/fake_api.py
       - backend/src/finintel/db/invariants.py
       - backend/src/finintel/ai/budget.py
       - backend/src/finintel/ai/models.py
@@ -1542,6 +1556,7 @@ tasks:
       - backend/tests/integration/test_ai_runtime_integration.py
       - scripts/test_m0_06.sh
       - scripts/m006_gate.sh
+      - scripts/m005_e2e.py
     acceptance:
       AI-04: passed_offline_prompt_import_compile_freeze_publish_rollback_diff
       AI-05: passed_runtime_forced_task_schema_strict_json_knowledge_cutoff_program_outcome_semantic_validation
@@ -1550,18 +1565,19 @@ tasks:
       FLOW-06: passed_unknown_no_release_old_fence_rejection_and_worker_recovery
       AT-015: passed_waiting_budget_releases_worker_slot_and_reschedules_without_recording_coupling
     verification:
-      make_check: passed_65_python_32_expected_integration_skip_9_web_and_build
-      make_test_db: passed_12_real_pg17_invariants
-      m0_04_full_suite: 66_passed_11_expected_m0_06_skips_2_deselected
+      make_check: passed_67_python_33_expected_integration_skip_11_web_and_build
+      make_test_db: passed_13_real_pg17_invariants
+      m0_04_full_suite: 69_passed_11_expected_m0_06_skips_2_deselected
       m0_06_real_pg_suite: 11_passed
       worker_sigkill_target: 1_passed
       fake_agent_worker_e2e: passed_production_worker_schema_time_budget_resume_document_and_domain_event_closure
+      browser_agent_e2e: passed_real_compose_success_budget_exhausted_unknown_cost_fake_spend_only
       poc03_stage_b1_container: passed_300_hits_1_allowed_15_denied
       poc03_code_checks: 53_passed_5_environment_skipped_15_subtests
-      make_supply_chain: passed_no_known_vulnerabilities_license_policy_sbom
-      make_test_compose: passed_on_isolated_loopback_ports_28082_28083
+      make_supply_chain: baseline_passed_not_rerun_after_this_integration_merge
+      make_test_compose: passed_current_merge_real_nginx_pg17_worker_playwright
       offline_contracts: passed_32_schemas_24_prompts_14_tools
-      image_scan_security_gate: passed_4_images_zero_critical_high_zero_exceptions
+      image_scan_security_gate: baseline_passed_not_rerun_after_this_integration_merge
       provider_calls: fake_only_zero_real_ai_or_financial_spend
     limitations:
       - POC-04 real DeepSeek capability, JSON/tool quality, pricing, latency and bill reconciliation remain unverified.
@@ -1569,7 +1585,7 @@ tasks:
       - Fake financial/search results are synthetic and cannot establish real provider coverage or data facts.
       - M1 live analysis, M2 work analysis and M3 complete financial business remain out of scope.
       - linux/amd64, 72-hour soak and production restore were not run.
-      - Supply-chain, Compose E2E and image scan evidence predates the 2026-12-14 remediation and must be rerun before release.
+      - Compose E2E is current for this merged tree; supply-chain audit and image-scan Security Gate evidence predates this merge and must be rerun before release.
   M1-01:
     status: not_started
     evidence: []

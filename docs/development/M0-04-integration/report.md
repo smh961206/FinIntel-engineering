@@ -76,9 +76,9 @@ POC-03 未提交并行文件全程留在原工作树，未执行 stash、reset �
 
 | 门禁 | 结果 |
 |---|---|
-| `make check` | PASS；Python 41 passed/21 DB integration skipped，web 1 passed，构建与 3 组契约通过 |
+| `make check` | PASS；Python 67 passed/33 DB integration skipped，web 11 passed，构建与 4 组契约通过 |
 | `make test-db` | PASS；m003_0001、82 表、13 个真实 PG17 不变量 |
-| M0-04 原范围 | PASS；47 passed，2 deselected M0-03-only nodes |
+| M0-04 原范围 | PASS；69 passed，11 expected M0-06 skip，2 deselected M0-03-only nodes |
 | `make test-compose` | PASS；8 服务角色、Session、任务、SSE、恢复、强制重建持久化及 migrate/recover 失败阻断 |
 | `make supply-chain` | PASS；pip-audit、许可证、SBOM |
 | `make image-sbom` | PASS；四个 arm64 镜像 |

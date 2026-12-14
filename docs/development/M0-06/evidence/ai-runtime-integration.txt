@@ -1,11 +1,11 @@
- Network finintel-m003-db_default Creating
- Network finintel-m003-db_default Created
- Container finintel-m003-db-db-1 Creating
- Container finintel-m003-db-db-1 Created
- Container finintel-m003-db-db-1 Starting
- Container finintel-m003-db-db-1 Started
- Container finintel-m003-db-db-1 Waiting
- Container finintel-m003-db-db-1 Healthy
+ Network finintel-m003-db_default Creating 
+ Network finintel-m003-db_default Created 
+ Container finintel-m003-db-db-1 Creating 
+ Container finintel-m003-db-db-1 Created 
+ Container finintel-m003-db-db-1 Starting 
+ Container finintel-m003-db-db-1 Started 
+ Container finintel-m003-db-db-1 Waiting 
+ Container finintel-m003-db-db-1 Healthy 
 CREATE ROLE
 CREATE ROLE
 CREATE ROLE
@@ -37,13 +37,13 @@ PASS: Procrastinate 3.12.0 schema applied
 PASS: owner/app/backup runtime grants applied
 PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
 .                                                                        [100%]
-1 passed in 3.70s
+1 passed in 2.57s
 ...........                                                              [100%]
-11 passed in 7.44s
+11 passed in 4.33s
 PASS: M0-06 real PostgreSQL 17, Procrastinate and AI runtime integration suite
- Container finintel-m003-db-db-1 Stopping
- Container finintel-m003-db-db-1 Stopped
- Container finintel-m003-db-db-1 Removing
- Container finintel-m003-db-db-1 Removed
- Network finintel-m003-db_default Removing
- Network finintel-m003-db_default Removed
+ Container finintel-m003-db-db-1 Stopping 
+ Container finintel-m003-db-db-1 Stopped 
+ Container finintel-m003-db-db-1 Removing 
+ Container finintel-m003-db-db-1 Removed 
+ Network finintel-m003-db_default Removing 
+ Network finintel-m003-db_default Removed 

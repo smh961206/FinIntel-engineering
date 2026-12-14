@@ -6,7 +6,11 @@ import asyncio
 from contextlib import suppress
 from pathlib import Path
 
-from finintel.ai.bootstrap import AIStack, build_fake_ai_stack
+from finintel.ai.bootstrap import (
+    FAKE_BUDGET_LIMITS,
+    AIStack,
+    build_fake_ai_stack,
+)
 from finintel.ai.budget import BudgetLimits
 from finintel.ai.prompts import PromptSeedImporter
 from finintel.ai.providers import FakeProvider, FakeProviderSettings
@@ -70,16 +74,21 @@ async def run_worker() -> None:
         schema_revision=CURRENT_MIGRATION_REVISION,
         business_tables=EXPECTED_BUSINESS_TABLES,
     )
+    budget_limits = (
+        FAKE_BUDGET_LIMITS
+        if context.settings.runtime.mode == "fake"
+        else BudgetLimits(
+            daily_limit=context.settings.budget.daily_limit,
+            monthly_limit=context.settings.budget.monthly_limit,
+            currency=context.settings.budget.currency,
+        )
+    )
     worker, _stack = await build_application_worker(
         database=context.database,
         queue_database_url=queue_database_url(context.settings),
         config=config,
         config_dir=context.settings.deployment.config_dir,
-        budget_limits=BudgetLimits(
-            daily_limit=context.settings.budget.daily_limit,
-            monthly_limit=context.settings.budget.monthly_limit,
-            currency=context.settings.budget.currency,
-        ),
+        budget_limits=budget_limits,
     )
     heartbeat_path = context.settings.deployment.heartbeat_file
 

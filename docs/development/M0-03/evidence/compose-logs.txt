@@ -1,233 +1,195 @@
-recover-1  | {"attempts_cancelled": 0, "attempts_paused": 0, "business_runtime": "ready", "dependencies_released": 0, "event_cursor": 101, "event_epoch": "7f3989a7-f2d6-4a9a-bd67-bd978c03f67b", "expired_leases": 0, "lost_dispatches": 0, "mode": "fake", "safe_retries": 0, "schema": "m003_0001", "status": "ready", "tables": 82, "unknown_side_effect_holds": 0}
+recover-1  | {"attempts_cancelled": 0, "attempts_paused": 0, "business_runtime": "ready", "dependencies_released": 0, "event_cursor": 101, "event_epoch": "e1d263a5-f66c-42d6-8ac5-642a5a396c3d", "expired_leases": 0, "lost_dispatches": 0, "mode": "fake", "safe_retries": 0, "schema": "m003_0001", "status": "ready", "tables": 82, "unknown_side_effect_holds": 0}
+db-1       | 
+db-1       | PostgreSQL Database directory appears to contain a database; Skipping initialization
+db-1       | 
+db-1       | 2026-12-14 11:09:43.583 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+db-1       | 2026-12-14 11:09:43.583 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+db-1       | 2026-12-14 11:09:43.583 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+db-1       | 2026-12-14 11:09:43.584 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+db-1       | 2026-12-14 11:09:43.586 UTC [28] LOG:  database system was shut down at 2026-12-14 11:09:42 UTC
+db-1       | 2026-12-14 11:09:43.589 UTC [1] LOG:  database system is ready to accept connections
+db-1       | 2026-12-14 11:10:08.112 UTC [87] LOG:  unexpected EOF on client connection with an open transaction
+api-1      | INFO:     Started server process [7]
+api-1      | INFO:     Waiting for application startup.
+api-1      | INFO:     Application startup complete.
+api-1      | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+api-1      | INFO:     172.21.0.3:51664 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51670 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.21.0.3:51678 - "POST /api/v1/session/login HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51688 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51700 - "POST /api/v1/session/login HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51710 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51722 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51718 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51738 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=101 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51754 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51780 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51764 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51762 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51790 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=101 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51798 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51802 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51820 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51808 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51834 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51840 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=101 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51850 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.21.0.3:51868 - "GET /api/v1/tasks/83479204-e25d-4644-9918-ba83af75724a HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51882 - "GET /api/v1/tasks/83479204-e25d-4644-9918-ba83af75724a/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51892 - "GET /api/v1/tasks/83479204-e25d-4644-9918-ba83af75724a HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51896 - "GET /api/v1/tasks/83479204-e25d-4644-9918-ba83af75724a HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51906 - "GET /api/v1/tasks/83479204-e25d-4644-9918-ba83af75724a HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51908 - "GET /api/v1/tasks/83479204-e25d-4644-9918-ba83af75724a HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51914 - "POST /api/v1/tasks/83479204-e25d-4644-9918-ba83af75724a/rerun HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.21.0.3:51930 - "GET /api/v1/tasks/2188c171-ddc0-412c-93e8-2e21246e2c39 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:51932 - "GET /api/v1/tasks/2188c171-ddc0-412c-93e8-2e21246e2c39/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53732 - "GET /api/v1/tasks/2188c171-ddc0-412c-93e8-2e21246e2c39 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53734 - "GET /api/v1/tasks/2188c171-ddc0-412c-93e8-2e21246e2c39 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53740 - "GET /api/v1/tasks/2188c171-ddc0-412c-93e8-2e21246e2c39 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53746 - "GET /api/v1/tasks/2188c171-ddc0-412c-93e8-2e21246e2c39 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53760 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53772 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.21.0.3:53784 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53796 - "GET /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53798 - "GET /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53814 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53830 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53844 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=130 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53846 - "GET /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53850 - "POST /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf/pause HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53862 - "GET /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53866 - "GET /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53876 - "GET /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53890 - "POST /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf/resume HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53906 - "POST /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf/cancel HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53924 - "GET /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53918 - "GET /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53950 - "GET /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53936 - "GET /api/v1/tasks/36e3bf1c-df9e-4be5-92be-7b8ebf9f98bf HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53962 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53980 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53968 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53990 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53996 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=135 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:53998 - "POST /api/v1/fake/ai-tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.21.0.3:54030 - "GET /api/v1/tasks/1adb377e-e0aa-4064-9b43-d212cabf86f5/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54018 - "GET /api/v1/tasks/1adb377e-e0aa-4064-9b43-d212cabf86f5 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54034 - "GET /api/v1/tasks/1adb377e-e0aa-4064-9b43-d212cabf86f5 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54046 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54060 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54056 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54070 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54078 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=139 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54088 - "POST /api/v1/fake/ai-tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.21.0.3:54116 - "GET /api/v1/tasks/c00e1e38-24d2-4b25-bde0-ceb2f93be2ba/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54106 - "GET /api/v1/tasks/c00e1e38-24d2-4b25-bde0-ceb2f93be2ba HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54128 - "GET /api/v1/tasks/c00e1e38-24d2-4b25-bde0-ceb2f93be2ba HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54140 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54146 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54144 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54162 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54170 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=142 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54180 - "POST /api/v1/fake/ai-tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.21.0.3:54206 - "GET /api/v1/tasks/c0dbcbb4-a756-4315-9d44-98a7223afc3d HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54214 - "GET /api/v1/tasks/c0dbcbb4-a756-4315-9d44-98a7223afc3d/attempts?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38314 - "GET /api/v1/tasks/c0dbcbb4-a756-4315-9d44-98a7223afc3d HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38324 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38338 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38362 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38348 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38370 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=145 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38382 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38384 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.21.0.3:38400 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38412 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
+api-1      | INFO:     172.21.0.3:38424 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38428 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=145 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:38442 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54358 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54374 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54386 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54388 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54400 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54408 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54424 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54428 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54436 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54444 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54462 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54456 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54466 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54482 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54486 - "GET /api/v1/tasks?limit=25&state=WAITING_AUTH HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54500 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54508 - "GET /api/v1/tasks?limit=25&state=WAITING_AUTH HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54506 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54524 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54540 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54554 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54562 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54582 - "GET /api/v1/tasks?limit=25&state=WAITING_AUTH HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54576 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54594 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54596 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54606 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54610 - "GET /api/v1/tasks/00000000-0000-4000-8000-999999999999/attempts?limit=100 HTTP/1.1" 404 Not Found
+api-1      | INFO:     172.21.0.3:54614 - "GET /api/v1/tasks/00000000-0000-4000-8000-999999999999 HTTP/1.1" 404 Not Found
+api-1      | INFO:     172.21.0.3:54624 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54634 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54636 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54644 - "POST /api/v1/fake/tasks HTTP/1.1" 422 Unprocessable Entity
+api-1      | INFO:     172.21.0.3:54652 - "POST /api/v1/fake/tasks HTTP/1.1" 403 Forbidden
+api-1      | INFO:     172.21.0.3:54666 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54702 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
 migrate-1  | INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
 migrate-1  | INFO  [alembic.runtime.migration] Will assume transactional DDL.
 migrate-1  | PASS: owner/app/backup runtime grants applied
 migrate-1  | PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
 migrate-1  | PASS: one-shot migration completed at m003_0001
-api-1      | INFO:     Started server process [7]
-db-1       | The files belonging to this database system will be owned by user "postgres".
-api-1      | INFO:     Waiting for application startup.
-api-1      | INFO:     Application startup complete.
-db-1       | This user must also own the server process.
-db-1       | 
-db-1       | The database cluster will be initialized with locale "en_US.utf8".
-db-1       | The default database encoding has accordingly been set to "UTF8".
-db-1       | The default text search configuration will be set to "english".
-db-1       | 
-db-1       | Data page checksums are disabled.
-db-1       | 
-db-1       | fixing permissions on existing directory /var/lib/postgresql/data ... ok
-db-1       | creating subdirectories ... ok
-db-1       | selecting dynamic shared memory implementation ... posix
-db-1       | selecting default "max_connections" ... 100
-db-1       | selecting default "shared_buffers" ... 128MB
-db-1       | selecting default time zone ... UTC
-db-1       | creating configuration files ... ok
-db-1       | running bootstrap script ... ok
-db-1       | performing post-bootstrap initialization ... ok
-api-1      | INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
-api-1      | INFO:     172.21.0.3:41018 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:41024 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1      | INFO:     172.21.0.3:41036 - "POST /api/v1/session/login HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59772 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59780 - "POST /api/v1/session/login HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59788 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59800 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59794 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-db-1       | initdb: warning: enabling "trust" authentication for local connections
-db-1       | initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
-db-1       | syncing data to disk ... ok
-api-1      | INFO:     172.21.0.3:59806 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=101 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59810 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59836 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59820 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59848 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59856 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=101 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59866 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | query cancellation interrupted (CancelledError): closing connection
-api-1      | INFO:     172.21.0.3:59878 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59890 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59902 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-db-1       | 
-db-1       | 
-db-1       | Success. You can now start the database server using:
-db-1       | 
-db-1       |     pg_ctl -D /var/lib/postgresql/data -l logfile start
-db-1       | 
-db-1       | waiting for server to start....2026-12-14 10:19:23.009 UTC [48] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-db-1       | 2026-12-14 10:19:23.010 UTC [48] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
-db-1       | 2026-12-14 10:19:23.015 UTC [51] LOG:  database system was shut down at 2026-12-14 10:19:22 UTC
-db-1       | 2026-12-14 10:19:23.018 UTC [48] LOG:  database system is ready to accept connections
-db-1       |  done
-db-1       | server started
-api-1      | INFO:     172.21.0.3:59882 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59906 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=101 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59922 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
-db-1       | CREATE DATABASE
-db-1       | 
-api-1      | INFO:     172.21.0.3:59946 - "GET /api/v1/tasks/34fb1d38-f184-45ad-aa51-8f6a8e2aba43/attempts?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59936 - "GET /api/v1/tasks/34fb1d38-f184-45ad-aa51-8f6a8e2aba43 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59962 - "GET /api/v1/tasks/34fb1d38-f184-45ad-aa51-8f6a8e2aba43 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:59964 - "GET /api/v1/tasks/34fb1d38-f184-45ad-aa51-8f6a8e2aba43 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53106 - "GET /api/v1/tasks/34fb1d38-f184-45ad-aa51-8f6a8e2aba43 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53112 - "GET /api/v1/tasks/34fb1d38-f184-45ad-aa51-8f6a8e2aba43 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53118 - "GET /api/v1/tasks/34fb1d38-f184-45ad-aa51-8f6a8e2aba43 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53128 - "POST /api/v1/tasks/34fb1d38-f184-45ad-aa51-8f6a8e2aba43/rerun HTTP/1.1" 202 Accepted
-db-1       | 
-db-1       | /usr/local/bin/docker-entrypoint.sh: running /docker-entrypoint-initdb.d/10-bootstrap.sh
-db-1       | CREATE ROLE
-api-1      | INFO:     172.21.0.3:53166 - "GET /api/v1/tasks/526ba872-9d8c-4d40-a713-fafbe2c4252b HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53168 - "GET /api/v1/tasks/526ba872-9d8c-4d40-a713-fafbe2c4252b/attempts?limit=100 HTTP/1.1" 200 OK
-db-1       | CREATE ROLE
-db-1       | CREATE ROLE
-db-1       | REVOKE
-db-1       | REVOKE
-api-1      | INFO:     172.21.0.3:53174 - "GET /api/v1/tasks/526ba872-9d8c-4d40-a713-fafbe2c4252b HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53190 - "GET /api/v1/tasks/526ba872-9d8c-4d40-a713-fafbe2c4252b HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53202 - "GET /api/v1/tasks/526ba872-9d8c-4d40-a713-fafbe2c4252b HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53214 - "GET /api/v1/tasks/526ba872-9d8c-4d40-a713-fafbe2c4252b HTTP/1.1" 200 OK
-db-1       | GRANT
-db-1       | GRANT
-db-1       | CREATE EXTENSION
-db-1       | CREATE EXTENSION
-db-1       | CREATE SCHEMA
-db-1       | GRANT
-db-1       | 
-db-1       | waiting for server to shut down....2026-12-14 10:19:23.225 UTC [48] LOG:  received fast shutdown request
-db-1       | 2026-12-14 10:19:23.226 UTC [48] LOG:  aborting any active transactions
-db-1       | 2026-12-14 10:19:23.227 UTC [48] LOG:  background worker "logical replication launcher" (PID 54) exited with exit code 1
-db-1       | 2026-12-14 10:19:23.228 UTC [49] LOG:  shutting down
-db-1       | 2026-12-14 10:19:23.228 UTC [49] LOG:  checkpoint starting: shutdown immediate
-api-1      | INFO:     172.21.0.3:53226 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53242 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
-api-1      | INFO:     172.21.0.3:53246 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53254 - "GET /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d/attempts?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53260 - "GET /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53276 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53286 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-db-1       | 2026-12-14 10:19:23.260 UTC [49] LOG:  checkpoint complete: wrote 972 buffers (5.9%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.013 s, sync=0.018 s, total=0.033 s; sync files=308, longest=0.005 s, average=0.001 s; distance=4830 kB, estimate=4830 kB; lsn=0/19B91E8, redo lsn=0/19B91E8
-db-1       | 2026-12-14 10:19:23.265 UTC [48] LOG:  database system is shut down
-db-1       |  done
-db-1       | server stopped
-db-1       | 
-db-1       | PostgreSQL init process complete; ready for start up.
-api-1      | INFO:     172.21.0.3:53300 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=130 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53312 - "GET /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d HTTP/1.1" 200 OK
-db-1       | 
-db-1       | 2026-12-14 10:19:23.358 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-db-1       | 2026-12-14 10:19:23.359 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
-api-1      | INFO:     172.21.0.3:53316 - "POST /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d/pause HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53328 - "GET /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d/attempts?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53326 - "GET /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53346 - "POST /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d/resume HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53356 - "GET /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53368 - "GET /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d/attempts?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53370 - "GET /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d HTTP/1.1" 200 OK
-db-1       | 2026-12-14 10:19:23.359 UTC [1] LOG:  listening on IPv6 address "::", port 5432
-db-1       | 2026-12-14 10:19:23.360 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
-db-1       | 2026-12-14 10:19:23.363 UTC [70] LOG:  database system was shut down at 2026-12-14 10:19:23 UTC
-db-1       | 2026-12-14 10:19:23.369 UTC [1] LOG:  database system is ready to accept connections
-db-1       | 2026-12-14 10:20:39.543 UTC [1] LOG:  received fast shutdown request
-db-1       | 2026-12-14 10:20:39.545 UTC [1] LOG:  aborting any active transactions
-db-1       | 2026-12-14 10:20:39.547 UTC [1] LOG:  background worker "logical replication launcher" (PID 73) exited with exit code 1
-db-1       | 2026-12-14 10:20:39.548 UTC [68] LOG:  shutting down
-db-1       | 2026-12-14 10:20:39.550 UTC [68] LOG:  checkpoint starting: shutdown immediate
-db-1       | 2026-12-14 10:20:39.597 UTC [68] LOG:  checkpoint complete: wrote 554 buffers (3.4%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.016 s, sync=0.029 s, total=0.049 s; sync files=531, longest=0.008 s, average=0.001 s; distance=3966 kB, estimate=3966 kB; lsn=0/1D98C10, redo lsn=0/1D98C10
-db-1       | 2026-12-14 10:20:39.603 UTC [1] LOG:  database system is shut down
-db-1       | 
-db-1       | PostgreSQL Database directory appears to contain a database; Skipping initialization
-db-1       | 
-db-1       | 2026-12-14 10:20:39.998 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
-db-1       | 2026-12-14 10:20:39.998 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
-db-1       | 2026-12-14 10:20:39.998 UTC [1] LOG:  listening on IPv6 address "::", port 5432
-db-1       | 2026-12-14 10:20:39.999 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
-db-1       | 2026-12-14 10:20:40.003 UTC [29] LOG:  database system was shut down at 2026-12-14 10:20:39 UTC
-db-1       | 2026-12-14 10:20:40.043 UTC [1] LOG:  database system is ready to accept connections
-api-1      | INFO:     172.21.0.3:53378 - "POST /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d/cancel HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53382 - "GET /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53380 - "GET /api/v1/tasks/52d8a849-9d5d-4e5a-b948-50b3fe33571d/attempts?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53394 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53396 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53420 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53408 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53424 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=135 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53428 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:53444 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
-api-1      | INFO:     172.21.0.3:58786 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58790 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58796 - "POST /api/v1/fake/tasks HTTP/1.1" 202 Accepted
-api-1      | INFO:     172.21.0.3:58800 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58810 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=135 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58826 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58840 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58856 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58862 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58870 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58882 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58890 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58896 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58900 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:58908 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51702 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51716 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51720 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51724 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51740 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51746 - "GET /api/v1/tasks?limit=25&state=WAITING_AUTH HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51754 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51766 - "GET /api/v1/tasks/00000000-0000-4000-8000-999999999999 HTTP/1.1" 404 Not Found
-api-1      | INFO:     172.21.0.3:51762 - "GET /api/v1/tasks/00000000-0000-4000-8000-999999999999/attempts?limit=100 HTTP/1.1" 404 Not Found
-api-1      | INFO:     172.21.0.3:51778 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51790 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51792 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51808 - "POST /api/v1/fake/tasks HTTP/1.1" 422 Unprocessable Entity
-api-1      | INFO:     172.21.0.3:51818 - "POST /api/v1/fake/tasks HTTP/1.1" 403 Forbidden
-api-1      | INFO:     172.21.0.3:51832 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51840 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51838 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51854 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51870 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51872 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51884 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51886 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51896 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51906 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51922 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51958 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51938 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51952 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51962 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51974 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51998 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51982 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:52012 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:52014 - "GET /api/v1/stream?epoch=7f3989a7-f2d6-4a9a-bd67-bd978c03f67b&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:52028 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:52030 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:52042 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:52060 - "GET /api/v1/tasks?limit=25 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:52058 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:52074 - "GET /api/v1/stream?epoch=62b97b73-bcdf-4c87-bdaa-ef81d12794c5&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:51238 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33454 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33456 - "POST /api/v1/session/login HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33478 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33462 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33488 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33492 - "GET /api/v1/stream?epoch=62b97b73-bcdf-4c87-bdaa-ef81d12794c5&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33498 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33500 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33516 - "POST /api/v1/session/login HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33546 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33532 - "GET /api/v1/health HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33544 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33556 - "GET /api/v1/stream?epoch=62b97b73-bcdf-4c87-bdaa-ef81d12794c5&after=159 HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33560 - "POST /api/v1/session/logout HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33572 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33576 - "POST /api/v1/session/logout HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33582 - "GET /api/v1/session HTTP/1.1" 200 OK
-api-1      | INFO:     172.21.0.3:33598 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1      | INFO:     172.21.0.3:33602 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1      | INFO:     172.21.0.3:33604 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1      | INFO:     172.21.0.3:33608 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
-api-1      | INFO:     172.21.0.3:33620 - "POST /api/v1/session/login HTTP/1.1" 429 Too Many Requests
+api-1      | INFO:     172.21.0.3:54688 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54676 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54706 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54710 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54734 - "GET /api/v1/tasks?limit=25&state=WAITING_AUTH HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54718 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54744 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54762 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54788 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54770 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54786 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54796 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54802 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54808 - "GET /api/v1/tasks?limit=25&state=WAITING_AUTH HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54804 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54822 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54838 - "GET /api/v1/stream?epoch=e1d263a5-f66c-42d6-8ac5-642a5a396c3d&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54852 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54860 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54866 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54880 - "GET /api/v1/tasks?limit=25&state=WAITING_AUTH HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54876 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:54896 - "GET /api/v1/stream?epoch=3c20e1e8-4e60-4fa2-af54-9462627f5992&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36206 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36222 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36238 - "POST /api/v1/session/login HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36264 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36250 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36262 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36280 - "GET /api/v1/stream?epoch=3c20e1e8-4e60-4fa2-af54-9462627f5992&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36288 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36300 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36308 - "POST /api/v1/session/login HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36316 - "GET /api/v1/health HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36334 - "GET /api/v1/tasks?limit=100 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36326 - "GET /api/v1/snapshot HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36346 - "GET /api/v1/stream?epoch=3c20e1e8-4e60-4fa2-af54-9462627f5992&after=169 HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36362 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:36368 - "POST /api/v1/session/logout HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:46116 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:46128 - "POST /api/v1/session/logout HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:46130 - "GET /api/v1/session HTTP/1.1" 200 OK
+api-1      | INFO:     172.21.0.3:46146 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.21.0.3:46158 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.21.0.3:46174 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.21.0.3:46184 - "POST /api/v1/session/login HTTP/1.1" 401 Unauthorized
+api-1      | INFO:     172.21.0.3:46188 - "POST /api/v1/session/login HTTP/1.1" 429 Too Many Requests

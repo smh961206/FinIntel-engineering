@@ -73,12 +73,12 @@
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 真实 PG17 全套 | `./scripts/test_m0_04.sh` | **47 passed，2 deselected**，退出码 0 |
-| Ruff | `ruff check .` + `ruff format --check .` | 通过，97 文件格式一致 |
-| mypy strict | `mypy src tests` | 通过，86 源文件 |
-| 后端离线 pytest | `pytest -q`（无 DB DSN） | 45 passed，22 integration skipped |
+| 真实 PG17 全套 | `./scripts/test_m0_04.sh` | **69 passed，11 expected M0-06 skip，2 deselected**，退出码 0 |
+| Ruff | `ruff check .` + `ruff format --check .` | 通过，117 文件格式一致 |
+| mypy strict | `mypy src tests` | 通过，106 源文件 |
+| 后端离线 pytest | `pytest -q`（无 DB DSN） | 67 passed，33 integration skipped |
 | 后端构建 | `uv build --out-dir /tmp/finintel-m004-dist` | wheel + sdist 成功 |
-| 离线契约 | 三个 `scripts/validate_*.py` | 通过内部 lint |
+| 离线契约 | 四个 `scripts/validate_*.py` 与生成类型漂移检查 | 通过 |
 
 真实 PG 套件同时运行 M0-02/M0-03 的 13 个不变量测试，因此没有忽略已复用事务原语。
 

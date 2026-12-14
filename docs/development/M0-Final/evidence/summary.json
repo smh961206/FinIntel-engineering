@@ -1,0 +1,60 @@
+{
+  "task": "M0-Final",
+  "date": "2026-12-14",
+  "scope": "linux/arm64 local Fake Compose with real PostgreSQL 17 and Procrastinate",
+  "status": "passed_for_recorded_scope",
+  "commands": {
+    "make_check": {
+      "exit_code": 0,
+      "backend": "67 passed, 33 skipped without DSN",
+      "web": "11 passed",
+      "build": "passed",
+      "contracts": "4 offline gate groups plus generated API drift check passed",
+      "log": "docs/development/M0-Final/evidence/make-check.txt"
+    },
+    "make_test_db": {
+      "exit_code": 0,
+      "result": "13 real PostgreSQL 17 invariants passed; schema revision m003_0001; 82 business tables",
+      "log": "docs/development/M0-03/evidence/database-integration.txt"
+    },
+    "test_m0_04": {
+      "exit_code": 0,
+      "result": "69 passed, 11 expected M0-06 skips, 2 deselected",
+      "log": "docs/development/M0-04/evidence/runtime-integration.txt"
+    },
+    "test_m0_06": {
+      "exit_code": 0,
+      "result": "worker SIGKILL target 1 passed; AI runtime and production Worker 11 passed",
+      "log": "docs/development/M0-06/evidence/ai-runtime-integration.txt"
+    },
+    "make_test_compose": {
+      "exit_code": 0,
+      "result": "six resident services, migrate/recover, Session/CSRF, task/SSE, failure gates and Playwright browser E2E passed",
+      "browser": {
+        "driver": "1.66.0",
+        "executable": "preinstalled Chromium headless shell build 1255",
+        "browser_agent_scenarios": {
+          "success": "SUCCESS/VALIDATED; reservations=2; ledger=2; prompt_links=3; tool_calls=1; real_supplier_spend=false",
+          "budget_exhausted": "WAITING_BUDGET; reservations=0",
+          "unknown_cost": "RETRY_WAITING/UNKNOWN_EXTERNAL; reservation_states=[unknown]; ledger=0"
+        },
+        "result": "docs/development/M0-05/evidence/result.json",
+        "log": "docs/development/M0-05/evidence/e2e.log"
+      },
+      "log": "docs/development/M0-03/evidence/compose-gate.txt"
+    }
+  },
+  "external_calls": {
+    "real_ai": false,
+    "real_financial": false,
+    "real_platform": false,
+    "paid_api": false
+  },
+  "not_rerun": [
+    "make supply-chain after this merge",
+    "make scan-images and make security-gate after this merge",
+    "linux/amd64",
+    "remote CI",
+    "72-hour soak"
+  ]
+}

@@ -1,9 +1,9 @@
 {
   "contiguous": true,
-  "early_commit_event_id": 258,
-  "late_commit_event_id": 259,
+  "early_commit_event_id": 276,
+  "late_commit_event_id": 277,
   "late_work_started_first": true,
-  "multi_event_first_id": 261,
-  "multi_event_second_id": 262,
-  "rollback_following_event_id": 260
+  "multi_event_first_id": 279,
+  "multi_event_second_id": 280,
+  "rollback_following_event_id": 278
 }

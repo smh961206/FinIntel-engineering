@@ -1,11 +1,11 @@
- Network finintel-m004-db_default Creating
- Network finintel-m004-db_default Created
- Container finintel-m004-db-db-1 Creating
- Container finintel-m004-db-db-1 Created
- Container finintel-m004-db-db-1 Starting
- Container finintel-m004-db-db-1 Started
- Container finintel-m004-db-db-1 Waiting
- Container finintel-m004-db-db-1 Healthy
+ Network finintel-m004-20261214190134_default Creating 
+ Network finintel-m004-20261214190134_default Created 
+ Container finintel-m004-20261214190134-db-1 Creating 
+ Container finintel-m004-20261214190134-db-1 Created 
+ Container finintel-m004-20261214190134-db-1 Starting 
+ Container finintel-m004-20261214190134-db-1 Started 
+ Container finintel-m004-20261214190134-db-1 Waiting 
+ Container finintel-m004-20261214190134-db-1 Healthy 
 CREATE ROLE
 CREATE ROLE
 CREATE ROLE
@@ -36,8 +36,8 @@ No new upgrade operations detected.
 PASS: Procrastinate 3.12.0 schema applied
 PASS: owner/app/backup runtime grants applied
 PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
-sssssssssss............................................................. [ 93%]
-.....                                                                    [100%]
+sssssssssss............................................................. [ 90%]
+........                                                                 [100%]
 =========================== short test summary info ============================
 SKIPPED [1] tests/integration/test_ai_runtime_integration.py:199: M0-06 real PostgreSQL DSNs are not configured
 SKIPPED [1] tests/integration/test_ai_runtime_integration.py:244: M0-06 real PostgreSQL DSNs are not configured
@@ -48,13 +48,13 @@ SKIPPED [1] tests/integration/test_ai_runtime_integration.py:542: M0-06 real Pos
 SKIPPED [1] tests/integration/test_ai_runtime_integration.py:600: M0-06 real PostgreSQL DSNs are not configured
 SKIPPED [1] tests/integration/test_ai_runtime_integration.py:645: M0-06 real PostgreSQL DSNs are not configured
 SKIPPED [1] tests/integration/test_ai_runtime_integration.py:731: M0-06 real PostgreSQL DSNs are not configured
-SKIPPED [1] tests/integration/test_ai_runtime_integration.py:798: M0-06 real PostgreSQL DSNs are not configured
-SKIPPED [1] tests/integration/test_ai_runtime_integration.py:868: M0-06 real PostgreSQL DSNs are not configured
-66 passed, 11 skipped, 2 deselected in 45.77s
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:799: M0-06 real PostgreSQL DSNs are not configured
+SKIPPED [1] tests/integration/test_ai_runtime_integration.py:869: M0-06 real PostgreSQL DSNs are not configured
+69 passed, 11 skipped, 2 deselected in 52.07s
 PASS: M0-04 real PostgreSQL 17, Procrastinate 3.12.0 and fault-injection suite
- Container finintel-m004-db-db-1 Stopping
- Container finintel-m004-db-db-1 Stopped
- Container finintel-m004-db-db-1 Removing
- Container finintel-m004-db-db-1 Removed
- Network finintel-m004-db_default Removing
- Network finintel-m004-db_default Removed
+ Container finintel-m004-20261214190134-db-1 Stopping 
+ Container finintel-m004-20261214190134-db-1 Stopped 
+ Container finintel-m004-20261214190134-db-1 Removing 
+ Container finintel-m004-20261214190134-db-1 Removed 
+ Network finintel-m004-20261214190134_default Removing 
+ Network finintel-m004-20261214190134_default Removed 

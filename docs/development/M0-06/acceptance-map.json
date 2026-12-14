@@ -1,7 +1,7 @@
 {
   "task": "M0-06",
   "status": "passed",
-  "scope": "offline_fake_runtime_production_worker_and_real_postgresql_foundation",
+  "scope": "offline_fake_runtime_production_worker_real_postgresql_and_browser_foundation",
   "acceptance": {
     "AI-04": {
       "status": "passed",
@@ -88,6 +88,17 @@
         "an independent capture task can still reach SUCCESS"
       ]
     }
+  },
+  "integration_verification": {
+    "make_check": "passed_67_python_33_integration_skip_11_web_and_build",
+    "make_test_db": "passed_13_real_pg17_invariants",
+    "make_test_compose": "passed_real_nginx_pg17_procrastinate_worker_playwright",
+    "browser_agent_scenarios": {
+      "success": "task=SUCCESS, agent=VALIDATED, reservations=2, ledger=2, prompt_links=3, tool_calls=1, real_supplier_spend=false",
+      "budget_exhausted": "task=WAITING_BUDGET, agent=WAITING_BUDGET, reservations=0",
+      "unknown_cost": "task=RETRY_WAITING, agent=UNKNOWN_EXTERNAL, reservation=unknown, ledger=0"
+    },
+    "browser_evidence": "docs/development/M0-05/evidence/result.json"
   },
   "not_completion_gates": [
     "real DeepSeek account, pricing, rate limit, latency and billed usage",

@@ -27,7 +27,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | DB-09 | 预算并发 | M0-06 | PASS（真实 PG17，50 路跨两个独立 DB engine/连接池；日/月原子预留无超卖） |
 | DB-10 | 中文检索 | POC-06, M4-01 | NOT_RUN |
 | DB-11 | 备份恢复 | M5-01 | NOT_RUN |
-| DB-12 | 最小权限 | M0-02 | NOT_RUN |
+| DB-12 | 安全与运维 | M0-02, M0-03, M2-04 | PASS_SCOPE（ADR-034：角色、密文列、日志和 SQL 注入通过；媒体路径逃逸仍由 SEC-03/M2-04 验证） |
 | AI-01 | Provider能力/价格 | POC-04 | NOT_RUN |
 | AI-02 | ASR与校对 | POC-04, M1-03 | NOT_RUN |
 | AI-03 | OCR/Vision | POC-04, M2-03 | NOT_RUN |
@@ -53,24 +53,24 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | FLOW-09 | OpenAPI/类型 | M0-05 | PASS（OpenAPI 3.1.1 官方验证、生成类型、真实子集契约测试） |
 | FLOW-10 | API幂等及版本 | M2-05 | NOT_RUN |
 | FLOW-11 | SSE提交顺序 | M0-04 | PASS（事务反序提交、rollback 无游标洞） |
-| FLOW-12 | SSE回放/epoch | M0-04 | PASS（Last-Event-ID、心跳、断线、prune 与恢复世代） |
+| FLOW-12 | SSE回放/epoch | M0-04 | PASS（Last-Event-ID、心跳、断线、慢客户端、prune、epoch、cursor ahead、unknown schema 与 Snapshot 水位） |
 | FLOW-13 | 媒体Range/HLS | M1-02 | NOT_RUN |
 | FLOW-14 | API安全 | M5-02 | NOT_RUN |
 | FLOW-15 | 并发限流公平 | M5-03 | NOT_RUN |
 | FLOW-16 | 72h及恢复 | M5-03 | NOT_RUN |
-| SEC-01 | loopback/Host/CORS | M0-03, M5-02 | NOT_RUN |
-| SEC-02 | session/CSRF/TLS | M0-03, M5-02 | NOT_RUN |
+| SEC-01 | loopback/Host/CORS | M0-03, M5-02 | PASS_SCOPE（M0-03 loopback、Host、Origin、代理头与网络隔离；生产远程边界仍由 M5-02） |
+| SEC-02 | session/CSRF/TLS | M0-03, M5-02 | PASS_SCOPE（Session/CSRF/过期/撤销/限速通过；生产远程 TLS 仍由 M5-02） |
 | SEC-03 | 媒体授权/路径 | M2-04, M5-02 | NOT_RUN |
 | SEC-04 | 平台授权/沙箱 | M5-02 | NOT_RUN |
 | SEC-05 | SSRF/DNS/重定向 | M2-01, M5-02 | NOT_RUN |
 | SEC-06 | 工具注入/预算 | M3-03, M5-02 | NOT_RUN |
-| SEC-07 | 数据库角色 | M0-02, M5-02 | NOT_RUN |
+| SEC-07 | 数据库角色 | M0-02, M5-02 | PASS_SCOPE（owner/app/backup 隔离；平台与供应商专用角色仍由 M5-02） |
 | SEC-08 | 备份密钥/恢复 | M5-01, M5-02 | NOT_RUN |
-| SEC-09 | 秘密扫描/日志脱敏 | M0-03, M5-02 | NOT_RUN |
-| SEC-10 | 上游许可/SBOM/漏洞 | POC-00, M0-01, M5-02 | BLOCKED_REUSE (POC-00) |
-| DEP-01 | 环境与锁定镜像 | POC-00, M0-01 | PARTIAL (POC-00) |
-| DEP-02 | Compose 假服务启动与健康 | M0-03 | NOT_RUN |
-| DEP-03 | 文件/密钥权限及网络 | M0-03 | NOT_RUN |
+| SEC-09 | 秘密扫描/日志脱敏 | M0-03, M5-02 | PASS_SCOPE（Secret、密码和异常脱敏及镜像扫描通过；远程 CI 未运行） |
+| SEC-10 | 上游许可/SBOM/漏洞 | POC-00, M0-01, M5-02 | PASS_CURRENT_ARM64；第三方源码复用继续 BLOCKED_REUSE |
+| DEP-01 | 环境与锁定镜像 | POC-00, M0-01 | PASS（M0-01 linux/arm64 构建运行与 digest）；amd64 由 DEP-05 |
+| DEP-02 | Compose 假服务启动与健康 | M0-03 | PASS（空卷启动、健康、migrate/recover 分别失败阻断） |
+| DEP-03 | 文件/密钥权限及网络 | M0-03 | PASS（非root、只读根、网络、Secret，以及 stop/start 和强制重建后的数据保留） |
 | DEP-04 | 升级/恢复/停机演练 | M5-01 | NOT_RUN |
 | DEP-05 | AMD64及ARM64构建 | M5-03 | NOT_RUN（POC-01仅实际运行linux/arm64） |
 | DEP-06 | 5路/72h资源与性能 | M5-03 | NOT_RUN（含Spool长期背压、磁盘写满） |

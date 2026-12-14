@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 
 from sqlalchemy import select
@@ -39,6 +40,9 @@ class AIStack:
     runtime: AgentRuntime
     publisher: AgentResultPublisher
     handler: AgentTaskHandler
+
+
+FAKE_BUDGET_LIMITS = BudgetLimits(Decimal("5.00"), Decimal("20.00"), "CNY")
 
 
 async def build_fake_ai_stack(
@@ -138,4 +142,4 @@ async def _ensure_fake_configs(
     return result
 
 
-__all__ = ["AIStack", "build_fake_ai_stack"]
+__all__ = ["FAKE_BUDGET_LIMITS", "AIStack", "build_fake_ai_stack"]
