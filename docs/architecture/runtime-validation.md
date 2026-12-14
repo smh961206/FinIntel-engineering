@@ -34,7 +34,8 @@
 - FLOW-03：Worker SIGKILL 后 Attempt 转 LOST；lease/fence 验证拒绝旧结果；未知外部副作用不自动重试。
 - DB-06：Outbox、队列 job 与业务 Task 一致性通过。
 - DB-07 / FLOW-11：并发事务提交序、rollback 游标和重连 replay 通过。
-- FLOW-12：HTTP SSE 断线、Last-Event-ID、心跳、prune 后 cursor reset、epoch 变化 reset 通过。
+- FLOW-12：HTTP SSE 断线、Last-Event-ID、心跳、慢客户端隔离、prune 后 cursor reset、
+  epoch 变化 reset、cursor ahead、unknown schema reset 和 Snapshot 水位一致通过。
 
 证据见 `docs/development/M0-04/evidence/`。FLOW-04～10、13～16 仍未因本任务自动通过；
-正式 OAS validator、浏览器 SSE E2E、72 小时及 linux/amd64 仍待后续任务。
+正式 OAS validator 与浏览器 SSE E2E 已由 M0-05 完成；72 小时及 linux/amd64 仍待后续任务。

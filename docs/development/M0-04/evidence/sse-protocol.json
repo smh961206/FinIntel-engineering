@@ -1,4 +1,8 @@
 {
+  "cursor_ahead_reset": {
+    "reason": "cursor_ahead",
+    "snapshot_url": "/api/v1/snapshot"
+  },
   "cursor_expired_reset": {
     "reason": "cursor_expired",
     "snapshot_url": "/api/v1/snapshot"
@@ -8,34 +12,48 @@
     "snapshot_url": "/api/v1/snapshot"
   },
   "first_replay": {
-    "epoch": "ee36ffa9-c4af-4050-804f-9add547fbbb0",
-    "event_id": "251",
-    "object_id": "7a8d1480-8355-4522-8b02-92bdf4fe9a95",
-    "occurred_at": "2026-12-13T17:25:39.087382Z",
+    "epoch": "435db280-99a5-494a-9bd8-f0de0c0775b8",
+    "event_id": "252",
+    "object_id": "eb99768a-fdaa-4baf-8004-d17d02c7bf48",
+    "occurred_at": "2026-12-14T10:39:34.769615Z",
     "payload": {
       "attempt_no": 0,
       "progress": null,
       "reason": "sse_test",
       "state": "QUEUED",
-      "task_id": "7a8d1480-8355-4522-8b02-92bdf4fe9a95"
+      "task_id": "eb99768a-fdaa-4baf-8004-d17d02c7bf48"
     },
     "schema_version": "1",
     "topic": "task.updated"
   },
   "heartbeat": ": ping",
   "last_event_id_precedence": {
-    "epoch": "ee36ffa9-c4af-4050-804f-9add547fbbb0",
-    "event_id": "252",
-    "object_id": "1aae800a-f6a8-4d5e-a501-60a646d795aa",
-    "occurred_at": "2026-12-13T17:25:39.175978Z",
+    "epoch": "435db280-99a5-494a-9bd8-f0de0c0775b8",
+    "event_id": "253",
+    "object_id": "98d2ca22-23a1-48ad-b5c7-970b70b2292e",
+    "occurred_at": "2026-12-14T10:39:34.876276Z",
     "payload": {
       "attempt_no": 0,
       "progress": null,
       "reason": "sse_test",
       "state": "QUEUED",
-      "task_id": "1aae800a-f6a8-4d5e-a501-60a646d795aa"
+      "task_id": "98d2ca22-23a1-48ad-b5c7-970b70b2292e"
     },
     "schema_version": "1",
     "topic": "task.updated"
+  },
+  "schema_unsupported_reset": {
+    "reason": "schema_unsupported",
+    "snapshot_url": "/api/v1/snapshot"
+  },
+  "slow_client": {
+    "concurrent_fast_client_received": true,
+    "snapshot_api_remained_available": true,
+    "stalled_receive_buffer_bytes": 1024
+  },
+  "snapshot_consistency": {
+    "after_burst_cursor": 270,
+    "initial_cursor": 251,
+    "snapshot_cursor_matched": true
   }
 }

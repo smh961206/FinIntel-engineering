@@ -73,14 +73,14 @@
 
 | 检查 | 命令 | 结果 |
 |---|---|---|
-| 真实 PG17 全套 | `./scripts/test_m0_04.sh` | **42 passed**，退出码 0 |
-| Ruff | `ruff check .` + `ruff format --check .` | 通过，65 文件格式一致 |
-| mypy strict | `mypy src tests` | 通过，55 源文件 |
-| 后端离线 pytest | `pytest -q`（无 DB DSN） | 22 passed，20 integration skipped |
+| 真实 PG17 全套 | `./scripts/test_m0_04.sh` | **47 passed，2 deselected**，退出码 0 |
+| Ruff | `ruff check .` + `ruff format --check .` | 通过，97 文件格式一致 |
+| mypy strict | `mypy src tests` | 通过，86 源文件 |
+| 后端离线 pytest | `pytest -q`（无 DB DSN） | 45 passed，22 integration skipped |
 | 后端构建 | `uv build --out-dir /tmp/finintel-m004-dist` | wheel + sdist 成功 |
 | 离线契约 | 三个 `scripts/validate_*.py` | 通过内部 lint |
 
-真实 PG 套件同时运行 M0-02 的 11 个不变量测试，因此没有忽略已复用事务原语。
+真实 PG 套件同时运行 M0-02/M0-03 的 13 个不变量测试，因此没有忽略已复用事务原语。
 
 ## 5. 故障注入与协议证据
 
@@ -97,7 +97,8 @@
 - `worker-slot.json`：concurrency=1 时依赖任务在释放前没有 Procrastinate job，不占
   Worker 执行槽。
 - `sse-protocol.json`：实际 HTTP SSE 帧、断线重放、Last-Event-ID 覆盖、心跳、
-  cursor prune reset 和 epoch reset。
+  cursor ahead、unknown schema、慢客户端隔离、快照水位一致、cursor prune reset 和
+  epoch reset。
 - `commit-order.json`：后开始的工作先提交、rollback、同一事务两个事件；event ID
   连续且只反映提交顺序。
 
@@ -112,15 +113,15 @@
 
 ## 7. 遗留风险与未测事项
 
-- M0-03 尚未把 Router 注入真实 Session/CSRF、启动检查、Compose Worker/Recovery。
+- M0-03 最终集成已把 Router 注入真实 Session/CSRF、启动检查、Compose
+  Worker/Recovery；独立报告保留当时未集成的历史边界。
 - Snapshot 的 Creator、LiveSession 和 storage 聚合仍等待后续模块；当前 storage 为
   `not_configured`，不表示磁盘健康。
 - M1/M2 的具体业务 Handler、迟到 segment 修订和录制 lease 未在本任务实现。
 - 未知外部副作用只实现“禁止盲目重试”，真实供应商对账/费用结算属于 M0-06。
-- 未执行 72 小时 soak、linux/amd64 运行时、正式 OAS validator、前端客户端生成或
-  proxy/browser SSE E2E。
-- OpenAPI 正式校验仍由 M0-05 执行；M0-04 已对 FastAPI Route、DTO、HTTP 行为与事件
-  JSON Schema 做实际测试。
+- 未执行 72 小时 soak 或 linux/amd64 运行时。
+- 正式 OAS validator、前端 Client 生成及浏览器 SSE E2E 已由 M0-05 后续完成；
+  M0-04 自身证据仍只覆盖 FastAPI Route、DTO、HTTP 行为与事件 JSON Schema。
 
 ## 8. 结论
 

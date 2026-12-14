@@ -1,11 +1,11 @@
- Network finintel-m004-db_default Creating
- Network finintel-m004-db_default Created
- Container finintel-m004-db-db-1 Creating
- Container finintel-m004-db-db-1 Created
- Container finintel-m004-db-db-1 Starting
- Container finintel-m004-db-db-1 Started
- Container finintel-m004-db-db-1 Waiting
- Container finintel-m004-db-db-1 Healthy
+ Network finintel-m004-20261214183851_default Creating 
+ Network finintel-m004-20261214183851_default Created 
+ Container finintel-m004-20261214183851-db-1 Creating 
+ Container finintel-m004-20261214183851-db-1 Created 
+ Container finintel-m004-20261214183851-db-1 Starting 
+ Container finintel-m004-20261214183851-db-1 Started 
+ Container finintel-m004-20261214183851-db-1 Waiting 
+ Container finintel-m004-20261214183851-db-1 Healthy 
 CREATE ROLE
 CREATE ROLE
 CREATE ROLE
@@ -36,12 +36,12 @@ No new upgrade operations detected.
 PASS: Procrastinate 3.12.0 schema applied
 PASS: owner/app/backup runtime grants applied
 PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
-..........................................                               [100%]
-42 passed, 2 deselected in 44.33s
+...............................................                          [100%]
+47 passed, 2 deselected in 41.27s
 PASS: M0-04 real PostgreSQL 17, Procrastinate 3.12.0 and fault-injection suite
- Container finintel-m004-db-db-1 Stopping
- Container finintel-m004-db-db-1 Stopped
- Container finintel-m004-db-db-1 Removing
- Container finintel-m004-db-db-1 Removed
- Network finintel-m004-db_default Removing
- Network finintel-m004-db_default Removed
+ Container finintel-m004-20261214183851-db-1 Stopping 
+ Container finintel-m004-20261214183851-db-1 Stopped 
+ Container finintel-m004-20261214183851-db-1 Removing 
+ Container finintel-m004-20261214183851-db-1 Removed 
+ Network finintel-m004-20261214183851_default Removing 
+ Network finintel-m004-20261214183851_default Removed 

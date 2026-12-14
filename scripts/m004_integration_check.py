@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
 import json
 import queue
@@ -65,6 +66,24 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _write_manifest(directory: Path) -> None:
+    lines: list[str] = []
+    for path in sorted(
+        (
+            item
+            for item in directory.iterdir()
+            if item.is_file() and item.name != "MANIFEST.sha256"
+        ),
+        key=lambda item: item.name,
+    ):
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        lines.append(f"{digest}  ./{path.name}")
+    (directory / "MANIFEST.sha256").write_text(
+        "\n".join(lines) + "\n",
         encoding="utf-8",
     )
 
@@ -643,6 +662,7 @@ def run_suite(
                 "real_financial_calls": False,
             },
         )
+        _write_manifest(evidence_dir)
         print(
             json.dumps(
                 {"status": "passed", "evidence": str(evidence_dir)}, sort_keys=True

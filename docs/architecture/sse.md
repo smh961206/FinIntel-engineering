@@ -1,7 +1,8 @@
 # SSE 实时事件协议 V0.5
 
 > V1.0 状态同步：ARCH-57～70 已确认。M0-04 已在真实 PG17 上验证 Snapshot、
-> Replay、Last-Event-ID、心跳、prune reset 与 epoch reset；正式入口仍由 M0-03 接入。
+> Replay、Last-Event-ID、心跳、慢客户端隔离、cursor ahead、unknown schema、prune reset
+> 与 epoch reset；正式入口已由 M0-03/M0-04 集成完成。
 > 以下为 V0.5 契约技术内容。
 
 REST 负责命令与资源快照，SSE 负责服务端到浏览器单向通知。全局持久流（每个授权 SPA 一个），不是每个直播/研究一个连接。使用 `schemas/events/event.schema.json` 的32种 topic 判别 payload；SSE 事件的 JSON payload 不使用 DB 原行序列化。`stream.reset` 是独立控制帧 schema，不属于业务事件。

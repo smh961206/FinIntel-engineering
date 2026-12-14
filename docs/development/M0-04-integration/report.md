@@ -41,7 +41,8 @@ POC-03 未提交并行文件全程留在原工作树，未执行 stash、reset �
 
 ## 4. 真实 Compose E2E
 
-通过 isolated Compose project、一次性 secrets/data 和真实 `127.0.0.1:18080` Nginx：
+通过 isolated Compose project、一次性 secrets/data 和真实 loopback Nginx（最终补充
+门禁使用空闲端口 `127.0.0.1:18180`）：
 
 | 场景 | 结果 |
 |---|---|
@@ -76,9 +77,9 @@ POC-03 未提交并行文件全程留在原工作树，未执行 stash、reset �
 | 门禁 | 结果 |
 |---|---|
 | `make check` | PASS；Python 41 passed/21 DB integration skipped，web 1 passed，构建与 3 组契约通过 |
-| `make test-db` | PASS；m003_0001、82 表、12 个真实 PG17 不变量 |
-| M0-04 原范围 | PASS；42 passed，2 deselected M0-03-only nodes |
-| `make test-compose` | PASS；8 服务角色、Session、任务、SSE、恢复和失败阻断 |
+| `make test-db` | PASS；m003_0001、82 表、13 个真实 PG17 不变量 |
+| M0-04 原范围 | PASS；47 passed，2 deselected M0-03-only nodes |
+| `make test-compose` | PASS；8 服务角色、Session、任务、SSE、恢复、强制重建持久化及 migrate/recover 失败阻断 |
 | `make supply-chain` | PASS；pip-audit、许可证、SBOM |
 | `make image-sbom` | PASS；四个 arm64 镜像 |
 | `make smoke-images` | PASS |
@@ -100,7 +101,7 @@ POC-03 未提交并行文件全程留在原工作树，未执行 stash、reset �
 | FLOW-02 | PASS | precommit/postcommit/defer-ack/lost-job |
 | FLOW-03 | PASS | Worker container kill、LOST、fence、old result rejection |
 | FLOW-11 | PASS | concurrent commit order、同事务多事件、rollback gap |
-| FLOW-12 | PASS | Nginx SSE、Last-Event-ID、heartbeat、cursor/epoch reset |
+| FLOW-12 | PASS | Nginx SSE、Last-Event-ID、heartbeat、慢客户端、cursor ahead、unknown schema、cursor/epoch reset、Snapshot 水位 |
 | DEP-02/03 | PASS | M0-03 Compose 全量回归继续通过 |
 | SEC-01/02/09 | PASS | Session、CSRF、Host/Origin、SSE invalidation、日志脱敏 |
 

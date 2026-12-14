@@ -6,16 +6,20 @@ backend_dir="$repo_root/backend"
 compose_file="$repo_root/deploy/db/m004-test-compose.yaml"
 evidence_dir="$repo_root/docs/development/M0-04/evidence"
 port=${FININTEL_M004_PORT:-55434}
+run_id=$(date +%Y%m%d%H%M%S)
+project=${FININTEL_M004_PROJECT:-finintel-m004-${run_id}}
 docker_bin=${FININTEL_DOCKER:-docker}
 psql_bin=${FININTEL_PSQL:-psql}
 python_bin="$backend_dir/.venv/bin/python"
 alembic_bin="$backend_dir/.venv/bin/alembic"
+write_evidence_manifest=0
 
 mkdir -p "$evidence_dir"
+export PYTHONPATH="$backend_dir/src${PYTHONPATH:+:$PYTHONPATH}"
 exec > >(tee "$evidence_dir/runtime-integration.txt") 2>&1
 
 compose() {
-  "$docker_bin" compose --file "$compose_file" "$@"
+  "$docker_bin" compose --project-name "$project" --file "$compose_file" "$@"
 }
 
 cleanup() {
@@ -23,6 +27,19 @@ cleanup() {
     echo "FININTEL_M004_KEEP=1: leaving disposable database on port $port"
   else
     compose down
+    if [ "$write_evidence_manifest" = "1" ]; then
+      manifest_tmp="$evidence_dir/MANIFEST.sha256.tmp"
+      (
+        cd "$evidence_dir"
+        find . -maxdepth 1 -type f \
+          ! -name 'MANIFEST.sha256' \
+          ! -name 'MANIFEST.sha256.tmp' \
+          -print |
+          LC_ALL=C sort |
+          xargs shasum -a 256
+      ) >"$manifest_tmp"
+      mv "$manifest_tmp" "$evidence_dir/MANIFEST.sha256"
+    fi
   fi
 }
 trap cleanup EXIT INT TERM
@@ -84,4 +101,5 @@ PYTHONPYCACHEPREFIX=/tmp/finintel-m004-pyc \
   --ignore tests/test_session_api.py \
   -k "not test_local_session_digest_constraints_and_login_throttle and not test_application_disables_public_docs_and_exposes_health_session_routes"
 
+write_evidence_manifest=1
 echo "PASS: M0-04 real PostgreSQL 17, Procrastinate 3.12.0 and fault-injection suite"
