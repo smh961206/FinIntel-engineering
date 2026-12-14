@@ -151,6 +151,61 @@ def test_verification_rejects_future_and_missing_evidence() -> None:
         )
 
 
+def test_semantic_time_checks_use_knowledge_cutoff_not_as_of() -> None:
+    envelope = PromptEnvelope(
+        task_code="PT-020",
+        mode=RunMode.KNOWLEDGE,
+        as_of=datetime(2026, 1, 2, tzinfo=UTC),
+        knowledge_cutoff=datetime(2026, 1, 1, tzinfo=UTC),
+        payload={"question": "示例", "retrieval_results": []},
+    )
+    with pytest.raises(SemanticValidationError, match="future_evidence"):
+        validator().semantic(
+            "PT-020",
+            {
+                "sections": [],
+                "limitations": [],
+                "followups": [],
+                "event_at": "2026-01-01T12:00:00Z",
+            },
+            SemanticContext(
+                envelope=envelope,
+                base_version_ref=None,
+                approvals=approvals(),
+            ),
+            schema_path="schemas/ai/answer.schema.json",
+        )
+
+
+def test_prediction_review_conflicts_with_deterministic_program_outcome() -> None:
+    envelope = PromptEnvelope(
+        task_code="PT-015",
+        mode=RunMode.PIPELINE,
+        as_of=datetime(2026, 1, 2, tzinfo=UTC),
+        knowledge_cutoff=datetime(2026, 1, 2, tzinfo=UTC),
+        payload={"prediction_ref": "p1"},
+    )
+    with pytest.raises(SemanticValidationError, match="calculation_conflict"):
+        validator().semantic(
+            "PT-015",
+            {
+                "prediction_ref": "p1",
+                "calculation_ref": None,
+                "suggested_outcome": "fulfilled",
+                "explanation": "模型建议",
+                "evidence_refs": [],
+                "limitations": [],
+            },
+            SemanticContext(
+                envelope=envelope,
+                base_version_ref=None,
+                approvals=approvals(),
+                program_outcome="not_fulfilled",
+            ),
+            schema_path="schemas/ai/prediction-review.schema.json",
+        )
+
+
 def test_research_plan_rejects_unregistered_tool() -> None:
     envelope = PromptEnvelope(
         task_code="PT-023",

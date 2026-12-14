@@ -117,3 +117,24 @@ def test_prompt_input_schema_and_version_hashes_are_frozen() -> None:
     assert first.prompt_hashes == second.prompt_hashes
     assert first.schema_hash == second.schema_hash
     assert first.host_safety_hash == second.host_safety_hash
+
+
+def test_compiler_rejects_invalid_frozen_output_schema() -> None:
+    source = snapshot()
+    invalid = PromptVersion(
+        id=source.task.id,
+        template_id=source.task.template_id,
+        revision=1,
+        body=source.task.body,
+        variables={},
+        output_schema={"type": "not-a-json-schema-type"},
+        state="published",
+    )
+    poisoned = PromptSnapshot(
+        task=invalid,
+        global_layer=source.global_layer,
+        finance_layer=source.finance_layer,
+        template=source.template,
+    )
+    with pytest.raises(PromptVariableError, match="output schema is invalid"):
+        PromptCompiler(resources()).compile(poisoned, envelope())

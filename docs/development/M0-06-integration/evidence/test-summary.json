@@ -6,7 +6,7 @@
   "checks": {
     "make_check": {
       "status": "passed",
-      "python": "58 passed, 29 skipped",
+      "python": "61 passed, 32 skipped",
       "web": "1 passed",
       "contracts": "32 schemas, 24 prompts, 14 tools"
     },
@@ -18,12 +18,12 @@
     },
     "m0_04": {
       "status": "passed",
-      "tests": "59 passed, 8 skipped, 2 deselected"
+      "tests": "62 passed, 11 skipped, 2 deselected"
     },
     "m0_06": {
       "status": "passed",
       "worker_sigkill": "1 passed",
-      "ai_runtime": "8 passed",
+      "ai_runtime": "11 passed",
       "concurrent_budget": "50 requests, 10 admitted, 40 budget-waiting"
     },
     "poc03_stage_b1": {

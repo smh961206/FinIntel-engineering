@@ -137,6 +137,7 @@ class CompiledPrompt(FrozenModel):
     host_safety_hash: str
     schema_id: str
     schema_hash: str
+    output_schema: dict[str, Any]
     compiler_version: Literal["prompt-compiler-v1"] = "prompt-compiler-v1"
     messages: tuple[CompiledMessage, ...]
 
@@ -426,6 +427,17 @@ class AgentRequest(FrozenModel):
     approvals: ApprovalSet
     input_version_ids: tuple[uuid.UUID, ...] = ()
     base_version_ref: str | None = Field(default=None, max_length=128)
+    program_outcome: (
+        Literal[
+            "fulfilled",
+            "partially_fulfilled",
+            "not_fulfilled",
+            "condition_not_met",
+            "pending",
+            "unverifiable",
+        ]
+        | None
+    ) = None
     result_schema: str | None = None
     fake_chat_outputs: tuple[dict[str, Any] | str, ...] = ()
     extra_metadata: dict[str, Any] = Field(default_factory=dict)

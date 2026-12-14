@@ -52,7 +52,14 @@ class OutputValidator:
             raise SchemaValidationError(str(error)) from error
         if not isinstance(value, dict):
             raise SchemaValidationError("model output must be a JSON object")
-        schema = self.resources.schema(schema_path)
+        return self.validate_output(value, schema=self.resources.schema(schema_path))
+
+    def validate_output(
+        self,
+        value: dict[str, Any],
+        *,
+        schema: dict[str, Any],
+    ) -> dict[str, Any]:
         validator = Draft202012Validator(schema, format_checker=FormatChecker())
         errors = sorted(
             validator.iter_errors(value),
@@ -77,7 +84,8 @@ class OutputValidator:
         issues: list[ValidationIssue] = []
         allowed = _allowed_references(context.envelope)
         _validate_references(output, allowed, issues)
-        _validate_temporal_values(output, context.envelope.as_of, issues)
+        knowledge_cutoff = context.envelope.knowledge_cutoff or context.envelope.as_of
+        _validate_temporal_values(output, knowledge_cutoff, issues)
         _validate_anchor_ranges(context.envelope, issues)
         _validate_entity_and_numeric_consistency(output, context.envelope, issues)
         if task_code in {"PT-001", "PT-002"}:
@@ -524,6 +532,7 @@ def _validate_verification(
             )
         )
     evidence = {item.ref: item for item in context.envelope.evidence}
+    knowledge_cutoff = context.envelope.knowledge_cutoff or context.envelope.as_of
     for key in ("supporting_evidence_refs", "opposing_evidence_refs"):
         raw_refs = output.get(key, [])
         if not isinstance(raw_refs, list):
@@ -535,7 +544,7 @@ def _validate_verification(
             published = item.metadata.get("published_at")
             if isinstance(published, str):
                 parsed = _parse_datetime(published)
-                if parsed is not None and parsed > context.envelope.as_of:
+                if parsed is not None and parsed > knowledge_cutoff:
                     issues.append(
                         ValidationIssue(
                             code="future_evidence",

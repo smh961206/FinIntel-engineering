@@ -18,7 +18,7 @@
 | AT-012 | 容器意外重启 | M1-02 | NOT_RUN |
 | AT-013 | 音视频超过 7 天且无依赖 | M2-04 | NOT_RUN |
 | AT-014 | 到期媒体仍等待转写/预算 | M2-04 | NOT_RUN |
-| AT-015 | 日/月预算耗尽 | M0-06 | PASS（AI Fake 范围：日/月额度任一不足进入 WAITING_BUDGET，录制与 AI 无耦合） |
+| AT-015 | 日/月预算耗尽 | M0-06 | PASS（AI Fake 范围：额度不足释放 Worker 槽，等待门后重新排队，录制与 AI 无耦合） |
 | AT-016 | 查询历史观点 | M3-02, M3-04 | NOT_RUN |
 | AT-017 | 预测到期 | M3-04, M4-03 | NOT_RUN |
 | AT-018 | Cookie 失效 | POC-03, M1-01 | NOT_TESTED（POC-03 Fake状态机PASS；为避免破坏真实授权，真实Cookie失效和权限不足未执行） |

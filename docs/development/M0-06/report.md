@@ -9,6 +9,10 @@ M0-06 已在基线 `a097806f2d54257c1e0174931e4727ff1e9babaf` 上完成。独立
 14 个正式工具注册与权限交集、严格 JSON/Schema/语义验证、日/月预算准入与费用账本、
 确定性 Fake Provider/Tool，以及真实 PostgreSQL 17、Procrastinate、Worker SIGKILL 测试。
 
+2026-12-14 复核发现并修复了 Runtime 最终输出未执行任务 Schema、生产 Worker 未注册
+Agent Handler、预算/授权等待不重新调度、时点校验错误使用 `as_of`、预测程序结果未传入
+Runtime 五个问题。修复后的真实 PG17 专项为 11 passed，M0-04 全量回归为 62 passed。
+
 本任务没有调用 DeepSeek、真实搜索、金融数据、平台账号或付费接口。POC-04 的真实模型
 质量、能力、价格与延迟门槛未被 Fake 结果替代。
 
@@ -76,16 +80,30 @@ M0-06 已在基线 `a097806f2d54257c1e0174931e4727ff1e9babaf` 上完成。独立
 - 语义验证覆盖：冻结 anchor/evidence/entity/version ref、base version、未来证据、
   Anchor 时间范围、证券实体、数值 claim 与原文一致性、逐字稿编辑重放及数字保持、
   报告引用、核验 verdict 证据、预测程序结果、计划工具注册及依赖无环。
+- Runtime 在领域语义校验前，使用编译时冻结的完整任务 JSON Schema 校验 final output；
+  Schema 非法时可进行一次受控修复，修复失败不生成 DocumentVersion。
+- 未来证据和证据发布时间统一受 `knowledge_cutoff` 约束；缺失截止时点时回退到 `as_of`。
+- `program_outcome` 从冻结 AgentRequest 传入预测验证语义，并与输入清单一起持久化。
 - 非法结构或语义最多进行一次受控修复；修复失败不生成 DocumentVersion。
+
+### 2.7 生产 Worker 与等待恢复
+
+- 正式 `finintel.entrypoints.worker` 启动时构建 Fake-only AI 栈、幂等导入已发布 Prompt，
+  并向 `TaskWorker` 注册 `ai` Handler，不再只依赖测试手工注入。
+- `WAITING_BUDGET`/`WAITING_AUTH` 在 `waiting_resume_seconds` 后由 Scheduler 重新准入；
+  Worker 槽在等待期间已释放，恢复后重新执行预算或授权门禁。
+- 预算周期额度同步后显式 flush，避免加锁查询使用 `populate_existing` 时丢失同事务内的
+  额度更新。
 
 ## 3. 关键文件
 
 - `backend/src/finintel/ai/`：Runtime、Provider、Prompt、Tool、Budget、Validation、Result。
 - `backend/src/finintel/db/invariants.py`：预算行锁并发修复。
+- `backend/src/finintel/entrypoints/worker.py`：生产 Worker 的 AI Handler/Prompt 接线。
 - `backend/src/finintel/runtime/service.py`：WAITING_BUDGET/WAITING_AUTH 安全 defer。
 - `backend/src/finintel/runtime/worker.py`：AI 等待状态释放 Worker 槽。
-- `backend/tests/test_ai_*.py`：17 个离线单元测试。
-- `backend/tests/integration/test_ai_runtime_integration.py`：8 个真实 PG17 集成测试，
+- `backend/tests/test_ai_*.py`：20 个离线单元测试。
+- `backend/tests/integration/test_ai_runtime_integration.py`：11 个真实 PG17 集成测试，
   其中包含正式 TaskWorker/AgentTaskHandler 的 Fake Agent 闭环。
 - `scripts/test_m0_06.sh`：真实 PG17、Procrastinate、Worker SIGKILL 门禁。
 
@@ -93,11 +111,12 @@ M0-06 已在基线 `a097806f2d54257c1e0174931e4727ff1e9babaf` 上完成。独立
 
 | 命令 | 结果 |
 |---|---|
-| `make check` | PASS：Python 58 passed/28 integration skipped，Web 1 passed，构建与 3 组契约通过 |
+| `make check` | PASS：Python 61 passed/32 integration skipped，Web 1 passed，构建与 3 组契约通过 |
 | `make test-db` | PASS：12 passed，m003_0001、82 表及原有数据库不变量 |
-| `./scripts/test_m0_06.sh` | PASS：Worker SIGKILL target 1 passed；AI runtime 8 passed |
-| `make supply-chain` | PASS：pip-audit 无已知漏洞、许可证策略、SBOM |
-| `FININTEL_M003_HTTP_PORT=28082 FININTEL_M003_FAIL_PORT=28083 make test-compose` | PASS：六服务、会话/CSRF、任务/SSE、恢复与失败阻断 |
+| `./scripts/test_m0_06.sh` | PASS：Worker SIGKILL target 1 passed；AI runtime/Worker 11 passed |
+| `./scripts/test_m0_04.sh` | PASS：62 passed/11 expected-skip/2 deselected，真实 PG17/Procrastinate |
+| `make supply-chain`（修复前证据） | PASS：pip-audit 无已知漏洞、许可证策略、SBOM |
+| `FININTEL_M003_HTTP_PORT=28082 FININTEL_M003_FAIL_PORT=28083 make test-compose`（修复前证据） | PASS：六服务、会话/CSRF、任务/SSE、恢复与失败阻断 |
 
 专项证据：
 
@@ -116,17 +135,19 @@ M0-06 已在基线 `a097806f2d54257c1e0174931e4727ff1e9babaf` 上完成。独立
   UsageReservation/UsageLedger → DocumentVersion 的可追溯关系。
 - 正式 Worker 执行 AgentTaskHandler、Fake 预算、DocumentVersion 持久化及
   `task.started`/`document.updated`/`task.completed` Domain Event 闭环。
+- Runtime 拒绝任务 Schema 非法输出，并在唯一一次修复后通过；`knowledge_cutoff`、
+  `program_outcome`、生产 Worker 注册和预算等待恢复均有真实 PG17 断言。
 
 ## 5. 验收映射
 
 | ID | 结果 | 证据 |
 |---|---|---|
 | AI-04 | PASS（离线 Runtime 范围） | Prompt 导入/发布/回滚/diff 与 3 版本冻结集成测试 |
-| AI-05 | PASS（离线契约/领域语义范围） | 32 Schema、严格 JSON、伪引用/时点/编辑/数值测试 |
+| AI-05 | PASS（离线契约/领域语义范围） | 32 Schema、Runtime 强制 Schema、严格 JSON、截止时点、程序结果及伪引用测试 |
 | AI-12 | PASS（Fake 与真实 PG 预算范围） | 50 并发、日/月耗尽、unknown、reconcile 原语 |
 | DB-09 | PASS | 两个独立 DB engine/连接池的 50 路 PG17 并发预留 |
 | FLOW-06 | PASS | atomic reserve、unknown 不释放、旧 fence、Worker 恢复 |
-| AT-015 | PASS（AI Fake 范围） | 日/月耗尽返回 WAITING_BUDGET；录制与 AI 无耦合 |
+| AT-015 | PASS（AI Fake 范围） | 日/月耗尽释放 Worker 槽，等待期后重新排队；录制与 AI 无耦合 |
 
 ## 6. 数据库、迁移与回滚
 
@@ -147,6 +168,7 @@ M0-06 已在基线 `a097806f2d54257c1e0174931e4727ff1e9babaf` 上完成。独立
 - Fake Tool 的金融返回全部标记 synthetic；真实金融、搜索和网页抓取属于 POC-07。
 - 本轮未实现 M1 直播分析、M2 作品分析或 M3 完整财经业务；未增加对应 UI/API。
 - 未执行 linux/amd64、72 小时 soak、真实盘满/网络断线或生产备份恢复。
+- 本次代码修复后未重跑供应链审计、Compose E2E 和镜像扫描；发布前仍须按原门禁重新执行。
 
 ## 8. 下一未阻塞任务
 

@@ -40,6 +40,7 @@ limits:
   paid_provider_concurrency: required provider configuration; unknown capability blocks paid submission
   heartbeat_seconds: 10
   lease_timeout_seconds: 60
+  waiting_resume_seconds: 60
   dispatch_reconcile_seconds: 30
   outbox_poll_seconds: 1
   retry_max_attempts: 4

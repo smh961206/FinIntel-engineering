@@ -30,6 +30,7 @@ from finintel.ai.tools import FakeToolAdapterImpl
 from finintel.db.models import Document
 from finintel.db.session import Database, DatabaseSettings
 from finintel.db.unit_of_work import UnitOfWork
+from finintel.entrypoints.worker import build_application_worker
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.recovery import RecoveryManager
@@ -162,6 +163,30 @@ def valid_answer() -> dict[str, object]:
 
 def final_decision(output: dict[str, object]) -> dict[str, object]:
     return {"decision": "final", "output": output}
+
+
+def ai_worker_draft(
+    request: AgentRequest,
+    document_id: uuid.UUID,
+) -> TaskDraft:
+    marker = uuid.uuid4()
+    return TaskDraft(
+        kind="ai.integration",
+        queue="batch_analysis",
+        workflow_key="ai_integration",
+        workflow_version="1",
+        scope_key=str(marker),
+        node_id="agent",
+        semantic_inputs={"marker": str(marker)},
+        config_signature="m006-integration-v1",
+        input_manifest={
+            "external_side_effects": True,
+            "agent_request": request.model_dump(mode="json"),
+            "result_document_id": str(document_id),
+        },
+        external_side_effects=True,
+        handler="ai",
+    )
 
 
 async def seed_published(database_instance: Database) -> AIResources:
@@ -567,6 +592,204 @@ def test_invalid_output_gets_only_one_budgeted_repair_and_fake_refs_never_publis
             (outcome.trace.agent_run_id,),
         )
         assert run["state"] == "FAILED"
+        await db.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_runtime_enforces_task_schema_and_repairs_once() -> None:
+    async def scenario() -> None:
+        db = database()
+        await seed_published(db)
+        stack = await build_fake_ai_stack(
+            db,
+            repo_root=ROOT,
+            budget_limits=BudgetLimits(Decimal("20"), Decimal("100"), "CNY"),
+        )
+        runtime = task_runtime(db)
+        task = await runtime.create_task(new_task_draft())
+        claim = claimed(
+            await runtime.claim(
+                task_id=task.task.id,
+                dispatch_generation=task.task.dispatch_generation,
+                worker_id="m006-schema",
+            )
+        )
+        invalid = {
+            "sections": [],
+            "limitations": [],
+            "followups": [],
+            "fabricated": True,
+        }
+        outcome = await stack.runtime.run(
+            answer_request(
+                fake_outputs=(
+                    final_decision(invalid),
+                    final_decision(valid_answer()),
+                )
+            ),
+            claim,
+        )
+        assert outcome.kind is AgentOutcomeKind.VALIDATED
+        assert outcome.trace.repair_attempts == 1
+        run = fetch_one(
+            "SELECT state FROM finintel.agent_runs WHERE id = %s",
+            (outcome.trace.agent_run_id,),
+        )
+        assert run["state"] == "VALIDATED"
+        await db.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_runtime_passes_program_outcome_into_prediction_validation() -> None:
+    async def scenario() -> None:
+        db = database()
+        await seed_published(db)
+        stack = await build_fake_ai_stack(
+            db,
+            repo_root=ROOT,
+            budget_limits=BudgetLimits(Decimal("20"), Decimal("100"), "CNY"),
+        )
+        runtime = task_runtime(db)
+        task = await runtime.create_task(new_task_draft())
+        claim = claimed(
+            await runtime.claim(
+                task_id=task.task.id,
+                dispatch_generation=task.task.dispatch_generation,
+                worker_id="m006-program-outcome",
+            )
+        )
+        request = AgentRequest(
+            task_code="PT-015",
+            model_role="fast",
+            mode=RunMode.PIPELINE,
+            envelope=PromptEnvelope(
+                task_code="PT-015",
+                mode=RunMode.PIPELINE,
+                as_of=datetime(2026, 1, 2, tzinfo=UTC),
+                knowledge_cutoff=datetime(2026, 1, 2, tzinfo=UTC),
+                payload={
+                    "prediction_ref": "prediction-1",
+                    "prediction": {"prediction_ref": "prediction-1"},
+                    "calculation": {"calculation_ref": None},
+                },
+            ),
+            limits={
+                "max_rounds": 2,
+                "max_tool_calls": 0,
+                "max_input_tokens": 30_000,
+                "max_output_tokens": 2500,
+                "max_total_tokens": 80_000,
+                "deadline_seconds": 20,
+                "max_repairs": 1,
+            },
+            approvals=ApprovalSet(
+                task_allowed_tools=frozenset(),
+                user_authorized_tools=frozenset(),
+                provider_capabilities=frozenset(),
+            ),
+            program_outcome="not_fulfilled",
+            fake_chat_outputs=(
+                final_decision(
+                    {
+                        "prediction_ref": "prediction-1",
+                        "calculation_ref": None,
+                        "suggested_outcome": "fulfilled",
+                        "explanation": "synthetic mismatch",
+                        "evidence_refs": [],
+                        "limitations": [],
+                    }
+                ),
+                final_decision(
+                    {
+                        "prediction_ref": "prediction-1",
+                        "calculation_ref": None,
+                        "suggested_outcome": "fulfilled",
+                        "explanation": "synthetic mismatch",
+                        "evidence_refs": [],
+                        "limitations": [],
+                    }
+                ),
+            ),
+        )
+        outcome = await stack.runtime.run(request, claim)
+        assert outcome.kind is AgentOutcomeKind.FAILURE
+        assert outcome.reason is not None
+        assert "calculation_conflict" in outcome.reason
+        run = fetch_one(
+            "SELECT state, input_manifest FROM finintel.agent_runs WHERE id = %s",
+            (outcome.trace.agent_run_id,),
+        )
+        assert run["state"] == "FAILED"
+        assert run["input_manifest"]["program_outcome"] == "not_fulfilled"
+        await db.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_application_worker_registers_ai_and_reschedules_budget_wait() -> None:
+    async def scenario() -> None:
+        db = database()
+        loaded = load_runtime_config(ROOT)
+        limits = loaded.queues.limits.model_copy(update={"waiting_resume_seconds": 0.01})
+        config = loaded.model_copy(
+            update={
+                "queues": loaded.queues.model_copy(update={"limits": limits}),
+            }
+        )
+        worker, stack = await build_application_worker(
+            database=db,
+            queue_database_url=sync_dsn(),
+            config=config,
+            config_dir=ROOT / "config",
+            budget_limits=BudgetLimits(Decimal("0"), Decimal("0"), "CNY"),
+        )
+        assert worker.task_worker.handlers["ai"] is stack.handler
+        document_id = await create_document()
+        request = answer_request(fake_outputs=(final_decision(valid_answer()),))
+        task = await worker.runtime.create_task(ai_worker_draft(request, document_id))
+        result = await worker.task_worker.execute(
+            task_id=task.task.id,
+            dispatch_generation=task.task.dispatch_generation,
+            worker_id="m006-budget-resume",
+        )
+        assert result == "deferred:WAITING_BUDGET"
+        await asyncio.sleep(0.03)
+        released = await worker.runtime.release_waiting_tasks()
+        assert released >= 1
+        resumed = fetch_one(
+            "SELECT state, dispatch_generation FROM finintel.tasks WHERE id = %s",
+            (task.task.id,),
+        )
+        assert resumed == {
+            "state": "QUEUED",
+            "dispatch_generation": task.task.dispatch_generation + 1,
+        }
+
+        auth_task = await worker.runtime.create_task(new_task_draft())
+        auth_claim = claimed(
+            await worker.runtime.claim(
+                task_id=auth_task.task.id,
+                dispatch_generation=auth_task.task.dispatch_generation,
+                worker_id="m006-auth-resume",
+            )
+        )
+        await worker.runtime.defer_attempt(
+            auth_claim,
+            state=TaskState.WAITING_AUTH,
+            reason="authorization_refresh_required",
+        )
+        await asyncio.sleep(0.03)
+        assert await worker.runtime.release_waiting_tasks() >= 1
+        resumed_auth = fetch_one(
+            "SELECT state, dispatch_generation FROM finintel.tasks WHERE id = %s",
+            (auth_task.task.id,),
+        )
+        assert resumed_auth == {
+            "state": "QUEUED",
+            "dispatch_generation": auth_task.task.dispatch_generation + 1,
+        }
         await db.dispose()
 
     asyncio.run(scenario())

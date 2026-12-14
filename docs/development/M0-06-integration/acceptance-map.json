@@ -14,10 +14,12 @@
     },
     "AI-05": {
       "status": "passed",
-      "scope": "32 schemas, strict JSON and domain semantics",
+      "scope": "runtime-forced task schema, strict JSON, knowledge cutoff and domain semantics",
       "evidence": [
         "backend/tests/test_ai_strict_validation.py",
-        "backend/tests/test_ai_tools.py"
+        "backend/tests/test_ai_tools.py",
+        "backend/tests/integration/test_ai_runtime_integration.py",
+        "backend/src/finintel/ai/runtime.py"
       ]
     },
     "AI-12": {
@@ -46,10 +48,11 @@
     },
     "AT-015": {
       "status": "passed",
-      "scope": "AI Fake scope; AI budget wait has no recording task coupling",
+      "scope": "AI Fake scope; budget wait releases worker slot and is rescheduled after waiting gate",
       "evidence": [
         "backend/tests/integration/test_ai_runtime_integration.py",
-        "backend/src/finintel/runtime/service.py"
+        "backend/src/finintel/runtime/service.py",
+        "backend/src/finintel/entrypoints/worker.py"
       ]
     }
   },

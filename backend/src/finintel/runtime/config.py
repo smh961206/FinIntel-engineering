@@ -43,6 +43,7 @@ class RuntimeLimits(BaseModel):
     timeline_per_session: int = Field(ge=1)
     heartbeat_seconds: float = Field(gt=0)
     lease_timeout_seconds: float = Field(gt=0)
+    waiting_resume_seconds: float = Field(gt=0, le=3600)
     dispatch_reconcile_seconds: float = Field(gt=0)
     outbox_poll_seconds: float = Field(gt=0)
     retry_max_attempts: int = Field(ge=1)

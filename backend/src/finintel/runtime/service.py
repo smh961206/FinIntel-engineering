@@ -13,7 +13,7 @@ import json
 import random
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import and_, func, or_, select, text
@@ -634,10 +634,12 @@ class TaskRuntime:
             assert attempt is not None
             ensure_task_transition(task.state, state)
             ensure_attempt_transition(attempt.state, AttemptState.ABORTED)
+            now = datetime.now(UTC)
             task.state = state.value
             task.control_reason = reason
             task.progress = None
-            task.updated_at = datetime.now(UTC)
+            task.available_at = now + timedelta(seconds=self.limits.waiting_resume_seconds)
+            task.updated_at = now
             task.revision += 1
             task.result_manifest = {
                 **(result_manifest or {}),
@@ -645,7 +647,7 @@ class TaskRuntime:
                 "published_by_fence": claim.fence,
             }
             attempt.state = AttemptState.ABORTED.value
-            attempt.ended_at = datetime.now(UTC)
+            attempt.ended_at = now
             attempt.error = {
                 "code": reason,
                 "reason": state.value,
@@ -1078,12 +1080,22 @@ class TaskRuntime:
                 elif decision.ready and task.state in {
                     TaskState.PENDING.value,
                     TaskState.WAITING_DEPENDENCY.value,
+                    TaskState.WAITING_BUDGET.value,
+                    TaskState.WAITING_AUTH.value,
                     TaskState.RETRY_WAITING.value,
                 }:
                     await self._queue_task_locked(
                         uow.session,
                         task,
-                        reason="dependencies_ready",
+                        reason=(
+                            "budget_or_auth_resume_gate"
+                            if task.state
+                            in {
+                                TaskState.WAITING_BUDGET.value,
+                                TaskState.WAITING_AUTH.value,
+                            }
+                            else "dependencies_ready"
+                        ),
                     )
                     queued += 1
                 await uow.commit()

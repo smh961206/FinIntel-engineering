@@ -245,17 +245,22 @@ class AgentRuntime:
 
                     assert decision.output is not None
                     try:
+                        validated_output = self.validator.validate_output(
+                            decision.output,
+                            schema=compiled.output_schema,
+                        )
                         self.validator.semantic(
                             request.task_code,
-                            decision.output,
+                            validated_output,
                             SemanticContext(
                                 envelope=request.envelope,
                                 base_version_ref=request.base_version_ref,
                                 approvals=request.approvals,
+                                program_outcome=request.program_outcome,
                             ),
                             schema_path=snapshot.template.output_schema,
                         )
-                    except SemanticValidationError as error:
+                    except (SchemaValidationError, SemanticValidationError) as error:
                         last_error = str(error)
                         if repairs < request.limits.max_repairs:
                             repairs += 1
@@ -280,7 +285,7 @@ class AgentRuntime:
                         repairs,
                         simulated_cost,
                         cost_unknown,
-                        output=decision.output,
+                        output=validated_output,
                         schema_id=compiled.schema_id,
                         limitations=(("费用状态未知，正式发布前必须对账",) if cost_unknown else ()),
                     )
@@ -440,6 +445,7 @@ class AgentRuntime:
             },
             "input_version_ids": [str(item) for item in request.input_version_ids],
             "base_version_ref": request.base_version_ref,
+            "program_outcome": request.program_outcome,
             "anchors": {
                 "count": len(request.envelope.anchors),
                 "hashes": [

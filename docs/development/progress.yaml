@@ -612,7 +612,8 @@ tasks:
       SEC-01: passed_real_host_origin_sse_session_boundary
       SEC-02: passed_real_nginx_session_csrf_logout_expiry_sse_invalidation
     verification:
-      real_pg17_suite: 42_passed
+      real_pg17_suite: 62_passed_11_m0_06_expected_skips_2_m0_03_only_deselected
+      waiting_resume: passed_budget_and_auth_available_at_gate
       procrastinate_worker: real_process_passed
       worker_sigkill: passed
       outbox_fault_injection: passed
@@ -624,7 +625,7 @@ tasks:
       offline_contracts: passed
       integrated_make_check: passed_41_python_21_db_skip_1_web
       integrated_make_test_db: passed_m003_0001_82_tables_12_invariants
-      m0_04_original_scope: 42_passed_2_m003_only_deselected
+      m0_04_original_scope: 62_passed_11_m0_06_expected_skips_2_m003_only_deselected
       integrated_make_test_compose: passed_full_fake_task_sse_recovery_e2e
       integrated_supply_chain: passed
       integrated_images_sbom_smoke: passed
@@ -659,8 +660,15 @@ tasks:
       - docs/development/supply-chain/reports/security-gate-result.json
       - docs/development/M0-04-integration/evidence/compose-e2e.json
       - backend/src/finintel/db/invariants.py
+      - backend/src/finintel/ai/budget.py
+      - backend/src/finintel/ai/models.py
+      - backend/src/finintel/ai/prompts.py
+      - backend/src/finintel/ai/runtime.py
+      - backend/src/finintel/ai/validation.py
+      - backend/src/finintel/entrypoints/worker.py
       - backend/src/finintel/runtime/service.py
       - backend/src/finintel/runtime/worker.py
+      - config/runtime/queues.yaml
       - backend/tests/test_ai_prompts.py
       - backend/tests/test_ai_providers.py
       - backend/tests/test_ai_strict_validation.py
@@ -669,18 +677,18 @@ tasks:
       - scripts/test_m0_06.sh
     acceptance:
       AI-04: passed_offline_prompt_import_compile_freeze_publish_rollback_diff
-      AI-05: passed_32_schema_strict_json_semantic_ref_time_entity_numeric_validation
+      AI-05: passed_runtime_forced_task_schema_strict_json_knowledge_cutoff_program_outcome_semantic_validation
       AI-12: passed_50_concurrent_budget_unknown_cost_and_fake_cost_labeling
       DB-09: passed_real_pg17_two_engine_50_way_day_month_atomic_reservation
       FLOW-06: passed_unknown_no_release_old_fence_rejection_and_worker_recovery
-      AT-015: passed_waiting_budget_without_recording_or_ai_failure_coupling
+      AT-015: passed_waiting_budget_releases_worker_slot_and_reschedules_without_recording_coupling
     verification:
-      make_check: passed_58_python_29_expected_integration_skip_1_web_and_build
+      make_check: passed_61_python_32_expected_integration_skip_1_web_and_build
       make_test_db: passed_12_real_pg17_invariants
-      m0_04_full_suite: 59_passed_8_expected_m0_06_skips_2_deselected
-      m0_06_real_pg_suite: 8_passed
+      m0_04_full_suite: 62_passed_11_expected_m0_06_skips_2_deselected
+      m0_06_real_pg_suite: 11_passed
       worker_sigkill_target: 1_passed
-      fake_agent_worker_e2e: passed_budget_document_and_domain_event_closure
+      fake_agent_worker_e2e: passed_production_worker_schema_time_budget_resume_document_and_domain_event_closure
       poc03_stage_b1_container: passed_300_hits_1_allowed_15_denied
       poc03_code_checks: 53_passed_5_environment_skipped_15_subtests
       make_supply_chain: passed_no_known_vulnerabilities_license_policy_sbom
@@ -694,6 +702,7 @@ tasks:
       - Fake financial/search results are synthetic and cannot establish real provider coverage or data facts.
       - M1 live analysis, M2 work analysis and M3 complete financial business remain out of scope.
       - linux/amd64, 72-hour soak and production restore were not run.
+      - Supply-chain, Compose E2E and image scan evidence predates the 2026-12-14 remediation and must be rerun before release.
   M1-01:
     status: not_started
     evidence: []

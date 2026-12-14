@@ -32,7 +32,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | AI-02 | ASR与校对 | POC-04, M1-03 | NOT_RUN |
 | AI-03 | OCR/Vision | POC-04, M2-03 | NOT_RUN |
 | AI-04 | Prompt编译发布 | M0-06, M3-01 | PASS（M0-06 离线；M3-01 UI/真实样本仍待） |
-| AI-05 | Schema及语义验证 | M0-06, M3-01 | PASS（M0-06 32 Schema/领域语义；M3-01 业务样本仍待） |
+| AI-05 | Schema及语义验证 | M0-06, M3-01 | PASS（M0-06 Runtime 强制任务 Schema、截止时点/预测语义；M3-01 业务样本仍待） |
 | AI-06 | 时间轴乱序 | M1-04, M3-02 | NOT_RUN |
 | AI-07 | 工具权限/注入 | POC-07, M3-03 | NOT_RUN |
 | AI-08 | 核验时点 | POC-07, M3-03 | NOT_RUN |

@@ -56,10 +56,10 @@ Worker E2E，最终代码、真实数据库、Compose、安全扫描和供应链
 
 | 门禁 | 结果 |
 |---|---|
-| `make check` | PASS：Python 58 passed / 29 integration expected-skip，Web 1 passed，构建与全部离线契约通过 |
+| `make check` | PASS（修复后）：Python 61 passed / 32 integration expected-skip，Web 1 passed，构建与全部离线契约通过 |
 | `make test-db` | PASS：真实 PG17，`m003_0001`，82 表，12 passed |
-| `./scripts/test_m0_04.sh` | PASS：59 passed，8 M0-06 expected-skip，2 M0-03-only deselected |
-| `./scripts/test_m0_06.sh` | PASS：Worker SIGKILL/Fence 1 passed；AI/PG17 集成 8 passed |
+| `./scripts/test_m0_04.sh` | PASS（修复后）：62 passed，11 M0-06 expected-skip，2 M0-03-only deselected |
+| `./scripts/test_m0_06.sh` | PASS（修复后）：Worker SIGKILL/Fence 1 passed；AI/PG17/生产 Worker 集成 11 passed |
 | POC-03 Stage B1 container gate | PASS：重启后 server hits 300、allowed 1、denied 15 |
 | `scripts/poc03_code_checks.sh` | PASS：53 passed、15 subtests passed；5 个真实 Chromium 节点因当前环境缺少 browser executable 跳过 |
 | `make test-compose` | PASS：隔离项目、Nginx、Session/CSRF、Task/SSE、恢复、密码模式及失败阻断 |
@@ -70,6 +70,11 @@ Worker E2E，最终代码、真实数据库、Compose、安全扫描和供应链
 | `make scan-images` | PASS：4 镜像完整 SARIF，未过滤漏洞条目 |
 | `make security-gate` | PASS：四镜像 0 Critical / 0 High，0 proposed exception，0 approved exception，0 VEX |
 | `make compose-config` | PASS |
+
+2026-12-14 完整性复核后修复了 Runtime Schema 绕过、生产 Worker 未注册 AI Handler、
+预算/授权等待不重新调度、截止时点误用和预测程序结果未接入。前三项修复后的
+`make check`、M0-06 真实 PG 专项与 M0-04 全量回归已重跑通过。供应链、Compose 和镜像
+门禁未在本次代码修复后重跑，相关行保留修复前结果，发布前须重新执行。
 
 Compose E2E 使用 `FININTEL_M003_HTTP_PORT=28082` 和
 `FININTEL_M003_FAIL_PORT=28083`，未停止或清理其他工作区容器。

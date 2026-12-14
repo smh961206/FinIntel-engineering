@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator, FormatChecker, SchemaError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -92,6 +92,7 @@ class PromptSeedImporter:
             body = self.resources.path(template.path).read_text(encoding="utf-8")
             variables = _template_variables(self.resources, template)
             schema = self.resources.schema(template.output_schema)
+            _validate_output_schema(schema)
             seeds.append(
                 (
                     template.code,
@@ -174,6 +175,8 @@ class PromptVersionService:
         change_reason: str,
     ) -> PromptVersion:
         _reject_unsafe_template(body)
+        if output_schema is not None:
+            _validate_output_schema(output_schema)
         async with UnitOfWork(self.database.session_factory) as uow:
             template, existing = await self._template_and_versions(uow.session, code, lock=True)
             draft = next((item for item in existing if item.state == "draft"), None)
@@ -217,6 +220,8 @@ class PromptVersionService:
                 raise PromptNotFound("prompt template does not exist")
             if version.state == "retired":
                 raise PromptVariableError("a retired prompt version cannot be republished")
+            if version.output_schema:
+                _validate_output_schema(version.output_schema)
             published = list(
                 (
                     await uow.session.execute(
@@ -403,6 +408,7 @@ class PromptCompiler:
             separators=(",", ":"),
             sort_keys=True,
         )
+        _validate_output_schema(output_schema)
         trusted = "\n\n".join(
             (
                 HOST_SAFETY_TEXT.strip(),
@@ -434,6 +440,7 @@ class PromptCompiler:
             host_safety_hash=file_sha256(HOST_SAFETY_TEXT.encode()),
             schema_id=schema_id,
             schema_hash=canonical_sha256(output_schema),
+            output_schema=output_schema,
             messages=(
                 CompiledMessage(role="system", content=trusted, trust="trusted"),
                 CompiledMessage(role="user", content=untrusted, trust="untrusted_data"),
@@ -486,6 +493,13 @@ def _reject_unsafe_template(body: str) -> None:
         raise PromptTemplateUnsafe(
             "prompt templates may not contain Jinja expressions, statements or comments"
         )
+
+
+def _validate_output_schema(schema: dict[str, Any]) -> None:
+    try:
+        Draft202012Validator.check_schema(schema)
+    except SchemaError as error:
+        raise PromptVariableError(f"prompt output schema is invalid: {error}") from error
 
 
 __all__ = [

@@ -397,10 +397,15 @@ class BudgetService:
         )
         if day is None or month is None:
             raise BudgetError("unable to resolve current budget periods")
+        changed = False
         if day.limit_amount != self.limits.daily_limit:
             day.limit_amount = self.limits.daily_limit
+            changed = True
         if month.limit_amount != self.limits.monthly_limit:
             month.limit_amount = self.limits.monthly_limit
+            changed = True
+        if changed:
+            await session.flush()
         return day, month
 
 

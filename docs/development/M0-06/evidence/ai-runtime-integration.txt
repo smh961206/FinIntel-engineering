@@ -37,9 +37,9 @@ PASS: Procrastinate 3.12.0 schema applied
 PASS: owner/app/backup runtime grants applied
 PASS: m003_0001, 82 business tables, Procrastinate schema and extensions
 .                                                                        [100%]
-1 passed in 1.16s
-........                                                                 [100%]
-8 passed in 1.98s
+1 passed in 2.18s
+...........                                                              [100%]
+11 passed in 4.12s
 PASS: M0-06 real PostgreSQL 17, Procrastinate and AI runtime integration suite
  Container finintel-m003-db-db-1 Stopping
  Container finintel-m003-db-db-1 Stopped

@@ -8,32 +8,32 @@
     "snapshot_url": "/api/v1/snapshot"
   },
   "first_replay": {
-    "epoch": "f64bcf1e-4a05-42f3-8d00-b7de8e78cb98",
+    "epoch": "bfa223dd-1e90-4e89-b4f8-f11bdcd3e12c",
     "event_id": "251",
-    "object_id": "a172471d-4802-478f-9ff4-1c7c1bb95ad7",
-    "occurred_at": "2026-12-14T03:15:16.910761Z",
+    "object_id": "a88dc9af-c401-4284-b2e8-bc6490b4dde1",
+    "occurred_at": "2026-12-14T10:29:13.909024Z",
     "payload": {
       "attempt_no": 0,
       "progress": null,
       "reason": "sse_test",
       "state": "QUEUED",
-      "task_id": "a172471d-4802-478f-9ff4-1c7c1bb95ad7"
+      "task_id": "a88dc9af-c401-4284-b2e8-bc6490b4dde1"
     },
     "schema_version": "1",
     "topic": "task.updated"
   },
   "heartbeat": ": ping",
   "last_event_id_precedence": {
-    "epoch": "f64bcf1e-4a05-42f3-8d00-b7de8e78cb98",
+    "epoch": "bfa223dd-1e90-4e89-b4f8-f11bdcd3e12c",
     "event_id": "252",
-    "object_id": "e589f0c8-bf06-4a60-b51d-617751e57370",
-    "occurred_at": "2026-12-14T03:15:17.001841Z",
+    "object_id": "8e274cd9-03c6-410e-8681-00a9a3e4019b",
+    "occurred_at": "2026-12-14T10:29:14.968853Z",
     "payload": {
       "attempt_no": 0,
       "progress": null,
       "reason": "sse_test",
       "state": "QUEUED",
-      "task_id": "e589f0c8-bf06-4a60-b51d-617751e57370"
+      "task_id": "8e274cd9-03c6-410e-8681-00a9a3e4019b"
     },
     "schema_version": "1",
     "topic": "task.updated"
