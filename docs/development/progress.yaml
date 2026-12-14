@@ -1,5 +1,5 @@
 version: '2.20'
-note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64; M0-05 adds the formal frontend shell, generated OpenAPI client, Session and browser-native SSE plus real Compose Playwright E2E. M0-06 adds the Fake provider, trusted prompt compilation and publication CAS, schema/reference/semantic validation, and real PostgreSQL budget settlement and unknown reconciliation. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
+note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64; M0-05 adds the formal frontend shell, generated OpenAPI client, Session and browser-native SSE plus real Compose Playwright E2E. M0-06 integrates the bounded Agent Runtime, Fake provider/tool registries, trusted prompt compilation and publication, runtime-forced schema and semantic validation, production Worker handler, atomic budget settlement, unknown-cost reconciliation and resumable budget/auth waits. Formal M1-01/M1-02 product implementation remains pending and is not a POC-03 completion gate.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -1418,7 +1418,8 @@ tasks:
       SEC-01: passed_real_host_origin_sse_session_boundary
       SEC-02: passed_real_nginx_session_csrf_logout_expiry_sse_invalidation
     verification:
-      real_pg17_suite: 42_passed
+      real_pg17_suite: 62_passed_11_m0_06_expected_skips_2_m0_03_only_deselected
+      waiting_resume: passed_budget_and_auth_available_at_gate
       procrastinate_worker: real_process_passed
       worker_sigkill: passed
       outbox_fault_injection: passed
@@ -1430,7 +1431,7 @@ tasks:
       offline_contracts: passed
       integrated_make_check: passed_41_python_21_db_skip_1_web
       integrated_make_test_db: passed_m003_0001_82_tables_12_invariants
-      m0_04_original_scope: 42_passed_2_m003_only_deselected
+      m0_04_original_scope: 62_passed_11_m0_06_expected_skips_2_m003_only_deselected
       integrated_make_test_compose: passed_full_fake_task_sse_recovery_e2e
       integrated_supply_chain: passed
       integrated_images_sbom_smoke: passed
@@ -1508,38 +1509,67 @@ tasks:
   M0-06:
     status: passed
     evidence:
-      - backend/src/finintel/ai/__init__.py
-      - backend/src/finintel/ai/models.py
-      - backend/src/finintel/ai/providers.py
-      - backend/src/finintel/ai/prompting.py
-      - backend/src/finintel/ai/validation.py
-      - backend/src/finintel/ai/budget.py
-      - backend/src/finintel/db/invariants.py
-      - backend/tests/test_ai_runtime.py
-      - backend/tests/integration/test_ai_runtime_integration.py
-      - scripts/m006_gate.sh
+      - docs/development/M0-06/report.md
       - docs/development/M0-06/acceptance-map.json
       - docs/development/M0-06/environment.yaml
-      - docs/development/M0-06/report.md
       - docs/development/M0-06/evidence/gate-summary.json
       - docs/development/M0-06/evidence/runtime-integration.txt
+      - docs/development/M0-06/evidence/ai-runtime-integration.txt
+      - docs/development/M0-06/evidence/worker-sigkill/worker-sigkill.json
+      - docs/development/M0-06/evidence/code-checks.txt
       - docs/development/M0-06/evidence/MANIFEST.sha256
+      - docs/development/M0-06-integration/report.md
+      - docs/development/M0-06-integration/acceptance-map.json
+      - docs/development/M0-06-integration/evidence/test-summary.json
+      - docs/development/M0-06-integration/evidence/make-check.txt
+      - docs/development/M0-06-integration/evidence/MANIFEST.sha256
+      - docs/development/supply-chain/reports/security-gate-result.json
+      - docs/development/M0-04-integration/evidence/compose-e2e.json
+      - backend/src/finintel/db/invariants.py
+      - backend/src/finintel/ai/budget.py
+      - backend/src/finintel/ai/models.py
+      - backend/src/finintel/ai/prompts.py
+      - backend/src/finintel/ai/runtime.py
+      - backend/src/finintel/ai/validation.py
+      - backend/src/finintel/entrypoints/worker.py
+      - backend/src/finintel/runtime/service.py
+      - backend/src/finintel/runtime/worker.py
+      - config/runtime/queues.yaml
+      - backend/tests/test_ai_prompts.py
+      - backend/tests/test_ai_providers.py
+      - backend/tests/test_ai_strict_validation.py
+      - backend/tests/test_ai_tools.py
+      - backend/tests/integration/test_ai_runtime_integration.py
+      - scripts/test_m0_06.sh
+      - scripts/m006_gate.sh
     acceptance:
-      AI-04: passed_deterministic_compile_draft_revision_lock_and_publish_cas
-      AI-05: passed_json_schema_reference_report_and_transcript_edit_semantics
-      AI-12: passed_known_settlement_unknown_hold_and_usage_ledger_reconciliation
-      DB-09: passed_real_pg17_50_concurrent_no_oversell
-      FLOW-06: passed_unknown_no_retry_and_explicit_reconciliation
-      AT-015: passed_fake_provider_budget_wait_isolated_from_capture
+      AI-04: passed_offline_prompt_import_compile_freeze_publish_rollback_diff
+      AI-05: passed_runtime_forced_task_schema_strict_json_knowledge_cutoff_program_outcome_semantic_validation
+      AI-12: passed_50_concurrent_budget_unknown_cost_and_fake_cost_labeling
+      DB-09: passed_real_pg17_two_engine_50_way_day_month_atomic_reservation
+      FLOW-06: passed_unknown_no_release_old_fence_rejection_and_worker_recovery
+      AT-015: passed_waiting_budget_releases_worker_slot_and_reschedules_without_recording_coupling
     verification:
-      targeted_unit: passed_6
-      real_postgresql_gate: passed_22
-      full_check: passed_backend_51_25_skipped_web_9
-      migration: no_new_revision_reused_m003_0001
+      make_check: passed_65_python_32_expected_integration_skip_9_web_and_build
+      make_test_db: passed_12_real_pg17_invariants
+      m0_04_full_suite: 66_passed_11_expected_m0_06_skips_2_deselected
+      m0_06_real_pg_suite: 11_passed
+      worker_sigkill_target: 1_passed
+      fake_agent_worker_e2e: passed_production_worker_schema_time_budget_resume_document_and_domain_event_closure
+      poc03_stage_b1_container: passed_300_hits_1_allowed_15_denied
+      poc03_code_checks: 53_passed_5_environment_skipped_15_subtests
+      make_supply_chain: passed_no_known_vulnerabilities_license_policy_sbom
+      make_test_compose: passed_on_isolated_loopback_ports_28082_28083
+      offline_contracts: passed_32_schemas_24_prompts_14_tools
+      image_scan_security_gate: passed_4_images_zero_critical_high_zero_exceptions
+      provider_calls: fake_only_zero_real_ai_or_financial_spend
     limitations:
-      - No real DeepSeek account, protocol, billing, rate limit, latency or output-quality validation was performed.
-      - Prompt IDE, approval workflow, sample A/B and rollback UI remain M3-01.
-      - Provider-side cross-process quota enforcement and long-running fairness remain later runtime gates.
+      - POC-04 real DeepSeek capability, JSON/tool quality, pricing, latency and bill reconciliation remain unverified.
+      - Provider quota and supplier-side idempotency remain POC/follow-up requirements; unknown results are conservatively held.
+      - Fake financial/search results are synthetic and cannot establish real provider coverage or data facts.
+      - M1 live analysis, M2 work analysis and M3 complete financial business remain out of scope.
+      - linux/amd64, 72-hour soak and production restore were not run.
+      - Supply-chain, Compose E2E and image scan evidence predates the 2026-12-14 remediation and must be rerun before release.
   M1-01:
     status: not_started
     evidence: []
@@ -1556,7 +1586,6 @@ tasks:
       requirement_status: accepted
       implementation_status: blocked
       blockers:
-        - M0-05_not_completed
         - POC-03_not_closed
         - collector_database_credential_role_requires_user_review
   M1-02:

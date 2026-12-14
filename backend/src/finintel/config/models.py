@@ -174,6 +174,7 @@ class QueueLimits(StrictModel):
     paid_provider_concurrency: str
     heartbeat_seconds: int = Field(ge=1, le=60)
     lease_timeout_seconds: int = Field(ge=10, le=300)
+    waiting_resume_seconds: int = Field(ge=1, le=3600)
     dispatch_reconcile_seconds: int = Field(ge=1, le=600)
     outbox_poll_seconds: int = Field(ge=1, le=60)
     retry_max_attempts: int = Field(ge=0, le=10)

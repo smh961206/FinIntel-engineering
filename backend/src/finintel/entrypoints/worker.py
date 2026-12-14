@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+from pathlib import Path
 
+from finintel.ai.bootstrap import AIStack, build_fake_ai_stack
+from finintel.ai.budget import BudgetLimits
+from finintel.ai.prompts import PromptSeedImporter
 from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
@@ -12,12 +16,38 @@ from finintel.app_runtime import (
     queue_database_url,
 )
 from finintel.config.models import Role
+from finintel.db.session import Database
 from finintel.heartbeat import write_heartbeat
 from finintel.runtime.bootstrap import (
     require_recovery_marker,
     runtime_config_from_environment,
 )
-from finintel.runtime.worker import build_runtime_worker
+from finintel.runtime.config import RuntimeConfig
+from finintel.runtime.worker import RuntimeWorkerApp, build_runtime_worker
+
+
+async def build_application_worker(
+    *,
+    database: Database,
+    queue_database_url: str,
+    config: RuntimeConfig,
+    config_dir: Path,
+    budget_limits: BudgetLimits,
+) -> tuple[RuntimeWorkerApp, AIStack]:
+    """Compose the offline AI handler into the production worker entrypoint."""
+    stack = await build_fake_ai_stack(
+        database,
+        repo_root=config_dir.parent,
+        budget_limits=budget_limits,
+    )
+    await PromptSeedImporter(database, stack.resources).import_all(publish=True)
+    worker = build_runtime_worker(
+        database=database,
+        queue_database_url=queue_database_url,
+        config=config,
+        handlers={"ai": stack.handler},
+    )
+    return worker, stack
 
 
 async def run_worker() -> None:
@@ -28,10 +58,16 @@ async def run_worker() -> None:
         schema_revision=CURRENT_MIGRATION_REVISION,
         business_tables=EXPECTED_BUSINESS_TABLES,
     )
-    worker = build_runtime_worker(
+    worker, _stack = await build_application_worker(
         database=context.database,
         queue_database_url=queue_database_url(context.settings),
         config=config,
+        config_dir=context.settings.deployment.config_dir,
+        budget_limits=BudgetLimits(
+            daily_limit=context.settings.budget.daily_limit,
+            monthly_limit=context.settings.budget.monthly_limit,
+            currency=context.settings.budget.currency,
+        ),
     )
     heartbeat_path = context.settings.deployment.heartbeat_file
 

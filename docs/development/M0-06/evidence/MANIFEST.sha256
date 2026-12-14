@@ -1,2 +1,9 @@
-b5cf2336b5cd6bb711650812457f1e1e3b01f4c1b9b8cd41e4865660b00e498c  ./gate-summary.json
-048f4cfb64f9dda8147125158c793119ddd35e1d3115491ca4fa7d1160092ad0  ./runtime-integration.txt
+d29ac6eab15495b4d4dd8f8a43582965fd88a86e99b3af79eb554617dfa9a285  docs/development/M0-06/report.md
+2ca120ff4762dd79909656bcb1144bd501eb8da0da594d37c21e4fc08fe8f47e  docs/development/M0-06/acceptance-map.json
+3d24ce92eddc7aa0d480fff809b31e9de8bd32d05b37b6d5472360a0a150014c  docs/development/M0-06/environment.yaml
+7fa40a03d8c15f19a9c9c256d1c8155bf73bdf63134723e33ab9e79213372fd2  docs/development/M0-06/evidence/ai-runtime-integration.txt
+6ce96f32e9f69297a028bca40af97c214fb0cd7cbaf8bb295c922b6f7ae403a7  docs/development/M0-06/evidence/code-checks.txt
+bc21080caf9c015ae328c2c981b1411ae65ec164a7c0c29de5984bea8c1b1767  docs/development/M0-06/evidence/gate-summary.json
+048f4cfb64f9dda8147125158c793119ddd35e1d3115491ca4fa7d1160092ad0  docs/development/M0-06/evidence/runtime-integration.txt
+ce58accfb3519f721f06f0fa7a1806a5d60bedb8f0dd3cb46fee9b05b5b161d8  docs/development/M0-06/evidence/worker-sigkill/worker-sigkill.json
+3f23f42c7756060f2fddc63d631fb09206a8e8c8e303c974be17d0d8b53f4343  docs/development/M0-04-integration/evidence/compose-e2e.json

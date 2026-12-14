@@ -1,0 +1,58 @@
+M0-06 代码与回归门禁
+日期：2026-12-14
+修复工作树：codex/m0-06-integration
+复核日期：2026-12-14
+
+make check
+exit=0
+- Ruff check/format：115 files
+- mypy strict：104 source files
+- Backend pytest：65 passed，32 个真实 PG 集成节点因未配置 DSN 按预期跳过
+- Web lint/typecheck/Vitest/build：通过，9 tests passed
+- uv lock/build：通过
+- AI contracts：32 schemas、24 templates、14 tools
+- Runtime contracts：107 paths、121 operations、111 component schemas
+- Final design：35 backlog tasks、150 acceptance/POC IDs、84 confirmed ADRs
+
+make test-db
+exit=0
+- PostgreSQL 17，revision m003_0001
+- 82 business tables
+- 12 passed，原有 M0-02/M0-03 真实数据库不变量回归通过
+
+make supply-chain
+exit=0
+- pip-audit：No known vulnerabilities found
+- Python license policy：allowed
+- Node license inventory：8 license types
+- CycloneDX SBOM：generated
+
+./scripts/test_m0_06.sh
+exit=0
+- Real PG17 + Procrastinate 3.12.0
+- Worker SIGKILL/lease recovery targeted test：1 passed
+- M0-06 AI runtime/production Worker integration：11 passed
+- 正式 TaskWorker/AgentTaskHandler Fake Agent 闭环：passed
+- Runtime 任务 Schema 强制校验与一次修复：passed
+- `knowledge_cutoff` 与 `program_outcome` 语义：passed
+- 零预算等待后 Scheduler 重新排队：passed
+- 50-way budget gate：10 admitted / 40 waiting
+- Daily/monthly exhaustion、unknown cost、cancel、one repair、fake refs、
+  raw transcript protection、old fence rejection：passed
+
+./scripts/test_m0_04.sh
+exit=0
+- Real PG17 + Procrastinate 3.12.0
+- 66 passed，11 个 M0-06 DSN gate expected-skip，2 deselected
+- 通用 Task/Attempt、lease/fence、outbox、SSE、依赖和恢复回归通过
+
+FININTEL_M003_HTTP_PORT=28082 FININTEL_M003_FAIL_PORT=28083 make test-compose
+exit=0
+- Six resident services and migrate/recover：passed
+- Nginx/session/CSRF/task/SSE/recovery：passed
+- Existing M0-03/M0-04 Compose Fake regression：passed
+- 18080 与 18082 已被其他本地测试容器占用；最终使用已确认空闲的 28082/28083。
+
+说明
+- 供应链、Compose E2E 与镜像扫描结果保留自修复前门禁；本次代码修复后未重跑这些门禁。
+- 未调用真实 DeepSeek、平台、金融数据或付费接口。

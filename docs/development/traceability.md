@@ -18,7 +18,7 @@
 | AT-012 | 容器意外重启 | M1-02 | NOT_RUN |
 | AT-013 | 音视频超过 7 天且无依赖 | M2-04 | NOT_RUN |
 | AT-014 | 到期媒体仍等待转写/预算 | M2-04 | NOT_RUN |
-| AT-015 | 日/月预算耗尽 | M0-06 | PASS（Fake Provider 范围：付费任务转 WAITING_BUDGET 且 provider 未调用，独立采集任务仍成功） |
+| AT-015 | 日/月预算耗尽 | M0-06 | PASS（AI Fake 范围：付费任务转 WAITING_BUDGET 且 provider 未调用，释放 Worker 槽并在等待门后重新排队，独立采集任务仍成功） |
 | AT-016 | 查询历史观点 | M3-02, M3-04 | NOT_RUN |
 | AT-017 | 预测到期 | M3-04, M4-03 | NOT_RUN |
 | AT-018 | Cookie 失效 | POC-03, M1-01, M2-01 | POC 公开目标范围通过：有效状态复用、401/主动撤销、单飞扫码、失败保留旧密文及离线 403 失败关闭有证据；ADR-032 取消真实 403/独立受限目标门槛；正式持久复用、Collector 专角色、API/UI 未实现 |

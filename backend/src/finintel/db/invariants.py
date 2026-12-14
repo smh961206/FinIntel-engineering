@@ -51,10 +51,16 @@ async def reserve_budget(
         raise ValueError("day and month budgets must differ")
 
     day = await session.scalar(
-        select(BudgetPeriod).where(BudgetPeriod.id == day_budget_id).with_for_update()
+        select(BudgetPeriod)
+        .where(BudgetPeriod.id == day_budget_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     month = await session.scalar(
-        select(BudgetPeriod).where(BudgetPeriod.id == month_budget_id).with_for_update()
+        select(BudgetPeriod)
+        .where(BudgetPeriod.id == month_budget_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if day is None or month is None:
         raise LookupError("budget period does not exist")
@@ -101,10 +107,16 @@ async def release_unsubmitted_reservation(
     if reservation.state != "reserved":
         raise ValueError("only an unsubmitted reserved request can be released")
     day = await session.scalar(
-        select(BudgetPeriod).where(BudgetPeriod.id == reservation.day_budget_id).with_for_update()
+        select(BudgetPeriod)
+        .where(BudgetPeriod.id == reservation.day_budget_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     month = await session.scalar(
-        select(BudgetPeriod).where(BudgetPeriod.id == reservation.month_budget_id).with_for_update()
+        select(BudgetPeriod)
+        .where(BudgetPeriod.id == reservation.month_budget_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if day is None or month is None:
         raise RuntimeError("reservation budget period missing")

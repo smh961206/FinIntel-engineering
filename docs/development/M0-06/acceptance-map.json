@@ -1,34 +1,37 @@
 {
   "task": "M0-06",
   "status": "passed",
-  "scope": "offline_fake_provider_and_real_postgresql_foundation",
+  "scope": "offline_fake_runtime_production_worker_and_real_postgresql_foundation",
   "acceptance": {
     "AI-04": {
       "status": "passed",
       "evidence": [
-        "backend/src/finintel/ai/prompting.py",
-        "backend/tests/test_ai_runtime.py",
+        "backend/src/finintel/ai/prompts.py",
+        "backend/tests/test_ai_prompts.py",
         "backend/tests/integration/test_ai_runtime_integration.py"
       ],
       "assertions": [
-        "trusted layers and task template compile deterministically",
+        "trusted layers and task template compile deterministically with frozen hashes",
         "untrusted payload remains in the data message",
-        "draft revisions are unique under template lock",
-        "stale expected published revision cannot overwrite the winner"
+        "seed import preserves user versions",
+        "draft, publish, rollback and diff are versioned under template lock"
       ]
     },
     "AI-05": {
       "status": "passed",
       "evidence": [
+        "backend/src/finintel/ai/runtime.py",
         "backend/src/finintel/ai/validation.py",
-        "backend/tests/test_ai_runtime.py"
+        "backend/tests/test_ai_strict_validation.py",
+        "backend/tests/integration/test_ai_runtime_integration.py"
       ],
       "assertions": [
-        "JSON Schema 2020-12 validation",
+        "runtime enforces the frozen task JSON Schema before semantic validation",
         "duplicate JSON keys rejected",
         "unknown host references rejected",
         "creator statements require anchors and verified facts require evidence",
-        "transcript edits replay exactly to corrected text"
+        "knowledge cutoff, prediction outcome and transcript edits are enforced",
+        "one controlled repair is allowed before failure"
       ]
     },
     "AI-12": {
@@ -41,7 +44,8 @@
       "assertions": [
         "known usage settles reserved budget into immutable ledger rows",
         "unknown provider outcome remains held and is not retried",
-        "unknown usage is reconciled explicitly with actual cost"
+        "unknown usage is reconciled explicitly with actual cost",
+        "fake usage is marked simulated and never as supplier spend"
       ]
     },
     "DB-09": {
@@ -51,33 +55,36 @@
         "backend/tests/integration/test_ai_runtime_integration.py"
       ],
       "assertions": [
-        "50 concurrent reservations against limit 7 admit exactly 7",
-        "day and month reserved amounts remain equal to 7",
+        "50 concurrent reservations across two DB engines never oversell",
+        "day and month reserved amounts remain consistent",
         "no oversell occurred"
       ]
     },
     "FLOW-06": {
       "status": "passed",
       "evidence": [
-        "backend/src/finintel/ai/budget.py",
+        "backend/src/finintel/runtime/service.py",
+        "backend/src/finintel/entrypoints/worker.py",
         "backend/tests/integration/test_ai_runtime_integration.py"
       ],
       "assertions": [
-        "sent result unknown becomes reservation state unknown",
-        "reserved amount stays held",
-        "provider is called once and not blindly retried",
-        "reconciliation releases the hold and records actual spend"
+        "unknown external effect is held without blind retry",
+        "old fence results cannot publish",
+        "worker recovery preserves business authority",
+        "budget and authorization waits are rescheduled after their waiting gate"
       ]
     },
     "AT-015": {
       "status": "passed_for_fake_provider_scope",
       "evidence": [
         "backend/src/finintel/ai/budget.py",
+        "backend/src/finintel/entrypoints/worker.py",
         "backend/tests/integration/test_ai_runtime_integration.py"
       ],
       "assertions": [
         "budget exhaustion moves only the paid task to WAITING_BUDGET",
-        "the provider is not invoked",
+        "the worker slot is released and the provider is not invoked",
+        "the task is requeued after the waiting gate",
         "an independent capture task can still reach SUCCESS"
       ]
     }
