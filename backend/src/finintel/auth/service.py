@@ -1,4 +1,4 @@
-"""High-entropy local sessions with digest-only persistence and CSRF rotation."""
+"""High-entropy local sessions with digest-only persistence and session-bound CSRF."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ class SessionService:
         now = self._clock()
         existing = await self._resolve_cookie(cookie_value)
         if existing is not None and self._is_active(existing, now):
-            csrf_token = self._new_csrf_token()
+            csrf_token = self._csrf_token(existing)
             idle_expires_at = min(
                 now + timedelta(seconds=self._settings.access.session_idle_seconds),
                 existing.absolute_expires_at,
@@ -91,9 +91,9 @@ class SessionService:
         record, raw_token = self._new_session(
             now=now,
             authenticated=local_mode,
-            password_authenticated=local_mode,
+            password_authenticated=False,
         )
-        csrf_token = self._new_csrf_token()
+        csrf_token = self._csrf_token(record)
         record = replace(record, csrf_hash=_csrf_digest(csrf_token))
         await self._store.create(record)
         return SessionGrant(
@@ -134,7 +134,7 @@ class SessionService:
             authenticated=True,
             password_authenticated=True,
         )
-        csrf_raw = self._new_csrf_token()
+        csrf_raw = self._csrf_token(record)
         record = replace(record, csrf_hash=_csrf_digest(csrf_raw))
         await self._store.replace(current.id, record)
         await self._store.reset_login_failures()
@@ -174,6 +174,12 @@ class SessionService:
             raise AuthenticationError("session expired or invalid")
         return record
 
+    def _session_digest(self, token: str, key: bytes) -> bytes:
+        # 旧免密会话也可能标记过 password_authenticated，不能只检查该字段。
+        if self.password_required:
+            key = hmac.digest(key, b"finintel.session.password.v1", "sha256")
+        return _token_digest(token, key)
+
     async def _resolve_cookie(self, cookie_value: str | None) -> SessionRecord | None:
         parsed = self._parse_cookie(cookie_value)
         if parsed is None:
@@ -183,7 +189,7 @@ class SessionService:
             key = self._keyring.key(key_id)
         except KeyError:
             return None
-        record = await self._store.get_by_token_hash(_token_digest(raw_token, key))
+        record = await self._store.get_by_token_hash(self._session_digest(raw_token, key))
         if record is None or record.token_key_id != key_id:
             return None
         return record
@@ -197,7 +203,7 @@ class SessionService:
     ) -> tuple[SessionRecord, str]:
         key_id = self._keyring.active_key_id
         raw_token = secrets.token_urlsafe(32)
-        token_hash = _token_digest(raw_token, self._keyring.key(key_id))
+        token_hash = self._session_digest(raw_token, self._keyring.key(key_id))
         absolute_expires_at = now + timedelta(seconds=self._settings.access.session_max_seconds)
         idle_expires_at = min(
             now + timedelta(seconds=self._settings.access.session_idle_seconds),
@@ -226,9 +232,9 @@ class SessionService:
             and record.absolute_expires_at > now
         )
 
-    @staticmethod
-    def _new_csrf_token() -> str:
-        return secrets.token_urlsafe(32)
+    def _csrf_token(self, record: SessionRecord) -> str:
+        key = self._keyring.key(record.token_key_id)
+        return hmac.digest(key, b"finintel.csrf.v1\0" + record.id.bytes, "sha256").hex()
 
     @staticmethod
     def _parse_cookie(cookie_value: str | None) -> tuple[str, str] | None:

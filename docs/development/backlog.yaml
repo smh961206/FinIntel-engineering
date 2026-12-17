@@ -184,6 +184,62 @@ tasks:
   - AT-015
   approval: offline
   status: passed
+- id: M0-F01
+  title: 付费工具异常与未知费用
+  depends_on: [M0-06]
+  deliverable: 异常保留预留、明确未发送释放、停止后续调用与重复对账测试
+  acceptance: [DB-09, FLOW-06, AT-015]
+  approval: offline
+  status: passed
+- id: M0-F02
+  title: 同会话多标签页写入与令牌恢复
+  depends_on: [M0-03, M0-05]
+  deliverable: CSRF 绑定会话，登录轮换，前端刷新不重放写入
+  acceptance: [SEC-01, SEC-02]
+  approval: offline
+  status: passed
+- id: M0-F03
+  title: 统一抖音绑定指引及决策状态
+  depends_on: [POC-03]
+  deliverable: 入口与 ADR-029、ADR-030 一致并加入静态检查
+  acceptance: [AT-041]
+  approval: offline
+  status: passed
+- id: M0-F04
+  title: 基础备份与隔离恢复演练
+  depends_on: [M0-02, M0-03]
+  deliverable: 临时 PG17 合成数据导出、新库恢复、文档版本与索引对比、独立密钥及拒绝路径，不替代 M5-01
+  acceptance: [AT-024, DB-11, SEC-08]
+  approval: offline
+  status: passed
+- id: M0-F05
+  title: 限容磁盘写满与媒体保护离线演练
+  depends_on: [POC-01, M0-03]
+  deliverable: 合成录制与音频积压、ENOSPC 及恢复验证，保护规则只读预览，保留 M2-04 和 M5-03 验收
+  acceptance: [AT-013, AT-014, CAP-10, DB-08]
+  approval: offline
+  status: passed
+- id: M0-F06
+  title: 任务中断、重复投递与费用对账回归
+  depends_on: [M0-F01, M0-04]
+  deliverable: PG17 故障恢复、未知费用取消后重跑限制、重复与冲突回执验证
+  acceptance: [FLOW-02, FLOW-03, FLOW-06, FLOW-07, DB-09]
+  approval: offline
+  status: passed
+- id: M0-F07
+  title: 本机发布边界与局域网复核
+  depends_on: [M0-F02]
+  deliverable: 暂不批准 ADR-035 明文例外，验证回环发布、精确来源及会话隔离
+  acceptance: [SEC-01, SEC-02]
+  approval: offline
+  status: passed
+- id: M0-F08
+  title: 财经样本回归集与人工评分门禁
+  depends_on: [M0-06]
+  deliverable: 只读核验 POC-04 既有百段原稿及回放摘要，缺标注不出分，保留正式质量验收
+  acceptance: [CAP-05, AI-02, AI-03]
+  approval: offline
+  status: passed
 - id: M1-01
   title: 博主与双平台授权
   depends_on:

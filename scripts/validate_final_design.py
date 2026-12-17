@@ -12,7 +12,7 @@ def secret_sources(service):
 compose=y('compose.yaml'); s=compose['services']
 assert set(s)=={'db','migrate','recover','api','collector','worker','scheduler','web'}
 assert [k for k,v in s.items() if 'ports' in v]==['web']
-assert s['web']['ports']==['${FININTEL_BIND:-127.0.0.1}:${FININTEL_PORT:-8080}:8080']
+assert s['web']['ports']==['127.0.0.1:${FININTEL_PORT:-8080}:8080']
 for k in ('api','collector','worker','scheduler','migrate','recover'):
     assert s[k]['user']=='10001:10001' and s[k]['read_only'] and 'ALL' in s[k]['cap_drop']
     assert 'no-new-privileges:true' in s[k]['security_opt']
@@ -123,5 +123,10 @@ counts={s:sum(1 for v in progress.values() if v['status']==s) for s in statuses}
 print(f"Backlog DAG: {len(ts)} tasks, no cycles; {len(required)} acceptance/POC IDs mapped; {len(adr_files)} ADRs; progress={{{', '.join(f'{k}: {counts[k]}' for k in sorted(counts) if counts[k])}}}")
 for path in ('README.md','AGENTS.md','START-HERE.md','docs/development/contract-status.md'):
     assert (ROOT/path).is_file()
+entry = read("START-HERE.md")
+for decision in ("ADR-029", "ADR-030"):
+    assert decision in entry and decision in read("docs/architecture/live-room-binding-v2.md")
+assert "按数字 UID 查询开播状态" in entry
+assert "使用该 `web_rid` 查询开播状态" not in entry
 assert not (ROOT/'secrets').exists() and not (ROOT/'.env').exists()
 print('PASS: static design lint only; no Docker build/run, DB migration, formal OAS validation, real APIs or runtime tests.')

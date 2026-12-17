@@ -26,7 +26,7 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.runtime.api import mount_runtime_routes
 from finintel.runtime.config import RuntimeConfig, RuntimeLimits, load_runtime_config
 from finintel.runtime.dag import ScopeChild, WorkflowMaterializer, WorkflowStart
-from finintel.runtime.errors import RuntimeErrorBase
+from finintel.runtime.errors import RerunNotAllowed, RuntimeErrorBase, TaskControlRevoked
 from finintel.runtime.events import EventEpochManager, EventStreamStore
 from finintel.runtime.models import EventTopic
 from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
@@ -1667,3 +1667,71 @@ def test_concurrent_event_commit_order_and_rollback_gap_is_safe() -> None:
         )
     finally:
         asyncio.run(db.dispose())
+
+
+def test_unknown_effect_cannot_be_requeued_through_pause_or_cancel() -> None:
+    async def scenario() -> None:
+        db = database()
+        runtime = runtime_for(db)
+        try:
+            task_id = uuid.uuid4()
+            task = await runtime.create_task(draft(task_id=task_id, work_ms=500, external=True))
+            claim = await runtime.claim(task_id=task_id, dispatch_generation=1, worker_id="f06")
+            assert not hasattr(claim, "reason")
+            await runtime.record_side_effect_state(claim, "submitted")
+            await runtime.request_pause(task_id, reason="user_pause")
+            await runtime.finish_paused_or_cancelled(claim)
+            with pytest.raises(TaskControlRevoked, match="reconciliation"):
+                await runtime.resume(task_id)
+            await runtime.request_cancel(task_id, reason="user_cancel")
+            with pytest.raises(RerunNotAllowed, match="reconciliation"):
+                await runtime.rerun(
+                    task_id, stage=task.task.kind, use_latest_config=False, reason="retry"
+                )
+            assert (await runtime.get_task(task_id)).task.dispatch_generation == 1
+        finally:
+            await db.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("effect", ["submitted", "unknown", "not_sent"])
+def test_auth_wait_preserves_external_state(effect: str) -> None:
+    async def scenario() -> None:
+        db = database()
+        runtime = runtime_for(db)
+        try:
+            task_id = uuid.uuid4()
+            task = await runtime.create_task(draft(task_id=task_id, work_ms=500, external=True))
+            claim = await runtime.claim(task_id=task_id, dispatch_generation=1, worker_id="auth")
+            assert not hasattr(claim, "reason")
+            await runtime.record_side_effect_state(claim, effect)
+            await runtime.defer_attempt(
+                claim,
+                state=TaskState.WAITING_AUTH,
+                reason="expired",
+                result_manifest={"side_effect_state": "none"},
+            )
+            with connect() as connection:
+                connection.execute(
+                    "UPDATE finintel.tasks SET available_at = clock_timestamp() WHERE id = %s",
+                    (task_id,),
+                )
+            await runtime.release_waiting_tasks()
+            current = (await runtime.get_task(task_id)).task
+            if effect == "not_sent":
+                assert current.dispatch_generation == 2
+                with pytest.raises(RuntimeErrorBase, match="generation"):
+                    await runtime.record_side_effect_state(claim, "confirmed")
+            else:
+                assert current.state == TaskState.WAITING_AUTH
+                assert current.result_manifest["side_effect_state"] == effect
+                await runtime.request_cancel(task_id, reason="user_cancel")
+                with pytest.raises(RerunNotAllowed, match="reconciliation"):
+                    await runtime.rerun(
+                        task_id, stage=task.task.kind, use_latest_config=False, reason="retry"
+                    )
+        finally:
+            await db.dispose()
+
+    asyncio.run(scenario())

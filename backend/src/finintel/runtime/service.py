@@ -22,10 +22,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.invariants import barrier_can_release, task_and_outbox
 from finintel.db.models import (
+    AgentRun,
     DomainEvent,
     Task,
     TaskAttempt,
     TaskDependency,
+    UsageLedger,
+    UsageReservation,
     WorkflowBarrier,
     WorkflowRun,
 )
@@ -213,6 +216,38 @@ class TaskRuntime:
         self.limits = limits
         self.config = config
         self.events = event_writer or DomainEventWriter()
+
+    @staticmethod
+    async def reconciliation_required(session: AsyncSession, task: Task) -> bool:
+        """取消可能改写控制原因，仍需按任务检查所有尝试的付费预留。"""
+        usage = (
+            select(UsageReservation.id)
+            .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .where(TaskAttempt.task_id == task.id)
+        )
+        pending = usage.where(UsageReservation.state.in_(("submitted", "unknown")))
+        if await session.scalar(select(pending.exists())):
+            return True
+        manifest = task.result_manifest
+        unknown = task.control_reason == UNKNOWN_SIDE_EFFECT_REASON or any(
+            isinstance(info, dict) and info.get("side_effect_state") in ("submitted", "unknown")
+            for info in (manifest, manifest.get("failure"), manifest.get("recovery"))
+        )
+        if not unknown:
+            return False
+        latest = (
+            select(TaskAttempt.id)
+            .where(TaskAttempt.task_id == task.id)
+            .order_by(TaskAttempt.attempt_no.desc())
+            .limit(1)
+            .correlate(None)
+            .scalar_subquery()
+        )
+        proof = usage.join(UsageLedger, UsageLedger.reservation_id == UsageReservation.id).where(
+            TaskAttempt.id == latest, UsageLedger.quality == "reconciled"
+        )
+        return not await session.scalar(select(proof.exists()))
 
     async def create_task(
         self,
@@ -405,6 +440,8 @@ class TaskRuntime:
                 return ClaimRejected(f"state_{task.state.lower()}")
             if task.control != TaskControl.NONE:
                 return ClaimRejected(f"control_{task.control}")
+            if dispatch_generation > 1 and await self.reconciliation_required(uow.session, task):
+                return ClaimRejected(UNKNOWN_SIDE_EFFECT_REASON)
             is_available = await uow.session.scalar(
                 select(func.clock_timestamp() >= task.available_at)
             )
@@ -463,6 +500,11 @@ class TaskRuntime:
             )
             ensure_task_transition(task.state, TaskState.RUNNING)
             task.state = TaskState.RUNNING.value
+            task.result_manifest = {
+                key: value
+                for key, value in task.result_manifest.items()
+                if key not in ("side_effect_state", "recovery", "failure")
+            }
             task.control_reason = None
             task.updated_at = datetime.now(UTC)
             await uow.flush()
@@ -641,8 +683,13 @@ class TaskRuntime:
             task.available_at = now + timedelta(seconds=self.limits.waiting_resume_seconds)
             task.updated_at = now
             task.revision += 1
+            # 等待授权或预算不能清除已提交但未确认的外部调用。
+            effect = task.result_manifest.get("side_effect_state")
+            waiting = dict(result_manifest or {})
+            if effect in ("submitted", "unknown"):
+                waiting["side_effect_state"] = effect
             task.result_manifest = {
-                **(result_manifest or {}),
+                **waiting,
                 "wait_reason": reason,
                 "published_by_fence": claim.fence,
             }
@@ -652,7 +699,7 @@ class TaskRuntime:
                 "code": reason,
                 "reason": state.value,
                 "retryable": True,
-                "side_effect_state": "none",
+                "side_effect_state": waiting.get("side_effect_state", "none"),
             }
             await uow.flush()
             await self._append_task_event(
@@ -908,6 +955,8 @@ class TaskRuntime:
                     task=task,
                     attempt_no=attempt_no,
                 )
+            if await self.reconciliation_required(uow.session, task):
+                raise TaskControlRevoked("external effect requires reconciliation before resume")
             task.control = TaskControl.NONE.value
             task.control_reason = None
             task.updated_at = datetime.now(UTC)
@@ -981,7 +1030,7 @@ class TaskRuntime:
                 raise TaskNotFound(f"task does not exist: {task_id}")
             if task.state != TaskState.RETRY_WAITING:
                 raise InvalidTaskTransition("only RETRY_WAITING tasks can be retried in place")
-            if task.control_reason == UNKNOWN_SIDE_EFFECT_REASON:
+            if await self.reconciliation_required(uow.session, task):
                 raise TaskControlRevoked(
                     "unknown external side effect requires reconciliation before retry"
                 )
@@ -1002,6 +1051,9 @@ class TaskRuntime:
         source = await self.get_task(task_id)
         if not is_terminal_task_state(source.task.state):
             raise RerunNotAllowed("only a terminal task can be rerun")
+        async with self.database.session() as session:
+            if await self.reconciliation_required(session, source.task):
+                raise RerunNotAllowed("external effect requires reconciliation before rerun")
         request_digest = hashlib.sha256(
             json.dumps(
                 {
@@ -1070,6 +1122,8 @@ class TaskRuntime:
             async with UnitOfWork(self.database.session_factory) as uow:
                 task = await self._lock_task(uow.session, task_id)
                 if task is None or task.control != TaskControl.NONE:
+                    continue
+                if await self.reconciliation_required(uow.session, task):
                     continue
                 due = await uow.session.scalar(select(func.clock_timestamp() >= task.available_at))
                 if not due:
@@ -1249,6 +1303,8 @@ class TaskRuntime:
                 TaskState.PENDING.value,
                 TaskState.WAITING_DEPENDENCY.value,
             }:
+                continue
+            if await self.reconciliation_required(session, dependent):
                 continue
             decision = await self._dependency_decision(session, dependent)
             if decision.should_fail:

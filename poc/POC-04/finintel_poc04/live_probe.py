@@ -16,12 +16,13 @@ from typing import cast
 from pydantic import SecretStr
 
 from finintel_poc04.audio import inspect_pcm_wav, sha256_file
-from finintel_poc04.budget import BudgetEnvelope, BudgetLedger, call_with_reservation
+from finintel_poc04.budget import BudgetEnvelope, BudgetLedger, ProbeJournal, call_with_reservation
 from finintel_poc04.client import DeepSeekClient
 from finintel_poc04.contracts import load_contract
 from finintel_poc04.models import Capability
 
 ROOT = Path(__file__).resolve().parents[1]
+JOURNAL_ROOT = ROOT.parents[1] / "data" / "poc04" / "live-ledger"
 CONTRACT = ROOT / "fixtures" / "provider-contracts.json"
 
 
@@ -48,7 +49,7 @@ async def probe(
     await asyncio.to_thread(_prepare_output, output)
     contract = load_contract(CONTRACT)
     price = contract.price
-    ledger = BudgetLedger(envelope)
+    ledger = BudgetLedger(envelope, journal=ProbeJournal(JOURNAL_ROOT))
     audio_info = inspect_pcm_wav(audio)
     run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     results: dict[str, object] = {

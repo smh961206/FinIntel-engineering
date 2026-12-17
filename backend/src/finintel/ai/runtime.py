@@ -147,12 +147,13 @@ class AgentRuntime:
                         authority_check=check,
                     )
                     usage = _merge_usage(usage, chat.response.usage)
-                    if usage.input_tokens + usage.output_tokens > request.limits.max_total_tokens:
-                        raise AgentLimitExceeded("agent total token limit exceeded")
                     if chat.reservation_id is not None:
                         reservation_ids.append(chat.reservation_id)
                     simulated_cost = simulated_cost or chat.simulated_cost
-                    cost_unknown = cost_unknown or chat.cost_unknown
+                    if chat.cost_unknown:
+                        raise AgentUnknownExternalEffect("model usage requires reconciliation")
+                    if usage.input_tokens + usage.output_tokens > request.limits.max_total_tokens:
+                        raise AgentLimitExceeded("agent total token limit exceeded")
                     if chat.response.finish_reason != "stop":
                         last_error = (
                             f"provider finish_reason={chat.response.finish_reason}; "
@@ -216,6 +217,10 @@ class AgentRuntime:
                             reservation_ids.append(tool_reservation.id)
                             simulated_cost = simulated_cost or tool_reservation.state == "settled"
                         cost_unknown = cost_unknown or tool_unknown
+                        if tool_unknown and tool_reservation is not None:
+                            raise AgentUnknownExternalEffect(
+                                "paid tool outcome is unknown and must be reconciled"
+                            )
                         if tool_result.status == "denied":
                             await self._finish_run(run_id, AgentRunState.WAITING_AUTH)
                             return _outcome(
@@ -665,6 +670,8 @@ class AgentRuntime:
             try:
                 estimate = self.tools.estimate(name=name, arguments=arguments)
             except ProviderPriceUnknown:
+                estimate = None
+            if estimate is None:
                 result = _tool_denied(name, tool_call_id, "TOOL_PRICE_UNKNOWN")
                 await self._finish_tool_call(tool_call_id, ToolCallState.DENIED, result)
                 return result, tool_call_id, None, True
@@ -688,43 +695,45 @@ class AgentRuntime:
         try:
             async with asyncio.timeout(tool.timeout_seconds):
                 result = await self.tools.execute(name=name, arguments=arguments, context=context)
-        except TimeoutError:
+        except asyncio.CancelledError:
             if reservation is not None:
                 await self.budgets.mark_unknown(reservation.id)
-            result = ToolResultEnvelope(
-                status="unknown",
-                tool_name=name,
-                request_ref=f"tool-{tool_call_id}",
-                evidence_refs=(),
-                data=None,
-                limitations=("tool outcome is unknown after timeout",),
-                retryable=True,
-            )
+                await self._finish_tool_call(
+                    tool_call_id, ToolCallState.UNKNOWN, _unknown_tool(name, tool_call_id)
+                )
+            raise
         except Exception as error:
-            if reservation is not None:
-                await self.budgets.mark_unknown(reservation.id)
-            result = ToolResultEnvelope(
-                status="error",
-                tool_name=name,
-                request_ref=f"tool-{tool_call_id}",
-                evidence_refs=(),
-                data=None,
-                limitations=(_safe_error(error),),
-                retryable=False,
-            )
-        if (
-            reservation is not None
-            and estimate is not None
-            and result.status
-            in {
-                "ok",
-                "partial",
-                "no_data",
-                "denied",
-                "rate_limited",
-                "error",
-            }
-        ):
+            if isinstance(error, ProviderCallError) and error.stage == FailureStage.BEFORE_SEND:
+                if reservation is not None:
+                    await self.budgets.release_confirmed_not_sent(reservation.id)
+                await self._finish_tool_call(
+                    tool_call_id,
+                    ToolCallState.FAILED,
+                    ToolResultEnvelope(
+                        status="error",
+                        tool_name=name,
+                        request_ref=f"tool-{tool_call_id}",
+                        data=None,
+                        limitations=(_safe_error(error),),
+                        retryable=error.retryable,
+                    ),
+                )
+                raise
+            if reservation is not None or isinstance(error, TimeoutError):
+                result = _unknown_tool(name, tool_call_id)
+            else:
+                result = ToolResultEnvelope(
+                    status="error",
+                    tool_name=name,
+                    request_ref=f"tool-{tool_call_id}",
+                    data=None,
+                    limitations=(_safe_error(error),),
+                    retryable=False,
+                )
+        if reservation is not None and result.status == "unknown":
+            await self.budgets.mark_unknown(reservation.id)
+            result = _unknown_tool(name, tool_call_id)
+        elif reservation is not None and estimate is not None:
             await self.budgets.settle(
                 reservation.id,
                 actual_amount=estimate.amount,
@@ -915,6 +924,17 @@ def _tool_denied(name: str, tool_call_id: uuid.UUID, reason: str) -> ToolResultE
         data={"code": reason},
         limitations=(reason,),
         retryable=reason in {"TOOL_BUDGET_WAITING", "TOOL_CAPABILITY_UNAVAILABLE"},
+    )
+
+
+def _unknown_tool(name: str, call_id: uuid.UUID) -> ToolResultEnvelope:
+    return ToolResultEnvelope(
+        status="unknown",
+        tool_name=name,
+        request_ref=f"tool-{call_id}",
+        data=None,
+        limitations=("tool outcome is unknown",),
+        retryable=False,
     )
 
 

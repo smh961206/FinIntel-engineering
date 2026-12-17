@@ -139,6 +139,46 @@ describe("application shell", () => {
     });
   });
 
+  it("CSRF 失效只刷新会话，下一次手动操作才发送新令牌", async () => {
+    const user = userEvent.setup();
+    const tokens: (string | null)[] = [];
+    let refreshed = false;
+    server.use(
+      http.get("*/api/v1/session", () => {
+        refreshed = tokens.length > 0;
+        return HttpResponse.json(
+          refreshed ? { ...sessionFixture, csrf_token: "fresh-token" } : sessionFixture,
+        );
+      }),
+      http.get("*/api/v1/health", () =>
+        HttpResponse.json({
+          ...healthFixture,
+          components: [{ name: "runtime", status: "mode:auth,capture:off,paid:off,remote:off" }],
+        }),
+      ),
+      http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
+      http.post("*/api/v1/auth-sessions", ({ request }) => {
+        tokens.push(request.headers.get("X-CSRF-Token"));
+        return tokens.length === 1
+          ? HttpResponse.json({ code: "CSRF_REJECTED" }, { status: 403 })
+          : HttpResponse.json(credentialPageFixture.items[0]);
+      }),
+    );
+    render(<App />);
+    const open = async () => {
+      await user.click(
+        await screen.findByRole("button", { name: "平台授权：B站已授权，抖音已过期" }),
+      );
+      return screen.findByRole("button", { name: "检查连接" });
+    };
+    await user.click(await open());
+    await waitFor(() => expect(refreshed).toBe(true));
+    const next = await screen.findByRole("button", { name: "检查连接" });
+    expect(tokens).toEqual([sessionFixture.csrf_token]);
+    await user.click(next);
+    await waitFor(() => expect(tokens).toEqual([sessionFixture.csrf_token, "fresh-token"]));
+  });
+
   it("uses the private authorization API without simulated controls in auth mode", async () => {
     const user = userEvent.setup();
     let calls = 0;

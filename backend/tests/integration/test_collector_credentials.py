@@ -299,12 +299,30 @@ def test_local_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                     async with server.serve(path):
                         pytest.fail("第二个 Collector 不应接管活动的套接字")
                 local = await client.get("session")
+                second = await client.get("session")
+                assert second.json()["csrf_token"] == local.json()["csrf_token"]
                 headers = {"Idempotency-Key": "fixture-one"}
                 body = {"platform": "douyin"}
                 denied = await client.post("auth-sessions", json=body, headers=headers)
                 assert denied.status_code in (403, 422)
                 headers["X-CSRF-Token"] = local.json()["csrf_token"]
-                result = await client.post("auth-sessions", json=body, headers=headers)
+                foreign = await client.post(
+                    "auth-sessions",
+                    json=body,
+                    headers={**headers, "Origin": "http://192.168.1.8:8080"},
+                )
+                assert foreign.status_code == 403
+                assert adapter.count == 0
+                result, parallel = await asyncio.gather(
+                    client.post("auth-sessions", json=body, headers=headers),
+                    client.post(
+                        "auth-sessions",
+                        json=body,
+                        headers={**headers, "Idempotency-Key": "second-tab"},
+                    ),
+                )
+                assert parallel.status_code == 200
+                assert parallel.json()["id"] == result.json()["id"]
                 assert result.status_code == 200
                 again = await client.post("auth-sessions", json=body, headers=headers)
                 assert again.json() == result.json()
@@ -332,13 +350,26 @@ def test_local_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 assert second_page["items"] == [page.json()["items"][1]]
                 assert "ciphertext" not in page.text
                 assert "verified-fixture" not in page.text
+                # 本机注销只终止管理会话，不能顺带撤销平台凭据。
+                logout = await client.post(
+                    "session/logout", headers={**headers, "Idempotency-Key": "local-logout"}
+                )
+                assert logout.status_code == 200
+                assert (await client.get("credentials")).status_code == 401
+                assert await sessions.store.active("douyin") is not None
+                fresh = (await client.get("session")).json()["csrf_token"]
+                assert fresh != headers["X-CSRF-Token"]
                 headers["Idempotency-Key"] = "fixture-two"
+                stale = await client.post("auth-sessions", json=body, headers=headers)
+                assert stale.status_code == 403
+                headers["X-CSRF-Token"] = fresh
                 reused = await client.post("auth-sessions", json=body, headers=headers)
                 assert reused.json()["state"] == "valid"
                 assert adapter.count == 1
                 response = await client.post("credentials/douyin/revoke", headers=headers)
                 assert response.json() == {"ok": True}
                 assert await sessions.store.active("douyin") is None
+                assert (await client.get("credentials")).status_code == 200
         finally:
             await api.close()
             await context.close()

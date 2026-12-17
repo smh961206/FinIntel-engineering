@@ -140,11 +140,17 @@ class AccessConfig(StrictModel):
             raise ValueError("public_origin must use an explicit allowed host")
         if parsed.scheme != "https" and self.cookie_secure:
             raise ValueError("Secure cookies require an HTTPS public origin")
-        origin_hosts = {
-            _validate_exact_origin(origin, allowed_host_set) for origin in self.allowed_origins
-        }
-        if self.lan_enabled and not origin_hosts.intersection(private_lan_hosts):
-            raise ValueError("private LAN mode requires an exact private LAN origin")
+        for origin in self.allowed_origins:
+            _validate_exact_origin(origin, allowed_host_set)
+        if self.lan_enabled:
+            if parsed.hostname not in private_lan_hosts or not self.cookie_secure:
+                raise ValueError("private LAN requires a private HTTPS origin and Secure cookies")
+            if any(
+                urlsplit(origin).hostname in private_lan_hosts
+                and urlsplit(origin).scheme != "https"
+                for origin in self.allowed_origins
+            ):
+                raise ValueError("private LAN HTTP origins are not approved")
         return self
 
 

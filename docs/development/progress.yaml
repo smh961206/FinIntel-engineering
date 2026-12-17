@@ -1112,6 +1112,7 @@ tasks:
     # uv run --offline --frozen python 调用 inspect_pcm_wav 和 _image_data_url 退出码 0。
     # audio.wav 为 30 秒 16 kHz 单声道 PCM16，image.png 为 1200×760 模拟营收图。
     evidence:
+      - docs/development/M0-hardening/linked-checks.md
       - docs/adr/ADR-045.md
       - docs/development/poc/POC-04/evidence/billing-20261217-02.json
       - docs/development/poc/POC-04/evidence/billing-20261217.json
@@ -1756,9 +1757,122 @@ tasks:
       - M1 live analysis, M2 work analysis and M3 complete financial business remain out of scope.
       - linux/amd64, 72-hour soak and production restore were not run.
       - Compose E2E, supply-chain audit, image SBOM, full image scan and Security Gate were all rerun and passed for this merged tree.
+  M0-F01:
+    status: passed
+    evidence:
+      - docs/adr/ADR-043.md
+      - backend/src/finintel/ai/runtime.py
+      - backend/tests/test_paid_tool_failures.py
+      - backend/tests/integration/test_ai_runtime_integration.py
+    scope: 工具故障注入使用模拟适配器和预算服务，不含真实付费请求。ADR-043 已获用户复核。
+    checks:
+      - {command: 'COMPOSE_PROJECT_NAME=finintel-f01-fjpkvwcs FININTEL_M006_PORT=56591 COMPOSE_PULL_POLICY=never bash scripts/test_m0_06.sh', exit_code: 0, passed: 12, scope: 临时源码副本及独立 PG17，含中断恢复 1 项和 AI 集成 11 项，重复对账返回同一账目且仅一行}
+      - {command: "cd backend && .venv/bin/python -m pytest -q -m 'not integration'", exit_code: 0, passed: 92, deselected: 39}
+      - {command: "cd backend && .venv/bin/ruff check src tests", exit_code: 0}
+      - {command: "cd backend && .venv/bin/mypy src tests/test_paid_tool_failures.py tests/test_session_api.py tests/integration/test_ai_runtime_integration.py", exit_code: 0}
+  M0-F02:
+    status: passed
+    evidence:
+      - docs/adr/ADR-043.md
+      - backend/src/finintel/auth/service.py
+      - backend/tests/test_session_api.py
+      - apps/web/src/session/SessionProvider.tsx
+      - apps/web/src/App.test.tsx
+      - scripts/m0_f02_browser.py
+    scope: TestClient 共用会话及 MSW 验证，覆盖登录轮换和拒绝重放。Chrome 实测同一上下文双标签页先读后写与注销，使用内存会话库，ADR-043 已获用户复核。
+    checks:
+      - {command: "cd backend && PYTHONPATH=tests:src uv run --offline --isolated --frozen --extra browser python ../scripts/m0_f02_browser.py", exit_code: 0}
+      - {command: "cd backend && .venv/bin/python -m pytest -q tests/test_paid_tool_failures.py tests/test_session_api.py -x --tb=short", exit_code: 0, passed: 11}
+      - {command: "cd apps/web && pnpm test", exit_code: 0, passed: 23}
+      - {command: "cd apps/web && pnpm typecheck && pnpm lint && pnpm exec prettier --check src/App.test.tsx src/session/SessionProvider.tsx", exit_code: 0}
+  M0-F03:
+    status: passed
+    scope: 仅指引一致性，未重新验收真实平台 AT-041。临时源码副本排除本地运行数据和密钥。
+    evidence:
+      - START-HERE.md
+      - docs/architecture/decisions.md
+      - docs/architecture/live-room-binding-v2.md
+      - docs/adr/ADR-021.md
+      - docs/adr/README.md
+      - scripts/validate_final_design.py
+    checks:
+      - {command: 'PATH="$PWD/backend/.venv/bin:$PATH" bash scripts/ci_contracts.sh', exit_code: 0}
+  M0-F04:
+    status: passed
+    scope: 仅限同一临时 PG17.12 实例中两个独立库、合成数据及平台密钥。M5-01 正式验收不变。
+    evidence:
+      - docs/development/M0-F04/report.md
+      - scripts/test_m0_f04.sh
+      - scripts/m0_f04_drill.py
+    checks:
+      - {command: bash scripts/test_m0_f04.sh, exit_code: 0, result: 两库均通过权限校验，82 张业务表，197 个索引定义一致，文档版本与配置一致，独立密钥解密成功，拒绝损坏和重复恢复}
+      - {command: bash -n scripts/test_m0_f04.sh, exit_code: 0}
+      - {command: cd backend && .venv/bin/ruff format --check ../scripts/m0_f04_drill.py && .venv/bin/ruff check ../scripts/m0_f04_drill.py && .venv/bin/mypy ../scripts/m0_f04_drill.py, exit_code: 0}
+    remaining: 媒体与并发快照、跨实例角色重建、真实授权、恢复后任务与 epoch、RPO/RTO 均未验收。
+  M0-F05:
+    status: passed
+    scope: 仅限真实 FFmpeg、合成媒体、32 MiB tmpfs 写满及恢复，预算和共享引用为离线规则测试。未接入生产。
+    evidence:
+      - docs/development/M0-F05/report.md
+      - scripts/test_m0_f05.sh
+      - poc/POC-01/finintel_poc01/disk_policy.py
+      - poc/POC-01/finintel_poc01/disk_drill.py
+      - poc/POC-01/tests/test_disk_policy.py
+    checks:
+      - {command: bash -n scripts/test_m0_f05.sh, exit_code: 0}
+      - {command: bash scripts/test_m0_f05.sh, exit_code: 0, result: 10 个 TS 共 1429176 字节，FFmpeg 故障退出 228，独立 ENOSPC，已封存文件校验通过，恢复后共 3 个模拟任务}
+      - {command: 'cd poc/POC-01 && export PATH="$PWD/../../backend/.venv/bin:$PATH" && ruff check finintel_poc01 tests && ruff format --check finintel_poc01 tests && mypy && python -m pytest -q', exit_code: 0, passed: 43}
+    remaining: M2-04 实际生命周期和并发读删保护、M5-03 长期多路背压和真实磁盘验收未完成。
+  M0-F06:
+    status: passed
+    scope: 临时源码副本，两组独立 PG17。供应商为 Fake。SIGKILL 用例在两组中各运行一次，共 21 个不同集成用例。
+    evidence:
+      - docs/adr/ADR-044.md
+      - docs/development/M0-hardening/report.md
+      - backend/src/finintel/runtime/service.py
+      - backend/src/finintel/ai/budget.py
+      - backend/src/finintel/ai/runtime.py
+      - backend/tests/integration/test_runtime_integration.py
+      - backend/tests/integration/test_ai_runtime_integration.py
+      - backend/tests/test_paid_tool_failures.py
+    checks:
+      - {command: 'FININTEL_M004_PROJECT=finintel-f06-fjpkvwcs FININTEL_M004_PORT=56592 FININTEL_M004_TARGET=tests/integration/test_runtime_integration.py bash scripts/test_m0_04.sh', exit_code: 0, passed: 10}
+      - {command: 'COMPOSE_PROJECT_NAME=finintel-f06-ai-fjpkvwcs FININTEL_M006_PORT=56593 bash scripts/test_m0_06.sh', exit_code: 0, passed: 12}
+      - {command: "cd backend && .venv/bin/python -m pytest -q -m 'not integration' --tb=short", exit_code: 0, passed: 95, deselected: 40}
+      - {command: cd backend && .venv/bin/ruff check src tests && .venv/bin/mypy src tests, exit_code: 0}
+  M0-F07:
+    status: passed
+    scope: 2026-12-17 用户暂不批准局域网 HTTP，固定回环发布。未启用 LAN，未部署 TLS。
+    evidence:
+      - docs/adr/ADR-035.md
+      - docs/development/M0-hardening/report.md
+      - compose.yaml
+      - backend/src/finintel/config/models.py
+      - backend/src/finintel/auth/service.py
+      - backend/tests/test_config.py
+      - backend/tests/test_session_api.py
+      - scripts/validate_final_design.py
+    checks:
+      - {command: cd backend && .venv/bin/python -m pytest -q tests/test_session_api.py tests/test_config.py --tb=short, exit_code: 0, passed: 21}
+      - {command: 'FININTEL_BIND=0.0.0.0 FININTEL_LAN_ENABLED=true docker compose --env-file .env.example config --format json', exit_code: 0, result: 仅在内存中检查发布端口的 host_ip 列表，仅 127.0.0.1}
+  M0-F08:
+    status: passed
+    scope: 仅固定样本与离线回放一致性通过。人工真值与供应商账单未验收，POC-04 保持进行中。
+    evidence:
+      - docs/development/M0-hardening/report.md
+      - docs/development/poc/POC-04/evidence/review-pack-20261217.json
+      - docs/development/poc/POC-04/evidence/offline-guards-20261217.json
+      - docs/development/poc/POC-04/evidence/local-audit-20261217.json
+      - poc/POC-04/finintel_poc04/finance_regression.py
+      - poc/POC-04/tests/test_finance_regression.py
+    checks:
+      - {command: 'cd poc/POC-04 && export PATH="$PWD/.venv/bin:$PATH" && ruff check finintel_poc04 tests && ruff format --check finintel_poc04 tests && mypy finintel_poc04 tests && python -m pytest -q', exit_code: 0, passed: 76}
+      - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression, exit_code: 0, result: 100 段音频、12 段校对、12 份 OCR、166 条历史用量记录匹配}
+      - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: in_progress
     evidence:
+      - docs/development/M0-hardening/linked-checks.md
       - docs/adr/ADR-036.md
       - docs/design/ui-ux.md
       - docs/architecture/platform-session-lifecycle.md
@@ -1812,9 +1926,18 @@ tasks:
           - {command: bash scripts/test_m101_db.sh, exit_code: 0, passed: 6}
           - {command: "cd backend && .venv/bin/pytest -q -m 'not integration'", exit_code: 0, passed: 86, deselected: 39}
           - {command: cd apps/web && pnpm test, exit_code: 0, passed: 22}
+      demo_compose_20261217:
+        status: mock_only
+        scope: finintel-demo 原卷备份后从 m003_0001 升级至 m101_0003，六个常驻服务健康，migrate 和 recover 均退出 0
+        tests:
+          - {command: docker compose -p finintel-demo --env-file .env.example build api collector web, exit_code: 0}
+          - {command: docker compose -p finintel-demo --env-file .env.example up -d --no-build --wait --wait-timeout 150, exit_code: 0}
+        evidence:
+          - 沿用原演示数据与密钥目录，补建 Collector 登录角色。原有 7 条任务保留，6 条成功，1 条待取消的模拟 AI 任务恢复为已取消。
+          - Playwright 驱动 Chrome 打开并关闭平台授权面板，Fake 凭证、会话、健康、任务、快照和事件流请求均返回 200。未验证真实扫码或平台绑定。
       remaining:
         - 官方浏览器适配器、正式运行入口、博主管理 API 与页面、WAITING_AUTH 恢复、跨进程回执恢复和完整端到端验收
-        - 备份恢复和真实平台跨进程复用及过期重登尚未验证
+        - 临时库合成凭据及绑定恢复已验，真实平台跨进程复用及过期重登尚未验证
   M1-02:
     status: not_started
     evidence: []

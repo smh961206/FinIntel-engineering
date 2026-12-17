@@ -108,11 +108,12 @@ def test_local_session_rotation_expiry_and_revocation(tmp_path: Path) -> None:
 
     second = asyncio.run(service.get_or_create(first.cookie_value))
     assert second.cookie_value == first.cookie_value
-    assert second.csrf_token != first.csrf_token
+    assert second.csrf_token == first.csrf_token
 
     now[0] += timedelta(seconds=1801)
     third = asyncio.run(service.get_or_create(second.cookie_value))
     assert third.cookie_value != second.cookie_value
+    assert third.csrf_token != second.csrf_token
     assert store.sessions[second.record.id].revoked_at is not None
 
     asyncio.run(service.logout(third.cookie_value, third.csrf_token))
@@ -170,6 +171,9 @@ def test_api_session_cookie_host_origin_csrf_and_logout(tmp_path: Path) -> None:
         assert "secure" not in cookie
         assert session.headers["cache-control"] == "no-store"
 
+        # 第二个标签页读取会话后，第一个页面仍可用原令牌注销。
+        second = client.get("/api/v1/session")
+        assert second.json()["csrf_token"] == payload["csrf_token"]
         invalid_host = client.get(
             "/api/v1/session",
             headers={"host": "evil.example", "x-forwarded-host": "localhost"},
@@ -246,16 +250,28 @@ def test_password_api_login_rotates_cookie(tmp_path: Path) -> None:
         assert login.status_code == 200
         assert login.json()["authenticated"] is True
         assert client.cookies.get("finintel_session") != old_cookie
+        assert login.json()["csrf_token"] != preauth["csrf_token"]
+        stale = client.post(
+            "/api/v1/session/logout",
+            headers={
+                "origin": "http://localhost:8080",
+                "x-csrf-token": preauth["csrf_token"],
+                "idempotency-key": "stale-token",
+            },
+        )
+        assert stale.status_code == 403
+        assert stale.json()["code"] == "CSRF_REJECTED"
 
 
 def test_private_lan_api_requires_password_and_exact_host_and_origin(tmp_path: Path) -> None:
-    lan_origin = "http://192.168.100.151:8080"
+    lan_origin = "https://192.168.100.151:8080"
     settings = settings_for(
         tmp_path,
         password_required=True,
         overrides={
             "FININTEL_BIND": "192.168.100.151",
             "FININTEL_LAN_ENABLED": "true",
+            "FININTEL_COOKIE_SECURE": "true",
             "FININTEL_PUBLIC_ORIGIN": lan_origin,
             "FININTEL_ALLOWED_HOSTS": "localhost,127.0.0.1,::1,192.168.100.151",
             "FININTEL_ALLOWED_ORIGINS": (
@@ -284,7 +300,7 @@ def test_private_lan_api_requires_password_and_exact_host_and_origin(tmp_path: P
         cookie = preauth.headers["set-cookie"].lower()
         assert "httponly" in cookie
         assert "samesite=strict" in cookie
-        assert "secure" not in cookie
+        assert "secure" in cookie
 
         login = client.post(
             "/api/v1/session/login",
@@ -312,3 +328,25 @@ def test_private_lan_api_requires_password_and_exact_host_and_origin(tmp_path: P
             },
         )
         assert wrong_origin.status_code == 403
+
+
+def test_enabling_password_invalidates_local_session(tmp_path: Path) -> None:
+    store = MemorySessionStore()
+    ring = make_keyring(tmp_path / "session_key")
+    local = SessionService(
+        settings=settings_for(tmp_path), store=store, keyring=ring, password_verifier=None
+    )
+    active = asyncio.run(local.get_or_create(None))
+    assert active.record.authenticated
+    assert not active.record.password_authenticated
+    secured = SessionService(
+        settings=settings_for(tmp_path, password_required=True),
+        store=store,
+        keyring=ring,
+        password_verifier=Argon2PasswordVerifier(PasswordHasher().hash("test-password")),
+    )
+    with pytest.raises(AuthenticationError):
+        asyncio.run(secured.require_active(active.cookie_value))
+    preauth = asyncio.run(secured.get_or_create(active.cookie_value))
+    assert not preauth.record.authenticated
+    assert preauth.cookie_value != active.cookie_value

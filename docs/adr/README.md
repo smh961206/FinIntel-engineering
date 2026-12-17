@@ -25,8 +25,7 @@ ADR-031 接受 CAP-11 与 AT-018 的权限拒绝验收边界：真实 403 由 AT
 ADR-032 确认业务仅处理公开可访问目标，取消真实 403、独立测试身份和受限目标的验收门槛；
 403 的失败关闭语义继续由离线契约和故障注入保证，真实授权验证使用 401 或平台明确失效率。
 ADR-033 明确不支持平台短链；手动导入只接受规范 HTTPS 直链，短链在产生网络请求前拒绝。
-ADR-035（待用户复核）新增显式私有局域网访问模式：默认仍为 loopback；仅精确 RFC1918
-IPv4、密码必需、Host/Origin 白名单和显式端口绑定时允许 `IP:端口` 访问。
+ADR-035 的局域网 HTTP 例外于 2026-12-17 暂未获用户批准。标准 Compose 仅发布本机回环端口。
 ADR-036 新增 App Shell 全局平台授权状态入口：右下角状态栏持续展示 B站/抖音脱敏状态，
 点击打开右侧详情与操作面板；正式数据源为 `GET /credentials`，当前仅提供明确标记的 Fake 状态预览。
 ADR-037 将 B站多 P 视频拆成发布容器、稳定内容单元和可选语义系列三层：旧 BV 通过详情
@@ -58,7 +57,7 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-018](ADR-018.md) | CAP-07 不要求平台字幕 | superseded_by_ADR-019 |
 | [ADR-019](ADR-019.md) | 移除平台字幕探测能力 | accepted |
 | [ADR-020](ADR-020.md) | 双平台作品分类与统一内容详情 | accepted_poc_real_run_passed |
-| [ADR-021](ADR-021.md) | 正式平台登录态持续复用与按需扫码 | accepted_requirement_implementation_blocked |
+| [ADR-021](ADR-021.md) | 正式平台登录态持续复用与按需扫码 | accepted_implementation_in_progress |
 | [ADR-022](ADR-022.md) | B站投稿视频与图文分源采集 | accepted_poc_offline_formal_pending |
 | [ADR-023](ADR-023.md) | 抖音直播流纯 HTTP 直连与本地 `a_bogus` | superseded_by_ADR-026 |
 | [ADR-024](ADR-024.md) | B站 Opus 统一归一为图文 | accepted_poc_changed_real_pending |
@@ -72,7 +71,7 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-032](ADR-032.md) | 公开监控范围下取消真实 403 验收门槛 | accepted |
 | [ADR-033](ADR-033.md) | 不支持平台短链导入 | accepted |
 | [ADR-034](ADR-034.md) | 拆分数据库安全与媒体路径逃逸验收边界 | accepted |
-| [ADR-035](ADR-035.md) | 显式私有局域网访问模式 | proposed_pending_user_review |
+| [ADR-035](ADR-035.md) | 显式私有局域网访问模式 | proposed_http_not_approved |
 | [ADR-036](ADR-036.md) | 全局平台授权状态入口 | accepted |
 | [ADR-037](ADR-037.md) | B站多 P 视频增量同步与系列关系 | accepted |
 | [ADR-038](ADR-038.md) | 抖音跨视频 ID 的语义系列关系 | accepted |
@@ -80,6 +79,8 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-040](ADR-040.md) | API 与 Collector 本机授权通道 | accepted |
 | [ADR-041](ADR-041.md) | 授权确认及撤销原子提交 | accepted |
 | [ADR-042](ADR-042.md) | POC-04 财经术语候选与原稿定位 | proposed |
+| [ADR-043](ADR-043.md) | 付费工具异常和跨标签页会话 | accepted |
+| [ADR-044](ADR-044.md) | 取消后重跑与费用回执一致性 | accepted |
 | [ADR-045](ADR-045.md) | POC-04 真实限流转为运行观察 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

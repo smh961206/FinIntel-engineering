@@ -5,9 +5,11 @@
 3. 首个任务 **POC-00**：记录宿主机架构、Docker/Compose、CPU/RAM/磁盘、网络和允许的测试范围；建立 POC 日志、fixture 和可复现命令，确认三方仓库 commit/许可。若不具备 Docker 则明确阻塞，不造结果。
 4. 下一任务 POC-01（本地合成流 FFmpeg）与 POC-02（PG17 + 队列）可并行；真实平台授权、DeepSeek 等必须另行明确授权和费用上限。
 
-实施 M1-01/M1-02 时，必须先阅读 `docs/adr/ADR-016.md`、`docs/adr/ADR-025.md`、
-`docs/adr/ADR-027.md` 和 `docs/architecture/live-room-binding-v2.md`。直播间仅自动绑定；
-抖音必须先保存长期 `web_rid`，再使用该 `web_rid` 查询开播状态；状态失败不得清空绑定。
+实施 M1-01/M1-02 时，先读 docs/adr/ 下的 ADR-016、ADR-025、ADR-026、ADR-027、
+ADR-029、ADR-030 和 `docs/architecture/live-room-binding-v2.md`。直播间仅自动绑定。
+抖音先保存 `sec_uid` 和数字 UID，按数字 UID 查询开播状态，未开播允许 `web_rid` 为空。
+开播后用当次 `provider_room_id` 经 reflow 核验身份并解析长期 `web_rid`。
+仅符合 ADR-030 的完整成功响应缺少目标时判为 OFFLINE，异常保持 UNKNOWN，不清空已有绑定。
 文档状态不代表代码已经实现。
 
 可直接复制给 Codex：

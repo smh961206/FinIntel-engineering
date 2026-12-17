@@ -27,7 +27,10 @@ def test_ocr_stops_after_settlement(tmp_path: Path, text: str, finish: str, issu
     image = tmp_path / "test.png"
     image.write_bytes(b"fake")
     output = tmp_path / "probe"
-    with patch("finintel_poc04.live_probe.DeepSeekClient") as factory:
+    with (
+        patch("finintel_poc04.live_probe.JOURNAL_ROOT", tmp_path / "ledger"),
+        patch("finintel_poc04.live_probe.DeepSeekClient") as factory,
+    ):
         client = factory.return_value.__aenter__.return_value
         client.transcribe_wav = AsyncMock(
             return_value=AsrResult(

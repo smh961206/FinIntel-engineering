@@ -247,7 +247,7 @@ services:
       - /tmp:rw,noexec,nosuid,size=64m
       - /var/lib/nginx/logs:rw,noexec,nosuid,size=16m,uid=101,gid=101,mode=0700
     ports:
-      - "${FININTEL_BIND:-127.0.0.1}:${FININTEL_PORT:-8080}:8080"
+      - "127.0.0.1:${FININTEL_PORT:-8080}:8080"
     networks: [frontend, edge]
     depends_on:
       api:

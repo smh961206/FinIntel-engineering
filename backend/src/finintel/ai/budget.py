@@ -269,6 +269,11 @@ class BudgetService:
     ) -> UsageLedger:
         if not actual_amount.is_finite() or actual_amount < 0:
             raise ValueError("actual amount must be a finite non-negative Decimal")
+        pricing = {
+            **pricing_snapshot,
+            "simulated": simulated,
+            "billing_mode": "fake_simulated" if simulated else "supplier",
+        }
         if quality not in {"estimated", "reported", "reconciled"}:
             raise ValueError("invalid usage ledger quality")
         async with UnitOfWork(self.database.session_factory) as uow:
@@ -287,6 +292,16 @@ class BudgetService:
                     )
                 )
                 if existing is not None:
+                    if (
+                        existing.native_amount != actual_amount
+                        or existing.native_currency != self.limits.currency
+                        or existing.provider != provider
+                        or existing.provider_request_id != provider_request_id
+                        or existing.pricing_snapshot != pricing
+                        or existing.usage != usage
+                        or existing.quality != quality
+                    ):
+                        raise BudgetError("conflicting receipt for a settled reservation")
                     await uow.commit()
                     return existing
                 raise BudgetError(
@@ -320,11 +335,7 @@ class BudgetService:
                 budget_amount=actual_amount,
                 budget_currency=self.limits.currency,
                 fx_rate=Decimal("1"),
-                pricing_snapshot={
-                    **pricing_snapshot,
-                    "simulated": simulated,
-                    "billing_mode": "fake_simulated" if simulated else "supplier",
-                },
+                pricing_snapshot=pricing,
                 usage=usage,
                 quality=quality,
             )

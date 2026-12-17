@@ -33,8 +33,7 @@ PostgreSQL client 17.12 包版本，以 UID 10001 运行，仅提供 `psql/pg_du
 - 常驻：web、api、collector、worker、scheduler、db；一次性：migrate、recover。
 - 启动顺序实际验证为 DB health → migrate → recover → API/Collector/Worker/Scheduler →
   web。migrate 失败时所有下游服务不会启动。
-- 仅 web 通过 `${FININTEL_BIND:-127.0.0.1}:${FININTEL_PORT}:8080` 发布，默认仍为
-  loopback；ADR-035 的显式私有局域网模式可把 `FININTEL_BIND` 设为指定私有 IPv4。frontend/database 网络保持
+- 仅 web 通过 `127.0.0.1:${FININTEL_PORT}:8080` 发布，ADR-035 的 HTTP 例外未批准。frontend/database 网络保持
   `internal: true`；Web 额外连接仅用于发布端口的最小 `edge` 网络。DB/API 无 host port。
 - 所有应用容器 UID/GID 10001、只读根、cap-drop ALL、no-new-privileges 和 tmpfs。
   Collector 保留 Playwright Chromium Sandbox 与 FFmpeg；Fake 模式不启动真实采集。

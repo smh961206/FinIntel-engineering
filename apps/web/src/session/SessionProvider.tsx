@@ -135,10 +135,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setProblemListener((problem) => {
       if (problem.status === 401) {
         void recoverAfterAuthenticationLoss();
+      } else if (
+        problem.status === 403 &&
+        problem.problem.code === "CSRF_REJECTED" &&
+        !logoutInFlightRef.current &&
+        !recoveringRef.current
+      ) {
+        // 刷新令牌，保留页面输入，交由用户决定是否重新提交。
+        recoveringRef.current = true;
+        void load(false).finally(() => {
+          recoveringRef.current = false;
+        });
       }
     });
     return () => setProblemListener(null);
-  }, [recoverAfterAuthenticationLoss]);
+  }, [load, recoverAfterAuthenticationLoss]);
 
   const login = useCallback(
     async (password: string) => {

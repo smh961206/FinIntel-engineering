@@ -13,7 +13,7 @@ import pytest
 from psycopg.rows import dict_row
 
 from finintel.ai.bootstrap import build_fake_ai_stack
-from finintel.ai.budget import BudgetLimits, BudgetService, BudgetWaiting
+from finintel.ai.budget import BudgetError, BudgetLimits, BudgetService, BudgetWaiting
 from finintel.ai.errors import AgentCancelled, ResultVersionConflict, StaleResult
 from finintel.ai.models import (
     AgentOutcomeKind,
@@ -32,6 +32,7 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.entrypoints.worker import build_application_worker
 from finintel.runtime.config import load_runtime_config
+from finintel.runtime.errors import RerunNotAllowed, TaskControlRevoked
 from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.recovery import RecoveryManager
 from finintel.runtime.service import ClaimedAttempt, ClaimRejected, TaskDraft, TaskRuntime
@@ -898,20 +899,82 @@ def test_unknown_after_send_keeps_reservation_and_old_fence_cannot_publish() -> 
             (outcome.trace.agent_run_id,),
         )
         assert reservation["state"] == "unknown"
-        ledger = await unknown_stack.budgets.reconcile_unknown(
-            reservation["id"],
-            actual_amount=Decimal("0.001"),
+
+        await runtime.fail_attempt(
+            claim, code="UNKNOWN", reason="unknown", retryable=True, side_effect_state="unknown"
+        )
+        with pytest.raises(TaskControlRevoked):
+            await runtime.retry_now(task.task.id)
+        cancelled = await runtime.request_cancel(task.task.id, reason="user_cancelled")
+        assert cancelled.task.state == TaskState.CANCELLED
+        with pytest.raises(RerunNotAllowed, match="reconciliation"):
+            await runtime.rerun(
+                task.task.id, stage="ai.test", use_latest_config=False, reason="premature"
+            )
+        assert (await unknown_stack.budgets.get_reservation(reservation["id"])).state == "unknown"
+
+        async def reconcile(
+            amount: str = "0.001", receipt: str = "fake-reconciliation"
+        ) -> uuid.UUID:
+            ledger = await unknown_stack.budgets.reconcile_unknown(
+                reservation["id"],
+                actual_amount=Decimal(amount),
+                provider="fake",
+                provider_request_id=receipt,
+                pricing_snapshot={
+                    "pricing_version": "fake-v1",
+                    "billing_mode": "fake_simulated",
+                },
+                usage={"reconciliation_fixture": True},
+                simulated=True,
+            )
+            assert ledger.quality == "reconciled"
+            assert ledger.usage["real_supplier_spend"] is False
+            return ledger.id
+
+        # 同一运行的另一笔请求停在提交之后、服务端返回之前。
+        inflight = await unknown_stack.budgets.reserve(
+            request_key=f"{outcome.trace.agent_run_id}:in-flight",
+            amount=Decimal("0.01"),
+            agent_run_id=outcome.trace.agent_run_id,
+        )
+        assert not isinstance(inflight, BudgetWaiting)
+        await unknown_stack.budgets.mark_submitted(inflight.id)
+        entries = await asyncio.gather(*(reconcile() for _ in range(8)))
+        assert len(set(entries)) == 1
+        with pytest.raises(BudgetError, match="conflicting receipt"):
+            await reconcile(amount="0.002")
+        with pytest.raises(BudgetError, match="conflicting receipt"):
+            await reconcile(receipt="another-receipt")
+        assert await reconcile() == entries[0]
+        with pytest.raises(RerunNotAllowed, match="reconciliation"):
+            await runtime.rerun(
+                task.task.id, stage="ai.test", use_latest_config=False, reason="still submitted"
+            )
+        assert (await unknown_stack.budgets.snapshot()).day_reserved == Decimal("0.01")
+        await unknown_stack.budgets.reconcile_unknown(
+            inflight.id,
+            actual_amount=Decimal("0"),
             provider="fake",
-            provider_request_id="fake-reconciliation",
-            pricing_snapshot={
-                "pricing_version": "fake-v1",
-                "billing_mode": "fake_simulated",
-            },
+            provider_request_id="confirmed-no-charge",
+            pricing_snapshot={},
             usage={"reconciliation_fixture": True},
             simulated=True,
         )
-        assert ledger.quality == "reconciled"
-        assert ledger.usage["real_supplier_spend"] is False
+        totals = await unknown_stack.budgets.snapshot()
+        assert totals.day_reserved == totals.month_reserved == 0
+        assert totals.day_spent == totals.month_spent == Decimal("0.001")
+        rerun = await runtime.rerun(
+            task.task.id, stage="ai.test", use_latest_config=False, reason="reconciled"
+        )
+        assert rerun.task.id != task.task.id
+        assert (
+            fetch_one(
+                "SELECT count(*) AS n FROM finintel.usage_ledger WHERE reservation_id = %s",
+                (reservation["id"],),
+            )["n"]
+            == 1
+        )
 
         valid_stack = await build_fake_ai_stack(
             db,

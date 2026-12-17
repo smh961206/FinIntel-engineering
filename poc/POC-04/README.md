@@ -95,3 +95,9 @@ B3 是上传来源，不能由此认定说话人。相邻片段须同批同视�
 本机可用 `.venv/bin/python -m finintel_poc04.compare_correction` 离线核对并输出含私有原文的 Markdown，
 保存到 data/poc04/correction-01 下以便播放。依赖该目录的 creator-terms-v3.json、本机三批素材及两版原始日志，
 不得提交这些文件。该命令不发起付费请求。输入或输出证据不匹配时拒绝比较。
+
+### 付费探针异常处理（ADR-044）
+
+live_probe 在本仓库 data/poc04/live-ledger 下为每笔请求创建 pending/request.json。即使更换输出目录也会检查同一位置。正常结束后按预留 UUID 归档，settled 金额是预算估算。中断、金额解析失败或结果不明时禁止自动重发。该保护仅覆盖此工作区的 live_probe，独立脚本与其他副本不共享该记录。
+
+停止探针后，核对原始请求、授权、供应商逐笔记录和人民币实扣。只有取得可归属的凭证，才可离线调用 `ProbeJournal(JOURNAL_ROOT).reconcile_pending(reservation_id, request_key, actual_cny)`，参数依次为 request.json 中的 UUID 对象、原请求键和 Decimal 实扣。重复相同回执不重复入账，冲突或文件损坏时保留现场。不能凭日汇总猜测单笔费用、删除 pending 或自动补发。对账不会续用已消耗的授权，下一轮仍需单独批准。
