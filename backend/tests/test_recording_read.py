@@ -1,0 +1,205 @@
+"""直播只读 API 离线验证。模拟数据库响应并检查 PostgreSQL 查询，不连接服务。"""
+
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.engine import Dialect
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.db.session import Database
+from finintel.live_read import build_live_router
+
+DETECTED = datetime(2026, 12, 17, 1, tzinfo=UTC)
+CREATOR = uuid4()
+PG_DIALECT: type[Dialect] = postgresql.dialect
+
+
+def row(index: int) -> dict[str, object]:
+    return dict(
+        id=UUID(int=index),
+        creator_id=CREATOR,
+        content_id=uuid4(),
+        platform="bilibili",
+        platform_state="UNKNOWN",
+        session_state="ACTIVE",
+        recording_state="UNKNOWN",
+        started_at=None,
+        ended_at=None,
+        detected_at=DETECTED,
+        recorded_ms=0,
+        revision=1,
+    )
+
+
+def api(*, allowed: bool = True) -> tuple[TestClient, MagicMock]:
+    database = MagicMock(spec=Database)
+    db = MagicMock(spec=AsyncSession)
+    db.execute = AsyncMock(return_value=MagicMock())
+    db.execute.return_value.mappings.return_value = []
+    database.session.return_value.__aenter__.return_value = db
+
+    async def require_session() -> None:
+        if not allowed:
+            raise HTTPException(401, "未登录")
+
+    app = FastAPI()
+    app.include_router(build_live_router(database, require_session))
+    return TestClient(app), db
+
+
+def sql(db: MagicMock) -> str:
+    query = db.execute.await_args.args[0]
+    return " ".join(
+        str(query.compile(dialect=PG_DIALECT(), compile_kwargs={"literal_binds": True})).split()
+    )
+
+
+def test_access_denied_before_lookup() -> None:
+    client, db = api(allowed=False)
+    assert client.get("/live-sessions", params={"cursor": str(uuid4())}).status_code == 401
+    assert client.get(f"/live-sessions/{uuid4()}").status_code == 401
+    db.execute.assert_not_awaited()
+    db.scalar.assert_not_awaited()
+
+
+def test_empty_list_missing_detail_and_invalid_cursor() -> None:
+    client, db = api()
+    assert client.get("/live-sessions").json() == {"items": [], "next_cursor": None}
+    assert client.get(f"/live-sessions/{uuid4()}").status_code == 404
+    db.scalar.return_value = None
+    assert client.get("/live-sessions", params={"cursor": str(uuid4())}).status_code == 422
+    assert db.execute.await_count == 2
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"limit": "0"},
+        {"limit": "101"},
+        {"cursor": "invalid"},
+        {"from": "2026-12-17T12:00:00"},
+        {"from": "2026-12-17T09:00:00+08:00", "to": "2026-12-17T01:00:00Z"},
+        {"from": "2026-12-18T00:00:00Z", "to": "2026-12-17T00:00:00Z"},
+    ],
+)
+def test_invalid_filters(params: dict[str, str]) -> None:
+    client, db = api()
+    assert client.get("/live-sessions", params=params).status_code == 422
+    db.execute.assert_not_awaited()
+
+
+def test_pagination_tiebreak_and_half_open_range() -> None:
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [row(3), row(2), row(1)]
+    filters = {
+        "limit": "2",
+        "creator_id": str(CREATOR),
+        "from": "2026-12-17T01:00:00Z",
+        "to": "2026-12-17T02:00:00Z",
+    }
+    first = client.get("/live-sessions", params=filters).json()
+    assert [r["id"] for r in first["items"]] == [str(UUID(int=i)) for i in (3, 2)]
+    assert first["next_cursor"] == str(UUID(int=2))
+    query = sql(db)
+    assert f"creator_id = '{CREATOR}'" in query
+    assert "detected_at >= '2026-12-17 01:00:00+00:00'" in query
+    assert "detected_at < '2026-12-17 02:00:00+00:00'" in query
+    assert query.endswith("detected_at DESC, finintel.live_sessions.id DESC LIMIT 3")
+    db.scalar.return_value = DETECTED
+    db.execute.return_value.mappings.return_value = [row(1)]
+    second = client.get("/live-sessions", params={**filters, "cursor": first["next_cursor"]}).json()
+    assert second["next_cursor"] is None
+    assert second["items"][0]["id"] == str(UUID(int=1))
+    query = sql(db)
+    assert "detected_at, finintel.live_sessions.id) < (" in query
+    assert first["next_cursor"] in query
+
+
+def test_detail_unknown_and_video_duration_only() -> None:
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [row(1)]
+    data = client.get(f"/live-sessions/{UUID(int=1)}").json()
+    assert data["started_at"] is None
+    assert data["recorded_ms"] == 0
+    assert data["ai_state"] == "UNKNOWN"
+    query = sql(db)
+    assert f"live_sessions.id = '{UUID(int=1)}'" in query
+    assert "recording_runs.run_no DESC LIMIT 1" in query
+    assert "media_segments.track = 'video'" in query
+
+
+def test_transcript_requires_session_and_evidence() -> None:
+    path = f"/contents/{uuid4()}/transcript"
+    denied, db = api(allowed=False)
+    assert denied.get(path).status_code == 401
+    db.scalar.assert_not_awaited()
+    client, db = api()
+    db.scalar.return_value = None
+    assert client.get(path).status_code == 404
+    db.scalar.return_value = uuid4()
+    assert client.get(path, params={"from_ms": 3, "to_ms": 3}).status_code == 422
+    assert client.get(path, params={"version_id": str(uuid4())}).status_code == 501
+    db.execute.return_value.mappings.return_value = MagicMock()
+    db.execute.return_value.mappings.return_value.all.return_value = [{"anchor_id": None}]
+    assert client.get(path).status_code == 503
+
+
+def test_transcript_pages_and_corrected_text_projection() -> None:
+    content = uuid4()
+    client, db = api()
+    db.scalar.return_value = content
+    line = dict(
+        id=uuid4(),
+        part_no=1,
+        sequence_no=1,
+        start_ms=1,
+        end_ms=1000,
+        precision="SEGMENT",
+        raw_version_id=uuid4(),
+        corrected_version_id=uuid4(),
+        anchor_id=uuid4(),
+        text="校对稿",
+    )
+    page = MagicMock()
+    page.mappings.return_value.all.return_value = [line, dict(line, id=uuid4(), sequence_no=2)]
+    cursor = MagicMock()
+    cursor.one_or_none.return_value = (1, 0)
+    db.execute.side_effect = [cursor, page]
+    response = client.get(
+        f"/contents/{content}/transcript",
+        params={"limit": 1, "from_ms": 30, "to_ms": 450, "part_no": 1, "cursor": str(uuid4())},
+    )
+    assert response.status_code == 200
+    assert response.json()["next_cursor"] == str(line["id"])
+    assert response.json()["items"][0]["text"] == "校对稿"
+    compiled = sql(db)
+    assert "end_ms > 30" in compiled
+    assert "start_ms < 450" in compiled
+    assert "source_anchors.source_version_id = finintel.document_versions.id" in compiled
+    assert "coalesce(document_versions_1.body, finintel.document_versions.body)" in compiled
+
+
+def test_timeline_requires_known_version_and_explicit_gaps() -> None:
+    path = f"/contents/{uuid4()}/timeline"
+    client, db = api()
+    key = uuid4()
+    rows = db.execute.return_value
+    rows.all.return_value = []
+    assert client.get(path).status_code == 404
+    rows.all.return_value = [(key, {}), (uuid4(), {})]
+    assert client.get(path).status_code == 409
+    db.scalars.return_value = MagicMock()
+    db.scalars.return_value.all.return_value = []
+    rows.all.return_value = [(key, {})]
+    assert client.get(path).status_code == 503
+    missing = [{"start_ms": 100, "end_ms": 120, "reason": "断流"}]
+    rows.all.return_value = [(key, {"missing_ranges": missing})]
+    response = client.get(path, params={"version_id": str(key)})
+    assert response.status_code == 200
+    assert response.json()["missing_ranges"] == missing
+    assert key.hex in sql(db).replace("-", "")

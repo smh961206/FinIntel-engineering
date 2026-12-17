@@ -59,6 +59,18 @@ for task_id,state in progress.items():
         assert state['evidence'],task_id
         for evidence in state['evidence']:
             assert (ROOT/evidence).is_file(),(task_id,evidence)
+# 并行开发只能提前进入离线实施，正式验收仍检查原始依赖。
+for task in ts:
+    if 'offline_depends_on' not in task:
+        continue
+    offline=set(task['offline_depends_on'])
+    required_gates=graph[task['id']]
+    assert task['approval']=='offline' and offline<=required_gates,task['id']
+    assert {dep for dep in required_gates if dep.startswith('POC-')}<=offline,task['id']
+    if task['status'] in {'in_progress','passed'}:
+        gates=required_gates if task['status']=='passed' else offline
+        assert all(backlog_status[dep]=='passed' for dep in gates),task['id']
+print('Backlog and progress dependency checks passed')
 refs={a for t in ts for a in t['acceptance']}
 required=set()
 for prefix,n,digits in [('AT',52,3),('UI',35,3),('NFR',7,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',16,2),('SEC',10,2),('DEP',7,2)]:

@@ -287,7 +287,8 @@ tasks:
   - UI-004
   - UI-006
   approval: offline
-  status: not_started
+  offline_depends_on: [POC-01, M0-04]
+  status: in_progress
 - id: M1-03
   title: 实时ASR及校对
   depends_on:
@@ -303,7 +304,8 @@ tasks:
   - FLOW-04
   - UI-008
   approval: offline
-  status: not_started
+  offline_depends_on: [M0-06, POC-04]
+  status: in_progress
 - id: M1-04
   title: 实时增量时间轴与工作台
   depends_on:
@@ -317,7 +319,8 @@ tasks:
   - UI-030
   - AT-005
   approval: offline
-  status: not_started
+  offline_depends_on: [M0-05]
+  status: in_progress
 - id: M2-01
   title: 增量作品及链接采集
   depends_on:

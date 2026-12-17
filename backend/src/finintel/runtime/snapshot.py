@@ -14,11 +14,13 @@ from finintel.collection.creator_query import creator_query
 from finintel.db.models import (
     BudgetPeriod,
     EventCursor,
+    LiveSession,
     Notification,
     Task,
     TaskAttempt,
 )
 from finintel.db.session import Database
+from finintel.live_read import session_query, sessions
 from finintel.runtime.models import BudgetDTO, SnapshotDTO, StorageDTO
 from finintel.runtime.service import ACTIVE_TASK_STATES, TaskView
 
@@ -87,7 +89,12 @@ class SnapshotService:
                     CreatorView.model_validate(row).model_dump(mode="json")
                     for row in (await session.execute(creator_query().order_by("id"))).mappings()
                 ],
-                live_sessions=[],
+                live_sessions=[
+                    item.model_dump(mode="json")
+                    for item in await sessions(
+                        session, session_query().where(LiveSession.state != "CLOSED")
+                    )
+                ],
                 active_tasks=[
                     TaskView(
                         task=task,

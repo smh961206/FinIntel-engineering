@@ -1,3 +1,4 @@
+import { LivePage } from "./pages/LivePage";
 import { CreatorsPage } from "./pages/CreatorsPage";
 import { Navigate, Route, Routes, useParams } from "react-router-dom";
 
@@ -31,25 +32,8 @@ export function AppRouter() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<OverviewPage />} />
-        <Route
-          path="live"
-          element={
-            <PlaceholderPage
-              module="实时直播"
-              description="直播状态、录制控制、逐字稿、时间轴与核验属于 M1，当前正式 API 尚未提供业务数据。"
-            />
-          }
-        />
-        <Route
-          path="live/:sessionId"
-          element={
-            <DetailPlaceholder
-              backTo="/live"
-              module="直播"
-              description="实时工作区与媒体能力尚未接入。"
-            />
-          }
-        />
+        <Route path="live" element={<LivePage />} />
+        <Route path="live/:sessionId" element={<LivePage />} />
         <Route
           path="intelligence"
           element={

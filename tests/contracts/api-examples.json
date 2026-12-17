@@ -1,4 +1,7 @@
 [
+  {"schema":"LiveSessionPage","valid":true,"data":{"items":[],"next_cursor":null}},
+  {"schema":"TranscriptSegmentPage","valid":true,"data":{"items":[],"next_cursor":null}},
+  {"schema":"Timeline","valid":true,"data":{"content_id":"00000000-0000-4000-8000-000000000001","version_id":"00000000-0000-4000-8000-000000000002","entries":[],"missing_ranges":[{"start_ms":6000,"end_ms":7500,"reason":"断流"}]}},
   {"schema":"AccountWrite","valid":true,"data":{"platform":"bilibili","profile_url":"https://space.bilibili.com/123","live_enabled":false,"publication_enabled":true}},
   {"schema":"AccountWrite","valid":false,"data":{"platform":"douyin","profile_url":"https://live.douyin.com/123","live_enabled":true,"publication_enabled":true}},
   {"schema":"AccountWrite","valid":false,"data":{"platform":"douyin","profile_url":"https://www.douyin.com/user/sec-test","room_id":"123","live_enabled":true,"publication_enabled":true}},

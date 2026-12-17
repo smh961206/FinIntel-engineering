@@ -34,6 +34,7 @@ from finintel.auth.platform_api import build_platform_router
 from finintel.auth.service import SessionService
 from finintel.collection.creator_api import build_creator_router
 from finintel.config.models import Role
+from finintel.live_read import build_live_router
 from finintel.runtime.api import install_runtime_exception_handlers, mount_runtime_routes
 from finintel.runtime.bootstrap import (
     require_recovery_marker,
@@ -221,6 +222,10 @@ def create_app(
                 storage=StorageSnapshot(state="not_available_in_m0_04"),
                 validate_connection=validate_sse_session,
                 session_check_seconds=0.5,
+            )
+            application.include_router(
+                build_live_router(active.database, _require_session_dependency),
+                prefix="/api/v1",
             )
             application.include_router(
                 build_creator_router(

@@ -1,0 +1,217 @@
+"""从不可变版本读取逐字稿和时间轴，禁止跨内容拼接。"""
+
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field, ValidationError, model_validator
+from sqlalchemy import Select, and_, func, select, tuple_
+from sqlalchemy.orm import aliased
+
+from finintel.db.models import (
+    Content,
+    Document,
+    DocumentVersion,
+    SourceAnchor,
+    TimelineEntry,
+    TranscriptSegment,
+)
+from finintel.db.session import Database
+
+
+class Line(BaseModel):
+    id: UUID
+    part_no: int
+    sequence_no: int
+    start_ms: int
+    end_ms: int
+    precision: str
+    raw_version_id: UUID
+    corrected_version_id: UUID | None
+    anchor_id: UUID
+    text: str
+
+
+class Lines(BaseModel):
+    items: list[Line]
+    next_cursor: str | None
+
+
+class Topic(BaseModel):
+    entry_key: UUID
+    position: int
+    heading: str
+    summary: str
+    state: str
+    part_no: int | None
+    start_ms: int | None
+    end_ms: int | None
+    anchor_ids: list[UUID]
+
+
+class MissingRange(BaseModel):
+    start_ms: int = Field(ge=0)
+    end_ms: int
+    reason: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def valid_range(self) -> "MissingRange":
+        if self.end_ms <= self.start_ms:
+            raise ValueError("时间缺口无效")
+        return self
+
+
+class Timeline(BaseModel):
+    version_id: UUID
+    content_id: UUID
+    entries: list[Topic]
+    missing_ranges: list[MissingRange]
+
+
+def line_query(content_id: UUID) -> Select[*tuple[Any, ...]]:
+    segment = TranscriptSegment
+    corrected = aliased(Document)
+    version = aliased(DocumentVersion)
+    # 锚点必须来自同一原始版本、同一分片，无法定位时由调用方报告缺失。
+    anchor = (
+        select(SourceAnchor.id)
+        .where(
+            SourceAnchor.source_version_id == DocumentVersion.id,
+            SourceAnchor.part_no == segment.part_no,
+            SourceAnchor.start_ms == segment.start_ms,
+            SourceAnchor.end_ms == segment.end_ms,
+        )
+        .order_by(SourceAnchor.id)
+        .limit(1)
+        .correlate(segment, DocumentVersion)
+        .scalar_subquery()
+    )
+    return (
+        select(
+            segment.id,
+            segment.part_no,
+            segment.sequence_no,
+            segment.start_ms,
+            segment.end_ms,
+            segment.precision,
+            DocumentVersion.id.label("raw_version_id"),
+            version.id.label("corrected_version_id"),
+            anchor.label("anchor_id"),
+            func.coalesce(version.body, DocumentVersion.body).label("text"),
+        )
+        .select_from(segment)
+        .outerjoin(
+            Document,
+            and_(
+                Document.id == segment.raw_document_id,
+                Document.content_id == content_id,
+                Document.kind == "raw_asr",
+            ),
+        )
+        .outerjoin(DocumentVersion, DocumentVersion.id == Document.current_version_id)
+        .outerjoin(
+            corrected,
+            and_(
+                corrected.id == segment.corrected_document_id,
+                corrected.content_id == content_id,
+                corrected.kind == "transcript",
+            ),
+        )
+        .outerjoin(version, version.id == corrected.current_version_id)
+        .where(segment.content_id == content_id)
+        .order_by(segment.part_no, segment.sequence_no)
+    )
+
+
+def mount_documents(router: APIRouter, database: Database) -> None:
+    @router.get("/contents/{content_id}/transcript", operation_id="getTranscriptSegments")
+    async def transcript(
+        content_id: UUID,
+        version_id: UUID | None = None,
+        part_no: Annotated[int | None, Query(ge=0)] = None,
+        from_ms: Annotated[int | None, Query(ge=0)] = None,
+        to_ms: Annotated[int | None, Query(ge=0)] = None,
+        cursor: UUID | None = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    ) -> Lines:
+        if version_id is not None:
+            raise HTTPException(501, "尚未接入逐字稿历史版本清单")
+        if from_ms is not None and to_ms is not None and from_ms >= to_ms:
+            raise HTTPException(422, "时间范围无效")
+        query = line_query(content_id)
+        segment = TranscriptSegment
+        if part_no is not None:
+            query = query.where(segment.part_no == part_no)
+        if from_ms is not None:
+            query = query.where(segment.end_ms > from_ms)
+        if to_ms is not None:
+            query = query.where(segment.start_ms < to_ms)
+        async with database.session() as db:
+            if not await db.scalar(select(Content.id).where(Content.id == content_id)):
+                raise HTTPException(404, "内容不存在")
+            if cursor:
+                key = (
+                    await db.execute(
+                        select(segment.part_no, segment.sequence_no).where(
+                            segment.content_id == content_id, segment.id == cursor
+                        )
+                    )
+                ).one_or_none()
+                if key is None:
+                    raise HTTPException(422, "逐字稿游标无效")
+                query = query.where(tuple_(segment.part_no, segment.sequence_no) > tuple(key))
+            rows = (await db.execute(query.limit(limit + 1))).mappings().all()
+        try:
+            items = [Line.model_validate(row) for row in rows[:limit]]
+        except ValidationError as exc:
+            raise HTTPException(503, "原始稿或证据锚点缺失") from exc
+        return Lines(items=items, next_cursor=str(items[-1].id) if len(rows) > limit else None)
+
+    @router.get("/contents/{content_id}/timeline", operation_id="getTimeline")
+    async def timeline(content_id: UUID, version_id: UUID | None = None) -> Timeline:
+        query = (
+            select(DocumentVersion.id, DocumentVersion.payload)
+            .join(Document, Document.id == DocumentVersion.document_id)
+            .where(
+                Document.content_id == content_id,
+                Document.kind == "timeline",
+                DocumentVersion.id == (version_id or Document.current_version_id),
+            )
+        )
+        async with database.session() as db:
+            versions = (await db.execute(query.limit(2))).all()
+            if not versions:
+                raise HTTPException(404, "时间轴版本不存在")
+            if len(versions) != 1:
+                raise HTTPException(409, "存在多个时间轴，请指定版本")
+            key, payload = versions[0]
+            entries = (
+                await db.scalars(
+                    select(TimelineEntry)
+                    .where(TimelineEntry.timeline_version_id == key)
+                    .order_by(TimelineEntry.position)
+                )
+            ).all()
+            topics = [
+                Topic(
+                    entry_key=e.entry_key,
+                    position=e.position,
+                    heading=e.heading,
+                    summary=e.summary,
+                    state=e.state,
+                    part_no=e.part_no,
+                    start_ms=e.start_ms,
+                    end_ms=e.end_ms,
+                    anchor_ids=[e.anchor_id] if e.anchor_id else [],
+                )
+                for e in entries
+            ]
+        try:
+            return Timeline(
+                version_id=key,
+                content_id=content_id,
+                entries=topics,
+                missing_ranges=payload["missing_ranges"],
+            )
+        except (KeyError, ValidationError) as exc:
+            raise HTTPException(503, "时间轴缺口信息不可用") from exc

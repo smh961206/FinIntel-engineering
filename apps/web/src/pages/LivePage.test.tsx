@@ -1,0 +1,146 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { expect, it } from "vitest";
+
+import { App } from "../App";
+import type { ApiSchemas } from "../api/client";
+import { server } from "../test/server";
+
+const session: ApiSchemas["LiveSession"] = {
+  id: "abdcbabc-7360-4619-9c25-6cb25dd355f2",
+  creator_id: "63438284-fbd9-4583-b548-efc9a184a34a",
+  content_id: "05ee4cf3-1f85-40ce-abee-7d14ee0fa0e4",
+  platform: "bilibili",
+  platform_state: "UNKNOWN",
+  session_state: "ACTIVE",
+  recording_state: "RECONNECT_WAIT",
+  ai_state: "RUNNING",
+  started_at: null,
+  ended_at: null,
+  recorded_ms: 30999,
+  lag_ms: null,
+  revision: 3,
+  detected_at: "2026-12-17T00:00:00Z",
+};
+const first: ApiSchemas["TranscriptSegment"] = {
+  id: "d30e71ee-ca11-47ef-be1e-667f94ab8999",
+  part_no: 1,
+  sequence_no: 0,
+  start_ms: 0,
+  end_ms: 30100,
+  precision: "SEGMENT",
+  raw_version_id: "04ca9466-0eeb-4b03-873a-88a2a540b538",
+  corrected_version_id: null,
+  anchor_id: "ed4878e3-4534-4fb7-a13f-bf8359b8ec66",
+  text: "第一段已加载",
+};
+const timeline: ApiSchemas["Timeline"] = {
+  content_id: session.content_id,
+  version_id: "08caf51d-e8b5-40af-82f4-2946c9abc204",
+  entries: [
+    {
+      entry_key: "412f728a-fcac-4b50-a9a8-2c1e3e130f69",
+      position: 0,
+      heading: "本周回顾",
+      summary: "行业动态",
+      state: "OPEN",
+      part_no: 1,
+      start_ms: 0,
+      end_ms: 30100,
+      anchor_ids: [first.anchor_id],
+    },
+  ],
+  missing_ranges: [],
+};
+const directory = "*/api/v1/live-sessions";
+const content = "*/api/v1/contents/" + session.content_id;
+const detail = http.get(directory + "/" + session.id, () => HttpResponse.json(session));
+const missing = () =>
+  HttpResponse.json(
+    {
+      type: "about:blank",
+      title: "暂时未找到",
+      code: "NOT_FOUND",
+      status: 404,
+      request_id: "live-test",
+      retryable: false,
+    },
+    { status: 404 },
+  );
+
+it("会话翻页后进入详情，时间轴失败仍能读稿，单独重试后可定位", async () => {
+  const user = userEvent.setup();
+  let ready = false;
+  let transcriptCount = 0;
+  server.use(
+    http.get(directory, ({ request }) =>
+      new URL(request.url).searchParams.get("cursor") === "sessions-2"
+        ? HttpResponse.json({ items: [session], next_cursor: null })
+        : HttpResponse.json({
+            items: [{ ...session, id: "be2a7d15-1767-454d-a0bb-b90534c26380" }],
+            next_cursor: "sessions-2",
+          }),
+    ),
+    detail,
+    http.get(content + "/transcript", () => {
+      transcriptCount++;
+      return HttpResponse.json({ items: [first], next_cursor: null });
+    }),
+    http.get(content + "/timeline", () => (ready ? HttpResponse.json(timeline) : missing())),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "加载更多会话" }));
+  const link = await screen.findByRole("link", { name: /abdcbabc/ });
+  expect(screen.getByRole("link", { name: /be2a7d15/ })).toBeVisible();
+  await user.click(link);
+  expect(await screen.findByText(first.text)).toBeVisible();
+  expect(window.location.pathname).toBe("/live/" + session.id);
+  expect(screen.getByText("平台 未知")).toBeVisible();
+  expect(screen.getByText("延迟 未知")).toBeVisible();
+  const retry = await screen.findByRole("button", { name: "重试时间轴" });
+  ready = true;
+  await user.click(retry);
+  await user.click(await screen.findByRole("button", { name: /本周回顾/ }));
+  expect(screen.getByRole("article")).toHaveAttribute("aria-current", "true");
+  expect(transcriptCount).toBe(1);
+});
+
+it("逐字稿续页失败保留已读数据和时间轴，重试使用相同游标并去重", async () => {
+  const user = userEvent.setup();
+  const cursors: (string | null)[] = [];
+  let ready = false;
+  server.use(
+    detail,
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(content + "/transcript", ({ request }) => {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      cursors.push(cursor);
+      if (!cursor) return HttpResponse.json({ items: [first], next_cursor: "segments-2" });
+      if (!ready) return missing();
+      const second = {
+        ...first,
+        id: "d1540298-6e01-4ec1-ba9c-64a6e4725d66",
+        anchor_id: "972ce79c-1699-4617-b872-372d4a132af2",
+        sequence_no: 1,
+        start_ms: 30100,
+        end_ms: 30999,
+        text: "尾段",
+      };
+      return HttpResponse.json({ items: [first, second], next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "加载更多逐字稿" }));
+  const retry = await screen.findByRole("button", { name: "重试逐字稿" });
+  expect(screen.getByText(first.text)).toBeVisible();
+  expect(screen.getByText("本周回顾")).toBeVisible();
+  ready = true;
+  await user.click(retry);
+  expect(await screen.findByText("尾段")).toBeVisible();
+  expect(screen.getAllByRole("article")).toHaveLength(2);
+  expect(cursors).toEqual([null, "segments-2", "segments-2"]);
+  expect(screen.queryByRole("button", { name: "加载更多逐字稿" })).not.toBeInTheDocument();
+});

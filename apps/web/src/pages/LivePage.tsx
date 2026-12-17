@@ -1,0 +1,181 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { Link, useParams } from "react-router-dom";
+import type { ApiSchemas } from "../api/client";
+import { getLive, getTimeline, getTranscript, listLive } from "../api/live";
+import { DetailBackLink } from "../components/DetailPageHeader";
+import { PageHeader } from "../components/PageHeader";
+import { PlatformLogo } from "../components/PlatformLogo";
+import { EmptyState, ErrorState, LoadingState } from "../components/states";
+import { Button } from "../components/ui/button";
+import { formatBeijingTime } from "../lib/utils";
+import { LiveWorkbench } from "./live/LiveWorkbench";
+
+type Session = ApiSchemas["LiveSession"];
+const labels: Record<string, string> = {
+  LIVE: "直播中",
+  OFFLINE: "未开播",
+  UNKNOWN: "未知",
+  ACTIVE: "进行中",
+  SUSPECT_END: "等待下播确认",
+  CLOSED: "已结束",
+  FINALIZING: "收尾中",
+  INTERRUPTED: "中断",
+  STARTING: "启动中",
+  RECORDING: "录制中",
+  RECONNECT_WAIT: "等待重连",
+  STOPPED: "已停止",
+  FAILED: "失败",
+  RUNNING: "处理中",
+  SUCCESS: "已完成",
+};
+
+function SessionInfo({ session: s }: { session: Session }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm text-secondary">
+      <PlatformLogo platform={s.platform} />
+      <div className="mr-auto">
+        <div className="font-semibold text-ink">
+          {s.platform === "bilibili" ? "B站" : "抖音"} · #{s.id.slice(0, 8)}
+        </div>
+        {formatBeijingTime(s.started_at ?? s.detected_at)} {s.started_at ? "开播" : "发现"}
+      </div>
+      <span>平台 {labels[s.platform_state]}</span>
+      <span>会话 {labels[s.session_state] ?? s.session_state}</span>
+      <span>
+        录制 {labels[s.recording_state] ?? s.recording_state} · {Math.floor(s.recorded_ms / 1000)}{" "}
+        秒
+      </span>
+      <span>AI {labels[s.ai_state] ?? s.ai_state}</span>
+      <span>延迟 {s.lag_ms === null ? "未知" : (s.lag_ms / 1000).toFixed(1) + " 秒"}</span>
+    </div>
+  );
+}
+
+function Failure({ name, retry }: { name: string; retry: () => void }) {
+  return (
+    <div role="alert" className="flex items-center gap-2 text-sm text-danger">
+      {name}读取失败
+      <Button variant="ghost" size="compact" onClick={retry}>
+        重试{name}
+      </Button>
+    </div>
+  );
+}
+
+function Documents({ session }: { session: Session }) {
+  const id = session.content_id;
+  const transcript = useInfiniteQuery({
+    queryKey: ["documents", id, "transcript"],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => getTranscript(id, pageParam, signal),
+    getNextPageParam: (page) => page.next_cursor,
+  });
+  const timeline = useQuery({
+    queryKey: ["documents", id, "timeline"],
+    queryFn: ({ signal }) => getTimeline(id, signal),
+  });
+  const rows = transcript.data?.pages.flatMap((p) => p.items) ?? [];
+  return (
+    <>
+      {transcript.isError && (
+        <Failure
+          name="逐字稿"
+          retry={() =>
+            void (transcript.isFetchNextPageError
+              ? transcript.fetchNextPage()
+              : transcript.refetch())
+          }
+        />
+      )}
+      {timeline.isError && <Failure name="时间轴" retry={() => void timeline.refetch()} />}
+      {(transcript.isPending || timeline.isPending) && <p role="status">正在读取直播资料…</p>}
+      {(transcript.data || timeline.data) && (
+        <LiveWorkbench
+          key={session.id}
+          session={session}
+          segments={rows}
+          timeline={timeline.data}
+          hasMore={transcript.hasNextPage}
+        />
+      )}
+      {transcript.hasNextPage && (
+        <Button disabled={transcript.isFetching} onClick={() => void transcript.fetchNextPage()}>
+          加载更多逐字稿
+        </Button>
+      )}
+    </>
+  );
+}
+
+function Detail({ id }: { id: string }) {
+  const detail = useQuery({
+    queryKey: ["live", "detail", id],
+    queryFn: ({ signal }) => getLive(id, signal),
+  });
+  return (
+    <>
+      <DetailBackLink to="/live" />
+      <PageHeader description="会话、录制和 AI 处理状态独立更新。" />
+      {detail.isPending && <LoadingState />}
+      {detail.isError && <Failure name="直播会话" retry={() => void detail.refetch()} />}
+      {detail.data && (
+        <>
+          <div className="surface-panel p-4">
+            <SessionInfo session={detail.data} />
+          </div>
+          <Documents session={detail.data} />
+        </>
+      )}
+    </>
+  );
+}
+
+function Directory() {
+  const list = useInfiniteQuery({
+    queryKey: ["live", "list"],
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => listLive(pageParam, signal),
+    getNextPageParam: (page) => page.next_cursor,
+  });
+  const rows = list.data?.pages.flatMap((page) => page.items) ?? [];
+  return (
+    <>
+      <PageHeader description="按发现时间查看直播会话，选择一场查看逐字稿和时间轴。">
+        <Button variant="secondary" disabled={list.isFetching} onClick={() => void list.refetch()}>
+          刷新会话
+        </Button>
+      </PageHeader>
+      {list.isPending && <LoadingState />}
+      {list.isError && (
+        <ErrorState
+          description="暂时无法读取会话，请检查服务连接。"
+          onRetry={() => void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
+        />
+      )}
+      {list.isSuccess && !rows.length && (
+        <EmptyState title="暂无直播会话" description="发现直播并创建会话后，会在这里显示。" />
+      )}
+      {rows.map((s) => (
+        <Link
+          className="surface-panel block p-4 hover:border-accent"
+          key={s.id}
+          to={"/live/" + s.id}
+        >
+          <SessionInfo session={s} />
+        </Link>
+      ))}
+      {list.hasNextPage && (
+        <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
+          加载更多会话
+        </Button>
+      )}
+    </>
+  );
+}
+
+export function LivePage() {
+  const { sessionId } = useParams();
+  return (
+    <section className="space-y-4">{sessionId ? <Detail id={sessionId} /> : <Directory />}</section>
+  );
+}

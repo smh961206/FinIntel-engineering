@@ -2503,8 +2503,12 @@ tasks:
         - 用户暂无独立测试身份，真实过期重登保留待验，不撤销主账号
         - 抖音本人操作官方验证页已完成离线方案审查（docs/adr/ADR-049.md 提案），宿主双进程离线回收通过，容器缺少隔离显示与输入通道，正式授权仍阻塞，现有安全限制不变，真实跨进程复用未验
   M1-02:
-    status: not_started
-    evidence: []
+    status: in_progress
+    evidence:
+      - docs/development/M1-02/README.md
+      - docs/development/M1-parallel.md
+    scope: 会话归约、断流缺口、TS 解码、本地合成媒体与会话查询
+    remaining: 正式监管进程、租约与重启恢复、有界磁盘 Spool、平台取流守卫、播放器
     requirement_documents:
       - docs/adr/ADR-016.md
       - docs/adr/ADR-025.md
@@ -2513,11 +2517,19 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
-    status: not_started
-    evidence: []
+    status: in_progress
+    evidence:
+      - docs/development/M1-03/offline.md
+      - docs/development/M1-parallel.md
+    scope: 接收实际样本计数、Fake ASR、乱序水位与缺口、内存版本保护
+    remaining: 持久任务与版本、费用事务、模型校对、真实时效
   M1-04:
-    status: not_started
-    evidence: []
+    status: in_progress
+    evidence:
+      - docs/development/M1-04/workbench.md
+      - docs/development/M1-parallel.md
+    scope: 会话列表与详情、逐字稿和时间轴查询、回看与检索、事件缓存刷新
+    remaining: PT-003、版本操作、真实 SSE 重连、媒体回放、下播报告及索引
   M2-01:
     status: not_started
     evidence: []

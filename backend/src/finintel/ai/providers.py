@@ -516,10 +516,32 @@ class FakeProvider:
             },
         )
 
+    def estimate_asr(self, request: ASRRequest) -> ProviderEstimate:
+        if self.settings.unknown_price:
+            raise ProviderPriceUnknown("fake provider price is intentionally unknown")
+        return ProviderEstimate(
+            amount=self.settings.unit_cost,
+            currency=self.settings.currency,
+            simulated=True,
+            pricing_snapshot={
+                "provider": "fake",
+                "pricing_version": "fake-v1",
+                "unit_cost_per_request": str(self.settings.unit_cost),
+                "billing_mode": "fake_simulated",
+                "real_supplier_spend": False,
+            },
+        )
+
     async def transcribe(self, request: ASRRequest) -> ASRResponse:
         await self._fault_or_delay(request.timeout_seconds)
         text = str(request.metadata.get("fake_text", "确定性转写"))
-        duration = Decimal(str(request.metadata.get("fake_duration_seconds", "30")))
+        samples = request.metadata.get("sample_count")
+        if samples is not None:
+            if type(samples) is not int or samples <= 0:
+                raise ValueError("音频样本数无效")
+            duration = Decimal(samples) / 16000
+        else:
+            duration = Decimal(str(request.metadata.get("fake_duration_seconds", "30")))
         return ASRResponse(
             text=text,
             duration_seconds=duration,
