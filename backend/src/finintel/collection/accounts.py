@@ -6,9 +6,11 @@ from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
+from finintel.collection.binding import Bind, Refresh, StaleBinding
 from finintel.collection.rooms import (
     Observation,
     bilibili_room,
@@ -16,15 +18,19 @@ from finintel.collection.rooms import (
     douyin_reflow,
     douyin_status,
 )
-from finintel.db.models import AuditLog, Creator, LiveSession, PlatformAccount
+from finintel.db.models import AuditLog, Creator, LiveSession, PlatformAccount, ResourceRevision
 from finintel.db.session import Database
+from finintel.runtime.events import DomainEventWriter
+from finintel.runtime.models import EventTopic
 
 
 class ProfileAdapter(Protocol):
     async def user_id(self, platform: Platform, external_uid: str, state: bytes) -> str: ...
     async def bilibili_room(self, mid: str, state: bytes) -> dict[str, object]: ...
     async def douyin_status(self, uid: str, state: bytes) -> dict[str, object]: ...
-    async def douyin_reflow(self, room_id: str, state: bytes) -> dict[str, object]: ...
+    async def douyin_reflow(
+        self, room_id: str, sec_uid: str, state: bytes
+    ) -> dict[str, object]: ...
 
 
 def profile_id(platform: Platform, url: str) -> str:
@@ -52,12 +58,24 @@ class AccountStore:
             db.add(creator)
             await db.flush()
             db.add(AuditLog(actor="local", operation="creator.created", object_id=creator.id))
+            await notify_creator(db, creator.id)
             return creator.id
 
     async def attach(
-        self, creator_id: UUID, platform: Platform, url: str, *, live: bool, publications: bool
+        self,
+        creator_id: UUID,
+        platform: Platform,
+        url: str,
+        *,
+        live: bool,
+        publications: bool,
+        command: Bind | None = None,
     ) -> UUID:
         external = profile_id(platform, url)
+        async with self._db.session() as db:
+            creator = await db.get(Creator, creator_id)
+            if not creator or not creator.active or creator.archived_at:
+                raise LookupError("博主不存在或已停用")
         lease = await self._sessions.acquire(platform)
         uid = await self._sessions.request(
             platform, lease, lambda state: self._adapter.user_id(platform, external, state)
@@ -68,6 +86,8 @@ class AccountStore:
             creator = await db.get(Creator, creator_id, with_for_update=True)
             if not creator or not creator.active or creator.archived_at:
                 raise LookupError("博主不存在或已停用")
+            if live:
+                await check_sealed(db, creator_id)
             account = PlatformAccount(
                 creator_id=creator_id,
                 platform=platform,
@@ -79,12 +99,17 @@ class AccountStore:
             db.add(account)
             await db.flush()
             db.add(AuditLog(actor="local", operation="account.created", object_id=account.id))
+            if command:
+                command.record(db, account)
+            await bump_creator(db, creator_id)
             account_id = account.id
         # 账号先单独提交。房间缺失或状态异常不回滚身份。
         await self.refresh(account_id, 0)
         return account_id
 
-    async def refresh(self, account_id: UUID, revision: int) -> Observation:
+    async def refresh(
+        self, account_id: UUID, revision: int, command: Refresh | None = None
+    ) -> Observation:
         async with self._db.session() as db:
             account = await db.scalar(
                 select(PlatformAccount)
@@ -93,8 +118,10 @@ class AccountStore:
                     PlatformAccount.id == account_id, Creator.active, Creator.archived_at.is_(None)
                 )
             )
-            if not account or account.room_binding_revision != revision:
-                raise ValueError("账号不存在或版本冲突")
+            if not account:
+                raise LookupError("账号不存在或已停用")
+            if account.room_binding_revision != revision:
+                raise StaleBinding("账号版本冲突")
         platform: Platform
         if account.platform == "douyin":
             platform = "douyin"
@@ -119,7 +146,9 @@ class AccountStore:
                 if result.provider_room_id:
                     room = result.provider_room_id
                     data = await self._sessions.request(
-                        platform, lease, lambda state: self._adapter.douyin_reflow(room, state)
+                        platform,
+                        lease,
+                        lambda state: self._adapter.douyin_reflow(room, external, state),
                     )
                     result = douyin_reflow(data, external, room)
             else:
@@ -146,7 +175,7 @@ class AccountStore:
                 .with_for_update()
             )
             if not row:
-                raise ValueError("账号版本冲突")
+                raise StaleBinding("账号版本冲突")
             if result.binding:
                 if platform == "bilibili":
                     row.room_id = result.binding
@@ -175,38 +204,80 @@ class AccountStore:
                     },
                 )
             )
+            if command:
+                command.record(db, row, status=result.status)
+            await notify_creator(db, row.creator_id)
         return result
 
     async def select_live(self, creator_id: UUID, account_id: UUID | None) -> None:
         async with self._db.session() as db, db.begin():
             if not await db.get(Creator, creator_id, with_for_update=True):
                 raise LookupError("博主不存在")
-            if await db.scalar(
-                select(LiveSession.id).where(
-                    LiveSession.creator_id == creator_id,
-                    LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
-                )
-            ):
-                raise ValueError("请先完成当前直播封存")
-            await db.execute(
-                update(PlatformAccount)
-                .where(PlatformAccount.creator_id == creator_id, PlatformAccount.live_enabled)
-                .values(
-                    live_enabled=False,
-                    room_binding_revision=PlatformAccount.room_binding_revision + 1,
-                )
-            )
-            if account_id is not None:
-                row = await db.get(PlatformAccount, account_id, with_for_update=True)
-                if not row or row.creator_id != creator_id:
-                    raise LookupError("账号不属于当前博主")
-                row.live_enabled = True
-                row.room_binding_revision += 1
-            db.add(
-                AuditLog(
-                    actor="local",
-                    operation="creator.live_platform",
-                    object_id=creator_id,
-                    changes={"account_id": str(account_id) if account_id else None},
-                )
-            )
+            await change_live(db, creator_id, account_id)
+
+
+async def notify_creator(db: AsyncSession, creator_id: UUID) -> None:
+    await DomainEventWriter().append(
+        db,
+        topic=EventTopic.CREATOR_UPDATED,
+        object_id=creator_id,
+        payload={"resource_id": creator_id},
+    )
+
+
+async def bump_creator(db: AsyncSession, creator_id: UUID) -> None:
+    # 调用者已经持有博主行锁，旧档案没有版本行时视为版本 0。
+    version = await db.get(ResourceRevision, ("creator", str(creator_id)))
+    if version is None:
+        db.add(ResourceRevision(resource_type="creator", resource_key=str(creator_id), revision=1))
+    else:
+        version.revision += 1
+        version.updated_at = datetime.now(UTC)
+    await db.flush()
+    await notify_creator(db, creator_id)
+
+
+async def check_sealed(db: AsyncSession, creator_id: UUID) -> None:
+    if await db.scalar(
+        select(LiveSession.id).where(
+            LiveSession.creator_id == creator_id,
+            LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
+        )
+    ):
+        raise ValueError("请先完成当前直播封存")
+
+
+async def change_live(db: AsyncSession, creator_id: UUID, account_id: UUID | None) -> None:
+    """持有博主行锁时执行，账号归属校验先于旧平台停用。"""
+    await check_sealed(db, creator_id)
+    row = None
+    if account_id is not None:
+        row = await db.scalar(
+            select(PlatformAccount)
+            .where(PlatformAccount.id == account_id, PlatformAccount.creator_id == creator_id)
+            .with_for_update()
+        )
+        if not row:
+            raise LookupError("账号不属于当前博主")
+        if row.live_enabled:
+            return
+    await db.execute(
+        update(PlatformAccount)
+        .where(PlatformAccount.creator_id == creator_id, PlatformAccount.live_enabled)
+        .values(
+            live_enabled=False,
+            room_binding_revision=PlatformAccount.room_binding_revision + 1,
+        )
+    )
+    if row is not None:
+        row.live_enabled = True
+        row.room_binding_revision += 1
+    await bump_creator(db, creator_id)
+    db.add(
+        AuditLog(
+            actor="local",
+            operation="creator.live_platform",
+            object_id=creator_id,
+            changes={"account_id": str(account_id) if account_id else None},
+        )
+    )

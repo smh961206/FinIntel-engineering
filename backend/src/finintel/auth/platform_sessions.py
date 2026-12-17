@@ -11,6 +11,7 @@ from uuid import UUID
 
 from sqlalchemy import text
 
+from finintel.auth.nickname import VerifiedNickname
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
 from finintel.db.session import Database
 from finintel.secret_store.crypto import CredentialDecryptionError
@@ -24,11 +25,17 @@ class Verdict(StrEnum):
 
 
 class IdentityAdapter(Protocol):
-    async def verify(self, platform: Platform, storage_state: bytes) -> Verdict: ...
+    async def verify(
+        self, platform: Platform, storage_state: bytes
+    ) -> Verdict | VerifiedNickname: ...
 
 
 class SessionBlocked(RuntimeError):
     """只携带安全状态码，禁止透传平台错误与凭据。"""
+
+    def __init__(self, code: str, *, platform: Platform | None = None):
+        super().__init__(code)
+        self.platform = platform
 
     @property
     def requires_scan(self) -> bool:
@@ -92,13 +99,17 @@ class PlatformSessions:
         }
         self._leases: dict[Platform, SessionLease] = {}
 
-    async def verify(self, platform: Platform, state: bytes) -> Verdict:
+    async def verify(
+        self, platform: Platform, state: bytes
+    ) -> tuple[Verdict, VerifiedNickname | None]:
         try:
             async with asyncio.timeout(20):
                 result = await self._adapter.verify(platform, state)
         except OSError:
-            return Verdict.UNKNOWN
-        return result if isinstance(result, Verdict) else Verdict.UNKNOWN
+            return Verdict.UNKNOWN, None
+        if isinstance(result, VerifiedNickname):
+            return Verdict.VALID, result
+        return (result if isinstance(result, Verdict) else Verdict.UNKNOWN), None
 
     async def recheck_all(self) -> None:
         async def check(platform: Platform) -> None:
@@ -122,16 +133,16 @@ class PlatformSessions:
                 return cached
             self._leases.pop(platform, None)
             if record is None:
-                raise SessionBlocked("MISSING")
+                raise SessionBlocked("MISSING", platform=platform)
             if record.state in {"REVOKED", "EXPIRED"}:
-                raise SessionBlocked(record.state)
+                raise SessionBlocked(record.state, platform=platform)
             try:
                 state = self.store.decrypt(record)
             except CredentialDecryptionError:
                 if not await self.store.record_check(record, "UNREADABLE"):
-                    raise SessionBlocked("STALE") from None
-                raise SessionBlocked("UNREADABLE") from None
-            verdict = await self.verify(platform, state)
+                    raise SessionBlocked("STALE", platform=platform) from None
+                raise SessionBlocked("UNREADABLE", platform=platform) from None
+            verdict, nickname = await self.verify(platform, state)
             if not await self.store.record_check(
                 record,
                 "VALID"
@@ -139,10 +150,11 @@ class PlatformSessions:
                 else "EXPIRED"
                 if verdict is Verdict.EXPIRED
                 else "UNKNOWN",
+                nickname=nickname,
             ):
-                raise SessionBlocked("STALE")
+                raise SessionBlocked("STALE", platform=platform)
             if verdict is not Verdict.VALID:
-                raise SessionBlocked(verdict.value)
+                raise SessionBlocked(verdict.value, platform=platform)
             now = self._clock()
             lease = SessionLease(
                 platform,
@@ -154,6 +166,9 @@ class PlatformSessions:
             self._leases[platform] = lease
             return lease
 
+    def current(self, lease: SessionLease, record: ActiveCredential) -> bool:
+        return self._leases.get(lease.platform) is lease and lease.matches(record, self._clock())
+
     async def request[T](
         self, platform: Platform, lease: SessionLease, operation: Callable[[bytes], Awaitable[T]]
     ) -> T:
@@ -164,12 +179,12 @@ class PlatformSessions:
             or record is None
             or not lease.matches(record, self._clock())
         ):
-            raise SessionBlocked("STALE")
+            raise SessionBlocked("STALE", platform=platform)
         try:
             state = self.store.decrypt(record)
         except CredentialDecryptionError:
             self.invalidate(lease)
-            raise SessionBlocked("UNREADABLE") from None
+            raise SessionBlocked("UNREADABLE", platform=platform) from None
         try:
             return await operation(state)
         except SessionBlocked:

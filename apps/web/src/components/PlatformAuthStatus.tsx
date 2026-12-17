@@ -1,13 +1,15 @@
+import { usePlatformAuthPanel } from "./platformAuthContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
+  ChevronUp,
   LoaderCircle,
   QrCode,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment } from "react";
 
 import {
   listCredentials,
@@ -21,6 +23,7 @@ import {
 import { queryKeys } from "../api/queryKeys";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
+import { PlatformLogo } from "./PlatformLogo";
 import { AuthorizationActions } from "./AuthorizationActions";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -31,10 +34,22 @@ const platformNames: Record<CredentialPlatform, string> = {
   bilibili: "B站",
   douyin: "抖音",
 };
-const platformMarks: Record<CredentialPlatform, string> = {
-  bilibili: "B",
-  douyin: "抖",
-};
+function accountLabel({ state, display_name }: Credential, fakeMode: boolean) {
+  switch (state) {
+    case "valid":
+      return display_name && (fakeMode || /^[^\s*]?\*{3}[^\s*]?$/u.test(display_name))
+        ? display_name
+        : "已登录，账号信息未获取";
+    case "expired":
+      return "登录已失效";
+    case "missing":
+    case "revoked":
+      return "尚未登录";
+    case "unknown":
+    case "unreadable":
+      return "登录状态待确认";
+  }
+}
 
 const stateMeta: Record<
   CredentialState,
@@ -189,7 +204,9 @@ export function PlatformAuthStatus({
 }) {
   const queryClient = useQueryClient();
   const { csrfToken } = useSession();
-  const [open, setOpen] = useState(false);
+  const { panel, setPanel } = usePlatformAuthPanel();
+  const open = panel !== null;
+  const orderedPlatforms = panel === "douyin" ? [...platformOrder].reverse() : platformOrder;
   const credentialsQuery = useQuery({
     queryKey: fakeMode ? queryKeys.credentials : [...queryKeys.credentials, "platform"],
     queryFn: ({ signal }) => (fakeMode ? listFakeCredentials(signal) : listCredentials(signal)),
@@ -237,31 +254,28 @@ export function PlatformAuthStatus({
     <>
       <button
         type="button"
-        className={cn(
-          "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] border px-2.5 text-xs transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.98] focus-visible:outline-offset-0",
-          serviceReady && needsAttention
-            ? "border-warning/25 bg-warning/5 text-secondary hover:bg-warning/10"
-            : "border-border bg-surface-muted/60 text-secondary hover:bg-surface-muted",
-        )}
-        aria-label={summary}
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-secondary transition-colors hover:bg-surface-muted focus-visible:outline-offset-0 aria-expanded:bg-surface-muted sm:gap-2"
+        title={summary}
+        aria-label={fakeMode ? "模拟" + summary : summary}
         aria-haspopup="dialog"
         aria-expanded={open}
         data-testid="platform-auth-trigger"
-        onClick={() => setOpen(true)}
+        onClick={() => setPanel("all")}
       >
+        {fakeMode ? <span className="text-warning">模拟</span> : null}
         {!serviceReady || loading ? (
           <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-muted" />
         ) : needsAttention ? (
-          <ShieldAlert aria-hidden="true" className="size-4 text-warning" />
+          <ShieldAlert aria-hidden="true" className="size-4 text-warning sm:hidden" />
         ) : (
           <ShieldCheck
             aria-hidden="true"
-            className={cn("size-4", !failed ? "text-success" : "text-muted")}
+            className={cn("size-4 sm:hidden", !failed ? "text-success" : "text-muted")}
           />
         )}
 
         {serviceReady && credentials.length > 0 ? (
-          <span className="hidden items-center gap-1.5 sm:flex">
+          <span className="hidden items-center gap-3 sm:flex">
             {platformOrder.map((platform, index) => {
               const credential = credentialFor(platform);
               if (credential === undefined) {
@@ -272,12 +286,14 @@ export function PlatformAuthStatus({
                 <Fragment key={platform}>
                   {index > 0 ? <span aria-hidden="true" className="h-3.5 w-px bg-border" /> : null}
                   <span className="inline-flex items-center gap-1.5">
-                    <span aria-hidden="true" className={cn("size-1.5 rounded-full", meta.dot)} />
-                    <span>{platformNames[platform]}</span>
+                    <PlatformLogo platform={platform} compact />
+                    <span className="font-medium text-ink">{platformNames[platform]}</span>
                     <span
                       className={cn(
-                        "hidden text-[11px] md:inline",
-                        credential.state === "valid" ? "text-muted" : "font-medium text-warning",
+                        "rounded px-1.5 py-0.5 text-[11px] font-medium",
+                        credential.state === "valid"
+                          ? "bg-success/10 text-success"
+                          : "bg-warning/10 text-warning",
                       )}
                     >
                       {meta.label}
@@ -291,6 +307,7 @@ export function PlatformAuthStatus({
           <span className="hidden sm:inline">{triggerText}</span>
         )}
 
+        <ChevronUp aria-hidden className="hidden size-3.5 text-muted sm:block" />
         <span className="flex items-center sm:hidden" aria-hidden="true">
           {needsAttention && attentionCount > 0 ? (
             <span className="grid size-5 place-items-center rounded-full bg-warning/15 text-[10px] font-semibold text-warning tabular">
@@ -302,7 +319,12 @@ export function PlatformAuthStatus({
         </span>
       </button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) setPanel(null);
+        }}
+      >
         <DialogContent motion="right-sheet" className="p-0">
           <div className="flex h-full min-h-0 flex-col">
             <div className="border-b border-border px-5 py-5 pr-12">
@@ -382,7 +404,7 @@ export function PlatformAuthStatus({
 
               <div className="space-y-4">
                 {serviceReady && credentialsQuery.isSuccess
-                  ? platformOrder.map((platform) => {
+                  ? orderedPlatforms.map((platform) => {
                       const credential = credentialFor(platform);
                       if (credential === undefined) {
                         return null;
@@ -400,13 +422,11 @@ export function PlatformAuthStatus({
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex min-w-0 items-center gap-3">
-                              <span className="grid size-9 shrink-0 place-items-center rounded-[7px] bg-surface-muted text-sm font-semibold text-secondary">
-                                {platformMarks[platform]}
-                              </span>
+                              <PlatformLogo platform={platform} />
                               <div className="min-w-0">
                                 <h3 className="font-semibold text-ink">{platformName}</h3>
-                                <p className="truncate text-xs text-muted">
-                                  {credential.display_name ?? "未绑定脱敏账号"}
+                                <p className="break-words text-xs text-muted">
+                                  {accountLabel(credential, fakeMode)}
                                 </p>
                               </div>
                             </div>
@@ -570,7 +590,7 @@ export function PlatformAuthStatus({
               ) : null}
 
               <p className="mt-5 text-xs leading-5 text-muted">
-                正式实现将支持检查连接、扫码授权、重新授权和退出；二维码只在需要授权时显示，系统设置保留完整凭证管理。
+                这里显示用于访问平台的登录账号。博主的公开主页可在博主管理中绑定。
               </p>
             </div>
           </div>

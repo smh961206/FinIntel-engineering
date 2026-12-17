@@ -20,8 +20,8 @@ ACTIVE = ("pending", "scanned")
 
 
 class ScanAdapter(Protocol):
-    async def scan(self, platform: Platform, publish: Callable[[bytes], None]) -> bytes:
-        """仅发布官方二维码 PNG。返回扫码后的 Storage State，退出时必须释放上下文。"""
+    async def scan(self, platform: Platform, publish: Callable[[bytes | None], None]) -> bytes:
+        """仅发布官方二维码 PNG，None 撤图。返回登录态，退出时释放上下文。"""
         ...
 
 
@@ -109,7 +109,7 @@ class ScanSessions:
         task.add_done_callback(lambda _: self._tasks.pop(scan.id, None))
         return scan
 
-    async def _transition(self, scan: Scan, state: str) -> bool:
+    async def _transition(self, scan: Scan, state: str, error: str | None = None) -> bool:
         async with self._locked(scan.platform) as db:
             return (
                 await db.scalar(
@@ -119,7 +119,7 @@ class ScanSessions:
                         AuthSession.platform == scan.platform,
                         AuthSession.state.in_(ACTIVE),
                     )
-                    .values(state=state)
+                    .values(state=state, error_code=error)
                     .returning(AuthSession.id)
                 )
                 is not None
@@ -169,25 +169,31 @@ class ScanSessions:
         return None
 
     async def _run(self, scan: Scan, expected: ActiveCredential | None) -> None:
-        def publish(png: bytes) -> None:
+        def publish(png: bytes | None) -> None:
+            if png is None:
+                self._images.pop(scan.id, None)
+                return
             if not png.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise ValueError("二维码图像格式不正确")
             self._images[scan.id] = png
 
+        stage = "SCAN_PAGE"
         try:
             async with asyncio.timeout((scan.expires_at - datetime.now(UTC)).total_seconds()):
                 state = await self._adapter.scan(scan.platform, publish)
                 self._images.pop(scan.id, None)
                 if not await self._transition(scan, "scanned"):
                     return
-                verdict = await self._sessions.verify(scan.platform, state)
+                stage = "SCAN_VERIFY"
+                verdict, nickname = await self._sessions.verify(scan.platform, state)
             if verdict is not Verdict.VALID:
-                await self._transition(scan, "failed")
+                await self._transition(scan, "failed", "SCAN_" + verdict.value)
                 return
+            stage = "SCAN_COMMIT"
             if not await self._sessions.store.commit_auth(
-                scan.platform, expected, scan_id=scan.id, verified_state=state
+                scan.platform, expected, scan_id=scan.id, verified_state=state, nickname=nickname
             ):
-                await self._transition(scan, "failed")
+                await self._transition(scan, "failed", stage)
         except TimeoutError:
             await self._transition(scan, "expired")
         except asyncio.CancelledError:
@@ -195,7 +201,7 @@ class ScanSessions:
             raise
         except Exception:
             # 平台异常可能含 Cookie、签名 URL，绝不透传。
-            await self._transition(scan, "failed")
+            await self._transition(scan, "failed", stage)
         finally:
             self._images.pop(scan.id, None)
 

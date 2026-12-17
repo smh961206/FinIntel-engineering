@@ -1,0 +1,63 @@
+"""列表、详情和 SSE 快照共用同一条投影查询。"""
+
+from collections.abc import Sequence
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import Select, Text, and_, cast, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.collection.binding import account_view
+from finintel.collection.creator_models import AccountView
+from finintel.collection.rooms import Live
+from finintel.db.models import AuditLog, Creator, PlatformAccount, ResourceRevision
+
+
+def creator_query() -> Select[UUID, str, bool, datetime, str, int]:
+    return (
+        select(
+            Creator.id,
+            Creator.name,
+            Creator.active,
+            Creator.created_at,
+            PlatformAccount.platform.label("live_platform"),
+            func.coalesce(ResourceRevision.revision, 0).label("revision"),
+        )
+        .outerjoin(
+            PlatformAccount,
+            and_(PlatformAccount.creator_id == Creator.id, PlatformAccount.live_enabled),
+        )
+        .outerjoin(
+            ResourceRevision,
+            and_(
+                ResourceRevision.resource_type == "creator",
+                ResourceRevision.resource_key == cast(Creator.id, Text),
+            ),
+        )
+        .where(Creator.archived_at.is_(None))
+    )
+
+
+async def account_views(db: AsyncSession, rows: Sequence[PlatformAccount]) -> list[AccountView]:
+    """本页批量取最近检查。更改监控设置也会增加版本，但不改变检查结果。"""
+    checked = {row.id: row.room_binding_revision for row in rows if row.room_checked_at}
+    statuses: dict[UUID, Live] = {}
+    if checked:
+        revision = AuditLog.changes["revision"]
+        query = (
+            select(AuditLog.object_id, revision, AuditLog.changes["status"])
+            .where(
+                AuditLog.operation == "account.room_checked", AuditLog.object_id.in_(checked.keys())
+            )
+            .ext(distinct_on(AuditLog.object_id))
+            .order_by(AuditLog.object_id, revision.desc())
+        )
+        for key, version, status in await db.execute(query):
+            # 两次查询间若出现更新，不把未来的检查结果配到旧地址和时间上。
+            if key and type(version) is int and 0 < version <= checked[key]:
+                if status == "LIVE":
+                    statuses[key] = "LIVE"
+                elif status == "OFFLINE":
+                    statuses[key] = "OFFLINE"
+    return [account_view(row, statuses.get(row.id, "UNKNOWN")) for row in rows]

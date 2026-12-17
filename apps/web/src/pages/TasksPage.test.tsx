@@ -1,0 +1,140 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { expect, it } from "vitest";
+import { App } from "../App";
+import { taskFixture } from "../test/fixtures";
+import { server } from "../test/server";
+import { taskPlatform } from "./taskPresentation";
+
+it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情", async () => {
+  const user = userEvent.setup();
+  const bili = { ...taskFixture, kind: "bilibili.live", progress: 0.35 };
+  const dy = {
+    ...taskFixture,
+    id: "00000000-0000-4000-8000-000000000102",
+    kind: "douyin.live",
+    state: "CANCELLED",
+    control: "cancel_requested",
+  };
+  server.use(
+    http.get("*/api/v1/tasks", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      if (params.get("state") === "FAILED")
+        return HttpResponse.json({ items: [], next_cursor: null });
+      return HttpResponse.json(
+        params.has("cursor")
+          ? { items: [dy], next_cursor: null }
+          : { items: [bili], next_cursor: "next" },
+      );
+    }),
+  );
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  const first = await list.findByRole("link", { name: /bilibili.live/ });
+  expect(first).toHaveTextContent("35%");
+  expect(first.querySelector("svg rect[fill='#FB7299']")).toBeInTheDocument();
+  await user.type(list.getByLabelText("搜索任务"), "抖音");
+  expect(list.getByText("已加载的任务中没有匹配结果")).toBeVisible();
+  await user.click(list.getByRole("button", { name: "加载更多" }));
+  const second = await list.findByRole("link", { name: /douyin.live/ });
+  expect(second).toHaveAttribute("href", "/tasks/" + dy.id);
+  expect(second.querySelector("svg rect[fill='#161823']")).toBeInTheDocument();
+  expect(second).toHaveTextContent("已取消");
+  expect(second).not.toHaveTextContent("取消中");
+  await user.click(list.getByLabelText("清空搜索"));
+  expect(list.getAllByRole("link")).toHaveLength(2);
+  await user.click(list.getByRole("button", { name: "失败" }));
+  expect(await list.findByText("当前筛选下没有任务")).toBeVisible();
+  expect(list.getByLabelText("状态筛选")).toHaveValue("FAILED");
+  await user.click(list.getByRole("button", { name: "清除筛选" }));
+  expect(list.getByLabelText("状态筛选")).toHaveValue("");
+});
+
+it.each(["runtime.fake", "notdouyin.live", "bilibili.douyin.sync"])("不为 %s 推断平台", (kind) => {
+  expect(taskPlatform(kind)).toBeNull();
+});
+
+const endpoint = "*/api/v1/tasks/" + taskFixture.id;
+function renderDetail() {
+  window.history.replaceState({}, "", "/tasks/" + taskFixture.id);
+  render(<App />);
+}
+
+it("执行记录加载失败可重试，分页展开后能查看执行 ID", async () => {
+  const user = userEvent.setup();
+  let failed = true;
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({ ...taskFixture, state: "RUNNING", progress: 0.42 }),
+    ),
+    http.get(endpoint + "/attempts", ({ request }) => {
+      if (failed)
+        return HttpResponse.json(
+          {
+            title: "不可用",
+            status: 404,
+            code: "NOT_FOUND",
+            type: "about:blank",
+            request_id: "attempts",
+            retryable: false,
+          },
+          { status: 404 },
+        );
+      const next = new URL(request.url).searchParams.has("cursor");
+      return HttpResponse.json({
+        items: [
+          {
+            id: next ? "older-id" : "latest-id",
+            attempt_no: next ? 1 : 2,
+            state: next ? "FAILED" : "RUNNING",
+            started_at: null,
+            ended_at: null,
+            error_code: next ? "TIMEOUT" : null,
+          },
+        ],
+        next_cursor: next ? null : "2",
+      });
+    }),
+  );
+  renderDetail();
+  expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+  expect(await screen.findByText("执行记录加载失败")).toBeVisible();
+  expect(screen.queryByText("暂无执行记录")).not.toBeInTheDocument();
+  failed = false;
+  await user.click(screen.getByRole("button", { name: "重试" }));
+  await user.click(await screen.findByRole("button", { name: "加载更多记录" }));
+  await user.click(await screen.findByText(/错误码.*TIMEOUT/));
+  expect(screen.getByText("older-id")).toBeVisible();
+  expect(screen.getByText("latest-id")).not.toBeVisible();
+});
+
+it.each(["取消", "重跑"])("%s 需确认，关闭确认框不会提交", async (label) => {
+  const user = userEvent.setup();
+  let writes = 0;
+  const terminal = label === "重跑";
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        state: terminal ? "SUCCESS" : "RUNNING",
+        cancel_allowed: !terminal,
+      }),
+    ),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.post(endpoint + (terminal ? "/rerun" : "/cancel"), () => {
+      writes++;
+      return HttpResponse.json({ task_id: taskFixture.id });
+    }),
+  );
+  renderDetail();
+  const button = await screen.findByRole("button", { name: label });
+  expect(screen.queryByRole("button", { name: terminal ? "取消" : "重跑" })).toBeNull();
+  await user.click(button);
+  await user.keyboard("{Escape}");
+  expect(writes).toBe(0);
+  await user.click(button);
+  await user.click(screen.getByRole("button", { name: "确认" + label }));
+  await waitFor(() => expect(writes).toBe(1));
+});

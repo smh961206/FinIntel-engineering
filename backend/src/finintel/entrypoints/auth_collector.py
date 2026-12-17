@@ -1,0 +1,83 @@
+"""本机授权通道的进程生命周期。显式选择受控出口或合成响应。"""
+
+import asyncio
+import signal
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+
+from playwright.async_api import Browser, async_playwright
+
+from finintel.app_runtime import (
+    CURRENT_MIGRATION_REVISION,
+    EXPECTED_BUSINESS_TABLES,
+    RuntimeContext,
+)
+from finintel.auth.browser import BrowserAdapter, Intercept, browser_collector
+from finintel.auth.channel import SOCKET, CollectorAuth
+from finintel.auth.egress import Resolver
+from finintel.config.models import Role
+from finintel.runtime.bootstrap import require_recovery_marker
+
+
+@asynccontextmanager
+async def authorization_service(
+    *,
+    resolve: Resolver | None,
+    intercept: Intercept,
+    socket: Path = SOCKET,
+    channel: Literal["chrome", "chromium"] = "chromium",
+) -> AsyncIterator[tuple[CollectorAuth, Browser]]:
+    runtime = await RuntimeContext.build(Role.COLLECTOR)
+    try:
+        revision = await runtime.schema_revision()
+        tables = await runtime.business_table_count()
+        if revision != CURRENT_MIGRATION_REVISION or tables != EXPECTED_BUSINESS_TABLES:
+            raise RuntimeError("平台核验服务需要匹配的数据库版本")
+        await require_recovery_marker(
+            runtime.database, schema_revision=revision, business_tables=tables
+        )
+        async with async_playwright() as driver:
+            browser = await driver.chromium.launch(channel=channel, chromium_sandbox=True)
+            disconnected = asyncio.Event()
+            browser.on("disconnected", lambda _: disconnected.set())
+
+            async def watch_browser() -> None:
+                await disconnected.wait()
+                raise RuntimeError("授权浏览器已断开，停止平台核验服务")
+
+            try:
+                server = await browser_collector(
+                    runtime, BrowserAdapter(browser, resolve=resolve, intercept=intercept)
+                )
+                async with asyncio.TaskGroup() as group:
+                    watcher = group.create_task(watch_browser())
+                    try:
+                        async with server.serve(socket):
+                            yield server, browser
+                    finally:
+                        watcher.cancel()
+            finally:
+                await browser.close()
+    finally:
+        await runtime.close()
+
+
+async def run_authorization(*, resolve: Resolver | None, intercept: Intercept) -> None:
+    """容器收到退出信号时，先停止服务再关闭浏览器和数据库连接。"""
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    signals = (signal.SIGTERM, signal.SIGINT)
+    for sig in signals:
+        loop.add_signal_handler(sig, stop.set)
+    try:
+        async with authorization_service(resolve=resolve, intercept=intercept):
+            await stop.wait()
+    finally:
+        for sig in signals:
+            loop.remove_signal_handler(sig)
+
+
+if __name__ == "__main__":
+    asyncio.run(run_authorization(resolve=None, intercept=Path("/run/finintel-egress/egress.sock")))

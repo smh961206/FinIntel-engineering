@@ -1,5 +1,6 @@
 """Collector 专用凭证存储。平台复验由调用者在事务外完成。"""
 
+import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
@@ -7,6 +8,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import text
 
+from finintel.auth.nickname import VerifiedNickname
 from finintel.db.session import Database
 from finintel.secret_store.crypto import (
     AADContext,
@@ -35,6 +37,22 @@ class PlatformCredentialStore:
         self._database = database
         self._cipher = cipher
         self._installation_id = installation_id
+
+        self._names: dict[Platform, tuple[bytes, VerifiedNickname]] = {}
+
+    def display_name(self, platform: Platform, ciphertext: bytes) -> str | None:
+        entry = self._names.get(platform)
+        if entry and entry[0] == hashlib.sha256(ciphertext).digest():
+            return entry[1].masked
+        return None
+
+    def _remember(
+        self, platform: Platform, ciphertext: bytes, nickname: VerifiedNickname | None
+    ) -> None:
+        if nickname:
+            self._names[platform] = (hashlib.sha256(ciphertext).digest(), nickname)
+        else:
+            self._names.pop(platform, None)
 
     def _context(self, record_id: UUID) -> AADContext:
         return AADContext(self._installation_id, str(record_id), "platform-storage-state")
@@ -67,10 +85,12 @@ class PlatformCredentialStore:
         self,
         expected: ActiveCredential,
         state: Literal["VALID", "EXPIRED", "UNREADABLE", "UNKNOWN"],
+        *,
+        nickname: VerifiedNickname | None = None,
     ) -> bool:
         """迟到复验不能覆盖已撤销、已更新或另一轮已确认的状态。"""
         async with self._database.session() as session, session.begin():
-            return (
+            saved = (
                 await session.scalar(
                     text("""
                     UPDATE finintel.platform_credentials
@@ -90,6 +110,12 @@ class PlatformCredentialStore:
                 is not None
             )
 
+        if saved:
+            self._remember(
+                expected.platform, expected.ciphertext, nickname if state == "VALID" else None
+            )
+        return saved
+
     async def commit_auth(
         self,
         platform: Platform,
@@ -97,6 +123,7 @@ class PlatformCredentialStore:
         *,
         scan_id: UUID | None = None,
         verified_state: bytes | None = None,
+        nickname: VerifiedNickname | None = None,
     ) -> bool:
         """确认复验过的扫码结果，或在未提供扫码参数时撤销本地授权。"""
         if expected and expected.platform != platform:
@@ -109,7 +136,7 @@ class PlatformCredentialStore:
             record_id = record_id or uuid4()
             envelope = self._cipher.seal(verified_state, self._context(record_id))
         async with self._database.session() as db, db.begin():
-            return (
+            saved = (
                 await db.scalar(
                     text("""
                 SELECT finintel.commit_platform_auth(
@@ -126,6 +153,11 @@ class PlatformCredentialStore:
                 )
                 is True
             )
+        if saved:
+            self._remember(
+                platform, envelope.to_storage() if envelope else b"", nickname if envelope else None
+            )
+        return saved
 
     async def save_verified(
         self, platform: Platform, storage_state: bytes, *, expected: ActiveCredential | None

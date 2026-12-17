@@ -32,6 +32,7 @@ from finintel.auth.models import (
 )
 from finintel.auth.platform_api import build_platform_router
 from finintel.auth.service import SessionService
+from finintel.collection.creator_api import build_creator_router
 from finintel.config.models import Role
 from finintel.runtime.api import install_runtime_exception_handlers, mount_runtime_routes
 from finintel.runtime.bootstrap import (
@@ -220,6 +221,16 @@ def create_app(
                 storage=StorageSnapshot(state="not_available_in_m0_04"),
                 validate_connection=validate_sse_session,
                 session_check_seconds=0.5,
+            )
+            application.include_router(
+                build_creator_router(
+                    active.database,
+                    active.require_session_service().auth_request_digest,
+                    socket=auth_socket,
+                    require_session=_require_session_dependency,
+                    require_csrf=_require_csrf_dependency,
+                ),
+                prefix="/api/v1",
             )
             if auth_socket is not None:
                 application.include_router(

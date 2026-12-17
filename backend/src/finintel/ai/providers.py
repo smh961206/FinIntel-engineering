@@ -43,7 +43,7 @@ from finintel.ai.models import (
     VisionRequest,
     VisionResponse,
 )
-from finintel.ai.resources import ModelRegistryConfig
+from finintel.ai.resources import DEFAULT_A_SHARE_PROVIDER, ModelRegistryConfig
 
 
 @runtime_checkable
@@ -166,6 +166,8 @@ class ProviderRegistry:
 
     def __init__(self, models: ModelRegistryConfig | None = None) -> None:
         self.models = models
+        # Freeze the selection for the lifetime of this registry.
+        self._a_share_provider = models.a_share_provider if models else DEFAULT_A_SHARE_PROVIDER
         self._registrations: dict[
             ProviderCapability, dict[tuple[str, str], _RuntimeRegistration]
         ] = {}
@@ -178,6 +180,33 @@ class ProviderRegistry:
         *,
         default: bool = False,
     ) -> None:
+        if registration.capability in {
+            ProviderCapability.SEARCH,
+            ProviderCapability.FETCH,
+            ProviderCapability.FINANCIAL,
+        }:
+            if registration.provider_name != registration.provider.provider_name:
+                raise ValueError("provider name does not match adapter")
+            if registration.provider_name == "fake":
+                if not isinstance(registration.provider, FakeProvider):
+                    raise ValueError("fake is reserved for the offline adapter")
+            elif (
+                registration.capability in {ProviderCapability.SEARCH, ProviderCapability.FETCH}
+                and registration.provider_name != "deepseek"
+            ):
+                raise ValueError("web search and fetch require DeepSeek")
+        if (
+            registration.capability == ProviderCapability.FINANCIAL
+            and registration.provider_name.strip().lower().replace("-", "_")
+            in {"sec", "edgar", "sec_edgar"}
+        ):
+            raise ProviderCapabilityUnavailable("direct SEC EDGAR integration is disabled")
+        if (
+            registration.capability == ProviderCapability.FINANCIAL
+            and registration.provider_name in {"hithink", "tushare"}
+            and registration.provider_name != self._a_share_provider
+        ):
+            raise ProviderCapabilityUnavailable("A-share provider is not selected")
         key = (registration.provider_name, registration.model_id)
         bucket = self._registrations.setdefault(registration.capability, {})
         if key in bucket:
@@ -318,10 +347,29 @@ class ProviderRegistry:
             timeout_seconds=request.timeout_seconds,
         )
 
-    async def financial(self, request: FinancialRequest) -> FinancialResponse:
-        registration = self.registration(ProviderCapability.FINANCIAL)
+    async def financial(
+        self,
+        request: FinancialRequest,
+        *,
+        provider_name: str | None = None,
+        model_id: str | None = None,
+    ) -> FinancialResponse:
+        """The executor selects an authorized route, never the model's arguments."""
+        registration = self.registration(
+            ProviderCapability.FINANCIAL, provider_name=provider_name, model_id=model_id
+        )
+        if provider_name is None and registration.provider_name != "fake":
+            raise ProviderCapabilityUnavailable("financial queries require an explicit provider")
+        if registration.provider_name == "hithink" and request.dataset not in {
+            "quote",
+            "index",
+            "financial_report",
+            "filings",
+        }:
+            raise ProviderCapabilityUnavailable("unsupported HiThink dataset")
         provider = registration.provider
-        assert isinstance(provider, FinancialProvider)
+        if not isinstance(provider, FinancialProvider):
+            raise ProviderCapabilityUnavailable("financial adapter is incomplete")
         return await self._call(
             registration,
             lambda: provider.query(request),

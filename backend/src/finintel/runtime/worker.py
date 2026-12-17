@@ -12,6 +12,7 @@ from typing import Any, Protocol
 
 from procrastinate import App, JobContext
 
+from finintel.auth.platform_sessions import SessionBlocked
 from finintel.db.session import Database, DatabaseSettings
 from finintel.queue import create_queue_app
 from finintel.runtime.config import RuntimeConfig, RuntimeLimits, load_runtime_config
@@ -260,6 +261,12 @@ class TaskWorker:
             )
             try:
                 outcome = await handler.execute(context)
+            except SessionBlocked as error:
+                # 只允许平台会话层提供的明确授权缺失自动恢复。权限拒绝不能靠重登放行。
+                waiting: dict[str, object] = {"wait_reason": "platform_authorization_required"}
+                if error.platform and (error.requires_scan or str(error) in ("UNKNOWN", "STALE")):
+                    waiting["auth_platform"] = error.platform
+                outcome = ExecutionOutcome(state=TaskState.WAITING_AUTH, result_manifest=waiting)
             except LeaseRevoked:
                 return await self._finish_revoked(claim)
             except WorkerExecutionError as error:

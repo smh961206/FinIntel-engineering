@@ -1,17 +1,10 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowLeft,
-  ChevronRight,
-  ListChecks,
-  Pause,
-  Play,
-  RefreshCw,
-  RotateCcw,
-  Square,
-} from "lucide-react";
+import { DetailBackLink, DetailPageHeader } from "../components/DetailPageHeader";
+import { Search, X, Pause, Play, RefreshCw, RotateCcw, Square } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
+import { PageHeader } from "../components/PageHeader";
 import { isProblemError } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import { getHealth, runtimeMode } from "../api/session";
@@ -20,7 +13,6 @@ import {
   createFakeAITask,
   createFakeTask,
   getTask,
-  listAttempts,
   listTasks,
   pauseTask,
   rerunTask,
@@ -28,19 +20,25 @@ import {
   type FakeAITaskWrite,
   type Task,
 } from "../api/tasks";
-import {
-  EmptyState,
-  ErrorState,
-  ForbiddenState,
-  LoadingState,
-  TableLoadingState,
-} from "../components/states";
+import { ErrorState, ForbiddenState, LoadingState, TableLoadingState } from "../components/states";
 import { taskStateLabels, TaskStatusBadge, terminalTaskStates } from "../components/taskStatus";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
-import { formatBeijingTime } from "../lib/utils";
+import { TaskColumns, TaskRow } from "./TaskRow";
+import { TaskSummary, ExecutionHistory, TaskInfo, TaskIdentifier } from "./TaskDetails";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "../components/ui/dialog";
+import { controlLabels, taskTitle, taskPlatform } from "./taskPresentation";
+import { Input } from "../components/ui/input";
+import { cn } from "../lib/utils";
 import { useLayoutStore } from "../stores/layoutStore";
 
 const taskStates = Object.keys(taskStateLabels) as Task["state"][];
@@ -53,7 +51,7 @@ function problemText(error: unknown): string {
 
 export function TasksPage() {
   const { taskId } = useParams();
-  return taskId === undefined ? <TaskListPage /> : <TaskDetailPage taskId={taskId} />;
+  return taskId === undefined ? <TaskListPage /> : <TaskDetailPage key={taskId} taskId={taskId} />;
 }
 
 function TaskListPage() {
@@ -126,38 +124,41 @@ function TaskListPage() {
   const items = tasksQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const uniqueItems = [...new Map(items.map((task) => [task.id, task])).values()];
 
-  if (tasksQuery.isPending) {
-    return <TableLoadingState />;
-  }
-
-  if (tasksQuery.error !== null) {
-    if (isProblemError(tasksQuery.error) && tasksQuery.error.forbidden) {
-      return <ForbiddenState description={problemText(tasksQuery.error)} />;
-    }
-    return (
-      <ErrorState
-        title="任务列表加载失败"
-        description={problemText(tasksQuery.error)}
-        onRetry={() => void tasksQuery.refetch()}
-      />
-    );
-  }
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const matches = uniqueItems.filter((task) => {
+    const platform = taskPlatform(task.kind);
+    return [
+      task.id,
+      task.kind,
+      taskTitle(task.kind),
+      platform === "bilibili" ? "B站" : platform === "douyin" ? "抖音" : "",
+    ].some((value) => value.toLowerCase().includes(query));
+  });
+  const reset = () => {
+    setSearch("");
+    setStateFilter("");
+  };
 
   return (
-    <div className="space-y-4" data-testid="tasks-page">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <ListChecks aria-hidden="true" className="size-5 text-accent" />
-            <h1 className="text-2xl leading-[1.3] font-semibold">任务中心</h1>
-            {fakeMode ? <Badge className="border-warning/35 text-warning">Fake 环境</Badge> : null}
-          </div>
-          <p className="mt-1 text-sm text-secondary">
-            Task/Attempt 为业务权威；页面刷新或关闭不会控制后台任务。
-          </p>
-        </div>
+    <div className="@container space-y-5" data-testid="tasks-page">
+      <PageHeader
+        description="查看执行进度，关闭页面不影响后台任务"
+        badge={
+          fakeMode ? <Badge className="border-warning/35 text-warning">Fake 环境</Badge> : null
+        }
+      >
+        <Button
+          variant="secondary"
+          disabled={tasksQuery.isFetching}
+          onClick={() => void tasksQuery.refetch()}
+          aria-label="刷新任务列表"
+        >
+          <RefreshCw aria-hidden className={cn(tasksQuery.isFetching && "animate-spin")} />
+          刷新
+        </Button>
         {fakeMode ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <>
             <Button
               variant="secondary"
               disabled={createMutation.isPending}
@@ -183,9 +184,9 @@ function TaskListPage() {
               <Play aria-hidden="true" />
               {createAIMutation.isPending ? "Agent 排队中…" : "运行 Fake AI Agent"}
             </Button>
-          </div>
+          </>
         ) : null}
-      </div>
+      </PageHeader>
 
       {createMutation.error !== null || createAIMutation.error !== null ? (
         <div
@@ -197,113 +198,119 @@ function TaskListPage() {
       ) : null}
 
       <section className="surface-panel overflow-hidden">
-        <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
-          <label htmlFor="task-state-filter" className="text-sm font-medium">
-            状态筛选
-          </label>
-          <Select
-            id="task-state-filter"
-            value={state}
-            onChange={(event) => setStateFilter(event.target.value as Task["state"] | "")}
-          >
-            <option value="">全部状态</option>
-            {taskStates.map((taskState) => (
-              <option key={taskState} value={taskState}>
-                {taskStateLabels[taskState]} · {taskState}
-              </option>
-            ))}
-          </Select>
-          <Button
-            variant="ghost"
-            size="compact"
-            onClick={() => void tasksQuery.refetch()}
-            aria-label="刷新任务列表"
-          >
-            <RefreshCw aria-hidden="true" />
-            刷新
-          </Button>
-          <span className="ml-auto text-xs text-muted">
-            已加载 {uniqueItems.length} 项，采用游标分页
+        <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5">
+          <span className="sr-only" aria-live="polite">
+            {matches.length}
+            {tasksQuery.hasNextPage && !query ? "+" : ""}项
           </span>
-        </div>
-
-        {uniqueItems.length === 0 ? (
-          <EmptyState
-            title="当前筛选下没有任务"
-            description={
-              fakeMode
-                ? "可在 Fake 环境创建测试任务，验证 Outbox、Worker 与实时更新链路。"
-                : "没有符合当前正式 API 筛选条件的任务记录。"
-            }
-          />
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-left text-sm">
-                <thead className="sticky top-0 bg-surface-muted text-xs text-muted">
-                  <tr>
-                    <th className="px-4 py-2.5 font-medium">任务 ID</th>
-                    <th className="px-4 py-2.5 font-medium">类型</th>
-                    <th className="px-4 py-2.5 font-medium">状态</th>
-                    <th className="px-4 py-2.5 font-medium">控制</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Attempt</th>
-                    <th className="px-4 py-2.5 text-right font-medium">进度</th>
-                    <th className="px-4 py-2.5 text-right font-medium">更新时间</th>
-                    <th className="px-4 py-2.5" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {uniqueItems.map((task) => (
-                    <tr
-                      key={task.id}
-                      className="group border-t border-border transition-colors duration-150 ease-out hover:bg-surface-muted/60"
-                    >
-                      <td className="max-w-64 px-4 py-2.5">
-                        <Link
-                          to={`/tasks/${task.id}`}
-                          className="block truncate font-mono text-xs text-accent hover:underline"
-                        >
-                          {task.id}
-                        </Link>
-                      </td>
-                      <td className="px-4 py-2.5 font-mono text-xs">{task.kind}</td>
-                      <td className="px-4 py-2.5">
-                        <TaskStatusBadge state={task.state} />
-                      </td>
-                      <td className="px-4 py-2.5 text-xs text-secondary">{task.control}</td>
-                      <td className="px-4 py-2.5 text-right tabular">{task.attempt_no}</td>
-                      <td className="px-4 py-2.5 text-right tabular">
-                        {task.progress === null ? "—" : `${Math.round(task.progress * 100)}%`}
-                      </td>
-                      <td className="px-4 py-2.5 text-right text-xs tabular text-secondary">
-                        {formatBeijingTime(task.updated_at)}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <Link
-                          to={`/tasks/${task.id}`}
-                          aria-label={`查看任务 ${task.id}`}
-                          className="grid size-7 place-items-center rounded-[4px] text-muted group-hover:bg-surface hover:text-accent"
-                        >
-                          <ChevronRight aria-hidden="true" className="size-4" />
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="flex justify-center border-t border-border p-3">
-              {tasksQuery.hasNextPage ? (
+          <div
+            role="group"
+            aria-label="快速筛选任务"
+            className="flex rounded-lg bg-surface-muted p-1"
+          >
+            {(["", "RUNNING", "SUCCESS", "FAILED"] as const).map((value) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={state === value}
+                onClick={() => setStateFilter(value)}
+                className="rounded-md px-2.5 py-1.5 text-xs font-medium text-secondary transition-colors hover:text-ink aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm"
+              >
+                {value ? taskStateLabels[value] : "全部"}
+              </button>
+            ))}
+          </div>
+          <div className="flex w-full flex-wrap items-center gap-2 @[840px]:w-auto">
+            <Select
+              id="task-state-filter"
+              aria-label="状态筛选"
+              className="min-w-28"
+              value={state}
+              onChange={(event) => setStateFilter(event.target.value as Task["state"] | "")}
+            >
+              <option value="">全部状态</option>
+              {taskStates.map((value) => (
+                <option key={value} value={value}>
+                  {taskStateLabels[value]}
+                </option>
+              ))}
+            </Select>
+            <div className="relative min-w-48 flex-1 @[840px]:w-64">
+              <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
+              <Input
+                aria-label="搜索任务"
+                placeholder="搜索任务类型或 ID"
+                className="px-9"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setSearch("");
+                }}
+              />
+              {search && (
                 <Button
-                  disabled={tasksQuery.isFetchingNextPage}
-                  onClick={() => void tasksQuery.fetchNextPage()}
+                  variant="ghost"
+                  size="iconCompact"
+                  aria-label="清空搜索"
+                  className="absolute top-0.5 right-1"
+                  onClick={() => setSearch("")}
                 >
-                  {tasksQuery.isFetchingNextPage ? "正在加载…" : "加载下一页"}
+                  <X aria-hidden />
                 </Button>
-              ) : (
-                <span className="text-xs text-muted">已到达当前筛选的末页</span>
               )}
             </div>
+          </div>
+        </div>
+        {tasksQuery.isPending ? (
+          <TableLoadingState />
+        ) : tasksQuery.error ? (
+          isProblemError(tasksQuery.error) && tasksQuery.error.forbidden ? (
+            <ForbiddenState description={problemText(tasksQuery.error)} />
+          ) : (
+            <ErrorState
+              title="任务列表加载失败"
+              description={problemText(tasksQuery.error)}
+              onRetry={() => void tasksQuery.refetch()}
+            />
+          )
+        ) : (
+          <>
+            {matches.length > 0 && <TaskColumns />}
+            <div className="divide-y divide-border border-t border-border">
+              {matches.map((task) => (
+                <TaskRow key={task.id} task={task} />
+              ))}
+              {!matches.length && (
+                <div className="grid justify-items-center gap-3 px-4 py-14 text-center text-sm">
+                  <h3 className="font-medium">
+                    {query ? "已加载的任务中没有匹配结果" : "当前筛选下没有任务"}
+                  </h3>
+                  {query || state ? (
+                    <Button size="compact" onClick={reset}>
+                      清除筛选
+                    </Button>
+                  ) : (
+                    <p className="text-secondary">新任务创建后会显示在这里。</p>
+                  )}
+                </div>
+              )}
+            </div>
+            {(tasksQuery.hasNextPage || query) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted sm:px-5">
+                <span>
+                  已加载 {uniqueItems.length} 项{query ? "，在已加载任务中搜索" : ""}
+                </span>
+                {tasksQuery.hasNextPage && (
+                  <Button
+                    size="compact"
+                    disabled={tasksQuery.isFetching}
+                    onClick={() => void tasksQuery.fetchNextPage()}
+                  >
+                    {tasksQuery.isFetchingNextPage ? "正在加载…" : "加载更多"}
+                  </Button>
+                )}
+              </div>
+            )}
           </>
         )}
       </section>
@@ -319,240 +326,160 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     queryKey: queryKeys.task(taskId),
     queryFn: ({ signal }) => getTask(taskId, signal),
   });
-  const attemptsQuery = useQuery({
-    queryKey: queryKeys.attempts(taskId),
-    queryFn: ({ signal }) => listAttempts(taskId, signal),
-  });
-
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.task(taskId) });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.attempts(taskId) });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.snapshot });
+  const refresh = async () => {
+    await Promise.all(
+      [queryKeys.task(taskId), queryKeys.attempts(taskId), queryKeys.tasks, queryKeys.snapshot].map(
+        (queryKey) => queryClient.invalidateQueries({ queryKey }),
+      ),
+    );
   };
-
-  const pauseMutation = useMutation({
-    mutationFn: () => pauseTask(taskId, csrfToken),
-    onSuccess: refresh,
-  });
-  const resumeMutation = useMutation({
-    mutationFn: () => resumeTask(taskId, csrfToken),
-    onSuccess: refresh,
-  });
-  const cancelMutation = useMutation({
-    mutationFn: () => cancelTask(taskId, csrfToken),
-    onSuccess: refresh,
-  });
-  const rerunMutation = useMutation({
-    mutationFn: (task: Task) =>
-      rerunTask(taskId, csrfToken, {
-        stage: task.kind,
-        use_latest_config: true,
-        reason: "用户从任务中心发起重跑",
-      }),
-    onSuccess: (accepted) => {
-      refresh();
-      void navigate(`/tasks/${accepted.task_id}`);
+  const action = useMutation({
+    mutationFn: async (command: "pause" | "resume" | "cancel" | "rerun") => {
+      const task = taskQuery.data;
+      if (!task) throw new Error("任务不可用");
+      if (command === "rerun") {
+        const accepted = await rerunTask(taskId, csrfToken, {
+          stage: task.kind,
+          use_latest_config: true,
+          reason: "用户从任务中心发起重跑",
+        });
+        return accepted.task_id;
+      }
+      await { pause: pauseTask, resume: resumeTask, cancel: cancelTask }[command](
+        taskId,
+        csrfToken,
+      );
+      return null;
+    },
+    onSuccess: async (newId) => {
+      if (newId) {
+        void refresh();
+        void navigate("/tasks/" + newId);
+      } else await refresh();
     },
   });
 
-  if (taskQuery.isPending) {
-    return <LoadingState label="正在加载任务详情与 Attempt" />;
-  }
-  if (taskQuery.error !== null) {
+  if (taskQuery.isPending || taskQuery.error !== null) {
     const notFound = isProblemError(taskQuery.error) && taskQuery.error.status === 404;
-    return notFound ? (
+    return (
       <div className="space-y-3">
-        <ErrorState title="任务不存在或已不可用" description={problemText(taskQuery.error)} />
-        <div className="flex justify-center">
-          <Button asChild variant="primary">
-            <Link to="/tasks">返回任务中心</Link>
-          </Button>
-        </div>
+        <DetailBackLink to="/tasks" />
+        {taskQuery.isPending ? (
+          <LoadingState label="正在加载任务详情" />
+        ) : (
+          <ErrorState
+            title={notFound ? "任务不存在或已不可用" : "任务详情加载失败"}
+            description={problemText(taskQuery.error)}
+            {...(!notFound && { onRetry: () => void taskQuery.refetch() })}
+          />
+        )}
       </div>
-    ) : (
-      <ErrorState
-        title="任务详情加载失败"
-        description={problemText(taskQuery.error)}
-        onRetry={() => void taskQuery.refetch()}
-      />
     );
   }
 
   const task = taskQuery.data;
-  const attempts = attemptsQuery.data?.items ?? [];
   const terminal = terminalTaskStates.includes(task.state);
   const paused = task.control === "paused" || task.control === "pause_requested";
-  const actionError =
-    pauseMutation.error ?? resumeMutation.error ?? cancelMutation.error ?? rerunMutation.error;
-
+  const cancelling = task.control === "cancel_requested";
+  const compact = "@max-[32rem]:size-8 @max-[32rem]:px-0";
+  const blocked = action.isPending || (!terminal && (!task.cancel_allowed || cancelling));
+  const confirmLabel = terminal ? "重跑" : "取消";
   return (
-    <div className="space-y-4" data-testid="task-detail-page">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <Link
-            to="/tasks"
-            className="mb-2 inline-flex items-center gap-1 text-xs text-secondary transition-colors duration-150 hover:text-accent"
-          >
-            <ArrowLeft aria-hidden="true" className="size-3.5" />
-            返回任务中心
-          </Link>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl leading-[1.3] font-semibold">任务详情</h1>
+    <div className="@container space-y-5" data-testid="task-detail-page">
+      <DetailPageHeader
+        backTo="/tasks"
+        title="任务详情"
+        status={
+          <>
             <TaskStatusBadge state={task.state} />
-            <Badge>{task.control}</Badge>
-          </div>
-          <p className="mt-1 break-all font-mono text-xs text-muted">{task.id}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            disabled={terminal || paused || pauseMutation.isPending}
-            onClick={() => pauseMutation.mutate()}
-          >
-            <Pause aria-hidden="true" />
-            暂停
-          </Button>
-          <Button
-            disabled={!paused || resumeMutation.isPending}
-            onClick={() => resumeMutation.mutate()}
-          >
-            <Play aria-hidden="true" />
-            恢复
-          </Button>
-          <Button
-            variant="danger"
-            disabled={!task.cancel_allowed || cancelMutation.isPending}
-            onClick={() => cancelMutation.mutate()}
-          >
-            <Square aria-hidden="true" />
-            取消
-          </Button>
-          <Button
-            disabled={!terminal || rerunMutation.isPending}
-            onClick={() => rerunMutation.mutate(task)}
-          >
-            <RotateCcw aria-hidden="true" />
-            重跑
-          </Button>
-        </div>
-      </div>
-
-      {actionError !== null ? (
-        <div
+            {!terminal && task.control !== "none" && <Badge>{controlLabels[task.control]}</Badge>}
+          </>
+        }
+        actions={
+          <>
+            <Button
+              className={compact}
+              title="刷新任务详情"
+              aria-label="刷新任务详情"
+              disabled={taskQuery.isFetching || action.isPending}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw aria-hidden className={cn(taskQuery.isFetching && "animate-spin")} />
+              <span className="@max-[32rem]:sr-only">刷新</span>
+            </Button>
+            {!terminal && !cancelling && (
+              <Button
+                className={compact}
+                disabled={action.isPending}
+                title={paused ? "恢复" : "暂停"}
+                onClick={() => action.mutate(paused ? "resume" : "pause")}
+              >
+                {paused ? <Play aria-hidden /> : <Pause aria-hidden />}
+                <span className="@max-[32rem]:sr-only">{paused ? "恢复" : "暂停"}</span>
+              </Button>
+            )}
+            <Dialog key={confirmLabel}>
+              <DialogTrigger asChild>
+                <Button
+                  title={confirmLabel}
+                  variant={terminal ? "primary" : "danger"}
+                  disabled={blocked}
+                  className={compact}
+                >
+                  {terminal ? <RotateCcw aria-hidden /> : <Square aria-hidden />}
+                  <span className="@max-[32rem]:sr-only">{confirmLabel}</span>
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-md">
+                <DialogTitle>{confirmLabel}任务？</DialogTitle>
+                <DialogDescription className="break-all">
+                  {terminal
+                    ? "将从 " + task.kind + " 阶段使用最新配置创建新任务，原任务记录会保留。"
+                    : "将请求停止当前任务。已经执行的操作无法撤回。"}
+                </DialogDescription>
+                <div className="my-4 rounded-lg bg-surface-muted p-3 text-sm">
+                  <p className="break-all font-medium">{taskTitle(task.kind)}</p>
+                  <p className="mt-1 break-all font-mono text-xs text-muted">{task.id}</p>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <DialogClose asChild>
+                    <Button>返回</Button>
+                  </DialogClose>
+                  <DialogClose asChild>
+                    <Button
+                      disabled={blocked}
+                      variant={terminal ? "primary" : "danger"}
+                      onClick={() => action.mutate(terminal ? "rerun" : "cancel")}
+                    >
+                      确认{confirmLabel}
+                    </Button>
+                  </DialogClose>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </>
+        }
+      >
+        <TaskIdentifier id={task.id} />
+      </DetailPageHeader>
+      {action.isPending && (
+        <p role="status" className="text-sm text-secondary">
+          正在提交操作并更新任务状态…
+        </p>
+      )}
+      {action.isError && (
+        <p
           role="alert"
-          className="rounded-[6px] border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger"
+          className="break-words rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger"
         >
-          操作失败：{problemText(actionError)}
-        </div>
-      ) : null}
-
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,0.7fr)]">
-        <section className="surface-panel">
-          <div className="border-b border-border px-4 py-3">
-            <h2 className="font-semibold">任务状态</h2>
-          </div>
-          <dl className="grid gap-x-6 gap-y-4 p-4 sm:grid-cols-2">
-            <Detail label="任务类型" value={task.kind} mono />
-            <Detail label="状态" value={task.state} mono />
-            <Detail label="控制" value={task.control} mono />
-            <Detail label="Attempt" value={String(task.attempt_no)} />
-            <Detail
-              label="进度"
-              value={task.progress === null ? "阶段未知" : `${Math.round(task.progress * 100)}%`}
-            />
-            <Detail label="版本" value={String(task.revision)} />
-            <Detail label="可取消" value={task.cancel_allowed ? "是" : "否"} />
-            <Detail label="更新时间" value={formatBeijingTime(task.updated_at)} />
-            <Detail label="可用时间" value={formatBeijingTime(task.available_at)} />
-            <Detail label="关联内容" value={task.content_id ?? "无"} mono />
-          </dl>
-        </section>
-
-        <section className="surface-panel p-4">
-          <h2 className="font-semibold">错误与缺失信息</h2>
-          <p className="mt-1 text-xs text-muted">
-            来自持久 Task 与 Attempt，不展示堆栈或敏感参数。
-          </p>
-          <div className="mt-3 space-y-3 text-sm">
-            <div>
-              <div className="text-xs text-muted">原因</div>
-              <p className="mt-1 break-words text-secondary">{task.reason ?? "未提供"}</p>
-            </div>
-            <div>
-              <div className="text-xs text-muted">缺失输入</div>
-              <p className="mt-1 break-words text-secondary">
-                {task.missing_inputs.length > 0 ? task.missing_inputs.join("、") : "无"}
-              </p>
-            </div>
-            <div>
-              <div className="text-xs text-muted">结果版本</div>
-              <p className="mt-1 break-all font-mono text-xs text-secondary">
-                {task.result_version_ids.length > 0
-                  ? task.result_version_ids.join("、")
-                  : "尚未产生"}
-              </p>
-            </div>
-          </div>
-        </section>
+          操作失败：{problemText(action.error)}
+        </p>
+      )}
+      <TaskSummary task={task} />
+      <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)]">
+        <ExecutionHistory taskId={task.id} />
+        <TaskInfo task={task} />
       </div>
-
-      <section className="surface-panel overflow-hidden">
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <div>
-            <h2 className="font-semibold">Attempt</h2>
-            <p className="text-xs text-muted">LEASE、错误码与真实执行记录</p>
-          </div>
-          <Button variant="ghost" size="compact" onClick={() => void attemptsQuery.refetch()}>
-            <RefreshCw aria-hidden="true" />
-            刷新
-          </Button>
-        </div>
-        {attemptsQuery.isPending ? (
-          <TableLoadingState />
-        ) : attempts.length === 0 ? (
-          <EmptyState title="尚无 Attempt" description="任务可能仍在排队，或尚未被 Worker 认领。" />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-left text-sm">
-              <thead className="bg-surface-muted text-xs text-muted">
-                <tr>
-                  <th className="px-4 py-2.5 font-medium">Attempt</th>
-                  <th className="px-4 py-2.5 font-medium">状态</th>
-                  <th className="px-4 py-2.5 font-medium">开始</th>
-                  <th className="px-4 py-2.5 font-medium">结束</th>
-                  <th className="px-4 py-2.5 font-medium">错误码</th>
-                </tr>
-              </thead>
-              <tbody>
-                {attempts.map((attempt) => (
-                  <tr key={attempt.id} className="border-t border-border">
-                    <td className="px-4 py-2.5 tabular">{attempt.attempt_no}</td>
-                    <td className="px-4 py-2.5 font-mono text-xs">{attempt.state}</td>
-                    <td className="px-4 py-2.5 text-xs text-secondary">
-                      {attempt.started_at === null ? "—" : formatBeijingTime(attempt.started_at)}
-                    </td>
-                    <td className="px-4 py-2.5 text-xs text-secondary">
-                      {attempt.ended_at === null ? "—" : formatBeijingTime(attempt.ended_at)}
-                    </td>
-                    <td className="px-4 py-2.5 font-mono text-xs text-danger">
-                      {attempt.error_code ?? "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function Detail({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div>
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className={mono ? "mt-1 break-all font-mono text-xs" : "mt-1 text-sm"}>{value}</dd>
     </div>
   );
 }

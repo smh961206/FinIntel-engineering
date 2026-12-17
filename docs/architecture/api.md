@@ -53,9 +53,9 @@ Content-Type: application/json
 
 ## 媒体访问
 
-### 直播房间绑定待实施契约（ADR-025、ADR-027、ADR-029）
+### 直播房间绑定只读契约（ADR-025、ADR-027、ADR-029）
 
-`Account` 响应在 M1-01 实现时须增加只读自动绑定字段：
+`Account` 响应在 M1-01 已提供以下只读自动绑定字段：
 
 ```text
 room_id                 B站标准房间号，其他平台为空
@@ -64,15 +64,17 @@ web_rid                 抖音长期直播标识，其他平台为空
 room_binding_state      UNRESOLVED | RESOLVING | VERIFIED |
                         UNKNOWN | INVALID | CONFLICT
 room_id_source          BILIBILI_PROFILE_API | DOUYIN_PROFILE | DOUYIN_REFLOW
+live_status             # LIVE / OFFLINE / UNKNOWN，最近检查结果，非持续监控
 room_checked_at
 room_error_code
 room_binding_revision
 ```
 
-不提供人工房间号 PATCH。M1-01 只提供
+本地博主列表、创建、详情、修改、账号列表、已有账号监控修改和直播平台切换已在临时 PG17 验证。列表可带本页 accounts。博主与账号分别使用 `"creator-revision-N"` 和 `"account-revision-N"`，账号版本沿用 room_binding_revision。仅修改作品开关时不传 live_enabled。
+
+不提供人工房间号 PATCH。通过本机授权通道离线验证的自动刷新接口使用
 `POST /api/v1/accounts/{account_id}/room-binding/refresh` 触发持久自动解析，并使用
-`If-Match` 与幂等键。解析失败不得回滚平台账号。上述字段尚未进入当前 `openapi.yaml`，
-不得宣称接口已实现。详细语义见 `docs/architecture/live-room-binding-v2.md`。
+`If-Match` 与幂等键。解析失败不得回滚平台账号。只读字段已写入 `openapi.yaml`，绑定和刷新已接通合成适配器，正式平台未接入。绑定回执为身份保存时的快照，解析后重读账号列表。详细语义见 `docs/architecture/live-room-binding-v2.md`。
 
 抖音监控与房间绑定按 ADR-029 分为独立语义：
 

@@ -1,0 +1,105 @@
+import type { paths } from "./schema";
+import { api, type ApiSchemas, writeHeaders } from "./client";
+
+export type Creator = ApiSchemas["Creator"];
+export type Account = ApiSchemas["Account"];
+
+function required<T>(data: T | undefined): T {
+  if (!data) throw new Error("博主服务未返回数据");
+  return data;
+}
+
+export async function listCreators(cursor: string | null, signal: AbortSignal) {
+  const { data } = await api.GET("/creators", {
+    params: { query: cursor ? { cursor } : {} },
+    signal,
+  });
+  return required(data);
+}
+
+export async function creatorDetail(creator_id: string, signal: AbortSignal) {
+  const params = { path: { creator_id } };
+  const [creator, accounts] = await Promise.all([
+    api.GET("/creators/{creator_id}", { params, signal }),
+    api.GET("/creators/{creator_id}/accounts", { params, signal }),
+  ]);
+  return { creator: required(creator.data), accounts: required(accounts.data).items };
+}
+
+export async function createCreator(name: string, csrf: string, key: string) {
+  const { data } = await api.POST("/creators", {
+    params: { header: writeHeaders(csrf, key) },
+    body: { name, active: true },
+  });
+  return required(data);
+}
+
+function version(csrf: string, kind: "creator" | "account", revision: number) {
+  return { "X-CSRF-Token": csrf, "If-Match": '"' + kind + "-revision-" + String(revision) + '"' };
+}
+
+export async function editCreator(
+  creator: Creator,
+  csrf: string,
+  body: ApiSchemas["CreatorPatch"],
+) {
+  const { data } = await api.PATCH("/creators/{creator_id}", {
+    params: {
+      path: { creator_id: creator.id },
+      header: version(csrf, "creator", creator.revision),
+    },
+    body,
+  });
+  return required(data);
+}
+
+export async function selectLive(creator: Creator, csrf: string, account_id: string | null) {
+  const { data } = await api.PATCH("/creators/{creator_id}/live-platform", {
+    params: {
+      path: { creator_id: creator.id },
+      header: version(csrf, "creator", creator.revision),
+    },
+    body: { account_id },
+  });
+  return required(data);
+}
+
+export async function setPublications(account: Account, csrf: string) {
+  const { data } = await api.PATCH("/accounts/{account_id}", {
+    params: {
+      path: { account_id: account.id },
+      header: version(csrf, "account", account.revision),
+    },
+    body: { publication_enabled: !account.publication_enabled },
+  });
+  return required(data);
+}
+
+export async function bindAccount(
+  creator_id: string,
+  csrf: string,
+  key: string,
+  body: ApiSchemas["AccountWrite"],
+) {
+  const { data } = await api.POST("/creators/{creator_id}/accounts", {
+    params: { path: { creator_id }, header: writeHeaders(csrf, key) },
+    body,
+  });
+  return required(data);
+}
+
+export async function refreshBinding(account: Account, csrf: string, key: string) {
+  const { data } = await api.POST("/accounts/{account_id}/room-binding/refresh", {
+    params: {
+      path: { account_id: account.id },
+      header: { ...version(csrf, "account", account.revision), "Idempotency-Key": key },
+    },
+  });
+  return required(data);
+}
+
+// 使用原生图片懒加载，地址始终指向本机接口。
+export function avatarUrl(accountId: string) {
+  const path = "/accounts/{account_id}/avatar" satisfies keyof paths;
+  return "/api/v1" + path.replace("{account_id}", encodeURIComponent(accountId));
+}

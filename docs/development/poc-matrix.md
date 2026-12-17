@@ -8,7 +8,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | CAP-02 | 直播检测 | POC-03, M1-02 | PASS（POC 授权正常范围：B站和抖音均完成真实 OFFLINE→LIVE、连续 OFFLINE 120 秒以上后结束会话和 1 分钟 H.264/AAC 录制；30 秒单飞轮询、UNKNOWN 不结束会话、provider 会话隔离已覆盖。正式持久 Collector、多目标统计 P95 与产品 M1-02 仍待实现） |
 | CAP-03 | 5路录制 | POC-01, M1-02 | PASS（POC-01 合成流5路） |
 | CAP-04 | 断流恢复 | POC-01, M1-02 | PASS（linux/arm64真实容器stop/start、SIGKILL、源中断与manifest恢复） |
-| CAP-05 | ASR分片 | POC-04, M1-03 | IN_PROGRESS（真实音频 100 个整片及 1 个尾片返回，人工评测待做） |
+| CAP-05 | ASR分片 | POC-04, M1-03 | POC PASS（ADR-048）（真实音频 100 个整片及 1 个尾片返回，辅助抽检已完成，独立评测待做） |
 | CAP-06 | 浏览器播放 | POC-01, M1-02 | PASS（POC-01 MP4/Range/Chrome seek） |
 | CAP-07 | 增量发现 | POC-03, M2-01 | PASS（POC-03 内容获取范围：双平台列表/分页/平台 ID，B站视频/分 P 与 ADR-028 动态新版图文，抖音视频/图文/文章均通过真实脱敏证据；产品级持久游标回滚、重复导入和内容更新版本仍由 M2-01 验收） |
 | CAP-08 | 指纹 | POC-05, M2-02 | PASS（POC-05 合成标注集：23 组配对；精确自动路径 4/4、0 误归并；重编码/剪辑只进入候选；字幕/图表只复用 ASR；阈值待真实数据评审，Chromaprint 未运行；正式 M2-02 未实现） |
@@ -28,15 +28,15 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | DB-10 | 中文检索 | POC-06, M4-01 | PASS_SCOPE（POC-06 真实 PG17/pgvector 1.0、10,000 个真实 BGE 512 维向量与 96 条合成标注查询：RRF Recall@20=1.0、过滤/as-of 泄漏 0、P95=421 ms；HNSW 过滤后召回仅约 0.63，保留精确余弦默认。10万/50万规模、真实内容和正式 M4-01 未测） |
 | DB-11 | 备份恢复 | M5-01 | NOT_RUN |
 | DB-12 | 安全与运维 | M0-02, M0-03, M2-04 | PASS_SCOPE（ADR-034：角色、密文列、日志和 SQL 注入通过；媒体路径逃逸仍由 SEC-03/M2-04 验证） |
-| AI-01 | Provider能力/价格 | POC-04 | IN_PROGRESS（日账单 176 笔 0.54333312 元，三项服务汇总均相符，模拟 429 已测，真实限流按 ADR-045 后续观察，待 Stage C 质量验收） |
-| AI-02 | ASR与校对 | POC-04, M1-03 | IN_PROGRESS（真实整片 100/100，两轮标注各 0/100，V2/V3 同样本实测 12 段，0 项采纳，离线回放标记 1 处跨片重复，人工真值、CER 与校对效果待测） |
-| AI-03 | OCR/Vision | POC-04, M2-03 | IN_PROGRESS（12 图预读数字 OCR 14/32、Vision 30/32；第二批十图 OCR 两份截断、一份空文本均已离线拦截，Vision 小字有误读） |
+| AI-01 | Provider能力/价格 | POC-04 | POC PASS（ADR-048）（日账单 176 笔 0.54333312 元，三项服务汇总均相符，模拟 429 已测，真实限流按 ADR-045 后续观察，上线前保留 Stage C 质量验收） |
+| AI-02 | ASR与校对 | POC-04, M1-03 | POC PASS（ADR-048）（真实整片 100/100，ADR-047 分为 60 段独立盲听和 40 段辅助复核，V2/V3 同样本实测 12 段，0 项采纳，离线回放标记 1 处跨片重复，人工确认 12 段 Codex 候选，仅 4 段与 V3 重合，独立真值、CER 与校对效果待测） |
+| AI-03 | OCR/Vision | POC-04, M2-03 | POC PASS（ADR-048）（12 图预读数字 OCR 14/32、Vision 30/32；第二批十图 OCR 两份截断、一份空文本均已离线拦截，Vision 小字有误读，4 图辅助抽检完成，独立双轮读图待做） |
 | AI-04 | Prompt编译发布 | M0-06, M3-01 | PASS（导入、编译、冻结、发布、回滚、diff 与并发发布防护通过；Prompt IDE、审核和 A/B UI 仍归 M3-01） |
 | AI-05 | Schema及语义验证 | M0-06, M3-01 | PASS（Runtime 强制 JSON Schema 2020-12、重复键、ref、截止时点、预测和逐字稿 edit 可重放；完整业务评测仍归 M3-01） |
 | AI-06 | 时间轴乱序 | M1-04, M3-02 | NOT_RUN |
-| AI-07 | 工具权限/注入 | POC-07, M3-03 | NOT_RUN |
-| AI-08 | 核验时点 | POC-07, M3-03 | NOT_RUN |
-| AI-09 | 金融数据及计算 | POC-07, M3-03, M3-04 | NOT_RUN |
+| AI-07 | 工具权限/注入 | POC-07, M3-03 | [POC_PASS](poc/POC-07/assessment.md)（网页正文与权限隔离、注入拒绝和地址检查，正式运行时安全验收留 M3-03） |
+| AI-08 | 核验时点 | POC-07, M3-03 | [POC_PASS](poc/POC-07/assessment.md)（真实披露字段抽样及历史时点冲突回归，真实核验质量留 M3-03） |
+| AI-09 | 金融数据及计算 | POC-07, M3-03, M3-04 | [POC_PASS](poc/POC-07/assessment.md)（数据口径报告、Decimal、交易窗口与预测规则，正式质量留 M3-03/M3-04） |
 | AI-10 | RAG/Embedding | POC-06, M4-01 | POC_PASS（BGE-small-zh-v1.5 固定 MIT 权重、512 维/CLS/归一化/查询前缀、中文四通道 RRF 与模型隔离真实运行通过；80 个真实历史问题、回答忠实度和引用正确性仍待 M4-01/M4-02） |
 | AI-11 | 深研恢复取消 | M4-02 | NOT_RUN |
 | AI-12 | 预算对账 | M0-06 | PASS（Fake/PG17 已验证 known settle、unknown 持有、禁止盲目重发、显式 usage ledger 对账与 Fake 费用标记；POC-04 已核对真实供应商日汇总，未提供逐笔编号） |
@@ -45,7 +45,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | FLOW-01 | PG/队列迁移 | POC-02, M0-02 | PASS（POC-02 验证空库 PG17、pgvector、pg_trgm 与 Procrastinate schema；M0-02 验证正式 Alembic 和失败恢复流程） |
 | FLOW-02 | Outbox故障窗口 | POC-02, M0-04 | PASS（T1 前/后、defer 后标记前、job 丢失四窗口） |
 | FLOW-03 | Lease/Fence | POC-02, M0-04 | PASS（真实 Worker SIGKILL、租约过期、旧结果拒绝） |
-| FLOW-04 | 实时隔离 | POC-04, M1-03 | 批准的五路本地实时回放 + 真实 ASR 10/10，P95 33.231 秒，缺片 0。故障为离线注入，平台直播未测 |
+| FLOW-04 | 实时隔离 | POC-04, M1-03 | POC PASS（ADR-048）批准的五路本地实时回放 + 真实 ASR 10/10，P95 33.231 秒，缺片 0。故障为离线注入，平台直播未测 |
 | FLOW-05 | DAG动态依赖 | M1-04 | NOT_RUN |
 | FLOW-06 | 预算/unknown | M0-06 | PASS（真实 PG17、Worker SIGKILL/Fence、旧结果拒绝；unknown 不释放且禁止盲重试，人工对账后结算） |
 | FLOW-07 | 暂停取消重跑 | M4-02 | NOT_RUN |

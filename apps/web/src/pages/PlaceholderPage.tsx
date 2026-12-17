@@ -1,25 +1,21 @@
-import { Link } from "react-router-dom";
+import { DetailPageHeader } from "../components/DetailPageHeader";
 
+import { PageHeader } from "../components/PageHeader";
 import { NotFoundState, NotImplementedState } from "../components/states";
-import { Button } from "../components/ui/button";
 
 export function PlaceholderPage({
   module,
   description,
-  detail = false,
+  backTo,
 }: {
   module: string;
   description: string;
-  detail?: boolean;
+  backTo?: string;
 }) {
   return (
-    <div className="space-y-4">
-      {detail ? (
-        <Button asChild variant="ghost" size="compact">
-          <Link to={`/${module === "任务详情" ? "tasks" : ""}`}>返回模块入口</Link>
-        </Button>
-      ) : null}
-      <NotImplementedState module={module} description={description} />
+    <div className="space-y-5">
+      {backTo ? <DetailPageHeader backTo={backTo} title={module} /> : <PageHeader />}
+      <NotImplementedState module={module} description={description} pageHeading={false} />
     </div>
   );
 }

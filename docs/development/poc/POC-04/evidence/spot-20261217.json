@@ -1,0 +1,50 @@
+{
+  "export_sha256": "1298959f72e0d24b9c73547087cb8f667442b80f74d165dba385370260262d20",
+  "page_digest": "e2695326e5ccf7ff594f1e28e58f473c5c0372eaaf6b235c1173c61ee0db2c7b",
+  "exported_at": "2026-12-17T07:51:49.461Z",
+  "confirmed": [
+    "B3-p001-03",
+    "B1-clip-16",
+    "B2-v2-03",
+    "B2-v2-07",
+    "B2-v1-07",
+    "C3-021",
+    "C3-026",
+    "C2-035",
+    "C1-029",
+    "C3-008",
+    "B2-v1-03",
+    "B2-v2-05",
+    "B3",
+    "B10",
+    "B5",
+    "B7"
+  ],
+  "corrected": 0,
+  "uncertain": 0,
+  "edited_audio": 10,
+  "unchanged_audio": 2,
+  "chart_numeric_presence": {
+    "B3": {
+      "fields": 1,
+      "OCR": 0,
+      "Vision": 0
+    },
+    "B5": {
+      "fields": 2,
+      "OCR": 0,
+      "Vision": 2
+    },
+    "B7": {
+      "fields": 3,
+      "OCR": 1,
+      "Vision": 3
+    },
+    "B10": {
+      "fields": 1,
+      "OCR": 0,
+      "Vision": 0
+    }
+  },
+  "independent_truth": false
+}

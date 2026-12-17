@@ -783,14 +783,14 @@ def test_application_worker_registers_ai_and_reschedules_budget_wait() -> None:
             reason="authorization_refresh_required",
         )
         await asyncio.sleep(0.03)
-        assert await worker.runtime.release_waiting_tasks() >= 1
+        await worker.runtime.release_waiting_tasks()
         resumed_auth = fetch_one(
             "SELECT state, dispatch_generation FROM finintel.tasks WHERE id = %s",
             (auth_task.task.id,),
         )
         assert resumed_auth == {
-            "state": "QUEUED",
-            "dispatch_generation": auth_task.task.dispatch_generation + 1,
+            "state": "WAITING_AUTH",
+            "dispatch_generation": auth_task.task.dispatch_generation,
         }
         await db.dispose()
 

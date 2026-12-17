@@ -12,14 +12,22 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
-from finintel.auth.platform_credentials import Platform
+from finintel.auth.avatars import Avatars
+from finintel.auth.nickname import MASK
+from finintel.auth.platform_credentials import Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
 from finintel.auth.scan_sessions import ScanSessions
-from finintel.db.models import PlatformCredential
+from finintel.collection.accounts import AccountStore
+from finintel.collection.binding import Bind, Refresh, StaleBinding
+from finintel.collection.creator_models import AccountView
+from finintel.db.models import ApiIdempotency, PlatformCredential
 from finintel.db.session import Database
+from finintel.runtime.bootstrap import runtime_config_from_environment
+from finintel.runtime.service import TaskRuntime
 
 SOCKET = Path("/run/finintel-auth/collector.sock")
 MAX_REPLY = 1024 * 1024
@@ -46,7 +54,7 @@ class Credential(DTO):
     platform: Platform
     state: Literal["valid", "expired", "missing", "unreadable", "revoked", "unknown"]
     checked_at: datetime | None
-    display_name: None = None
+    display_name: str | None = Field(default=None, pattern=MASK)
     reusable: bool
     requires_scan: bool
     error_code: Literal["AUTH_EXPIRED", "CREDENTIAL_UNREADABLE", "AUTH_CHECK_UNKNOWN"] | None
@@ -58,20 +66,34 @@ class CredentialPage(DTO):
 
 
 class Command(DTO):
-    action: Literal["ready", "start", "status", "qr", "cancel", "revoke"]
+    action: Literal["ready", "credentials", "start", "status", "qr", "cancel", "revoke"]
     platform: Platform | None = None
     session_id: UUID | None = None
     reauthorize: bool = False
+    receipt_key: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    checksum: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+
+
+class Avatar(DTO):
+    action: Literal["avatar"]
+    account_id: UUID
+
+
+REQUEST = TypeAdapter(Command | Bind | Refresh | Avatar)
 
 
 class Reply(DTO):
-    status: Literal[200, 404, 409, 503]
+    status: Literal[200, 404, 409, 412, 503]
+    account: AccountView | None = None
     session: AuthView | None = None
     credential: Credential | None = None
+    credentials: CredentialPage | None = None
     png: str | None = Field(default=None, repr=False)
 
 
-async def metadata(db: Database, platform: Platform) -> Credential:
+async def metadata(
+    db: Database, platform: Platform, store: PlatformCredentialStore | None = None
+) -> Credential:
     async with db.session() as session:
         row = (
             await session.execute(
@@ -91,11 +113,17 @@ async def metadata(db: Database, platform: Platform) -> Credential:
     state = "missing" if not row else "revoked" if row.revoked_at else str(row.state).lower()
     if state not in ("valid", "expired", "missing", "revoked", "unreadable"):
         state = "unknown"
+    name = None
+    if store and row and state == "valid":
+        active = await store.active(platform)
+        if active and active.state == "VALID" and active.checked_at == row.checked_at:
+            name = store.display_name(platform, active.ciphertext)
     return Credential.model_validate(
         dict(
             platform=platform,
             state=state,
             checked_at=row.checked_at if row else None,
+            display_name=name,
             reusable=state == "valid",
             requires_scan=state in {"expired", "missing", "unreadable", "revoked"},
             error_code={
@@ -108,14 +136,75 @@ async def metadata(db: Database, platform: Platform) -> Credential:
 
 
 class CollectorAuth:
-    def __init__(self, db: Database, sessions: PlatformSessions, scans: ScanSessions):
+    def __init__(
+        self,
+        db: Database,
+        sessions: PlatformSessions,
+        scans: ScanSessions,
+        *,
+        accounts: AccountStore | None = None,
+        avatars: Avatars | None = None,
+    ):
+        config = runtime_config_from_environment()
+        self.runtime = TaskRuntime(db, limits=config.queues.limits, config=config)
+        self.accounts = accounts
+        self.avatars = avatars
         self.db = db
         self.sessions = sessions
         self.scans = scans
 
-    async def dispatch(self, cmd: Command) -> Reply:
+    async def binding(self, cmd: Bind | Refresh) -> Reply:
+        if self.accounts is None:
+            return Reply(status=503)
+        previous = await cmd.replay(self.db)
+        if previous:
+            return Reply(status=200, account=previous)
+        try:
+            if isinstance(cmd, Bind):
+                body = cmd.body
+                await self.accounts.attach(
+                    cmd.creator_id,
+                    body.platform,
+                    body.profile_url,
+                    live=body.live_enabled,
+                    publications=body.publication_enabled,
+                    command=cmd,
+                )
+            else:
+                await self.accounts.refresh(cmd.account_id, cmd.revision, command=cmd)
+        except (IntegrityError, StaleBinding) as exc:
+            # 并发重放可能在第一次查询之后才完成提交。
+            saved = await cmd.replay(self.db)
+            if saved:
+                return Reply(status=200, account=saved)
+            if isinstance(exc, StaleBinding):
+                return Reply(status=412)
+            return Reply(status=409)
+        receipt = await cmd.replay(self.db)
+        if receipt is None:
+            return Reply(status=503)
+        return Reply(status=200, account=receipt)
+
+    async def dispatch(self, cmd: Command | Bind | Refresh | Avatar) -> Reply:
+        if isinstance(cmd, Avatar):
+            if not self.avatars:
+                return Reply(status=503)
+            avatar_png = await self.avatars.get(cmd.account_id)
+            return Reply(status=200, png=base64.b64encode(avatar_png).decode("ascii"))
+        if isinstance(cmd, (Bind, Refresh)):
+            return await self.binding(cmd)
         if cmd.action == "ready":
             return Reply(status=200)
+        if cmd.action == "credentials":
+            return Reply(
+                status=200,
+                credentials=CredentialPage(
+                    items=[
+                        await metadata(self.db, "bilibili", self.sessions.store),
+                        await metadata(self.db, "douyin", self.sessions.store),
+                    ]
+                ),
+            )
         if cmd.action == "revoke" and cmd.platform:
             await self.scans.revoke(cmd.platform)
             return Reply(status=200)
@@ -152,12 +241,37 @@ class CollectorAuth:
             ),
         )
 
+    async def confirmed(self, cmd: Command | Bind | Refresh | Avatar) -> Reply:
+        if not isinstance(cmd, Command) or not cmd.receipt_key:
+            return await self.dispatch(cmd)
+        if cmd.action not in ("start", "cancel", "revoke") or not cmd.checksum:
+            return Reply(status=409)
+        identity = ("local", "auth." + cmd.action, cmd.receipt_key)
+        async with self.db.session() as db:
+            row = await db.get(ApiIdempotency, identity)
+            if not row or row.request_digest != cmd.checksum:
+                return Reply(status=409)
+            if row.response_body:
+                return Reply.model_validate(row.response_body)
+        result = await self.dispatch(cmd)
+        if result.status != 200:
+            return result
+        async with self.db.session() as db, db.begin():
+            row = await db.get(ApiIdempotency, identity, with_for_update=True)
+            if not row or row.request_digest != cmd.checksum:
+                return Reply(status=409)
+            if row.response_body:
+                return Reply.model_validate(row.response_body)
+            row.response_status = 200
+            row.response_body = result.model_dump(mode="json", exclude={"png"})
+        return result
+
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             try:
                 async with asyncio.timeout(25):
-                    cmd = Command.model_validate_json(await reader.readline())
-                    reply = await self.dispatch(cmd)
+                    cmd = REQUEST.validate_json(await reader.readline())
+                    reply = await self.confirmed(cmd)
             except LookupError:
                 reply = Reply(status=404)
             except (ValueError, SessionBlocked):
@@ -178,6 +292,12 @@ class CollectorAuth:
             raise PermissionError("授权目录必须仅当前用户可访问")
         if path.is_symlink() or (path.exists() and not path.is_socket()):
             raise PermissionError("授权套接字路径冲突")
+
+    async def _resume_waiters(self) -> None:
+        while True:
+            await asyncio.sleep(30)
+            for platform in ("bilibili", "douyin"):
+                await self.runtime.release_authorized_tasks(self.sessions, platform)
 
     async def _periodic(self) -> None:
         while True:
@@ -204,10 +324,12 @@ class CollectorAuth:
                     await server.start_serving()
                     async with asyncio.TaskGroup() as tasks:
                         periodic = tasks.create_task(self._periodic())
+                        recovery = tasks.create_task(self._resume_waiters())
                         try:
                             yield
                         finally:
                             periodic.cancel()
+                            recovery.cancel()
             finally:
                 await self.scans.close()
                 await asyncio.to_thread(path.unlink, missing_ok=True)
@@ -215,7 +337,7 @@ class CollectorAuth:
             os.close(directory)
 
 
-async def call_collector(path: Path, cmd: Command) -> Reply:
+async def call_collector(path: Path, cmd: Command | Bind | Refresh | Avatar) -> Reply:
     try:
         async with asyncio.timeout(28):
             reader, writer = await asyncio.open_unix_connection(path, limit=MAX_REPLY)

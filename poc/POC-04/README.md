@@ -101,3 +101,26 @@ B3 是上传来源，不能由此认定说话人。相邻片段须同批同视�
 live_probe 在本仓库 data/poc04/live-ledger 下为每笔请求创建 pending/request.json。即使更换输出目录也会检查同一位置。正常结束后按预留 UUID 归档，settled 金额是预算估算。中断、金额解析失败或结果不明时禁止自动重发。该保护仅覆盖此工作区的 live_probe，独立脚本与其他副本不共享该记录。
 
 停止探针后，核对原始请求、授权、供应商逐笔记录和人民币实扣。只有取得可归属的凭证，才可离线调用 `ProbeJournal(JOURNAL_ROOT).reconcile_pending(reservation_id, request_key, actual_cny)`，参数依次为 request.json 中的 UUID 对象、原请求键和 Decimal 实扣。重复相同回执不重复入账，冲突或文件损坏时保留现场。不能凭日汇总猜测单笔费用、删除 pending 或自动补发。对账不会续用已消耗的授权，下一轮仍需单独批准。
+
+## 方案 C 本地复核台
+
+在本机双击 [启动复核台.command](启动复核台.command)，或在仓库根运行 `./poc/POC-04/启动复核台.command`。使用已有 POC 虚拟环境、apps/web 的 TypeScript 和本地 data/poc04 评测包。无需 API Key。浏览器访问 http://127.0.0.1:18764/ 。仅启动一个实例，终端按 Ctrl+C 停止。缺少真实素材时不会自动下载或填充演示数据。
+
+1. 先在 AI 辅助组播放一段，改正初稿中的人名、公司、数字和否定词。选中文字后点击“添加选中文字”，没有实体可点“无金融实体”。确认并继续，存疑点“稍后复核”。
+2. 独立盲听组按原话听写。图表可放大拖动，单位未标填“未标”。两轮之间请间隔一段时间或更换标注者。每轮全部确认后锁定，分歧才进入仲裁。
+3. 草稿和已确认记录保存在 Git 忽略的 data/poc04/desk-v1/state.json。离开前确认顶部显示已保存。原始表单与命令行 listening score 不读取这份进度。以网页结果为准，不要同时维护两套答案。
+4. 导出 Markdown 只含双轮定稿和仲裁完成的记录。保留本机副本，避免上传含原文的导出文件。图表数字命中不检查列名和单位。60 段盲听指标不会混入 40 段辅助稿。
+
+在本目录运行 `../../apps/web/node_modules/.bin/tsc -p review/tsconfig.json`，再运行 `.venv/bin/python review/browser_check.py` 做临时进度浏览器检查。依赖本机 Chrome、Node 和 Playwright，可用 PLAYWRIGHT_MODULE 指定其 Node 包目录。浏览器测试使用正式素材和单独的临时答案。
+
+## Codex 候选重点抽检
+
+用 Chrome 打开本机 data/poc04/codex-review-v1/重点抽检.html。对照原音、原图和机器候选，正确时点「确认候选」，有误时填写修正后点「已纠正」，无法辨认时写明疑点并点「存疑」。编辑备注会清除该条判定。点击「下一条待检」跳转。进度保存在当前浏览器，建议单标签使用，离开前点击「导出记录」保留 Markdown。文件移动、隐私模式或清理浏览器数据可能导致进度不可见。机器候选和抽检记录均不写入独立评分。
+
+在 poc/POC-04 目录执行以下命令可从已有机器草稿重建页面。缺少私有材料时无法生成。
+
+```sh
+../../apps/web/node_modules/.bin/tsc -p review/tsconfig.json
+.venv/bin/python -m finintel_poc04.spot
+node review/spot_check.cjs
+```

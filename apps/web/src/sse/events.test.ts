@@ -81,3 +81,16 @@ describe("SSE event contract", () => {
     bridge.dispose();
   });
 });
+
+it("任务状态变化时同步刷新该任务的执行记录", () => {
+  const client = new QueryClient();
+  const bridge = new QueryEventBridge(client);
+  const key = ["task-attempts", taskFixture.id];
+  client.setQueryData(key, { pages: [] });
+  client.setQueryData(["task-attempts", "other"], { pages: [] });
+  bridge.apply(taskUpdated);
+  bridge.flushNow();
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(["task-attempts", "other"])?.isInvalidated).toBe(false);
+  bridge.dispose();
+});

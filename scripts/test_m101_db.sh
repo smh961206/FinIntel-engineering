@@ -71,6 +71,13 @@ python -m finintel.db.maintenance grant-runtime
 python -m finintel.db.maintenance grant-runtime
 export M101_TEST_PORT="$port"
 python -m pytest -q tests/integration/test_collector_credentials.py
+if [[ "${M101_JOINT:-0}" == 1 ]]; then
+  PYTHONPATH="$PYTHONPATH:$PWD/tests/integration:$PWD/../scripts" \
+    uv run --offline --isolated --frozen --extra browser python -m pytest -c pyproject.toml -q ../scripts/m101_joint.py
+fi
+if [[ "${M101_BROWSER:-0}" == 1 ]]; then
+  uv run --offline --isolated --frozen --extra browser python ../scripts/m101_creator_browser.py
+fi
 if alembic downgrade m101_0001 2>/dev/null; then
   echo "已有绑定信息时降级未停止" >&2
   exit 1

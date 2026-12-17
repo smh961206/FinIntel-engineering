@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "outDir": "../artifacts",
+    "noEmitOnError": true,
+    "types": [],
+    "skipLibCheck": true
+  },
+  "files": ["desk.ts", "spot.ts"]
+}

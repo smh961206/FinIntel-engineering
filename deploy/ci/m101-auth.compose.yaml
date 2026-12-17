@@ -1,0 +1,35 @@
+# 仅配合 scripts/test_m101_compose.sh 和一次性 PG17 使用。无宿主机端口、无外网。
+services:
+  db:
+    restart: "no"
+    volumes: !override
+      - ./deploy/db/10-bootstrap.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro
+    tmpfs:
+      - /var/lib/postgresql/data
+  api:
+    restart: "no"
+    command: [uvicorn, finintel.entrypoints.auth_api:create_auth_app, --factory, --host, "0.0.0.0", --port, "8000", --no-proxy-headers, --no-access-log]
+    environment:
+      PYTHONPATH: /app/src
+    volumes:
+      - ./backend/src:/app/src:ro
+      - ./scripts/m101_compose_probe.py:/app/m101_probe.py:ro
+    depends_on:
+      collector:
+        condition: service_healthy
+  collector:
+    restart: "no"
+    networks: !override [database]
+    command: [python, /app/m101_collector.py]
+    environment:
+      PYTHONPATH: /app/src
+      M101_PROBE: ${M101_PROBE:-browser}
+      M101_ISOLATED: "1"
+    volumes:
+      - ./backend/src:/app/src:ro
+      - ./scripts/m101_compose_collector.py:/app/m101_collector.py:ro
+    healthcheck:
+      test: [CMD, python, -m, finintel.healthcheck, --role, collector, --auth-channel]
+      interval: 3s
+      timeout: 6s
+      retries: 8

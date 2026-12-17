@@ -123,3 +123,26 @@ def test_fake_calculate_is_local_and_decimal_deterministic() -> None:
     assert result.status == "ok"
     assert result.data is not None
     assert result.data["value"] == "210"
+
+
+@pytest.mark.parametrize("provider", ["auto", "deepseek", "brave"])
+def test_search_provider_contract(provider: str) -> None:
+    tools = ToolRegistry(AIResources(ROOT))
+    scope = context(
+        mode=RunMode.WEB,
+        task_tools={"search_web"},
+        user_tools={"search_web"},
+        capabilities={"search"},
+    )
+    arguments: dict[str, object] = {
+        "query": "示例政策",
+        "provider": provider,
+        "from": None,
+        "to": None,
+        "limit": 5,
+    }
+    if provider == "brave":
+        with pytest.raises(ToolInputInvalid):
+            tools.validate_arguments(name="search_web", arguments=arguments, context=scope)
+    else:
+        tools.validate_arguments(name="search_web", arguments=arguments, context=scope)

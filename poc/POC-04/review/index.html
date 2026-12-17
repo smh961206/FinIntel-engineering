@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <meta name="desk" content="SESSION_TOKEN" /><title>FinIntel · 复核台</title>
+  <link rel="stylesheet" href="/style.css" />
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 36 36" fill="none" width="34">
+          <rect width="36" height="36" rx="10" fill="#08796e" />
+          <path
+            d="M8 19v-3m5 9V11m5 18V7m5 16V13m5 6v-3"
+            stroke="#fff"
+            stroke-width="3"
+            stroke-linecap="round"
+          /></svg
+        >FinIntel <span>复核台</span>
+      </div>
+      <div class="tools">
+        <small id="status" role="status">正在连接</small
+        ><button id="guide">操作指南</button
+        ><button id="export">导出结果 ↓</button>
+      </div>
+    </header>
+    <div id="error" role="alert" hidden></div>
+    <div class="layout">
+      <aside>
+        <h3>复核任务</h3>
+        <nav id="groups"></nav>
+        <div class="rail">
+          <h3 id="round"></h3>
+          <select id="filter" aria-label="状态筛选">
+            <option value="">全部</option>
+            <option value="open">未完成</option>
+            <option value="later">稍后复核</option>
+            <option value="done">已确认</option>
+          </select>
+        </div>
+        <div id="list"></div>
+        <div class="foot">仅本机保存 · POC-04</div>
+      </aside>
+      <main>
+        <div id="workspace" hidden>
+          <div class="kicker">
+            <span id="badge"></span><span id="position"></span>
+          </div>
+          <div class="title">
+            <h1 id="title"></h1>
+            <span id="key"></span>
+          </div>
+          <p id="description"></p>
+          <section id="player">
+            <div class="wave">
+              <canvas id="wave" aria-label="音频波形，点击跳转"></canvas
+              ><i id="head"></i>
+            </div>
+            <div class="controls">
+              <button id="play" aria-label="播放或暂停">▶</button
+              ><button id="replay" aria-label="从头重播">↺ 重播</button
+              ><button id="back">−3 秒</button
+              ><button id="forward">+3 秒</button><span id="time"></span>
+              <select id="speed" aria-label="播放速度">
+                <option value=".5">0.5×</option>
+                <option value=".75">0.75×</option>
+                <option selected value="1">1.0×</option>
+                <option value="1.25">1.25×</option>
+                <option value="1.5">1.5×</option>
+              </select>
+            </div>
+          </section>
+          <section id="viewer" hidden>
+            <div id="frame">
+              <img id="photo" alt="待复核图表" draggable="false" />
+            </div>
+            <div class="controls">
+              <button id="less">−</button><button id="fit">适应窗口</button
+              ><button id="more">＋</button><small id="scale"></small
+              ><button id="expand">放大查看</button>
+            </div>
+          </section>
+          <details id="hints">
+            <summary>参考资料</summary>
+            <pre id="references"></pre>
+          </details>
+          <section id="form"></section>
+          <footer>
+            <button id="prev">← 上一条</button
+            ><button id="later">稍后复核</button
+            ><button id="next" class="primary">确认并继续 →</button>
+          </footer>
+          <div class="keys">
+            <kbd>空格</kbd> 播放 / 暂停　<kbd>Alt</kbd> + <kbd>← / →</kbd> 跳转
+            3 秒　<kbd>⌘ / Ctrl</kbd> + <kbd>Enter</kbd> 确认
+          </div>
+        </div>
+        <div id="empty" hidden></div>
+      </main>
+    </div>
+    <dialog id="manual">
+      <form method="dialog"><button style="float: right">关闭 ×</button></form>
+      <h2>如何复核</h2>
+      <p>
+        <b>AI 辅助 · 40 段</b>　先听音频，再改已有 ASR
+        初稿。重点核对数字、代码、单位与否定词。两轮都只提供原始初稿，结果单独统计。
+      </p>
+      <p>
+        <b>独立盲听 · 60 段</b
+        >　逐字听写，保留口误和重复。实体按原文填写，例如“沪深三百、贵州茅台”。完成两轮前不显示
+        AI 答案。
+      </p>
+      <p>
+        <b>图表 · 12 张</b
+        >　按指定位置填写读数和单位，保留小数位、前导零和正负号。单位未注明填“未标”。放大后拖动查看细节。
+      </p>
+      <p>
+        输入会自动保存为草稿。听不清或看不清请选“稍后复核”。每组全部确认才进入下一轮，前一轮随即锁定。请间隔一段时间或换人独立复核。两轮不一致的条目需要仲裁。
+      </p>
+      <p>
+        导出仅包含双轮一致或已仲裁的结果。进度保存在本机
+        data/poc04/desk-v1，原始 Markdown 表单保持不变。
+      </p>
+    </dialog>
+    <script src="/desk.js" defer></script>
+  </body>
+</html>

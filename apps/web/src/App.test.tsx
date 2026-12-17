@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
-import { credentialPageFixture, healthFixture, sessionFixture } from "./test/fixtures";
+import { credentialPageFixture, healthFixture, sessionFixture, taskFixture } from "./test/fixtures";
 import { server } from "./test/server";
 import { useLayoutStore } from "./stores/layoutStore";
 
@@ -15,7 +15,7 @@ describe("application shell", () => {
     expect(await screen.findByRole("heading", { name: "总览" })).toBeVisible();
     expect(screen.getByRole("navigation", { name: "主导航" })).toBeInTheDocument();
     expect(screen.getAllByText("任务中心").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("活动任务").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("活动任务")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("Fake 环境").length).toBeGreaterThan(0);
     const overviewTab = screen.getByRole("tab", { name: "总览" });
     expect(overviewTab).toHaveAttribute("data-pinned", "true");
@@ -29,6 +29,90 @@ describe("application shell", () => {
       expect(screen.getByPlaceholderText("跳转到页面…")).toHaveFocus();
     });
     expect(dialog).toHaveTextContent("内容与知识库搜索 API 尚未接入");
+  });
+
+  it("总览保留平台标识和重试信息，区分已知、未知进度和成功任务", async () => {
+    const items = [
+      { ...taskFixture, kind: "bilibili.live", state: "RUNNING", progress: 0.35, attempt_no: 2 },
+      {
+        ...taskFixture,
+        id: "abcdefgh-102",
+        kind: "ai.fake",
+        state: "SUCCESS",
+        progress: 1,
+        attempt_no: 1,
+      },
+      { ...taskFixture, id: "ijklmnop-103", state: "RUNNING" },
+    ];
+    server.use(http.get("*/api/v1/tasks", () => HttpResponse.json({ items, next_cursor: null })));
+    render(<App />);
+    const list = within(await screen.findByRole("region", { name: "任务动态" }));
+    const running = await list.findByRole("link", { name: /bilibili.live/ });
+    expect(running.querySelector("svg rect[fill='#FB7299']")).toBeInTheDocument();
+    expect(running).toHaveTextContent("第 2 次尝试");
+    expect(within(running).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "35");
+    const success = list.getByRole("link", { name: /AI 模拟任务/ });
+    expect(success).toHaveTextContent("#abcdefgh");
+    expect(success).not.toHaveTextContent(/100%|尝试/);
+    expect(within(success).queryByRole("progressbar")).toBeNull();
+    const unknown = list.getByRole("link", { name: /运行时模拟任务/ });
+    expect(unknown).toHaveTextContent("进度未知");
+    expect(within(unknown).getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+  });
+
+  it("总览指标可筛选任务，任务可打开详情，支持手动刷新", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const overview = within(await screen.findByTestId("overview-page"));
+    await user.click(await overview.findByRole("button", { name: /近期异常/ }));
+    expect(overview.getByText("近期没有异常任务")).toBeVisible();
+    await user.click(overview.getByRole("button", { name: /活动任务/ }));
+    expect(overview.getByRole("button", { name: "活动" })).toHaveAttribute("aria-pressed", "true");
+    expect(overview.getByRole("link", { name: /运行时模拟任务/ })).toHaveAttribute(
+      "href",
+      "/tasks/00000000-0000-4000-8000-000000000101",
+    );
+    await user.click(overview.getByRole("button", { name: "刷新总览" }));
+    await waitFor(() => expect(overview.getByRole("button", { name: "刷新总览" })).toBeEnabled());
+  });
+
+  it.each([
+    ["valid", "小***明", "小***明"],
+    ["valid", null, "已登录，账号信息未获取"],
+    ["valid", "不应暴露原名", "已登录，账号信息未获取"],
+    ["expired", "旧***名", "登录已失效"],
+    ["missing", null, "尚未登录"],
+    ["revoked", "旧***名", "尚未登录"],
+    ["unknown", "旧***名", "登录状态待确认"],
+  ])("真实授权面板 %s 只显示当前可用的脱敏昵称或提示 %s", async (state, name, label) => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("*/api/v1/health", () =>
+        HttpResponse.json({
+          ...healthFixture,
+          components: [{ name: "runtime", status: "mode:auth" }],
+        }),
+      ),
+      http.get("*/api/v1/credentials", () =>
+        HttpResponse.json({
+          ...credentialPageFixture,
+          items: credentialPageFixture.items.map((item) =>
+            item.platform === "bilibili" ? { ...item, state, display_name: name } : item,
+          ),
+        }),
+      ),
+    );
+    render(<App />);
+    await user.click(await screen.findByTestId("platform-auth-trigger"));
+    const card = await screen.findByTestId("platform-credential-bilibili");
+    expect(within(card).getByText(label)).toBeVisible();
+    expect(card).not.toHaveTextContent(/不应暴露原名|旧\*{3}名/);
+    for (const platform of ["bilibili", "douyin"])
+      expect(
+        screen
+          .getByTestId("platform-credential-" + platform)
+          .querySelector("svg[viewBox='0 0 36 36']"),
+      ).toBeInTheDocument();
   });
 
   it("does not claim logout succeeded when the server does not confirm it", async () => {
@@ -106,6 +190,24 @@ describe("application shell", () => {
         "true",
       );
     });
+  });
+
+  it("恢复详情标签时更新名称，保留短 ID 并独立关闭", async () => {
+    const user = userEvent.setup();
+    useLayoutStore.setState({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/creators/7d2a934a-1234", title: "博主管理 · 7d2a934a…" },
+        { path: "/tasks/ec5efd6b-1234", title: "任务中心 · ec5efd6b…" },
+        { path: "/tasks/102cc57f-5678", title: "任务中心 · 102cc57f…" },
+      ],
+    });
+    render(<App />);
+    expect(await screen.findByRole("tab", { name: "博主档案 · 7d2a934a…" })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "任务详情 · ec5efd6b…" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "关闭 任务详情 · ec5efd6b…" }));
+    expect(screen.queryByRole("tab", { name: "任务详情 · ec5efd6b…" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "任务详情 · 102cc57f…" })).toBeVisible();
   });
 
   it("opens the tab context menu from the keyboard and restores tab focus on Escape", async () => {
@@ -199,7 +301,10 @@ describe("application shell", () => {
       }),
     );
     render(<App />);
-    const trigger = await screen.findByRole("button", { name: "平台授权：B站已授权，抖音已过期" });
+    const trigger = await screen.findByRole("button", {
+      name: "平台授权：B站已授权，抖音已过期",
+    });
+    expect(trigger.querySelectorAll('svg[viewBox="0 0 36 36"]')).toHaveLength(2);
     await user.click(trigger);
     const panel = await screen.findByRole("dialog", { name: "平台授权" });
     expect(within(panel).queryByText("Fake 预览")).not.toBeInTheDocument();
@@ -216,7 +321,7 @@ describe("application shell", () => {
 
     const trigger = await screen.findByTestId("platform-auth-trigger");
     await waitFor(() => {
-      expect(trigger).toHaveAccessibleName("平台授权：B站已授权，抖音已过期");
+      expect(trigger).toHaveAccessibleName("模拟平台授权：B站已授权，抖音已过期");
     });
 
     await user.click(trigger);
@@ -248,7 +353,7 @@ describe("application shell", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "平台授权" })).not.toBeInTheDocument();
-      expect(trigger).toHaveAccessibleName("平台授权：B站已授权，抖音已授权");
+      expect(trigger).toHaveAccessibleName("模拟平台授权：B站已授权，抖音已授权");
     });
   });
 

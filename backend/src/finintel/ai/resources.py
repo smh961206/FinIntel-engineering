@@ -32,7 +32,11 @@ class ModelLimits(BaseModel):
     deadline_seconds: float = Field(default=90, gt=0, le=600)
 
 
+DEFAULT_A_SHARE_PROVIDER: Literal["hithink"] = "hithink"
+
+
 class ModelRegistryConfig(BaseModel):
+    a_share_provider: Literal["hithink", "tushare"] = DEFAULT_A_SHARE_PROVIDER
     version: str
     status: str
     provider: str

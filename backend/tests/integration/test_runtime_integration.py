@@ -1719,12 +1719,9 @@ def test_auth_wait_preserves_external_state(effect: str) -> None:
                 )
             await runtime.release_waiting_tasks()
             current = (await runtime.get_task(task_id)).task
-            if effect == "not_sent":
-                assert current.dispatch_generation == 2
-                with pytest.raises(RuntimeErrorBase, match="generation"):
-                    await runtime.record_side_effect_state(claim, "confirmed")
-            else:
-                assert current.state == TaskState.WAITING_AUTH
+            assert current.state == TaskState.WAITING_AUTH
+            assert current.dispatch_generation == 1
+            if effect != "not_sent":
                 assert current.result_manifest["side_effect_state"] == effect
                 await runtime.request_cancel(task_id, reason="user_cancel")
                 with pytest.raises(RerunNotAllowed, match="reconciliation"):

@@ -229,6 +229,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{account_id}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取已绑定博主的公开头像 */
+        get: operations["getAccountAvatar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/room-binding/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** refreshRoomBinding */
+        post: operations["refreshRoomBinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{account_id}": {
         parameters: {
             query?: never;
@@ -2060,6 +2094,20 @@ export interface components {
             publication_enabled: boolean;
             revision: number;
             room_id: string | null;
+            readonly platform_user_id: string | null;
+            readonly web_rid: string | null;
+            /** @enum {string} */
+            readonly room_binding_state: "UNRESOLVED" | "RESOLVING" | "VERIFIED" | "UNKNOWN" | "INVALID" | "CONFLICT";
+            readonly room_id_source: string | null;
+            /**
+             * @description 最近一次房间检查的开播状态，时间见 room_checked_at。无可靠观测时为 UNKNOWN，不能据此推断当前仍在直播。
+             * @enum {string}
+             */
+            readonly live_status: "LIVE" | "OFFLINE" | "UNKNOWN";
+            /** Format: date-time */
+            readonly room_checked_at: string | null;
+            readonly room_error_code: string | null;
+            readonly room_binding_revision: number;
         };
         AccountWrite: {
             /** @enum {string} */
@@ -2072,10 +2120,8 @@ export interface components {
             publication_enabled: boolean;
         };
         AccountPatch: {
-            /** @default true */
-            live_enabled: boolean;
-            /** @default true */
-            publication_enabled: boolean;
+            live_enabled?: boolean;
+            publication_enabled?: boolean;
         };
         Credential: {
             /** @enum {string} */
@@ -2673,6 +2719,8 @@ export interface components {
         };
         CreatorPage: {
             items: components["schemas"]["Creator"][];
+            /** @description 本页博主的已绑定账号，按 creator_id 关联 */
+            accounts?: components["schemas"]["Account"][];
             next_cursor: string | null;
         };
         AccountPage: {
@@ -3331,6 +3379,8 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    /** @description 强版本标签，示例 "creator-revision-2" */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3362,7 +3412,7 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
-                    /** @description Resource revision if mutable */
+                    /** @description 强版本标签，示例 "creator-revision-2" */
                     ETag?: string;
                     [name: string]: unknown;
                 };
@@ -3402,6 +3452,8 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    /** @description 强版本标签，示例 "creator-revision-2" */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -3491,6 +3543,72 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
+    getAccountAvatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已核验的博主头像 */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    refreshRoomBinding: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
     updateAccount: {
         parameters: {
             query?: never;
@@ -3512,6 +3630,8 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    /** @description 强版本标签，示例 "account-revision-2" */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7115,6 +7235,8 @@ export interface operations {
             /** @description Success */
             200: {
                 headers: {
+                    /** @description 强版本标签，示例 "creator-revision-2" */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {

@@ -1,4 +1,4 @@
-"""Compose healthcheck for API readiness and fake service heartbeats."""
+"""Compose 就绪探测，区分授权通道与默认模拟进程。"""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from finintel.app_runtime import (
     EXPECTED_BUSINESS_TABLES,
     RuntimeContext,
 )
+from finintel.auth.channel import SOCKET, Command, call_collector
 from finintel.config.models import Role
 from finintel.heartbeat import read_heartbeat
 from finintel.runtime.bootstrap import require_recovery_marker
@@ -71,6 +72,14 @@ def _check_fake(role: Role) -> dict[str, Any]:
     }
 
 
+async def _check_authorization() -> dict[str, str]:
+    async with asyncio.timeout(3):
+        result = await call_collector(SOCKET, Command(action="ready"))
+    if result.status != 200:
+        raise RuntimeError("平台核验通道不可用")
+    return {"status": "ready", "role": "collector", "business_runtime": "authorization"}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -78,9 +87,15 @@ def main() -> None:
         required=True,
         choices=("api", "collector", "worker", "scheduler"),
     )
+    parser.add_argument("--auth-channel", action="store_true")
     args = parser.parse_args()
     role = Role(args.role)
-    result = asyncio.run(_check_api()) if role is Role.API else _check_fake(role)
+    if args.auth_channel:
+        if role is not Role.COLLECTOR:
+            parser.error("授权通道探测仅适用于 Collector")
+        result = asyncio.run(_check_authorization())
+    else:
+        result = asyncio.run(_check_api()) if role is Role.API else _check_fake(role)
     print(json.dumps(result, sort_keys=True))
 
 

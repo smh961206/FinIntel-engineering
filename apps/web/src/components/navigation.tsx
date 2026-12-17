@@ -137,5 +137,7 @@ export function navigationLabelForPath(pathname: string): string {
   }
   const suffix = pathname.slice(item.path.length + 1).split("/")[0] ?? "";
   const shortId = suffix.length > 8 ? `${suffix.slice(0, 8)}…` : suffix;
-  return shortId.length > 0 ? `${item.title} · ${shortId}` : item.title;
+  const title =
+    item.path === "/creators" ? "博主档案" : item.path === "/tasks" ? "任务详情" : item.title;
+  return shortId.length > 0 ? `${title} · ${shortId}` : item.title;
 }

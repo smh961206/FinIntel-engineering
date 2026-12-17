@@ -1,0 +1,8 @@
+# 仅叠加在临时无外网验收项目上，禁止用于常驻服务。
+services:
+  collector:
+    platform: linux/arm64
+    security_opt:
+      - seccomp=./deploy/ci/m101-seccomp.json
+    volumes:
+      - ./scripts/m101_sandbox.py:/app/m101_sandbox.py:ro

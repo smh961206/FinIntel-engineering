@@ -1,0 +1,13 @@
+x-source: &source
+  environment:
+    PYTHONPATH: /app/src
+  volumes:
+    - ./backend/src:/app/src:ro
+services:
+  auth-egress: *source
+  collector: *source
+  api: *source
+  web:
+    volumes:
+      - ./apps/web/dist:/usr/share/nginx/html:ro
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/finintel.conf:ro

@@ -13,19 +13,26 @@ import { queryKeys } from "../api/queryKeys";
 import { useSession } from "../session/SessionProvider";
 import { Button } from "./ui/button";
 
-type ScanInfo = Pick<AuthSession, "id" | "expires_at">;
+type ScanInfo = Pick<AuthSession, "id" | "expires_at" | "platform">;
 
 function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string) => void }) {
   const [image, setImage] = useState<string>();
   const [seconds, setSeconds] = useState(0);
   const [scanned, setScanned] = useState(false);
-  const { id, expires_at } = scan;
+  const { id, expires_at, platform } = scan;
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
     const stopped = () => signal.aborted;
     let url: string | undefined;
     let timer: number | undefined;
+    let stale: number | undefined;
+    function clearImage() {
+      window.clearTimeout(stale);
+      if (url) URL.revokeObjectURL(url);
+      url = undefined;
+      setImage(undefined);
+    }
     async function check() {
       const left = Math.ceil((Date.parse(expires_at) - Date.now()) / 1000);
       if (left <= 0) {
@@ -41,24 +48,33 @@ function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string)
           return;
         }
         if (current.state === "scanned") {
+          clearImage();
           setScanned(true);
         } else if (current.state !== "pending") {
           finish(current.state === "expired" ? "二维码已过期" : "授权已结束，请重新检查");
           return;
-        } else if (!url) {
+        } else if (!url || platform === "douyin") {
+          const requested = Date.now();
           const { data } = await api.GET("/auth-sessions/{session_id}/qr", {
             params: { path: { session_id: id } },
             signal,
             parseAs: "blob",
             cache: "no-store",
           });
-          if (!stopped() && data?.type === "image/png") {
+          if (stopped()) return;
+          clearImage();
+          const remaining =
+            Math.min(Date.parse(expires_at), platform === "douyin" ? requested + 2000 : Infinity) -
+            Date.now();
+          if (remaining > 0 && data?.type === "image/png") {
             url = URL.createObjectURL(data);
             setImage(url);
+            stale = window.setTimeout(clearImage, remaining);
           }
         }
       } catch (error) {
         if (signal.aborted) return;
+        clearImage();
         if (!isProblemError(error) || error.status !== 404) {
           finish("暂时无法读取授权会话，请检查连接");
           return;
@@ -70,9 +86,10 @@ function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string)
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      window.clearTimeout(stale);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, expires_at, finish]);
+  }, [id, expires_at, platform, finish]);
   return (
     <div role="status" className="mt-3 text-center text-xs text-secondary">
       {scanned ? (

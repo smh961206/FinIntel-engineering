@@ -1,3 +1,4 @@
+import { CreatorsPage } from "./pages/CreatorsPage";
 import { Navigate, Route, Routes, useParams } from "react-router-dom";
 
 import { AppShell } from "./components/AppShell";
@@ -5,14 +6,22 @@ import { OverviewPage } from "./pages/OverviewPage";
 import { NotFoundPage, PlaceholderPage } from "./pages/PlaceholderPage";
 import { TasksPage } from "./pages/TasksPage";
 
-function DetailPlaceholder({ module, description }: { module: string; description: string }) {
+function DetailPlaceholder({
+  backTo,
+  module,
+  description,
+}: {
+  backTo: string;
+  module: string;
+  description: string;
+}) {
   const params = useParams();
   const objectId = Object.values(params)[0];
   return (
     <PlaceholderPage
       module={`${module}详情`}
       description={`${description}${objectId === undefined ? "" : ` 请求对象：${objectId}。`}该页面不会无限加载或伪造详情。`}
-      detail
+      backTo={backTo}
     />
   );
 }
@@ -33,7 +42,13 @@ export function AppRouter() {
         />
         <Route
           path="live/:sessionId"
-          element={<DetailPlaceholder module="直播" description="实时工作区与媒体能力尚未接入。" />}
+          element={
+            <DetailPlaceholder
+              backTo="/live"
+              module="直播"
+              description="实时工作区与媒体能力尚未接入。"
+            />
+          }
         />
         <Route
           path="intelligence"
@@ -47,13 +62,21 @@ export function AppRouter() {
         <Route
           path="intelligence/:id"
           element={
-            <DetailPlaceholder module="情报" description="情报详情、版本与证据面板尚未接入。" />
+            <DetailPlaceholder
+              backTo="/intelligence"
+              module="情报"
+              description="情报详情、版本与证据面板尚未接入。"
+            />
           }
         />
         <Route
           path="events/:eventId"
           element={
-            <DetailPlaceholder module="情报事件" description="跨来源事件聚合与历史版本尚未接入。" />
+            <DetailPlaceholder
+              backTo="/intelligence"
+              module="情报事件"
+              description="跨来源事件聚合与历史版本尚未接入。"
+            />
           }
         />
         <Route
@@ -70,6 +93,7 @@ export function AppRouter() {
           element={
             <PlaceholderPage
               module="重复审核"
+              backTo="/contents"
               description="去重候选、合并影响与解除归并尚未接入。"
             />
           }
@@ -77,7 +101,11 @@ export function AppRouter() {
         <Route
           path="contents/:contentId"
           element={
-            <DetailPlaceholder module="内容" description="内容详情与版本、媒体状态尚未接入。" />
+            <DetailPlaceholder
+              backTo="/contents"
+              module="内容"
+              description="内容详情与版本、媒体状态尚未接入。"
+            />
           }
         />
         <Route
@@ -92,7 +120,11 @@ export function AppRouter() {
         <Route
           path="research/:conversationId"
           element={
-            <DetailPlaceholder module="研究会话" description="研究对话、证据和费用信息尚未接入。" />
+            <DetailPlaceholder
+              backTo="/research"
+              module="研究会话"
+              description="研究对话、证据和费用信息尚未接入。"
+            />
           }
         />
         <Route
@@ -116,7 +148,11 @@ export function AppRouter() {
         <Route
           path="predictions/:id"
           element={
-            <DetailPlaceholder module="预测" description="预测条件、验证方法与证据详情尚未接入。" />
+            <DetailPlaceholder
+              backTo="/views"
+              module="预测"
+              description="预测条件、验证方法与证据详情尚未接入。"
+            />
           }
         />
         <Route
@@ -132,26 +168,14 @@ export function AppRouter() {
           path="reports/:id"
           element={
             <DetailPlaceholder
+              backTo="/reports"
               module="报告"
               description="安全 Markdown、引用与报告版本尚未接入。"
             />
           }
         />
-        <Route
-          path="creators"
-          element={
-            <PlaceholderPage
-              module="博主管理"
-              description="博主、平台账号和直播平台绑定属于 M1；当前 Snapshot 不返回虚构博主。"
-            />
-          }
-        />
-        <Route
-          path="creators/:id"
-          element={
-            <DetailPlaceholder module="博主" description="账号绑定、监控开关和授权状态尚未接入。" />
-          }
-        />
+        <Route path="creators" element={<CreatorsPage />} />
+        <Route path="creators/:id" element={<CreatorsPage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="tasks/:taskId" element={<TasksPage />} />
         <Route
@@ -167,6 +191,7 @@ export function AppRouter() {
           path="prompts/:templateId"
           element={
             <DetailPlaceholder
+              backTo="/prompts"
               module="提示词模板"
               description="模板树、编辑器与发布历史尚未接入。"
             />

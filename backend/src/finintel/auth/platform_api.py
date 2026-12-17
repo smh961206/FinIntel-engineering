@@ -13,12 +13,12 @@ from sqlalchemy.dialects.postgresql import insert
 from finintel.auth.channel import (
     AuthStart,
     AuthView,
+    Avatar,
     Command,
     Credential,
     CredentialPage,
     Reply,
     call_collector,
-    metadata,
 )
 from finintel.auth.platform_credentials import Platform
 from finintel.db.models import ApiIdempotency
@@ -43,7 +43,7 @@ def build_platform_router(
     async def execute(cmd: Command, key: str | None = None) -> Reply:
         if key is not None:
             identity = ("local", "auth." + cmd.action, digest(b"key:" + key.encode()))
-            checksum = digest(cmd.model_dump_json().encode())
+            checksum = digest(cmd.model_dump_json(exclude={"receipt_key", "checksum"}).encode())
             async with db.session() as session, session.begin():
                 claimed = await session.scalar(
                     insert(ApiIdempotency)
@@ -66,17 +66,36 @@ def build_platform_router(
                     ):
                         raise HTTPException(409, "请求冲突或结果待核对")
                     return Reply.model_validate(existing.response_body)
+            cmd = cmd.model_copy(update={"receipt_key": identity[2], "checksum": checksum})
         result = await call_collector(socket, cmd)
         if result.status != 200:
             raise HTTPException(result.status, "平台授权操作暂不可用")
-        if key is not None:
-            async with db.session() as session, session.begin():
-                record = await session.get(ApiIdempotency, identity, with_for_update=True)
-                if not record:
-                    raise HTTPException(409, "请求记录已失效")
-                record.response_status = 200
-                record.response_body = result.model_dump(mode="json", exclude={"png"})
         return result
+
+    @router.get(
+        "/accounts/{account_id}/avatar",
+        operation_id="getAccountAvatar",
+        response_class=Response,
+        responses={
+            200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}}
+        },
+    )
+    async def avatar(account_id: UUID) -> Response:
+        reply = await call_collector(socket, Avatar(action="avatar", account_id=account_id))
+        if reply.status != 200 or not reply.png:
+            raise HTTPException(reply.status if reply.status != 200 else 503, "头像暂不可用")
+        image = base64.b64decode(reply.png, validate=True)
+        if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise HTTPException(503, "头像格式无效")
+        return Response(
+            image,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "no-store",
+                "Cross-Origin-Resource-Policy": "same-origin",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @router.get("/credentials", operation_id="listCredentials")
     async def credentials(limit: int = 50, cursor: str | None = None) -> CredentialPage:
@@ -85,10 +104,10 @@ def build_platform_router(
             raise HTTPException(409, "授权列表游标已失效")
         if not 1 <= limit <= 100:
             raise HTTPException(422, "无效分页")
-        await execute(Command(action="ready"))
-        items = [await metadata(db, "douyin")]
-        if cursor is None:
-            items.insert(0, await metadata(db, "bilibili"))
+        page = (await execute(Command(action="credentials"))).credentials
+        if page is None:
+            raise HTTPException(503, "平台授权状态暂不可用")
+        items = page.items if cursor is None else page.items[1:]
         return CredentialPage(
             items=items[:limit], next_cursor=next_token if len(items) > limit else None
         )

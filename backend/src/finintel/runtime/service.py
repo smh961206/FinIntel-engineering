@@ -20,10 +20,13 @@ from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.auth.platform_credentials import Platform
+from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
 from finintel.db.invariants import barrier_can_release, task_and_outbox
 from finintel.db.models import (
     AgentRun,
     DomainEvent,
+    PlatformCredential,
     Task,
     TaskAttempt,
     TaskDependency,
@@ -921,8 +924,9 @@ class TaskRuntime:
             if task.state == TaskState.RUNNING:
                 task.control = TaskControl.PAUSE_REQUESTED.value
             else:
-                ensure_task_transition(task.state, TaskState.WAITING_DEPENDENCY)
-                task.state = TaskState.WAITING_DEPENDENCY.value
+                if task.state != TaskState.WAITING_AUTH:
+                    ensure_task_transition(task.state, TaskState.WAITING_DEPENDENCY)
+                    task.state = TaskState.WAITING_DEPENDENCY.value
                 task.control = TaskControl.PAUSED.value
             task.control_reason = reason
             task.updated_at = datetime.now(UTC)
@@ -960,6 +964,17 @@ class TaskRuntime:
             task.control = TaskControl.NONE.value
             task.control_reason = None
             task.updated_at = datetime.now(UTC)
+            if task.state == TaskState.WAITING_AUTH:
+                attempt_no = await self._latest_attempt_no(uow.session, task.id)
+                await self._append_task_event(
+                    uow.session,
+                    task,
+                    EventTopic.TASK_UPDATED,
+                    attempt_no=attempt_no,
+                    reason="awaiting_authorization",
+                )
+                await uow.commit()
+                return TaskView(task=task, attempt_no=attempt_no)
             decision = await self._dependency_decision(uow.session, task)
             if decision.should_fail:
                 await self._fail_for_dependencies(uow.session, task, decision.reason)
@@ -1114,6 +1129,83 @@ class TaskRuntime:
             rerun_of_task_id=task_id,
         )
 
+    async def release_authorized_tasks(
+        self, sessions: PlatformSessions, platform: Platform, *, limit: int = 100
+    ) -> int:
+        """仅由 Collector 调用。一批任务共用一次短时复验，不在事务内等待平台。"""
+        if limit < 1:
+            return 0
+        candidates: list[tuple[uuid.UUID, int]] = []
+        async with self.database.session() as db:
+            # 未决费用不应占用恢复名额，也不应单独触发平台复验。
+            waiting = await db.stream_scalars(
+                select(Task)
+                .where(
+                    Task.state == TaskState.WAITING_AUTH.value,
+                    Task.control == TaskControl.NONE.value,
+                    Task.result_manifest["auth_platform"].astext == platform,
+                    Task.available_at <= func.clock_timestamp(),
+                )
+                .order_by(Task.available_at, Task.id)
+                .execution_options(yield_per=100)
+            )
+            try:
+                async for candidate in waiting:
+                    if not await self.reconciliation_required(db, candidate):
+                        candidates.append((candidate.id, candidate.revision))
+                        if len(candidates) >= limit:
+                            break
+            finally:
+                await waiting.close()
+        if not candidates:
+            return 0
+        try:
+            lease = await sessions.acquire(platform, force=True)
+        except SessionBlocked:
+            return 0
+        record = await sessions.store.active(platform)
+        if not record or not sessions.current(lease, record):
+            return 0
+        queued = 0
+        for task_id, revision in candidates:
+            async with UnitOfWork(self.database.session_factory) as uow:
+                db = uow.session
+                task = await self._lock_task(db, task_id)
+                if (
+                    not task
+                    or task.revision != revision
+                    or task.state != TaskState.WAITING_AUTH
+                    or task.control != TaskControl.NONE
+                    or task.result_manifest.get("auth_platform") != platform
+                    or await self.reconciliation_required(db, task)
+                ):
+                    continue
+                decision = await self._dependency_decision(db, task)
+                if decision.should_fail:
+                    await self._fail_for_dependencies(db, task, decision.reason)
+                elif decision.ready:
+                    # 和撤销、扫码确认共用平台锁。应用连接只查元数据。
+                    await db.execute(
+                        text("SELECT pg_advisory_xact_lock(hashtext(:key))"),
+                        {"key": f"finintel.scan.{platform}"},
+                    )
+                    valid = await db.scalar(
+                        select(PlatformCredential.id).where(
+                            PlatformCredential.id == record.id,
+                            PlatformCredential.platform == platform,
+                            PlatformCredential.revoked_at.is_(None),
+                            PlatformCredential.state == "VALID",
+                            PlatformCredential.checked_at == record.checked_at,
+                            func.clock_timestamp() >= task.available_at,
+                        )
+                    )
+                    if not valid or not sessions.current(lease, record):
+                        break
+                    await self._queue_task_locked(db, task, reason="platform_auth_verified")
+                    queued += 1
+                await uow.commit()
+        return queued
+
     async def release_waiting_tasks(self, *, limit: int = 100) -> int:
         """Scheduler entry point; never waits inside a worker slot."""
         candidates = await self._waiting_task_ids(limit=limit)
@@ -1135,19 +1227,14 @@ class TaskRuntime:
                     TaskState.PENDING.value,
                     TaskState.WAITING_DEPENDENCY.value,
                     TaskState.WAITING_BUDGET.value,
-                    TaskState.WAITING_AUTH.value,
                     TaskState.RETRY_WAITING.value,
                 }:
                     await self._queue_task_locked(
                         uow.session,
                         task,
                         reason=(
-                            "budget_or_auth_resume_gate"
-                            if task.state
-                            in {
-                                TaskState.WAITING_BUDGET.value,
-                                TaskState.WAITING_AUTH.value,
-                            }
+                            "budget_resume_gate"
+                            if task.state == TaskState.WAITING_BUDGET.value
                             else "dependencies_ready"
                         ),
                     )
@@ -1216,7 +1303,6 @@ class TaskRuntime:
                                     TaskState.PENDING.value,
                                     TaskState.WAITING_DEPENDENCY.value,
                                     TaskState.WAITING_BUDGET.value,
-                                    TaskState.WAITING_AUTH.value,
                                     TaskState.RETRY_WAITING.value,
                                 )
                             ),

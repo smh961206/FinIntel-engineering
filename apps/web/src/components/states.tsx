@@ -101,7 +101,9 @@ export function ForbiddenState({ description }: { description: string }) {
 export function NotImplementedState({
   module,
   description,
+  pageHeading = true,
 }: {
+  pageHeading?: boolean;
   module: string;
   description: string;
 }) {
@@ -109,7 +111,11 @@ export function NotImplementedState({
     <div className="surface-panel flex min-h-64 flex-col items-center justify-center gap-3 p-6 text-center">
       <CircleSlash2 aria-hidden="true" className="size-7 text-muted" />
       <div>
-        <h1 className="text-2xl leading-[1.3] font-semibold text-ink">{module}</h1>
+        {pageHeading ? (
+          <h1 className="text-2xl leading-[1.3] font-semibold text-ink">{module}</h1>
+        ) : (
+          <h2 className="font-semibold">功能尚未接入</h2>
+        )}
         <p className="mt-2 max-w-xl text-sm text-secondary">{description}</p>
       </div>
       <div className="mt-1 inline-flex items-center gap-2 rounded-full border border-border bg-surface-muted px-3 py-1 text-xs text-secondary">

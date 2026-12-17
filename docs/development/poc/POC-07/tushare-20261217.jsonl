@@ -1,0 +1,14 @@
+{"at": "2026-12-17T08:53:27.239501+00:00", "event": "reserved", "op": "daily"}
+{"at": "2026-12-17T08:53:27.505785+00:00", "event": "response", "op": "daily", "http": 200, "business": 0, "checks": {"rows": 5, "missing_fields": [], "symbol_match": true, "days_match": true, "numeric": true, "price_bounds": true}}
+{"at": "2026-12-17T08:53:29.607402+00:00", "event": "reserved", "op": "adj_factor"}
+{"at": "2026-12-17T08:53:29.661158+00:00", "event": "response", "op": "adj_factor", "http": 200, "business": 0, "checks": {"rows": 5, "missing_fields": [], "symbol_match": true, "days_match": true, "numeric": true, "positive": true}}
+{"at": "2026-12-17T08:53:31.762885+00:00", "event": "reserved", "op": "index_daily"}
+{"at": "2026-12-17T08:53:31.841541+00:00", "event": "response", "op": "index_daily", "http": 200, "business": 0, "checks": {"rows": 5, "missing_fields": [], "symbol_match": true, "days_match": true, "numeric": true, "price_bounds": true}}
+{"at": "2026-12-17T08:53:33.943217+00:00", "event": "reserved", "op": "income"}
+{"at": "2026-12-17T08:53:34.029009+00:00", "event": "response", "op": "income", "http": 200, "business": 0, "checks": {"rows": 1, "missing_fields": [], "symbol_match": true, "metric": "total_revenue", "metric_numeric": true, "period_match": true, "consolidated": true, "ann_valid": true, "actual_valid": true, "actual_in_window": true, "dates_agree": true}}
+{"at": "2026-12-17T08:53:36.129720+00:00", "event": "reserved", "op": "balancesheet"}
+{"at": "2026-12-17T08:53:36.195484+00:00", "event": "response", "op": "balancesheet", "http": 200, "business": 0, "checks": {"rows": 1, "missing_fields": [], "symbol_match": true, "metric": "total_assets", "metric_numeric": true, "period_match": true, "consolidated": true, "ann_valid": true, "actual_valid": true, "actual_in_window": true, "dates_agree": true}}
+{"at": "2026-12-17T08:53:38.297072+00:00", "event": "reserved", "op": "cashflow"}
+{"at": "2026-12-17T08:53:38.386764+00:00", "event": "response", "op": "cashflow", "http": 200, "business": 0, "checks": {"rows": 2, "missing_fields": [], "symbol_match": true, "metric": "n_cashflow_act", "metric_numeric": true, "period_match": true, "consolidated": true, "ann_valid": true, "actual_valid": true, "actual_in_window": true, "dates_agree": true}}
+{"at": "2026-12-17T08:53:40.488227+00:00", "event": "reserved", "op": "margin"}
+{"at": "2026-12-17T08:53:40.561978+00:00", "event": "response", "op": "margin", "http": 200, "business": 0, "checks": {"rows": 1, "missing_fields": [], "scope_match": true, "balances": true}}

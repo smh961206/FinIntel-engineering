@@ -153,6 +153,7 @@ CHECK (platform = 'douyin' OR web_rid IS NULL)
   "web_rid": null,
   "room_binding_state": "VERIFIED",
   "room_id_source": "BILIBILI_PROFILE_API",
+  "live_status": "UNKNOWN",
   "room_checked_at": "2026-12-14T00:00:00Z",
   "room_binding_revision": 2
 }

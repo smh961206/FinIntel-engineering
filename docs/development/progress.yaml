@@ -1,5 +1,5 @@
 version: '2.25'
-note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 第二份账单日汇总与本地 176 笔相符，人工质量评测待完成。 POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 已在临时 PG17 和合成适配器下验证授权会话、私有通道与自动绑定，默认入口仍为 Fake，真实平台与 AT-018、UI-035 未验收。 Formal M1-01/M1-02, M2-02 and M4-01 product implementations remain pending.
+note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 按 ADR-048 通过技术验收，独立质量评测保留至上线前。 POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 已在临时 PG17 和合成适配器下验证授权会话、私有通道与自动绑定，默认入口仍为 Fake，真实平台与 AT-018、UI-035 未验收。 Formal M1-01/M1-02, M2-02 and M4-01 product implementations remain pending.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -1093,7 +1093,13 @@ tasks:
       - ADR-015 does not itself approve real-platform access; Stage B2/B3 are authorized by user approval poc03-common-20261214-01 through 2026-12-14T06:24:08+08:00.
       - Stage B2 and B3 use the same explicit authorization envelope; previous windows are exhausted and must not be reused.
   POC-04:
-    status: in_progress
+    status: passed
+    # 第 32 节。按 ADR-048 完成 112 项等效复核，含 16 项本人确认。仅技术验收通过。
+    # 第 31 节。本批辅助复核通过。抽检与 V3 重合 4 段，未证明 V3 改善或整体质量。
+    # 第 30 节。人工重点抽检 16/16 确认，纠正 0、存疑 0。机器辅助，未计入独立评分。
+    # 第 29 节。生成 12 段音频和 4 张图的抽检页。
+    # 第 28 节。Codex 对照 100 段音频与 12 张图，机器草稿单独保存，未计入人工评分。
+    # 第 27 节。方案 C 本机复核台通过离线及浏览器功能验证。人工质量验收仍在进行。
     # 第 25 节。第二份账单日汇总 176 笔相符，0.54333312 元，ASR 差额归零。
     # 第 24 节。账单 171 笔 0.52708362 元，ASR 比本地少 5 次 150 秒。82 项测试通过。
     # 第 23 节。批准的五路本地实时回放接入真实 ASR，10/10，P95 33.231 秒。176 笔累计估算 1.104068 元，账单未核。
@@ -1112,7 +1118,19 @@ tasks:
     # uv run --offline --frozen python 调用 inspect_pcm_wav 和 _image_data_url 退出码 0。
     # audio.wav 为 30 秒 16 kHz 单声道 PCM16，image.png 为 1200×760 模拟营收图。
     evidence:
+      - docs/adr/ADR-048.md
+      - docs/development/poc/POC-04/evidence/closeout-20261217.json
+      - poc/POC-04/finintel_poc04/closeout.py
+      - poc/POC-04/tests/test_closeout.py
       - docs/development/M0-hardening/linked-checks.md
+      - docs/development/poc/POC-04/evidence/spot-20261217.json
+      - docs/adr/ADR-047.md
+      - poc/POC-04/启动复核台.command
+      - poc/POC-04/finintel_poc04/desk.py
+      - poc/POC-04/finintel_poc04/desk_server.py
+      - poc/POC-04/review/desk.ts
+      - poc/POC-04/review/browser_check.py
+      - poc/POC-04/tests/test_desk.py
       - docs/adr/ADR-045.md
       - docs/development/poc/POC-04/evidence/billing-20261217-02.json
       - docs/development/poc/POC-04/evidence/billing-20261217.json
@@ -1173,16 +1191,16 @@ tasks:
       - docs/development/poc/POC-04/evidence/stage-a-v1/audio-contract.json
       - docs/development/poc/POC-04/evidence/stage-a-v1/flow04-isolation.json
     acceptance:
-      CAP-05: real_asr_100_full_plus_tail_quality_pending
-      AI-01: all_services_daily_matched_mock_429_passed_live_observation_nonblocking_stage_c_pending
-      AI-02: correction_v3_paired_quality_pending
-      AI-03: twelve_images_ocr_truncation_and_empty_vision_review_pending
+      CAP-05: poc_passed_100_full_plus_tail_codex_review
+      AI-01: poc_passed_daily_matched_mock_429_live_observation
+      AI-02: poc_passed_v3_probe_zero_applied_release_quality_pending
+      AI-03: poc_passed_12_images_numeric_gaps_release_quality_pending
       FLOW-04: approved_five_local_streams_real_asr_p95_33231ms_faults_offline
     paid_authorization: "poc04-smoke-20261217-01 已用完 4/4，估算 0.021646 CNY；poc04-real-20261217-01 已用完 26/26，估算 0.186984 CNY；poc04-real-20261217-02 已用完 59/59，估算 0.410918 CNY；poc04-real-20261217-03 已用完 12/12，估算 0.078 CNY；poc04-correction-20261217-01 在 1/12 中止，估算 0.006034 CNY；poc04-correction-v2-20261217-01 已用完 12/12，估算 0.032074 CNY；poc04-correction-v3-20261217-01 已用完 12/12，估算 0.043412 CNY；poc04-extra40-20261217-01 已用完 40/40，估算 0.2600 CNY；poc04-flow04-20261217-01 已用完 10/10，估算 0.0650 CNY。三项服务日汇总均相符，合计 0.54333312 CNY，无逐笔账单"
     limitations:
       - Stage A uses MockTransport, synthetic silence and in-process simulation only; it does not prove DeepSeek account access, response stability, latency, billing or concurrency.
       - ADR-045 已接受，真实 429 未观测，转后续运行观察，不阻塞验收。模拟 429 专项 3 项通过。
-      - CAP-05/AI-02 已有 100 个整片的识别结果，待人工参考稿与质量评测。AI-03 待人工复核。
+      - CAP-05/AI-02 采用 60 段独立盲听和 40 段辅助复核。辅助样本不计入独立基准，校对质量仍待验收。AI-03 待双轮读图。
       - FLOW-04 五路本地实时回放已接入真实 ASR，故障隔离仅离线注入，未实测平台直播和长稳运行。
       - Any request whose result is unknown remains unretried until provider billing reconciliation.
   POC-05:
@@ -1273,8 +1291,63 @@ tasks:
       - HNSW with post-index filters degraded recall even at ef_search 200; exact cosine remains the default and filtered HNSW needs a separately validated index/query strategy.
       - The only measured model is the pinned BGE-small-zh-v1.5 candidate; this POC does not select a different production embedding model.
   POC-07:
-    status: not_started
-    evidence: []
+    status: passed
+    acceptance:
+      AI-07: 四家真实接口回执与工具注册表权限检查。三类网页注入越权请求均在发送前拒绝。
+      AI-08: 真实样本的历史披露与版本缺口已定位，离线验证截止时点、冲突与缺证拒答。
+      AI-09: 真实字段及单位覆盖报告、Decimal 计算和预测规则回归，交易所日历片段验证通过。
+      AT-022: 实际工具注册表缺少金融能力时拒绝请求，拒绝事件可追溯，无数值、无跨源发送。
+    limitations:
+      - 仅通过供应商能力与风险验证。未覆盖真实账号拒权响应、完整交易日历、全部接口、历史版本还原或原文授权。
+      - M3-03 和 M3-04 保留正式适配器、UI、真实标注核验与预测质量评测。未发布产品或启用真实服务。
+    evidence:
+      - scripts/poc07_code_checks.sh
+      - poc/POC-07/test_acceptance.py
+      - poc/POC-07/windows.py
+      - poc/POC-07/test_windows.py
+      - docs/adr/ADR-046.md
+      - docs/development/poc/POC-07/plan.md
+      - docs/development/poc/POC-07/scope.md
+      - poc/POC-07/budget.py
+      - poc/POC-07/test_budget.py
+      - docs/development/poc/POC-07/offline.md
+      - docs/development/poc/POC-07/deepseek.md
+      - docs/development/poc/POC-07/hithink.md
+      - docs/development/poc/POC-07/tushare.md
+      - docs/development/poc/POC-07/longbridge.md
+      - docs/development/poc/POC-07/longbridge-20261217.jsonl
+      - docs/development/poc/POC-07/longbridge-reports-20261217.jsonl
+      - docs/development/poc/POC-07/assessment.md
+      - poc/POC-07/longbridge_probe.py
+      - poc/POC-07/test_longbridge_probe.py
+      - docs/development/poc/POC-07/tushare-20261217.jsonl
+      - poc/POC-07/tushare_probe.py
+      - poc/POC-07/test_tushare_probe.py
+      - docs/development/poc/POC-07/hithink-20261217.jsonl
+      - docs/development/poc/POC-07/hithink-disclosure-20261217.jsonl
+      - poc/POC-07/hithink_probe.py
+      - poc/POC-07/test_hithink_probe.py
+      - docs/development/poc/POC-07/billing-20261217.json
+      - poc/POC-07/reconcile.py
+      - poc/POC-07/test_reconcile.py
+      - docs/development/poc/POC-07/deepseek-20261217.jsonl
+      - poc/POC-07/deepseek_probe.py
+      - poc/POC-07/test_deepseek_probe.py
+      - poc/POC-07/history.py
+      - poc/POC-07/test_history.py
+      - poc/POC-07/prediction.py
+      - poc/POC-07/test_prediction.py
+      - poc/POC-07/offline.py
+      - poc/POC-07/conftest.py
+      - poc/POC-07/test_offline.py
+      - docs/ai/tool-registry.md
+      - config/ai/tools.yaml
+      - docs/design/ui-ux.md
+      - config/ai/models.yaml
+      - backend/src/finintel/ai/resources.py
+      - backend/src/finintel/ai/providers.py
+      - backend/tests/test_ai_providers.py
+      - backend/tests/test_ai_tools.py
   M0-01:
     status: passed
     evidence:
@@ -1623,6 +1696,86 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    detail_tab_labels:
+      status: passed
+      scope: 新开和恢复的博主档案、任务详情标签保留短 ID。仅展示变更，无迁移，未做浏览器实测
+      evidence: [apps/web/src/components/navigation.tsx, apps/web/src/components/AppShell.tsx, apps/web/src/App.test.tsx, docs/design/ui-ux.md]
+      tests:
+        - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 69}
+    task_detail_ui:
+      status: passed
+      scope: 任务详情概况、ID 复制、按状态展示操作及取消和重跑确认、执行记录展开和分页、实时刷新与失败重试。未更改后台执行规则或数据库
+      evidence:
+        - apps/web/src/pages/TasksPage.tsx
+        - apps/web/src/pages/TaskDetails.tsx
+        - apps/web/src/api/tasks.ts
+        - apps/web/src/sse/queryBridge.ts
+        - apps/web/src/sse/events.test.ts
+        - apps/web/src/pages/TasksPage.test.tsx
+        - scripts/m005_e2e.py
+        - docs/design/ui-ux.md
+      tests:
+        - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 68}
+        - {command: 本机 8080 沙箱 Chrome 只读核对成功任务及合成暂停任务，320、390、768、1024、1440 像素无横向溢出，展开记录、刷新、打开并关闭确认框, exit_code: 0}
+      remaining: 取消和重跑提交仅模拟接口验证，未执行完整 Compose 端到端脚本
+    task_directory:
+      status: passed
+      scope: 任务列表整行导航、状态筛选、已加载任务搜索、进度和双平台标识。博主直播平台标识复用 Logo。未改任务控制、接口或数据库
+      evidence:
+        - apps/web/src/pages/TasksPage.tsx
+        - apps/web/src/pages/TaskRow.tsx
+        - apps/web/src/pages/taskPresentation.ts
+        - apps/web/src/pages/TasksPage.test.tsx
+        - apps/web/src/pages/OverviewPage.tsx
+        - apps/web/src/pages/CreatorDirectory.tsx
+        - apps/web/src/pages/CreatorsPage.tsx
+        - docs/design/ui-ux.md
+      tests:
+        - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 62}
+        - {command: 本机 8080 沙箱 Chrome 只读验证 320、390、768、1024、1440 像素宽度、搜索、筛选恢复、终态展示和详情跳转，平台任务图标由合成数据验证, exit_code: 0}
+    overview_task_rows:
+      status: passed
+      scope: 总览复用任务图标，运行中显示迷你进度条，精简成功和首次尝试信息。离线组件验证，未做浏览器实测，无迁移
+      evidence: [apps/web/src/pages/OverviewPage.tsx, apps/web/src/pages/TaskRow.tsx, apps/web/src/App.test.tsx, docs/design/ui-ux.md]
+      tests:
+        - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 70}
+    overview_interactions:
+      status: passed
+      scope: 总览统一页头、刷新、活动及异常筛选、任务详情跳转、组件详情。仅展示已接入的数据
+      evidence:
+        - apps/web/src/pages/OverviewPage.tsx
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/src/sse/labels.ts
+        - apps/web/src/App.test.tsx
+        - docs/design/ui-ux.md
+      tests:
+        - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 58}
+        - {command: 本机 8080 沙箱 Chrome 核对筛选、组件展开、排序及 320、390、768、1024、1440 像素无横向溢出, exit_code: 0}
+    secondary_page_headers:
+      status: passed
+      scope: 返回上级模块独占首行，右侧操作相对左侧信息区垂直居中。仅调整页头与返回导航，未启用占位功能。
+      evidence:
+        - apps/web/src/components/DetailPageHeader.tsx
+        - apps/web/src/components/PageHeader.test.tsx
+        - apps/web/src/appRouter.tsx
+        - apps/web/src/pages/CreatorsPage.tsx
+        - apps/web/src/pages/TasksPage.tsx
+        - apps/web/src/pages/PlaceholderPage.tsx
+        - docs/design/ui-ux.md
+      tests:
+        - {command: cd apps/web && pnpm test, exit_code: 0, passed: 50}
+        - {command: cd apps/web && pnpm build && pnpm lint, exit_code: 0}
+        - {command: 本机 8080 沙箱 Chrome 只读检查任务详情、博主档案、情报事件、重复审核和预测详情，320、390、768、1440 像素下返回行独立且页头无横向溢出，有操作时与左侧信息区中心对齐并靠右, exit_code: 0}
+    primary_page_headers:
+      status: passed
+      scope: 一级页面共用导航图标、标题和介绍，操作居右。Chrome 在本机 8080 核对 13 页，320、390 和 1440 像素宽度页头无横向溢出，介绍纵向起点一致
+      evidence:
+        - apps/web/src/components/PageHeader.tsx
+        - apps/web/src/components/PageHeader.test.tsx
+        - docs/design/ui-ux.md
+      tests:
+        - {command: cd apps/web && pnpm test, exit_code: 0, passed: 47}
+        - {command: cd apps/web && pnpm build && pnpm lint, exit_code: 0}
     evidence:
       - openapi.yaml
       - apps/web/scripts/generate-api.mjs
@@ -1872,6 +2025,23 @@ tasks:
   M1-01:
     status: in_progress
     evidence:
+      - docs/development/M1-01/controlled-deployment.md
+      - docs/development/M1-01/compose-web.md
+      - docs/development/M1-01/compose-auth.md
+      - docs/development/M1-01/binding-entry.md
+      - docs/development/M1-01/live-status.md
+      - docs/development/M1-01/joint-restart.md
+      - scripts/m101_joint.py
+      - docs/development/M1-01/auth-recovery.md
+      - docs/development/M1-01/browser-restart.md
+      - backend/src/finintel/auth/browser.py
+      - scripts/m101_platform_browser.py
+      - docs/development/M1-01/account-binding.md
+      - backend/src/finintel/collection/binding.py
+      - docs/development/M1-01/creator-management.md
+      - backend/src/finintel/collection/creator_api.py
+      - apps/web/src/pages/CreatorsPage.tsx
+      - scripts/m101_creator_browser.py
       - docs/development/M0-hardening/linked-checks.md
       - docs/adr/ADR-036.md
       - docs/design/ui-ux.md
@@ -1897,6 +2067,20 @@ tasks:
       limitations:
         - Fake 状态仅驻留 API 进程内存，不使用真实 Cookie、二维码或凭证。
         - 真实检查连接、扫码授权、重新授权和撤销仍属于 M1-01，不得据此标记 UI-035 或 AT-018 通过。
+    creator_ui:
+      status: passed
+      scope: 档案搜索与筛选、对话框创建、名称编辑及启停确认、平台授权入口、监控开关与响应式布局
+      evidence:
+        - docs/development/M1-01/creator-ui.md
+        - apps/web/src/pages/CreatorDirectory.tsx
+        - apps/web/src/pages/CreatorsPage.tsx
+        - apps/web/src/pages/CreatorBinding.tsx
+        - apps/web/src/pages/CreatorsPage.test.tsx
+      tests:
+        - {command: cd apps/web && pnpm test, exit_code: 0, passed: 34}
+        - {command: cd apps/web && pnpm lint && pnpm build, exit_code: 0}
+        - {command: M101_BROWSER=1 M101_JOINT=1 bash scripts/test_m101_db.sh, exit_code: 0, passed: 11}
+        - {command: bash scripts/test_m101_compose.sh web, exit_code: 0, status: mock_only}
     formal_session_reuse:
       requirement_status: accepted
       implementation_status: in_progress
@@ -1935,9 +2119,389 @@ tasks:
         evidence:
           - 沿用原演示数据与密钥目录，补建 Collector 登录角色。原有 7 条任务保留，6 条成功，1 条待取消的模拟 AI 任务恢复为已取消。
           - Playwright 驱动 Chrome 打开并关闭平台授权面板，Fake 凭证、会话、健康、任务、快照和事件流请求均返回 200。未验证真实扫码或平台绑定。
+      demo_creators_20261217:
+        status: mock_only
+        scope: 使用当前工作区重建 finintel-demo，沿用数据和密钥目录，数据库仍为 m101_0003，原有 7 条任务保留。
+        tests:
+          - {command: docker compose -p finintel-demo --env-file .env.example build api collector web, exit_code: 0}
+          - {command: docker compose -p finintel-demo --env-file .env.example up -d --no-build --wait --wait-timeout 150, exit_code: 0}
+        evidence:
+          - 六个常驻服务健康，migrate、recover 均退出 0。Chrome 访问 /creators，列表接口返回 200，空白名称禁用添加按钮，有效输入启用按钮，授权面板开关正常。
+          - 本轮未提交档案、未连接真实平台，Fake 模式不显示绑定表单。
+          - 16 时再次构建三个镜像并执行 docker compose -p finintel-demo --env-file .env.example up -d --no-build --force-recreate --wait --wait-timeout 150 migrate recover api worker scheduler collector web，均退出 0。六个服务健康，备份与重建后均有 1 份博主档案。Chrome 只读复查列表、名称校验、详情、账号列表和模拟授权面板通过。
+      local_creator_management:
+        status: passed
+        scope: 本地档案、已有账号设置、只读房间、版本和快照。临时 PG17 与 Chrome，未连接真实平台
+        evidence:
+          - docs/development/M1-01/creator-management.md
+        tests:
+          - {command: "M101_BROWSER=1 bash scripts/test_m101_db.sh", exit_code: 0, passed: 7, browser: "双页创建、修改冲突、草稿保留、停用与刷新回读通过"}
+          - {command: "cd apps/web && pnpm test", exit_code: 0, passed: 26}
+          - {command: "cd backend && .venv/bin/pytest -q -m 'not integration'", exit_code: 0, passed: 103, deselected: 44}
+      account_binding_channel:
+        status: mock_only
+        scope: 两个固定命令、身份核验、原子回执、自动解析与显式刷新。临时 PG17、Unix 套接字、合成平台响应和前端 MSW
+        evidence:
+          - docs/development/M1-01/account-binding.md
+        tests:
+          - {command: bash scripts/test_m101_db.sh, exit_code: 0, passed: 7}
+          - {command: "cd backend && .venv/bin/pytest -q -m 'not integration'", exit_code: 0, passed: 116, deselected: 44}
+          - {command: cd apps/web && pnpm test, exit_code: 0, passed: 27}
+      browser_and_restart:
+        status: mock_only
+        scope: 离线 Chrome 合成响应与独立 Collector 中断分别验证。仅验证已提交的绑定回执及旧扫码失效
+        evidence:
+          - docs/development/M1-01/browser-restart.md
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_platform_browser.py", exit_code: 0}
+          - {command: bash scripts/test_m101_db.sh, exit_code: 0, passed: 8}
+          - {command: "cd backend && .venv/bin/pytest -q -m 'not integration'", exit_code: 0, passed: 117, deselected: 45}
+      authorization_recovery:
+        status: mock_only
+        scope: 临时 PG17 及合成登录。按平台复验、费用保护、已确认回执重放、无确认拒绝重发
+        evidence:
+          - docs/development/M1-01/auth-recovery.md
+        tests:
+          - {command: bash scripts/test_m101_db.sh, exit_code: 0, passed: 9}
+          - {command: "cd backend && .venv/bin/pytest -q -m 'not integration'", exit_code: 0, passed: 117, deselected: 46}
+      joint_restart:
+        status: mock_only
+        scope: 独立 Collector 与离线 Chrome 联合中断，Collector 停机期间由 API 重放已确认回执、旧扫码失效、周期复验入队、B 站绑定及抖音重新授权后按数字 UID 刷新长期地址
+        evidence:
+          - docs/development/M1-01/joint-restart.md
+        tests:
+          - {command: "M101_JOINT=1 bash scripts/test_m101_db.sh", exit_code: 0, passed: 10}
+      live_status:
+        status: mock_only
+        scope: UI-034 按检查时间展示开播状态，长期地址独立展示。合成平台及沙箱 Chrome 回读通过
+        evidence:
+          - docs/development/M1-01/live-status.md
+          - 2026-12-17 本机 finintel-demo 重建后六个服务健康，migrate 和 recover 退出 0，仍为 m101_0003，保留 7 条任务、1 位博主、0 个账号。Chrome 实测列表、详情空状态和模拟授权面板。仅在浏览器拦截账号响应，确认长期标识、直播中、未开播、未知、暂未检查及北京时间，未写入样本或访问真实平台。
+        tests:
+          - {command: docker compose -p finintel-demo --env-file .env.example build api collector web, exit_code: 0}
+          - {command: docker compose -p finintel-demo --env-file .env.example up -d --no-build --force-recreate --wait --wait-timeout 150 migrate recover api worker scheduler collector web, exit_code: 0}
+          - {command: cd apps/web && pnpm exec vitest run src/pages/CreatorsPage.test.tsx, exit_code: 0, passed: 7}
+          - {command: backend/.venv/bin/python scripts/validate_runtime_contracts.py, exit_code: 0}
+          - {command: "M101_BROWSER=1 M101_JOINT=1 bash scripts/test_m101_db.sh", exit_code: 0, passed: 10}
+          - {command: cd apps/web && pnpm test, exit_code: 0, passed: 30}
+          - {command: "cd backend && .venv/bin/pytest -q -m 'not integration'", exit_code: 0, passed: 117, deselected: 46}
+      binding_entry:
+        status: mock_only
+        scope: 添加平台账号入口、模拟标记、按平台校验、授权 API 启动检查与 Collector 生命周期，临时库网页绑定和浏览器断开
+        evidence:
+          - docs/development/M1-01/binding-entry.md
+        tests:
+          - {command: "M101_BROWSER=1 M101_JOINT=1 bash scripts/test_m101_db.sh", exit_code: 0, passed: 11}
+          - {command: cd apps/web && pnpm test, exit_code: 0, passed: 32}
+          - {command: "cd backend && .venv/bin/pytest -q -m 'not integration'", exit_code: 0, passed: 117, deselected: 46}
+      compose_authorization:
+        status: mock_only
+        scope: 临时 linux/arm64 Collector 受限 seccomp 下验证渲染进程隔离、合成扫码预览、正常停机及强制中断。POC-03 旧沙箱字段不能单独证明实际隔离
+        evidence:
+          - docs/development/M1-01/compose-auth.md
+          - deploy/ci/m101-sandbox.compose.yaml
+          - deploy/ci/m101-seccomp.json
+          - scripts/m101_sandbox.py
+        tests:
+          - {command: bash scripts/test_m101_compose.sh channel, exit_code: 0, status: mock_only}
+          - {command: bash scripts/test_m101_compose.sh browser, exit_code: 0, status: mock_only}
+          - {command: cd backend && .venv/bin/python -m pytest -q ../scripts/test_m101_sandbox.py, exit_code: 0, passed: 9}
+      compose_web:
+        status: mock_only
+        scope: 隔离网页绑定双平台、唯一直播监控切换、API 和 Collector 重启后复用、单平台撤销与重新授权
+        evidence:
+          - docs/development/M1-01/compose-web.md
+          - deploy/ci/m101-web.compose.yaml
+          - scripts/m101_compose_web.py
+        tests:
+          - {command: bash scripts/test_m101_compose.sh web, exit_code: 0, status: mock_only}
+          - {command: M101_JOINT=1 bash scripts/test_m101_db.sh, exit_code: 0, passed: 11}
+      deployment_rollback:
+        status: mock_only
+        scope: 临时项目回退至模拟入口，确认通道关闭、绑定及监控保留，再次启用离线核验后双平台免扫码复用
+        evidence:
+          - docs/development/M1-01/deployment-review.md
+          - deploy/ci/m101-rollback.compose.yaml
+          - scripts/test_m101_compose.sh
+          - scripts/m101_compose_web.py
+        tests:
+          - {command: bash scripts/test_m101_compose.sh web, exit_code: 0, status: mock_only}
+      browser_egress:
+        status: mock_only
+        scope: 合成解析、整组地址校验、导航重新解析、单跳对端模拟验证、Unix 套接字真实 TLS 握手。浏览器仍离线
+        evidence:
+          - docs/development/M1-01/browser-egress.md
+          - backend/src/finintel/auth/egress.py
+          - backend/tests/test_auth_egress.py
+          - backend/tests/test_auth_tls.py
+          - scripts/m101_platform_browser.py
+        tests:
+          - {command: "cd backend && .venv/bin/pytest -q tests/test_auth_{egress,tls}.py", exit_code: 0, passed: 32}
+          - {command: M101_JOINT=1 bash scripts/test_m101_db.sh, exit_code: 0, passed: 11}
+          - {command: bash scripts/test_m101_compose.sh web, exit_code: 0, status: mock_only}
+      creator_avatar:
+        status: passed
+        scope: 用户要求从任一已绑定平台加载博主头像。B站本机实测通过，抖音仅离线验证。无数据库迁移，回滚同步恢复前后端并重启出口、Collector 和 API
+        evidence:
+          - docs/adr/ADR-040.md
+          - docs/design/ui-ux.md
+          - openapi.yaml
+          - backend/src/finintel/auth/avatars.py
+          - backend/src/finintel/auth/browser.py
+          - backend/src/finintel/auth/egress.py
+          - backend/src/finintel/auth/gateway.py
+          - backend/src/finintel/auth/channel.py
+          - backend/src/finintel/auth/platform_api.py
+          - backend/tests/test_auth_gateway.py
+          - scripts/m101_platform_browser.py
+          - scripts/m101_platform_fixture.py
+          - apps/web/src/api/schema.ts
+          - apps/web/src/api/creators.ts
+          - apps/web/src/pages/creatorUi.tsx
+          - apps/web/src/pages/CreatorDirectory.tsx
+          - apps/web/src/pages/CreatorsPage.tsx
+          - apps/web/src/pages/CreatorsPage.test.tsx
+        tests:
+          - {command: cd apps/web && pnpm exec openapi-typescript ../../openapi.yaml -o src/api/schema.ts, exit_code: 0}
+          - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 63}
+          - {command: backend/.venv/bin/ruff check backend/src/finintel/auth backend/tests/test_auth_gateway.py scripts/m101_platform_browser.py scripts/m101_platform_fixture.py, exit_code: 0}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser mypy src/finintel/auth, exit_code: 0}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser pytest -q -m 'not integration'", exit_code: 0, passed: 170, deselected: 46}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_platform_browser.py, exit_code: 0, status: mock_only}
+          - {command: 本机 8080 沙箱 Chrome 只读核验 B站公开头像，列表与档案均为 200 image/png、128 像素源图，显示宽度 36 和 52 像素, exit_code: 0}
+      list_toolbar_cleanup:
+        status: passed
+        scope: 博主管理和任务中心去掉列表副标题与可见数量徽标，保留读屏提示。仅前端，未做浏览器实测
+        evidence: [apps/web/src/pages/CreatorDirectory.tsx, apps/web/src/pages/TasksPage.tsx, docs/design/ui-ux.md]
+        tests:
+          - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 68}
+      profile_live_summary:
+        status: passed
+        scope: 删除平台账号标题右侧重复的直播监控摘要，保留账号卡片的直播平台标签和两个监控开关。仅前端展示
+        evidence: [apps/web/src/pages/CreatorsPage.tsx, apps/web/src/pages/CreatorsPage.test.tsx, docs/design/ui-ux.md]
+        tests:
+          - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 68}
+      profile_and_status_bar:
+        status: passed
+        scope: 直播平台标签、并排监控开关、服务与连接状态及双平台授权入口。仅前端样式与交互，沿用现有权限与监控规则
+        evidence: [apps/web/src/pages/CreatorsPage.tsx, apps/web/src/components/AppShell.tsx, apps/web/src/components/PlatformAuthStatus.tsx, apps/web/src/App.test.tsx, apps/web/src/pages/CreatorsPage.test.tsx, docs/design/ui-ux.md]
+        tests:
+          - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 64}
+          - {command: 本机沙箱 Chrome 只读检查 320、390、640、768、1024、1440 像素下底栏及账号区宽度、UID 排版和授权面板打开，拦截头像请求，未改动监控, exit_code: 0}
+      creator_account_rows:
+        status: passed
+        scope: 纯文字列名，按平台对齐监控配置、北京时间与异常，点击平台行聚焦档案账号。仅前端展示和导航变更，替代此前三列标签样式
+        evidence: [apps/web/src/pages/CreatorDirectory.tsx, apps/web/src/pages/CreatorsPage.tsx, apps/web/src/pages/CreatorsPage.test.tsx, docs/design/ui-ux.md]
+        tests:
+          - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 64}
+          - {command: 沙箱 Chrome 合成双平台数据检查 320、390、1024、1150、1440 像素宽度及账号卡片焦点定位, exit_code: 0}
+      creator_monitor_columns:
+        status: passed
+        scope: 绑定平台、作品监控和直播监控共用带图标的列名与平台标签。窄屏分行，区分未绑定、未开启和信息不可用。仅展示配置
+        evidence: [apps/web/src/pages/CreatorDirectory.tsx, apps/web/src/pages/CreatorsPage.test.tsx, docs/design/ui-ux.md]
+        tests:
+          - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 64}
+          - {command: 沙箱 Chrome 合成双平台列表验证 320、390、1024、1150 和 1440 像素下各列标签数量及无横向溢出, exit_code: 0}
+      creator_platform_tags:
+        status: passed
+        scope: 博主管理列表的平台账号逐一显示已绑定平台标签，作品监控仅显示已开启的平台标签。仅前端变更
+        evidence: [apps/web/src/pages/CreatorDirectory.tsx, apps/web/src/pages/CreatorsPage.test.tsx]
+        tests:
+          - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 62}
+          - {command: 沙箱 Chrome 拦截列表请求，合成双平台数据检查 320、390、1024、1440 像素宽度，两列各有两个标签且无横向溢出, exit_code: 0}
+      creator_platform_logos:
+        status: passed
+        scope: 博主管理和博主档案共用授权面板的双平台图标，行内尺寸 20 像素
+        evidence: [apps/web/src/components/PlatformLogo.tsx, apps/web/src/pages/creatorUi.tsx]
+        tests:
+          - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 58}
+          - {command: 本机沙箱 Chrome 在 1440 和 390 像素宽度核对列表和档案的 B站图标尺寸与名称, exit_code: 0}
+      login_nickname:
+        status: in_progress
+        scope: UI-035 双平台本地标识及账号提示。登录昵称在 Collector 内存中脱敏缓存，沿用 display_name 和原身份接口。无迁移，回滚同步恢复前后端并重启
+        evidence:
+          - docs/adr/ADR-040.md
+          - apps/web/src/components/PlatformLogo.tsx
+          - apps/web/src/components/PlatformAuthStatus.tsx
+          - apps/web/src/App.test.tsx
+          - backend/src/finintel/auth/nickname.py
+          - backend/src/finintel/auth/browser.py
+          - backend/src/finintel/auth/channel.py
+          - backend/src/finintel/auth/platform_api.py
+          - backend/src/finintel/auth/platform_credentials.py
+          - backend/src/finintel/auth/platform_sessions.py
+          - backend/src/finintel/auth/scan_sessions.py
+          - backend/tests/test_auth_nickname.py
+          - scripts/m101_platform_fixture.py
+          - scripts/m101_platform_browser.py
+        tests:
+          - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 58}
+          - {command: cd backend && .venv/bin/ruff check src/finintel/auth tests/test_auth_nickname.py, exit_code: 0}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser mypy src/finintel/auth, exit_code: 0}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser pytest -q -m 'not integration'", exit_code: 0, passed: 169, deselected: 46}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_platform_browser.py, exit_code: 0, status: mock_only}
+          - {command: 无进行中扫码后重启本机 Collector 和 API，沙箱 Chrome 确认 B站授权复用且昵称符合脱敏格式、抖音尚未登录及双平台标识可见, exit_code: 0}
+        remaining: 抖音真实授权后的昵称展示待官方安全验证，未操作真实账号过期或撤销
+      controlled_deployment:
+        status: passed
+        scope: 仅本机受控 GET 出口、TCP 对端与 TLS 验证、禁止自动跳转、沙箱隔离及 127.0.0.1 部署。七项服务健康，采集付费远程均关闭
+        evidence:
+          - docs/development/M1-01/controlled-deployment.md
+          - docs/adr/ADR-040.md
+          - deploy/auth.compose.yaml
+          - deploy/auth-local.compose.yaml
+          - backend/src/finintel/auth/gateway.py
+          - scripts/m101_gateway_check.py
+        tests:
+          - {command: bash scripts/test_m101_gateway.sh, exit_code: 0, status: mock_only}
+          - {command: "cd backend && .venv/bin/pytest -q -m 'not integration'", exit_code: 0, passed: 159}
+          - {command: M101_JOINT=1 bash scripts/test_m101_db.sh, exit_code: 0, passed: 11}
+      bilibili_session_reuse:
+        status: passed
+        scope: 本机真实扫码已确认，Collector 重启后免扫码复验仍为 VALID，检查时间已更新
+        evidence:
+          - docs/development/M1-01/controlled-deployment.md
+      bilibili_binding:
+        status: passed
+        scope: 用户提交公开主页，身份和标准房间号核验成功。2026-12-17 17:45:51 北京时间最近检查为 OFFLINE，未启动录制
+        evidence:
+          - docs/development/M1-01/controlled-deployment.md
+      real_platform_acceptance:
+        status: blocked
+        scope: B站扫码、重启复用、绑定和房间核验通过。抖音要求本人安全验证
+        evidence:
+          - docs/development/M1-01/controlled-deployment.md
+      douyin_manual_window:
+        status: mock_only
+        scope: 独立合成窗口完成三步交互，未接入正式授权，系统级隔离未验
+        evidence:
+          - docs/adr/ADR-049.md
+          - docs/development/M1-01/manual-window.md
+          - scripts/m101_manual_window.py
+          - scripts/test_m101_manual_window.py
+        tests:
+          - {command: cd backend && M101_DEMO_HEADED=1 uv run --offline --isolated --frozen --extra browser pytest -q --tb=short ../scripts/test_m101_manual_window.py, exit_code: 0, passed: 2}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_manual_window.py, exit_code: 0, status: mock_only}
+      douyin_native_viewer:
+        status: mock_only
+        scope: macOS 合成页面窗口限制，仅离线实验，未接入正式 Chromium 或账号
+        evidence:
+          - docs/development/M1-01/manual-window.md
+          - scripts/m101_viewer.py
+          - scripts/m101_viewer.swift
+          - scripts/test_m101_manual_window.py
+        tests:
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_viewer.py --self-test, exit_code: 0}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_viewer.py --focus-test, exit_code: 0}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_viewer.py, exit_code: 0}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser pytest -q --tb=short ../scripts/test_m101_manual_window.py, exit_code: 0, passed: 3}
+      douyin_chromium_fullscreen:
+        status: mock_only
+        scope: 非持久化 Chromium 同页全屏及临时状态保持，仅合成页，未验证真实授权
+        evidence:
+          - docs/development/M1-01/manual-window.md
+          - scripts/m101_manual_window.py
+          - scripts/test_m101_manual_window.py
+        tests:
+          - {command: cd backend && M101_DEMO_HEADED=1 uv run --offline --isolated --frozen --extra browser pytest -q --tb=short ../scripts/test_m101_manual_window.py -k fullscreen, exit_code: 0, passed: 1}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser pytest -q --tb=short ../scripts/test_m101_manual_window.py, exit_code: 0, passed: 4}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_manual_window.py --fullscreen, exit_code: 0, status: mock_only}
+      douyin_external_window:
+        status: mock_only
+        scope: 宿主 Chrome 无脚本合成页跨页演练，独立监控全屏及前台进程，未连接容器或平台
+        evidence:
+          - docs/adr/ADR-049.md
+          - docs/development/M1-01/manual-window.md
+          - scripts/m101_external_window.py
+          - scripts/test_m101_external_window.py
+        tests:
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser pytest -q --tb=short ../scripts/test_m101_external_window.py, exit_code: 0, passed: 1}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/*external_window.py, exit_code: 0}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_external_window.py, exit_code: 0, status: mock_only}
+      douyin_window_lease:
+        status: mock_only
+        scope: 双进程活性、回执与关窗仅合成实验。专项审查完成，正式部署不接入
+        evidence:
+          - docs/adr/ADR-049.md
+          - docs/development/M1-01/manual-window-lease.md
+          - scripts/m101_window_lease.py
+          - scripts/m101_external_window.py
+          - scripts/test_m101_window_lease.py
+          - scripts/test_m101_external_window.py
+        tests:
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser pytest -q --tb=short ../scripts/test_m101_window_lease.py ../scripts/test_m101_external_window.py ../scripts/test_m101_manual_window.py tests/test_auth_egress.py tests/test_auth_gateway.py, exit_code: 0, passed: 52}
+          - {command: M101_JOINT=1 bash scripts/test_m101_db.sh, exit_code: 0, passed: 11}
+      douyin_browser_deployment_review:
+        status: blocked
+        scope: ADR-050 部署边界静态审查完成。现有配置不支持本人交互，专用虚拟机控制台实验未证明单窗口隔离
+        evidence:
+          - docs/adr/ADR-050.md
+          - scripts/test_m101_auth_boundary.py
+        tests:
+          - {command: cd backend && .venv/bin/pytest -q --tb=short ../scripts/test_m101_auth_boundary.py, exit_code: 0, passed: 2}
+      douyin_vm_console:
+        status: blocked
+        scope: 本机无网只读 Linux 来宾已启动，普通来宾设备访问被拒，失焦终止。整屏输出无法证明只显示指定窗口，停止后续集成
+        evidence:
+          - docs/adr/ADR-050.md
+          - docs/development/M1-01/vm-console.md
+          - scripts/m101_vm/run.sh
+          - scripts/m101_vm/Console.swift
+          - scripts/m101_vm/init.c
+        tests:
+          - {command: bash scripts/m101_vm/run.sh, exit_code: 0, status: mock_only}
+          - {command: bash scripts/m101_vm/run.sh focus, exit_code: 0, status: mock_only}
+          - {command: bash scripts/m101_vm/run.sh switch, exit_code: 2, status: blocked}
+      douyin_guest_display_review:
+        status: blocked
+        scope: 现有 Chromium 合成页对照显示窗口与文档标识不能排除遮挡。工作区扫码适配器将遮挡层交给本地测试回调，未验证真实平台
+        evidence:
+          - docs/development/M1-01/guest-display-review.md
+          - docs/adr/ADR-050.md
+          - scripts/m101_display_probe.sh
+          - scripts/m101_display_probe.py
+          - scripts/m101_scan_occlusion.py
+        tests:
+          - {command: bash scripts/m101_display_probe.sh, exit_code: 0, status: mock_only}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_scan_occlusion.py, exit_code: 2, status: blocked}
+      douyin_qr_publication:
+        status: mock_only
+        scope: ADR-051 抖音扫码遮挡风险离线修复，独立重绘、撤图和迟到验证已覆盖，未部署或核验真实响应格式
+        evidence:
+          - docs/adr/ADR-051.md
+          - docs/development/M1-01/douyin-qr-publication.md
+          - backend/src/finintel/auth/douyin_scan.py
+          - scripts/m101_scan_occlusion.py
+          - apps/web/src/components/AuthorizationActions.test.tsx
+        tests:
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_scan_occlusion.py, exit_code: 0, passed: 13}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_platform_browser.py, exit_code: 0, status: mock_only}
+          - {command: cd backend && uv run --offline --isolated --frozen --extra browser pytest -q -m "not integration", exit_code: 0, passed: 170}
+          - {command: M101_JOINT=1 bash scripts/test_m101_db.sh, exit_code: 0, passed: 11}
+          - {command: cd apps/web && node_modules/.bin/vitest run, exit_code: 0, passed: 71}
+      douyin_live_qr_probe:
+        status: blocked
+        scope: 2026-12-17 20:10:48 北京时间，单次隔离实测主文档 HTTP 200，观察到新增框架，保护逻辑停止，未到二维码请求。未扫码、未保存登录态、未部署
+        evidence:
+          - docs/development/M1-01/douyin-qr-publication.md
+          - docs/adr/ADR-051.md
+        tests:
+          - {command: "docker run --rm -i --pull never --network none (隔离登录页探针，仅经受限出口)", exit_code: 4, status: blocked}
+          - {command: "docker run --rm -i --pull never --network none (无出口合成空白框架对照)", exit_code: 0, status: mock_only}
+      douyin_frame_probe:
+        status: blocked
+        scope: 2026-12-17 20:13:20 北京时间，单次隔离诊断主文档 HTTP 200，未观察到框架挂载或二维码请求，仍触发通用拒绝，不能分类上次框架
+        evidence:
+          - docs/development/M1-01/douyin-qr-publication.md
+        tests:
+          - {command: "docker run --rm -i --pull never --network none (无出口可见与隐藏框架校准)", exit_code: 0, status: mock_only}
+          - {command: "docker run --rm -i --pull never --network none (经受限出口单次 iframe 元数据诊断)", exit_code: 2, status: blocked}
+          - {command: "docker run --rm -i --pull never --network none (无出口同页网址变更和双候选对照)", exit_code: 0, status: mock_only}
       remaining:
-        - 官方浏览器适配器、正式运行入口、博主管理 API 与页面、WAITING_AUTH 恢复、跨进程回执恢复和完整端到端验收
-        - 临时库合成凭据及绑定恢复已验，真实平台跨进程复用及过期重登尚未验证
+        - 两次真实页面均在出码前拒绝，仅首次观察到新增框架。需离线区分首次拒绝原因，保持保护条件不变，真实二维码响应未验
+        - 抖音真实授权、主页绑定及房间核验、真实开播状态和独立测试身份过期恢复
+        - 用户暂无独立测试身份，真实过期重登保留待验，不撤销主账号
+        - 抖音本人操作官方验证页已完成离线方案审查（docs/adr/ADR-049.md 提案），宿主双进程离线回收通过，容器缺少隔离显示与输入通道，正式授权仍阻塞，现有安全限制不变，真实跨进程复用未验
   M1-02:
     status: not_started
     evidence: []
@@ -2032,4 +2596,6 @@ tasks:
     evidence: []
   M5-04:
     status: not_started
+    release_requirements:
+      - ADR-048 首次正式上线前须通过 CAP-05、AI-02、AI-03 独立质量评测，缺证据不放行
     evidence: []

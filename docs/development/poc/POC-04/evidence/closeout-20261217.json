@@ -1,0 +1,36 @@
+{
+  "scope": "POC-04/ADR-048",
+  "codex_sha256": "9a45648b7cbe2f484f11143eb50f295c6ee9b3a571c0e2e93e0f5ee3d775e2c2",
+  "review_credit": 112,
+  "human_confirmed_subset": 16,
+  "independent_truth": false,
+  "release_quality_passed": false,
+  "asr_against_codex": {
+    "assist": {
+      "clips": 40,
+      "changed": 22,
+      "edits": 32,
+      "characters": 2028,
+      "hits": 6,
+      "terms": 6
+    },
+    "blind": {
+      "clips": 60,
+      "changed": 39,
+      "edits": 65,
+      "characters": 6501,
+      "hits": 58,
+      "terms": 64
+    }
+  },
+  "numeric_presence": {
+    "images": 12,
+    "fields": 32,
+    "OCR": 14,
+    "Vision": 30
+  },
+  "requests": 176,
+  "daily_cny": "0.54333312",
+  "flow_p95_ms": 33231,
+  "v3_applied": 0
+}

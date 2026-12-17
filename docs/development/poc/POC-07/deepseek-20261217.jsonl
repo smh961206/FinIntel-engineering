@@ -1,0 +1,15 @@
+{"at": "2026-12-17T07:55:12.248900+00:00", "event": "preflight_cny_ok"}
+{"at": "2026-12-17T07:55:14.250388+00:00", "event": "reserved", "sample": 0, "kind": "search", "cny": "0.005"}
+{"at": "2026-12-17T07:55:14.765906+00:00", "event": "response", "sample": 0, "kind": "search", "http": 200, "elapsed_ms": 514, "cny": "0.005", "rows": 10, "unique": 10, "dated": 5, "eligible": 0}
+{"at": "2026-12-17T07:55:14.766537+00:00", "event": "skip_no_eligible_html", "sample": 0}
+{"at": "2026-12-17T07:55:16.767634+00:00", "event": "reserved", "sample": 1, "kind": "search", "cny": "0.005"}
+{"at": "2026-12-17T07:55:17.230246+00:00", "event": "response", "sample": 1, "kind": "search", "http": 200, "elapsed_ms": 461, "cny": "0.005", "rows": 10, "unique": 10, "dated": 10, "eligible": 1, "rank": 1, "source": "https://www.stats.gov.cn/sj/zxfbhjd/202512/t20251210_1962015.html", "matched": 3, "dated_source": true, "snippet_chars": 203}
+{"at": "2026-12-17T07:55:19.324187+00:00", "event": "reserved", "sample": 1, "kind": "fetch", "cny": "0.005"}
+{"at": "2026-12-17T07:55:19.501293+00:00", "event": "response", "sample": 1, "kind": "fetch", "http": 200, "elapsed_ms": 176, "cny": "0.005", "chars": 5502, "matched": 3, "title_present": true}
+{"at": "2026-12-17T07:55:21.503593+00:00", "event": "reserved", "sample": 2, "kind": "search", "cny": "0.005"}
+{"at": "2026-12-17T07:55:22.030359+00:00", "event": "response", "sample": 2, "kind": "search", "http": 200, "elapsed_ms": 525, "cny": "0.005", "rows": 10, "unique": 10, "dated": 6, "eligible": 0}
+{"at": "2026-12-17T07:55:22.030900+00:00", "event": "skip_no_eligible_html", "sample": 2}
+{"at": "2026-12-17T07:55:24.031945+00:00", "event": "reserved", "sample": 3, "kind": "search", "cny": "0.005"}
+{"at": "2026-12-17T07:55:24.580517+00:00", "event": "response", "sample": 3, "kind": "search", "http": 200, "elapsed_ms": 547, "cny": "0.005", "rows": 10, "unique": 10, "dated": 8, "eligible": 0}
+{"at": "2026-12-17T07:55:24.581051+00:00", "event": "skip_no_eligible_html", "sample": 3}
+{"at": "2026-12-17T07:55:27.731680+00:00", "event": "balance_check", "expected_cny": "0.025", "matched": false}

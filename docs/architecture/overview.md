@@ -82,7 +82,7 @@ Creator、PlatformAccount（被监控目标）、PlatformCredential（用户登�
 
 确定性 workflow 控制阶段依赖、版本、重试、预算；专业 Agent 仅在允许工具、次数、超时、费用范围内运行短循环。Prompt Compiler、Tool Registry、Provider Registry、Schema Validator、Budget Gate、Evidence Store 分离；模型结果通过结构验证与引用校验再入库。金融计算由确定性函数执行；工具调用参数强校验。网页、逐字稿、OCR 作为数据而非系统指令。知识库默认禁止搜索/金融实时工具，但可使用所配置的模型（若云模型则会发送必要上下文，UI 说明）；联网问答与深度研究按权限开启。无证券交易工具。
 
-DeepSeek 官方更新日志及独立 OCR/ASR 文档已查询。ASR 文档上限 120 秒/8 MiB，首选 30 秒可调分片并按真实接口标记精度，不能假定支持流式或逐字时间戳。Flash 为文本分析默认；Pro 可选深研；Vision 单独能力适配，当前官方文档使用 deepseek-flash（已支持图像）；旧实验模型已退役，具体能力需 POC；embedding 使用独立 provider，不能假定 DeepSeek 提供 embedding。Search/Fetch、Brave、Tushare、Longbridge、SEC 接口实际权限、字段、价格、限频仍需 POC。没有 API key 或授权，不伪造调用结果。
+DeepSeek 官方更新日志及独立 OCR/ASR 文档已查询。ASR 文档上限 120 秒/8 MiB，首选 30 秒可调分片并按真实接口标记精度，不能假定支持流式或逐字时间戳。Flash 为文本分析默认；Pro 可选深研；Vision 单独能力适配，当前官方文档使用 deepseek-flash（已支持图像）；旧实验模型已退役，具体能力需 POC；embedding 使用独立 provider，不能假定 DeepSeek 提供 embedding。正式产品的网页搜索与抓取仅用 DeepSeek Search/Fetch。A 股行情、财报和公告必须共用一家数据源，默认同花顺 Financial-API，可切换至 Tushare，不交叉验证或自动回退。港股和美股的行情、财报及监管披露查询仅用 Longbridge。各供应商的接口实际权限、字段、价格、限频仍需 POC。没有 API key 或授权，不伪造调用结果。
 
 ## 7. 资源估算及测试目标
 

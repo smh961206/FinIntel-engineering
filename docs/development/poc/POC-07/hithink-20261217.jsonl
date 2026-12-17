@@ -1,0 +1,16 @@
+{"at": "2026-12-17T08:27:46.275463+00:00", "event": "reserved", "op": "snapshot"}
+{"at": "2026-12-17T08:27:46.528253+00:00", "event": "response", "op": "snapshot", "http": 200, "business": 0, "checks": {"rows": 1, "symbol_match": true, "last_price": true, "volume": true, "timestamp": true}}
+{"at": "2026-12-17T08:27:48.631142+00:00", "event": "reserved", "op": "daily"}
+{"at": "2026-12-17T08:27:48.758461+00:00", "event": "response", "op": "daily", "http": 200, "business": 0, "checks": {"rows": 5, "days_match": true, "ohlc": true, "volume": true, "turnover": true}}
+{"at": "2026-12-17T08:27:50.862826+00:00", "event": "reserved", "op": "index_daily"}
+{"at": "2026-12-17T08:27:50.970421+00:00", "event": "response", "op": "index_daily", "http": 200, "business": 0, "checks": {"rows": 5, "days_match": true, "ohlc": true, "volume": true, "turnover": true}}
+{"at": "2026-12-17T08:27:53.071792+00:00", "event": "reserved", "op": "income"}
+{"at": "2026-12-17T08:27:53.165380+00:00", "event": "response", "op": "income", "http": 200, "business": 0, "checks": {"rows": 1, "symbol_match": true, "annual": true, "year_match": true, "cny": true, "metric": "operating_income", "metric_numeric": true, "period_match": true, "disclosed_by_cutoff": false}}
+{"at": "2026-12-17T08:27:55.266776+00:00", "event": "reserved", "op": "balance"}
+{"at": "2026-12-17T08:27:55.847892+00:00", "event": "response", "op": "balance", "http": 200, "business": 0, "checks": {"rows": 1, "symbol_match": true, "annual": true, "year_match": true, "cny": true, "metric": "assets_total", "metric_numeric": true, "period_match": true, "disclosed_by_cutoff": false}}
+{"at": "2026-12-17T08:27:57.948867+00:00", "event": "reserved", "op": "cashflow"}
+{"at": "2026-12-17T08:27:58.098748+00:00", "event": "response", "op": "cashflow", "http": 200, "business": 0, "checks": {"rows": 1, "symbol_match": true, "annual": true, "year_match": true, "cny": true, "metric": "act_cash_flow_net", "metric_numeric": true, "period_match": true, "disclosed_by_cutoff": false}}
+{"at": "2026-12-17T08:28:00.200280+00:00", "event": "reserved", "op": "notice_list"}
+{"at": "2026-12-17T08:28:00.309354+00:00", "event": "response", "op": "notice_list", "http": 200, "business": 0, "checks": {"rows": 1, "seq_valid": true, "title": true, "date_only": true, "detail_link": true, "pdf_link": false, "publish_time": false}}
+{"at": "2026-12-17T08:28:02.410991+00:00", "event": "reserved", "op": "notice_detail"}
+{"at": "2026-12-17T08:28:02.538153+00:00", "event": "response", "op": "notice_detail", "http": 200, "business": 0, "checks": {"id_match": true, "title": true, "summary": true, "original_link": false, "publish_time": false}}

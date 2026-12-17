@@ -57,7 +57,7 @@ tasks:
   depends_on:
   - POC-01
   - POC-00
-  deliverable: 真实接口模型、格式、耗时、价格、模拟限流、OCR/Vision、结构化输出验证，真实限流按 ADR-045 后续观察
+  deliverable: 真实接口模型、格式、耗时、价格、模拟限流、OCR/Vision、结构化输出验证，真实限流按 ADR-045 后续观察，按 ADR-048 分级验收
   acceptance:
   - CAP-05
   - AI-01
@@ -65,7 +65,7 @@ tasks:
   - AI-03
   - FLOW-04
   approval: explicit_paid_budget
-  status: in_progress
+  status: passed
 - id: POC-05
   title: 本地跨平台指纹验证
   depends_on:
@@ -94,14 +94,14 @@ tasks:
   title: 外部搜索及金融数据能力
   depends_on:
   - POC-00
-  deliverable: DeepSeek/Brave/Tushare/Longbridge/SEC 权限、字段、时间及单位、费用报告
+  deliverable: DeepSeek Search 与 Fetch、A 股行情、财报及公告必选同花顺 Financial-API（默认）或 Tushare（独立验证）、Longbridge（港美股行情、财报及监管披露）权限、字段、时间及单位、费用报告
   acceptance:
   - AI-07
   - AI-08
   - AI-09
   - AT-022
   approval: explicit_provider_authorization_and_budget
-  status: not_started
+  status: passed
 - id: M0-01
   title: Monorepo与锁依赖
   depends_on:
@@ -449,7 +449,7 @@ tasks:
   - M3-02
   - POC-07
   - M0-06
-  deliverable: 工具权限、证据时点、Decimal、数据不足、实时/最终核验
+  deliverable: 正式网页搜索与抓取仅用 DeepSeek Search / Fetch，A 股行情、财报及公告必须统一单选同花顺 Financial-API（默认）或 Tushare，不交叉验证、不回退，港美股行情、财报及监管披露查询使用 Longbridge 只读接口，验证工具权限、证据时点、Decimal、数据不足、实时/最终核验
   acceptance:
   - AT-009
   - AT-019
@@ -595,7 +595,7 @@ tasks:
   depends_on:
   - M5-03
   - M3-01
-  deliverable: 全部适用AT/UI/POC追踪、真实平台协议证据、AMD64/磁盘/Spool/72h门禁、回滚演练、人工审核发布
+  deliverable: ADR-048 独立 ASR、校对与图表质量门槛、全部适用AT/UI/POC追踪、真实平台协议证据、AMD64/磁盘/Spool/72h门禁、回滚演练、人工审核发布
   acceptance:
   - DEP-07
   - AT-001..045

@@ -393,7 +393,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         _wait_heading(page, "任务详情")
         success = page.get_by_text("成功", exact=True).first
         expect(success).to_be_visible(timeout=40_000)
-        expect(page.get_by_role("heading", name="Attempt", exact=True)).to_be_visible()
+        expect(page.get_by_role("heading", name="执行记录", exact=True)).to_be_visible()
         evidence.scenario(
             "fake_task_outbox_worker_realtime",
             task_id=first_task,
@@ -401,6 +401,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         )
 
         page.get_by_role("button", name="重跑").click()
+        page.get_by_role("button", name="确认重跑", exact=True).click()
         page.wait_for_url(
             lambda url: bool(re.search(r"/tasks/[0-9a-f-]{36}$", url)) and first_task not in url,
             timeout=20_000,
@@ -427,6 +428,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         expect(page.get_by_text("等待依赖", exact=True).first).to_be_visible(timeout=20_000)
         page.get_by_role("button", name="恢复").click()
         page.get_by_role("button", name="取消").click()
+        page.get_by_role("button", name="确认取消", exact=True).click()
         expect(page.get_by_text("已取消", exact=True).first).to_be_visible(timeout=20_000)
         evidence.scenario(
             "task_controls",

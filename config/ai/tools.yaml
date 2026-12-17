@@ -1,4 +1,4 @@
-version: 1.0.0
+version: 2.0.0
 default_deny: true
 tools:
 - name: search_knowledge
@@ -42,9 +42,9 @@ tools:
   side_effect: read_only
   paid: false
 - name: search_web
-  version: 1.0.0
+  version: 2.0.0
   category: web
-  description: 搜索候选，返回标题URL摘要；不能把摘要作为已核验原文。日期过滤支持程度由 provider 声明。
+  description: 仅使用 DeepSeek Search，auto 同义。搜索候选，返回标题URL摘要；不能把摘要作为已核验原文。日期过滤支持程度由 provider 声明。
   input_schema: schemas/tools/search_web.schema.json
   result_schema: schemas/tools/tool-result.schema.json
   timeout_seconds: 30
@@ -54,7 +54,7 @@ tools:
 - name: fetch_webpage
   version: 1.0.0
   category: web
-  description: 仅取已获搜索结果的受控 URL；SSRF 防护/许可校验；保存来源快照。
+  description: 仅用 DeepSeek Fetch 读取已获搜索结果的受控 URL；SSRF 防护/许可校验；保存来源快照。
   input_schema: schemas/tools/fetch_webpage.schema.json
   result_schema: schemas/tools/tool-result.schema.json
   timeout_seconds: 30
@@ -64,7 +64,7 @@ tools:
 - name: get_stock_quote
   version: 1.0.0
   category: financial
-  description: Longbridge/Tushare 适配；返回交易所时间、价格类型、复权、延迟状态。历史请求无权限不得用当前价替代。
+  description: Longbridge；A 股仅使用单选来源，不跨源核验或回退；返回交易所时间、价格类型、复权、延迟状态。历史请求无权限不得用当前价替代。
   input_schema: schemas/tools/get_stock_quote.schema.json
   result_schema: schemas/tools/tool-result.schema.json
   timeout_seconds: 30
@@ -74,7 +74,7 @@ tools:
 - name: get_index_history
   version: 1.0.0
   category: financial
-  description: 指数行情；交易日、指数代码、close/high/low、币种及数据时点。
+  description: 指数行情（A 股仅使用单选来源）；交易日、指数代码、close/high/low、币种及数据时点。
   input_schema: schemas/tools/get_index_history.schema.json
   result_schema: schemas/tools/tool-result.schema.json
   timeout_seconds: 30
@@ -104,7 +104,7 @@ tools:
 - name: get_financial_report
   version: 1.0.0
   category: financial
-  description: SEC XBRL/Tushare 财务数据；财报期间、公告时点、币种、修订版本。
+  description: 港美股财报仅用 Longbridge，A 股按单选来源查询；财报期间、公告时点、币种、修订版本。
   input_schema: schemas/tools/get_financial_report.schema.json
   result_schema: schemas/tools/tool-result.schema.json
   timeout_seconds: 30
@@ -114,7 +114,7 @@ tools:
 - name: get_company_filings
   version: 1.0.0
   category: financial
-  description: 只读 SEC EDGAR/交易所披露；accession/公告编号、提交时间、官方链接。
+  description: A 股公告按单选来源查询，港美股监管披露仅用 Longbridge；记录公告编号、发布时间和原文链接，缺失时明确标记。
   input_schema: schemas/tools/get_company_filings.schema.json
   result_schema: schemas/tools/tool-result.schema.json
   timeout_seconds: 30

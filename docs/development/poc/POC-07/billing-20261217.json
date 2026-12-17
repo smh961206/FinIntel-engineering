@@ -1,0 +1,19 @@
+{
+  "day": "2026-12-17",
+  "timezone": "Asia/Shanghai",
+  "scope": "daily_aggregate",
+  "request_ids_available": false,
+  "tool-search": {
+    "local_calls": 4,
+    "billed_calls": 4,
+    "unit_cny": "0.005",
+    "cost_cny": "0.020"
+  },
+  "tool-fetch": {
+    "local_calls": 1,
+    "billed_calls": 1,
+    "unit_cny": "0.005",
+    "cost_cny": "0.005"
+  },
+  "total_cny": "0.025"
+}

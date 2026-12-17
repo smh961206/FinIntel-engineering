@@ -10,6 +10,7 @@ dependencies = [
   "cryptography>=50,<51",
   "fastapi>=0.168,<1",
   "greenlet>=3.2,<4",
+  "h11>=0.16,<1",
   "jsonschema>=4.26,<5",
   "pgvector>=0.4,<1",
   "procrastinate[alembic]==3.12.0",

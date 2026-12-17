@@ -470,6 +470,10 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              description: 强版本标签，示例 "creator-revision-2"
+              schema: {type: string}
           content:
             application/json:
               schema:
@@ -514,15 +518,14 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              description: 强版本标签，示例 "creator-revision-2"
+              schema: {type: string}
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Creator'
-          headers:
-            ETag:
-              schema:
-                type: string
-              description: Resource revision if mutable
         '400':
           $ref: '#/components/responses/HTTP400'
         '401':
@@ -566,6 +569,10 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              description: 强版本标签，示例 "creator-revision-2"
+              schema: {type: string}
           content:
             application/json:
               schema:
@@ -700,6 +707,95 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AccountWrite'
+  /accounts/{account_id}/avatar:
+    get:
+      operationId: getAccountAvatar
+      tags: [creators]
+      summary: 获取已绑定博主的公开头像
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: 已核验的博主头像
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+          headers:
+            Cache-Control:
+              schema: {const: no-store}
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /accounts/{account_id}/room-binding/refresh:
+    post:
+      operationId: refreshRoomBinding
+      tags:
+      - creators
+      summary: refreshRoomBinding
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema: {type: string}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /accounts/{account_id}:
     patch:
       operationId: updateAccount
@@ -726,6 +822,10 @@ paths:
       responses:
         '200':
           description: Success
+          headers:
+            ETag:
+              description: 强版本标签，示例 "account-revision-2"
+              schema: {type: string}
           content:
             application/json:
               schema:
@@ -5952,6 +6052,10 @@ paths:
           $ref: '#/components/responses/HTTP503'
         '200':
           description: Success
+          headers:
+            ETag:
+              description: 强版本标签，示例 "creator-revision-2"
+              schema: {type: string}
           content:
             application/json:
               schema:
@@ -6618,6 +6722,21 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        platform_user_id: {type: [string, 'null'], readOnly: true}
+        web_rid: {type: [string, 'null'], readOnly: true}
+        room_binding_state:
+          type: string
+          enum: [UNRESOLVED, RESOLVING, VERIFIED, UNKNOWN, INVALID, CONFLICT]
+          readOnly: true
+        room_id_source: {type: [string, 'null'], readOnly: true}
+        live_status:
+          type: string
+          enum: [LIVE, OFFLINE, UNKNOWN]
+          readOnly: true
+          description: 最近一次房间检查的开播状态，时间见 room_checked_at。无可靠观测时为 UNKNOWN，不能据此推断当前仍在直播。
+        room_checked_at: {type: [string, 'null'], format: date-time, readOnly: true}
+        room_error_code: {type: [string, 'null'], readOnly: true}
+        room_binding_revision: {type: integer, minimum: 0, readOnly: true}
       required:
       - id
       - creator_id
@@ -6628,6 +6747,14 @@ components:
       - publication_enabled
       - revision
       - room_id
+      - platform_user_id
+      - web_rid
+      - room_binding_state
+      - room_id_source
+      - live_status
+      - room_checked_at
+      - room_error_code
+      - room_binding_revision
     AccountWrite:
       type: object
       additionalProperties: false
@@ -6640,6 +6767,8 @@ components:
         profile_url:
           type: string
           format: uri
+          maxLength: 512
+          pattern: '^https://(space[.]bilibili[.]com/[1-9][0-9]*|www[.]douyin[.]com/user/[A-Za-z0-9_-]+)/?$'
         live_enabled:
           type: boolean
           default: true
@@ -6657,10 +6786,8 @@ components:
       properties:
         live_enabled:
           type: boolean
-          default: true
         publication_enabled:
           type: boolean
-          default: true
       required: []
       minProperties: 1
     Credential:
@@ -8449,6 +8576,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Creator'
+        accounts:
+          description: 本页博主的已绑定账号，按 creator_id 关联
+          type: array
+          items:
+            $ref: '#/components/schemas/Account'
         next_cursor:
           anyOf:
           - type: string

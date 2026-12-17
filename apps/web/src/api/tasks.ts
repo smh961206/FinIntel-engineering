@@ -48,9 +48,13 @@ export async function getTask(taskId: string, signal?: AbortSignal): Promise<Tas
   return data;
 }
 
-export async function listAttempts(taskId: string, signal?: AbortSignal): Promise<AttemptPage> {
+export async function listAttempts(
+  taskId: string,
+  signal?: AbortSignal,
+  cursor?: string | null,
+): Promise<AttemptPage> {
   const { data } = await api.GET("/tasks/{id}/attempts", {
-    params: { path: { id: taskId }, query: { limit: 100 } },
+    params: { path: { id: taskId }, query: { limit: 25, ...(cursor ? { cursor } : {}) } },
     signal: signal ?? null,
   });
   if (data === undefined) {

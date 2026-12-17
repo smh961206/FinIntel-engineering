@@ -1,0 +1,40 @@
+# 显式启用的本机授权部署。与根目录 compose.yaml 叠加，限定已验证的 arm64 环境。
+services:
+  auth-egress:
+    image: finintel-backend:${FININTEL_IMAGE_TAG:-linux-arm64}
+    command: [python, -m, finintel.auth.gateway]
+    init: true
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    networks: [egress]
+    volumes:
+      - auth_egress:/run/finintel-auth
+    healthcheck:
+      test: [CMD, python, -c, "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(2); s.connect('/run/finintel-auth/egress.sock'); s.sendall(b'ready\\n'); assert s.recv(6)==b'ready\\n'"]
+      interval: 5s
+      timeout: 4s
+      retries: 8
+  collector:
+    platform: linux/arm64
+    command: [python, -m, finintel.entrypoints.auth_collector]
+    networks: !override [database]
+    security_opt:
+      - seccomp=./deploy/ci/m101-seccomp.json
+    volumes:
+      - auth_egress:/run/finintel-egress:ro
+    depends_on:
+      auth-egress:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -m, finintel.healthcheck, --role, collector, --auth-channel]
+      start_period: 30s
+  api:
+    command: [uvicorn, finintel.entrypoints.auth_api:create_auth_app, --factory, --host, "0.0.0.0", --port, "8000", --no-proxy-headers, --no-access-log]
+    depends_on:
+      collector:
+        condition: service_healthy
+volumes:
+  auth_egress: {}

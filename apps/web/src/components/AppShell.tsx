@@ -1,6 +1,13 @@
+import { sseLabels } from "../sse/labels";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
+  ListChecks,
+  WalletCards,
+  ShieldCheck,
+  ShieldAlert,
+  Wifi,
+  WifiOff,
   ChevronLeft,
   ChevronRight,
   Command,
@@ -25,20 +32,11 @@ import { useLayoutStore, type AppTab, type ThemePreference } from "../stores/lay
 import { cn } from "../lib/utils";
 import { CommandPalette } from "./CommandPalette";
 import { navigationGroups, navigationItems, navigationLabelForPath } from "./navigation";
+import { PlatformAuthContext, type AuthPanel } from "./platformAuthContext";
 import { PlatformAuthStatus } from "./PlatformAuthStatus";
 import { TabContextMenu } from "./TabContextMenu";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogSheetContent, DialogTitle } from "./ui/dialog";
-
-const sseLabels = {
-  initializing: "初始化",
-  connecting: "连接中",
-  connected: "实时已连接",
-  reconnecting: "重连中",
-  resetting: "恢复快照",
-  session_required: "等待认证",
-  unavailable: "实时不可用",
-} as const;
 
 type HealthState = "ok" | "degraded" | "pending" | "error";
 
@@ -326,6 +324,8 @@ function AppTabs() {
           {tabs.map((tab, index) => {
             const active = currentPath === tab.path;
             const pinned = tab.path === "/";
+            // 恢复旧标签时也使用当前路由的标题。
+            const title = navigationLabelForPath(tab.path);
             return (
               <div
                 key={tab.path}
@@ -360,19 +360,19 @@ function AppTabs() {
                   onKeyDown={(event) => moveToTab(event, index)}
                   title={
                     pinned
-                      ? `${tab.title}（固定标签，右键查看更多操作）`
-                      : `${tab.title}（右键查看更多操作）`
+                      ? `${title}（固定标签，右键查看更多操作）`
+                      : `${title}（右键查看更多操作）`
                   }
                 >
                   {pinned ? (
                     <Pin aria-hidden="true" className="size-3 shrink-0 text-muted" />
                   ) : null}
-                  <span className="truncate">{tab.title}</span>
+                  <span className="truncate">{title}</span>
                 </button>
                 {tab.path !== "/" ? (
                   <button
                     type="button"
-                    aria-label={`关闭 ${tab.title}`}
+                    aria-label={`关闭 ${title}`}
                     tabIndex={-1}
                     className="ml-2 grid size-5 place-items-center rounded-[4px] text-muted opacity-70 transition-[background-color,color,opacity,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90 group-hover:opacity-100"
                     onClick={() => {
@@ -438,52 +438,50 @@ function StatusBar({ healthState, fakeMode }: { healthState: HealthState; fakeMo
           ? "检查服务中"
           : "服务降级";
   const realtimeLabel = sseLabels[sse.status];
-  const allHealthy = healthState === "ok" && sse.status === "connected";
   const serviceReady = healthState === "ok";
+  const online = sse.status === "connected";
+  const Connection = online ? Wifi : WifiOff;
+  const SessionIcon = session?.authenticated ? ShieldCheck : ShieldAlert;
 
   return (
-    <footer className="flex h-10 items-center gap-4 overflow-hidden border-t border-border bg-surface px-4 text-xs text-secondary">
-      <span
-        className={cn(
-          "inline-flex h-7 shrink-0 items-center gap-2 rounded-full border px-2.5 transition-colors duration-150",
-          allHealthy
-            ? "border-success/20 bg-success/5 text-secondary"
-            : "border-warning/25 bg-warning/5 text-warning",
-        )}
-        title={`${serviceLabel}；${realtimeLabel}`}
-      >
+    <footer className="flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-border bg-surface px-3 text-xs text-secondary sm:gap-4 sm:px-4">
+      <span className="inline-flex shrink-0 items-center gap-1.5 font-medium">
         <span
-          aria-hidden="true"
-          className={cn("size-1.5 rounded-full", allHealthy ? "bg-success" : "bg-warning")}
+          aria-hidden
+          className={cn("size-2 rounded-full", serviceReady ? "bg-success" : "bg-warning")}
         />
-        <span className="whitespace-nowrap font-medium">{serviceLabel}</span>
-        <span aria-hidden="true" className="h-3 w-px bg-border" />
-        <span className="whitespace-nowrap">{realtimeLabel}</span>
+        {serviceLabel}
       </span>
-
-      <div className="hidden min-w-0 items-center gap-3 sm:flex">
-        <span className="whitespace-nowrap">
+      <span className="inline-flex shrink-0 items-center gap-1.5">
+        <Connection
+          aria-hidden
+          className={cn("size-4", online ? "text-success" : "text-warning")}
+        />
+        {realtimeLabel}
+      </span>
+      <div className="hidden items-center gap-4 border-l border-border pl-4 sm:flex">
+        <span className="inline-flex items-center gap-1.5">
+          <ListChecks aria-hidden className="size-4 text-muted" />
           任务{" "}
-          <span className="font-medium text-ink tabular">
+          <span className="font-medium tabular-nums text-ink">
             {snapshot?.active_tasks.length ?? "不可用"}
           </span>
         </span>
-        <span aria-hidden="true" className="h-4 w-px bg-border" />
-        <span className="hidden whitespace-nowrap md:inline-flex">
+        <span className="hidden items-center gap-1.5 md:inline-flex">
+          <WalletCards aria-hidden className="size-4 text-muted" />
           预算{" "}
-          <span className="ml-1 font-medium text-ink tabular">
+          <span className="font-medium text-ink">
             {snapshot?.budget.revision === 0 ? "未配置" : (snapshot?.budget.currency ?? "不可用")}
           </span>
         </span>
-        <span aria-hidden="true" className="hidden h-4 w-px bg-border md:block" />
-        <span className="hidden whitespace-nowrap lg:inline-flex">
-          会话{" "}
-          <span className="ml-1 font-medium text-ink">
-            {session?.authenticated ? "已验证" : "未验证"}
-          </span>
+        <span className="hidden items-center gap-1.5 lg:inline-flex">
+          <SessionIcon
+            aria-hidden
+            className={cn("size-4", session?.authenticated ? "text-success" : "text-warning")}
+          />
+          {session?.authenticated ? "会话已验证" : "会话未验证"}
         </span>
       </div>
-
       <div className="ml-auto flex shrink-0 items-center">
         <PlatformAuthStatus serviceReady={serviceReady} fakeMode={fakeMode} />
       </div>
@@ -492,6 +490,15 @@ function StatusBar({ healthState, fakeMode }: { healthState: HealthState; fakeMo
 }
 
 export function AppShell() {
+  const [panel, setPanel] = useState<AuthPanel>(null);
+  return (
+    <PlatformAuthContext value={{ panel, setPanel }}>
+      <ShellContent />
+    </PlatformAuthContext>
+  );
+}
+
+function ShellContent() {
   const location = useLocation();
   const navigate = useNavigate();
   const { session, logout, logoutPending, errorMessage } = useSession();

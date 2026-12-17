@@ -1,0 +1,45 @@
+# 仅在随机临时项目内使用。第二个 Collector 镜像实例只运行网页测试，无密钥或数据库网络。
+services:
+  web:
+    restart: "no"
+    ports: !reset []
+    networks: !override [frontend]
+    volumes:
+      - ./apps/web/dist:/usr/share/nginx/html:ro
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/finintel.conf:ro
+  worker:
+    restart: "no"
+    networks: !override [database]
+    volumes:
+      - ./backend/src:/app/src:ro
+    environment:
+      PYTHONPATH: /app/src
+  scheduler:
+    restart: "no"
+    volumes:
+      - ./backend/src:/app/src:ro
+    environment:
+      PYTHONPATH: /app/src
+  collector:
+    volumes:
+      - ./scripts/m101_platform_fixture.py:/app/m101_platform_fixture.py:ro
+  web-check:
+    image: finintel-collector:${FININTEL_IMAGE_TAG:-linux-arm64}
+    platform: linux/arm64
+    user: "10001:10001"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./deploy/ci/m101-seccomp.json
+    environment:
+      M101_ISOLATED_WEB: "1"
+    network_mode: service:web
+    shm_size: 512m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+      - /home/finintel:rw,nosuid,uid=10001,gid=10001,mode=0700,size=128m
+    volumes:
+      - ./scripts/m101_compose_web.py:/app/m101_web.py:ro
+    entrypoint: [python, /app/m101_web.py]

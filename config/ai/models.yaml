@@ -1,4 +1,6 @@
-version: 1.0.0
+version: 2.0.0
+# A 股数据源必须二选一：hithink（同花顺，默认）或 tushare。切换后重建注册表。
+a_share_provider: hithink
 status: proposal
 verified_docs_at: '2026-12-13'
 provider: deepseek

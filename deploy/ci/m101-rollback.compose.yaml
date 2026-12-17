@@ -1,0 +1,16 @@
+# 仅供临时网页回退演练。保持内网隔离，恢复默认入口与 Collector 安全选项。
+services:
+  api:
+    command: [uvicorn, finintel.main:app, --host, "0.0.0.0", --port, "8000", --no-proxy-headers, --no-access-log]
+  collector:
+    command: [python, -m, finintel.entrypoints.collector]
+    security_opt: !override ["no-new-privileges:true"]
+    environment:
+      M101_PROBE: ""
+      M101_ISOLATED: ""
+    volumes: !override
+      - auth_socket:/run/finintel-auth
+      - ${FININTEL_DATA_DIR:?}/media:/data/media
+      - ./backend/src:/app/src:ro
+    healthcheck:
+      test: [CMD, python, -m, finintel.healthcheck, --role, collector]
