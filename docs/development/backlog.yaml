@@ -57,7 +57,7 @@ tasks:
   depends_on:
   - POC-01
   - POC-00
-  deliverable: 真实接口模型、格式、耗时、价格/限流、OCR/Vision、结构化输出验证
+  deliverable: 真实接口模型、格式、耗时、价格、模拟限流、OCR/Vision、结构化输出验证，真实限流按 ADR-045 后续观察
   acceptance:
   - CAP-05
   - AI-01
@@ -65,7 +65,7 @@ tasks:
   - AI-03
   - FLOW-04
   approval: explicit_paid_budget
-  status: mock_only
+  status: in_progress
 - id: POC-05
   title: 本地跨平台指纹验证
   depends_on:

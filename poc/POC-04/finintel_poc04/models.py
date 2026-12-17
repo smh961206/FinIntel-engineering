@@ -121,7 +121,16 @@ class OcrPage(StrictModel):
 
     @property
     def complete(self) -> bool:
-        return self.finish_reason == "stop"
+        return not self.issues
+
+    @property
+    def issues(self) -> tuple[str, ...]:
+        reasons = []
+        if self.finish_reason != "stop":
+            reasons.append("truncated" if self.finish_reason == "length" else "unknown_finish")
+        if not any(c.isprintable() and not c.isspace() for c in self.text):
+            reasons.append("empty")
+        return tuple(reasons)
 
 
 class OcrResult(StrictModel):
@@ -144,6 +153,12 @@ class OcrResult(StrictModel):
     @property
     def incomplete_pages(self) -> tuple[int, ...]:
         return tuple(page.index for page in self.pages if not page.complete)
+
+    @property
+    def issues(self) -> tuple[str, ...]:
+        if not self.pages:
+            return ("no_pages",)
+        return tuple(f"{page.index}:{issue}" for page in self.pages for issue in page.issues)
 
 
 class OcrUsage(StrictModel):

@@ -86,6 +86,15 @@ async def probe(
             operation=lambda: client.recognize_document(image),
             actual_cost=lambda result: price.ocr_cost(max(1, result.page_count)),
         )
+        if ocr.issues:
+            results["results"] = {
+                "asr": asr.model_dump(mode="json"),
+                "ocr": ocr.model_dump(mode="json"),
+            }
+            results["quality_status"] = "OCR_REVIEW_REQUIRED"
+            results["ocr_issues"] = ocr.issues
+            await _save_probe(output, results, ledger, "BLOCKED_OCR")
+            raise ValueError("OCR 页面异常，已保存回执并停止后续调用")
         vision_estimate = price.chat_cost(input_tokens=3_000, output_tokens=1_200)
         vision = await call_with_reservation(
             ledger=ledger,
@@ -142,6 +151,12 @@ async def probe(
             "structured": structured.model_dump(mode="json"),
         }
     )
+    await _save_probe(output, results, ledger, "REAL_PROBE_PASSED")
+
+
+async def _save_probe(
+    output: Path, results: dict[str, object], ledger: BudgetLedger, status: str
+) -> None:
     snapshot = await ledger.snapshot()
     results["ledger"] = {
         "spent_estimate": str(snapshot.spent),
@@ -159,7 +174,7 @@ async def probe(
             for item in snapshot.reservations
         ],
     }
-    results["status"] = "REAL_PROBE_PASSED"
+    results["status"] = status
     results["limitations"] = [
         "Four smoke calls do not establish recognition quality.",
         "Actual provider invoice reconciliation is still required.",

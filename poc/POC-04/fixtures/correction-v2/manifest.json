@@ -1,0 +1,16 @@
+{
+  "code": "PT-002",
+  "version": "2.0.0",
+  "status": "offline_experiment",
+  "model_role": "fast",
+  "thinking": "disabled",
+  "allowed_tools": [],
+  "input": "single_segment",
+  "output_schema": "proposals.schema.json",
+  "task": "pt-002.md",
+  "host_output": "transcript-correction/1.0.0",
+  "sha256": {
+    "pt-002.md": "fe3af6ce7373d2b7a2fbbf4c3075eeaa1742664abebf07ae44b11aebe4cd77d4",
+    "proposals.schema.json": "14fc5d0d6d75d25904e6922e1368fb180caaef97902aca2f3d86b0c16e49c430"
+  }
+}

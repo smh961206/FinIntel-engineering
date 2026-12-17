@@ -1,0 +1,90 @@
+{
+  "mode": "local_ffmpeg_historical_asr_replay",
+  "provider_requests": 0,
+  "elapsed_ms": 66760,
+  "normal_n": 8,
+  "normal_p95_ms": 32243,
+  "silent_loss": 0,
+  "events": [
+    {
+      "channel": 2,
+      "seq": 0,
+      "state": "timeout_held",
+      "pcm_sha256": "b1126813450ffae19f86760addcb43207a004c83d33719ad59cc869a4ac17e55",
+      "sealed_ms": 29500,
+      "end_ms": 29505
+    },
+    {
+      "channel": 5,
+      "seq": 0,
+      "state": "replayed",
+      "pcm_sha256": "717b65f15231d344710a044feeccafb75f3beceb79b842b1617729af8c5a0786",
+      "sealed_ms": 29493,
+      "end_ms": 31848
+    },
+    {
+      "channel": 4,
+      "seq": 0,
+      "state": "replayed",
+      "pcm_sha256": "ad3e17e306f469519edac56a245cc6a912593f35b7453dbbc2b5103cd0a89f7b",
+      "sealed_ms": 29498,
+      "end_ms": 31914
+    },
+    {
+      "channel": 3,
+      "seq": 0,
+      "state": "replayed",
+      "pcm_sha256": "03a2c10e918409bec45cf297c03c7f09e6782b9f89de5f5ab53bc998bfc98a86",
+      "sealed_ms": 29495,
+      "end_ms": 32243
+    },
+    {
+      "channel": 1,
+      "seq": 1,
+      "state": "replayed",
+      "pcm_sha256": "a5c3d90c816b064f97dfa251d830bfdbbd55f75245070f28d4950a704bd669b4",
+      "sealed_ms": 29514,
+      "end_ms": 31320
+    },
+    {
+      "channel": 2,
+      "seq": 1,
+      "state": "replayed",
+      "pcm_sha256": "6c59e237fdd3da7e7f88e9ab802bcb6f9283b2721496840d550229a450112660",
+      "sealed_ms": 29512,
+      "end_ms": 31395
+    },
+    {
+      "channel": 3,
+      "seq": 1,
+      "state": "replayed",
+      "pcm_sha256": "34c1165b236b001b62eb4b369337fcb12dc99a01dd57cdce553a6b13d15c2950",
+      "sealed_ms": 29506,
+      "end_ms": 31520
+    },
+    {
+      "channel": 4,
+      "seq": 1,
+      "state": "replayed",
+      "pcm_sha256": "23a3aa86e5c07a131dffaeb2f7fcce6acb3fca97e7b23f5125277d5069dfb854",
+      "sealed_ms": 29509,
+      "end_ms": 31565
+    },
+    {
+      "channel": 5,
+      "seq": 1,
+      "state": "replayed",
+      "pcm_sha256": "d081b0dfb506a0850e114bd37cc85a69b2efbc4ee09eb80ffc45f64c05ff596b",
+      "sealed_ms": 29506,
+      "end_ms": 31634
+    },
+    {
+      "channel": 1,
+      "seq": 0,
+      "state": "budget_wait_replayed",
+      "pcm_sha256": "9ac58806dd7da442640fac6fc6dc888cfcab54a35bd3508e08cd948884c26608",
+      "sealed_ms": 29506,
+      "end_ms": 66753
+    }
+  ]
+}

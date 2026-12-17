@@ -1,0 +1,23 @@
+{
+  "segments": 12,
+  "review": 20,
+  "applied": 0,
+  "boundary_flags": [
+    [
+      "s07",
+      "next_duplicate"
+    ]
+  ],
+  "ocr_checked": 12,
+  "ocr_blocked": {
+    "02/ocr-3": [
+      "0:truncated"
+    ],
+    "02/ocr-5": [
+      "0:empty"
+    ],
+    "02/ocr-7": [
+      "0:truncated"
+    ]
+  }
+}

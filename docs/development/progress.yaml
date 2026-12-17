@@ -1,5 +1,5 @@
 version: '2.25'
-note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 Stage A has Mock HTTP/Fake and simulated five-session isolation evidence only; no paid DeepSeek call or real ASR/OCR/Vision quality run has occurred. POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 已在临时 PG17 和合成适配器下验证授权会话、私有通道与自动绑定，默认入口仍为 Fake，真实平台与 AT-018、UI-035 未验收。 Formal M1-01/M1-02, M2-02 and M4-01 product implementations remain pending.
+note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 第二份账单日汇总与本地 176 笔相符，人工质量评测待完成。 POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 已在临时 PG17 和合成适配器下验证授权会话、私有通道与自动绑定，默认入口仍为 Fake，真实平台与 AT-018、UI-035 未验收。 Formal M1-01/M1-02, M2-02 and M4-01 product implementations remain pending.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -1093,8 +1093,72 @@ tasks:
       - ADR-015 does not itself approve real-platform access; Stage B2/B3 are authorized by user approval poc03-common-20261214-01 through 2026-12-14T06:24:08+08:00.
       - Stage B2 and B3 use the same explicit authorization envelope; previous windows are exhausted and must not be reused.
   POC-04:
-    status: mock_only
+    status: in_progress
+    # 第 25 节。第二份账单日汇总 176 笔相符，0.54333312 元，ASR 差额归零。
+    # 第 24 节。账单 171 笔 0.52708362 元，ASR 比本地少 5 次 150 秒。82 项测试通过。
+    # 第 23 节。批准的五路本地实时回放接入真实 ASR，10/10，P95 33.231 秒。176 笔累计估算 1.104068 元，账单未核。
+    # 第 22 节。100 个完整 ASR 原稿，双轮人工标注各 0/100。166 笔估算 1.039068 元，账单未核。64 项测试通过。
+    # 第 21 节离线检查 61 项通过，s07 新增跨片风险标记，12 份 OCR 中 3 份被拦截。
+    # V3 同样本 12/12，20 条建议，0 采纳，未证明 CER 改善。
+    # PT-002 v2 定向试验返回 12/12。12 条建议均未采纳，11 条标为不确定，1 条原词重复。
+    # 12 段 Codex 文本候选已离线检查，11 处编辑可重放；首次真实 PT-002 因定位和数字校验失败中止，未重试。
+    # 盲听工具已在 60 段上执行，两轮人工参考稿均为 0/60，质量指标待评。
+    # 第三批 12/12 非空，三批完整片段 60/60，人工真值待补。
+    # data/poc04/real-03/ 下 ffprobe、调整低音量筛选后的 prepare.py、PCM 校验和盲听表链接检查退出 0。
+    # Stage C 首批完成 20 段音频和 2 张去账号栏截图的真实调用，未计为正式质量通过。
+    # 第二批完成 59 次真实调用，尾片未发送，data/poc04/real-02/ 下有 29 个完整片段、3 个独立尾片和 10 张图片测试副本。
+    # ffprobe、prepare.py、Python 哈希及分片连续性检查均退出 0。截至第二批累计调用完整片段 48/60，人工真值待补。
+    # 2026-12-17 本地合成样本准备完成，data/poc04/ 由 Git 忽略，未上传。
+    # uv run --offline --frozen python 调用 inspect_pcm_wav 和 _image_data_url 退出码 0。
+    # audio.wav 为 30 秒 16 kHz 单声道 PCM16，image.png 为 1200×760 模拟营收图。
     evidence:
+      - docs/adr/ADR-045.md
+      - docs/development/poc/POC-04/evidence/billing-20261217-02.json
+      - docs/development/poc/POC-04/evidence/billing-20261217.json
+      - poc/POC-04/finintel_poc04/reconcile.py
+      - poc/POC-04/tests/test_reconcile.py
+      - docs/development/poc/POC-04/evidence/flow04-real-20261217.json
+      - docs/development/poc/POC-04/evidence/chart-review-20261217.json
+      - poc/POC-04/finintel_poc04/flow_probe.py
+      - poc/POC-04/finintel_poc04/flow_audit.py
+      - poc/POC-04/finintel_poc04/chart_review.py
+      - poc/POC-04/tests/test_flow_probe.py
+      - poc/POC-04/tests/test_chart_review.py
+      - docs/development/poc/POC-04/evidence/local-audit-20261217.json
+      - docs/development/poc/POC-04/evidence/extra40-20261217.json
+      - docs/development/poc/POC-04/evidence/flow04-local-20261217.json
+      - docs/development/poc/POC-04/evidence/review-pack-20261217.json
+      - poc/POC-04/finintel_poc04/local_audit.py
+      - poc/POC-04/finintel_poc04/review_pack.py
+      - poc/POC-04/finintel_poc04/paced_replay.py
+      - poc/POC-04/tests/test_local_audit.py
+      - docs/development/poc/POC-04/evidence/offline-guards-20261217.json
+      - poc/POC-04/finintel_poc04/replay_guards.py
+      - poc/POC-04/tests/test_ocr_guard.py
+      - poc/POC-04/finintel_poc04/context_v3.py
+      - poc/POC-04/finintel_poc04/compare_correction.py
+      - poc/POC-04/tests/test_context_v3.py
+      - docs/development/poc/POC-04/evidence/correction-v3-20261217-01.json
+      - poc/POC-04/fixtures/correction-v3/glossary.json
+      - poc/POC-04/fixtures/correction-v3/manifest.json
+      - poc/POC-04/fixtures/correction-v3/pt-002.md
+      - docs/adr/ADR-042.md
+      - poc/POC-04/finintel_poc04/correction.py
+      - poc/POC-04/finintel_poc04/replay_correction.py
+      - poc/POC-04/tests/test_correction.py
+      - docs/development/poc/POC-04/evidence/correction-v2-20261217-01.json
+      - docs/development/poc/POC-04/evidence/correction-v2-offline.json
+      - poc/POC-04/fixtures/correction-v2/manifest.json
+      - poc/POC-04/fixtures/correction-v2/proposals.schema.json
+      - poc/POC-04/fixtures/correction-v2/pt-002.md
+      - docs/development/poc/POC-04/evidence/correction-20261217-01.json
+      - poc/POC-04/finintel_poc04/listening.py
+      - poc/POC-04/tests/test_listening.py
+      - docs/development/poc/POC-04/evidence/asr-blind-v1-initial.json
+      - docs/development/poc/POC-04/evidence/stage-c-20261217-03.json
+      - docs/development/poc/POC-04/evidence/stage-c-20261217-02.json
+      - docs/development/poc/POC-04/evidence/stage-c-20261217.json
+      - docs/development/poc/POC-04/evidence/stage-b-20261217.json
       - poc/POC-04/README.md
       - poc/POC-04/pyproject.toml
       - poc/POC-04/uv.lock
@@ -1108,16 +1172,17 @@ tasks:
       - docs/development/poc/POC-04/evidence/stage-a-v1/audio-contract.json
       - docs/development/poc/POC-04/evidence/stage-a-v1/flow04-isolation.json
     acceptance:
-      CAP-05: mock_only_real_asr_not_run
-      AI-01: mock_only_real_provider_billing_and_rate_limit_not_run
-      AI-02: mock_only_asr_state_semantics_real_quality_not_run
-      AI-03: mock_only_ocr_vision_contract_real_quality_not_run
-      FLOW-04: mock_only_five_session_isolation_real_five_stream_not_run
-    paid_authorization: pending_explicit_budget_data_scope_and_expiry
+      CAP-05: real_asr_100_full_plus_tail_quality_pending
+      AI-01: all_services_daily_matched_mock_429_passed_live_observation_nonblocking_stage_c_pending
+      AI-02: correction_v3_paired_quality_pending
+      AI-03: twelve_images_ocr_truncation_and_empty_vision_review_pending
+      FLOW-04: approved_five_local_streams_real_asr_p95_33231ms_faults_offline
+    paid_authorization: "poc04-smoke-20261217-01 已用完 4/4，估算 0.021646 CNY；poc04-real-20261217-01 已用完 26/26，估算 0.186984 CNY；poc04-real-20261217-02 已用完 59/59，估算 0.410918 CNY；poc04-real-20261217-03 已用完 12/12，估算 0.078 CNY；poc04-correction-20261217-01 在 1/12 中止，估算 0.006034 CNY；poc04-correction-v2-20261217-01 已用完 12/12，估算 0.032074 CNY；poc04-correction-v3-20261217-01 已用完 12/12，估算 0.043412 CNY；poc04-extra40-20261217-01 已用完 40/40，估算 0.2600 CNY；poc04-flow04-20261217-01 已用完 10/10，估算 0.0650 CNY。三项服务日汇总均相符，合计 0.54333312 CNY，无逐笔账单"
     limitations:
       - Stage A uses MockTransport, synthetic silence and in-process simulation only; it does not prove DeepSeek account access, response stability, latency, billing or concurrency.
-      - CAP-05/AI-02 still require 60 authorized 30-second speech clips and human references; AI-03 requires authorized finance images/documents and human review.
-      - FLOW-04 still requires authorized real or approved five-stream execution and does not pass from the millisecond simulation.
+      - ADR-045 已接受，真实 429 未观测，转后续运行观察，不阻塞验收。模拟 429 专项 3 项通过。
+      - CAP-05/AI-02 已有 100 个整片的识别结果，待人工参考稿与质量评测。AI-03 待人工复核。
+      - FLOW-04 五路本地实时回放已接入真实 ASR，故障隔离仅离线注入，未实测平台直播和长稳运行。
       - Any request whose result is unknown remains unretried until provider billing reconciliation.
   POC-05:
     status: passed

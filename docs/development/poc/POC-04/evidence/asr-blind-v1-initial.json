@@ -1,0 +1,24 @@
+{
+  "version": "asr-blind-v1",
+  "clips": 60,
+  "first": 0,
+  "second": 0,
+  "dataset_sha256": "391ba9981f4c71ec3e11296699e99c66b012af50e70bb582eba5a07bea018cf7",
+  "median_ms": 2136.5,
+  "p95_ms": 2666,
+  "conflicts": [],
+  "adjudicated": [],
+  "status": "pending_review",
+  "reference_chars": null,
+  "edits": null,
+  "cer": null,
+  "entity_count": null,
+  "entity_hits": null,
+  "entity_recall": null,
+  "form_hashes": [
+    "9af6913747bc1a2e49b4ec79e4c239fa9294769892d939d4bffc0e52f022e578",
+    "62aa4c54f57c87ac2a61b1ec312d0c66187a00e3d7d472093384292f7b67cdac",
+    "176150b5e1a83644ff0145979eff010ee46be01b3451f95dafd30e8476068fff"
+  ],
+  "missing_count": 60
+}

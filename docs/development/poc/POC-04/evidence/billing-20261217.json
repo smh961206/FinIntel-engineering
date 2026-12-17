@@ -1,0 +1,87 @@
+{
+  "day": "2026-12-17",
+  "scope": "Asia/Shanghai",
+  "request_level_verified": false,
+  "local_requests": 176,
+  "billed_requests": 171,
+  "billed_cny": "0.52708362",
+  "asr_delta_at_export_rate_cny": "0.01624950",
+  "services": {
+    "deepseek-flash": {
+      "local": {
+        "input_tokens": 68180,
+        "output_tokens": 27526,
+        "requests": 51
+      },
+      "billed": {
+        "requests": 51,
+        "input_tokens": 68180,
+        "output_tokens": 27526
+      },
+      "local_minus_billed": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0
+      },
+      "cost_cny": "0.15984432",
+      "unit_prices": {
+        "input_cache_miss_tokens": "0.000001",
+        "input_cache_hit_tokens": "2E-8",
+        "output_tokens": "0.000004"
+      },
+      "raw_units": {
+        "request_count": 51,
+        "input_cache_miss_tokens": 49364,
+        "input_cache_hit_tokens": 18816,
+        "output_tokens": 27526
+      },
+      "aggregate_match": true
+    },
+    "tools-ocr": {
+      "local": {
+        "pages": 13,
+        "requests": 13
+      },
+      "billed": {
+        "requests": 13,
+        "pages": 13
+      },
+      "local_minus_billed": {
+        "requests": 0,
+        "pages": 0
+      },
+      "cost_cny": "0.0195",
+      "unit_prices": {
+        "function_call": "0.0015"
+      },
+      "raw_units": {
+        "request_count": 13,
+        "function_call": 13
+      },
+      "aggregate_match": true
+    },
+    "asr": {
+      "local": {
+        "seconds": 3360,
+        "requests": 112
+      },
+      "billed": {
+        "requests": 107,
+        "seconds": 3210
+      },
+      "local_minus_billed": {
+        "requests": 5,
+        "seconds": 150
+      },
+      "cost_cny": "0.3477393",
+      "unit_prices": {
+        "function_call": "0.00010833"
+      },
+      "raw_units": {
+        "request_count": 107,
+        "function_call": 3210
+      },
+      "aggregate_match": false
+    }
+  }
+}

@@ -1,0 +1,130 @@
+{
+  "authorization_reference": "poc04-smoke-20261217-01",
+  "budget_envelope": {
+    "currency": "CNY",
+    "daily_cap": "5",
+    "max_requests": 4,
+    "monthly_cap": "20",
+    "run_cap": "2"
+  },
+  "inputs": {
+    "audio_duration_ms": 30000,
+    "audio_sha256": "267ec6d44f29e6e5ce8e0ae8854c2adf288a8b400b47d4075f0c579bf62107df",
+    "image_sha256": "1b0be0424b014e11ddff2fe46c4e123a710d867e728fc3b44d488c1609750c08"
+  },
+  "ledger": {
+    "remaining": "1.978354",
+    "request_count": 4,
+    "reservations": [
+      {
+        "actual_estimate": "0.0065",
+        "capability": "asr",
+        "estimate": "0.0065",
+        "request_key": "20261217T041734Z:asr",
+        "state": "settled"
+      },
+      {
+        "actual_estimate": "0.0015",
+        "capability": "ocr",
+        "estimate": "0.0015",
+        "request_key": "20261217T041734Z:ocr",
+        "state": "settled"
+      },
+      {
+        "actual_estimate": "0.010404",
+        "capability": "vision",
+        "estimate": "0.0156",
+        "request_key": "20261217T041734Z:vision",
+        "state": "settled"
+      },
+      {
+        "actual_estimate": "0.003242",
+        "capability": "structured_output",
+        "estimate": "0.0156",
+        "request_key": "20261217T041734Z:structured",
+        "state": "settled"
+      }
+    ],
+    "spent_estimate": "0.021646",
+    "unknown": "0"
+  },
+  "limitations": [
+    "Four smoke calls do not establish recognition quality.",
+    "Actual provider invoice reconciliation is still required.",
+    "ASR quality needs 60 authorized 30-second clips and human references.",
+    "OCR/Vision quality needs an authorized finance chart/document set and review."
+  ],
+  "quality_status": "NOT_RUN",
+  "results": {
+    "asr": {
+      "duration_ms": 30000,
+      "elapsed_ms": 2368,
+      "source_sha256": "267ec6d44f29e6e5ce8e0ae8854c2adf288a8b400b47d4075f0c579bf62107df",
+      "text": "以下为模拟财经数据，示例公司第一季度营业收入为8000万元，第二季度增至9600万元，第三季度小幅回落，收入为9000万元，第四季度反弹至1亿800万元，环比增长20%，创下全年最高水平。全年营业收入合计3亿7400万元。",
+      "id_hash": "be71895e868b62b0"
+    },
+    "ocr": {
+      "elapsed_ms": 2268,
+      "pages": [
+        {
+          "finish_reason": "stop",
+          "index": 0,
+          "text": "示例公司季度营业收入\n\n全年合计 37,400 万元\n\n模拟数据 / 单位为万元"
+        }
+      ],
+      "purpose": "text_recognition",
+      "id_hash": "8b1d2b9bf32810f9"
+    },
+    "structured": {
+      "elapsed_ms": 2275,
+      "finish_reason": "stop",
+      "model_requested": "deepseek-flash",
+      "model_returned": "deepseek-flash",
+      "usage": {
+        "input_tokens": 521,
+        "output_tokens": 275,
+        "total_tokens": 796
+      },
+      "value": {
+        "headline": "示例公司季度营业收入（模拟数据，单位：万元）：全年合计37,400万元，第四季度最高（10,800万元），第一季度最低（8,000万元）。",
+        "numbers": [
+          "第一季度：8,000 万元",
+          "第二季度：9,600 万元",
+          "第三季度：9,000 万元",
+          "第四季度：10,800 万元",
+          "全年合计：37,400 万元（8,000+9,600+9,000+10,800，与分季度加总一致）",
+          "纵轴刻度：0、3,000、6,000、9,000、12,000（万元）",
+          "单位：万元",
+          "副标题说明：模拟数据"
+        ],
+        "uncertainties": [
+          "图中没有图例，未说明第四季度使用绿色、前三季度使用深蓝色所用的颜色含义",
+          "坐标轴没有显式的轴名称或标题，含义只能由刻度标签和主副标题间接体现",
+          "数据标注为‘模拟数据’，并非真实经营数据，不能用于推断实际收入或波动趋势"
+        ]
+      },
+      "id_hash": "1e49cf512354ee4f"
+    },
+    "vision": {
+      "elapsed_ms": 4189,
+      "model_requested": "deepseek-flash",
+      "model_returned": "deepseek-flash",
+      "text": "根据图片内容，提取信息如下：\n\n### 1. 图表标题\n* **主标题**：示例公司季度营业收入\n* **副标题/说明**：模拟数据 / 单位为万元\n* **右上角汇总标注**：全年合计 37,400 万元\n\n### 2. 坐标轴\n* **纵轴（Y轴）**：未单独标注轴名称；刻度标签自下而上为：`0`、`3,000`、`6,000`、`9,000`、`12,000`（配有水平网格线）。\n* **横轴（X轴）**：未单独标注轴名称；分类标签从左到右依次为：`第一季度`、`第二季度`、`第三季度`、`第四季度`。\n\n### 3. 单位\n* **万元**（副标题明确标注“单位为万元”，右上角合计亦标注“万元”）。\n\n### 4. 可清晰读取的数值\n各柱体上方均直接标有精确数值，且全部清晰可读：\n* **第一季度**：8,000\n* **第二季度**：9,600\n* **第三季度**：9,000\n* **第四季度**：10,800\n* **全年合计**：37,400（一至四季度加总一致）\n\n### 5. 不清晰或未明确说明之处\n* **数值清晰度**：所有数据及刻度数值均清晰可读，无不清晰数值。\n* **未说明要素**：图中没有图例，未说明第四季度柱体使用绿色、前三季度使用深蓝色的原因；此外，坐标轴缺少显式的轴标题（仅通过刻度标签及主副标题体现含义）。",
+      "usage": {
+        "input_tokens": 622,
+        "output_tokens": 1145,
+        "total_tokens": 1767
+      },
+      "id_hash": "4db90cb23b3dfa21"
+    }
+  },
+  "run_id": "20261217T041734Z",
+  "status": "REAL_PROBE_PASSED",
+  "reference_text": "以下为模拟财经数据。示例公司第一季度营业收入为八千万元，第二季度增至九千六百万元。第三季度小幅回落，收入为九千万元。第四季度反弹至一亿零八百万元，环比增长百分之二十，创下全年最高水平。全年营业收入合计三亿七千四百万元。",
+  "expected_quarters_wan_cny": [
+    8000,
+    9600,
+    9000,
+    10800
+  ]
+}

@@ -1,0 +1,637 @@
+{
+  "ref": "poc04-real-20261217-02",
+  "estimated_cny": "0.410918",
+  "calls": [
+    {
+      "key": "v1-01",
+      "start": "2026-12-17T04:39:38.552561+00:00",
+      "ms": 2747,
+      "cost": "0.0065",
+      "id_hash": "e9c2befb084755b4",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v1-02",
+      "start": "2026-12-17T04:39:41.314848+00:00",
+      "ms": 2008,
+      "cost": "0.0065",
+      "id_hash": "24a2606a2860db43",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v1-03",
+      "start": "2026-12-17T04:39:43.327474+00:00",
+      "ms": 2152,
+      "cost": "0.0065",
+      "id_hash": "9d5ccfe2b21bbdc6",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v1-04",
+      "start": "2026-12-17T04:39:45.486827+00:00",
+      "ms": 2059,
+      "cost": "0.0065",
+      "id_hash": "bdbb852896b96af7",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v1-05",
+      "start": "2026-12-17T04:39:47.557164+00:00",
+      "ms": 2018,
+      "cost": "0.0065",
+      "id_hash": "f517b5f5d688a968",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v1-06",
+      "start": "2026-12-17T04:39:49.590000+00:00",
+      "ms": 2134,
+      "cost": "0.0065",
+      "id_hash": "cda2475eec3c58ae",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v1-07",
+      "start": "2026-12-17T04:39:51.732799+00:00",
+      "ms": 2178,
+      "cost": "0.0065",
+      "id_hash": "57c57607df327519",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v1-08",
+      "start": "2026-12-17T04:39:53.927247+00:00",
+      "ms": 2173,
+      "cost": "0.0065",
+      "id_hash": "e800b1b296435175",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v1-09",
+      "start": "2026-12-17T04:39:56.106317+00:00",
+      "ms": 2151,
+      "cost": "0.0065",
+      "id_hash": "a780fab1d5aa6f35",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v1-10",
+      "start": "2026-12-17T04:39:58.265241+00:00",
+      "ms": 1801,
+      "cost": "0.0065",
+      "id_hash": "afe3ac8512c1c3e3",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-01",
+      "start": "2026-12-17T04:40:00.079309+00:00",
+      "ms": 2414,
+      "cost": "0.0065",
+      "id_hash": "0b848e2f0c10df18",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-02",
+      "start": "2026-12-17T04:40:02.502390+00:00",
+      "ms": 2051,
+      "cost": "0.0065",
+      "id_hash": "9d4925c84250a573",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-03",
+      "start": "2026-12-17T04:40:04.561199+00:00",
+      "ms": 3003,
+      "cost": "0.0065",
+      "id_hash": "b85e16609896a0c6",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-04",
+      "start": "2026-12-17T04:40:07.595386+00:00",
+      "ms": 2593,
+      "cost": "0.0065",
+      "id_hash": "d5dd5940cd33f537",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-05",
+      "start": "2026-12-17T04:40:10.274396+00:00",
+      "ms": 1982,
+      "cost": "0.0065",
+      "id_hash": "83c3389941fb12b5",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-06",
+      "start": "2026-12-17T04:40:12.315836+00:00",
+      "ms": 2199,
+      "cost": "0.0065",
+      "id_hash": "026e0ff92bfbdcd1",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-07",
+      "start": "2026-12-17T04:40:14.547826+00:00",
+      "ms": 2590,
+      "cost": "0.0065",
+      "id_hash": "edc3a3c8612adaac",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-08",
+      "start": "2026-12-17T04:40:17.185796+00:00",
+      "ms": 2666,
+      "cost": "0.0065",
+      "id_hash": "89adf20f33cde251",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-09",
+      "start": "2026-12-17T04:40:19.857897+00:00",
+      "ms": 2150,
+      "cost": "0.0065",
+      "id_hash": "b7562da566be758d",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-10",
+      "start": "2026-12-17T04:40:22.026437+00:00",
+      "ms": 2097,
+      "cost": "0.0065",
+      "id_hash": "6d63935006b7602f",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-11",
+      "start": "2026-12-17T04:40:24.129098+00:00",
+      "ms": 2642,
+      "cost": "0.0065",
+      "id_hash": "4027aefd3f674f83",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v2-12",
+      "start": "2026-12-17T04:40:26.775849+00:00",
+      "ms": 2042,
+      "cost": "0.0065",
+      "id_hash": "01db89497073da5c",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v3-01",
+      "start": "2026-12-17T04:40:28.824516+00:00",
+      "ms": 2352,
+      "cost": "0.0065",
+      "id_hash": "f60dea749ded176a",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v3-02",
+      "start": "2026-12-17T04:40:31.212217+00:00",
+      "ms": 2123,
+      "cost": "0.0065",
+      "id_hash": "4900b3ae75b6fdf1",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v3-03",
+      "start": "2026-12-17T04:40:33.345566+00:00",
+      "ms": 2652,
+      "cost": "0.0065",
+      "id_hash": "92b7331fe5633c94",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v3-04",
+      "start": "2026-12-17T04:40:36.026797+00:00",
+      "ms": 2047,
+      "cost": "0.0065",
+      "id_hash": "4efc965323b74963",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v3-05",
+      "start": "2026-12-17T04:40:38.080673+00:00",
+      "ms": 2303,
+      "cost": "0.0065",
+      "id_hash": "1ec4d2c12d9f4297",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v3-06",
+      "start": "2026-12-17T04:40:40.387418+00:00",
+      "ms": 1992,
+      "cost": "0.0065",
+      "id_hash": "51f833c67a37187e",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "v3-07",
+      "start": "2026-12-17T04:40:42.396171+00:00",
+      "ms": 2006,
+      "cost": "0.0065",
+      "id_hash": "343fa17f7ae6c099",
+      "duration_ms": 30000,
+      "usage": null
+    },
+    {
+      "key": "ocr-1",
+      "start": "2026-12-17T04:40:44.407264+00:00",
+      "ms": 2269,
+      "cost": "0.0015",
+      "id_hash": "d218f1ad590c106b",
+      "duration_ms": null,
+      "usage": null,
+      "finish_reason": "stop",
+      "characters": 225
+    },
+    {
+      "key": "vision-1",
+      "start": "2026-12-17T04:40:46.679336+00:00",
+      "ms": 8049,
+      "cost": "0.012044",
+      "id_hash": "24ec6af3b6083604",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 282,
+        "output_tokens": 1435,
+        "total_tokens": 1717
+      }
+    },
+    {
+      "key": "json-1",
+      "start": "2026-12-17T04:40:54.743477+00:00",
+      "ms": 3829,
+      "cost": "0.006436",
+      "id_hash": "5c598157bea3838e",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 602,
+        "output_tokens": 654,
+        "total_tokens": 1256
+      }
+    },
+    {
+      "key": "ocr-2",
+      "start": "2026-12-17T04:40:58.583465+00:00",
+      "ms": 2442,
+      "cost": "0.0015",
+      "id_hash": "9811313e927390e6",
+      "duration_ms": null,
+      "usage": null,
+      "finish_reason": "stop",
+      "characters": 1399
+    },
+    {
+      "key": "vision-2",
+      "start": "2026-12-17T04:41:01.032363+00:00",
+      "ms": 5244,
+      "cost": "0.008406",
+      "id_hash": "e73e89d4116e6794",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 1047,
+        "output_tokens": 789,
+        "total_tokens": 1836
+      }
+    },
+    {
+      "key": "json-2",
+      "start": "2026-12-17T04:41:06.287032+00:00",
+      "ms": 5627,
+      "cost": "0.0098",
+      "id_hash": "a10a0d8f75288693",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 1308,
+        "output_tokens": 898,
+        "total_tokens": 2206
+      }
+    },
+    {
+      "key": "ocr-3",
+      "start": "2026-12-17T04:41:11.917873+00:00",
+      "ms": 8235,
+      "cost": "0.0015",
+      "id_hash": "8eebdc9624497572",
+      "duration_ms": null,
+      "usage": null,
+      "finish_reason": "length",
+      "characters": 13785
+    },
+    {
+      "key": "vision-3",
+      "start": "2026-12-17T04:41:20.161480+00:00",
+      "ms": 8385,
+      "cost": "0.017918",
+      "id_hash": "32ff9320b97f418f",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 427,
+        "output_tokens": 2133,
+        "total_tokens": 2560
+      }
+    },
+    {
+      "key": "json-3",
+      "start": "2026-12-17T04:41:28.558564+00:00",
+      "ms": 4425,
+      "cost": "0.022842",
+      "id_hash": "96b539968235dd9c",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 8601,
+        "output_tokens": 705,
+        "total_tokens": 9306
+      }
+    },
+    {
+      "key": "ocr-4",
+      "start": "2026-12-17T04:41:32.987429+00:00",
+      "ms": 4234,
+      "cost": "0.0015",
+      "id_hash": "0829be0954e2e2d3",
+      "duration_ms": null,
+      "usage": null,
+      "finish_reason": "stop",
+      "characters": 8011
+    },
+    {
+      "key": "vision-4",
+      "start": "2026-12-17T04:41:37.228715+00:00",
+      "ms": 5128,
+      "cost": "0.007094",
+      "id_hash": "e7b71206692fa80f",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 619,
+        "output_tokens": 732,
+        "total_tokens": 1351
+      }
+    },
+    {
+      "key": "json-4",
+      "start": "2026-12-17T04:41:42.364628+00:00",
+      "ms": 1918,
+      "cost": "0.013152",
+      "id_hash": "cfd4708f6ffb9faf",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 4616,
+        "output_tokens": 490,
+        "total_tokens": 5106
+      }
+    },
+    {
+      "key": "ocr-5",
+      "start": "2026-12-17T04:41:44.299529+00:00",
+      "ms": 2282,
+      "cost": "0.0015",
+      "id_hash": "0398c5cba68c96eb",
+      "duration_ms": null,
+      "usage": null,
+      "finish_reason": "stop",
+      "characters": 0
+    },
+    {
+      "key": "vision-5",
+      "start": "2026-12-17T04:41:46.598848+00:00",
+      "ms": 2549,
+      "cost": "0.006078",
+      "id_hash": "75619cd1f4f21b30",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 375,
+        "output_tokens": 666,
+        "total_tokens": 1041
+      }
+    },
+    {
+      "key": "json-5",
+      "start": "2026-12-17T04:41:49.160057+00:00",
+      "ms": 2776,
+      "cost": "0.00378",
+      "id_hash": "de60f88d17b7e1b6",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 338,
+        "output_tokens": 388,
+        "total_tokens": 726
+      }
+    },
+    {
+      "key": "ocr-6",
+      "start": "2026-12-17T04:41:51.944708+00:00",
+      "ms": 4665,
+      "cost": "0.0015",
+      "id_hash": "2d8e211610681022",
+      "duration_ms": null,
+      "usage": null,
+      "finish_reason": "stop",
+      "characters": 2416
+    },
+    {
+      "key": "vision-6",
+      "start": "2026-12-17T04:41:56.616364+00:00",
+      "ms": 3759,
+      "cost": "0.010466",
+      "id_hash": "3430c15cd4679568",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 1077,
+        "output_tokens": 1039,
+        "total_tokens": 2116
+      }
+    },
+    {
+      "key": "json-6",
+      "start": "2026-12-17T04:42:00.431562+00:00",
+      "ms": 1758,
+      "cost": "0.007202",
+      "id_hash": "09d565806398454e",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 1721,
+        "output_tokens": 470,
+        "total_tokens": 2191
+      }
+    },
+    {
+      "key": "ocr-7",
+      "start": "2026-12-17T04:42:02.194653+00:00",
+      "ms": 8275,
+      "cost": "0.0015",
+      "id_hash": "998cdb5ea8e41466",
+      "duration_ms": null,
+      "usage": null,
+      "finish_reason": "length",
+      "characters": 13695
+    },
+    {
+      "key": "vision-7",
+      "start": "2026-12-17T04:42:10.483950+00:00",
+      "ms": 2059,
+      "cost": "0.005102",
+      "id_hash": "f8c85ed0a5e76fcc",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 299,
+        "output_tokens": 563,
+        "total_tokens": 862
+      }
+    },
+    {
+      "key": "json-7",
+      "start": "2026-12-17T04:42:12.567351+00:00",
+      "ms": 1351,
+      "cost": "0.019264",
+      "id_hash": "14cec7e492b5b2c2",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 8536,
+        "output_tokens": 274,
+        "total_tokens": 8810
+      }
+    },
+    {
+      "key": "ocr-8",
+      "start": "2026-12-17T04:42:13.925385+00:00",
+      "ms": 2364,
+      "cost": "0.0015",
+      "id_hash": "5da02d7a95f5fc7a",
+      "duration_ms": null,
+      "usage": null,
+      "finish_reason": "stop",
+      "characters": 260
+    },
+    {
+      "key": "vision-8",
+      "start": "2026-12-17T04:42:16.299270+00:00",
+      "ms": 3702,
+      "cost": "0.008724",
+      "id_hash": "0c1c856f3d268eb7",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 306,
+        "output_tokens": 1014,
+        "total_tokens": 1320
+      }
+    },
+    {
+      "key": "json-8",
+      "start": "2026-12-17T04:42:20.009062+00:00",
+      "ms": 2519,
+      "cost": "0.005388",
+      "id_hash": "3fe367eeb5642d92",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 502,
+        "output_tokens": 548,
+        "total_tokens": 1050
+      }
+    },
+    {
+      "key": "ocr-9",
+      "start": "2026-12-17T04:42:22.531574+00:00",
+      "ms": 2320,
+      "cost": "0.0015",
+      "id_hash": "90dedf6a5047156d",
+      "duration_ms": null,
+      "usage": null,
+      "finish_reason": "stop",
+      "characters": 320
+    },
+    {
+      "key": "vision-9",
+      "start": "2026-12-17T04:42:24.864034+00:00",
+      "ms": 4336,
+      "cost": "0.011194",
+      "id_hash": "1af6bd64ad3fcf12",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 425,
+        "output_tokens": 1293,
+        "total_tokens": 1718
+      }
+    },
+    {
+      "key": "json-9",
+      "start": "2026-12-17T04:42:29.215899+00:00",
+      "ms": 4399,
+      "cost": "0.006598",
+      "id_hash": "2c3d8f2b9d176ab3",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 639,
+        "output_tokens": 665,
+        "total_tokens": 1304
+      }
+    },
+    {
+      "key": "ocr-10",
+      "start": "2026-12-17T04:42:33.618659+00:00",
+      "ms": 2480,
+      "cost": "0.0015",
+      "id_hash": "2ed8ac45951ed1e9",
+      "duration_ms": null,
+      "usage": null,
+      "finish_reason": "stop",
+      "characters": 91
+    },
+    {
+      "key": "vision-10",
+      "start": "2026-12-17T04:42:36.101246+00:00",
+      "ms": 18108,
+      "cost": "0.021472",
+      "id_hash": "8d1c3a1051d6f6e6",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 332,
+        "output_tokens": 2601,
+        "total_tokens": 2933
+      }
+    },
+    {
+      "key": "json-10",
+      "start": "2026-12-17T04:42:54.216765+00:00",
+      "ms": 1927,
+      "cost": "0.004458",
+      "id_hash": "9715d51739dd434b",
+      "duration_ms": null,
+      "usage": {
+        "input_tokens": 477,
+        "output_tokens": 438,
+        "total_tokens": 915
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "ref": "poc04-correction-20261217-01",
+  "started": "2026-12-17T05:11:34.083258+00:00",
+  "task": "PT-002",
+  "version": "1.0.0",
+  "thinking": "disabled",
+  "model_requested": "deepseek-flash",
+  "model_returned": "deepseek-flash",
+  "id_hash": "06b78f32443e33f3",
+  "system_hash": "9cb4fd972a3e70e5d2b4f6402adc2a9addf9e9c1959a5c2b86dd48e6deb3fbfa",
+  "schema_hash": "031eccc0dee7b1e005f710fb2a5c47a5881d85759ec5d762449ebfa3ea81e9e2",
+  "input_hash": "3f83e1eced211fbcf2689f4b13fecabedbdc0ef5332e31ac98f4087fca2138bb",
+  "result_hash": "2e77be13039af2a1b121edb90a32d0fd0ed02c7612a1649af91028abe14106cc",
+  "count": 1,
+  "not_sent": 11,
+  "elapsed_ms": 2116,
+  "usage": {
+    "input_tokens": 1217,
+    "output_tokens": 450,
+    "total_tokens": 1667
+  },
+  "estimated_cny": "0.006034",
+  "unknown_cny": "0",
+  "schema_valid": true,
+  "semantic_errors": [
+    "unreplayable_edit",
+    "unsupported_numeric_correction"
+  ],
+  "edit_count": 4,
+  "invalid_offsets": 4,
+  "unique_relocation_replay": false,
+  "accepted": false
+}

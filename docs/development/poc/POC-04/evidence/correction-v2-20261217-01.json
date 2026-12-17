@@ -1,0 +1,293 @@
+{
+  "ref": "poc04-correction-v2-20261217-01",
+  "task": "PT-002",
+  "version": "2.0.0",
+  "thinking": "disabled",
+  "system_hash": "d801dc6da28c62ad0e152425f7e86df6655cc5a8d11ec1403db5800a3ab17e47",
+  "schema_hash": "059bffc6dec73a0930728cd3e1ac5c06ed61a7fe8efba9f47c6ea20dd4cdfdd1",
+  "requests": 12,
+  "estimated_cny": "0.032074",
+  "unknown_cny": "0",
+  "median_ms": 774.5,
+  "p95_ms": 1460,
+  "counts": {
+    "segments_with_proposals": 7,
+    "proposals": 12,
+    "uncertain": 11,
+    "protected": 5,
+    "unapproved": 12,
+    "arabic_number_changes": 2,
+    "uniquely_located": 11,
+    "ambiguous": 1,
+    "unchanged": 1
+  },
+  "approved_pairs": 0,
+  "applied": 0,
+  "calls": [
+    {
+      "key": "s01",
+      "start": "2026-12-17T05:38:51.504119+00:00",
+      "id_hash": "299d2f9b13e19b97",
+      "input_hash": "b95d7b8cf96195c906d44f5fdf391c96dfb25e2da0217c93d6fb8e3971944505",
+      "result_hash": "436455d1ea4d58f206ece1d1abf4e4b91e6ed6dfb0a530a887a9858b14a085bb",
+      "elapsed_ms": 1218,
+      "cost": "0.003572",
+      "usage": {
+        "input_tokens": 1038,
+        "output_tokens": 187,
+        "total_tokens": 1225
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 3,
+      "review_flags": [
+        [
+          "uncertain",
+          "protected",
+          "unapproved"
+        ],
+        [
+          "uncertain",
+          "protected",
+          "unapproved"
+        ],
+        [
+          "uncertain",
+          "protected",
+          "unapproved"
+        ]
+      ]
+    },
+    {
+      "key": "s02",
+      "start": "2026-12-17T05:38:52.727127+00:00",
+      "id_hash": "ef923d4295e61d19",
+      "input_hash": "a273f1b09bcd521053659c55f7156c6e2e1a2921251cb5df1f80bece439b6906",
+      "result_hash": "8958407765a01192c6700d7e5ea09ee48666f68e5af83a30afeba312c31130fc",
+      "elapsed_ms": 520,
+      "cost": "0.002216",
+      "usage": {
+        "input_tokens": 1060,
+        "output_tokens": 12,
+        "total_tokens": 1072
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 0,
+      "review_flags": []
+    },
+    {
+      "key": "s03",
+      "start": "2026-12-17T05:38:53.255136+00:00",
+      "id_hash": "947f92c1784d3fba",
+      "input_hash": "7d0be0d4bd54e4a626df670f1ec9c90efb717e7b28ab319cb153083b5431b640",
+      "result_hash": "8b939a300966306378e3b3a051b80c07bc01e23aef4a2e1c4c4add929353d0fd",
+      "elapsed_ms": 894,
+      "cost": "0.002664",
+      "usage": {
+        "input_tokens": 1068,
+        "output_tokens": 66,
+        "total_tokens": 1134
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 1,
+      "review_flags": [
+        [
+          "ambiguous",
+          "unapproved"
+        ]
+      ]
+    },
+    {
+      "key": "s04",
+      "start": "2026-12-17T05:38:54.152704+00:00",
+      "id_hash": "2e1c77de3b00b94e",
+      "input_hash": "3b1cda395ce14ed961063c66a3d48a8cf15a3bdefd316a2498cd686a08344a0e",
+      "result_hash": "c73a87af1123cf3805ac8e1f5b10f78d8ddddad79a29c4e56c1fbfca9fd9cee2",
+      "elapsed_ms": 668,
+      "cost": "0.00224",
+      "usage": {
+        "input_tokens": 1072,
+        "output_tokens": 12,
+        "total_tokens": 1084
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 0,
+      "review_flags": []
+    },
+    {
+      "key": "s05",
+      "start": "2026-12-17T05:38:54.825577+00:00",
+      "id_hash": "4e17bbbc15bb062e",
+      "input_hash": "c288f836dbafc2e5936a5c6de275074e825912979858e463493e19d83a1e60d4",
+      "result_hash": "f870e64121f817b25961e0edd46aa055b4578565d22e78fa6d9c4c573313f4ae",
+      "elapsed_ms": 1212,
+      "cost": "0.003154",
+      "usage": {
+        "input_tokens": 1077,
+        "output_tokens": 125,
+        "total_tokens": 1202
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 2,
+      "review_flags": [
+        [
+          "uncertain",
+          "unapproved"
+        ],
+        [
+          "uncertain",
+          "unapproved"
+        ]
+      ]
+    },
+    {
+      "key": "s06",
+      "start": "2026-12-17T05:38:56.044232+00:00",
+      "id_hash": "941072466826652b",
+      "input_hash": "ddc997a611407c8d0fe8da0e4181c1f25a1f967559bf059f9e2d9bfa47e85cb0",
+      "result_hash": "71188da0227efb55ce015cf07bf2f9a45105c9f91e1a5400c26099f61692a80d",
+      "elapsed_ms": 874,
+      "cost": "0.002674",
+      "usage": {
+        "input_tokens": 1073,
+        "output_tokens": 66,
+        "total_tokens": 1139
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 1,
+      "review_flags": [
+        [
+          "uncertain",
+          "unchanged",
+          "unapproved"
+        ]
+      ]
+    },
+    {
+      "key": "s07",
+      "start": "2026-12-17T05:38:56.925591+00:00",
+      "id_hash": "cf44e50c31f1c48d",
+      "input_hash": "47c5c77a29eca2d6a4ea45192e03467076d29980d853369288b2a1474f6d1044",
+      "result_hash": "39e51dfcb3f8941cf7e5215f6a66511b0323617fae1996dc9835cc6a959a3aa1",
+      "elapsed_ms": 1266,
+      "cost": "0.003074",
+      "usage": {
+        "input_tokens": 1077,
+        "output_tokens": 115,
+        "total_tokens": 1192
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 2,
+      "review_flags": [
+        [
+          "uncertain",
+          "protected",
+          "unapproved"
+        ],
+        [
+          "uncertain",
+          "protected",
+          "unapproved"
+        ]
+      ]
+    },
+    {
+      "key": "s08",
+      "start": "2026-12-17T05:38:58.199660+00:00",
+      "id_hash": "b6efc837887103e5",
+      "input_hash": "7ade05e6b10b5d629ed8190c91c0083d4e299b1175956914c559403f3d7f241a",
+      "result_hash": "16fa51cc256a577939fd860b75ae2a041ba48d9c5738bb8610e83edb855e83fd",
+      "elapsed_ms": 675,
+      "cost": "0.002734",
+      "usage": {
+        "input_tokens": 1055,
+        "output_tokens": 78,
+        "total_tokens": 1133
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 1,
+      "review_flags": [
+        [
+          "uncertain",
+          "unapproved"
+        ]
+      ]
+    },
+    {
+      "key": "s09",
+      "start": "2026-12-17T05:38:58.883089+00:00",
+      "id_hash": "1131372c3f0d7b59",
+      "input_hash": "177f34090fe3f07e0dc1e79d0864e92d21d35c25eee2e2a29d7940fb59dcf855",
+      "result_hash": "d8988b6706212d3b6d39811a46b1f439f06d4e09c30cc921e40ab976edda0d54",
+      "elapsed_ms": 1460,
+      "cost": "0.003186",
+      "usage": {
+        "input_tokens": 1041,
+        "output_tokens": 138,
+        "total_tokens": 1179
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 2,
+      "review_flags": [
+        [
+          "uncertain",
+          "unapproved"
+        ],
+        [
+          "uncertain",
+          "unapproved"
+        ]
+      ]
+    },
+    {
+      "key": "s10",
+      "start": "2026-12-17T05:39:00.349956+00:00",
+      "id_hash": "8c08e48aa8e95252",
+      "input_hash": "caac61196c8a6beb983f8d60731f6ba615cfac3bb2e1d795f2c8db32886e44f1",
+      "result_hash": "9cedc498a7d8918de18dff5107d7f50e352324717ec0ea082b65972131b54f2f",
+      "elapsed_ms": 345,
+      "cost": "0.002176",
+      "usage": {
+        "input_tokens": 1040,
+        "output_tokens": 12,
+        "total_tokens": 1052
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 0,
+      "review_flags": []
+    },
+    {
+      "key": "s11",
+      "start": "2026-12-17T05:39:00.702924+00:00",
+      "id_hash": "49da4eb00b18aed8",
+      "input_hash": "a929490def7acfaf136688f530a343a370530e9e2a984a8b2b63965ba8474a51",
+      "result_hash": "00e06299c3456dd833f848ef25a6e8ac0da449d492fbc514e5161a54fc1df0ad",
+      "elapsed_ms": 367,
+      "cost": "0.0022",
+      "usage": {
+        "input_tokens": 1052,
+        "output_tokens": 12,
+        "total_tokens": 1064
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 0,
+      "review_flags": []
+    },
+    {
+      "key": "s12",
+      "start": "2026-12-17T05:39:01.077925+00:00",
+      "id_hash": "a8f05e1643726b9f",
+      "input_hash": "07e21da5a2246fc2eb284e141dde377b51b909c3e6b7f904a7fb7d7e82dced1b",
+      "result_hash": "2d4cc009e6b1dc4bf463136f2fe3435d497e3e15d7cfbb5169908df046bca69f",
+      "elapsed_ms": 598,
+      "cost": "0.002184",
+      "usage": {
+        "input_tokens": 1044,
+        "output_tokens": 12,
+        "total_tokens": 1056
+      },
+      "model_returned": "deepseek-flash",
+      "proposals": 0,
+      "review_flags": []
+    }
+  ]
+}

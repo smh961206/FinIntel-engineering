@@ -1,0 +1,369 @@
+{
+  "ref": "poc04-extra40-20261217-01",
+  "estimated_cny": "0.2600",
+  "unknown_cny": "0",
+  "median_ms": 1619.5,
+  "p95_ms": 2120,
+  "calls": [
+    {
+      "key": "C1-008",
+      "start": "2026-12-17T06:09:19.707685+00:00",
+      "ms": 1714,
+      "cost": "0.0065",
+      "id_hash": "f7675cded80f8222",
+      "text_hash": "488d382009dd8b0acd56078549aa8ec28678155094890bc80693524711625e66",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-015",
+      "start": "2026-12-17T06:09:21.428282+00:00",
+      "ms": 1741,
+      "cost": "0.0065",
+      "id_hash": "5453cc488b48041f",
+      "text_hash": "22c2f80f109eaaf94b810ee867ee28749129cb607b23c9a4ddc1f9842344133f",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-016",
+      "start": "2026-12-17T06:09:23.174765+00:00",
+      "ms": 1356,
+      "cost": "0.0065",
+      "id_hash": "cc310c489c1071b4",
+      "text_hash": "144af5057c5307c23ab0741ab07a43a591f44fcfe9a3c6c4f5b9528d79f76599",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-017",
+      "start": "2026-12-17T06:09:24.535641+00:00",
+      "ms": 1626,
+      "cost": "0.0065",
+      "id_hash": "416226daa4fb6941",
+      "text_hash": "860c73296832ec7458a85a71fcfb8f790088cdc0e62edaa5b69a66c91c0df9f4",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-021",
+      "start": "2026-12-17T06:09:26.167319+00:00",
+      "ms": 1221,
+      "cost": "0.0065",
+      "id_hash": "dde522198376ac3e",
+      "text_hash": "be431242753b4a2af975caa239c00f62322d662ecd184cfec898aa789d8050c6",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-022",
+      "start": "2026-12-17T06:09:27.395596+00:00",
+      "ms": 1663,
+      "cost": "0.0065",
+      "id_hash": "008e91f8f25e58c3",
+      "text_hash": "ecba8747c16a7ef968f6910ae64bee903535da42c1873ccfb2e9b21abd2e312b",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-023",
+      "start": "2026-12-17T06:09:29.065030+00:00",
+      "ms": 1260,
+      "cost": "0.0065",
+      "id_hash": "776a88c53845c4fa",
+      "text_hash": "0fd283f0147d68bbaa40b07b2dd01baf7dbb34ca4ef604091c2e22318a561da9",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-029",
+      "start": "2026-12-17T06:09:30.331418+00:00",
+      "ms": 2098,
+      "cost": "0.0065",
+      "id_hash": "58f65ef9b8893b66",
+      "text_hash": "9b4d10a95f9eb3b950e9adb95f31179f935ef66076909534a8c04cc864e718b0",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-031",
+      "start": "2026-12-17T06:09:32.435119+00:00",
+      "ms": 1314,
+      "cost": "0.0065",
+      "id_hash": "3676feb3a03f7a61",
+      "text_hash": "5368e914e905cc2fcff707c6af542e251c5394107ae8028c1c72c3858fd4bcfc",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-032",
+      "start": "2026-12-17T06:09:33.753637+00:00",
+      "ms": 1328,
+      "cost": "0.0065",
+      "id_hash": "a28017e3f0d95505",
+      "text_hash": "4ac0e0f34acea2215c55dc69aeefadac664cefc577d08da11d51d0cd0c591317",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-039",
+      "start": "2026-12-17T06:09:35.088779+00:00",
+      "ms": 1292,
+      "cost": "0.0065",
+      "id_hash": "216a22c8338aa89f",
+      "text_hash": "8903dd1f35e36c983ee0554c479eb8b5a329d50752d1cf1c8d36d456d5305fd7",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-042",
+      "start": "2026-12-17T06:09:36.387817+00:00",
+      "ms": 1534,
+      "cost": "0.0065",
+      "id_hash": "4fd46cff026c570b",
+      "text_hash": "41e1d946930915b84145ed84db064509cbad4bd18008e7da629afcbe446476d7",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-046",
+      "start": "2026-12-17T06:09:37.928440+00:00",
+      "ms": 1882,
+      "cost": "0.0065",
+      "id_hash": "494b278a11b012ff",
+      "text_hash": "df5d9d5ec0808388fb14b4f643b846530dfb2455be0821ea5dda7d71c08e0748",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-050",
+      "start": "2026-12-17T06:09:39.816445+00:00",
+      "ms": 1505,
+      "cost": "0.0065",
+      "id_hash": "ab7fa305db638437",
+      "text_hash": "229570c35004086fe4a47ea613d17f4c048acb638ecbb07df6e61a1c77f27bfd",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-054",
+      "start": "2026-12-17T06:09:41.327631+00:00",
+      "ms": 1942,
+      "cost": "0.0065",
+      "id_hash": "755bbf594512cf65",
+      "text_hash": "2f1eebb7e263482c4671630885f9df2a50a40592d8fe0cd11029f134674dbb82",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C1-057",
+      "start": "2026-12-17T06:09:43.275306+00:00",
+      "ms": 2709,
+      "cost": "0.0065",
+      "id_hash": "f4850b79199f9dd6",
+      "text_hash": "4b0368fd9c55cba3f7f6e993d5c4fae9cd4872d10e5b3349e59cbe256a4525ef",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-002",
+      "start": "2026-12-17T06:09:45.991053+00:00",
+      "ms": 1978,
+      "cost": "0.0065",
+      "id_hash": "fe6ca49a0a8f2108",
+      "text_hash": "69e00be14c1644dac48b9dd0830184d50939e4b9690ed30b56129a42beebc4d2",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-006",
+      "start": "2026-12-17T06:09:47.977189+00:00",
+      "ms": 1823,
+      "cost": "0.0065",
+      "id_hash": "6e5bc1e9e2cbef13",
+      "text_hash": "73231b0505d74b080454330529998428774044cfa1939ec0694baf633aa7deb1",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-010",
+      "start": "2026-12-17T06:09:49.808996+00:00",
+      "ms": 1603,
+      "cost": "0.0065",
+      "id_hash": "86c0aa3b6444741f",
+      "text_hash": "acf7482fc5db8e73688e97592df4af2612cc180404a3bb5d3a5aa83785085923",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-013",
+      "start": "2026-12-17T06:09:51.420162+00:00",
+      "ms": 1722,
+      "cost": "0.0065",
+      "id_hash": "da125511a6e28860",
+      "text_hash": "3425852a4d323a37e642456ef4036f5931394c1e3c1ce6d5977771df6d6e2f5f",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-017",
+      "start": "2026-12-17T06:09:53.149066+00:00",
+      "ms": 1931,
+      "cost": "0.0065",
+      "id_hash": "933f439482061663",
+      "text_hash": "4b998453e86be10b9f76b2346769c15e04b5f9c14cb0e2f7a5c93921ad9cfefa",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-020",
+      "start": "2026-12-17T06:09:55.086022+00:00",
+      "ms": 1606,
+      "cost": "0.0065",
+      "id_hash": "02ec2318824a3ddb",
+      "text_hash": "76956a1c622623410c4d915ff73ce5e52bec789a29c6a93508960e53b292fc56",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-024",
+      "start": "2026-12-17T06:09:56.698526+00:00",
+      "ms": 1553,
+      "cost": "0.0065",
+      "id_hash": "ea0cd3082799aa84",
+      "text_hash": "ffed4283d9bc7ccadcbbf83a7b0138dbf419a533c9b4227cd12cbae20e56f1e9",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-028",
+      "start": "2026-12-17T06:09:58.259743+00:00",
+      "ms": 1411,
+      "cost": "0.0065",
+      "id_hash": "c1c0a43a6b4ab6b1",
+      "text_hash": "937dc028ad6e98ad7087622ee3642d4ff7d388e2787a0b83974da1831d703abd",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-031",
+      "start": "2026-12-17T06:09:59.679788+00:00",
+      "ms": 2405,
+      "cost": "0.0065",
+      "id_hash": "f270500a8b27c340",
+      "text_hash": "f35a04a7077e5bc35665875ca57bde785739c9be0b51463c1d7913acfc07993e",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-035",
+      "start": "2026-12-17T06:10:02.095385+00:00",
+      "ms": 1687,
+      "cost": "0.0065",
+      "id_hash": "92074b0f98256184",
+      "text_hash": "eabbe4640a5a61e8064a1193da274f67f2b4e6ca803aad53dc117a5806497b55",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-039",
+      "start": "2026-12-17T06:10:03.789406+00:00",
+      "ms": 1553,
+      "cost": "0.0065",
+      "id_hash": "bb9eabcf838a0176",
+      "text_hash": "2aa9ec80737548866770d3163cfb11d78816519c6b13f4bcca19b24ef53099e5",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-044",
+      "start": "2026-12-17T06:10:05.349319+00:00",
+      "ms": 1484,
+      "cost": "0.0065",
+      "id_hash": "ddc7d5f714c56d5a",
+      "text_hash": "3f7943ab365ec638fb75db46e94432e8b536e96b7b8b04580401d62916b2ca9c",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-046",
+      "start": "2026-12-17T06:10:06.840908+00:00",
+      "ms": 1639,
+      "cost": "0.0065",
+      "id_hash": "3c49779f9249c753",
+      "text_hash": "16eea731ef64f553922b6c0c48ccaa4c4a8920bddc8641b84691cde56d7b2280",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-051",
+      "start": "2026-12-17T06:10:08.486171+00:00",
+      "ms": 1505,
+      "cost": "0.0065",
+      "id_hash": "75996a5a5f16cf1b",
+      "text_hash": "c00b043c731a9fd177387101daedc6efb1f4662210fd5b8a4153019397e159f2",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-053",
+      "start": "2026-12-17T06:10:09.999245+00:00",
+      "ms": 2120,
+      "cost": "0.0065",
+      "id_hash": "37794e99d8d4edc5",
+      "text_hash": "60956d19ac97a49841a4bab6356bb57d2a5d2a9d07ad1aaea3705d7fc293275e",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C2-057",
+      "start": "2026-12-17T06:10:12.126415+00:00",
+      "ms": 1496,
+      "cost": "0.0065",
+      "id_hash": "434b68cbea3504fa",
+      "text_hash": "d6d845ac53111cd6b64840c85d8bb72c807a6578b500381c7f980b4bd12b786e",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C3-001",
+      "start": "2026-12-17T06:10:13.628190+00:00",
+      "ms": 1633,
+      "cost": "0.0065",
+      "id_hash": "1929622555ea867e",
+      "text_hash": "5a040d22098b98e3b89f97d80928992d59419dd1756d5d7e5211c72358ab79e4",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C3-007",
+      "start": "2026-12-17T06:10:15.267012+00:00",
+      "ms": 1616,
+      "cost": "0.0065",
+      "id_hash": "04368671cca2ba28",
+      "text_hash": "e62b2c2970f11a618ff80786127dd9775db7d68857e03336f2b2a3b48e471240",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C3-008",
+      "start": "2026-12-17T06:10:16.889272+00:00",
+      "ms": 1623,
+      "cost": "0.0065",
+      "id_hash": "11d101c375071a57",
+      "text_hash": "16bb97d420b6f4e5d98b556e71a942d862eb2ef2c3270eacb9893f13502023d9",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C3-012",
+      "start": "2026-12-17T06:10:18.519405+00:00",
+      "ms": 953,
+      "cost": "0.0065",
+      "id_hash": "14c702a920c6dc93",
+      "text_hash": "8bbf8705e1b9885b756276aaef7ba8a890b9e66c70d3f4e9d74ae3844caccb5a",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C3-014",
+      "start": "2026-12-17T06:10:19.478492+00:00",
+      "ms": 1584,
+      "cost": "0.0065",
+      "id_hash": "b1e40ae5b9eba011",
+      "text_hash": "fede8586c9cc69416bce890683508c003073b5974a0c65ef94515c5fa302dc49",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C3-019",
+      "start": "2026-12-17T06:10:21.069816+00:00",
+      "ms": 1782,
+      "cost": "0.0065",
+      "id_hash": "f8ec4960f8fd6b58",
+      "text_hash": "11a05de2dac93e974f4ad15e943be77b9c224f1e1c8a952dd65d94a036e36010",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C3-021",
+      "start": "2026-12-17T06:10:22.860090+00:00",
+      "ms": 1341,
+      "cost": "0.0065",
+      "id_hash": "3b6cf7af2ea76834",
+      "text_hash": "cb4de310bcd8256b176c580a56022b6df96f4a7de3df756f2c4b791a1c1e21c3",
+      "duration_ms": 30000
+    },
+    {
+      "key": "C3-026",
+      "start": "2026-12-17T06:10:24.208825+00:00",
+      "ms": 1680,
+      "cost": "0.0065",
+      "id_hash": "0920ad731e56d0ba",
+      "text_hash": "4e7abf6a02121408652617a2d6ac6cf044fbec1ccdc4c75dcda7b077d902f6df",
+      "duration_ms": 30000
+    }
+  ]
+}

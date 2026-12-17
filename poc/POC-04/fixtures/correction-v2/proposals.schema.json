@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/poc/04/term-proposals/2.0.0",
+  "$defs": {
+    "Proposal": {
+      "additionalProperties": false,
+      "properties": {
+        "original": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Original",
+          "type": "string"
+        },
+        "replacement": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Replacement",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Reason",
+          "type": "string"
+        },
+        "uncertain": {
+          "title": "Uncertain",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "original",
+        "replacement",
+        "reason",
+        "uncertain"
+      ],
+      "title": "Proposal",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "segment_ref": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Segment Ref",
+      "type": "string"
+    },
+    "proposals": {
+      "items": {
+        "$ref": "#/$defs/Proposal"
+      },
+      "maxItems": 100,
+      "title": "Proposals",
+      "type": "array"
+    }
+  },
+  "required": [
+    "segment_ref",
+    "proposals"
+  ],
+  "title": "Response",
+  "type": "object"
+}

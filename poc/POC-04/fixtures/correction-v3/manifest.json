@@ -1,0 +1,17 @@
+{
+  "code": "PT-002",
+  "version": "3.0.0",
+  "status": "experiment",
+  "model_role": "fast",
+  "thinking": "disabled",
+  "allowed_tools": [],
+  "input": "single_segment_with_neighbors",
+  "task": "pt-002.md",
+  "output_schema": "../correction-v2/proposals.schema.json",
+  "host_output": "transcript-correction/1.0.0",
+  "sha256": {
+    "pt-002.md": "ca7fcb37d40c7ad5a01289cf131bf49be86e91c0badec30fcddfacceb663e851",
+    "glossary.json": "736eec2c74d97e47ae808bd28009c442f7a6f37a5e9a27901d27d7adb3ce95f0",
+    "../correction-v2/proposals.schema.json": "14fc5d0d6d75d25904e6922e1368fb180caaef97902aca2f3d86b0c16e49c430"
+  }
+}

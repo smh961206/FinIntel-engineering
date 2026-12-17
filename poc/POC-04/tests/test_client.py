@@ -236,3 +236,29 @@ def test_transport_error_after_send_is_marked_unknown(tmp_path: Path) -> None:
     assert captured.value.side_effect_state == SideEffectState.SENT_RESULT_UNKNOWN
     assert captured.value.billing_state == BillingState.UNKNOWN_AMOUNT
     assert captured.value.retryable
+
+
+@pytest.mark.parametrize("delay", [None, "7"])
+def test_asr_429_keeps_audio_and_does_not_resend(tmp_path: Path, delay: str | None) -> None:
+    audio = write_silent_pcm_wav(tmp_path / "pending.wav").path
+    original = audio.read_bytes()
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        assert request.url.path == "/v1/tools/asr"
+        return httpx.Response(
+            429,
+            headers={"Retry-After": delay} if delay else {},
+            json={"error": {"message": "too many requests", "code": "rate_limit"}},
+        )
+
+    with pytest.raises(ProviderError) as captured:
+        asyncio.run(_with_client(handler, lambda client: client.transcribe_wav(audio)))
+
+    assert calls == 1
+    assert captured.value.kind == ProviderErrorKind.RATE_LIMITED
+    assert captured.value.status_code == 429
+    assert captured.value.retry_after_seconds == (7 if delay else None)
+    assert audio.read_bytes() == original

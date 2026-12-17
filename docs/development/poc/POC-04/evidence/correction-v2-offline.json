@@ -1,0 +1,28 @@
+{
+  "source": "poc04-correction-20261217-01",
+  "mode": "offline_projection",
+  "live_calls": 0,
+  "proposal_count": 4,
+  "applied": 0,
+  "original_preserved": true,
+  "review_reasons": [
+    [
+      "uncertain",
+      "protected",
+      "unapproved"
+    ],
+    [
+      "protected",
+      "unapproved"
+    ],
+    [
+      "uncertain",
+      "protected",
+      "unapproved"
+    ],
+    [
+      "uncertain",
+      "unapproved"
+    ]
+  ]
+}
