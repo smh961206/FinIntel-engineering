@@ -27,6 +27,22 @@ done
 psql -XAtc "SHOW server_version" | grep '^17\.'
 export FININTEL_DATABASE_URL="postgresql+psycopg://finintel_owner@127.0.0.1:$port/finintel"
 export FININTEL_MAINTENANCE_DSN="postgresql://finintel_owner@127.0.0.1:$port/finintel"
+alembic upgrade m101_0001
+psql -X -v ON_ERROR_STOP=1 <<'SQL'
+WITH creator AS (INSERT INTO finintel.creators(name) VALUES ('fixture') RETURNING id)
+INSERT INTO finintel.platform_accounts(creator_id,platform,external_uid,room_id)
+SELECT id,'douyin','sec-fixture','123' FROM creator;
+SQL
+if alembic upgrade head 2>/dev/null; then
+  echo "旧抖音房间标识有歧义时迁移未停止" >&2
+  exit 1
+fi
+psql -XAtc "SELECT version_num='m101_0001' AND (SELECT room_id='123'
+  FROM finintel.platform_accounts WHERE external_uid='sec-fixture')
+  FROM finintel.alembic_version" | grep -x t
+# 仅修正本脚本在临时容器中创建的测试样本。
+psql -X -v ON_ERROR_STOP=1 -c "UPDATE finintel.platform_accounts SET room_id=NULL
+  WHERE external_uid='sec-fixture'"
 alembic upgrade head
 alembic check
 python -m finintel.db.maintenance apply-queue-schema
@@ -55,6 +71,13 @@ python -m finintel.db.maintenance grant-runtime
 python -m finintel.db.maintenance grant-runtime
 export M101_TEST_PORT="$port"
 python -m pytest -q tests/integration/test_collector_credentials.py
+if alembic downgrade m101_0001 2>/dev/null; then
+  echo "已有绑定信息时降级未停止" >&2
+  exit 1
+fi
+psql -XAtc "SELECT version_num='m101_0003' AND EXISTS (
+  SELECT FROM finintel.platform_accounts WHERE web_rid='222')
+  FROM finintel.alembic_version" | grep -x t
 psql -X -v ON_ERROR_STOP=1 -c "GRANT SELECT ON finintel.tasks TO finintel_collector"
 if python -m finintel.db.maintenance verify 2>/dev/null; then
   echo "越权访问未被拒绝" >&2

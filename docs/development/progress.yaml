@@ -1,5 +1,5 @@
 version: '2.25'
-note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 Stage A has Mock HTTP/Fake and simulated five-session isolation evidence only; no paid DeepSeek call or real ASR/OCR/Vision quality run has occurred. POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 已验证专用 PG17 角色与加密存储，授权 UI 仍为 Fake 预览，正式复用、扫码、撤销、UI-035 和 AT-018 未验收。 Formal M1-01/M1-02, M2-02 and M4-01 product implementations remain pending.
+note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 Stage A has Mock HTTP/Fake and simulated five-session isolation evidence only; no paid DeepSeek call or real ASR/OCR/Vision quality run has occurred. POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 已在临时 PG17 和合成适配器下验证授权会话、私有通道与自动绑定，默认入口仍为 Fake，真实平台与 AT-018、UI-035 未验收。 Formal M1-01/M1-02, M2-02 and M4-01 product implementations remain pending.
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -1731,8 +1731,24 @@ tasks:
           - docs/development/M1-01/collector.md
           - backend/alembic/versions/m101_0001_collector_grants.py
           - backend/tests/integration/test_collector_credentials.py
+      offline_sessions_and_binding:
+        status: mock_only
+        scope: 真实临时 PG17、Unix socket、合成平台响应、前端 MSW，未访问真实平台
+        migration: m101_0003
+        evidence:
+          - docs/development/M1-01/session-binding.md
+          - docs/adr/ADR-039.md
+          - docs/adr/ADR-040.md
+          - docs/adr/ADR-041.md
+          - backend/tests/integration/test_collector_credentials.py
+          - backend/tests/test_room_binding.py
+          - apps/web/src/App.test.tsx
+        tests:
+          - {command: bash scripts/test_m101_db.sh, exit_code: 0, passed: 6}
+          - {command: "cd backend && .venv/bin/pytest -q -m 'not integration'", exit_code: 0, passed: 86, deselected: 39}
+          - {command: cd apps/web && pnpm test, exit_code: 0, passed: 22}
       remaining:
-        - 稳定安装标识、官方复验、Session Lease、AuthSession 单飞、正式 API 和 UI
+        - 官方浏览器适配器、正式运行入口、博主管理 API 与页面、WAITING_AUTH 恢复、跨进程回执恢复和完整端到端验收
         - 备份恢复和真实平台跨进程复用及过期重登尚未验证
   M1-02:
     status: not_started
