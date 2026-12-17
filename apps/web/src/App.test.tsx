@@ -139,6 +139,36 @@ describe("application shell", () => {
     });
   });
 
+  it("uses the private authorization API without simulated controls in auth mode", async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    server.use(
+      http.get("*/api/v1/health", () =>
+        HttpResponse.json({
+          ...healthFixture,
+          components: [{ name: "runtime", status: "mode:auth,capture:off,paid:off,remote:off" }],
+        }),
+      ),
+      http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
+      http.post("*/api/v1/auth-sessions", async ({ request }) => {
+        expect(request.headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
+        expect(request.headers.get("Idempotency-Key")).toBeTruthy();
+        expect(await request.json()).toEqual({ platform: "bilibili", reauthorize: false });
+        calls++;
+        return HttpResponse.json(credentialPageFixture.items[0]);
+      }),
+    );
+    render(<App />);
+    const trigger = await screen.findByRole("button", { name: "平台授权：B站已授权，抖音已过期" });
+    await user.click(trigger);
+    const panel = await screen.findByRole("dialog", { name: "平台授权" });
+    expect(within(panel).queryByText("Fake 预览")).not.toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "扫码授权" })).toBeVisible();
+    await user.click(within(panel).getByRole("button", { name: "检查连接" }));
+    expect(await within(panel).findByText("连接已确认")).toBeVisible();
+    expect(calls).toBe(1);
+  });
+
   it("shows global platform authorization states and updates the Fake preview", async () => {
     const user = userEvent.setup();
     render(<App />);

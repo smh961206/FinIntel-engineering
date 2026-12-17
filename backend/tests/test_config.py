@@ -249,6 +249,13 @@ def test_collector_password_is_role_scoped(tmp_path: Path) -> None:
 def test_collector_compose_mounts() -> None:
     services = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())["services"]
     for name, service in services.items():
+        volumes = service.get("volumes", [])
+        sockets = [
+            item for item in volumes if isinstance(item, str) and item.startswith("auth_socket:")
+        ]
+        assert bool(sockets) == (name in {"api", "collector"})
+        if name == "api":
+            assert sockets == ["auth_socket:/run/finintel-auth:ro"]
         mounts = {mount["source"] for mount in service.get("secrets", [])}
         assert ("db_collector" in mounts) == (name in {"db", "collector"})
         assert ("platform_key" in mounts) == (name == "collector")

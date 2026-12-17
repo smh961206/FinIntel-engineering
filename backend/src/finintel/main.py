@@ -6,6 +6,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -29,6 +30,7 @@ from finintel.auth.models import (
     LoginRateLimited,
     SecurityViolation,
 )
+from finintel.auth.platform_api import build_platform_router
 from finintel.auth.service import SessionService
 from finintel.config.models import Role
 from finintel.runtime.api import install_runtime_exception_handlers, mount_runtime_routes
@@ -188,7 +190,9 @@ def _origin_allowed(runtime: RuntimeContext, header: str | None) -> bool:
     return header is not None and header in runtime.settings.access.allowed_origins
 
 
-def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
+def create_app(
+    *, runtime: RuntimeContext | None = None, auth_socket: Path | None = None
+) -> FastAPI:
     """Create the API app; a supplied runtime is intended for isolated tests."""
 
     @asynccontextmanager
@@ -217,7 +221,18 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
                 validate_connection=validate_sse_session,
                 session_check_seconds=0.5,
             )
-            if active.settings.runtime.mode == "fake":
+            if auth_socket is not None:
+                application.include_router(
+                    build_platform_router(
+                        active.database,
+                        auth_socket,
+                        active.require_session_service().auth_request_digest,
+                        require_session=_require_session_dependency,
+                        require_csrf=_require_csrf_dependency,
+                    ),
+                    prefix="/api/v1",
+                )
+            elif active.settings.runtime.mode == "fake":
                 application.include_router(
                     build_fake_task_router(
                         task_runtime,
@@ -337,7 +352,9 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
-        if request.url.path.startswith(("/api/v1/session", "/api/v1/health")):
+        if request.url.path.startswith(
+            ("/api/v1/session", "/api/v1/health", "/api/v1/credentials", "/api/v1/auth-sessions")
+        ):
             response.headers["Cache-Control"] = "no-store"
             response.headers["Pragma"] = "no-cache"
         return response
@@ -436,12 +453,13 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
     )
     async def health(request: Request) -> Health:
         active = _runtime(request)
+        mode = "auth" if auth_socket is not None else active.settings.runtime.mode
         components: list[HealthComponent] = [
             HealthComponent(name="liveness", status="ok"),
             HealthComponent(name="config", status="ok"),
             HealthComponent(
                 name="runtime",
-                status=(f"mode:{active.settings.runtime.mode},capture:off,paid:off,remote:off"),
+                status=(f"mode:{mode},capture:off,paid:off,remote:off"),
             ),
         ]
         status: Literal["ok", "degraded", "unavailable"] = "ok"
@@ -471,7 +489,7 @@ def create_app(*, runtime: RuntimeContext | None = None) -> FastAPI:
         components.append(
             HealthComponent(
                 name="business_runtime",
-                status="ready:fake" if business_runtime is not None else "unavailable",
+                status=f"ready:{mode}" if business_runtime is not None else "unavailable",
             )
         )
         if business_runtime is None:

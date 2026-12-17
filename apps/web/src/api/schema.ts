@@ -292,7 +292,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** startAuth */
+        /** 复用有效授权，必要时发起单个短时扫码会话 */
         post: operations["startAuth"];
         delete?: never;
         options?: never;
@@ -2089,6 +2089,8 @@ export interface components {
             error_code: string | null;
         };
         AuthStart: {
+            /** @description 用户显式要求重新授权，省略时优先复用 */
+            reauthorize?: boolean;
             /** @enum {string} */
             platform: "bilibili" | "douyin";
         };
@@ -2101,7 +2103,8 @@ export interface components {
             state: "pending" | "scanned" | "confirmed" | "expired" | "failed" | "cancelled";
             /** Format: date-time */
             expires_at: string;
-            qr_url: string | null;
+            /** @description 仅通过同源授权图片接口读取二维码 */
+            qr_url: null;
         };
         Publication: {
             /** Format: uuid */
@@ -3620,7 +3623,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuthSession"];
+                    "application/json": components["schemas"]["AuthSession"] | components["schemas"]["Credential"];
                 };
             };
             400: components["responses"]["HTTP400"];

@@ -76,5 +76,8 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-036](ADR-036.md) | 全局平台授权状态入口 | accepted |
 | [ADR-037](ADR-037.md) | B站多 P 视频增量同步与系列关系 | accepted |
 | [ADR-038](ADR-038.md) | 抖音跨视频 ID 的语义系列关系 | accepted |
+| [ADR-039](ADR-039.md) | 账号自动绑定增量与扫码会话互斥 | accepted |
+| [ADR-040](ADR-040.md) | API 与 Collector 本机授权通道 | accepted |
+| [ADR-041](ADR-041.md) | 授权确认及撤销原子提交 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

@@ -7,8 +7,8 @@
 > 未注册路由返回明确 404，不返回伪造业务成功。SSE 认证与断线集成属于 M0-04。
 
 > ADR-021：正式 `credentials` 与 `auth-sessions` 必须表达“有效登录态直接复用，缺失/
-> 过期才扫码”。接口、Collector 单飞授权和数据库凭证角色尚未实现；M1-01 必须先更新并
-> 评审 OpenAPI/DTO、生成 TS 类型，再写后端路由和 UI。
+> 过期才扫码”。ADR-040 的显式授权通道路由已在临时库验证。POST 返回 Credential 或
+> AuthSession，后者的 qr_url 固定为空，图片经同源登录校验、禁止缓存。默认 Fake 预览不挂载此通道。
 
 `openapi.yaml` 使用 OpenAPI 3.1.1，base `/api/v1`；`api-endpoints.md` 是生成的操作清单。定义所有核心功能域的首轮接口，供应商特定返回、文档 kind-specific payload 以及工作流详细 DTO 待后续实际实现补齐。本文件不宣称服务已存在。TypeScript 客户端建议 `openapi-typescript` + 类型化 fetch wrapper，版本/生成行为需 POC；CI 比对生成差异，不能把 Python ORM 暴露为 API。
 

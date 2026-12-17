@@ -28,6 +28,7 @@ COPY config/ /app/config/
 COPY prompts/ /app/prompts/
 COPY schemas/ /app/schemas/
 COPY openapi.yaml /app/openapi.yaml
+RUN install -d -m 0700 -o 10001 -g 10001 /run/finintel-auth
 USER 10001:10001
 
 FROM ${PLAYWRIGHT_IMAGE} AS collector-base
@@ -60,5 +61,6 @@ COPY config/ /app/config/
 COPY prompts/ /app/prompts/
 COPY schemas/ /app/schemas/
 COPY openapi.yaml /app/openapi.yaml
+RUN install -d -m 0700 -o 10001 -g 10001 /run/finintel-auth
 USER 10001:10001
 # Validate actual Chromium sandbox with the pinned image and host kernel; never disable sandbox as fallback.

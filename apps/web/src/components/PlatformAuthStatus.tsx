@@ -10,6 +10,7 @@ import {
 import { Fragment, useState } from "react";
 
 import {
+  listCredentials,
   listFakeCredentials,
   updateFakeCredential,
   type Credential,
@@ -20,6 +21,7 @@ import {
 import { queryKeys } from "../api/queryKeys";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
+import { AuthorizationActions } from "./AuthorizationActions";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
@@ -91,22 +93,17 @@ function shouldShowScan(state: CredentialState): boolean {
 
 function credentialSummary({
   serviceReady,
-  fakeMode,
   loading,
   failed,
   credentials,
 }: {
   serviceReady: boolean;
-  fakeMode: boolean;
   loading: boolean;
   failed: boolean;
   credentials: readonly Credential[];
 }): string {
   if (!serviceReady) {
     return "本地服务未就绪，等待检查平台授权";
-  }
-  if (!fakeMode) {
-    return "平台授权状态未接入";
   }
   if (loading) {
     return "平台授权检查中";
@@ -194,10 +191,10 @@ export function PlatformAuthStatus({
   const { csrfToken } = useSession();
   const [open, setOpen] = useState(false);
   const credentialsQuery = useQuery({
-    queryKey: queryKeys.credentials,
-    queryFn: ({ signal }) => listFakeCredentials(signal),
+    queryKey: fakeMode ? queryKeys.credentials : [...queryKeys.credentials, "platform"],
+    queryFn: ({ signal }) => (fakeMode ? listFakeCredentials(signal) : listCredentials(signal)),
     // Local service health is the gate: never request platform authorization metadata before it is ready.
-    enabled: serviceReady && fakeMode,
+    enabled: serviceReady,
     staleTime: 15_000,
   });
   const mutation = useMutation({
@@ -217,30 +214,20 @@ export function PlatformAuthStatus({
     },
   });
 
-  const credentials = serviceReady ? (credentialsQuery.data?.items ?? []) : [];
-  const loading = serviceReady && fakeMode && credentialsQuery.isPending;
-  const failed = serviceReady && fakeMode && credentialsQuery.isError;
+  const credentials =
+    serviceReady && !credentialsQuery.isError ? (credentialsQuery.data?.items ?? []) : [];
+  const loading = serviceReady && credentialsQuery.isPending;
+  const failed = serviceReady && credentialsQuery.isError;
   const needsAttention =
-    serviceReady &&
-    fakeMode &&
-    (failed || credentials.some((credential) => credential.state !== "valid"));
+    serviceReady && (failed || credentials.some((credential) => credential.state !== "valid"));
   const attentionCount = credentials.filter((credential) => credential.state !== "valid").length;
   const summary = credentialSummary({
     serviceReady,
-    fakeMode,
     loading,
     failed,
     credentials,
   });
-  const triggerText = !serviceReady
-    ? "等待服务"
-    : !fakeMode
-      ? "授权未接入"
-      : loading
-        ? "检查中"
-        : failed
-          ? "状态未知"
-          : null;
+  const triggerText = !serviceReady ? "等待服务" : loading ? "检查中" : failed ? "状态未知" : null;
 
   function credentialFor(platform: CredentialPlatform): Credential | undefined {
     return credentials.find((item) => item.platform === platform);
@@ -269,11 +256,11 @@ export function PlatformAuthStatus({
         ) : (
           <ShieldCheck
             aria-hidden="true"
-            className={cn("size-4", fakeMode && !failed ? "text-success" : "text-muted")}
+            className={cn("size-4", !failed ? "text-success" : "text-muted")}
           />
         )}
 
-        {serviceReady && fakeMode && credentials.length > 0 ? (
+        {serviceReady && credentials.length > 0 ? (
           <span className="hidden items-center gap-1.5 sm:flex">
             {platformOrder.map((platform, index) => {
               const credential = credentialFor(platform);
@@ -309,7 +296,7 @@ export function PlatformAuthStatus({
             <span className="grid size-5 place-items-center rounded-full bg-warning/15 text-[10px] font-semibold text-warning tabular">
               {attentionCount}
             </span>
-          ) : serviceReady && fakeMode && !loading ? (
+          ) : serviceReady && !loading && !failed ? (
             <span className="size-1.5 rounded-full bg-success" />
           ) : null}
         </span>
@@ -347,12 +334,6 @@ export function PlatformAuthStatus({
                       本地服务恢复健康后才会请求平台授权状态，当前不显示上次缓存作为实时结果。
                     </p>
                   </div>
-                </div>
-              ) : null}
-
-              {serviceReady && !fakeMode ? (
-                <div className="rounded-[8px] border border-border bg-surface-muted p-4 text-sm text-secondary">
-                  正式平台授权状态属于 M1-01，目前尚未接入。Fake 环境会显示明确标记的本地预览。
                 </div>
               ) : null}
 
@@ -400,7 +381,7 @@ export function PlatformAuthStatus({
               ) : null}
 
               <div className="space-y-4">
-                {serviceReady && fakeMode && credentialsQuery.isSuccess
+                {serviceReady && credentialsQuery.isSuccess
                   ? platformOrder.map((platform) => {
                       const credential = credentialFor(platform);
                       if (credential === undefined) {
@@ -472,7 +453,10 @@ export function PlatformAuthStatus({
                             ) : null}
                           </dl>
 
-                          {showQr ? (
+                          {!fakeMode && open ? (
+                            <AuthorizationActions credential={credential} />
+                          ) : null}
+                          {fakeMode && showQr ? (
                             <div className="mt-4 rounded-[8px] border border-border bg-surface-muted/60 p-4 text-center">
                               <div className="inline-flex rounded-[6px] border border-border bg-white p-2 shadow-sm">
                                 <FakeQrPreview platform={platform} />

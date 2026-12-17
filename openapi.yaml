@@ -867,7 +867,7 @@ paths:
       operationId: startAuth
       tags:
       - auth
-      summary: startAuth
+      summary: 复用有效授权，必要时发起单个短时扫码会话
       parameters:
       - name: Idempotency-Key
         in: header
@@ -887,7 +887,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthSession'
+                oneOf:
+                - $ref: '#/components/schemas/AuthSession'
+                - $ref: '#/components/schemas/Credential'
         '400':
           $ref: '#/components/responses/HTTP400'
         '401':
@@ -6708,6 +6710,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        reauthorize:
+          type: boolean
+          description: 用户显式要求重新授权，省略时优先复用
         platform:
           type: string
           enum:
@@ -6740,9 +6745,8 @@ components:
           type: string
           format: date-time
         qr_url:
-          anyOf:
-          - type: string
-          - type: 'null'
+          type: 'null'
+          description: 仅通过同源授权图片接口读取二维码
       required:
       - id
       - platform

@@ -1,0 +1,172 @@
+import { useCallback, useEffect, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api, isProblemError } from "../api/client";
+import {
+  cancelAuth,
+  getAuth,
+  revokeAuth,
+  startAuth,
+  type Credential,
+  type AuthSession,
+} from "../api/credentials";
+import { queryKeys } from "../api/queryKeys";
+import { useSession } from "../session/SessionProvider";
+import { Button } from "./ui/button";
+
+type ScanInfo = Pick<AuthSession, "id" | "expires_at">;
+
+function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string) => void }) {
+  const [image, setImage] = useState<string>();
+  const [seconds, setSeconds] = useState(0);
+  const [scanned, setScanned] = useState(false);
+  const { id, expires_at } = scan;
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const stopped = () => signal.aborted;
+    let url: string | undefined;
+    let timer: number | undefined;
+    async function check() {
+      const left = Math.ceil((Date.parse(expires_at) - Date.now()) / 1000);
+      if (left <= 0) {
+        finish("二维码已过期，请重新授权");
+        return;
+      }
+      setSeconds(left);
+      try {
+        const current = await getAuth(id, signal);
+        if (signal.aborted) return;
+        if (current.state === "confirmed") {
+          finish("授权已确认");
+          return;
+        }
+        if (current.state === "scanned") {
+          setScanned(true);
+        } else if (current.state !== "pending") {
+          finish(current.state === "expired" ? "二维码已过期" : "授权已结束，请重新检查");
+          return;
+        } else if (!url) {
+          const { data } = await api.GET("/auth-sessions/{session_id}/qr", {
+            params: { path: { session_id: id } },
+            signal,
+            parseAs: "blob",
+            cache: "no-store",
+          });
+          if (!stopped() && data?.type === "image/png") {
+            url = URL.createObjectURL(data);
+            setImage(url);
+          }
+        }
+      } catch (error) {
+        if (signal.aborted) return;
+        if (!isProblemError(error) || error.status !== 404) {
+          finish("暂时无法读取授权会话，请检查连接");
+          return;
+        }
+      }
+      if (!stopped()) timer = window.setTimeout(() => void check(), 1000);
+    }
+    void check();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [id, expires_at, finish]);
+  return (
+    <div role="status" className="mt-3 text-center text-xs text-secondary">
+      {scanned ? (
+        "已扫码，正在复验"
+      ) : image ? (
+        <img className="mx-auto size-40" src={image} alt="平台授权二维码" />
+      ) : (
+        "正在获取二维码…"
+      )}
+      <p className="mt-1">剩余 {seconds} 秒</p>
+    </div>
+  );
+}
+
+export function AuthorizationActions({ credential }: { credential: Credential }) {
+  const { csrfToken } = useSession();
+  const client = useQueryClient();
+  const [scan, setScan] = useState<ScanInfo>();
+  const [message, setMessage] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const finish = useCallback(
+    (value: string) => {
+      setScan(undefined);
+      setMessage(value);
+      setConfirm(false);
+      void client.invalidateQueries({ queryKey: queryKeys.credentials });
+    },
+    [client],
+  );
+  const action = useMutation({
+    retry: false,
+    mutationFn: async (kind: "check" | "reauthorize" | "revoke" | "cancel") => {
+      if (kind === "cancel" && scan) {
+        await cancelAuth(scan.id, csrfToken);
+        return "已取消";
+      }
+      if (kind === "revoke") {
+        await revokeAuth(credential.platform, csrfToken);
+        return "已撤销本地授权";
+      }
+      return startAuth(credential.platform, csrfToken, kind === "reauthorize");
+    },
+    onSuccess: (result) => {
+      if (typeof result === "string") {
+        finish(result);
+        return;
+      }
+      if ("id" in result) {
+        setMessage("");
+        setScan(result);
+      } else finish(result.reusable ? "连接已确认" : "请重新检查平台状态");
+    },
+    onError: () => finish("操作未确认，请检查连接后重试"),
+  });
+  return (
+    <>
+      {scan ? <ScanPanel key={scan.id} scan={scan} finish={finish} /> : null}
+      {message ? (
+        <p role="status" className="mt-2 text-xs text-secondary">
+          {message}
+        </p>
+      ) : null}
+      <fieldset disabled={action.isPending} className="mt-3 flex flex-wrap gap-2">
+        {scan ? (
+          <Button size="compact" onClick={() => action.mutate("cancel")}>
+            取消扫码
+          </Button>
+        ) : confirm ? (
+          <>
+            <Button size="compact" onClick={() => action.mutate("revoke")}>
+              确认撤销本地授权
+            </Button>
+            <Button size="compact" onClick={() => setConfirm(false)}>
+              返回
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button size="compact" onClick={() => action.mutate("check")}>
+              {credential.requires_scan ? "扫码授权" : "检查连接"}
+            </Button>
+            {credential.reusable ? (
+              <>
+                <Button size="compact" onClick={() => action.mutate("reauthorize")}>
+                  重新授权
+                </Button>
+                <Button size="compact" onClick={() => setConfirm(true)}>
+                  撤销
+                </Button>
+              </>
+            ) : null}
+          </>
+        )}
+      </fieldset>
+    </>
+  );
+}

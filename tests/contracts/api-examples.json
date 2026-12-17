@@ -1,4 +1,8 @@
 [
+  {"schema":"AuthStart","valid":true,"data":{"platform":"bilibili","reauthorize":true}},
+  {"schema":"AuthStart","valid":false,"data":{"platform":"douyin","cookie":"forbidden"}},
+  {"schema":"AuthSession","valid":true,"data":{"id":"00000000-0000-4000-8000-000000000001","platform":"douyin","state":"pending","expires_at":"2026-12-17T00:05:00Z","qr_url":null}},
+  {"schema":"AuthSession","valid":false,"data":{"id":"00000000-0000-4000-8000-000000000001","platform":"douyin","state":"pending","expires_at":"2026-12-17T00:05:00Z","qr_url":"forbidden"}},
   {
     "schema": "MessageWrite",
     "valid": true,

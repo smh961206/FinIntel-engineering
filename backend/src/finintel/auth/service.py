@@ -53,6 +53,10 @@ class SessionService:
     def password_required(self) -> bool:
         return self._settings.access.password_required
 
+    def auth_request_digest(self, payload: bytes) -> str:
+        key = self._keyring.key(self._keyring.active_key_id)
+        return hmac.digest(key, b"finintel.platform-auth.v1\0" + payload, "sha256").hex()
+
     async def get_or_create(self, cookie_value: str | None) -> SessionGrant:
         now = self._clock()
         existing = await self._resolve_cookie(cookie_value)
