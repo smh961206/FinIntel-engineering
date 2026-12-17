@@ -15,6 +15,7 @@ from finintel.secret_store.files import (
 
 SECRET_FIELDS = (
     "database_password_file",
+    "collector_db_password_file",
     "session_key_file",
     "provider_key_file",
     "platform_key_file",

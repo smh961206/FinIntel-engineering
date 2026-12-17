@@ -60,6 +60,7 @@ compose up --detach --wait
   -c "CREATE ROLE finintel_owner LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOINHERIT" \
   -c "CREATE ROLE finintel_app LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOINHERIT" \
   -c "CREATE ROLE finintel_backup LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOINHERIT" \
+  -c "CREATE ROLE finintel_collector LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOINHERIT" \
   -c "ALTER DATABASE m004_test OWNER TO finintel_owner" \
   -c "CREATE EXTENSION IF NOT EXISTS vector" \
   -c "CREATE EXTENSION IF NOT EXISTS pg_trgm"
@@ -74,7 +75,7 @@ FININTEL_MAINTENANCE_DSN="$maintenance_url" \
   "$python_bin" -m finintel.db.maintenance grant-runtime
 FININTEL_MAINTENANCE_DSN="$maintenance_url" \
   "$python_bin" -m finintel.db.maintenance verify \
-  --expected-revision m003_0001 \
+  --expected-revision m101_0001 \
   --expected-business-tables 82
 
 export M004_APP_ASYNC_DSN="$app_url"

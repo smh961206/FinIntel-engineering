@@ -1,7 +1,7 @@
 # FinIntel · 正式平台登录态生命周期规格 V1.0
 
 - 日期：2026-12-14
-- 状态：需求已接受；正式实现未开始
+- 状态：凭证存储层已实施，正式会话流程尚未接入
 - 权威决策：ADR-021、ADR-032
 - 关联：ARCH-10、16、67、74、80；FR-01、AT-018、POC-03、M1-01、M2-01
 
@@ -149,8 +149,7 @@ CAS 失败时：
 | Collector credential channel | 读 | 是，仅所需列 | 是 |
 | Backup | 只读备份 | 是，密文 | 否 |
 
-正式实施推荐新增 Collector 专用数据库角色，但必须提供迁移、grants、负向权限测试和部署
-secret 隔离，并经用户审核。禁止直接为 `finintel_app` 增加 ciphertext SELECT/UPDATE。
+2026-12-17 用户批准 Collector 专用数据库角色，列权限与连接隔离见 ADR-021。禁止直接为 `finintel_app` 增加 ciphertext SELECT/UPDATE。
 
 ## 9. API 与 UI
 
@@ -238,10 +237,9 @@ secret 隔离，并经用户审核。禁止直接为 `finintel_app` 增加 ciphe
 
 1. 完成 M0-05 OpenAPI 正式校验和 TS 生成基础设施（已通过）；
 2. 收口 POC-03 剩余验收（已通过）；
-3. 用户审核 Collector 专用数据库角色方案（当前阻塞项）；
+3. 用户审核 Collector 专用数据库角色方案（已批准）；
 4. 实施 M1-01 后端会话管理、AuthSession 单飞、API 契约与 UI；
 5. M2-01 所有平台数据 Adapter 强制使用 Session Lease；
 6. 真实平台复用和过期恢复验证。
 
-当前以上正式实现均未开始；M1-01 的现存前置阻塞为 Collector 专用数据库角色方案安全审核，
-不能标记 AT-018 或 M1-01 通过。
+凭证数据库通道已实施，下一步接入统一会话入口。AT-018 和 M1-01 仍待正式验证。

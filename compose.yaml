@@ -82,6 +82,8 @@ services:
         target: db_owner
       - source: db_app_source
         target: db_app
+      - source: db_collector
+        target: db_collector
       - source: db_backup_source
         target: db_backup
     volumes:
@@ -172,10 +174,13 @@ services:
     secrets:
       - source: app_db_app
         target: db_app
+      - source: db_collector
+        target: db_collector
       - source: platform_key
         target: platform_key
     environment:
       <<: *app-env
+      FININTEL_COLLECTOR_DB_PASSWORD_FILE: /run/secrets/db_collector
       FININTEL_PLATFORM_KEY_FILE: /run/secrets/platform_key
     shm_size: 512m
     volumes:
@@ -269,6 +274,8 @@ secrets:
     file: ${FININTEL_SECRET_DIR:-./secrets}/db_owner
   db_app_source:
     file: ${FININTEL_SECRET_DIR:-./secrets}/db_app
+  db_collector:
+    file: ${FININTEL_SECRET_DIR:-./secrets}/db_collector
   db_backup_source:
     file: ${FININTEL_SECRET_DIR:-./secrets}/db_backup
   app_db_owner:

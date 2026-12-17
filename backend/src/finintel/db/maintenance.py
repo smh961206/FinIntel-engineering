@@ -42,13 +42,40 @@ def grant_runtime_roles(dsn: str | None = None) -> None:
 def verify_database(
     *,
     dsn: str | None = None,
-    expected_revision: str = "m002_0008",
-    expected_business_tables: int = 80,
+    expected_revision: str = "m101_0001",
+    expected_business_tables: int = 82,
 ) -> None:
     with psycopg.connect(dsn or _dsn()) as connection:
         version = connection.execute("SELECT version_num FROM finintel.alembic_version").fetchone()
         if version is None or version[0] != expected_revision:
             raise RuntimeError(f"unexpected Alembic version: {version}")
+        permissions = connection.execute(
+            """
+            SELECT
+              has_column_privilege('finintel_collector', 'finintel.platform_credentials',
+                                   'ciphertext', 'SELECT')
+              AND has_column_privilege('finintel_collector', 'finintel.platform_credentials',
+                                       'ciphertext', 'UPDATE')
+              AND NOT has_column_privilege('finintel_app', 'finintel.platform_credentials',
+                                           'ciphertext', 'SELECT')
+              AND NOT has_any_column_privilege('finintel_app', 'finintel.platform_credentials',
+                                               'INSERT,UPDATE')
+              AND NOT has_table_privilege('finintel_collector', 'finintel.platform_credentials',
+                                          'DELETE,TRUNCATE')
+              AND NOT EXISTS (
+                  SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE n.nspname IN ('finintel', 'procrastinate')
+                    AND c.relkind IN ('r', 'p', 'v', 'm')
+                    AND c.oid <> 'finintel.platform_credentials'::regclass
+                    AND (has_any_column_privilege('finintel_collector', c.oid,
+                                                  'SELECT,INSERT,UPDATE,REFERENCES')
+                         OR has_table_privilege('finintel_collector', c.oid,
+                                                'DELETE,TRUNCATE,TRIGGER'))
+              )
+            """
+        ).fetchone()
+        if permissions != (True,):
+            raise RuntimeError("平台凭证数据库权限不符合 ADR-021")
         business_tables = connection.execute(
             """
             SELECT count(*)
@@ -95,8 +122,8 @@ def main() -> None:
         "command",
         choices=("apply-queue-schema", "grant-runtime", "verify"),
     )
-    parser.add_argument("--expected-revision", default="m002_0008")
-    parser.add_argument("--expected-business-tables", type=int, default=80)
+    parser.add_argument("--expected-revision", default="m101_0001")
+    parser.add_argument("--expected-business-tables", type=int, default=82)
     args = parser.parse_args()
     if args.command == "apply-queue-schema":
         apply_queue_schema(_dsn())

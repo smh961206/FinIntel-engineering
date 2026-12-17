@@ -8,6 +8,7 @@ from urllib.parse import quote
 from sqlalchemy import text
 
 from finintel.auth.password import Argon2PasswordVerifier
+from finintel.auth.platform_credentials import PlatformCredentialStore
 from finintel.auth.service import SessionService
 from finintel.auth.store import SqlSessionStore
 from finintel.config.loader import (
@@ -22,15 +23,16 @@ from finintel.secret_store.files import read_private_text
 from finintel.secret_store.keys import KeyRing
 from finintel.secret_store.runtime import normalize_runtime_secrets
 
-CURRENT_MIGRATION_REVISION = "m003_0001"
+CURRENT_MIGRATION_REVISION = "m101_0001"
 EXPECTED_BUSINESS_TABLES = 82
 
 
-def database_url(settings: EffectiveSettings, password: str) -> str:
+def database_url(settings: EffectiveSettings, password: str, *, collector: bool = False) -> str:
     deployment = settings.deployment
+    user = "finintel_collector" if collector else deployment.database_user
     return (
         "postgresql+psycopg://"
-        f"{quote(deployment.database_user, safe='')}:{quote(password, safe='')}"
+        f"{quote(user, safe='')}:{quote(password, safe='')}"
         f"@{deployment.database_host}:{deployment.database_port}"
         f"/{quote(deployment.database_name, safe='')}"
     )
@@ -74,6 +76,7 @@ class RuntimeContext:
     provider_cipher: CredentialCipher | None = None
     platform_cipher: CredentialCipher | None = None
     secret_metadata: dict[str, object] | None = None
+    credential_database: Database | None = None
 
     @classmethod
     async def build(cls, role: Role) -> RuntimeContext:
@@ -90,6 +93,7 @@ class RuntimeContext:
         provider_cipher: CredentialCipher | None = None
         platform_cipher: CredentialCipher | None = None
         secret_metadata: dict[str, object] = {}
+        credential_database: Database | None = None
         deployment = settings.deployment
 
         if role is Role.API:
@@ -116,6 +120,16 @@ class RuntimeContext:
         elif role is Role.COLLECTOR:
             if deployment.platform_key_file is None:
                 raise ValueError("collector platform key file is missing")
+            if deployment.collector_db_password_file is None:
+                raise ValueError("缺少 Collector 专用数据库凭据")
+            password = read_private_text(deployment.collector_db_password_file)
+            credential_database = Database(
+                DatabaseSettings(
+                    dsn=database_url(settings, password, collector=True),
+                    pool_size=1,
+                    max_overflow=1,
+                )
+            )
             platform_ring = KeyRing.from_file(deployment.platform_key_file)
             platform_cipher = CredentialCipher(platform_ring)
             secret_metadata["platform"] = platform_ring.public_metadata()
@@ -133,9 +147,19 @@ class RuntimeContext:
             provider_cipher=provider_cipher,
             platform_cipher=platform_cipher,
             secret_metadata=secret_metadata,
+            credential_database=credential_database,
+        )
+
+    def platform_credentials(self, installation_id: str) -> PlatformCredentialStore:
+        if self.credential_database is None or self.platform_cipher is None:
+            raise RuntimeError("当前角色无平台凭证通道")
+        return PlatformCredentialStore(
+            self.credential_database, self.platform_cipher, installation_id
         )
 
     async def close(self) -> None:
+        if self.credential_database is not None:
+            await self.credential_database.dispose()
         await self.database.dispose()
 
     async def schema_revision(self) -> str | None:

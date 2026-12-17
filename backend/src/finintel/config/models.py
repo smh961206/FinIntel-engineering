@@ -272,6 +272,7 @@ class DeploymentSettings(StrictModel):
     database_name: str
     database_user: str
     database_password_file: Path
+    collector_db_password_file: Path | None = None
     session_key_file: Path | None = None
     provider_key_file: Path | None = None
     platform_key_file: Path | None = None
@@ -286,7 +287,7 @@ class DeploymentSettings(StrictModel):
     def role_key_boundaries(self) -> DeploymentSettings:
         expected: dict[Role, set[str]] = {
             Role.API: {"session_key_file", "provider_key_file"},
-            Role.COLLECTOR: {"platform_key_file"},
+            Role.COLLECTOR: {"platform_key_file", "collector_db_password_file"},
             Role.WORKER: {"provider_key_file"},
             Role.SCHEDULER: set(),
             Role.MIGRATE: set(),
@@ -299,6 +300,7 @@ class DeploymentSettings(StrictModel):
                 "session_key_file",
                 "provider_key_file",
                 "platform_key_file",
+                "collector_db_password_file",
             )
             if getattr(self, name) is not None
         }

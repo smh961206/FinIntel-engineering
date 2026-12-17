@@ -228,3 +228,29 @@ def test_task_config_snapshot_is_deterministic_and_non_executable(tmp_path: Path
     assert first.snapshot_hash == second.snapshot_hash
     assert first.payload["runtime_mode"] == "fake"
     assert first.payload["config_policy_hash"] == settings.policy_hash
+
+
+def test_collector_password_is_role_scoped(tmp_path: Path) -> None:
+    env = environment(tmp_path)
+    env["FININTEL_COLLECTOR_DB_PASSWORD_FILE"] = str(tmp_path / "db_collector")
+    with pytest.raises(ConfigLoadError):
+        load_effective_settings(role=Role.API, environment=env)
+    del env["FININTEL_SESSION_KEY_FILE"]
+    del env["FININTEL_PROVIDER_KEY_FILE"]
+    del env["FININTEL_PASSWORD_HASH_FILE"]
+    env["FININTEL_PLATFORM_KEY_FILE"] = str(tmp_path / "platform_key")
+    settings = load_effective_settings(role=Role.COLLECTOR, environment=env)
+    assert settings.deployment.collector_db_password_file == tmp_path / "db_collector"
+    del env["FININTEL_COLLECTOR_DB_PASSWORD_FILE"]
+    with pytest.raises(ConfigLoadError):
+        load_effective_settings(role=Role.COLLECTOR, environment=env)
+
+
+def test_collector_compose_mounts() -> None:
+    services = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())["services"]
+    for name, service in services.items():
+        mounts = {mount["source"] for mount in service.get("secrets", [])}
+        assert ("db_collector" in mounts) == (name in {"db", "collector"})
+        assert ("platform_key" in mounts) == (name == "collector")
+        env = service.get("environment", {})
+        assert ("FININTEL_COLLECTOR_DB_PASSWORD_FILE" in env) == (name == "collector")

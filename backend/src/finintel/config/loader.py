@@ -66,6 +66,7 @@ class EnvironmentOverrides(BaseSettings):
     db_name: str | None = None
     db_user: str | None = None
     db_password_file: Path | None = None
+    collector_db_password_file: Path | None = None
     session_key_file: Path | None = None
     provider_key_file: Path | None = None
     platform_key_file: Path | None = None
@@ -184,6 +185,7 @@ def _environment_values(
         "database_name": env.db_name,
         "database_user": env.db_user,
         "database_password_file": env.db_password_file,
+        "collector_db_password_file": env.collector_db_password_file,
         "session_key_file": env.session_key_file,
         "provider_key_file": env.provider_key_file,
         "platform_key_file": env.platform_key_file,

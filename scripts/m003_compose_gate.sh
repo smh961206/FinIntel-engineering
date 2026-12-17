@@ -123,7 +123,7 @@ from pathlib import Path
 root = Path(os.environ["HOST_SECRET_DIR"])
 assert stat.S_IMODE(root.stat().st_mode) == 0o700
 for name in (
-    "db_admin", "db_owner", "db_app", "db_backup",
+    "db_admin", "db_owner", "db_app", "db_collector", "db_backup",
     "platform_key", "provider_key", "session_key", "password_hash",
 ):
     path = root / name
@@ -386,7 +386,7 @@ cat >"$evidence_dir/compose-summary.json" <<EOF
   "web_bind": "127.0.0.1:$port",
   "status": "passed",
   "services": ["db", "migrate", "recover", "api", "collector", "worker", "scheduler", "web"],
-  "migration": "m003_0001",
+  "migration": "m101_0001",
   "business_tables": 82,
   "session_modes": ["local_no_password", "argon2id_password"],
   "host_secret_files": "0400",

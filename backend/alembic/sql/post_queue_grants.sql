@@ -9,18 +9,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA finintel
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA finintel
     TO finintel_app;
 
--- The general application may reference credentials but must never read the
--- ciphertext column. Collector code may write encrypted values through the
--- same minimum DML grant without exposing them on normal reads.
+-- ADR-021：通用角色仅可读取凭证元数据。专用角色由 m101_0001 授权。
 REVOKE ALL PRIVILEGES ON TABLE finintel.platform_credentials FROM finintel_app;
 GRANT SELECT (
     id, platform, key_id, state, checked_at, revoked_at, created_at
-) ON finintel.platform_credentials TO finintel_app;
-GRANT INSERT (
-    id, platform, ciphertext, key_id, state, checked_at, revoked_at, created_at
-) ON finintel.platform_credentials TO finintel_app;
-GRANT UPDATE (
-    key_id, state, checked_at, revoked_at
 ) ON finintel.platform_credentials TO finintel_app;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA procrastinate

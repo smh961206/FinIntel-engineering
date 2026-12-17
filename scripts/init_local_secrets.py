@@ -55,7 +55,7 @@ def main() -> None:
 
     values: dict[str, bytes] = {
         name: (secrets.token_urlsafe(48) + "\n").encode()
-        for name in ("db_admin", "db_owner", "db_app", "db_backup")
+        for name in ("db_admin", "db_owner", "db_app", "db_collector", "db_backup")
     }
     values.update(
         {

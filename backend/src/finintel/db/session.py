@@ -57,6 +57,7 @@ class Database:
         self.engine: AsyncEngine = create_async_engine(
             settings.dsn,
             pool_pre_ping=True,
+            hide_parameters=True,
             pool_size=settings.pool_size,
             max_overflow=settings.max_overflow,
             pool_timeout=settings.pool_timeout_seconds,

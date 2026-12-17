@@ -1,7 +1,28 @@
 #!/bin/bash
-# Empty PG17 volume only. Production role grants implemented by reviewed migrations.
+# 默认仅用于空库。旧库由管理员显式指定 --collector-only。
 set -euo pipefail
 # Do not enable shell tracing. Read secret file contents only in bootstrap process.
+create_collector_role() {
+  local collector_pw
+  collector_pw=$(cat /run/secrets/db_collector)
+  test -n "$collector_pw"
+  FININTEL_COLLECTOR_PW="$collector_pw" psql -X -v ON_ERROR_STOP=1 \
+    --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+BEGIN;
+CREATE ROLE finintel_collector LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOINHERIT;
+GRANT CONNECT ON DATABASE finintel TO finintel_collector;
+\getenv collector_pw FININTEL_COLLECTOR_PW
+ALTER ROLE finintel_collector PASSWORD :'collector_pw';
+COMMIT;
+SQL
+}
+
+if [[ ${1:-} == --collector-only ]]; then
+  create_collector_role
+  exit 0
+fi
+[[ $# -eq 0 ]] || exit 2
+
 export FININTEL_OWNER_PW="$(cat /run/secrets/db_owner)"
 export FININTEL_APP_PW="$(cat /run/secrets/db_app)"
 export FININTEL_BACKUP_PW="$(cat /run/secrets/db_backup)"
@@ -24,3 +45,4 @@ GRANT USAGE ON SCHEMA finintel TO finintel_app, finintel_backup;
 -- No default grant of DDL or secret reads to the app role.
 SQL
 unset FININTEL_OWNER_PW FININTEL_APP_PW FININTEL_BACKUP_PW
+create_collector_role
