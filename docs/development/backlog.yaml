@@ -271,7 +271,21 @@ tasks:
   - POC-01
   - M0-04
   deliverable: Collector Supervisor、取流前房间归属/状态/媒体守卫、监控直播/取流/启动FFmpeg前强制对应平台 VALID 凭证/Lease 门禁、B站授权BrowserContext直播API、抖音按数字UID轮询状态并以ADR-030结构语义区分OFFLINE/UNKNOWN、开播后经reflow解析web_rid、再查询web/enter并响应拦截、录制Lease、单上游/6秒有界Spool/独立音频Worker、PTS/gap/Runtime Epoch恢复、播放器
+  poll_comparison:
+    plan: docs/development/poc/POC-03/poll-comparison.md
+    decision: docs/adr/ADR-059.md
+    scope: B 站检测与抖音状态、reflow 分项对比，直播每账号 30 秒，保留现有取流要求。
+    gate: 共享平台调度与冷却。离线准备不授权真实请求，未通过对比评审时保留基线。
   acceptance:
+  - AT-053
+  - AT-054
+  - AT-055
+  - AT-056
+  - AT-057
+  - AT-058
+  - AT-059
+  - AT-062
+  - AT-063
   - AT-001
   - AT-002
   - AT-003
@@ -327,7 +341,17 @@ tasks:
   - M1-01
   - M0-04
   deliverable: 双平台新作、历史回溯与分P；作品监控、视频下载、图文/文章详情获取均以对应平台 VALID 凭证/Lease 为前置；B站视频使用arc/search、全部Opus使用opus/feed/space和opus/detail并统一归一为图文；抖音文章保留ARTICLE；B站不得使用动态feed；按ADR-037建立BV发布容器、稳定cid内容单元、不可变分P清单、已知BV详情复查和差异任务，区分上传关系与语义系列候选
+  poll_comparison:
+    plan: docs/development/poc/POC-03/poll-comparison.md
+    decision: docs/adr/ADR-059.md
+    scope: 抖音作品主页、优化主页及授权直连分组比较，每账号 5 分钟，独立检查点。
+    gate: 共享平台调度与冷却。离线准备不授权真实请求，未通过对比评审时保留基线。
   acceptance:
+  - AT-057
+  - AT-058
+  - AT-059
+  - AT-060
+  - AT-061
   - AT-006
   - AT-007
   - AT-029
