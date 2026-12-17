@@ -134,8 +134,8 @@ CHECK (platform = 'douyin' OR platform_user_id IS NULL)
 CHECK (platform = 'douyin' OR web_rid IS NULL)
 ```
 
-不新增 `MANUAL`、人工候选、短号别名或用户编辑房间字段。当前没有正式数据库迁移；
-M1-01 必须先评审 Alembic 增量和旧数据迁移。
+不新增 `MANUAL`、人工候选、短号别名或用户编辑房间字段。ADR-039 已批准绑定增量，
+`m101_0002` 已在临时 PG17 验证。真实平台与正式账号界面待验收。
 
 `live_sessions`：
 

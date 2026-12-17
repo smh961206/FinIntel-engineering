@@ -42,7 +42,7 @@ def grant_runtime_roles(dsn: str | None = None) -> None:
 def verify_database(
     *,
     dsn: str | None = None,
-    expected_revision: str = "m101_0001",
+    expected_revision: str = "m101_0003",
     expected_business_tables: int = 82,
 ) -> None:
     with psycopg.connect(dsn or _dsn()) as connection:
@@ -52,7 +52,13 @@ def verify_database(
         permissions = connection.execute(
             """
             SELECT
-              has_column_privilege('finintel_collector', 'finintel.platform_credentials',
+              has_function_privilege('finintel_collector',
+                'finintel.commit_platform_auth(text,uuid,uuid,bytea,bytea,text)','EXECUTE')
+              AND NOT has_function_privilege('finintel_app',
+                'finintel.commit_platform_auth(text,uuid,uuid,bytea,bytea,text)','EXECUTE')
+              AND NOT has_function_privilege('finintel_backup',
+                'finintel.commit_platform_auth(text,uuid,uuid,bytea,bytea,text)','EXECUTE')
+              AND has_column_privilege('finintel_collector', 'finintel.platform_credentials',
                                    'ciphertext', 'SELECT')
               AND has_column_privilege('finintel_collector', 'finintel.platform_credentials',
                                        'ciphertext', 'UPDATE')
@@ -122,7 +128,7 @@ def main() -> None:
         "command",
         choices=("apply-queue-schema", "grant-runtime", "verify"),
     )
-    parser.add_argument("--expected-revision", default="m101_0001")
+    parser.add_argument("--expected-revision", default="m101_0003")
     parser.add_argument("--expected-business-tables", type=int, default=82)
     args = parser.parse_args()
     if args.command == "apply-queue-schema":

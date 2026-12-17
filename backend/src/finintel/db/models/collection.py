@@ -70,6 +70,24 @@ class PlatformCredential(Base):
 class PlatformAccount(Base):
     __tablename__ = "platform_accounts"
     __table_args__ = (
+        CheckConstraint(
+            """
+                (room_id IS NULL OR (platform='bilibili' AND room_id ~ '^[1-9][0-9]*$'))
+                AND (platform_user_id IS NULL OR (platform='douyin'
+                    AND platform_user_id ~ '^[1-9][0-9]*$'))
+                AND (web_rid IS NULL OR (platform='douyin' AND web_rid ~ '^[0-9]+$'))
+        """,
+            name="ck_room_platform",
+        ),
+        CheckConstraint(
+            """
+                room_binding_revision >= 0 AND room_binding_state IN
+                    ('UNRESOLVED','RESOLVING','VERIFIED','UNKNOWN','INVALID','CONFLICT')
+                AND (room_binding_state <> 'VERIFIED' OR room_id IS NOT NULL
+                    OR (web_rid IS NOT NULL AND platform_user_id IS NOT NULL))
+        """,
+            name="ck_room_state",
+        ),
         UniqueConstraint("platform", "external_uid"),
         UniqueConstraint("creator_id", "platform"),
         UniqueConstraint("id", "creator_id"),
@@ -90,6 +108,13 @@ class PlatformAccount(Base):
     platform: Mapped[str] = mapped_column(Text, nullable=False)
     external_uid: Mapped[str] = mapped_column(Text, nullable=False)
     room_id: Mapped[str | None] = mapped_column(Text)
+    platform_user_id: Mapped[str | None] = mapped_column(Text)
+    web_rid: Mapped[str | None] = mapped_column(Text)
+    room_binding_state: Mapped[str] = mapped_column(Text, server_default=text("'UNRESOLVED'"))
+    room_id_source: Mapped[str | None] = mapped_column(Text)
+    room_checked_at: Mapped[datetime | None] = optional_datetime()
+    room_error_code: Mapped[str | None] = mapped_column(Text)
+    room_binding_revision: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     live_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
@@ -102,6 +127,14 @@ class PlatformAccount(Base):
 
 class AuthSession(Base):
     __tablename__ = "auth_sessions"
+    __table_args__ = (
+        Index(
+            "uq_auth_active_platform",
+            "platform",
+            unique=True,
+            postgresql_where=text("state IN ('pending','scanned')"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = uuid_primary_key()
     platform: Mapped[str] = mapped_column(Text, nullable=False)

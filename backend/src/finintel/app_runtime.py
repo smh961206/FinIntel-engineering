@@ -9,6 +9,7 @@ from sqlalchemy import text
 
 from finintel.auth.password import Argon2PasswordVerifier
 from finintel.auth.platform_credentials import PlatformCredentialStore
+from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, installation_id
 from finintel.auth.service import SessionService
 from finintel.auth.store import SqlSessionStore
 from finintel.config.loader import (
@@ -23,7 +24,7 @@ from finintel.secret_store.files import read_private_text
 from finintel.secret_store.keys import KeyRing
 from finintel.secret_store.runtime import normalize_runtime_secrets
 
-CURRENT_MIGRATION_REVISION = "m101_0001"
+CURRENT_MIGRATION_REVISION = "m101_0003"
 EXPECTED_BUSINESS_TABLES = 82
 
 
@@ -156,6 +157,12 @@ class RuntimeContext:
         return PlatformCredentialStore(
             self.credential_database, self.platform_cipher, installation_id
         )
+
+    async def platform_sessions(self, adapter: IdentityAdapter) -> PlatformSessions:
+        if self.credential_database is None:
+            raise RuntimeError("当前角色无平台凭证通道")
+        store = self.platform_credentials(await installation_id(self.database))
+        return PlatformSessions(store, adapter)
 
     async def close(self) -> None:
         if self.credential_database is not None:

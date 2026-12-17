@@ -1,0 +1,177 @@
+"""Collector 内的平台会话。租约不携带可重放的登录态。"""
+
+import asyncio
+import hashlib
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Protocol
+from uuid import UUID
+
+from sqlalchemy import text
+
+from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
+from finintel.db.session import Database
+from finintel.secret_store.crypto import CredentialDecryptionError
+
+
+class Verdict(StrEnum):
+    VALID = "VALID"
+    EXPIRED = "EXPIRED"
+    UNKNOWN = "UNKNOWN"
+    PERMISSION_DENIED = "PERMISSION_DENIED"
+
+
+class IdentityAdapter(Protocol):
+    async def verify(self, platform: Platform, storage_state: bytes) -> Verdict: ...
+
+
+class SessionBlocked(RuntimeError):
+    """只携带安全状态码，禁止透传平台错误与凭据。"""
+
+    @property
+    def requires_scan(self) -> bool:
+        return str(self) in {"MISSING", "UNREADABLE", "EXPIRED", "REVOKED"}
+
+
+@dataclass(frozen=True, slots=True)
+class SessionLease:
+    platform: Platform
+    credential_id: UUID
+    digest: bytes = field(repr=False)
+    issued: float
+    deadline: float
+
+    def matches(self, record: ActiveCredential, now: float) -> bool:
+        return (
+            self.issued <= now < self.deadline
+            and self.platform == record.platform
+            and self.credential_id == record.id
+            and record.state == "VALID"
+            and self.digest == hashlib.sha256(record.ciphertext).digest()
+        )
+
+
+async def installation_id(database: Database) -> str:
+    """安装标识随数据库备份，轮换密钥和容器重建均不改变它。"""
+    async with database.session() as session, session.begin():
+        await session.execute(
+            text("""
+            INSERT INTO finintel.settings(key, value)
+            VALUES ('installation.id', jsonb_build_object('uuid',gen_random_uuid()))
+            ON CONFLICT (key) DO NOTHING
+        """)
+        )
+        value = await session.scalar(
+            text("""
+            SELECT value ->> 'uuid' FROM finintel.settings WHERE key='installation.id'
+        """)
+        )
+        return str(UUID(str(value)))
+
+
+class PlatformSessions:
+    def __init__(
+        self,
+        store: PlatformCredentialStore,
+        adapter: IdentityAdapter,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        ttl: int = 60,
+    ) -> None:
+        if not 0 < ttl <= 300:
+            raise ValueError("平台租约时间超出范围")
+        self.store = store
+        self._adapter = adapter
+        self._clock = clock
+        self._ttl = ttl
+        self._locks: dict[Platform, asyncio.Lock] = {
+            "bilibili": asyncio.Lock(),
+            "douyin": asyncio.Lock(),
+        }
+        self._leases: dict[Platform, SessionLease] = {}
+
+    async def verify(self, platform: Platform, state: bytes) -> Verdict:
+        try:
+            async with asyncio.timeout(20):
+                result = await self._adapter.verify(platform, state)
+        except OSError:
+            return Verdict.UNKNOWN
+        return result if isinstance(result, Verdict) else Verdict.UNKNOWN
+
+    async def recheck_all(self) -> None:
+        async def check(platform: Platform) -> None:
+            try:
+                await self.acquire(platform, force=True)
+            except SessionBlocked:
+                # 未授权只阻塞对应平台，不能使另一平台或本地服务不可用。
+                return
+
+        await asyncio.gather(check("bilibili"), check("douyin"))
+
+    def invalidate(self, lease: SessionLease) -> None:
+        if self._leases.get(lease.platform) is lease:
+            self._leases.pop(lease.platform)
+
+    async def acquire(self, platform: Platform, *, force: bool = False) -> SessionLease:
+        async with self._locks[platform]:
+            record = await self.store.active(platform)
+            cached = self._leases.get(platform)
+            if record and cached and not force and cached.matches(record, self._clock()):
+                return cached
+            self._leases.pop(platform, None)
+            if record is None:
+                raise SessionBlocked("MISSING")
+            if record.state in {"REVOKED", "EXPIRED"}:
+                raise SessionBlocked(record.state)
+            try:
+                state = self.store.decrypt(record)
+            except CredentialDecryptionError:
+                if not await self.store.record_check(record, "UNREADABLE"):
+                    raise SessionBlocked("STALE") from None
+                raise SessionBlocked("UNREADABLE") from None
+            verdict = await self.verify(platform, state)
+            if not await self.store.record_check(
+                record,
+                "VALID"
+                if verdict is Verdict.VALID
+                else "EXPIRED"
+                if verdict is Verdict.EXPIRED
+                else "UNKNOWN",
+            ):
+                raise SessionBlocked("STALE")
+            if verdict is not Verdict.VALID:
+                raise SessionBlocked(verdict.value)
+            now = self._clock()
+            lease = SessionLease(
+                platform,
+                record.id,
+                hashlib.sha256(record.ciphertext).digest(),
+                now,
+                now + self._ttl,
+            )
+            self._leases[platform] = lease
+            return lease
+
+    async def request[T](
+        self, platform: Platform, lease: SessionLease, operation: Callable[[bytes], Awaitable[T]]
+    ) -> T:
+        """每次外发前核验当前凭证，数据库事务结束后才交给平台适配器。"""
+        record = await self.store.active(platform)
+        if (
+            self._leases.get(platform) is not lease
+            or record is None
+            or not lease.matches(record, self._clock())
+        ):
+            raise SessionBlocked("STALE")
+        try:
+            state = self.store.decrypt(record)
+        except CredentialDecryptionError:
+            self.invalidate(lease)
+            raise SessionBlocked("UNREADABLE") from None
+        try:
+            return await operation(state)
+        except SessionBlocked:
+            self.invalidate(lease)
+            raise

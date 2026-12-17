@@ -1,6 +1,7 @@
 """Collector 专用凭证存储。平台复验由调用者在事务外完成。"""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -23,6 +24,8 @@ class ActiveCredential:
     id: UUID
     key_id: str = field(repr=False)
     ciphertext: bytes = field(repr=False)
+    state: str
+    checked_at: datetime | None
 
 
 class PlatformCredentialStore:
@@ -41,7 +44,8 @@ class PlatformCredentialStore:
             row = (
                 await session.execute(
                     text("""
-                    SELECT id, key_id, ciphertext FROM finintel.platform_credentials
+                    SELECT id, key_id, ciphertext, state, checked_at
+                    FROM finintel.platform_credentials
                     WHERE platform = :platform AND revoked_at IS NULL
                 """),
                     {"platform": platform},
@@ -49,13 +53,79 @@ class PlatformCredentialStore:
             ).one_or_none()
         if row is None:
             return None
-        return ActiveCredential(platform, row.id, row.key_id, row.ciphertext)
+        return ActiveCredential(
+            platform, row.id, row.key_id, row.ciphertext, row.state, row.checked_at
+        )
 
     def decrypt(self, credential: ActiveCredential) -> bytes:
         envelope = EncryptedSecret.from_storage(credential.ciphertext)
         if envelope.key_id != credential.key_id:
             raise CredentialDecryptionError("凭证密钥标识不一致")
         return self._cipher.open(envelope, self._context(credential.id))
+
+    async def record_check(
+        self,
+        expected: ActiveCredential,
+        state: Literal["VALID", "EXPIRED", "UNREADABLE", "UNKNOWN"],
+    ) -> bool:
+        """迟到复验不能覆盖已撤销、已更新或另一轮已确认的状态。"""
+        async with self._database.session() as session, session.begin():
+            return (
+                await session.scalar(
+                    text("""
+                    UPDATE finintel.platform_credentials
+                    SET state=:state, checked_at=clock_timestamp()
+                    WHERE id=:id AND platform=:platform AND revoked_at IS NULL
+                      AND ciphertext=:expected AND checked_at IS NOT DISTINCT FROM :checked
+                    RETURNING id
+                """),
+                    {
+                        "id": expected.id,
+                        "platform": expected.platform,
+                        "state": state,
+                        "expected": expected.ciphertext,
+                        "checked": expected.checked_at,
+                    },
+                )
+                is not None
+            )
+
+    async def commit_auth(
+        self,
+        platform: Platform,
+        expected: ActiveCredential | None,
+        *,
+        scan_id: UUID | None = None,
+        verified_state: bytes | None = None,
+    ) -> bool:
+        """确认复验过的扫码结果，或在未提供扫码参数时撤销本地授权。"""
+        if expected and expected.platform != platform:
+            raise ValueError("凭证平台不匹配")
+        if (scan_id is None) != (verified_state is None) or verified_state == b"":
+            raise ValueError("扫码会话与复验结果必须同时提供")
+        record_id = expected.id if expected else None
+        envelope = None
+        if verified_state:
+            record_id = record_id or uuid4()
+            envelope = self._cipher.seal(verified_state, self._context(record_id))
+        async with self._database.session() as db, db.begin():
+            return (
+                await db.scalar(
+                    text("""
+                SELECT finintel.commit_platform_auth(
+                    :platform,:scan,:id,:old,:new,:key)
+            """),
+                    {
+                        "platform": platform,
+                        "scan": scan_id,
+                        "id": record_id,
+                        "old": expected.ciphertext if expected else None,
+                        "new": envelope.to_storage() if envelope else None,
+                        "key": envelope.key_id if envelope else None,
+                    },
+                )
+                is True
+            )
 
     async def save_verified(
         self, platform: Platform, storage_state: bytes, *, expected: ActiveCredential | None

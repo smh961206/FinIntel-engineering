@@ -37,6 +37,11 @@
 | `room_id` | `text` | B站标准直播间号，非 B站为空；不是会话 ID |
 | `platform_user_id` | `text` | 抖音数字主播 UID，非抖音为空；直播状态轮询键 |
 | `web_rid` | `text` | 抖音长期直播标识，非抖音为空 |
+| `room_binding_state` | `text NOT NULL DEFAULT 'UNRESOLVED'` | 长期绑定状态 |
+| `room_id_source` | `text` | 自动解析来源 |
+| `room_checked_at` | `timestamptz` | 最近检查时间 |
+| `room_error_code` | `text` | 脱敏错误码 |
+| `room_binding_revision` | `bigint NOT NULL DEFAULT 0` | 防止旧结果覆盖新版本 |
 | `live_enabled` | `boolean NOT NULL DEFAULT false` | 指定直播监控平台 |
 | `publication_enabled` | `boolean NOT NULL DEFAULT true` | 作品监控 |
 | `profile` | `jsonb NOT NULL DEFAULT '{}'` | 脱敏平台资料 |
@@ -49,10 +54,7 @@
 - `UNIQUE (id,platform)`
 - `CHECK (platform = 'douyin' OR platform_user_id IS NULL)`
 
-> ADR-025/M1-01 取代人工绑定、B站短号和通用 `room_id` 语义。正式实现须新增
-> `platform_user_id`、`web_rid`、绑定状态、来源、最近检查时间和 CAS 版本；B站
-> `room_id` 与抖音 UID/`web_rid` 分行互斥。上述字段须通过后续 Alembic 增量加入，
-> 本数据字典在真实迁移和测试完成前不得宣称已实现。
+ADR-039 的 `m101_0002` 已在临时 PG17 验证 B站与抖音字段互斥，不接受人工房间号。
 
 ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按数字 UID 查询
 `LIVE/OFFLINE/UNKNOWN`。未开播时 `web_rid` 可空；只有开播后当次
@@ -69,6 +71,8 @@ ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按
 | `credential_id` | `uuid REFERENCES platform_credentials(id)` | 成功凭证 |
 | `error_code` | `text` | 脱敏异常 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
+
+部分唯一索引 `uq_auth_active_platform` 限制每个平台最多一条 pending 或 scanned。
 
 ## monitor_cursors — 监控锚点及上次成功状态
 | 字段 | SQL 类型及约束 | 语义 |
