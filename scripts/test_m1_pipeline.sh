@@ -37,8 +37,9 @@ export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/fin
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
 # 仅故障注入到刚创建的测试容器，复用临时 PG 的网络命名空间和一次性账号。
-if [[ "${1:-}" == "--container-restart" || "${1:-}" == "--storage-check" || "${1:-}" == "--concurrent-check" ]]; then
+if [[ "${1:-}" == "--container-restart" || "${1:-}" == "--storage-check" || "${1:-}" == "--capacity-check" || "${1:-}" == "--concurrent-check" ]]; then
   entry=container_restart.py
+  if [[ "$1" == "--capacity-check" ]]; then entry=container_capacity.py; fi
   capacity=32m
   if [[ "$1" == "--concurrent-check" ]]; then
     entry=container_concurrent.py

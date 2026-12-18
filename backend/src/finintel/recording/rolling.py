@@ -31,12 +31,15 @@ class RollingPolicy:
         if self.reserve_bytes < 0 or self.max_spool_bytes <= 0 or not 0 <= self.readrate <= 100:
             raise ValueError("磁盘保护或合成回放参数无效")
 
-    def admit(self, root: Path, size: int) -> None:
+    @staticmethod
+    def startup_bytes(size: int) -> int:
+        return 4 * size
+
+    def admit(self, root: Path, size: int, *, reserved: int = 0, floor: int = 0) -> None:
         # 输入已知，先按多路输出保守估算；不可视作文件系统配额。
-        if (
-            size > self.max_spool_bytes
-            or shutil.disk_usage(root).free < self.reserve_bytes + 4 * size
-        ):
+        if size > self.max_spool_bytes or shutil.disk_usage(root).free < max(
+            self.reserve_bytes, floor
+        ) + reserved + self.startup_bytes(size):
             raise StoragePressure("录制空间不足，未启动 FFmpeg")
 
     def check(self, folder: Path) -> None:

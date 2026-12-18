@@ -11,6 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from .capacity import reserve_capacity
 from .lease import LeaseConflict, LeaseStore, Ticket, Video
 from .rolling import RollingIndex, RollingPolicy, publish_manifest, sealed_digest
 from .session import Gap, Session
@@ -186,10 +187,11 @@ class RecorderSupervisor:
         if start_ms < (session.last_end_ms or 0) or (session.last_end_ms is None and start_ms):
             raise ValueError("无效会话偏移")
         starting = session.begin_run(resume=resume)
-        await asyncio.to_thread(
-            self.policy.admit, self.root, len(source) if isinstance(source, bytes) else 32 * 1024**2
-        )
-        with _claim(self.root, creator_id) as (fd, lock_id):
+        size = len(source) if isinstance(source, bytes) else 32 * 1024**2
+        with (
+            await reserve_capacity(self.root, self.policy, size) as capacity,
+            _claim(self.root, creator_id) as (fd, lock_id),
+        ):
             ticket = await self.store.acquire(
                 creator_id,
                 session.session_id,
@@ -212,7 +214,9 @@ class RecorderSupervisor:
                     before_feed = await before_start(ticket)
                 folder.mkdir(mode=0o700)
                 index = RollingIndex(folder, ticket, start_ms)
-                await self._record(fd, folder, ticket, source, index, before_feed)
+                await self._record(
+                    (fd, capacity.fileno()), folder, ticket, source, index, before_feed
+                )
                 await asyncio.to_thread(self.policy.check, folder)
                 # 短片可能在首次周期心跳前结束，写最终清单前先复核并续租。
                 await self.store.update(ticket, {})
@@ -278,7 +282,7 @@ class RecorderSupervisor:
 
     async def _record(
         self,
-        fd: int,
+        fds: tuple[int, int],
         folder: Path,
         ticket: Ticket,
         source: bytes | TrialStream,
@@ -301,7 +305,7 @@ class RecorderSupervisor:
             *_output("video", "mkv", 60),
             *_output("spool", "ts", 6),
             cwd=folder,
-            pass_fds=(fd,),
+            pass_fds=fds,
             start_new_session=True,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.DEVNULL,
