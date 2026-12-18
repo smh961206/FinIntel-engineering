@@ -3997,6 +3997,20 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    workbench_release_2d84a86:
+      deployment: 2026-12-18 本机 8080 仅原子替换前端入口。/live、index-BcTVLLmY.js、hls-CYX9ichZ.js 和 index-BrmaOH7M.css 均返回 200 且与构建逐字节一致。七个主服务健康。
+      checks: >-
+        隔离快照 pnpm test --maxWorkers=2 通过 168 项，补齐快照中跨目录 handoff 客户端与生成类型后 pnpm build、pnpm lint 退出 0。
+        两份变更的浏览器验收脚本 Ruff 检查通过。发布前端源码与 2d84a86 一致。
+      real_archive: >-
+        部署后沙箱 Chrome 只读复验本机已停录场次 cfe67174，78 段有效录像合计 01:15:09，两处录制暂停估算共 00:08:21，总长 01:23:30。
+        390 和 1440 宽度页签切换与空白问答区正常，无横向溢出。自动跨过 60066 ms 分片边界，
+        在 1080599 和 4712875 ms 停播，主动跳过后分别从 1467976 和 4826768 ms 恢复解码播放。验收会话退出 200。
+      simulated_live: >-
+        使用已部署静态资源与本地合成 HLS，1280、390、320 宽度验证刷新重新请求清单、回放刷新返回直播、悬停提示与缺口恢复。
+        1440、1120、768、390、320 宽度模拟数据验证切换标签保留视频节点与阅读位置。未验证真实平台直播刷新。
+      evidence: /private/tmp/finintel-live-release.WdfRSo 下 assets.py、real.py、refresh-return.cjs 和 layout.cjs 均退出 0，临时脚本仅本机留存。
+      rollback: 无数据库迁移。将 /private/tmp/finintel-live-release.WdfRSo/previous-index.html 原子恢复为 apps/web/dist/index.html，旧入口引用 index-B6xxwPx8.js 和 index-BpwI3Miy.css。
     live_stream_reload:
       status: mock_only
       evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx]
