@@ -488,7 +488,8 @@ export interface paths {
         get: operations["getLive"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** 删除已关闭的直播记录，保留媒体和证据 */
+        delete: operations["deleteLiveRecord"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1172,7 +1173,8 @@ export interface paths {
         get: operations["getTasksItem"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** 删除终态任务记录，保留执行审计与结果 */
+        delete: operations["deleteTaskRecord"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4513,6 +4515,39 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
+    deleteLiveRecord: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description "live-revision-{revision}" */
+                "If-Match": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已从列表与详情移除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
     getLivePlayback: {
         parameters: {
             query?: never;
@@ -5978,6 +6013,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Task"];
                 };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    deleteTaskRecord: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description "task-revision-{revision}" */
+                "If-Match": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已从列表与详情移除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["HTTP400"];
             401: components["responses"]["HTTP401"];

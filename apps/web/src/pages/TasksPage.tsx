@@ -1,3 +1,4 @@
+import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailBackLink, DetailPageHeader } from "../components/DetailPageHeader";
@@ -23,7 +24,7 @@ import {
 } from "../api/tasks";
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
-import { ErrorState, ForbiddenState, RefreshWarning } from "../components/states";
+import { EmptyState, ErrorState, ForbiddenState, RefreshWarning } from "../components/states";
 import { taskStateLabels, TaskStatusBadge, terminalTaskStates } from "../components/taskStatus";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -287,19 +288,22 @@ function TaskListPage() {
               {matches.map((task) => (
                 <TaskRow key={task.id} task={task} />
               ))}
-              {!matches.length && (
-                <div className="grid justify-items-center gap-3 px-4 py-14 text-center text-sm">
-                  <h3 className="font-medium">
-                    {query ? "已加载的任务中没有匹配结果" : "当前筛选下没有任务"}
-                  </h3>
-                  {query || state ? (
+              {!matches.length && !query && !state ? (
+                <EmptyState
+                  title="暂无任务记录"
+                  description="创建任务后，可在这里查看执行进度和结果。"
+                />
+              ) : (
+                !matches.length && (
+                  <div className="grid justify-items-center gap-3 px-4 py-14 text-center text-sm">
+                    <h3 className="font-medium">
+                      {query ? "已加载的任务中没有匹配结果" : "当前筛选下没有任务"}
+                    </h3>
                     <Button size="compact" onClick={reset}>
                       清除筛选
                     </Button>
-                  ) : (
-                    <p className="text-secondary">新任务创建后会显示在这里。</p>
-                  )}
-                </div>
+                  </div>
+                )
               )}
             </div>
             {(tasksQuery.hasNextPage || query) && (
@@ -333,6 +337,14 @@ function TaskListPage() {
 }
 
 function TaskDetailPage({ taskId }: { taskId: string }) {
+  const [deleted, setDeleted] = useState(false);
+  return deleted ? (
+    <DetailNotFound backTo="/tasks" deleted />
+  ) : (
+    <TaskRecord taskId={taskId} onDeleted={() => setDeleted(true)} />
+  );
+}
+function TaskRecord({ taskId, onDeleted }: { taskId: string; onDeleted: () => void }) {
   const queryClient = useQueryClient();
   const { csrfToken } = useSession();
   const navigate = useNavigate();
@@ -477,6 +489,16 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
                 </div>
               </DialogContent>
             </Dialog>
+            {terminal && (
+              <DeleteRecord
+                kind="task"
+                id={task.id}
+                name={taskTitle(task.kind)}
+                revision={task.revision}
+                disabled={blocked}
+                onDeleted={onDeleted}
+              />
+            )}
           </>
         }
       >

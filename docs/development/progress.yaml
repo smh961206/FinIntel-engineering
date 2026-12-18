@@ -1733,6 +1733,15 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    history_deletion:
+      status: mock_only
+      scope: 任务和直播详情确认删除、已删除空态、失效链接及列表过滤。仅允许终态任务和无活动录制的已关闭直播。
+      evidence: [docs/adr/ADR-070.md, backend/tests/integration/test_live_pipeline.py, apps/web/src/components/DeleteRecord.test.tsx]
+      checks: >-
+        bash scripts/test_m1_pipeline.sh 临时 PostgreSQL 76 项，pytest -q tests/test_openapi_contract.py 6 项，
+        pnpm api:check、pnpm build、pnpm test --maxWorkers=1 隔离快照 147 项，
+        沙箱 Chrome 模拟接口两类记录在 320、390、1440 像素下确认删除、空态和返回列表，均退出 0。
+      limits: 未删除真实记录。无数据库迁移，回退代码后原记录重新可见，删除标记保留。
     loading_feedback:
       status: mock_only
       scope: UI-001、UI-002、UI-028、UI-031、UI-032 的前端加载体验。启动、登录、总览、博主、任务、直播、授权和验证共用等待样式。加载中保留导航与可操作区域，区分首次请求、后台刷新、翻页、提交和失败。直播资料分别加载，批量管理展示实际已处理数。

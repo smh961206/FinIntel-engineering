@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from finintel.db.models import TaskAttempt
 from finintel.db.session import Database
+from finintel.history import delete_record
 from finintel.runtime.config import RuntimeConfig
 from finintel.runtime.errors import RuntimeErrorBase
 from finintel.runtime.events import (
@@ -49,6 +50,26 @@ def build_task_router(
     auth = [Depends(require_session)]
     write_auth = [Depends(require_session), Depends(require_csrf)]
 
+    @router.delete(
+        "/tasks/{id}", operation_id="deleteTaskRecord", dependencies=write_auth, status_code=204
+    )
+    async def remove_task(
+        id: uuid.UUID, if_match: Annotated[str, Header(alias="If-Match")]
+    ) -> None:
+        await delete_record(runtime.database, "task", id, if_match)
+
+    @router.delete(
+        "/live-sessions/{session_id}",
+        operation_id="deleteLiveRecord",
+        dependencies=write_auth,
+        status_code=204,
+        tags=["live"],
+    )
+    async def remove_live(
+        session_id: uuid.UUID, if_match: Annotated[str, Header(alias="If-Match")]
+    ) -> None:
+        await delete_record(runtime.database, "live", session_id, if_match)
+
     @router.get(
         "/tasks",
         response_model=TaskPage,
@@ -77,7 +98,7 @@ def build_task_router(
         dependencies=auth,
     )
     async def get_task(id: uuid.UUID) -> TaskDTO:
-        return (await runtime.get_task(id)).dto()
+        return (await runtime.get_task(id, visible_only=True)).dto()
 
     @router.get(
         "/tasks/{id}/attempts",

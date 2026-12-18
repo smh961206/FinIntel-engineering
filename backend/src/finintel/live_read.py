@@ -22,6 +22,7 @@ from finintel.db.models import (
     ResourceRevision,
 )
 from finintel.db.session import Database
+from finintel.history import visible
 from finintel.live_documents import mount_documents
 
 
@@ -184,6 +185,7 @@ def session_query() -> Select[*tuple[Any, ...]]:
             func.coalesce(ResourceRevision.revision, 0).label("revision"),
             LiveSession.detected_at,
         )
+        .where(visible("live", LiveSession.id))
         .select_from(LiveSession)
         .outerjoin(latest, true())
         .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)

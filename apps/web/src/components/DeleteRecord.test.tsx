@@ -1,0 +1,109 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { expect, it } from "vitest";
+import { App } from "../App";
+import { taskFixture, sessionFixture } from "../test/fixtures";
+import { server } from "../test/server";
+
+const id = taskFixture.id;
+const cases = [
+  {
+    kind: "task",
+    target: "任务记录",
+    path: "tasks",
+    list: "任务中心",
+    empty: "暂无任务记录",
+    api: "tasks",
+  },
+  {
+    kind: "live",
+    target: "直播记录",
+    path: "live",
+    list: "实时直播",
+    empty: "暂无直播会话",
+    api: "live-sessions",
+  },
+] as const;
+it.each(cases)("$target 进行中不提供删除入口", async ({ kind, path, api, target }) => {
+  server.use(
+    http.get("*/api/v1/" + api + "/" + id, () =>
+      HttpResponse.json(
+        kind === "task"
+          ? { ...taskFixture, state: "RUNNING" }
+          : {
+              id,
+              creator_id: id,
+              content_id: id,
+              session_state: "ACTIVE",
+              platform_state: "LIVE",
+              recording_state: "NOT_RECORDED",
+              platform: "douyin",
+              detected_at: taskFixture.updated_at,
+              recorded_ms: 0,
+              lag_ms: null,
+              ai_state: "UNKNOWN",
+              revision: 2,
+            },
+      ),
+    ),
+  );
+  window.history.replaceState({}, "", "/" + path + "/" + id);
+  render(<App />);
+  await screen.findByText(kind === "task" ? "任务信息" : "本场未录制", {}, { timeout: 5000 });
+  expect(screen.queryByRole("button", { name: "删除" + target })).toBeNull();
+});
+
+it.each(cases)(
+  "$target 可取消删除，失败保留记录，确认成功后显示空态并返回空列表",
+  async ({ kind, target, path, list, empty, api }) => {
+    const user = userEvent.setup();
+    const url = "*/api/v1/" + api;
+    const calls: string[] = [];
+    server.use(
+      http.get(url + "/" + id, () =>
+        HttpResponse.json(
+          kind === "task"
+            ? { ...taskFixture, state: "SUCCESS", revision: 2 }
+            : {
+                id,
+                creator_id: id,
+                content_id: id,
+                session_state: "CLOSED",
+                platform_state: "OFFLINE",
+                recording_state: "NOT_RECORDED",
+                platform: "douyin",
+                detected_at: taskFixture.updated_at,
+                recorded_ms: 0,
+                lag_ms: null,
+                ai_state: "UNKNOWN",
+                revision: 2,
+              },
+        ),
+      ),
+      http.get(url, () => HttpResponse.json({ items: [], next_cursor: null })),
+      http.delete(url + "/" + id, ({ request }) => {
+        calls.push(String(request.headers.get("If-Match")));
+        if (request.headers.get("X-CSRF-Token") !== sessionFixture.csrf_token)
+          return new HttpResponse(null, { status: 403 });
+        return new HttpResponse(null, { status: calls.length === 1 ? 503 : 204 });
+      }),
+    );
+    window.history.replaceState({}, "", "/" + path + "/" + id);
+    render(<App />);
+    const trigger = await screen.findByRole("button", { name: "删除" + target }, { timeout: 5000 });
+    await user.click(trigger);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "取消" }));
+    expect(calls).toHaveLength(0);
+    await user.click(trigger);
+    const confirm = screen.getByRole("button", { name: "确认删除" });
+    await user.click(confirm);
+    expect(await screen.findByText(/删除未确认/)).toBeVisible();
+    await user.click(confirm);
+    expect(await screen.findByRole("heading", { name: target + "已删除" })).toBeVisible();
+    expect(calls).toEqual(Array(2).fill('"' + kind + '-revision-2"'));
+    await user.click(screen.getByRole("button", { name: "返回" + list }));
+    expect(await screen.findByText(empty)).toBeVisible();
+  },
+  15000,
+);

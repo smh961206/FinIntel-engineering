@@ -1,10 +1,16 @@
-import { ArrowLeft, FileSearch, VideoOff, UserRoundSearch } from "lucide-react";
+import { ArrowLeft, CircleCheck, FileSearch, VideoOff, UserRoundSearch } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLayoutStore } from "../stores/layoutStore";
 import { navigationItemForPath } from "./navigation";
 import { Button } from "./ui/button";
 
-export function DetailNotFound({ backTo }: { backTo: "/creators" | "/tasks" | "/live" }) {
+export function DetailNotFound({
+  backTo,
+  deleted = false,
+}: {
+  backTo: "/creators" | "/tasks" | "/live";
+  deleted?: boolean;
+}) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const closeTab = useLayoutStore((state) => state.closeTab);
@@ -18,12 +24,22 @@ export function DetailNotFound({ backTo }: { backTo: "/creators" | "/tasks" | "/
   return (
     <section className="surface-panel flex min-h-72 flex-col items-center justify-center px-5 py-12 text-center sm:py-16">
       <div className="flex size-14 items-center justify-center rounded-full bg-accent/10 text-accent">
-        <Icon aria-hidden className="size-7" strokeWidth={1.75} />
+        {deleted ? (
+          <CircleCheck aria-hidden className="size-7" strokeWidth={1.75} />
+        ) : (
+          <Icon aria-hidden className="size-7" strokeWidth={1.75} />
+        )}
       </div>
       <div role="status">
-        <h1 className="mt-4 text-xl font-semibold text-ink">{title}</h1>
+        <h1 className="mt-4 text-xl font-semibold text-ink">
+          {deleted ? (backTo === "/tasks" ? "任务记录已删除" : "直播记录已删除") : title}
+        </h1>
         <p className="mt-2 text-sm leading-6 text-secondary text-pretty">
-          链接可能已失效，请返回列表查找。
+          {deleted
+            ? backTo === "/tasks"
+              ? "执行历史和任务结果已保留。"
+              : "录像、逐字稿和时间轴已保留。"
+            : "链接可能已失效，请返回列表查找。"}
         </p>
       </div>
       <Button

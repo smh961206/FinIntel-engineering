@@ -42,6 +42,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
+from finintel.history import visible
 from finintel.runtime.config import RuntimeConfig, RuntimeLimits
 from finintel.runtime.errors import (
     AttemptNotFound,
@@ -390,9 +391,15 @@ class TaskRuntime:
             await uow.commit()
             return TaskView(task=task, attempt_no=0)
 
-    async def get_task(self, task_id: uuid.UUID) -> TaskView:
+    async def get_task(self, task_id: uuid.UUID, *, visible_only: bool = False) -> TaskView:
         async with UnitOfWork(self.database.session_factory) as uow:
-            task = await uow.session.get(Task, task_id)
+            task = (
+                await uow.session.scalar(
+                    select(Task).where(Task.id == task_id, visible("task", Task.id))
+                )
+                if visible_only
+                else await uow.session.get(Task, task_id)
+            )
             if task is None:
                 raise TaskNotFound(f"task does not exist: {task_id}")
             attempt_no = await self._latest_attempt_no(uow.session, task_id)
@@ -409,7 +416,7 @@ class TaskRuntime:
         if not 1 <= limit <= 100:
             raise ValueError("task limit must be between 1 and 100")
         async with UnitOfWork(self.database.session_factory) as uow:
-            query = select(Task)
+            query = select(Task).where(visible("task", Task.id))
             if state is not None:
                 query = query.where(Task.state == state.value)
             if cursor is not None:
@@ -452,7 +459,12 @@ class TaskRuntime:
             raise ValueError("attempt limit must be between 1 and 100")
         after = int(cursor) if cursor is not None else None
         async with UnitOfWork(self.database.session_factory) as uow:
-            if await uow.session.scalar(select(Task.id).where(Task.id == task_id)) is None:
+            if (
+                await uow.session.scalar(
+                    select(Task.id).where(Task.id == task_id, visible("task", Task.id))
+                )
+                is None
+            ):
                 raise TaskNotFound(f"task does not exist: {task_id}")
             query = select(TaskAttempt).where(TaskAttempt.task_id == task_id)
             if after is not None:

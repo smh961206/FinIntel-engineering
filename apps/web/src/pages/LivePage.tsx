@@ -17,6 +17,7 @@ import { Link, useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import { getLive, getPlayback, getTimeline, getTranscript, listLive } from "../api/live";
 import { isProblemError } from "../api/client";
+import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
@@ -190,6 +191,14 @@ function Documents({ session }: { session: Session }) {
 }
 
 function Detail({ id }: { id: string }) {
+  const [deleted, setDeleted] = useState(false);
+  return deleted ? (
+    <DetailNotFound backTo="/live" deleted />
+  ) : (
+    <LiveRecord id={id} onDeleted={() => setDeleted(true)} />
+  );
+}
+function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const monitors = useLiveMonitors();
   const detail = useQuery({
     queryKey: ["live", "detail", id],
@@ -216,7 +225,24 @@ function Detail({ id }: { id: string }) {
         backTo="/live"
         title="直播详情"
         status={session && <SessionBadge state={session.session_state} />}
-        actions={session && <StopRecording key={session.id} session={session} />}
+        actions={
+          session &&
+          (session.session_state === "CLOSED" &&
+          !["STARTING", "RECORDING", "RECONNECT_WAIT", "STOPPING"].includes(
+            session.recording_state,
+          ) ? (
+            <DeleteRecord
+              kind="live"
+              id={session.id}
+              name={(name ?? "直播场次") + " · " + platform[session.platform]}
+              revision={session.revision}
+              disabled={detail.isError}
+              onDeleted={onDeleted}
+            />
+          ) : (
+            <StopRecording key={session.id} session={session} />
+          ))
+        }
       />
       {detail.isPending && <DetailSkeleton layout="live" label="正在读取直播详情" />}
       {detail.isError && (
@@ -524,7 +550,11 @@ export function LivePage() {
           实时更新中断，已加载内容仍可查看。正在尝试恢复…
         </p>
       )}
-      {sessionId ? <Detail id={sessionId} /> : <Directory value={filters} update={setFilters} />}
+      {sessionId ? (
+        <Detail key={sessionId} id={sessionId} />
+      ) : (
+        <Directory value={filters} update={setFilters} />
+      )}
     </section>
   );
 }

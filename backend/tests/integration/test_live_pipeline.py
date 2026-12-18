@@ -409,6 +409,64 @@ async def _rolling(root: Path, source: bytes) -> None:
         await database.dispose()
 
 
+def test_delete_history() -> None:
+    asyncio.run(_delete_history())
+
+
+async def _delete_history() -> None:
+    from finintel.runtime.api import build_task_router
+    from finintel.runtime.service import TaskRuntime
+
+    async def allow() -> None:
+        pass
+
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, sid = await create_live(database)
+        config = load_runtime_config(ROOT)
+        runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
+        app = FastAPI()
+        app.include_router(build_task_router(runtime, require_session=allow, require_csrf=allow))
+        app.include_router(build_live_router(database, allow))
+        async with database.session() as db, db.begin():
+            db.add(Task(id=sid, kind="runtime.fake", state="RUNNING", idempotency_key=str(sid)))
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://fixture"
+        ) as client:
+            for path, kind in [("/tasks", "task"), ("/live-sessions", "live")]:
+                url = f"{path}/{sid}"
+                headers = {"If-Match": f'"{kind}-revision-0"'}
+                assert (await client.delete(url)).status_code == 422
+                assert (await client.delete(url, headers=headers)).status_code == 409
+                async with database.session() as db, db.begin():
+                    if kind == "task":
+                        task = await db.get(Task, sid)
+                        assert task
+                        task.state = "SUCCESS"
+                    else:
+                        live = await db.get(LiveSession, sid)
+                        assert live
+                        live.state = "CLOSED"
+                        live.ended_at = datetime.now(UTC)
+                assert (await client.delete(url, headers={"If-Match": "stale"})).status_code == 412
+                assert (await client.get(url)).status_code == 200
+                for _ in range(2):
+                    assert (await client.delete(url, headers=headers)).status_code == 204
+                assert str(sid) not in [r["id"] for r in (await client.get(path)).json()["items"]]
+                if kind == "live":
+                    assert (await client.get(url)).status_code == 404
+                else:
+                    from finintel.runtime.errors import TaskNotFound
+
+                    with pytest.raises(TaskNotFound):
+                        await runtime.get_task(sid, visible_only=True)
+                    assert (await runtime.get_task(sid)).task.state == "SUCCESS"
+        async with database.session() as db:
+            assert await db.get(LiveSession, sid)
+    finally:
+        await database.dispose()
+
+
 def test_live_progress_excludes_previous_offset_and_stalls() -> None:
     asyncio.run(_progress())
 

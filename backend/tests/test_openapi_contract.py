@@ -89,6 +89,8 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations() -> Non
     expected = {
         ("/tasks", "get"): ("listTasks", "200"),
         ("/tasks/{id}", "get"): ("getTasksItem", "200"),
+        ("/tasks/{id}", "delete"): ("deleteTaskRecord", "204"),
+        ("/live-sessions/{session_id}", "delete"): ("deleteLiveRecord", "204"),
         ("/tasks/{id}/attempts", "get"): ("listAttempts", "200"),
         ("/tasks/{id}/pause", "post"): ("pauseTask", "200"),
         ("/tasks/{id}/resume", "post"): ("resumeTask", "200"),
