@@ -3790,6 +3790,13 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    auto_record:
+      priority: P0
+      status: in_progress
+      scope: ADR-074，B 站和抖音按监控开关每场自动录制，零付费，不开启转写。
+      evidence: docs/development/M1-02/auto-record.md
+      checks: 165 项单测、25 项临时 PG17 测试、离线 Chrome、Ruff、mypy 和 8080 部署核验退出 0。
+      next: 等待真实开播核验自动首录、自然下播、跨场和有界重连。抖音当前无启用监控的账号。
     recording_reconnect:
       status: mock_only
       scope: ADR-072，同场暂时核验异常和过期观测恢复，停录原因、重连次数及页面提醒。

@@ -307,6 +307,13 @@ def load_effective_settings(
         raise ConfigLoadError("config_dir values disagree between loader and environment")
     overlay = business_overlay(database_rows)
     effective = _apply_overrides(defaults, env, overlay)
+    if effective.runtime.mode == "auto_record" and (
+        role is not Role.COLLECTOR
+        or env.mode != "auto_record"
+        or env.capture_enabled is not True
+        or any(k.startswith("BILI_") and v for k, v in active_environment.items())
+    ):
+        raise ConfigLoadError("常态录制仅允许采集器显式启用，禁止混用单场配置")
     if effective.runtime.mode == "bili_trial" and (
         role is not Role.COLLECTOR
         or env.mode != "bili_trial"

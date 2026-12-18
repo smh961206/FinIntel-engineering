@@ -115,5 +115,6 @@ python -m pytest -q --tb=short -m integration \
   tests/integration/test_correction_schedule.py \
   tests/integration/test_entity_bridge.py \
   tests/integration/test_manual_recording_stop.py \
+  tests/integration/test_auto_record.py \
   tests/integration/test_bili_start.py \
   tests/integration/test_entity_revision.py

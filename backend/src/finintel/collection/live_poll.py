@@ -70,7 +70,7 @@ class LivePoll:
         self.reservation = reservation
         self.on_live = on_live
         self.background = background
-        self.capture: asyncio.Task[None] | None = None
+        self.captures: dict[UUID, asyncio.Task[None]] = {}
         self.confirmed: dict[UUID, tuple[int, str]] = {}
 
     async def current(self, target: Account) -> None:
@@ -155,10 +155,10 @@ class LivePoll:
         session_id = await self.save(a, result, reason, delay, verified=verified, started=started)
         if session_id and self.on_live and verified:
             if self.background:
-                if self.capture is None or self.capture.done():
-                    self.capture = self.background.create_task(
-                        self._capture(a, verified[0], session_id)
-                    )
+                if session_id not in self.captures:
+                    task = self.background.create_task(self._capture(a, verified[0], session_id))
+                    self.captures[session_id] = task
+                    task.add_done_callback(lambda _: self.captures.pop(session_id, None))
             else:
                 await self._capture(a, verified[0], session_id)
 
@@ -168,6 +168,12 @@ class LivePoll:
             await self.on_live(a, lease, session_id)
         except Limited as exc:
             await self.save(a, Observation(), "LIMITED", exc.delay)
+        except VerificationStopped:
+            await self.save(a, Observation(), "VERIFY", None)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "录制调度失败 session=%s type=%s", session_id, type(exc).__name__
+            )
 
     async def save(
         self,
@@ -325,6 +331,7 @@ class LivePoll:
                 cursor.last_success_at = None
             cursor.cursor_data = {
                 **session_data,
+                "provider_room_id": result.provider_room_id,
                 "revision": revision,
                 "checked": now.isoformat(),
                 "last_known": last,

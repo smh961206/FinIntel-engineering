@@ -48,7 +48,8 @@ async def _target(
             Creator.archived_at.is_(None),
             PlatformAccount.id == binding.account_id,
             PlatformAccount.external_uid == binding.mid,
-            PlatformAccount.platform == "bilibili",
+            PlatformAccount.platform == binding.platform,
+            PlatformAccount.archived_at.is_(None),
             PlatformAccount.live_enabled.is_(True),
             PlatformAccount.room_binding_state == "VERIFIED",
             # 持续进流时作品开关也会递增版本。归属、房间、会话和租约仍逐项校验。
@@ -57,7 +58,14 @@ async def _target(
                 if feeding and ticket.trial and not final
                 else (PlatformAccount.room_binding_revision == binding.revision,)
             ),
-            PlatformAccount.room_id == binding.room_id,
+            *(
+                (
+                    PlatformAccount.web_rid == binding.room_id,
+                    LiveSession.external_session_key == binding.provider_room_id,
+                )
+                if binding.platform == "douyin"
+                else (PlatformAccount.room_id == binding.room_id,)
+            ),
             LiveSession.id == ticket.session_id,
             LiveSession.room_id == binding.room_id,
             LiveSession.platform_state == "LIVE",
@@ -106,9 +114,9 @@ async def _target(
 
 async def _require_current(sessions: PlatformSessions, previous: BiliPoll) -> ActiveCredential:
     lease = previous.lease
-    if not lease or lease.platform != "bilibili":
+    if not lease or not previous.binding or lease.platform != previous.binding.platform:
         raise PreflightBlocked("LEASE_STALE")
-    record = await sessions.store.active("bilibili")
+    record = await sessions.store.active(lease.platform)
     if not record or not sessions.current(lease, record):
         raise PreflightBlocked("LEASE_STALE")
 

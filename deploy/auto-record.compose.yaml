@@ -1,0 +1,10 @@
+# ADR-074。叠加在 auth.compose.yaml 之后，仅作用于已开启直播监控的账号。
+services:
+  collector:
+    environment:
+      FININTEL_MODE: auto_record
+      FININTEL_CAPTURE_ENABLED: "true"
+      FININTEL_PAID_CALLS_ENABLED: "false"
+  auth-egress:
+    environment:
+      FININTEL_MODE: auto_record

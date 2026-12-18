@@ -1,4 +1,4 @@
-"""ADR-064、065 指定场次的短试录、持续录制与有界重连。"""
+"""双平台单场录制及有界重连，兼容 ADR-064、065 试录。"""
 
 import asyncio
 import logging
@@ -11,14 +11,16 @@ from uuid import UUID
 from sqlalchemy import select
 
 from finintel.auth.bili_media import MAX_RECONNECTS, MEDIA_DENIED, MEDIA_OK, media_host
+from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
-from finintel.auth.poll_errors import Limited
+from finintel.auth.poll_errors import Limited, VerificationStopped
 from finintel.collection.rooms import Observation
 from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
 
 from .bili import BiliBinding, BiliPoll, _parse
 from .candidates import _entries, _expiry
+from .douyin import douyin_flv
 from .lease import PgLeaseStore, Ticket
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .rolling import RollingPolicy
@@ -112,12 +114,18 @@ class BiliTrial:
         socket: Path,
         *,
         direct: bool = False,
+        platform: Platform = "bilibili",
+        provider_room_id: str | None = None,
         continue_from: UUID | None = None,
         reviewed_run: UUID | None = None,
         rejected_preflight: UUID | None = None,
     ):
         if direct and (continue_from or rejected_preflight):
             raise ValueError("持续首录不能复用旧运行")
+        self.platform = platform
+        self.provider_room_id = provider_room_id
+        if platform == "douyin" and (not direct or not provider_room_id):
+            raise ValueError("抖音持续录制需绑定本场标识")
         self.continuous = direct or continue_from is not None
         self.disconnected_at: datetime | None = None
         self.original: tuple[BiliBinding, UUID, bytes] | None = None
@@ -144,6 +152,7 @@ class BiliTrial:
             return bool(
                 cursor
                 and cursor.state == "LIVE"
+                and cursor.cursor_data.get("provider_room_id") == self.provider_room_id
                 and cursor.cursor_data.get("session_id") == str(self.scope)
                 and cursor.cursor_data.get("revision") == binding.revision
                 and cursor.last_success_at
@@ -158,21 +167,29 @@ class BiliTrial:
             )
 
     async def __call__(self, a: PlatformAccount, lease: SessionLease, session_id: UUID) -> None:
+        room = a.web_rid if self.platform == "douyin" else a.room_id
         if (
             self.used
-            or a.platform != "bilibili"
-            or not a.room_id
-            or lease.platform != "bilibili"
+            or a.platform != self.platform
+            or not room
+            or lease.platform != self.platform
             or session_id != self.scope
         ):
             return
         self.used = True
-        room = a.room_id
         now = datetime.now(UTC)
-        binding = BiliBinding(a.id, a.creator_id, a.external_uid, room, a.room_binding_revision)
+        binding = BiliBinding(
+            a.id,
+            a.creator_id,
+            a.external_uid,
+            room,
+            a.room_binding_revision,
+            self.platform,
+            self.provider_room_id,
+        )
         previous = BiliPoll(
             now,
-            Observation("LIVE", binding=room),
+            Observation("LIVE", self.provider_room_id, binding=room),
             binding=binding,
             lease=lease,
         )
@@ -193,7 +210,7 @@ class BiliTrial:
         async def ongoing() -> None:
             nonlocal previous
             # 仅续期同一份授权，重新扫码或更换账号均终止。
-            current = await self.sessions.acquire("bilibili")
+            current = await self.sessions.acquire(self.platform)
             if current.credential_id != lease.credential_id or current.digest != lease.digest:
                 raise PreflightBlocked("LEASE_STALE")
             previous = replace(previous, lease=current)
@@ -209,6 +226,10 @@ class BiliTrial:
                 if (
                     not cursor
                     or cursor.cursor_data.get("session_id") != str(session_id)
+                    or (
+                        cursor.state == "LIVE"
+                        and cursor.cursor_data.get("provider_room_id") != self.provider_room_id
+                    )
                     or cursor.cursor_data.get("revision") != binding.revision
                     or cursor.cursor_data.get("reason") in ("AUTH", "BINDING", "VERIFY", "PAUSED")
                 ):
@@ -227,8 +248,14 @@ class BiliTrial:
                 async def refresh(state: bytes) -> dict[str, object]:
                     return await self.read(room, state)
 
-                payload = await self.sessions.request("bilibili", lease, refresh, guard=guard)
-                url = signed_flv(payload, a.external_uid, room)
+                payload = await self.sessions.request(self.platform, lease, refresh, guard=guard)
+                if self.platform == "douyin":
+                    assert self.provider_room_id
+                    url = douyin_flv(payload, a.external_uid, self.provider_room_id, room)
+                else:
+                    if payload.get("code") in (-412, -509):
+                        raise Limited()
+                    url = signed_flv(payload, a.external_uid, room)
                 await guard()
                 await store.update(ticket, {"media_requested": True})
                 await guard()
@@ -318,18 +345,18 @@ class BiliTrial:
                     start_ms=start,
                     before_start=prepare,
                 )
-            log.warning("B站试录已封存 segments=%d", len(result.videos))
+            log.warning("录制已封存 segments=%d", len(result.videos))
             if continuous and disconnected and self.restarts < MAX_RECONNECTS:
                 self.restarts += 1
                 self.reviewed_run = None
                 self.continue_from = result.run_id
                 self.used = False
-        except Limited:
+        except (Limited, VerificationStopped):
             raise
         except PreflightBlocked as exc:
-            log.warning("B站试录拒绝 %s", exc.args[0])
+            log.warning("录制拒绝 %s", exc.args[0])
         except Exception as exc:
-            log.warning("B站试录停止 %s", type(exc).__name__)
+            log.warning("录制停止 %s", type(exc).__name__)
         finally:
             if writer:
                 writer.close()

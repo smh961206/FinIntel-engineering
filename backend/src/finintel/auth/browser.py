@@ -660,6 +660,13 @@ class BrowserAdapter:
             "bilibili", state, "https://api.live.bilibili.com/room/v1/Room/get_info?room_id=" + room
         )
 
+    async def douyin_enter(self, room: str, state: bytes) -> Document:
+        from finintel.auth.douyin_session import ENTER
+
+        if not decimal_id(room):
+            raise ValueError("无效抖音直播间")
+        return await self.douyin.read(state, "https://live.douyin.com/" + room, ENTER)
+
     async def douyin_status(self, uid: str, state: bytes) -> Document:
         if not decimal_id(uid):
             raise ValueError("无效 UID")

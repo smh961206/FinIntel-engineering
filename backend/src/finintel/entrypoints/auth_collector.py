@@ -23,6 +23,7 @@ from finintel.auth.egress import Resolver
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_poll import LivePoll
 from finintel.config.models import Role
+from finintel.recording.automatic import AutoRecorder
 from finintel.recording.bili_trial import BiliTrial
 from finintel.runtime.bootstrap import require_recovery_marker
 
@@ -108,14 +109,42 @@ async def authorization_service(
                                             if (rejected := os.getenv("BILI_REJECTED_PREFLIGHT"))
                                             else None,
                                         )
+                                    automatic = runtime.settings.runtime.mode == "auto_record"
+                                    # 延续部署前已有的验收编号，不作为取流许可或录制筛选条件。
+                                    if (
+                                        automatic
+                                        and platform == "bilibili"
+                                        and (reserved := os.getenv("AUTO_RECORD_RESERVED_ID"))
+                                    ):
+                                        reservation = NextBili(
+                                            UUID(os.environ["AUTO_RECORD_AFTER"]),
+                                            UUID(reserved),
+                                            int(os.environ["AUTO_RECORD_REVISION"]),
+                                        )
+                                    recorder = (
+                                        AutoRecorder(
+                                            runtime.database,
+                                            server.sessions,
+                                            adapter.play_status
+                                            if platform == "bilibili"
+                                            else adapter.douyin_enter,
+                                            runtime.settings.deployment.media_dir,
+                                            intercept.with_name(platform + ".sock"),
+                                            platform,
+                                        )
+                                        if automatic
+                                        else None
+                                    )
                                     poller = LivePoll(
                                         runtime.database,
                                         server.sessions,
                                         adapter,
                                         platform,
-                                        on_live=trial,
+                                        on_live=recorder or trial,
                                         reservation=reservation,
-                                        background=group if trial and trial.continuous else None,
+                                        background=group
+                                        if automatic or (trial and trial.continuous)
+                                        else None,
                                     )
                                     workers.append(group.create_task(poller.run()))
                             try:

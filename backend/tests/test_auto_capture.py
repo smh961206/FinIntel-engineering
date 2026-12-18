@@ -1,0 +1,106 @@
+"""双平台自动录制的开关、房间归属和媒体边界。"""
+
+import asyncio
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
+
+import pytest
+
+from finintel.auth.bili_media import media_host
+from finintel.auth.platform_sessions import SessionLease
+from finintel.collection.live_poll import LivePoll
+from finintel.collection.rooms import Observation
+from finintel.config.loader import ConfigLoadError, load_effective_settings
+from finintel.config.models import Role
+from finintel.db.models import PlatformAccount
+from finintel.recording.douyin import douyin_flv
+from finintel.recording.preflight import PreflightBlocked
+from test_config import CONFIG_DIR, environment
+
+
+def test_auto_configuration(tmp_path: Path) -> None:
+    env = environment(tmp_path)
+    env.update(FININTEL_CAPTURE_ENABLED="true", FININTEL_MODE="auto_record")
+    with pytest.raises(ConfigLoadError):
+        load_effective_settings(role=Role.API, config_dir=CONFIG_DIR, environment=env)
+    del env["FININTEL_SESSION_KEY_FILE"], env["FININTEL_PROVIDER_KEY_FILE"]
+    env.update(
+        FININTEL_PLATFORM_KEY_FILE=str(tmp_path / "platform"),
+        FININTEL_COLLECTOR_DB_PASSWORD_FILE=str(tmp_path / "db"),
+    )
+    settings = load_effective_settings(role=Role.COLLECTOR, config_dir=CONFIG_DIR, environment=env)
+    assert settings.runtime.capture_enabled
+    assert not settings.runtime.paid_calls_enabled
+    for k, v in [
+        ("BILI_TRIAL_SESSION", str(uuid4())),
+        ("FININTEL_CAPTURE_ENABLED", "false"),
+        ("FININTEL_PAID_CALLS_ENABLED", "true"),
+    ]:
+        with pytest.raises(ConfigLoadError):
+            load_effective_settings(
+                role=Role.COLLECTOR, config_dir=CONFIG_DIR, environment={**env, k: v}
+            )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"id_str": "987"},
+        {"id": 987},
+        {"status": 4},
+        {"owner": {"sec_uid": "other"}},
+        {"owner": {"sec_uid": "fixture", "web_rid": "456"}},
+        {"is_paid": True},
+        {"stream_url": {"drm": True}},
+        {
+            "stream_url": {
+                "flv_pull_url": {"SD1": "https://pull-flv-x.douyincdn.com.invalid/live/a.flv?x=1"}
+            }
+        },
+    ],
+)
+def test_douyin_guard(change: dict[str, Any]) -> None:
+    url = "https://pull-flv-x.douyincdn.com/live/a.flv?x=1"
+    room = {
+        "status": 2,
+        "owner": {"sec_uid": "fixture"},
+        "id_str": "789",
+        "stream_url": {"flv_pull_url": {"SD1": url}},
+    }
+    payload: dict[str, object] = {"status_code": 0, "data": {"data": [room]}}
+    assert douyin_flv(payload, "fixture", "789", "123") == url
+    with pytest.raises(ValueError, match="官方 FLV"):
+        media_host(url)
+    room.update(change)
+    with pytest.raises(PreflightBlocked):
+        douyin_flv(payload, "fixture", "789", "123")
+
+
+def test_same_platform_parallel() -> None:
+    async def run() -> None:
+        sessions = Mock()
+        lease = Mock(spec=SessionLease)
+        sessions.acquire = AsyncMock(return_value=lease)
+        sessions.store.active = AsyncMock(return_value=Mock())
+        first, second = uuid4(), uuid4()
+        callback = AsyncMock()
+        async with asyncio.TaskGroup() as group:
+            poller = LivePoll(
+                Mock(), sessions, Mock(), "bilibili", background=group, on_live=callback
+            )
+            from unittest.mock import patch
+
+            with (
+                patch.object(poller, "current", AsyncMock()),
+                patch.object(poller, "observe", AsyncMock(return_value=Observation("LIVE"))),
+                patch.object(poller, "save", AsyncMock(side_effect=[first, second, first])),
+            ):
+                for _ in range(3):
+                    await poller.poll(Mock(spec=PlatformAccount))
+                assert set(poller.captures) == {first, second}
+        assert callback.await_count == 2
+        assert not poller.captures
+
+    asyncio.run(run())

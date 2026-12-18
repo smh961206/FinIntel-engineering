@@ -1,0 +1,78 @@
+"""按账号保留当前场次重连状态。跨进程排重由 PgLeaseStore 在事务内完成。"""
+
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from uuid import UUID
+
+from sqlalchemy import select
+
+from finintel.auth.platform_credentials import Platform
+from finintel.auth.platform_sessions import PlatformSessions, SessionLease
+from finintel.db.models import LiveSession, PlatformAccount, RecordingRun
+from finintel.db.session import Database
+
+from .bili_trial import BiliTrial
+
+
+class AutoRecorder:
+    def __init__(
+        self,
+        db: Database,
+        sessions: PlatformSessions,
+        read: Callable[[str, bytes], Awaitable[dict[str, object]]],
+        root: Path,
+        socket: Path,
+        platform: Platform,
+    ):
+        self.db = db
+        self.sessions = sessions
+        self.read = read
+        self.root = root
+        self.socket = socket
+        self.platform = platform
+        self.current: dict[UUID, BiliTrial] = {}
+
+    async def __call__(
+        self, account: PlatformAccount, lease: SessionLease, session_id: UUID
+    ) -> None:
+        if account.platform != self.platform or lease.platform != self.platform:
+            return
+        active = self.current.get(account.id)
+        if active and active.scope == session_id and active.used:
+            return
+        # 抖音首轮 reflow 可能刚更新绑定与版本。使用提交后的快照。
+        async with self.db.session() as db:
+            row = await db.get(PlatformAccount, account.id)
+            live = await db.get(LiveSession, session_id)
+            if (
+                not row
+                or not live
+                or live.account_id != row.id
+                or live.ended_at
+                or live.state != "ACTIVE"
+                or row.archived_at
+                or not row.live_enabled
+                or row.platform != self.platform
+                or row.room_binding_state != "VERIFIED"
+                or live.platform_state != "LIVE"
+                or live.room_id != (row.web_rid if self.platform == "douyin" else row.room_id)
+            ):
+                return
+            if not active or active.scope != session_id:
+                if await db.scalar(
+                    select(RecordingRun.id).where(RecordingRun.session_id == session_id).limit(1)
+                ):
+                    return
+                active = BiliTrial(
+                    session_id,
+                    self.db,
+                    self.sessions,
+                    self.read,
+                    self.root,
+                    self.socket,
+                    direct=True,
+                    platform=self.platform,
+                    provider_room_id=live.external_session_key,
+                )
+                self.current[account.id] = active
+        await active(row, lease, session_id)

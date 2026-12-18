@@ -415,7 +415,20 @@ async def main() -> None:
         raise RuntimeError("出口目录权限不符")
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(await serve_scan(SOCKET.with_name("scan.sock"), resolve))
-        if scope := os.getenv("BILI_TRIAL_SESSION"):
+        if os.getenv("FININTEL_MODE") == "auto_record":
+            if os.getenv("BILI_TRIAL_SESSION"):
+                raise RuntimeError("禁止混用单场录制")
+            for platform in ("bilibili", "douyin"):
+                await stack.enter_async_context(
+                    await serve_media(
+                        SOCKET.with_name(platform + ".sock"),
+                        resolve,
+                        None,
+                        continuous=True,
+                        platform=platform,
+                    )
+                )
+        elif scope := os.getenv("BILI_TRIAL_SESSION"):
             await stack.enter_async_context(
                 await serve_media(
                     SOCKET.with_name("bili.sock"),

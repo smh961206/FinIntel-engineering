@@ -1,4 +1,4 @@
-"""ADR-064、065 单场、无凭证的 B 站 FLV 出口。"""
+"""ADR-064、065 单场兼容及双平台常态无凭证 FLV 出口。"""
 
 import asyncio
 import logging
@@ -14,6 +14,7 @@ from uuid import UUID
 import h11
 
 from finintel.auth.egress import Resolver, public
+from finintel.auth.platform_credentials import Platform
 from finintel.collection.rooms import decimal_id
 
 MEDIA_OK = b"200\n"
@@ -41,12 +42,17 @@ def direct_capture(scope: UUID, env: Mapping[str, str]) -> bool:
     return True
 
 
-def media_host(url: str) -> str:
+def media_host(url: str, platform: Platform = "bilibili") -> str:
     if len(url) > 8192 or not re.fullmatch(r"https://[!-~]+", url) or any(c in url for c in "#\\"):
         raise ValueError("媒体地址不符合要求")
     parts = urlsplit(url)
+    pattern = (
+        r"[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.bilivideo\.com"
+        if platform == "bilibili"
+        else r"pull-flv-[a-z0-9-]{1,54}\.(?:douyinliving|douyincdn)\.com"
+    )
     if (
-        not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.bilivideo\.com", parts.netloc)
+        not re.fullmatch(pattern, parts.netloc)
         or not re.fullmatch(r"/[a-zA-Z0-9/_-]+\.flv", parts.path)
         or not parts.query
     ):
@@ -60,6 +66,7 @@ async def relay(
     client: asyncio.StreamWriter,
     *,
     room: str,
+    platform: Platform = "bilibili",
     continuous: bool = False,
 ) -> None:
     if not decimal_id(room) or len(room) > 32:
@@ -67,16 +74,16 @@ async def relay(
     seen: set[str] = set()
     for hop in range(MAX_REDIRECTS + 1):
         seen.add(url)
-        target = await _request(url, resolve, client, room, continuous)
+        target = await _request(url, resolve, client, room, continuous, platform)
         if target is None:
             return
         if target in seen or hop == MAX_REDIRECTS:
             raise ValueError("媒体重定向循环或超限")
-        logging.getLogger(__name__).info("B站媒体 HTTP 302 已核验跳转 %d", hop + 1)
+        logging.getLogger(__name__).info("媒体 HTTP 302 已核验跳转 %d", hop + 1)
         url = target
 
 
-def _redirect(response: h11.Response, host: str) -> str:
+def _redirect(response: h11.Response, host: str, platform: Platform = "bilibili") -> str:
     locations = [v for k, v in response.headers if k == b"location"]
     if len(locations) != 1:
         raise ValueError("跳转目标不唯一")
@@ -86,14 +93,20 @@ def _redirect(response: h11.Response, host: str) -> str:
     elif target.startswith("/"):
         target = "https://" + host + target
     # 不继承原请求签名、Cookie 或响应体。每跳仍须符合独立媒体地址约束。
-    media_host(target)
+    media_host(target, platform)
     return target
 
 
 async def _request(
-    url: str, resolve: Resolver, client: asyncio.StreamWriter, room: str, continuous: bool
+    url: str,
+    resolve: Resolver,
+    client: asyncio.StreamWriter,
+    room: str,
+    continuous: bool,
+    platform: Platform,
 ) -> str | None:
-    host = media_host(url)
+    host = media_host(url, platform)
+    origin = "https://live.bilibili.com" if platform == "bilibili" else "https://live.douyin.com"
     async with asyncio.timeout(6):
         addresses = await resolve(host)
         if not addresses or not all(public(ip) for ip in addresses):
@@ -119,8 +132,8 @@ async def _request(
                     target=(parts.path + "?" + parts.query).encode(),
                     headers=[
                         ("Host", host),
-                        ("Referer", "https://live.bilibili.com/" + room),
-                        ("Origin", "https://live.bilibili.com"),
+                        ("Referer", origin + "/" + room),
+                        ("Origin", origin),
                         ("User-Agent", "FinIntel-Collector/1.0"),
                         ("Accept", "*/*"),
                         ("Connection", "close"),
@@ -144,15 +157,15 @@ async def _request(
             elif isinstance(event, h11.Response):
                 if event.status_code == 302:
                     try:
-                        return _redirect(event, host)
+                        return _redirect(event, host, platform)
                     except ValueError:
-                        logging.getLogger(__name__).warning("B站出口拒绝 HTTP 302 非法目标")
+                        logging.getLogger(__name__).warning("媒体出口拒绝 HTTP 302 非法目标")
                         return None
                 if event.status_code == 403:
                     client.write(MEDIA_DENIED)
                     await client.drain()
                 if event.status_code != 200:
-                    logging.getLogger(__name__).warning("B站出口拒绝 HTTP %d", event.status_code)
+                    logging.getLogger(__name__).warning("媒体出口拒绝 HTTP %d", event.status_code)
                     return None
                 client.write(MEDIA_OK)
                 await client.drain()
@@ -166,34 +179,52 @@ async def _request(
 
 
 async def serve_media(
-    path: Path, resolve: Resolver, session: UUID, *, continuous: bool = False
+    path: Path,
+    resolve: Resolver,
+    session: UUID | None,
+    *,
+    continuous: bool = False,
+    platform: Platform = "bilibili",
 ) -> asyncio.Server:
-    remaining = 1 + MAX_RECONNECTS if continuous else 1
-    busy = False
+    if session is None and not continuous:
+        raise ValueError("自动录制必须使用持续模式")
+    attempts: dict[UUID, int] = {}
+    busy: set[UUID] = set()
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        nonlocal remaining, busy
-        claimed = False
+        claimed: UUID | None = None
         try:
             async with asyncio.timeout(5):
                 line = (await reader.readline()).decode("ascii").removesuffix("\n")
                 scope, room, url = line.split(" ", 2)
-                if busy or not remaining or scope != str(session):
+                key = UUID(scope)
+                if (session is not None and key != session) or key in busy:
                     return
-                media_host(url)
-                claimed = busy = True
-                remaining -= 1
-            if continuous:
+                media_host(url, platform)
+                if attempts.get(key, 0) >= (1 + MAX_RECONNECTS if continuous else 1):
+                    return
+                if session is None and len(attempts) >= 4096 and key not in attempts:
+                    # 长期去重由数据库负责，出口保留最近场次。
+                    oldest = next((k for k in attempts if k not in busy), None)
+                    if oldest is None:
+                        return
+                    del attempts[oldest]
+                attempts[key] = attempts.get(key, 0) + 1
+                claimed = key
+                busy.add(key)
+            if platform == "douyin":
+                await relay(url, resolve, writer, room=room, continuous=True, platform=platform)
+            elif continuous:
                 await relay(url, resolve, writer, room=room, continuous=True)
             else:
                 async with asyncio.timeout(30):
                     await relay(url, resolve, writer, room=room)
         except (OSError, ValueError, h11.ProtocolError) as exc:
-            logging.getLogger(__name__).warning("B站出口停止 %s", type(exc).__name__)
+            logging.getLogger(__name__).warning("媒体出口停止 %s", type(exc).__name__)
             return
         finally:
             if claimed:
-                busy = False
+                busy.discard(claimed)
             writer.close()
 
     server = await asyncio.start_unix_server(handle, path=path, limit=9000, start_serving=False)

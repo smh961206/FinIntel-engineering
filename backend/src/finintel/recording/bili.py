@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
+from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
 from finintel.collection.rooms import Observation, bilibili_room, decimal_id
 from finintel.db.models import PlatformAccount
@@ -27,6 +28,8 @@ class BiliBinding:
     mid: str
     room_id: str
     revision: int
+    platform: Platform = "bilibili"
+    provider_room_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

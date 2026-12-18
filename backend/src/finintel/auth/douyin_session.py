@@ -8,8 +8,9 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from copy import deepcopy
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
-from playwright.async_api import Browser, BrowserContext, Error, Response, StorageState
+from playwright.async_api import Browser, BrowserContext, Error, Response, Route, StorageState
 
 from finintel.auth.douyin_scan import LOGIN, DouyinScan
 from finintel.auth.egress import allowed, avatar_url
@@ -20,6 +21,7 @@ from finintel.auth.poll_errors import Limited, VerificationStopped
 from finintel.auth.scan_network import browser_proxy
 
 type Document = dict[str, object]
+ENTER = "https://live.douyin.com/webcast/room/web/enter/"
 SELF = LOGIN + "aweme/v1/web/user/profile/self/"
 
 
@@ -182,7 +184,11 @@ class DouyinSession:
 
     async def read(self, state: bytes, url: str, endpoint: str | None = None) -> Document:
         """同授权同目标只共享在途结果。等待者取消不影响正在操作的页面。"""
-        if not allowed("douyin", url) or (endpoint and not endpoint.startswith(LOGIN)):
+        if endpoint == ENTER:
+            rid = url.removeprefix("https://live.douyin.com/")
+            if rid == url or not rid.isascii() or not rid.isdecimal():
+                raise OSError("抖音直播间无效")
+        elif not allowed("douyin", url) or (endpoint and not endpoint.startswith(LOGIN)):
             raise OSError("抖音目标来源不符")
         identity = url == LOGIN and endpoint == SELF
         epoch = self.epoch
@@ -236,6 +242,11 @@ class DouyinSession:
         def receive(response: Response) -> None:
             if (
                 (response.url.split("?")[0] == endpoint if endpoint else response.url == url)
+                and (
+                    endpoint != ENTER
+                    or parse_qs(urlsplit(response.url).query, keep_blank_values=True).get("web_rid")
+                    == [url.rsplit("/", 1)[1]]
+                )
                 and response.request.method == "GET"
                 and response.frame == page.main_frame
                 and not response.from_service_worker
@@ -249,6 +260,26 @@ class DouyinSession:
             ):
                 results[:] = [response]
 
+        if endpoint == ENTER:
+            # 播放器不得另开上游。只接收官网页面的房间响应。
+            async def restrict(route: Route) -> None:
+                req = route.request
+                if req.method == "GET" and (
+                    req.url == url
+                    or req.url.split("?")[0] == ENTER
+                    or (
+                        req.resource_type in ("script", "stylesheet", "font", "image")
+                        and req.url.startswith("https://")
+                        and not urlsplit(req.url)
+                        .path.lower()
+                        .endswith((".flv", ".m3u8", ".ts", ".m4s", ".mp4"))
+                    )
+                ):
+                    await route.continue_()
+                else:
+                    await route.abort()
+
+            await page.route("**/*", restrict)
         page.on("response", receive)
         loop = asyncio.get_running_loop()
         resumed = False
