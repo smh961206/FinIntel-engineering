@@ -33,20 +33,33 @@ const labels: Record<string, string> = {
   SUCCESS: "已完成",
 };
 
-function SessionInfo({ session: s }: { session: Session }) {
+function SessionInfo({
+  session: s,
+  monitors,
+}: {
+  session: Session;
+  monitors: ReturnType<typeof useLiveMonitors>["data"];
+}) {
+  const monitor = monitors?.find((m) => m.creator_id === s.creator_id && m.platform === s.platform);
   return (
     <div className="flex flex-wrap items-center gap-3 text-sm text-secondary">
       <PlatformBadge kind={s.platform} compact={false} />
       <div className="mr-auto">
-        <div className="font-semibold text-ink">会话 #{s.id.slice(0, 8)}</div>
+        <div className="break-words font-semibold text-ink">
+          {monitor?.name ?? "会话"} #{s.id.slice(0, 8)}
+        </div>
         {formatBeijingTime(s.started_at ?? s.detected_at)} {s.started_at ? "开播" : "发现"}
       </div>
       <span>平台 {labels[s.platform_state]}</span>
       <span>会话 {labels[s.session_state] ?? s.session_state}</span>
-      <span>
-        录制 {labels[s.recording_state] ?? s.recording_state} · {Math.floor(s.recorded_ms / 1000)}{" "}
-        秒
-      </span>
+      {s.recording_state === "NOT_RECORDED" ? (
+        <span>未录制</span>
+      ) : (
+        <span>
+          录制 {labels[s.recording_state] ?? s.recording_state} · {Math.floor(s.recorded_ms / 1000)}{" "}
+          秒
+        </span>
+      )}
       <span>AI {labels[s.ai_state] ?? s.ai_state}</span>
       <span>延迟 {s.lag_ms === null ? "未知" : (s.lag_ms / 1000).toFixed(1) + " 秒"}</span>
     </div>
@@ -117,9 +130,11 @@ function Documents({ session }: { session: Session }) {
 }
 
 function Detail({ id }: { id: string }) {
+  const monitors = useLiveMonitors();
   const detail = useQuery({
     queryKey: ["live", "detail", id],
     queryFn: ({ signal }) => getLive(id, signal),
+    refetchInterval: (query) => (query.state.data?.session_state === "CLOSED" ? false : 30000),
   });
   return (
     <>
@@ -130,9 +145,16 @@ function Detail({ id }: { id: string }) {
       {detail.data && (
         <>
           <div className="surface-panel p-4">
-            <SessionInfo session={detail.data} />
+            <SessionInfo session={detail.data} monitors={monitors.data} />
           </div>
-          <Documents session={detail.data} />
+          {detail.data.recording_state === "NOT_RECORDED" ? (
+            <EmptyState
+              title="本场未录制"
+              description="仅记录了直播状态，暂无录像、逐字稿或时间轴。"
+            />
+          ) : (
+            <Documents session={detail.data} />
+          )}
         </>
       )}
     </>
@@ -144,6 +166,7 @@ function Directory() {
   const [monitorFilter, setMonitorFilter] = useState<MonitorFilter>("all");
   const list = useInfiniteQuery({
     queryKey: ["live", "list"],
+    refetchInterval: 30000,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => listLive(pageParam, signal),
     getNextPageParam: (page) => page.next_cursor,
@@ -169,7 +192,7 @@ function Directory() {
           key={s.id}
           to={"/live/" + s.id}
         >
-          <SessionInfo session={s} />
+          <SessionInfo session={s} monitors={monitors.data} />
         </Link>
       ))}
       {list.hasNextPage && (

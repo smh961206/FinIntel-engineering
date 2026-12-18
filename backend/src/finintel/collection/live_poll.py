@@ -9,12 +9,13 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from finintel.auth.platform_credentials import Platform
+from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
 from finintel.auth.poll_errors import Limited, VerificationStopped
 from finintel.collection.accounts import bump_creator
+from finintel.collection.live_sessions import observe_session
 from finintel.collection.rooms import Observation, bilibili_room, douyin_reflow, douyin_status
-from finintel.db.models import AuditLog, Creator, MonitorCursor
+from finintel.db.models import AuditLog, Creator, LiveSession, MonitorCursor, PlatformCredential
 from finintel.db.models import PlatformAccount as Account
 from finintel.db.session import Database
 
@@ -111,6 +112,8 @@ class LivePoll:
         return douyin_reflow(data, a.external_uid, single)
 
     async def poll(self, a: Account) -> None:
+        started = datetime.now(UTC)
+        verified: tuple[SessionLease, ActiveCredential] | None = None
         reason = None
         delay = None
         result = Observation()
@@ -121,6 +124,7 @@ class LivePoll:
             record = await self.sessions.store.active(self.platform)
             if not record or not self.sessions.current(lease, record):
                 raise SessionBlocked("STALE")
+            verified = lease, record
             if result.error:
                 reason = "BINDING" if result.error in ("TARGET_MISMATCH", "BINDING") else "ERROR"
         except SessionBlocked as exc:
@@ -134,21 +138,28 @@ class LivePoll:
             reason = "ERROR"
         if reason:
             result = Observation()
-        await self.save(a, result, reason, delay)
+        await self.save(a, result, reason, delay, verified=verified, started=started)
 
     async def save(
-        self, a: Account, result: Observation, reason: str | None, delay: float | None
+        self,
+        a: Account,
+        result: Observation,
+        reason: str | None,
+        delay: float | None,
+        *,
+        verified: tuple[SessionLease, ActiveCredential] | None = None,
+        started: datetime | None = None,
     ) -> None:
         now = datetime.now(UTC)
         async with self.db.session() as db, db.begin():
             owner = await db.get(Creator, a.creator_id, with_for_update=True)
             row = await db.get(Account, a.id, with_for_update=True)
-            if not row:
+            if not row or not owner or row.platform != self.platform:
                 return
             valid = (
-                owner
-                and owner.active
+                owner.active
                 and not owner.archived_at
+                and not row.archived_at
                 and row.live_enabled
                 and configuration(row) == configuration(a)
             )
@@ -160,8 +171,60 @@ class LivePoll:
                 .with_for_update()
             )
             if not cursor:
-                cursor = MonitorCursor(account_id=a.id, kind="live", cursor_data={})
+                cursor = MonitorCursor(
+                    account_id=a.id, kind="live", state="UNKNOWN", cursor_data={}
+                )
                 db.add(cursor)
+            prior = cursor.cursor_data
+            if (
+                started
+                and prior.get("checked")
+                and datetime.fromisoformat(prior["checked"]) > started
+            ):
+                return
+            if result.status != "UNKNOWN":
+                if verified is None:
+                    return
+                lease, record = verified
+                # 等待博主锁时可能已撤销或重新扫码。通用连接只读取凭证元数据。
+                current = await db.scalar(
+                    select(PlatformCredential.id).where(
+                        PlatformCredential.id == record.id,
+                        PlatformCredential.platform == self.platform,
+                        PlatformCredential.state == "VALID",
+                        PlatformCredential.revoked_at.is_(None),
+                        PlatformCredential.checked_at == record.checked_at,
+                    )
+                )
+                if not current or not self.sessions.current(lease, record):
+                    result, reason = Observation(), "AUTH"
+            if (
+                self.platform == "bilibili"
+                and result.status != "UNKNOWN"
+                and (
+                    row.room_binding_state != "VERIFIED"
+                    or not row.room_id
+                    or result.binding != row.room_id
+                    or result.provider_room_id
+                )
+            ):
+                result, reason = Observation(), "BINDING"
+            if result.status == "LIVE" and self.platform == "douyin":
+                single = result.provider_room_id
+                if not single or (
+                    not result.binding
+                    and self.confirmed.get(a.id) != (row.room_binding_revision, single)
+                ):
+                    result, reason = Observation(), "BINDING"
+                elif await db.scalar(
+                    select(LiveSession.id).where(
+                        LiveSession.account_id == row.id,
+                        LiveSession.external_session_key == single,
+                        LiveSession.state.in_(("CLOSED", "INTERRUPTED")),
+                    )
+                ):
+                    # 迟到的旧场不能改写当前 web_rid 或让已结束场次复活。
+                    result, reason = Observation(), "ERROR"
             if (
                 result.binding
                 and self.platform == "douyin"
@@ -188,7 +251,11 @@ class LivePoll:
                 )
                 await bump_creator(db, row.creator_id)
             revision = row.room_binding_revision
-            prior = cursor.cursor_data
+            session_data = (
+                await observe_session(db, owner, row, cursor, result, now)
+                if valid
+                else {k: prior[k] for k in ("session_id",) if k in prior}
+            )
             errors = 0
             wait = float(PERIOD)
             if reason in ("LIMITED", "ERROR"):
@@ -232,6 +299,7 @@ class LivePoll:
             elif prior.get("revision") != revision:
                 cursor.last_success_at = None
             cursor.cursor_data = {
+                **session_data,
                 "revision": revision,
                 "checked": now.isoformat(),
                 "last_known": last,

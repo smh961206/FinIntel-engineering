@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, BaseModel, Field
 from sqlalchemy import Select, Text, and_, cast, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.collection.live_sessions import NOT_RECORDED
 from finintel.db.models import (
     Creator,
     LiveSession,
@@ -130,7 +131,7 @@ def session_query() -> Select[*tuple[Any, ...]]:
             PlatformAccount.platform,
             LiveSession.platform_state,
             LiveSession.state.label("session_state"),
-            func.coalesce(latest, "UNKNOWN").label("recording_state"),
+            func.coalesce(latest, NOT_RECORDED).label("recording_state"),
             LiveSession.started_at,
             LiveSession.ended_at,
             func.coalesce(duration, 0).label("recorded_ms"),

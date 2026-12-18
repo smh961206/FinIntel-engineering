@@ -8,6 +8,8 @@ import os
 import secrets
 import tempfile
 from collections.abc import Callable
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from uuid import UUID, uuid4
@@ -578,7 +580,29 @@ def test_account_binding() -> None:
             assert profiles.reflows == 2
             from sqlalchemy import select
 
-            from finintel.db.models import AuditLog
+            from finintel.db.models import AuditLog, Content, DomainEvent, LiveSession, RecordingRun
+            from finintel.live_read import session_query
+            from finintel.live_read import sessions as read_sessions
+
+            live_rows = select(LiveSession).where(LiveSession.creator_id == creator)
+
+            async def confirm_offline(poller: LivePoll, account: PlatformAccount) -> None:
+                start = datetime.now(UTC) + timedelta(seconds=1)
+                for seconds in (0, 60, 119, 120, 121, 181, 240, 241):
+                    profiles.failures = seconds == 120
+                    with patch("finintel.collection.live_poll.datetime", wraps=datetime) as clock:
+                        clock.now.return_value = start + timedelta(seconds=seconds)
+                        await poller.poll(account)
+                    async with context.database.session() as db:
+                        latest = await db.scalar(live_rows.order_by(LiveSession.detected_at.desc()))
+                        assert latest
+                        if seconds == 120:
+                            assert latest.platform_state == "UNKNOWN"
+                            assert latest.state == "ACTIVE"
+                        elif seconds == 241:
+                            assert latest.state == "CLOSED"
+                        else:
+                            assert latest.state == "SUSPECT_END"
 
             async with context.database.session() as db:
                 assert (await monitor_page(db)).items[0].state == "LIVE"
@@ -595,6 +619,21 @@ def test_account_binding() -> None:
                 bound = await db.get(PlatformAccount, dy)
                 assert bound
                 assert bound.web_rid == "220"
+                first_live = (await db.scalars(live_rows)).one()
+                assert first_live.external_session_key == "111"
+                assert first_live.room_id == "220"
+                assert first_live.started_at is None
+                assert first_live.detected_at == first_live.clock_origin_at
+                assert first_live.account_id == dy
+                assert first_live.state == "ACTIVE"
+                assert first_live.platform_state == "LIVE"
+                views = await read_sessions(
+                    db, session_query().where(LiveSession.id == first_live.id)
+                )
+                assert views[0].recording_state == "NOT_RECORDED"
+                assert views[0].revision == 1
+            with pytest.raises(ValueError, match="封存"):
+                await accounts.select_live(creator, bili)
             # AT-042 新场次必须重新核对主播和长期地址，旧场次的响应不能写回。
             profiles.provider_room_id = 112
             profiles.web_rid = "222"
@@ -608,6 +647,24 @@ def test_account_binding() -> None:
                 assert updated.room_id is None
                 assert updated.room_binding_revision == bound.room_binding_revision + 1
                 assert updated.room_id_source == "DOUYIN_PROFILE"
+                history = (await db.scalars(live_rows.order_by(LiveSession.detected_at))).all()
+                assert [(s.external_session_key, s.state) for s in history] == [
+                    ("111", "CLOSED"),
+                    ("112", "ACTIVE"),
+                ]
+            # 重启后重新核验到已结束的旧场，不能回写旧地址或挤掉当前场。
+            profiles.provider_room_id, profiles.web_rid = 111, "220"
+            await LivePoll(context.database, sessions, profiles, "douyin").poll(updated)
+            async with context.database.session() as db:
+                assert (await monitor_page(db)).items[0].state == "UNKNOWN"
+                assert (
+                    await db.scalar(select(PlatformAccount.web_rid).where(PlatformAccount.id == dy))
+                    == "222"
+                )
+            profiles.provider_room_id, profiles.web_rid = 112, "222"
+            await poll.poll(updated)
+            profiles.live = False
+            await confirm_offline(poll, updated)
             await accounts.select_live(creator, bili)
             await poll.save(target, Observation("LIVE"), None, None)
             await LivePoll(context.database, sessions, profiles, "bilibili").tick()
@@ -645,6 +702,63 @@ def test_account_binding() -> None:
             await poll_bili.poll(second)
             async with context.database.session() as db:
                 assert (await monitor_page(db)).items[0].state == "OFFLINE"
+            lease = await sessions.acquire("bilibili")
+            record = await sessions.store.active("bilibili")
+            assert record
+            assert record.checked_at
+            live_result = Observation("LIVE", binding="333")
+            await poll_bili.save(
+                second,
+                live_result,
+                None,
+                None,
+                verified=(lease, record),
+                started=datetime.now(UTC) - timedelta(minutes=1),
+            )
+            async with context.database.session() as db:
+                assert (await monitor_page(db)).items[0].state == "OFFLINE"
+            await poll_bili.save(
+                second, live_result, None, None, verified=(lease, replace(record, checked_at=None))
+            )
+            async with context.database.session() as db:
+                assert (await monitor_page(db)).items[0].reason == "AUTH"
+                assert not await db.scalar(live_rows.where(LiveSession.account_id == bili))
+            await poll_bili.poll(second)
+            payload = {"code": 0, "data": {"uid": 77, "room_id": 333, "live_status": 1}}
+            with patch.object(profiles, "play_status", return_value=payload):
+                with (
+                    patch(
+                        "finintel.collection.live_sessions.DomainEventWriter.append",
+                        side_effect=RuntimeError("事件回滚"),
+                    ),
+                    pytest.raises(RuntimeError, match="事件回滚"),
+                ):
+                    await poll_bili.poll(second)
+                async with context.database.session() as db:
+                    assert (await monitor_page(db)).items[0].state == "OFFLINE"
+                    assert not await db.scalar(live_rows.where(LiveSession.account_id == bili))
+                await asyncio.gather(poll_bili.poll(second), poll_bili.poll(second))
+                await LivePoll(context.database, sessions, profiles, "bilibili").poll(second)
+            async with context.database.session() as db:
+                rows_live = (await db.scalars(live_rows)).all()
+                assert len(rows_live) == 3
+                current = next(s for s in rows_live if s.account_id == bili)
+                assert current.room_id == "333"
+                assert current.external_session_key is None
+                ids = {s.id for s in rows_live}
+                contents = await db.scalars(select(Content.id).where(Content.creator_id == creator))
+                assert set(contents) == {s.content_id for s in rows_live}
+                assert not await db.scalar(
+                    select(RecordingRun.id).where(RecordingRun.session_id.in_(ids))
+                )
+                topics = list(
+                    await db.scalars(
+                        select(DomainEvent.topic).where(DomainEvent.object_id.in_(ids))
+                    )
+                )
+                assert topics.count("live.started") == 3
+                assert topics.count("live.ended") == 2
+            assert task_ids() == before
             await sessions.store.commit_auth("douyin", await sessions.store.active("douyin"))
         finally:
             await context.close()

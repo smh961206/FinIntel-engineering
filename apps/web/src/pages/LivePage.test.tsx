@@ -261,6 +261,35 @@ it("显式跨页查找跳过无关分片，命中后不再请求下一页", asyn
   expect(cursors).toEqual([null, "2", "3"]);
 });
 
+it("发现直播但未录制时展示独立会话，不读取不存在的逐字稿和时间轴", async () => {
+  const user = userEvent.setup();
+  const live = {
+    ...session,
+    platform_state: "LIVE",
+    recording_state: "NOT_RECORDED",
+    recorded_ms: 0,
+    ai_state: "UNKNOWN",
+  };
+  let reads = 0;
+  server.use(
+    http.get(directory, () => HttpResponse.json({ items: [live], next_cursor: null })),
+    http.get(directory + "/" + live.id, () => HttpResponse.json(live)),
+    http.get(content + "/*", () => {
+      reads++;
+      return missing();
+    }),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const link = await screen.findByRole("link", { name: /abdcbabc/ });
+  expect(link).toHaveTextContent("平台 直播中");
+  expect(link).toHaveTextContent("未录制");
+  expect(link).toHaveTextContent("发现");
+  await user.click(link);
+  expect(await screen.findByText("本场未录制")).toBeVisible();
+  expect(reads).toBe(0);
+});
+
 it("未生成录制会话时也显示已启用账号的直播状态", async () => {
   window.history.replaceState({}, "", "/live");
   server.use(
