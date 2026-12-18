@@ -4013,6 +4013,36 @@ tasks:
       limits: >-
         本次业务回归为 mock_only，未验证真实平台、移动真机或发布后浏览器交互。已有相同 HLS JS 的旧调试映射保留。
         下一步可离线验证总览窄屏、场次更新及断线恢复。
+    overview_mobile_aligned:
+      status: mock_only
+      scope: >-
+        2026-12-18，M1-04 的 UI-005 延伸及 M0-05 的 UI-001。用户确认 Web 总览与移动端首页组织一致，
+        目前仅呈现支持真实读取的直播、时间流及其搜索筛选。简报、每日播报、推荐及消息中心未接入时隐藏。
+        直播卡片只显示确认开播的账号，链接有效场次，横向滑动。时间流按发现时间和北京时间分组，
+        支持分页加载及按已加载内容搜索，避免活跃场次重复出现。复用直播记录查询和录制状态样式。
+      evidence:
+        - apps/web/src/pages/OverviewPage.tsx
+        - apps/web/src/pages/useLiveSessions.ts
+        - apps/web/src/pages/LivePage.tsx
+        - apps/web/src/pages/live/RecordingNotice.tsx
+        - apps/web/src/App.test.tsx
+        - apps/web/src/components/PageHeader.test.tsx
+        - apps/web/scripts/test_overview.py
+        - docs/design/ui-ux.md
+        - docs/product/mobile.md
+      checks: >-
+        apps/web 下 pnpm exec prettier --check（变更 TS/TSX）、pnpm lint、
+        pnpm build --outDir /private/tmp/finintel-overview.IddAkL/final、pnpm test --maxWorkers=2 退出 0，
+        共 16 个测试文件、198 项通过。backend 下 uv run --offline --frozen --extra browser --isolated
+        python -u ../apps/web/scripts/test_overview.py /private/tmp/finintel-overview.IddAkL/final 退出 0，
+        320、390、768、1440 像素共 8 个沙箱 Chrome 场景通过，全部接口拦截并检查实际布局、搜索和筛选。
+        同一 uv 命令运行 ../apps/web/scripts/test_live_lookup.py 退出 0，13 个直播详情回归场景通过。
+        test_overview.py Ruff check 和 format 通过。
+      limits: >-
+        42545eb 主版本已有本机静态部署记录。后续录制简要提示、搜索细节及这批验证记录为本次本地修订，
+        尚未再次发布。暂无全文搜索、推荐、简报、音频播报和消息中心集成。真实平台和手机真机未参与本次验收。
+        下一步待 M2-05 和 MOB-M2 等完成后接入统一情报信息流，播报和推荐仍遵循 MOB-M8 依赖。
+        无数据库迁移或新增 API，回滚前端即可。构建仍有现有包大小提示。
     live_header:
       status: mock_only
       scope: >-

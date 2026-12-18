@@ -35,9 +35,11 @@ const reasons: Record<NonNullable<Session["recording_stop_reason"]>, string> = {
 export function RecordingNotice({
   session,
   detail = false,
+  summaryOnly = false,
 }: {
   session: Session;
   detail?: boolean;
+  summaryOnly?: boolean;
 }) {
   const { recording_state: state, reconnect_attempt: attempt = 0 } = session;
   const running = ["RECORDING", "STARTING", "STOPPING"].includes(state);
@@ -66,6 +68,20 @@ export function RecordingNotice({
     detail && state === "RECORDING" ? (
       <span aria-hidden className="size-1.5 rounded-full bg-red-500" />
     ) : null;
+  if (summaryOnly) {
+    const description = [heading, explanation, count].filter(Boolean).join("，");
+    return (
+      <span
+        className={cn("inline-flex items-center gap-1 font-medium", color)}
+        title={description || undefined}
+      >
+        {attention && <CircleAlert aria-hidden className="size-3.5 shrink-0" />}
+        {label}
+        {description && <span className="sr-only">，{description}</span>}
+      </span>
+    );
+  }
+
   if (!heading && !count) {
     return (
       <span className={cn("inline-flex items-center gap-1 font-medium", color)}>

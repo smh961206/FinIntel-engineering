@@ -66,7 +66,7 @@ function LiveCard({ monitor, session }: { monitor: Monitor; session: Session | u
       <div className="flex items-center justify-between gap-2 text-xs text-secondary">
         {session && session.recording_state !== "UNKNOWN" ? (
           <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <RecordingNotice session={session} />
+            <RecordingNotice session={session} summaryOnly />
             {session.recorded_ms > 0 && (
               <span className="tabular-nums">{offset(session.recorded_ms)}</span>
             )}
@@ -107,18 +107,20 @@ export function OverviewPage() {
   }
   const liveMonitors = (monitors.data ?? []).filter((monitor) => monitor.state === "LIVE");
   const featuredIds = new Set(liveMonitors.map((monitor) => active.get(sourceKey(monitor))?.id));
-  const live = liveMonitors.filter(
-    (monitor) =>
+  const live = liveMonitors.filter((monitor) => {
+    const session = active.get(sourceKey(monitor));
+    return (
       (site === "all" || monitor.platform === site) &&
       matches(query, [
         monitor.name,
         platform[monitor.platform],
         monitor.platform,
-        active.get(sourceKey(monitor))?.id,
-        active.get(sourceKey(monitor))?.creator_name,
-        "#" + (active.get(sourceKey(monitor))?.id ?? ""),
-      ]),
-  );
+        session?.id,
+        session?.creator_name,
+        session ? "#" + session.id : undefined,
+      ])
+    );
+  });
   const groups = new Map<string, Session[]>();
   for (const row of rows) {
     if (
@@ -171,7 +173,7 @@ export function OverviewPage() {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="搜索博主、平台或场次"
-          className="h-11 pl-10 pr-10"
+          className="h-11 pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
         />
         {search && (
           <button
