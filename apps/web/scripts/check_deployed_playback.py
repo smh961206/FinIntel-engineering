@@ -5,7 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from playwright.sync_api import BrowserContext, expect, sync_playwright
 
@@ -143,7 +143,11 @@ def main() -> None:
                 finally:
                     logout = context.request.post(
                         API + "/session/logout",
-                        headers={"Origin": ORIGIN, "X-CSRF-Token": token},
+                        headers={
+                            "Origin": ORIGIN,
+                            "X-CSRF-Token": token,
+                            "Idempotency-Key": str(uuid4()),
+                        },
                         max_redirects=0,
                     )
                     context.close()

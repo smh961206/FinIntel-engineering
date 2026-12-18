@@ -51,3 +51,9 @@ M1-02、UI-006、CAP-06、AT-003。使用两份本机已保存、来源标为直
 回放 API 增加可空的 gap_cause、gap_precision。界面区分断流、手动停止、采集暂停和未知空档，标记估算时间。仅对紧邻的可用片段提供回看或恢复。副本执行 `bash scripts/test_m1_pipeline.sh --local-playback "$MKV" "$PWD/apps/web/dist"` 退出 0。临时 PG17 和本地回放 API 中注入 [8067,12067) 毫秒缺口，两种视口均验证停播、无后片预读、回看前 3 秒、再次停播、手动恢复和片内定位。未修改原录像或演示库片段。自然断流后自动续录及真实跨断点回放仍待有相应记录的授权场次验证。
 
 独立快照执行 `bash scripts/test_m1_pipeline.sh` 64 项通过，网页目录 `node_modules/.bin/vitest run LiveWorkbench LivePage App.test.tsx` 44 项通过，`pnpm build`、`pnpm api:check`、`backend/.venv/bin/python scripts/validate_openapi_official.py`、变更文件 Ruff、mypy、ESLint 和 Prettier 均退出 0。主包约 896 kB，仍有体积警告。无数据库迁移。回滚时恢复旧网页入口及旧版回放模块后重启 API，保留媒体和历史数据。
+
+#### 72e6082 部署复验
+
+独立提交快照运行 `scripts/validate_final_design.py` 退出 0，回放相关源码与测试构建一致。`test_live_lookup.py` 离线 8 个场景退出 0。沿用工作区源码挂载（含并行采集开发改动），只执行 `docker restart --timeout 12 finintel-demo-api-1` 和网页入口原子切换。8080 返回的 HTML、index-DF81qsFJ.js、index-KxPH7ggx.css 与构建逐字节一致，健康检查 200，7 个服务健康。只读复查另有 1 次 RECORDING，未干预，仍只有原有 1 片，缺口 0 条。
+
+在 backend 执行 `uv run --offline --frozen --isolated --extra browser python ../apps/web/scripts/check_deployed_playback.py "$MANIFEST" --password-file "$PASSWORD_FILE"`。首次桌面播放完成后因退出缺少幂等键而退出 1，旧测试上下文已关闭，服务端会话未确认注销。补齐请求头后重跑退出 0，两个视口均自然播完 600 帧，时长 20058 毫秒，回定位到 10033 毫秒，各 3 次媒体响应均为 206，两次退出成功。静音播放未评估听感。修正限于本地脚本，不改变已部署产物。
