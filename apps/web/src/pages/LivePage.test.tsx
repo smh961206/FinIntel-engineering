@@ -99,8 +99,8 @@ it("会话翻页后进入详情，时间轴失败仍能读稿，单独重试后�
   await user.click(link);
   expect(await screen.findByText(first.text)).toBeVisible();
   expect(window.location.pathname).toBe("/live/" + session.id);
-  expect(screen.getByText("平台 未知")).toBeVisible();
-  expect(screen.getByText("延迟 未知")).toBeVisible();
+  expect(screen.getByText("平台").nextElementSibling).toHaveTextContent("未知");
+  expect(screen.getByText("延迟").nextElementSibling).toHaveTextContent("未知");
   const retry = await screen.findByRole("button", { name: "重试时间轴" });
   ready = true;
   await user.click(retry);
@@ -410,7 +410,9 @@ it("停止本场录制只针对确认的会话，保留监控设置", async () =
   await user.click(await screen.findByRole("button", { name: "停止本场录制" }));
   expect(calls).toBe(0);
   await user.click(screen.getByRole("button", { name: "确认停录" }));
-  expect(await screen.findByText(/录制 已停止/)).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getByText("录制").nextElementSibling).toHaveTextContent("已停止"),
+  );
   expect(screen.queryByRole("button", { name: "停止本场录制" })).toBeNull();
   expect(calls).toBe(1);
 });
@@ -448,6 +450,7 @@ it("筛选已加载的直播记录，进入直播详情再返回时保留筛选�
   expect(await screen.findByText("本场未录制")).toBeVisible();
   await user.click(screen.getByRole("link", { name: "返回实时直播" }));
   expect(await screen.findByLabelText("搜索直播记录")).toHaveValue("抖音");
+  expect(screen.getByRole("link", { name: /e42c62bb/ })).toHaveFocus();
   expect(screen.getByRole("button", { name: "已结束" })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByLabelText("搜索直播记录"));
   await user.keyboard("{Escape}");
@@ -465,4 +468,103 @@ it("失效直播链接返回实时直播并关闭失效标签", async () => {
   await userEvent.click(screen.getByRole("button", { name: "返回实时直播" }));
   expect(await screen.findByText("暂无直播会话")).toBeVisible();
   expect(screen.queryByRole("tab", { name: /直播详情/ })).toBeNull();
+});
+
+it("同名博主与跨平台场次按身份筛选，折叠监控不影响结果，清除条件后保留搜索", async () => {
+  const user = userEvent.setup();
+  const monitor = {
+    creator_id: session.creator_id,
+    name: "海风",
+    account_id: "account",
+    platform: session.platform,
+    state: "LIVE",
+    reason: null,
+    checked_at: session.detected_at,
+  };
+  const items = [
+    session,
+    { ...session, id: "12344321", platform: "douyin" },
+    { ...session, id: "56788765", creator_id: "other" },
+  ];
+  server.use(
+    http.get("*/api/v1/live-monitors", () =>
+      HttpResponse.json({
+        items: [monitor, { ...monitor, creator_id: "other", account_id: "b", state: "OFFLINE" }],
+      }),
+    ),
+    http.get("*/api/v1/creators", () =>
+      HttpResponse.json({ items: [], accounts: [], next_cursor: null }),
+    ),
+    http.get(directory, () => HttpResponse.json({ items, next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const original = await screen.findByRole("link", { name: /abdcbabc/ });
+  const choices = await screen.findAllByRole("button", { name: "筛选海风的B站直播记录" });
+  expect(choices).toHaveLength(2);
+  const [firstChoice] = choices;
+  if (!firstChoice) throw new Error("缺少筛选入口");
+  await user.click(firstChoice);
+  expect(screen.getByRole("region", { name: "直播记录" })).toHaveFocus();
+  expect(original).toBeVisible();
+  expect(screen.queryByRole("link", { name: /12344321|56788765/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "收起直播监控" }));
+  expect(screen.queryByRole("group", { name: "筛选监控账号" })).toBeNull();
+  expect(original).toBeVisible();
+  const search = screen.getByLabelText("搜索直播记录");
+  await user.type(search, "#56788765");
+  expect(screen.getByText("已加载的记录中没有匹配结果")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "移除博主和平台筛选" }));
+  expect(screen.getByRole("link", { name: /56788765/ })).toBeVisible();
+  expect(search).toHaveValue("#56788765");
+  await user.click(screen.getByRole("button", { name: "清空直播搜索" }));
+  expect(search).toHaveFocus();
+  expect(screen.getByRole("link", { name: /12344321/ })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "展开直播监控" }));
+  expect(screen.getByRole("group", { name: "筛选监控账号" })).toBeVisible();
+});
+
+it("直播记录翻页失败后原地重试，重叠场次按较新版本展示一次", async () => {
+  const user = userEvent.setup();
+  const cursors: (string | null)[] = [];
+  server.use(
+    http.get(directory, ({ request }) => {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      cursors.push(cursor);
+      if (!cursor) return HttpResponse.json({ items: [session], next_cursor: "next" });
+      if (cursors.length === 2) return missing();
+      return HttpResponse.json({
+        items: [
+          { ...session, revision: 2, recording_state: "FAILED" },
+          { ...session, id: "bbccdde0" },
+        ],
+        next_cursor: null,
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "加载更多会话" }));
+  const retry = await screen.findByRole("button", { name: "重试更多直播记录" });
+  const row = screen.getByRole("link", { name: /abdcbabc/ });
+  expect(row).toBeVisible();
+  await user.click(retry);
+  expect(await screen.findByRole("link", { name: /bbccdde0/ })).toBeVisible();
+  expect(screen.getByRole("link", { name: /abdcbabc/ })).toBe(row);
+  expect(row).toHaveTextContent("等待重连");
+  expect(cursors).toEqual([null, "next", "next"]);
+});
+
+it("录像、时间轴、逐字稿都确认为空时只显示一处提示", async () => {
+  server.use(
+    detail,
+    http.get(content + "/transcript", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.get(content + "/timeline", () => HttpResponse.json({ ...timeline, entries: [] })),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  expect(await screen.findByText("暂无可回看的内容")).toBeVisible();
+  expect(screen.queryByRole("searchbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: /媒体回放/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "停止本场录制" })).toBeVisible();
 });

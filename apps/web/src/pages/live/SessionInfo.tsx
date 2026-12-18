@@ -1,3 +1,4 @@
+import { ChevronRight, Timer, Radio, Cpu, Activity, Video } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Badge } from "../../components/ui/badge";
 import { cn, formatBeijingTime } from "../../lib/utils";
@@ -40,6 +41,67 @@ export function SessionBadge({ state }: { state: string }) {
   );
 }
 
+const columns =
+  "grid-cols-[minmax(0,2.2fr)_minmax(6.5rem,1fr)_minmax(7rem,1fr)_minmax(5.5rem,0.8fr)_1rem] items-center gap-3";
+
+export function SessionColumns() {
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        "hidden bg-surface-muted/60 px-4 py-2 text-xs text-secondary @[40rem]:grid",
+        columns,
+      )}
+    >
+      <span>博主 / 场次</span>
+      <span>会话 / 平台</span>
+      <span>录制</span>
+      <span>AI 处理</span>
+    </div>
+  );
+}
+
+function Identity({
+  session: s,
+  name,
+  detail,
+}: {
+  session: Session;
+  name: string | undefined;
+  detail: boolean;
+}) {
+  const time = s.started_at ?? s.detected_at;
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <PlatformBadge kind={s.platform} compact={false} />
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <span
+            className={cn(
+              "font-semibold text-ink group-hover:text-accent",
+              detail ? "break-all" : "truncate",
+            )}
+            title={name}
+          >
+            {name ?? "直播场次"}
+          </span>
+          <span className="text-xs font-normal tabular-nums text-muted" title={s.id}>
+            #{s.id.slice(0, 8)}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-x-3 text-xs tabular-nums text-secondary">
+          <time dateTime={time}>
+            {s.started_at ? "开播" : "发现"} {formatBeijingTime(time)}
+          </time>
+          {detail && s.ended_at && (
+            <time dateTime={s.ended_at}>结束 {formatBeijingTime(s.ended_at)}</time>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function SessionInfo({
   session: s,
   name,
@@ -50,59 +112,82 @@ export function SessionInfo({
   detail?: boolean;
 }) {
   const recording = s.recording_state;
-  const time = s.started_at ?? s.detected_at;
+  const recorded = recording !== "NOT_RECORDED";
+  const recordingClass = cn(
+    recording === "RECORDING" && "text-accent",
+    ["FAILED", "PERMISSION_REVIEW", "RECONNECT_WAIT"].includes(recording) && "text-warning",
+  );
+  const lag = s.lag_ms === null ? "未知" : (s.lag_ms / 1000).toFixed(1) + " 秒";
+  const identity = <Identity session={s} name={name} detail={detail} />;
+  if (detail) {
+    const metrics = [
+      {
+        label: "平台",
+        value: labels[s.platform_state],
+        icon: Radio,
+        color: s.platform_state === "LIVE" ? "text-success" : "",
+      },
+      { label: "录制", value: labels[recording] ?? recording, icon: Video, color: recordingClass },
+      { label: "已录时长", value: recorded ? offset(s.recorded_ms) : "—", icon: Timer },
+      { label: "AI 处理", value: labels[s.ai_state] ?? s.ai_state, icon: Cpu },
+      { label: "延迟", value: lag, icon: Activity },
+    ];
+    return (
+      <div className="grid items-center gap-4 @[54rem]:grid-cols-[minmax(0,1fr)_minmax(35rem,62%)]">
+        {identity}
+        <dl className="grid grid-cols-3 gap-x-2 gap-y-3 border-t border-border pt-3 @[30rem]:grid-cols-5 @[54rem]:border-t-0 @[54rem]:border-l @[54rem]:pt-0 @[54rem]:pl-5">
+          {metrics.map(({ label, value, icon: Icon, color }) => (
+            <div key={label} className="space-y-1 text-xs text-muted">
+              <dt className="flex items-center gap-1">
+                <Icon aria-hidden className="size-3.5" />
+                {label}
+              </dt>
+              <dd
+                className={cn("block break-words text-sm font-medium tabular-nums text-ink", color)}
+              >
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    );
+  }
   return (
-    <div className="grid min-w-0 flex-1 items-center gap-3 @[50rem]:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
-      <div className="flex min-w-0 items-start gap-2 @[32rem]:items-center @[32rem]:gap-3">
-        <PlatformBadge kind={s.platform} compact={false} />
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-col gap-0.5 @[32rem]:flex-row @[32rem]:items-center @[32rem]:gap-2">
-            <span
-              className="break-all font-semibold text-ink group-hover:text-accent @[32rem]:truncate"
-              title={name}
-            >
-              {name ?? "直播场次"}
-            </span>
-            <span className="shrink-0 text-xs tabular-nums text-muted" title={s.id}>
-              #{s.id.slice(0, 8)}
-            </span>
-          </div>
-          <div className="flex flex-wrap gap-x-3 text-xs tabular-nums text-secondary max-[420px]:-ml-11">
-            <time dateTime={time}>
-              {s.started_at ? "开播" : "发现"} {formatBeijingTime(time)}
-            </time>
-            {detail && s.ended_at && (
-              <time dateTime={s.ended_at}>结束 {formatBeijingTime(s.ended_at)}</time>
-            )}
-          </div>
-        </div>
-        {!detail && <SessionBadge state={s.session_state} />}
+    <div
+      className={cn(
+        "relative grid",
+        columns,
+        "@max-[40rem]:grid-cols-[minmax(6rem,1.1fr)_minmax(4.5rem,1fr)_minmax(0,1fr)] @max-[40rem]:gap-x-1",
+      )}
+    >
+      <div className="min-w-0 @max-[40rem]:col-span-full @max-[40rem]:pr-5">{identity}</div>
+      <div className="flex flex-col items-start gap-1 text-xs text-secondary">
+        <SessionBadge state={s.session_state} />
+        <span>平台 {labels[s.platform_state]}</span>
       </div>
-      <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 text-xs text-secondary @[32rem]:grid-cols-3">
-        <span className={cn(s.platform_state === "LIVE" && "font-medium text-success")}>
-          平台 {labels[s.platform_state]}
+      <div className="flex flex-col gap-1 text-xs">
+        <span className={cn("font-medium", recordingClass)}>
+          {recording === "STOPPED" ? "录制已停止" : (labels[recording] ?? recording)}
         </span>
-        <span
-          className={cn(
-            "font-medium",
-            recording === "RECORDING" && "text-accent",
-            ["FAILED", "PERMISSION_REVIEW", "RECONNECT_WAIT"].includes(recording) && "text-warning",
-          )}
-        >
-          {recording === "NOT_RECORDED" || recording === "RECORDING"
-            ? labels[recording]
-            : "录制 " + (labels[recording] ?? recording)}
-        </span>
-        <span className="col-start-1 row-start-2 @[32rem]:col-start-3 @[32rem]:row-start-1">
-          AI {labels[s.ai_state] ?? s.ai_state}
-        </span>
-        {recording !== "NOT_RECORDED" && (
-          <span className="col-start-2 row-start-2 tabular-nums">已录 {offset(s.recorded_ms)}</span>
+        {recorded && (
+          <span className="tabular-nums text-secondary">
+            <span className="sr-only">已录 </span>
+            {offset(s.recorded_ms)}
+          </span>
         )}
-        <span className="col-start-1 row-start-3 tabular-nums @[32rem]:col-start-3 @[32rem]:row-start-2">
-          延迟 {s.lag_ms === null ? "未知" : (s.lag_ms / 1000).toFixed(1) + " 秒"}
-        </span>
       </div>
+      <div className="flex flex-col gap-1 text-xs text-secondary">
+        <span>
+          <span className="@[40rem]:sr-only">AI </span>
+          {labels[s.ai_state] ?? s.ai_state}
+        </span>
+        <span>延迟 {lag}</span>
+      </div>
+      <ChevronRight
+        aria-hidden
+        className="size-4 text-muted group-hover:text-accent @max-[40rem]:absolute @max-[40rem]:right-0 @max-[40rem]:top-3"
+      />
     </div>
   );
 }

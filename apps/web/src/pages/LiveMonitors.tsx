@@ -1,9 +1,9 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { PanelHeader } from "../components/PanelHeader";
-import { CircleAlert, Radio } from "lucide-react";
+import { ChevronDown, Clock3, CircleAlert, ListFilter, Radio } from "lucide-react";
 import { listCreators } from "../api/creators";
-import { root } from "./creatorConfig";
+import { platform, root } from "./creatorConfig";
 import { Avatar, PlatformBadge } from "./creatorUi";
 import { Button } from "../components/ui/button";
 import type { useLiveMonitors } from "./useLiveMonitors";
@@ -80,10 +80,29 @@ function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
   );
 }
 
-function MonitorRow({ monitor: m, nickname }: { monitor: Monitor; nickname?: string | null }) {
+interface RecordFilter {
+  selected: (monitor: Monitor) => boolean;
+  choose: (monitor: Monitor) => void;
+}
+
+function MonitorRow({
+  monitor: m,
+  nickname,
+  records,
+}: {
+  monitor: Monitor;
+  nickname: string | null;
+  records: RecordFilter | undefined;
+}) {
   const name = nickname || m.name;
   return (
-    <div className="group relative flex min-w-0 items-center gap-2 rounded-lg bg-surface px-3 @[340px]:gap-3 @[340px]:px-4 py-3 transition-colors hover:bg-surface-muted/60 focus-within:bg-surface-muted/60">
+    <div
+      className={cn(
+        "group relative flex min-w-0 items-center gap-2 bg-surface px-3 @[340px]:gap-3 @[340px]:px-4 py-3 transition-colors hover:bg-surface-muted/60 focus-within:bg-surface-muted/60",
+        records?.selected(m) && "bg-accent-soft hover:bg-accent-soft focus-within:bg-accent-soft",
+        !records && "rounded-lg",
+      )}
+    >
       <Avatar
         creator={{ id: m.creator_id, active: true, name }}
         accounts={[{ id: m.account_id, creator_id: m.creator_id, platform: m.platform }]}
@@ -104,12 +123,29 @@ function MonitorRow({ monitor: m, nickname }: { monitor: Monitor; nickname?: str
             <MonitorStatus monitor={m} />
           </div>
         </div>
-        <div className="mt-1 flex flex-wrap gap-x-1 text-xs tabular-nums text-muted">
-          最近检测{" "}
-          {m.checked_at ? (
-            <time dateTime={m.checked_at}>{formatBeijingTime(m.checked_at)}</time>
-          ) : (
-            "暂无记录"
+        <div className="mt-1 flex items-center justify-between gap-1 text-xs tabular-nums text-muted">
+          <span>
+            <span className={cn(records && "sr-only")}>最近检测 </span>
+            {records && <Clock3 aria-hidden className="mr-1 inline size-3.5 align-text-bottom" />}
+            {m.checked_at ? (
+              <time dateTime={m.checked_at} title={"最近检测 " + formatBeijingTime(m.checked_at)}>
+                {formatBeijingTime(m.checked_at)}
+              </time>
+            ) : (
+              "暂无记录"
+            )}
+          </span>
+          {records && (
+            <button
+              type="button"
+              className="relative z-10 inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 font-medium text-accent hover:bg-accent/10 aria-pressed:bg-accent/10"
+              aria-label={`筛选${name}的${platform[m.platform]}直播记录`}
+              aria-pressed={records.selected(m)}
+              onClick={() => records.choose(m)}
+            >
+              <ListFilter aria-hidden className="size-3.5" />
+              场次
+            </button>
           )}
         </div>
       </div>
@@ -124,7 +160,13 @@ export function LiveMonitors({
   overview = false,
   filter,
   setFilter,
+  records,
+  collapsed = false,
+  toggle,
 }: {
+  records?: RecordFilter;
+  collapsed?: boolean;
+  toggle?: () => void;
   query: ReturnType<typeof useLiveMonitors>;
   overview?: boolean;
   filter: MonitorFilter;
@@ -158,12 +200,27 @@ export function LiveMonitors({
         icon={Radio}
         title="直播监控"
         link={overview ? { to: "/live", label: "实时直播" } : undefined}
+        collapsed={collapsed}
         summary={
-          query.isSuccess && (
-            <span className="text-xs text-secondary">
-              {rows.length} 个账号 · {rows.filter((m) => m.state === "LIVE").length} 个直播中
-            </span>
-          )
+          <div className="flex items-center gap-2">
+            {query.isSuccess && (
+              <span className="text-xs text-secondary">
+                {rows.length} 个账号 · {rows.filter((m) => m.state === "LIVE").length} 个直播中
+              </span>
+            )}
+            {toggle && (
+              <Button
+                className="-my-1.5 -mr-2"
+                size="iconCompact"
+                variant="ghost"
+                aria-expanded={!collapsed}
+                aria-label={collapsed ? "展开直播监控" : "收起直播监控"}
+                onClick={toggle}
+              >
+                <ChevronDown aria-hidden className={cn(!collapsed && "rotate-180")} />
+              </Button>
+            )}
+          </div>
         }
         filterLabel="筛选监控账号"
         options={
@@ -179,7 +236,7 @@ export function LiveMonitors({
           setExpanded(false);
         }}
       />
-      {query.isPending ? (
+      {collapsed ? null : query.isPending ? (
         <p role="status" className="p-4 text-sm text-muted">
           正在读取直播监控…
         </p>
@@ -204,7 +261,7 @@ export function LiveMonitors({
             className={cn(
               "mt-1 grid",
               !overview &&
-                "mx-4 my-4 gap-3 @[690px]:grid-cols-2 @[1020px]:grid-cols-3 [&>div]:border [&>div]:border-border [&>div]:px-3 [&>div:hover]:border-accent/50",
+                "mt-3 border-t border-border @[640px]:grid-cols-2 [&>div+div]:border-t [&>div]:border-border @[640px]:[&>div:nth-child(2)]:border-t-0 @[640px]:[&>div:nth-child(even)]:border-l",
             )}
           >
             {sorted.slice(0, expanded ? undefined : limit).map((m) => {
@@ -213,6 +270,7 @@ export function LiveMonitors({
                 <MonitorRow
                   key={m.account_id}
                   monitor={m}
+                  records={records}
                   nickname={
                     account?.creator_id === m.creator_id && account.platform === m.platform
                       ? (account.platform_nickname ?? null)

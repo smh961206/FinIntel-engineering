@@ -419,3 +419,66 @@ it("估算的停录空档不计作断流，旧数据未标原因时仅显示缺�
   expect(screen.queryByText(/断流/)).toBeNull();
   expect(screen.getByText(/录像缺口 · 00:00:11/)).toBeVisible();
 });
+
+it("逐字稿匹配可按段前后循环，输入法确认不跳段，清空后仍在回看", async () => {
+  const user = userEvent.setup();
+  const lines = [first, { ...last, text: "目标二" }];
+  render(<LiveWorkbench session={session} segments={lines} timeline={timeline} />);
+  const input = screen.getByRole("searchbox");
+  await user.type(input, "目标");
+  expect(screen.getByText("匹配 1 / 2 段")).toBeVisible();
+  const [one, two] = screen.getAllByRole("article");
+  expect(one).toHaveAttribute("aria-current", "true");
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  expect(one).toHaveAttribute("aria-current", "true");
+  await user.keyboard("{Enter}");
+  expect(two).toHaveAttribute("aria-current", "true");
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  expect(one).toHaveAttribute("aria-current", "true");
+  await user.click(screen.getByRole("button", { name: "上一处匹配" }));
+  expect(two).toHaveAttribute("aria-current", "true");
+  await user.click(screen.getByRole("button", { name: "下一处匹配" }));
+  expect(one).toHaveAttribute("aria-current", "true");
+  await user.click(input);
+  await user.keyboard("{Escape}");
+  expect(input).toHaveValue("");
+  expect(screen.queryByRole("button", { name: "下一处匹配" })).toBeNull();
+  expect(screen.getByText(/回看中/)).toBeVisible();
+});
+
+it("切换面板保留同一播放器，键盘按秒定位，缺口停止后仍能回查", async () => {
+  const user = userEvent.setup();
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [
+      { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 5000 },
+      { kind: "GAP", segment_id: null, start_ms: 5000, end_ms: 7000, gap_cause: "DISCONNECT" },
+      { kind: "VIDEO", segment_id: "b", start_ms: 7000, end_ms: 9000 },
+    ],
+  };
+  render(
+    <LiveWorkbench session={session} segments={[first]} timeline={timeline} playback={playback} />,
+  );
+  const button = screen.getByRole("button", { name: /媒体回放/ });
+  await user.click(button);
+  const video = screen.getByLabelText("录像播放器");
+  for (const name of ["时间轴", "缺口与回放", "逐字稿"]) {
+    await user.click(screen.getByRole("button", { name }));
+    expect(screen.getByLabelText("录像播放器")).toBe(video);
+  }
+  const slider = screen.getByRole("slider");
+  slider.focus();
+  await user.keyboard("{ArrowRight}");
+  expect(slider).toHaveValue("5000");
+  expect(screen.queryByLabelText("录像播放器")).toBeNull();
+  expect(screen.getByText("此处断流，已停止回放")).toBeVisible();
+  await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+  expect(slider).toHaveValue("4000");
+  expect(screen.getByLabelText("录像播放器")).toHaveAttribute(
+    "src",
+    "/api/v1/live-sessions/session/playback/a",
+  );
+  await user.click(button);
+  await user.click(button);
+  expect(screen.getByRole("slider")).toHaveValue("4000");
+});

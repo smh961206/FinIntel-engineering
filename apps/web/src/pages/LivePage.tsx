@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "../session/SessionProvider";
 import { stopRecording } from "../api/recordingStop";
 import {
@@ -9,11 +9,10 @@ import {
   DialogTrigger,
   DialogClose,
 } from "../components/ui/dialog";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { useSseCoordinator } from "../sse/SseCoordinator";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import { getLive, getPlayback, getTimeline, getTranscript, listLive } from "../api/live";
@@ -21,14 +20,15 @@ import { isProblemError } from "../api/client";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
-import { ChevronRight, History, Search, X, Square, WifiOff, CircleAlert } from "lucide-react";
+import { History, Search, X, Square, WifiOff, CircleAlert } from "lucide-react";
 import { PanelHeader } from "../components/PanelHeader";
 import { Input } from "../components/ui/input";
 import { platform } from "./creatorConfig";
-import { SessionInfo, SessionBadge } from "./live/SessionInfo";
+import { SessionInfo, SessionBadge, SessionColumns } from "./live/SessionInfo";
 import { EmptyState, ErrorState, LoadingState } from "../components/states";
 import { Button } from "../components/ui/button";
 
+import { cn } from "../lib/utils";
 import { LiveWorkbench } from "./live/LiveWorkbench";
 
 type Session = ApiSchemas["LiveSession"];
@@ -136,6 +136,7 @@ function Documents({ session }: { session: Session }) {
           segments={rows}
           timeline={timeline.data}
           hasMore={transcript.hasNextPage}
+          ready={transcript.isSuccess && timeline.isSuccess && playback.isSuccess}
           pagination={{
             cursor: transcript.data?.pages.at(-1)?.next_cursor ?? null,
             count: transcript.data?.pages.length ?? 0,
@@ -144,11 +145,6 @@ function Documents({ session }: { session: Session }) {
             load: () => void transcript.fetchNextPage({ cancelRefetch: false }),
           }}
         />
-      )}
-      {transcript.hasNextPage && (
-        <Button disabled={transcript.isFetching} onClick={() => void transcript.fetchNextPage()}>
-          加载更多逐字稿
-        </Button>
       )}
     </>
   );
@@ -205,6 +201,12 @@ function Detail({ id }: { id: string }) {
   );
 }
 
+type Scope = Pick<ApiSchemas["LiveMonitor"], "creator_id" | "name" | "platform">;
+
+function sameSource(scope: Scope | null, row: Pick<Session, "creator_id" | "platform">) {
+  return scope?.creator_id === row.creator_id && scope.platform === row.platform;
+}
+
 const sessionFilters = [
   ["all", "全部"],
   ["ACTIVE", "进行中"],
@@ -213,10 +215,18 @@ const sessionFilters = [
 ] as const;
 type Filters = {
   monitor: MonitorFilter;
+  scope: Scope | null;
+  collapsed: boolean;
   state: (typeof sessionFilters)[number][0];
   search: string;
 };
-const initial: Filters = { monitor: "all", state: "all", search: "" };
+const initial: Filters = {
+  scope: null,
+  collapsed: false,
+  monitor: "all",
+  state: "all",
+  search: "",
+};
 
 function Directory({ value, update }: { value: Filters; update: (value: Filters) => void }) {
   const monitors = useLiveMonitors();
@@ -229,9 +239,26 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
     getNextPageParam: (page) => page.next_cursor,
   });
   const names = new Map(monitors.data?.map((m) => [m.creator_id + m.platform, m.name]));
-  const rows = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const byId = new Map<string, Session>();
+  for (const page of list.data?.pages ?? []) {
+    for (const row of page.items) {
+      const existing = byId.get(row.id);
+      if (!existing || existing.revision < row.revision) byId.set(row.id, row);
+    }
+  }
+  const rows = [...byId.values()];
+  const records = useRef<HTMLElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const reset = () => update({ ...value, scope: null, state: "all", search: "" });
+  const choose = ({ creator_id, platform, name }: Scope) => {
+    const scope = { creator_id, platform, name };
+    update({ ...value, scope: sameSource(value.scope, scope) ? null : scope });
+    records.current?.focus({ preventScroll: true });
+    records.current?.scrollIntoView({ block: "start" });
+  };
   const query = value.search.trim().toLowerCase();
   const matches = rows.filter((s) => {
+    if (value.scope && !sameSource(value.scope, s)) return false;
     if (
       value.state === "recorded"
         ? s.recorded_ms <= 0
@@ -240,111 +267,155 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
       return false;
     return (
       !query ||
-      [names.get(s.creator_id + s.platform), platform[s.platform], s.platform, s.id].some((text) =>
-        text?.toLowerCase().includes(query),
+      [names.get(s.creator_id + s.platform), platform[s.platform], s.platform, "#" + s.id].some(
+        (text) => text?.toLowerCase().includes(query),
       )
     );
   });
-  const clearSearch = () => update({ ...value, search: "" });
+  const clearSearch = () => {
+    update({ ...value, search: "" });
+    search.current?.focus();
+  };
   return (
     <>
-      <PageHeader description="查看监控账号的开播状态，按发现时间浏览直播记录。" />
-      <LiveMonitors
-        query={monitors}
-        filter={value.monitor}
-        setFilter={(monitor) => update({ ...value, monitor })}
-      />
-      <section aria-label="直播记录" className="@container surface-panel">
-        <PanelHeader
-          icon={History}
-          title="直播记录"
-          filterLabel="筛选直播记录"
-          options={sessionFilters}
-          value={value.state}
-          onChange={(state) => update({ ...value, state })}
-          summary={
-            <div className="relative w-full @[30rem]:w-64">
-              <Search aria-hidden className="absolute left-3 top-2.5 size-4 text-muted" />
-              <Input
-                aria-label="搜索直播记录"
-                placeholder="搜索博主、平台或场次 ID"
-                value={value.search}
-                className="px-9"
-                onChange={(event) => update({ ...value, search: event.target.value })}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") clearSearch();
-                }}
-              />
-              {value.search && (
-                <Button
-                  size="iconCompact"
-                  variant="ghost"
-                  aria-label="清空直播搜索"
-                  className="absolute right-1 top-0.5"
-                  onClick={clearSearch}
+      <PageHeader description="点「场次」按博主和平台查看直播记录。" />
+      <div className="@container">
+        <div
+          className={cn(
+            "grid grid-cols-1 items-start gap-4",
+            !value.collapsed && "@[61rem]:grid-cols-[minmax(19rem,27%)_minmax(0,1fr)]",
+          )}
+        >
+          <LiveMonitors
+            query={monitors}
+            filter={value.monitor}
+            records={{ selected: (m) => sameSource(value.scope, m), choose }}
+            collapsed={value.collapsed}
+            toggle={() => update({ ...value, collapsed: !value.collapsed })}
+            setFilter={(monitor) => update({ ...value, monitor })}
+          />
+          <section
+            ref={records}
+            tabIndex={-1}
+            aria-label="直播记录"
+            className="@container surface-panel min-w-0 scroll-mt-4"
+          >
+            <PanelHeader
+              icon={History}
+              title="直播记录"
+              filterLabel="筛选直播记录"
+              options={sessionFilters}
+              value={value.state}
+              onChange={(state) => update({ ...value, state })}
+              summary={
+                list.data && (
+                  <span role="status" className="text-xs text-secondary">
+                    已加载 {rows.length} 场
+                    {matches.length !== rows.length && <>，匹配 {matches.length} 场</>}
+                  </span>
+                )
+              }
+              tools={
+                <div className="relative w-full @[32rem]:w-60">
+                  <Search aria-hidden className="absolute left-3 top-2 size-4 text-muted" />
+                  <Input
+                    ref={search}
+                    aria-label="搜索直播记录"
+                    placeholder="搜索博主、平台或场次 ID"
+                    value={value.search}
+                    className="h-8 px-9"
+                    onChange={(event) => update({ ...value, search: event.target.value })}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") clearSearch();
+                    }}
+                  />
+                  {value.search && (
+                    <Button
+                      size="iconCompact"
+                      variant="ghost"
+                      aria-label="清空直播搜索"
+                      className="absolute right-1 top-0"
+                      onClick={clearSearch}
+                    >
+                      <X aria-hidden />
+                    </Button>
+                  )}
+                </div>
+              }
+            />
+            {value.scope && (
+              <div className="mx-4 mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent hover:bg-accent/15"
+                  aria-label="移除博主和平台筛选"
+                  onClick={() => update({ ...value, scope: null })}
                 >
-                  <X aria-hidden />
-                </Button>
-              )}
-            </div>
-          }
-        />
-        {list.isPending && <LoadingState label="正在读取直播记录" />}
-        {list.isError && (
-          <ErrorState
-            description="暂时无法读取会话，请检查服务连接。"
-            onRetry={() => void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
-          />
-        )}
-        {list.isSuccess && !rows.length && (
-          <EmptyState title="暂无直播会话" description="发现直播并创建会话后，会在这里显示。" />
-        )}
-        {list.isSuccess && rows.length > 0 && !matches.length && (
-          <EmptyState
-            title="已加载的记录中没有匹配结果"
-            description={
-              list.hasNextPage ? "可以加载更多记录或更改筛选条件。" : "请尝试其他关键词或筛选条件。"
-            }
-            action={
-              <Button size="compact" onClick={() => update({ ...initial, monitor: value.monitor })}>
-                清除筛选
-              </Button>
-            }
-          />
-        )}
-        <div className="mt-3 divide-y divide-border">
-          {matches.map((s) => (
-            <Link
-              key={s.id}
-              to={"/live/" + s.id}
-              className="group flex items-center gap-2 px-4 py-4 text-sm transition-colors hover:bg-surface-muted/60 focus-visible:bg-surface-muted"
-            >
-              <SessionInfo session={s} name={names.get(s.creator_id + s.platform)} />
-              <ChevronRight
-                aria-hidden
-                className="size-4 shrink-0 text-muted group-hover:text-accent"
-              />
-            </Link>
-          ))}
-        </div>
-        {rows.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-secondary">
-            <span role="status">
-              已加载 {rows.length} 场
-              {matches.length !== rows.length && <>，匹配 {matches.length} 场</>}
-            </span>
-            {list.hasNextPage && !list.isFetchNextPageError && (
-              <Button
-                size="compact"
-                disabled={list.isFetching}
-                onClick={() => void list.fetchNextPage()}
-              >
-                {list.isFetchingNextPage ? "正在加载…" : "加载更多会话"}
-              </Button>
+                  <span className="truncate">{value.scope.name}</span>
+                  <span className="shrink-0">· {platform[value.scope.platform]}</span>
+                  <X aria-hidden className="size-3.5 shrink-0" />
+                </button>
+              </div>
             )}
-          </div>
-        )}
-      </section>
+            {list.isPending && <LoadingState label="正在读取直播记录" />}
+            {list.isError && !list.isFetchNextPageError && (
+              <ErrorState
+                description="暂时无法读取会话，请检查服务连接。"
+                onRetry={() => void list.refetch()}
+              />
+            )}
+            {list.isSuccess && !rows.length && (
+              <EmptyState title="暂无直播会话" description="发现直播并创建会话后，会在这里显示。" />
+            )}
+            {list.isSuccess && rows.length > 0 && !matches.length && (
+              <EmptyState
+                title="已加载的记录中没有匹配结果"
+                description={
+                  list.hasNextPage
+                    ? "可以加载更多记录或更改筛选条件。"
+                    : "请尝试其他关键词或筛选条件。"
+                }
+                action={
+                  <Button size="compact" onClick={reset}>
+                    清除筛选
+                  </Button>
+                }
+              />
+            )}
+            {matches.length > 0 && (
+              <div className="mt-3 divide-y divide-border border-t border-border">
+                <SessionColumns />
+                {matches.map((s) => (
+                  <Link
+                    key={s.id}
+                    to={"/live/" + s.id}
+                    id={"live-row-" + s.id}
+                    className="group block px-4 py-3.5 text-sm transition-colors hover:bg-surface-muted/60 focus-visible:bg-accent-soft focus-visible:-outline-offset-2"
+                  >
+                    <SessionInfo session={s} name={names.get(s.creator_id + s.platform)} />
+                  </Link>
+                ))}
+              </div>
+            )}
+            {list.isFetchNextPageError && (
+              <div className="p-3">
+                <Failure name="更多直播记录" retry={() => void list.fetchNextPage()} />
+              </div>
+            )}
+            {list.hasNextPage && !list.isFetchNextPageError && (
+              <div className="flex justify-center border-t border-border p-3">
+                <Button
+                  size="compact"
+                  disabled={list.isFetching}
+                  onClick={() => void list.fetchNextPage()}
+                >
+                  {list.isFetchingNextPage ? "正在加载…" : "加载更多会话"}
+                </Button>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
     </>
   );
 }
@@ -353,8 +424,23 @@ export function LivePage() {
   const { sessionId } = useParams();
   const [filters, setFilters] = useState(initial);
   const { status } = useSseCoordinator();
+  const previous = useRef<string | undefined>(undefined);
+  const root = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const row =
+      !sessionId && previous.current
+        ? document.getElementById("live-row-" + previous.current)
+        : null;
+    if (row) {
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ block: "nearest" });
+    } else {
+      root.current?.scrollIntoView({ block: "start" });
+    }
+    previous.current = sessionId;
+  }, [sessionId]);
   return (
-    <section className="space-y-4">
+    <section ref={root} className="scroll-mt-6 space-y-4">
       {["reconnecting", "unavailable", "resetting"].includes(status) && (
         <p
           role="status"

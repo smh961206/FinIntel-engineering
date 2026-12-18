@@ -1,10 +1,21 @@
 import { Component, useLayoutEffect, useRef, useState } from "react";
-import { ArrowDown, ListTree, TextSearch } from "lucide-react";
+import {
+  ArrowDown,
+  ListTree,
+  TextSearch,
+  CirclePlay,
+  ClockAlert,
+  VideoOff,
+  Search,
+  ChevronUp,
+  ChevronDown,
+} from "lucide-react";
 
 import { gapLabel, offset } from "./playbackTime";
 import { Playback } from "./Playback";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
+import { EmptyState } from "../../components/states";
 import { Input } from "../../components/ui/input";
 import { cn } from "../../lib/utils";
 
@@ -50,6 +61,7 @@ interface Props {
   timeline: ApiSchemas["Timeline"] | undefined;
   playback?: ApiSchemas["LivePlayback"] | undefined;
   hasMore?: boolean;
+  ready?: boolean;
   pagination?: {
     cursor: string | null;
     count: number;
@@ -138,6 +150,7 @@ export function LiveWorkbench({
   segments,
   timeline,
   hasMore = false,
+  ready = false,
   pagination,
 }: Props) {
   const lines = [...new Map(segments.map((line) => [line.id, line])).values()].sort(
@@ -146,15 +159,18 @@ export function LiveWorkbench({
   const current = timeline?.content_id === session.content_id ? timeline : undefined;
   const topics = [...(current?.entries ?? [])].sort((a, b) => a.position - b.position);
   const [read, setRead] = useState<Set<string> | null>(null);
-  const [request, setRequest] = useState<{ ms: number | null; revision: number }>({
-    ms: null,
-    revision: 0,
-  });
-  function seek(ms: number | null) {
-    setRequest((old) => ({ ms, revision: old.revision + 1 }));
+  const [request, setRequest] = useState<{ ms: number | null; revision: number; reveal?: boolean }>(
+    {
+      ms: null,
+      revision: 0,
+    },
+  );
+  function seek(ms: number | null, reveal = false) {
+    setRequest((old) => ({ ms, revision: old.revision + 1, reveal }));
   }
   const [panelName, setPanelName] = useState("逐字稿");
   const [search, setSearch] = useState("");
+  const [resultId, setResultId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [notice, setNotice] = useState("");
@@ -168,10 +184,38 @@ export function LiveWorkbench({
   const visible = keyword
     ? lines.filter((line) => line.text.toLowerCase().includes(keyword.toLowerCase()))
     : lines;
+  const resultIndex = keyword
+    ? Math.max(
+        0,
+        visible.findIndex((line) => line.id === resultId),
+      )
+    : -1;
+  const result = visible[resultIndex];
+  const player = useRef<HTMLDivElement>(null);
   const active = topics.find((topic) => topic.entry_key === selected?.topicKey);
   const { available, total } = active ? references(active, lines) : { available: [], total: 0 };
   const index = available.findIndex((line) => line.anchor_id === selected?.anchorId);
   const match = available[index];
+
+  function changeSearch(value: string) {
+    pause();
+    stopLookup();
+    setMissingRow(null);
+    setSearch(value);
+    setSelected(null);
+    setResultId(null);
+  }
+
+  function moveResult(delta: number) {
+    if (!visible.length) return;
+    const line = visible[(resultIndex + delta + visible.length) % visible.length];
+    if (line) setResultId(line.id);
+  }
+
+  function showPlayback(ms: number) {
+    pause();
+    seek(ms, true);
+  }
 
   function pause() {
     if (!read) setRead(new Set(lines.map((line) => line.id)));
@@ -259,15 +303,57 @@ export function LiveWorkbench({
     // 仅响应显式定位，分页补载和时间轴修订不移动阅读位置。
   }, [selected]);
 
+  useLayoutEffect(() => {
+    if (request.reveal) player.current?.scrollIntoView({ block: "nearest" });
+  }, [request]);
+  useLayoutEffect(() => {
+    if (keyword) target.current?.scrollIntoView({ block: "nearest" });
+  }, [keyword, resultId]);
+
+  // 回看中的空快照仍需展示原分片消失提示和返回操作。
+  if (
+    ready &&
+    !read &&
+    !hasMore &&
+    !lines.length &&
+    !topics.length &&
+    current?.missing_ranges.length === 0 &&
+    playback?.items.length === 0
+  ) {
+    return (
+      <div className="surface-panel">
+        <EmptyState
+          title="暂无可回看的内容"
+          description="本场还没有已封存的录像、逐字稿或主题时间轴。"
+        />
+      </div>
+    );
+  }
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
+      {playback && playback.items.length > 0 && (
+        <div ref={player} className="scroll-my-3">
+          <Playback
+            key={request.revision}
+            playback={playback}
+            start={request.ms}
+            onReview={pause}
+          />
+        </div>
+      )}
+      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <span className="inline-flex items-center gap-2 text-xs text-secondary" role="status">
           <span
             aria-hidden
             className={cn("size-2 rounded-full", read ? "bg-warning" : "bg-accent")}
           />
-          {read ? `回看中 · 新增 ${unseen} 段` : hasMore ? "跟随已加载内容" : "跟随最新内容"}
+          {read
+            ? `回看中 · 新增 ${unseen} 段`
+            : hasMore
+              ? "跟随已加载内容"
+              : session.ended_at
+                ? "已到本场末尾"
+                : "跟随最新内容"}
         </span>
         {read && (
           <Button variant="primary" size="compact" onClick={follow}>
@@ -302,14 +388,6 @@ export function LiveWorkbench({
           className={cn("surface-panel min-w-0", panelName !== "逐字稿" && "max-lg:hidden")}
           aria-label="逐字稿"
         >
-          {playback && (
-            <Playback
-              key={request.revision}
-              playback={playback}
-              start={request.ms}
-              onReview={pause}
-            />
-          )}
           <div className="space-y-3 border-b border-border p-4">
             <h2 className="flex items-center gap-2 font-semibold">
               <TextSearch className="size-4 text-accent" aria-hidden />
@@ -318,19 +396,55 @@ export function LiveWorkbench({
                 {visible.length} / {lines.length} 段
               </span>
             </h2>
-            <Input
-              type="search"
-              aria-label="搜索已加载逐字稿"
-              placeholder="搜索已加载逐字稿"
-              value={search}
-              onChange={(e) => {
-                pause();
-                stopLookup();
-                setMissingRow(null);
-                setSearch(e.target.value);
-                setSelected(null);
-              }}
-            />
+            <div className="relative">
+              <Search aria-hidden className="absolute left-3 top-2.5 size-4 text-muted" />
+              <Input
+                type="search"
+                aria-label="搜索已加载逐字稿"
+                placeholder="搜索已加载逐字稿"
+                className="pl-9"
+                value={search}
+                onChange={(event) => changeSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || !keyword) return;
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    changeSearch("");
+                  }
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    moveResult(event.shiftKey ? -1 : 1);
+                  }
+                }}
+              />
+            </div>
+            {keyword && result && (
+              <div className="flex items-center gap-1">
+                <span role="status" className="mr-auto text-xs tabular-nums text-secondary">
+                  匹配 {resultIndex + 1} / {visible.length} 段
+                </span>
+                <Button
+                  size="iconCompact"
+                  variant="ghost"
+                  aria-label="上一处匹配"
+                  title="上一处匹配（Shift + Enter）"
+                  disabled={visible.length < 2}
+                  onClick={() => moveResult(-1)}
+                >
+                  <ChevronUp aria-hidden />
+                </Button>
+                <Button
+                  size="iconCompact"
+                  variant="ghost"
+                  aria-label="下一处匹配"
+                  title="下一处匹配（Enter）"
+                  disabled={visible.length < 2}
+                  onClick={() => moveResult(1)}
+                >
+                  <ChevronDown aria-hidden />
+                </Button>
+              </div>
+            )}
             {selected && (
               <div className="space-y-2 text-sm text-secondary">
                 <p role="status" className="min-h-10 max-sm:min-h-15">
@@ -419,21 +533,22 @@ export function LiveWorkbench({
               <article
                 key={line.id}
                 data-segment-id={line.id}
-                ref={line === match ? target : null}
-                aria-current={line === match}
-                className={cn("rounded-md p-3", line === match && "bg-accent/10")}
+                ref={line === (result ?? match) ? target : null}
+                aria-current={line === (result ?? match)}
+                className={cn(
+                  "rounded-md p-3",
+                  line === (result ?? match) && "bg-accent-soft ring-1 ring-inset ring-accent/20",
+                )}
               >
                 <p className="mb-1 text-xs tabular-nums text-secondary">
                   {playback?.items.length ? (
                     <button
                       type="button"
-                      className="text-accent hover:underline"
-                      onClick={() => {
-                        pause();
-                        seek(line.start_ms);
-                      }}
+                      className="inline-flex items-center gap-1.5 text-accent hover:underline"
+                      onClick={() => showPlayback(line.start_ms)}
                       aria-label={`定位录像 ${offset(line.start_ms)}`}
                     >
+                      <CirclePlay aria-hidden className="size-3.5" />
                       {offset(line.start_ms)} – {offset(line.end_ms)}
                     </button>
                   ) : (
@@ -448,6 +563,18 @@ export function LiveWorkbench({
               </article>
             ))}
           </TranscriptPanel>
+          {hasMore && pagination && !pagination.failed && (
+            <div className="border-t border-border p-2">
+              <Button
+                className="w-full"
+                variant="ghost"
+                disabled={pagination.busy || !!lookup}
+                onClick={pagination.load}
+              >
+                {pagination.busy ? "正在加载…" : "加载更多逐字稿"}
+              </Button>
+            </div>
+          )}
         </section>
         <section
           className={cn("surface-panel min-w-0", panelName !== "时间轴" && "max-lg:hidden")}
@@ -456,6 +583,9 @@ export function LiveWorkbench({
           <h2 className="flex items-center gap-2 border-b border-border p-4 font-semibold">
             <ListTree className="size-4 text-accent" aria-hidden />
             主题时间轴
+            {current && (
+              <span className="text-xs font-normal text-secondary">{topics.length} 个主题</span>
+            )}
           </h2>
           <div
             ref={chronology}
@@ -471,7 +601,7 @@ export function LiveWorkbench({
                 key={topic.entry_key}
                 type="button"
                 aria-pressed={topic === active}
-                className="block w-full break-words rounded-r-md border-l-2 border-border p-3 text-left hover:bg-surface-muted aria-pressed:border-accent aria-pressed:bg-accent/10"
+                className="relative block w-full break-words rounded-md p-3 pl-7 text-left before:absolute before:left-2 before:top-[1.2rem] before:size-2 before:rounded-full before:bg-accent/40 hover:bg-surface-muted aria-pressed:bg-accent-soft aria-pressed:before:bg-accent"
                 onClick={() => locate(topic, references(topic, lines).available[0])}
               >
                 <span className="text-xs tabular-nums text-secondary">
@@ -490,7 +620,10 @@ export function LiveWorkbench({
             panelName !== "缺口与回放" && "max-lg:hidden",
           )}
         >
-          <h2 className="font-semibold">时间轴缺口</h2>
+          <h2 className="flex items-center gap-2 font-semibold">
+            <ClockAlert aria-hidden className="size-4 text-accent" />
+            时间轴缺口
+          </h2>
           {!current ? (
             <p className="text-secondary">缺口信息不可用</p>
           ) : current.missing_ranges.length === 0 ? (
@@ -505,7 +638,10 @@ export function LiveWorkbench({
               </div>
             ))
           )}
-          <h2 className="border-t border-border pt-4 font-semibold">录像缺口</h2>
+          <h2 className="flex items-center gap-2 border-t border-border pt-4 font-semibold">
+            <VideoOff aria-hidden className="size-4 text-accent" />
+            录像缺口
+          </h2>
           {!playback ? (
             <p className="text-secondary">录像索引不可用，仅支持文字定位。</p>
           ) : !playback.items.some((item) => item.kind !== "VIDEO") ? (
@@ -521,11 +657,7 @@ export function LiveWorkbench({
                     type="button"
                     key={span.start_ms}
                     className="block w-full rounded-md bg-surface-muted p-2 text-left text-xs hover:text-accent"
-                    onClick={() => {
-                      pause();
-                      seek(span.start_ms);
-                      setPanelName("逐字稿");
-                    }}
+                    onClick={() => showPlayback(span.start_ms)}
                   >
                     {gapLabel(span)}
                     {span.gap_precision === "WALL_CLOCK_ESTIMATE" && "（估算）"} ·{" "}
@@ -535,17 +667,6 @@ export function LiveWorkbench({
                 ))}
             </div>
           )}
-          <Button
-            size="compact"
-            disabled={!playback?.items.length}
-            onClick={() => {
-              pause();
-              seek(playback?.items[0]?.start_ms ?? 0);
-              setPanelName("逐字稿");
-            }}
-          >
-            查看录像
-          </Button>
         </aside>
       </div>
     </div>

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { gapLabel, offset as clock } from "./playbackTime";
-import { Film } from "lucide-react";
+import { ChevronDown, ChevronUp, Film, SkipBack, SkipForward } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 
@@ -60,31 +60,53 @@ export function Playback({
     setMessage("");
     setSeek((old) => ({ ms, play, revision: old.revision + 1 }));
   }
-  if (!last) return <p className="p-4 text-sm text-secondary">暂无已封存录像</p>;
+  if (!last) return null;
+  const unavailable = items.filter((item) => item.kind !== "VIDEO");
+  const limit = Math.max(0, end - (last.end_ms === null ? 0 : 1));
+  const percent = (ms: number) => String((100 * Math.min(ms, end)) / Math.max(end, 1)) + "%";
+  const videoCount = items.length - unavailable.length;
   return (
-    <div className="border-b border-border p-3 text-sm">
+    <div className="@container surface-panel overflow-hidden text-sm">
       <button
         type="button"
-        className="flex w-full items-center gap-2 font-semibold"
+        className="flex w-full flex-wrap items-center gap-2 px-4 py-3 font-semibold hover:bg-surface-muted/60 focus-visible:-outline-offset-2"
         aria-expanded={open}
         onClick={() => {
-          if (open && !outside) setSeek((old) => ({ ...old, ms: position, play: false }));
+          if (open && !outside) {
+            // 分片终点为开区间。收起再展开不能把整场末尾误判为未登记位置。
+            const ms = currentEnd != null && position >= currentEnd ? currentEnd - 1 : position;
+            setSeek((old) => ({ ...old, ms, play: false }));
+          }
           setOpen(!open);
         }}
       >
         <Film className="size-4 text-accent" aria-hidden />
         媒体回放
-        <span className="ml-auto text-xs font-normal text-secondary">
-          {open ? "收起" : "展开"} · {items.filter((i) => i.kind === "VIDEO").length} 片
+        <span className="text-xs font-normal text-secondary">{videoCount} 片</span>
+        {unavailable.length > 0 && (
+          <span className="text-xs font-normal text-warning">{unavailable.length} 处缺口</span>
+        )}
+        <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-accent">
+          {open ? (
+            <>
+              收起
+              <ChevronUp aria-hidden className="size-4" />
+            </>
+          ) : (
+            <>
+              展开
+              <ChevronDown aria-hidden className="size-4" />
+            </>
+          )}
         </span>
       </button>
       {open && (
-        <div className="mt-3 space-y-2">
+        <div className="grid min-w-0 items-center gap-4 border-t border-border p-3 @[43rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @[43rem]:gap-6 @[43rem]:p-4">
           {current?.kind === "VIDEO" && current.segment_id && currentEnd != null && !outside ? (
             <video
               key={seek.revision}
               aria-label="录像播放器"
-              className="aspect-video w-full rounded-md bg-black"
+              className="aspect-video max-h-[35vh] w-full rounded-md bg-black"
               controls
               playsInline
               preload="metadata"
@@ -162,43 +184,87 @@ export function Playback({
               </div>
             </div>
           )}
-          {message && <p role="status">{message}</p>}
-          <div className="flex justify-between text-xs tabular-nums text-secondary">
-            <span>会话位置 {clock(preview ?? position)}</span>
-            <span>{clock(end)}</span>
-          </div>
-          <input
-            className="w-full cursor-pointer accent-accent"
-            aria-label="会话回放位置"
-            type="range"
-            min={0}
-            max={Math.max(0, end - (last.end_ms === null ? 0 : 1))}
-            step={1}
-            value={Math.min(end, preview ?? position)}
-            aria-valuetext={clock(preview ?? position)}
-            onPointerDown={() => setPreview(position)}
-            onPointerCancel={() => setPreview(null)}
-            onPointerUp={(event) => {
-              setPreview(null);
-              jump(event.currentTarget.valueAsNumber);
-            }}
-            onChange={(event) =>
-              preview === null
-                ? jump(event.currentTarget.valueAsNumber)
-                : setPreview(event.currentTarget.valueAsNumber)
-            }
-          />
-          <div className="flex flex-wrap justify-between gap-1">
-            <Button
-              size="compact"
-              disabled={!previous}
-              onClick={() => previous && jump(previous.start_ms)}
-            >
-              上一片
-            </Button>
-            <Button size="compact" disabled={!next} onClick={() => next && jump(next.start_ms)}>
-              下一片
-            </Button>
+          <div className="min-w-0 space-y-2">
+            {message && (
+              <p role="status" className="text-secondary">
+                {message}
+              </p>
+            )}
+            <div className="flex justify-between text-xs tabular-nums text-secondary">
+              <span>会话位置 {clock(preview ?? position)}</span>
+              <span>{clock(end)}</span>
+            </div>
+            <div className="relative flex h-7 items-center">
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-2 h-1.5 overflow-hidden rounded-full bg-border"
+              >
+                <div className="h-full bg-accent" style={{ width: percent(preview ?? position) }} />
+                {unavailable.map((span) => (
+                  <span
+                    key={span.start_ms}
+                    className="absolute inset-y-0 min-w-px bg-warning"
+                    style={{
+                      left: span.end_ms === null ? "calc(100% - 2px)" : percent(span.start_ms),
+                      width: span.end_ms === null ? "2px" : percent(span.end_ms - span.start_ms),
+                    }}
+                  />
+                ))}
+              </div>
+              <input
+                className="relative h-7 w-full cursor-pointer appearance-none bg-transparent accent-accent [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-accent [&::-moz-range-thumb]:bg-accent"
+                aria-label="会话回放位置"
+                title="左右方向键移动 5 秒，按住 Shift 移动 1 秒"
+                type="range"
+                min={0}
+                max={limit}
+                step={1}
+                value={Math.min(limit, preview ?? position)}
+                aria-valuetext={clock(preview ?? position, true)}
+                onKeyDown={(event) => {
+                  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                  event.preventDefault();
+                  const delta = event.shiftKey ? 1000 : 5000;
+                  jump(
+                    Math.max(
+                      0,
+                      Math.min(limit, position + (event.key === "ArrowLeft" ? -delta : delta)),
+                    ),
+                  );
+                }}
+                onPointerDown={() => setPreview(position)}
+                onPointerCancel={() => setPreview(null)}
+                onPointerUp={(event) => {
+                  setPreview(null);
+                  jump(event.currentTarget.valueAsNumber);
+                }}
+                onChange={(event) =>
+                  preview === null
+                    ? jump(event.currentTarget.valueAsNumber)
+                    : setPreview(event.currentTarget.valueAsNumber)
+                }
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <Button
+                size="compact"
+                disabled={!previous}
+                onClick={() => previous && jump(previous.start_ms)}
+              >
+                <SkipBack aria-hidden />
+                上一片
+              </Button>
+              {unavailable.length > 0 && (
+                <span className="inline-flex items-center gap-1 text-xs text-secondary">
+                  <span aria-hidden className="size-2 rounded-sm bg-warning" />
+                  缺口
+                </span>
+              )}
+              <Button size="compact" disabled={!next} onClick={() => next && jump(next.start_ms)}>
+                下一片
+                <SkipForward aria-hidden />
+              </Button>
+            </div>
           </div>
         </div>
       )}
