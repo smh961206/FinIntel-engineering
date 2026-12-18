@@ -762,6 +762,35 @@ it.each([
   expect(screen.queryByText("未开播")).toBeNull();
 });
 
+it("未开播时直接关闭监控，不等待封存或提示下播后操作", async () => {
+  const user = userEvent.setup();
+  const calls: string[] = [];
+  const row = {
+    ...account,
+    live_enabled: true,
+    live_status: "OFFLINE",
+    recording_session_id: null,
+  };
+  server.use(
+    http.get(profile, () => HttpResponse.json({ ...creator, live_platform: "douyin" })),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [row], next_cursor: null })),
+    http.put("*/api/v1/live-sessions/:id/recording-stop", () => {
+      calls.push("stop");
+      return HttpResponse.json({ state: "STOPPING" });
+    }),
+    http.patch(profile + "/live-platform", async ({ request }) => {
+      expect(await request.json()).toEqual({ account_id: null });
+      calls.push("disable");
+      return HttpResponse.json(creator);
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "关闭直播监控" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(calls).toEqual(["disable"]));
+});
+
 it.each(["STOPPED", "FAILED"])(
   "关闭监控先确认停录，按封存结果 %s 决定是否写配置",
   async (state) => {

@@ -8,8 +8,10 @@ from sqlalchemy import Select, Text, and_, cast, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.collection.after_live import monitor_offline
 from finintel.collection.binding import account_view
 from finintel.collection.creator_models import AccountView
+from finintel.collection.live_control import OPEN
 from finintel.collection.rooms import Live
 from finintel.db.base import JsonObject
 from finintel.db.models import (
@@ -77,6 +79,8 @@ async def account_views(db: AsyncSession, rows: Sequence[PlatformAccount]) -> li
         .where(
             LiveSession.account_id.in_([row.id for row in rows]),
             RecordingRun.ended_at.is_(None),
+            LiveSession.state.in_(OPEN),
+            ~monitor_offline(),
         )
     )
     active = {key: session_id for key, session_id in pairs}

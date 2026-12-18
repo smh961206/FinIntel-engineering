@@ -2080,6 +2080,16 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: passed
+    offline_management:
+      status: mock_only
+      scope: ADR-068，未开播时立即管理，原录制进程后台收尾，正常下播确认保持 120 秒。
+      evidence:
+        - bash scripts/test_m101_db.sh 退出 0，临时 PG17 通过 10 项，覆盖 119 秒立即中断与 UNKNOWN 重计时。
+        - bash scripts/test_m1_pipeline.sh 退出 0，74 项通过。合成流和 FFmpeg 验证管理提交时录制仍为 STOPPING，随后登记媒体片段。旧绑定观测仍要求停录确认。
+        - pnpm lint、pnpm build、pnpm test --maxWorkers=1 退出 0，129 项通过，包括未开播直接关闭监控。
+        - 采集模块、录制租约和停录用例 Ruff、mypy 退出 0。
+      rollback: 无迁移，等正在收尾的录制完成后恢复前版 API、采集服务与页面。
+      next: 真实账号下播及录制收尾需单独授权验证。
     live_management_p1:
       status: mock_only
       scope: ADR-067，本场关场后关闭监控、停用博主或切换平台。每位博主一项，持久化、可查看和撤销。

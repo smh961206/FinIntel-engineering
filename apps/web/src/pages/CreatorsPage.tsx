@@ -313,8 +313,12 @@ function Profile({ id }: { id: string }) {
           <DialogDescription>
             {switchTarget?.session
               ? "立即操作会停止录制并保留已录内容。"
-              : "立即操作会中断当前直播跟踪。"}
-            {plan ? "立即操作会取消已有安排。" : "选择本场结束后执行，当前监控保持不变。"}
+              : switchTarget?.creator.active_session_id
+                ? "立即操作会中断当前直播跟踪。"
+                : "操作立即生效，已录内容会保留。"}
+            {plan
+              ? "立即操作会取消已有安排。"
+              : switchTarget?.creator.active_session_id && "选择本场结束后执行，当前监控保持不变。"}
           </DialogDescription>
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <DialogClose asChild>

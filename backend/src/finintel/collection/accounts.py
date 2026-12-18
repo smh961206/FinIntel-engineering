@@ -22,7 +22,7 @@ from finintel.collection.rooms import (
     douyin_reflow,
     douyin_status,
 )
-from finintel.db.models import AuditLog, Creator, LiveSession, PlatformAccount
+from finintel.db.models import AuditLog, Creator, PlatformAccount
 from finintel.db.session import Database
 
 
@@ -154,7 +154,13 @@ class AccountStore:
                 await db.flush()
                 live = publications = False
             elif live:
-                await check_sealed(db, creator_id)
+                if await db.scalar(
+                    select(PlatformAccount.id).where(
+                        PlatformAccount.creator_id == creator_id, PlatformAccount.live_enabled
+                    )
+                ):
+                    raise ValueError("已有直播平台，请通过切换直播平台操作")
+                await release_monitor(db, creator_id)
             account = PlatformAccount(
                 creator_id=creator_id,
                 platform=platform,
@@ -328,17 +334,6 @@ class AccountStore:
             if not await db.get(Creator, creator_id, with_for_update=True):
                 raise LookupError("博主不存在")
             await change_live(db, creator_id, account_id)
-
-
-async def check_sealed(db: AsyncSession, creator_id: UUID) -> None:
-    state = await db.scalar(
-        select(LiveSession.state).where(
-            LiveSession.creator_id == creator_id,
-            LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
-        )
-    )
-    if state:
-        raise ValueError("请先完成当前直播封存")
 
 
 async def change_live(db: AsyncSession, creator_id: UUID, account_id: UUID | None) -> None:

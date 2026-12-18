@@ -1,8 +1,9 @@
 """ADR-067。所有写操作持有博主行锁，与直播结束和人工修改串行。"""
 
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import Text, select
+from sqlalchemy import ColumnElement, Text, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.creator_events import bump_creator
@@ -25,6 +26,25 @@ async def pending(db: AsyncSession, owner: UUID) -> Setting | None:
     return await db.scalar(select(Setting).where(Setting.key == key(owner)))
 
 
+def monitor_offline() -> ColumnElement[bool]:
+    """与监控页一致，只认当前绑定最近一次有效的未开播观测。关联外层 LiveSession。"""
+    return (
+        select(MonitorCursor.id)
+        .join(PlatformAccount, PlatformAccount.id == MonitorCursor.account_id)
+        .where(
+            PlatformAccount.id == LiveSession.account_id,
+            MonitorCursor.kind == "live",
+            MonitorCursor.state == "OFFLINE",
+            MonitorCursor.cursor_data["revision"].astext
+            == PlatformAccount.room_binding_revision.cast(Text),
+            MonitorCursor.cursor_data["reason"].astext.is_(None),
+            MonitorCursor.last_success_at >= datetime.now(UTC) - timedelta(seconds=75),
+        )
+        .correlate(LiveSession)
+        .exists()
+    )
+
+
 async def tracked(db: AsyncSession, owner: UUID) -> LiveSession | None:
     live = await db.scalar(
         select(LiveSession)
@@ -34,6 +54,7 @@ async def tracked(db: AsyncSession, owner: UUID) -> LiveSession | None:
             LiveSession.creator_id == owner,
             LiveSession.state.in_(("ACTIVE", "SUSPECT_END")),
             LiveSession.ended_at.is_(None),
+            ~monitor_offline(),
             PlatformAccount.live_enabled,
             PlatformAccount.archived_at.is_(None),
             MonitorCursor.kind == "live",

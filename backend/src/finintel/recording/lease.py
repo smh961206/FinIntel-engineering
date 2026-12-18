@@ -422,7 +422,9 @@ class PgLeaseStore:
                         payload={
                             "session_id": ticket.session_id,
                             "recording_state": run.state,
-                            "session_state": "ACTIVE",
+                            "session_state": await db.scalar(
+                                select(LiveSession.state).where(LiveSession.id == ticket.session_id)
+                            ),
                             "recorded_ms": sum(v.end_ms - v.start_ms for v in videos),
                         },
                     )
