@@ -124,7 +124,9 @@ def verify(
             items=[
                 dict(kind="VIDEO", segment_id=key(10), start_ms=0, end_ms=2000),
                 dict(kind="VIDEO", segment_id=key(11), start_ms=2000, end_ms=4000),
-                dict(kind="GAP", segment_id=None, start_ms=4000, end_ms=7000),
+                dict(
+                    kind="GAP", gap_cause="DISCONNECT", segment_id=None, start_ms=4000, end_ms=7000
+                ),
                 dict(kind="VIDEO", segment_id=key(12), start_ms=7000, end_ms=9000),
             ],
         )

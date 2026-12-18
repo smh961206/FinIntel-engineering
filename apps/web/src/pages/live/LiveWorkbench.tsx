@@ -1,7 +1,7 @@
 import { Component, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ListTree, TextSearch } from "lucide-react";
 
-import { offset } from "./playbackTime";
+import { gapLabel, offset } from "./playbackTime";
 import { Playback } from "./Playback";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
@@ -496,12 +496,12 @@ export function LiveWorkbench({
               </div>
             ))
           )}
-          <h2 className="border-t border-border pt-4 font-semibold">录像断流</h2>
+          <h2 className="border-t border-border pt-4 font-semibold">录像缺口</h2>
           {!playback ? (
             <p className="text-secondary">录像索引不可用，仅支持文字定位。</p>
           ) : !playback.items.some((item) => item.kind !== "VIDEO") ? (
             <p className="text-secondary">
-              {playback.items.length ? "未标记断流" : "暂无已封存录像"}
+              {playback.items.length ? "未标记录像缺口" : "暂无已封存录像"}
             </p>
           ) : (
             <div className="max-h-60 space-y-2 overflow-y-auto">
@@ -518,7 +518,9 @@ export function LiveWorkbench({
                       setPanelName("逐字稿");
                     }}
                   >
-                    {span.kind === "GAP" ? "断流" : "录像不可用"} · {offset(span.start_ms, true)} –{" "}
+                    {gapLabel(span)}
+                    {span.gap_precision === "WALL_CLOCK_ESTIMATE" && "（估算）"} ·{" "}
+                    {offset(span.start_ms, true)} –{" "}
                     {span.end_ms === null ? "尚未恢复" : offset(span.end_ms, true)}
                   </button>
                 ))}

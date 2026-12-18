@@ -284,7 +284,7 @@ it("按会话偏移跨片，断流不加载后片，显式恢复并可从文字�
     items: [
       { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 2000 },
       { kind: "VIDEO", segment_id: "b", start_ms: 2000, end_ms: 4000 },
-      { kind: "GAP", segment_id: null, start_ms: 4000, end_ms: 7000 },
+      { kind: "GAP", gap_cause: "DISCONNECT", segment_id: null, start_ms: 4000, end_ms: 7000 },
       { kind: "VIDEO", segment_id: "c", start_ms: 7000, end_ms: 9000 },
     ],
   };
@@ -321,7 +321,7 @@ it("断流保留毫秒边界，越过可解码尾部不误放片头", async () =
     session_id: session.id,
     items: [
       { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 60136 },
-      { kind: "GAP", segment_id: null, start_ms: 60136, end_ms: 60456 },
+      { kind: "GAP", gap_cause: "DISCONNECT", segment_id: null, start_ms: 60136, end_ms: 60456 },
       { kind: "VIDEO", segment_id: "b", start_ms: 60456, end_ms: 70000 },
     ],
   };
@@ -342,4 +342,80 @@ it("断流保留毫秒边界，越过可解码尾部不误放片头", async () =
   await user.click(screen.getByText("断流 · 00:01:00.136 – 00:01:00.456"));
   expect(screen.getByRole("slider")).toHaveValue("60136");
   expect(screen.getByText("从 00:01:00.456 继续播放")).toBeVisible();
+});
+
+it("开放断流在刷新后只允许从紧邻的可用恢复点续播", async () => {
+  const user = userEvent.setup();
+  const view = (state: "open" | "missing" | "ready") => {
+    const items: ApiSchemas["PlaybackSpan"][] = [
+      { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 8000 },
+      {
+        kind: "GAP",
+        gap_cause: "DISCONNECT",
+        segment_id: null,
+        start_ms: 8000,
+        end_ms: state === "open" ? null : 12000,
+      },
+    ];
+    if (state !== "open")
+      items.push(
+        {
+          kind: state === "missing" ? "UNAVAILABLE" : "VIDEO",
+          segment_id: state === "missing" ? null : "b",
+          start_ms: 12000,
+          end_ms: 18000,
+        },
+        { kind: "VIDEO", segment_id: "c", start_ms: 18000, end_ms: 20000 },
+      );
+    return (
+      <LiveWorkbench
+        session={session}
+        segments={[]}
+        timeline={undefined}
+        playback={{ session_id: session.id, items }}
+      />
+    );
+  };
+  const { rerender } = render(view("open"));
+  await user.click(screen.getByRole("button", { name: /断流 ·/ }));
+  expect(screen.queryByText(/继续播放/)).toBeNull();
+  rerender(view("missing"));
+  expect(screen.queryByText(/继续播放/)).toBeNull();
+  expect(screen.getByText(/恢复点暂无可播放录像/)).toBeVisible();
+  rerender(view("ready"));
+  expect(screen.queryByLabelText("录像播放器")).toBeNull();
+  expect(screen.getByText("缺失 4 秒")).toBeVisible();
+  expect(screen.getByText("从 00:00:12 继续播放")).toBeVisible();
+  await user.click(screen.getByText("回看断流前"));
+  expect(screen.getByRole("slider")).toHaveValue("5000");
+  expect(screen.getByLabelText("录像播放器")).toHaveAttribute(
+    "src",
+    "/api/v1/live-sessions/session/playback/a",
+  );
+});
+
+it("估算的停录空档不计作断流，旧数据未标原因时仅显示缺口", async () => {
+  const user = userEvent.setup();
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [
+      {
+        kind: "GAP",
+        segment_id: null,
+        start_ms: 0,
+        end_ms: 6000,
+        gap_cause: "CAPTURE_PAUSE",
+        gap_precision: "WALL_CLOCK_ESTIMATE",
+      },
+      { kind: "VIDEO", segment_id: "a", start_ms: 6000, end_ms: 11000 },
+      { kind: "GAP", segment_id: null, start_ms: 11000, end_ms: null },
+    ],
+  };
+  render(
+    <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
+  );
+  await user.click(screen.getByText(/录制暂停（估算）/));
+  expect(screen.getByText("按本机时钟估算，缺失约 6 秒")).toBeVisible();
+  expect(screen.queryByText(/断流/)).toBeNull();
+  expect(screen.getByText(/录像缺口 · 00:00:11/)).toBeVisible();
 });

@@ -2436,6 +2436,10 @@ export interface components {
         PlaybackSpan: {
             /** @enum {string} */
             kind: "VIDEO" | "GAP" | "UNAVAILABLE";
+            /** @enum {string|null} */
+            gap_cause?: "DISCONNECT" | "CAPTURE_PAUSE" | "MANUAL_STOP" | "UNKNOWN" | null;
+            /** @enum {string|null} */
+            gap_precision?: "PTS" | "WALL_CLOCK_ESTIMATE" | "UNKNOWN" | null;
             /** Format: uuid */
             segment_id: string | null;
             start_ms: number;

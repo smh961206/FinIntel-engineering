@@ -41,6 +41,8 @@ class PlaybackSpan(BaseModel):
     segment_id: UUID | None
     start_ms: int
     end_ms: int | None
+    gap_cause: Literal["DISCONNECT", "CAPTURE_PAUSE", "MANUAL_STOP", "UNKNOWN"] | None = None
+    gap_precision: Literal["PTS", "WALL_CLOCK_ESTIMATE", "UNKNOWN"] | None = None
 
 
 class LivePlayback(BaseModel):
@@ -133,7 +135,18 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
             select(RecordingGap).where(RecordingGap.session_id == session_id).limit(MAX_SPANS + 1)
         )
         spans.extend(
-            PlaybackSpan(kind="GAP", segment_id=None, start_ms=g.start_ms, end_ms=g.end_ms)
+            PlaybackSpan(
+                kind="GAP",
+                segment_id=None,
+                start_ms=g.start_ms,
+                end_ms=g.end_ms,
+                gap_cause=g.reason
+                if g.reason in ("DISCONNECT", "CAPTURE_PAUSE", "MANUAL_STOP")
+                else "UNKNOWN",
+                gap_precision=g.precision
+                if g.precision in ("PTS", "WALL_CLOCK_ESTIMATE")
+                else "UNKNOWN",
+            )
             for g in gaps
         )
     spans.sort(key=lambda span: span.start_ms)

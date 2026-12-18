@@ -31,8 +31,14 @@ ORIGIN = "https://replay.invalid"
 
 def split(source: Path, root: Path) -> tuple[bytes, int, bytes]:
     """不重编码。丢弃中间一段模拟断流，以实际关键帧切点计算缺口。"""
-    if not source.is_absolute() or source.is_symlink() or not source.is_file():
-        raise ValueError("需要已授权的本地 MP4 绝对路径")
+    short = source.suffix.lower() == ".mkv"
+    if (
+        source.suffix.lower() not in {".mp4", ".mkv"}
+        or not source.is_absolute()
+        or source.is_symlink()
+        or not source.is_file()
+    ):
+        raise ValueError("需要已授权的本地 MP4 或短 MKV 绝对路径")
     result = subprocess.run(
         [
             "ffmpeg",
@@ -44,7 +50,7 @@ def split(source: Path, root: Path) -> tuple[bytes, int, bytes]:
             "-protocol_whitelist",
             "file",
             "-f",
-            "mov",
+            "matroska" if short else "mov",
             "-i",
             str(source),
             "-map",
@@ -58,7 +64,7 @@ def split(source: Path, root: Path) -> tuple[bytes, int, bytes]:
             "-f",
             "segment",
             "-segment_times",
-            "75,85",
+            "8,12" if short else "75,85",
             "-segment_list",
             "parts.csv",
             "-segment_list_type",
@@ -84,7 +90,7 @@ def split(source: Path, root: Path) -> tuple[bytes, int, bytes]:
 
 
 async def verify(
-    browser: Browser, client: AsyncClient, bundle: Path, session: UUID, width: int
+    browser: Browser, client: AsyncClient, bundle: Path, session: UUID, width: int, *, short: bool
 ) -> None:
     context = await browser.new_context(
         viewport={"width": width, "height": 850},
@@ -116,9 +122,12 @@ async def verify(
     api = f"/api/v1/live-sessions/{session}"
     playback = api + "/playback"
     index = LivePlayback.model_validate((await client.get(playback)).json())
-    a, b, gap, c = index.items
-    assert [item.kind for item in index.items] == ["VIDEO", "VIDEO", "GAP", "VIDEO"]
-    assert a.end_ms == b.start_ms
+    *prefix, b, gap, c = index.items
+    assert [item.kind for item in (b, gap, c)] == ["VIDEO", "GAP", "VIDEO"]
+    assert len(prefix) == (0 if short else 1)
+    if prefix:
+        assert prefix[0].kind == "VIDEO"
+        assert prefix[0].end_ms == b.start_ms
     assert b.end_ms == gap.start_ms
     assert gap.end_ms == c.start_ms
     requested: list[str] = []
@@ -166,7 +175,7 @@ async def verify(
             arg=str(segment),
         )
 
-    if width == 1440:
+    if prefix and width == 1440:
         # 首个非首片的画面不应因 AAC 预卷而整体后移。
         clip = await client.get(playback + "/" + str(b.segment_id))
         assert clip.status_code == 200
@@ -196,8 +205,8 @@ async def verify(
         assert abs(start) <= Decimal("0.001"), start
         print("第二片视频起点(秒)", start, flush=True)
     await video.evaluate("v => v.play()")
-    await playing(a.segment_id)
-    for span in [a, b]:
+    for span in [*prefix, b]:
+        await playing(span.segment_id)
         duration = await video.evaluate("v => v.duration")
         print(
             "片长(ms)",
@@ -206,10 +215,17 @@ async def verify(
             flush=True,
         )
         await video.evaluate("v => {v.currentTime=v.duration-0.9}")
-        if span is a:
-            await playing(b.segment_id)
     await expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
     await expect(video).to_have_count(0)
+    assert str(c.segment_id) not in requested
+    await page.get_by_role("button", name="回看断流前").click()
+    await playing(b.segment_id)
+    await page.wait_for_function(
+        """t => {const v=document.querySelector('video');
+      return v && !v.seeking && v.currentTime >= t && v.currentTime < t+1}""",
+        arg=max(0, (gap.start_ms - b.start_ms) / 1000 - 3),
+    )
+    await expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
     assert str(c.segment_id) not in requested
     await page.get_by_role("button", name="继续播放", exact=False).click()
     await playing(c.segment_id)
@@ -233,7 +249,16 @@ async def verify(
     )
     assert await page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     assert not errors, errors
-    print(width, "跨片", b.start_ms, "断流", gap.start_ms, c.start_ms, "恢复成功", flush=True)
+    print(
+        width,
+        "跨片",
+        b.start_ms if prefix else "未覆盖",
+        "断流",
+        gap.start_ms,
+        c.start_ms,
+        "恢复成功",
+        flush=True,
+    )
     await context.close()
 
 
@@ -270,7 +295,14 @@ async def run(source: Path, bundle: Path) -> None:
                 browser = await pw.chromium.launch(channel="chrome", chromium_sandbox=True)
                 try:
                     for width in (1440, 390):
-                        await verify(browser, client, bundle, sid, width)
+                        await verify(
+                            browser,
+                            client,
+                            bundle,
+                            sid,
+                            width,
+                            short=source.suffix.lower() == ".mkv",
+                        )
                 finally:
                     await browser.close()
     finally:

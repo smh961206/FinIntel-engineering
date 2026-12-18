@@ -3696,6 +3696,10 @@ tasks:
       status: in_progress
       evidence: docs/development/M1-02/playback.md
       scope: 两份已保存的 B 站直播回放经临时 PG17、回放 API 和沙箱 Chrome 实播。1440 与 390 像素验证跨片、注入缺口暂停和定位。首片浏览器片长与登记相差 137 毫秒。自然断流和本机真实采集全链路未验收。
+    captured_browser_playback:
+      status: in_progress
+      evidence: docs/development/M1-02/playback.md
+      scope: 既有 B 站自采单片在本机真实登录后双端播放、定位通过。副本注入 4 秒断流验证回看和恢复。原库无自然断流样本，未新增取流。
     local_playback:
       status: mock_only
       evidence: docs/development/M1-02/playback.md

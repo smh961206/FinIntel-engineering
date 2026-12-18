@@ -43,3 +43,11 @@ M1-02、UI-006、CAP-06、AT-003。使用两份本机已保存、来源标为直
 ### 真实回放验证后的本机部署
 
 `20e017f` 独立提交快照包含总览更新 9e850df。静态设计检查、`pnpm build`、`node_modules/.bin/vitest run LiveWorkbench LivePage App.test.tsx`（41 项）通过。使用首份真实文件对最终网页构建重跑上述命令，桌面和模拟触摸均退出 0。API 沿用现有源码挂载，确认 playback.py 与提交一致后执行 `docker restart --timeout 12 finintel-demo-api-1`，退出 0。未重启采集器。原子切换网页后，8080 的 HTML、index-Cm8fCJir.js、index-KxPH7ggx.css 与提交构建逐字节一致。健康检查 200，匿名索引与分片请求均 401，七个服务健康。旧入口临时备份 /private/tmp/m102-real.YCSU69/previous.html。未将外部录像写入演示库，未对用户登录会话执行回放。
+
+### 2026-12-18 自采录像与断流复核
+
+沿用 [单场录制证据](bili-trial.md) 的已封存 MKV，未发起新取流或重连。只读查询发现真实运行 2 次 FAILED、1 次 STOPPED，1 场 1 个视频片段，recording_gaps 共 0 条。失败启动不计为断流。通过本机 8080 的独立登录会话核对 manifest 首片大小、SHA-256、索引归属、MP4 Range 206、解码和片内定位。部署前 1440 像素桌面和 390 像素模拟触摸均通过，浏览器时长 20058 毫秒，登记 20066 毫秒，定位 10033 毫秒。
+
+回放 API 增加可空的 gap_cause、gap_precision。界面区分断流、手动停止、采集暂停和未知空档，标记估算时间。仅对紧邻的可用片段提供回看或恢复。副本执行 `bash scripts/test_m1_pipeline.sh --local-playback "$MKV" "$PWD/apps/web/dist"` 退出 0。临时 PG17 和本地回放 API 中注入 [8067,12067) 毫秒缺口，两种视口均验证停播、无后片预读、回看前 3 秒、再次停播、手动恢复和片内定位。未修改原录像或演示库片段。自然断流后自动续录及真实跨断点回放仍待有相应记录的授权场次验证。
+
+独立快照执行 `bash scripts/test_m1_pipeline.sh` 64 项通过，网页目录 `node_modules/.bin/vitest run LiveWorkbench LivePage App.test.tsx` 44 项通过，`pnpm build`、`pnpm api:check`、`backend/.venv/bin/python scripts/validate_openapi_official.py`、变更文件 Ruff、mypy、ESLint 和 Prettier 均退出 0。主包约 896 kB，仍有体积警告。无数据库迁移。回滚时恢复旧网页入口及旧版回放模块后重启 API，保留媒体和历史数据。

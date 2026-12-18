@@ -13,7 +13,7 @@ from live_fixture import create_live
 from sqlalchemy import select
 from test_live_pipeline import synthetic
 
-from finintel.db.models import MediaHold, RecordingRun
+from finintel.db.models import MediaHold, RecordingGap, RecordingRun
 from finintel.db.session import Database, DatabaseSettings
 from finintel.recording.lease import PgLeaseStore
 from finintel.recording.playback import build_playback_router
@@ -61,7 +61,23 @@ async def _play(root: Path, source: bytes, tail: bytes) -> None:
             assert response.status_code == 200, response.text
             a, b, gap, c = response.json()["items"]
             assert a["end_ms"] == b["start_ms"] == capture.videos[1].start_ms
-            assert gap == dict(kind="GAP", segment_id=None, start_ms=end, end_ms=end + 5000)
+            assert gap == dict(
+                kind="GAP",
+                segment_id=None,
+                start_ms=end,
+                end_ms=end + 5000,
+                gap_cause="DISCONNECT",
+                gap_precision="PTS",
+            )
+            async with database.session_factory.begin() as db:
+                saved = (
+                    await db.scalars(select(RecordingGap).where(RecordingGap.session_id == session))
+                ).one()
+                saved.reason = "CAPTURE_PAUSE"
+                saved.precision = "WALL_CLOCK_ESTIMATE"
+            pause = (await client.get(url)).json()["items"][2]
+            assert pause["gap_cause"] == "CAPTURE_PAUSE"
+            assert pause["gap_precision"] == "WALL_CLOCK_ESTIMATE"
             assert c["start_ms"] == gap["end_ms"]
             clip = url + "/" + b["segment_id"]
             allowed = False

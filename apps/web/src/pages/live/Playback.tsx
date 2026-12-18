@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { offset as clock } from "./playbackTime";
+import { gapLabel, offset as clock } from "./playbackTime";
 import { Film } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
@@ -42,6 +42,17 @@ export function Playback({
   const [preview, setPreview] = useState<number | null>(null);
   const currentEnd = current?.end_ms;
   const right = items[index + 1];
+  const left = items[index - 1];
+  const gap = current?.kind === "GAP" ? current : null;
+  const beforeGap =
+    gap && left?.kind === "VIDEO" && left.end_ms === gap.start_ms
+      ? Math.max(left.start_ms, gap.start_ms - 3000)
+      : null;
+  const resume = gap
+    ? right?.kind === "VIDEO" && right.start_ms === gap.end_ms
+      ? right
+      : null
+    : next;
   function jump(ms: number, play = false) {
     onReview();
     setPosition(ms);
@@ -115,7 +126,7 @@ export function Playback({
                 {outside
                   ? "此位置超出片内可播放范围"
                   : current?.kind === "GAP"
-                    ? "此处断流，已停止回放"
+                    ? `此处${gapLabel(current)}，已停止回放`
                     : current
                       ? "此段录像不可用"
                       : "此处没有已登记录像"}
@@ -131,11 +142,24 @@ export function Playback({
                   {current.end_ms === null ? "尚未恢复" : clock(current.end_ms, true)}
                 </p>
               )}
-              {next && (
-                <Button className="mt-2" size="compact" onClick={() => jump(next.start_ms, true)}>
-                  从 {clock(next.start_ms, true)} 继续播放
-                </Button>
+              {gap && gap.end_ms !== null && (
+                <p className="mt-1 text-secondary">
+                  {gap.gap_precision === "WALL_CLOCK_ESTIMATE" ? "按本机时钟估算，缺失约" : "缺失"}{" "}
+                  {(gap.end_ms - gap.start_ms) / 1000} 秒{!resume && " · 恢复点暂无可播放录像"}
+                </p>
               )}
+              <div className="mt-2 flex flex-wrap gap-2">
+                {beforeGap !== null && (
+                  <Button size="compact" onClick={() => jump(beforeGap, true)}>
+                    {gap?.gap_cause === "DISCONNECT" ? "回看断流前" : "回看缺口前"}
+                  </Button>
+                )}
+                {resume && (
+                  <Button size="compact" onClick={() => jump(resume.start_ms, true)}>
+                    从 {clock(resume.start_ms, true)} 继续播放
+                  </Button>
+                )}
+              </div>
             </div>
           )}
           {message && <p role="status">{message}</p>}

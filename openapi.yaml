@@ -7548,6 +7548,8 @@ components:
       required: [kind, segment_id, start_ms, end_ms]
       properties:
         kind: {type: string, enum: [VIDEO, GAP, UNAVAILABLE]}
+        gap_cause: {type: [string, 'null'], enum: [DISCONNECT, CAPTURE_PAUSE, MANUAL_STOP, UNKNOWN, null]}
+        gap_precision: {type: [string, 'null'], enum: [PTS, WALL_CLOCK_ESTIMATE, UNKNOWN, null]}
         segment_id: {type: [string, 'null'], format: uuid}
         start_ms: {type: integer, minimum: 0}
         end_ms: {type: [integer, 'null'], minimum: 1}
