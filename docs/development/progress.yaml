@@ -2121,6 +2121,10 @@ tasks:
         bash scripts/test_m101_db.sh 10 项，pytest -q tests/test_openapi_contract.py 6 项，
         pnpm test --maxWorkers=1 合入直播回放后 162 项。pnpm api:check、pnpm build、
         ESLint、Prettier、Ruff、mypy 均退出 0。沙箱 Chrome 模拟双平台在 320、390、768、1440 像素下验证禁用原因、独立解绑确认及取消。
+      deployment: >-
+        本机体验环境 c689df6 更新 API 与静态入口。API、Web 和采集服务健康，本次更新前后采集容器启动时间一致。
+        /creators、/live 入口与构建一致，已部署静态页面配合模拟接口在四种宽度复验通过。
+        回滚入口 data/releases/c689df6/previous.html，上一版 API 为 896d590。
       limits: 未删除真实数据，不修改监控、换绑或停用流程。无迁移，回退时先还原前端再回退 API。
     creator_operations:
       status: mock_only
