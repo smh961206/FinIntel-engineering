@@ -701,8 +701,11 @@ it("录制中逐秒显示估算时长，未生成时间轴不报错", async () =
   render(<App />);
   expect(await screen.findByText("时间轴尚未生成")).toBeInTheDocument();
   expect(screen.queryByText("时间轴读取失败")).toBeNull();
-  expect(screen.getByText("≈00:01:02")).toHaveAttribute("title", "录制中估算，已确认 00:01:00");
-  expect(await screen.findByText("≈00:01:03", {}, { timeout: 2300 })).toBeInTheDocument();
+  expect(screen.getByText("00:01:02")).toHaveAttribute(
+    "title",
+    "录制中按经过时间估算，最多领先已确认时长 35 秒。已确认 00:01:00",
+  );
+  expect(await screen.findByText("00:01:03", {}, { timeout: 2300 })).toBeInTheDocument();
 });
 
 it("资料全部失败时保留各模块，重试录像索引不触发逐字稿和时间轴请求", async () => {

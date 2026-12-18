@@ -131,7 +131,11 @@ function RecordingClock({ estimate, confirmed }: { estimate: number; confirmed: 
     };
   }, []);
   const value = Math.min(confirmed + 35000, estimate + Math.min(seconds, 10) * 1000);
-  return <span title={"录制中估算，已确认 " + offset(confirmed)}>≈{offset(value)}</span>;
+  return (
+    <span title={"录制中按经过时间估算，最多领先已确认时长 35 秒。已确认 " + offset(confirmed)}>
+      {offset(value)}
+    </span>
+  );
 }
 
 export function SessionInfo({

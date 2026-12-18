@@ -1,7 +1,7 @@
 import { ReadFailure } from "./ReadFailure";
 import { MediaVideo } from "./MediaVideo";
 import { InlineLoading } from "../../components/ui/skeleton";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { gapDescription, gapDuration, gapLabel, offset as clock } from "./playbackTime";
 import { ChevronDown, ChevronUp, Film, SkipBack, SkipForward } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
@@ -14,6 +14,56 @@ function at(items: Span[], ms: number) {
     (item) => item.start_ms <= ms && (item.end_ms === null || ms < item.end_ms),
   );
 }
+
+const PlaybackSummary = memo(function PlaybackSummary({
+  playback,
+  end,
+}: {
+  playback: ApiSchemas["LivePlayback"];
+  end: number;
+}) {
+  const { items, live } = playback;
+  let videoMs = live ? live.end_ms - live.start_ms : 0;
+  let clips = 0;
+  let missingMs = 0;
+  let estimated = false;
+  let unavailableMs = 0;
+  for (const span of items) {
+    if (span.end_ms === null) continue;
+    const duration = span.end_ms - span.start_ms;
+    if (span.kind === "VIDEO") {
+      clips++;
+      videoMs += duration;
+    } else if (span.kind === "GAP") {
+      missingMs += duration;
+      estimated ||= span.gap_precision !== "PTS";
+    } else {
+      unavailableMs += duration;
+    }
+  }
+  const open = items.at(-1)?.end_ms === null;
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs tabular-nums text-secondary sm:text-sm">
+      <h2 className="font-semibold text-ink">媒体回放</h2>
+      {clips > 0 && <span>{clips} 个片段</span>}
+      <span title={live ? "包含当前可回看的直播窗口" : "回放索引中可用的视频片段合计"}>
+        有效录像 {clock(videoMs)}
+      </span>
+      {missingMs > 0 && (
+        <span className="text-warning">
+          {open ? "已知缺失" : "录像缺失"}
+          {estimated ? "约 " : " "}
+          {clock(missingMs, missingMs < 1000)}
+        </span>
+      )}
+      {open && <span className="text-warning">末段缺口时长待定</span>}
+      {unavailableMs > 0 && <span>录像不可用 {clock(unavailableMs, unavailableMs < 1000)}</span>}
+      <span>
+        {live || open ? "时间轴至" : "时间轴总长"} {clock(end)}
+      </span>
+    </div>
+  );
+});
 
 export function Playback({
   playback,
@@ -105,7 +155,6 @@ export function Playback({
   const unavailable = items.filter((item) => item.kind !== "VIDEO");
   const limit = Math.max(0, end - (last.end_ms === null ? 0 : 1));
   const percent = (ms: number) => String((100 * Math.min(ms, end)) / Math.max(end, 1)) + "%";
-  const videoCount = playback.items.filter((item) => item.kind === "VIDEO").length;
   const goLive = () => {
     if (!live) return;
     onLive();
@@ -113,11 +162,7 @@ export function Playback({
   return (
     <div className="@container surface-panel overflow-hidden text-sm">
       <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-        <h2 className="flex items-center gap-2 font-semibold">
-          <Film className="size-4 text-accent" aria-hidden />
-          媒体回放
-        </h2>
-        {videoCount > 0 && <span className="text-xs text-secondary">{videoCount} 个片段</span>}
+        <PlaybackSummary playback={playback} end={end} />
         {unavailable.length > 0 && (
           <button
             type="button"

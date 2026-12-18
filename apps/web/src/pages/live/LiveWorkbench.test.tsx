@@ -318,6 +318,10 @@ it("按会话偏移跨片，断流不加载后片，显式恢复并可从文字�
       playback={playback}
     />,
   );
+  expect(screen.getByText("3 个片段")).toBeVisible();
+  expect(screen.getByText("有效录像 00:00:06")).toBeVisible();
+  expect(screen.getByText("录像缺失约 00:00:03")).toBeVisible();
+  expect(screen.getByText("时间轴总长 00:00:09")).toBeVisible();
   const video = () => screen.getByLabelText("录像播放器");
   expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/a");
   fireEvent.ended(video());
@@ -401,8 +405,11 @@ it("开放断流在刷新后只允许从紧邻的可用恢复点续播", async (
   await user.click(screen.getByRole("button", { name: /处录像缺口/ }));
   await user.click(screen.getByRole("button", { name: /断流 ·/ }));
   expect(screen.queryByText(/跳过缺口/)).toBeNull();
+  expect(screen.getByText("末段缺口时长待定")).toBeVisible();
   rerender(view("missing"));
   expect(screen.queryByText(/跳过缺口/)).toBeNull();
+  expect(screen.getByText("录像不可用 00:00:06")).toBeVisible();
+  expect(screen.getByText("录像缺失约 00:00:04")).toBeVisible();
   expect(screen.getByText(/恢复点暂无可播放录像/)).toBeVisible();
   rerender(view("ready"));
   expect(screen.queryByLabelText("录像播放器")).toBeNull();
@@ -414,6 +421,42 @@ it("开放断流在刷新后只允许从紧邻的可用恢复点续播", async (
     "src",
     "/api/v1/live-sessions/session/playback/a",
   );
+});
+
+it("回放摘要累计两处缺口，保留会话偏移且不把缺口计入有效录像", () => {
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[]}
+      timeline={null}
+      playback={{
+        session_id: session.id,
+        items: [
+          { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 1000000 },
+          {
+            kind: "GAP",
+            segment_id: null,
+            start_ms: 1000000,
+            end_ms: 1387107,
+            gap_precision: "PTS",
+          },
+          { kind: "VIDEO", segment_id: "b", start_ms: 1387107, end_ms: 4712875 },
+          {
+            kind: "GAP",
+            segment_id: null,
+            start_ms: 4712875,
+            end_ms: 4826768,
+            gap_precision: "WALL_CLOCK_ESTIMATE",
+          },
+          { kind: "VIDEO", segment_id: "c", start_ms: 4826768, end_ms: 5010000 },
+        ],
+      }}
+    />,
+  );
+  expect(screen.getByText("有效录像 01:15:09")).toBeVisible();
+  expect(screen.getByText("录像缺失约 00:08:21")).toBeVisible();
+  expect(screen.getByText("时间轴总长 01:23:30")).toBeVisible();
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveAttribute("max", "5009999");
 });
 
 it("估算的停录空档不计作断流，旧数据未标原因时仅显示缺口", async () => {
@@ -524,6 +567,8 @@ it("默认跟随直播，拖动回看时保留两类缺口，录像断流处停�
       />,
     );
     const live = screen.getByRole("button", { name: "实时直播" });
+    expect(screen.getByText("有效录像 00:01:12")).toBeVisible();
+    expect(screen.getByText("时间轴至 00:01:20")).toBeVisible();
     expect(live).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByLabelText("录像播放器")).toHaveAttribute(
       "src",
