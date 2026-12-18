@@ -261,7 +261,9 @@ it("断线续接后遇到事件缺口，重建快照时保留回看分片及其�
     latest().close();
     latest().onerror?.(new Event("error"));
   });
-  expect(screen.queryByText(/实时更新中断/)).toBeNull();
+  expect(within(screen.getByRole("contentinfo")).getByText("重连中")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "更新暂缓" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "实时更新说明" })).toBeNull();
   expect(screen.getByText(text)).toBeVisible();
   await waitFor(() => expect(latest().url).toContain("after=11"), { timeout: 2500 });
   expect(reads).toBe(2);

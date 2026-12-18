@@ -1,6 +1,6 @@
-import { Spinner, Skeleton } from "./ui/skeleton";
+import { Skeleton } from "./ui/skeleton";
 import { ServiceDetails } from "./ServiceDetails";
-import { sseLabels } from "../sse/labels";
+import { RealtimeStatus } from "./RealtimeStatus";
 import { useQuery } from "@tanstack/react-query";
 import {
   Bell,
@@ -8,8 +8,6 @@ import {
   WalletCards,
   ShieldCheck,
   ShieldAlert,
-  Wifi,
-  WifiOff,
   ChevronLeft,
   ChevronRight,
   Command,
@@ -444,9 +442,6 @@ function StatusBar({
     enabled: false,
   });
   const snapshot = snapshotQuery.data;
-  const connecting = ["initializing", "connecting", "reconnecting", "resetting"].includes(
-    sse.status,
-  );
   const serviceLabel =
     healthState === "ok"
       ? "本地服务正常"
@@ -455,10 +450,7 @@ function StatusBar({
         : healthState === "pending"
           ? "检查服务中"
           : "服务降级";
-  const realtimeLabel = sseLabels[sse.status];
   const serviceReady = healthState === "ok";
-  const online = sse.status === "connected";
-  const Connection = online ? Wifi : WifiOff;
   const SessionIcon = session?.authenticated ? ShieldCheck : ShieldAlert;
 
   return (
@@ -469,18 +461,7 @@ function StatusBar({
         health={health}
         budget={snapshot?.budget}
       />
-      <span className="inline-flex shrink-0 items-center gap-1.5">
-        {connecting ? (
-          <Spinner className="text-accent" />
-        ) : (
-          <Connection
-            aria-hidden
-            className={cn("size-4", online ? "text-success" : "text-warning")}
-          />
-        )}
-        {realtimeLabel}
-        <span id="connection-detail" />
-      </span>
+      <RealtimeStatus status={sse.status} lastEventAt={sse.lastEventAt} />
       <div className="hidden items-center gap-4 border-l border-border pl-4 sm:flex">
         <span className="inline-flex items-center gap-1.5">
           <ListChecks aria-hidden className="size-4 text-muted" />
@@ -535,7 +516,6 @@ function ShellContent() {
   const location = useLocation();
   const navigate = useNavigate();
   const { session, logout, logoutPending, errorMessage } = useSession();
-  const sse = useSseCoordinator();
   const [commandOpen, setCommandOpen] = useState(false);
   const mobileNavigationButtonRef = useRef<HTMLButtonElement>(null);
   const tabs = useLayoutStore((state) => state.tabs);
@@ -765,10 +745,6 @@ function ShellContent() {
           {errorMessage}
         </div>
       ) : null}
-
-      <div className="sr-only" aria-live="polite">
-        {sse.status === "reconnecting" ? "实时连接中断，正在重连" : null}
-      </div>
     </div>
   );
 }

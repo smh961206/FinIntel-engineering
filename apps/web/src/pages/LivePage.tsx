@@ -9,12 +9,10 @@ import {
   DialogTrigger,
   DialogClose,
 } from "../components/ui/dialog";
-import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { liveSessionRows, useLiveSessions } from "./useLiveSessions";
-import { useSseCoordinator } from "../sse/SseCoordinator";
 import { Link, useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import { getLive, getPlayback, getTimeline, getTranscript, liveDetailInterval } from "../api/live";
@@ -23,7 +21,7 @@ import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
-import { History, Search, X, Square, WifiOff } from "lucide-react";
+import { History, Search, X, Square } from "lucide-react";
 import { PanelHeader } from "../components/PanelHeader";
 import { Input } from "../components/ui/input";
 import { platform } from "./creatorConfig";
@@ -103,39 +101,6 @@ function StopRecording({ session }: { session: Session }) {
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function LiveConnection() {
-  const { status } = useSseCoordinator();
-  const offline = ["connecting", "reconnecting", "unavailable", "resetting"].includes(status);
-  return offline ? <ConnectionDetail /> : null;
-}
-
-function ConnectionDetail() {
-  const [delayed, setDelayed] = useState(false);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDelayed(true), 8000);
-    return () => window.clearTimeout(timer);
-  }, []);
-  const slot = delayed && document.getElementById("connection-detail");
-  if (!slot) return null;
-  return createPortal(
-    <span
-      role="status"
-      className="fixed bottom-11 left-3 z-30 flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-lg border border-border bg-surface p-2 text-xs whitespace-normal text-warning shadow-md"
-    >
-      <WifiOff aria-hidden className="size-4 shrink-0" />
-      实时更新中断，当前数据可能已过期。请检查本地服务和网络连接。
-      <button
-        aria-label="收起连接说明"
-        className="rounded p-1 hover:bg-surface-muted"
-        onClick={() => setDelayed(false)}
-      >
-        <X className="size-4" />
-      </button>
-    </span>,
-    slot,
   );
 }
 
@@ -311,9 +276,6 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
           />
         </section>
       )}
-      {!detail.isError && session && !session.ended_at && session.session_state !== "CLOSED" && (
-        <LiveConnection />
-      )}
       {detail.data && (
         <>
           {detail.data.recording_state === "PERMISSION_REVIEW" && detail.data.recorded_ms === 0 ? (
@@ -401,7 +363,6 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
   return (
     <>
       <PageHeader description="点「场次」按博主和平台查看直播记录。" />
-      <LiveConnection />
       <div className="@container">
         <div
           className={cn(

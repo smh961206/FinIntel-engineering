@@ -425,13 +425,17 @@ def verify(
         activate(page.get_by_role("button", name="清空搜索", exact=True))
         expect(search).to_be_focused()
         expect(search).to_have_value("")
-        if not mobile:
-            detail = page.get_by_role("contentinfo").get_by_text(
-                "实时更新中断", exact=False
-            )
-            expect(detail).to_be_visible(timeout=10000)
-            activate(page.get_by_role("button", name="收起连接说明"))
-            expect(detail).to_have_count(0)
+        connection = page.get_by_role("contentinfo").get_by_role(
+            "button", name="更新暂缓"
+        )
+        expect(connection).to_be_visible(timeout=10000)
+        expect(page.get_by_role("dialog", name="实时更新说明")).to_have_count(0)
+        activate(connection)
+        detail = page.get_by_role("dialog", name="实时更新说明")
+        expect(detail).to_be_visible()
+        expect(detail).to_contain_text("直播和录制状态可能有延迟")
+        activate(detail.get_by_role("button", name="关闭"))
+        expect(detail).to_have_count(0)
         check_width()
         assert not errors, errors
         context.close()

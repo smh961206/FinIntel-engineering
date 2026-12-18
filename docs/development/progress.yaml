@@ -4013,6 +4013,31 @@ tasks:
       limits: >-
         本次业务回归为 mock_only，未验证真实平台、移动真机或发布后浏览器交互。已有相同 HLS JS 的旧调试映射保留。
         下一步可离线验证总览窄屏、场次更新及断线恢复。
+    quiet_realtime_status:
+      status: mock_only
+      scope: >-
+        2026-12-18，UI-030 连接反馈调整。移除直播列表、详情的页面级重连说明和自动弹层，
+        统一在全局底栏显示实时更新状态。短暂重连保持中性样式，持续 8 秒提示「更新暂缓」，
+        点击后查看说明及最后事件时间。恢复后撤去提示，保留已加载内容和原阅读位置。
+      evidence:
+        - apps/web/src/components/RealtimeStatus.tsx
+        - apps/web/src/components/RealtimeStatus.test.tsx
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/src/pages/LivePage.tsx
+        - apps/web/src/pages/LivePage.test.tsx
+        - apps/web/src/sse/labels.ts
+        - apps/web/scripts/test_live_lookup.py
+        - docs/design/ui-ux.md
+      checks: >-
+        apps/web 下 pnpm test RealtimeStatus.test.tsx LivePage.test.tsx --maxWorkers=2 通过 29 项，
+        pnpm test --maxWorkers=2 通过 199 项，pnpm lint、
+        pnpm build --outDir /private/tmp/finintel-connection.e8wPzt/build 退出 0。
+        backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+        及同方式执行 ../apps/web/scripts/test_overview.py /private/tmp/finintel-connection.e8wPzt/build 均退出 0。
+        共 13 个直播详情与 8 个总览沙箱浏览器场景，合成数据验证连续异常、点击说明、缺口、回放与各屏宽。
+      limits: >-
+        未部署此修订，未做真实平台、断网或手机真机验收。连接反馈只读现有 SSE 状态，无 API、任务执行或迁移变更。
+        回退本次前端即可，下一步本机发布后复验实际连接状态。
     overview_platform_marks:
       status: mock_only
       scope: 2026-12-18，总览正在直播卡片与时间流的 B站、抖音标识调整为 16 像素和 4 像素圆角，与博主名保持紧凑间距。
