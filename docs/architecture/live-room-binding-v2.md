@@ -2,7 +2,7 @@
 
 - 日期：2026-12-14
 - 状态：需求已接受；ADR-029 的 UID 状态优先链路已通过 POC 单目标真实录制，正式待实施
-- 权威决策：ADR-058、ADR-025、ADR-026、ADR-027、ADR-029、ADR-030
+- 权威决策：ADR-058、ADR-025、ADR-026、ADR-027、ADR-029、ADR-030、ADR-086
 - 取代：`live-room-binding.md` 中的人工填写、`MANUAL` 模式、B站短号及抖音
   `room_id` 长期绑定语义
 - 实施任务：M1-01 房间绑定、M1-02 取流与会话
@@ -56,7 +56,7 @@
 → Chromium 打开 web_rid 对应直播间
 → 平台页面生成 web/enter 请求
 → 截取精确 web/enter JSON
-→ 校验 owner.sec_uid == sec_uid
+→ 校验 data.user 或房间 owner 至少一处提供目标 sec_uid，所有非空 sec_uid 和 web_rid 均须匹配
 → 校验 web/enter provider_room_id 与状态/reflow 一致
 → 确认 LIVE 和媒体候选
 → 将本次 provider_room_id 写入 LiveSession

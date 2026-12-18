@@ -78,3 +78,17 @@
 - 按本机 persistence-jVum5h 的 persist.env 和 stack.yaml（保留新版采集器源码、持久数据和凭据）复查，确认无活动直播、录制、租约和扫码，执行 `docker compose ... up -d --no-deps --no-build --pull never --wait --wait-timeout 95 collector`。本次发布仅切换采集器。最终 `config --format json | backend/.venv/bin/python scripts/check_local_mounts.py --running`、`python -m finintel.healthcheck --role collector --auth-channel` 退出 0。七项服务健康，确认采集器与 API 共用 data/finintel-demo/media，auto_record 开，付费关。回退使用同一持久化配置仅覆盖采集器 /app/src 为 review083final-jp0uwa1k/collector-src，在业务空闲时重新执行相同检查。
 - 迁移后旧 72 小时观察不连续，新观察从 00:51:37 起算。切换时抖音授权曾为 UNKNOWN，00:54:37 观察到 1 路超时。00:55:08 与 00:55:39 抖音轮询均成功 OFFLINE，00:55:37 超时数归零。两平台凭据 VALID，唯一开启的直播监控仍为申明辉抖音，未切换平台。B 站离线回归通过，未新增真实 B 站场次。
 - 新的独立只读验收容器 finintel-m102-douyin-085 仅等待 00:55 后申明辉抖音首场，沿用 deploy/recording-acceptance.compose.yaml 的隔离、资源和凭据约束。启动后 WAITING，关场后用 `docker logs --tail 6 finintel-m102-douyin-085` 核对。不能将就绪或离线测试计为真实录制通过。
+
+### 2026-12-19 申明辉抖音 ADR-085 实播复验未通过
+
+- 北京时间 01:02:51 自动建场，01:03:09 采集器在 web/enter 校验报 TARGET_MISMATCH。只读数据库核对授权有效、绑定已验证，直播期间监控与场次的房间、场次和绑定版本一致。仅一次预检，未请求媒体，无重试。Chrome 详情提示“直播中但未录制，录制启动检查未通过”和“暂无可播放的本地视频”。`docker logs --tail 4 finintel-m102-douyin-085` 和 `docker inspect` 确认 CLOSED、NO_PLAYABLE_VIDEO，验收容器退出 1，0 秒、0 分片。无法验收计时、直播播放、断流恢复或回放。
+- 用 `backend/.venv/bin/python -B` 在内存对照 10 组离线样本，退出 0。以 POC-03 的 test_douyin_web.py 中 _live_response 为基础，补成功码、合法数字场次和测试 FLV。运行本机 DouyinLiveRecorder f731dd28 的 spider.py 网页响应解析片段、stream.py 选流和 main.py 选源函数，探测固定成功。对照 POC-03 解析、主播校验及场次判断和发布版 douyin_flv。没有调用真实平台或启动录制。
+- 仅 data.user 提供正确 sec_uid 且房间无 owner 时，DouyinLiveRecorder 选出 FLV，POC 通过，发布版拒绝。两处一致或仅 owner 提供正确 sec_uid 时均通过。owner 身份冲突、user 身份冲突、双 ID 冲突、换场、长期房间不符及非直播状态在发布版都得到相同错误码。H.265 样本中 DouyinLiveRecorder 主流程选 HLS，发布版选 FLV。本场在选择协议前结束。历史证据没有保留本场各字段的校验结果，无法确认具体原因。未改动程序、部署或监控。
+
+### 2026-12-19 ADR-086 回归和部署
+
+- AT-054、056 与录制恢复。发布快照重跑上述 10 组对照。仅 data.user、仅 owner、两者一致均选出 FLV。两种身份冲突、双 ID 冲突、换场、房间不符和非直播均拒绝并区分原因。H.265 单源报 ENTER_HEVC_ONLY，有兼容备选时跳过 H.265。未开放 HLS、签名改写或额外域名。
+- backend 中 `ruff check`、`ruff format --check` 检查 4 个变更文件，锁定环境 mypy 检查 10 个相关文件均退出 0。`PYTHONPATH=tests:tests/integration uv run --offline --frozen --isolated --extra browser python -B -m pytest -q tests --ignore=tests/integration --tb=short` 退出 0，576 项通过，1 条 Starlette 测试客户端弃用告警。相同环境运行 `python -B ../scripts/m102_douyin_enter.py`，断网浏览器 8 项通过，退出 0。
+- 根目录 `bash scripts/test_m1_pipeline.sh` 退出 0，临时 PG17、假平台及真实 FFmpeg 共 113 项通过。覆盖仅 data.user 的录制与预检恢复、双身份冲突不发媒体请求、媒体 200 后截断首包等下一轮同场 LIVE 换至第二条 FLV、异常封存与 B 站回归。未以真实直播注入故障。
+- 本机 finintel-demo 使用 [持久化配置](../M0-03/persistent-deployment.md)，在 stack.yaml 后叠加 `-f data/releases/douyin086-nxElpd/collector.yaml`。原采集器 187 个文件仅变更 recording/douyin.py 和 recording/bili_trial.py，逐文件核对 SHA-256。原镜像一次性预检验证 m101_0004 和合成样本通过。切换前活动直播、录制、租约、扫码均为零。01:17:39 执行 `up -d --no-deps --no-build --pull never --wait --wait-timeout 95 collector`，01:17:48 健康。七项服务健康，其他六项容器编号不变。授权通道 ready，持久化挂载核验退出 0。未改变数据库、媒体、凭据和监控选择。回退时先确认空闲，再移除新增覆盖参数，仅按同一持久化 stack.yaml 切回 douyin085-dDrWCj。
+- 自动录制开启、付费关闭。两平台授权有效，启用监控仍为申明辉抖音，01:17:50 和 01:18:21 成功轮询 OFFLINE。独立只读关场验收沿用上版 audit-src，`docker logs --tail 4 finintel-m102-douyin-086` 返回 WAITING。尚无新版实录结果，M1-02 继续进行中。

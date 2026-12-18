@@ -46,6 +46,22 @@ from .supervisor import (
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
 
 
+async def _douyin_header(reader: asyncio.StreamReader) -> bool:
+    """仅在媒体 200 后，首包网络中断或有效前缀被截断时允许等待同场换线。"""
+    try:
+        async with asyncio.timeout(8):
+            header = await reader.readexactly(len(HEADER))
+    except asyncio.IncompleteReadError as exc:
+        if not HEADER.startswith(exc.partial):
+            raise PreflightBlocked("FLV_HEADER") from None
+        return False
+    except (ConnectionError, TimeoutError):
+        return False
+    if header != HEADER:
+        raise PreflightBlocked("FLV_HEADER")
+    return True
+
+
 async def flv_chunks(
     reader: asyncio.StreamReader, guard: FeedGuard, *, continuous: bool = False
 ) -> AsyncIterator[bytes]:
@@ -286,12 +302,15 @@ class BiliTrial:
                         request.cancel()
                         await asyncio.gather(request, return_exceptions=True)
                 await guard()
-                yield (
-                    "DOUYIN",
-                    douyin_flv(
+                try:
+                    url = douyin_flv(
                         payload, a.external_uid, self.provider_room_id, room, attempt=self.restarts
-                    ),
-                )
+                    )
+                except PreflightBlocked as exc:
+                    # 解析器仅抛出固定分类。身份、权限和格式错误均不进入临时故障白名单。
+                    await store.update(ticket, {"douyin_enter_failure": str(exc)})
+                    raise
+                yield "DOUYIN", url
                 return
             payload = await fetch(self.read)
 
@@ -350,7 +369,13 @@ class BiliTrial:
                             if switch:
                                 continue
                             break
-                        if status != MEDIA_OK or await reader.readexactly(len(HEADER)) != HEADER:
+                        if status != MEDIA_OK:
+                            raise PreflightBlocked("FLV_HEADER")
+                        if self.platform == "douyin" and self.auto_identity:
+                            if not await _douyin_header(reader):
+                                failure = "HEADER_INTERRUPTED"
+                                break
+                        elif await reader.readexactly(len(HEADER)) != HEADER:
                             raise PreflightBlocked("FLV_HEADER")
                         await guard()
                         await store.update(ticket, {})
@@ -360,7 +385,7 @@ class BiliTrial:
                     raise
                 failure = "NETWORK"
             # 保持已部署的停录和重连协议。细分原因只用于诊断，不存放播放地址。
-            category = "NETWORK" if failure == "NOT_FOUND" else failure
+            category = "NETWORK" if failure in ("NOT_FOUND", "HEADER_INTERRUPTED") else failure
             await store.update(ticket, {"media_failure": category, "media_failure_detail": failure})
             raise PreflightBlocked(failure)
 

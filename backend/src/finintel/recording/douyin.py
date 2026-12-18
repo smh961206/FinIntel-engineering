@@ -3,9 +3,10 @@
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from urllib.parse import parse_qsl, urlsplit
 
 from finintel.auth.bili_media import media_host
-from finintel.collection.rooms import _paired, _success
+from finintel.collection.rooms import _paired, _success, decimal_id
 
 from .candidates import _expiry
 from .preflight import PreflightBlocked
@@ -29,7 +30,52 @@ def _blocked(obj: dict[str, object]) -> bool:
     )
 
 
-def _sdk_urls(stream: dict[str, object]) -> Iterator[object]:
+def _check_target(
+    room: dict[str, object], user: object, sec_uid: str, provider_room_id: str, web_rid: str
+) -> None:
+    if type(room.get("status")) is not int:
+        raise PreflightBlocked("ENTER_STATUS_INVALID")
+    if room["status"] != 2:
+        raise PreflightBlocked("ENTER_NOT_LIVE")
+    room_id = _paired(room, "id")
+    if room_id is None:
+        raise PreflightBlocked("ENTER_ROOM_INVALID")
+    if room_id != provider_room_id:
+        raise PreflightBlocked("ENTER_ROOM_MISMATCH")
+    # reflow 已核验 owner。web/enter 的主播可在 data.user 或 room.owner，
+    # 不允许用其中一个匹配的字段掩盖另一个来源的矛盾。
+    matched = False
+    for source in (user, room.get("owner")):
+        if source is None:
+            continue
+        if not isinstance(source, dict):
+            raise PreflightBlocked("ENTER_ANCHOR_INVALID")
+        uid = source.get("sec_uid")
+        if uid not in (None, ""):
+            if not isinstance(uid, str) or uid != sec_uid:
+                raise PreflightBlocked("ENTER_ANCHOR_MISMATCH")
+            matched = True
+        rid = source.get("web_rid")
+        if rid not in (None, "") and decimal_id(rid) != web_rid:
+            raise PreflightBlocked("ENTER_BINDING_MISMATCH")
+    if not matched:
+        raise PreflightBlocked("ENTER_ANCHOR_MISSING")
+
+
+def _object(raw: object) -> dict[str, object]:
+    if isinstance(raw, str) and len(raw) <= 512 * 1024:
+        try:
+            raw = json.loads(raw)
+        except (ValueError, RecursionError):
+            return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _hevc(codec: object) -> bool:
+    return isinstance(codec, str) and codec.lower() in {"h265", "h.265", "hevc", "hev1", "hvc1"}
+
+
+def _sdk_urls(stream: dict[str, object]) -> Iterator[tuple[object, bool]]:
     # 同一房间的官网播放器描述。只选主轨，保留原签名，不跟随其他 URL 字段。
     pulls = stream.get("pull_datas")
     core = stream.get("live_core_sdk_data")
@@ -41,13 +87,8 @@ def _sdk_urls(stream: dict[str, object]) -> Iterator[object]:
     for source in sources:
         if not isinstance(source, dict) or _blocked(source):
             continue
-        raw = source.get("stream_data")
-        if isinstance(raw, str) and len(raw) <= 512 * 1024:
-            try:
-                raw = json.loads(raw)
-            except (ValueError, RecursionError):
-                continue
-        if not isinstance(raw, dict) or _blocked(raw):
+        raw = _object(source.get("stream_data"))
+        if _blocked(raw):
             continue
         tracks = raw.get("data")
         if not isinstance(tracks, dict) or _blocked(tracks):
@@ -57,14 +98,15 @@ def _sdk_urls(stream: dict[str, object]) -> Iterator[object]:
             if isinstance(track, dict) and not _blocked(track):
                 main = track.get("main")
                 if isinstance(main, dict) and not _blocked(main):
-                    yield main.get("flv")
+                    params = _object(main.get("sdk_params"))
+                    yield main.get("flv"), _hevc(params.get("VCodec"))
 
 
-def _urls(stream: dict[str, object]) -> Iterator[object]:
+def _urls(stream: dict[str, object]) -> Iterator[tuple[object, bool]]:
     urls = stream.get("flv_pull_url")
     if isinstance(urls, dict):
         for quality in ("SD1", "SD2", "HD1", "FULL_HD1", "ORIGIN"):
-            yield urls.get(quality)
+            yield urls.get(quality), False
     yield from _sdk_urls(stream)
 
 
@@ -83,33 +125,35 @@ def douyin_flv(
     if not isinstance(rooms, list) or len(rooms) != 1 or not isinstance(rooms[0], dict):
         raise PreflightBlocked("ROOM_UNAVAILABLE")
     room = rooms[0]
-    owner = room.get("owner")
-    user = data.get("user")
-    if (
-        type(room.get("status")) is not int
-        or room["status"] != 2
-        or _paired(room, "id") != provider_room_id
-        or not isinstance(owner, dict)
-        or owner.get("sec_uid") != sec_uid
-        or str(owner.get("web_rid") or web_rid) != web_rid
-        or (isinstance(user, dict) and user.get("sec_uid") not in (None, "", sec_uid))
-    ):
-        raise PreflightBlocked("TARGET_MISMATCH")
+    _check_target(room, data.get("user"), sec_uid, provider_room_id, web_rid)
     stream = room.get("stream_url")
-    if not isinstance(stream, dict) or _blocked(room) or _blocked(stream):
+    if _blocked(room) or _blocked(data) or _blocked(payload):
         raise PreflightBlocked("ACCESS_UNAVAILABLE")
-    candidates: list[str] = []
+    if not isinstance(stream, dict):
+        raise PreflightBlocked("ENTER_STREAM_MISSING")
+    if _blocked(stream):
+        raise PreflightBlocked("ACCESS_UNAVAILABLE")
+    # 同一地址可能同时在直链和 SDK 主轨中。保留原签名，合并编码提示后再轮换。
+    verified: dict[str, bool] = {}
     now = datetime.now(UTC)
-    for url in _urls(stream):
-        if not isinstance(url, str) or url in candidates:
+    for url, hevc in _urls(stream):
+        if not isinstance(url, str):
             continue
         try:
             media_host(url, "douyin")
+            params = parse_qsl(urlsplit(url).query, max_num_fields=128)
         except ValueError:
             continue
         expiry = _expiry(url)
         if not expiry or expiry > now:
-            candidates.append(url)
+            verified[url] = (
+                verified.get(url, False)
+                or hevc
+                or any(_hevc(v) for k, v in params if k.lower() in ("codec", "vcodec"))
+            )
+    candidates = [url for url, hevc in verified.items() if not hevc]
     if not candidates:
+        if verified:
+            raise PreflightBlocked("ENTER_HEVC_ONLY")
         raise PreflightBlocked("FLV_UNAVAILABLE")
     return candidates[attempt % len(candidates)]

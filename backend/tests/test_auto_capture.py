@@ -87,6 +87,108 @@ def test_douyin_guard(change: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
+    ("user", "owner", "failure"),
+    [
+        ({"sec_uid": "fixture"}, None, ""),
+        ({"sec_uid": "fixture"}, {"web_rid": 123}, ""),
+        ({"sec_uid": "fixture"}, {"sec_uid": ""}, ""),
+        ({"sec_uid": "fixture"}, {"sec_uid": "fixture"}, ""),
+        ({"nickname": "fixture"}, {"sec_uid": "fixture"}, ""),
+        ({"nickname": "fixture"}, None, "ENTER_ANCHOR_MISSING"),
+        ({"sec_uid": ""}, {}, "ENTER_ANCHOR_MISSING"),
+        ({"sec_uid": "fixture"}, {"sec_uid": "other"}, "ENTER_ANCHOR_MISMATCH"),
+        ({"sec_uid": "other"}, {"sec_uid": "fixture"}, "ENTER_ANCHOR_MISMATCH"),
+        ({"sec_uid": "fixture"}, {"web_rid": "999"}, "ENTER_BINDING_MISMATCH"),
+        ({"sec_uid": "fixture", "web_rid": 999}, None, "ENTER_BINDING_MISMATCH"),
+        ({"sec_uid": "fixture"}, [], "ENTER_ANCHOR_INVALID"),
+        (False, {"sec_uid": "fixture"}, "ENTER_ANCHOR_INVALID"),
+    ],
+)
+def test_enter_anchor_sources(user: object, owner: object, failure: str) -> None:
+    url = "https://pull-flv-x.douyincdn.com/live/a.flv?fixture=1"
+    room: dict[str, object] = {
+        "status": 2,
+        "id": 789,
+        "id_str": "789",
+        "stream_url": {"flv_pull_url": {"HD1": url}},
+    }
+    if owner is not None:
+        room["owner"] = owner
+    payload: dict[str, object] = {"status_code": 0, "data": {"user": user, "data": [room]}}
+    if failure:
+        with pytest.raises(PreflightBlocked, match=f"^{failure}$"):
+            douyin_flv(payload, "fixture", "789", "123")
+    else:
+        assert douyin_flv(payload, "fixture", "789", "123") == url
+
+
+@pytest.mark.parametrize(
+    ("change", "failure"),
+    [
+        ({"id": 788}, "ENTER_ROOM_INVALID"),
+        ({"id_str": "788"}, "ENTER_ROOM_MISMATCH"),
+        ({"status": True}, "ENTER_STATUS_INVALID"),
+        ({"status": 4}, "ENTER_NOT_LIVE"),
+        ({"is_private": True}, "ACCESS_UNAVAILABLE"),
+        ({"stream_url": None}, "ENTER_STREAM_MISSING"),
+    ],
+)
+def test_enter_diagnostics(change: dict[str, object], failure: str) -> None:
+    room = {"id_str": "789", "status": 2, "stream_url": {}, **change}
+    payload: dict[str, object] = {
+        "status_code": 0,
+        "data": {"user": {"sec_uid": "fixture"}, "data": [room]},
+    }
+    with pytest.raises(PreflightBlocked, match=f"^{failure}$"):
+        douyin_flv(payload, "fixture", "789", "123")
+
+
+def test_enter_interrupted_header_excludes_malformed_media() -> None:
+    from finintel.recording.bili_trial import HEADER, _douyin_header
+
+    async def check() -> None:
+        for data in (b"", b"FLV", HEADER):
+            reader = asyncio.StreamReader()
+            reader.feed_data(data)
+            reader.feed_eof()
+            assert await _douyin_header(reader) == (data == HEADER)
+        for data in (b"ERR", b"X" * len(HEADER)):
+            reader = asyncio.StreamReader()
+            reader.feed_data(data)
+            reader.feed_eof()
+            with pytest.raises(PreflightBlocked, match="FLV_HEADER"):
+                await _douyin_header(reader)
+        for error in (TimeoutError(), ConnectionResetError()):
+            reader = asyncio.StreamReader()
+            reader.set_exception(error)
+            assert not await _douyin_header(reader)
+
+    asyncio.run(check())
+
+
+def test_enter_codec_hint_excludes_duplicate_hevc() -> None:
+    host = "https://pull-flv-x.douyincdn.com/live/"
+    shared = host + "a.flv?fixture=1"
+    good = host + "b.flv?fixture=2&codec=avc1"
+    urls = {"SD1": shared, "SD2": host + "c.flv?codec=h265", "HD1": good}
+    main = {"flv": shared, "sdk_params": '{"VCodec":"HEVC"}'}
+    stream = {
+        "flv_pull_url": urls,
+        "pull_datas": {"HD1": {"stream_data": {"data": {"origin": {"main": main}}}}},
+    }
+    room = {"status": 2, "id_str": "789", "stream_url": stream}
+    payload: dict[str, object] = {
+        "status_code": 0,
+        "data": {"user": {"sec_uid": "fixture"}, "data": [room]},
+    }
+    for attempt in range(4):
+        assert douyin_flv(payload, "fixture", "789", "123", attempt=attempt) == good
+    del urls["HD1"]
+    with pytest.raises(PreflightBlocked, match=r"^ENTER_HEVC_ONLY$"):
+        douyin_flv(payload, "fixture", "789", "123")
+
+
+@pytest.mark.parametrize(
     "prefix",
     ["/live/", "//pull-flv-x.douyincdn.com/live/", "https://pull-flv-y.douyinliving.com/live/"],
 )

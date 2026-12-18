@@ -115,6 +115,8 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
         "enter",
         "enter_limit",
         "enter_rejected",
+        "enter_conflict",
+        "partial_header",
         "orphan_enter",
         "network",
         "not_found",
@@ -180,7 +182,11 @@ async def verify(
                 assert kwargs["room"] == "123"
                 assert kwargs["continuous"]
                 assert kwargs.get("platform", "bilibili") == platform
-                if (
+                if fault == "partial_header":
+                    assert url.endswith(f"fixture={relay.await_count}")
+                if fault == "partial_header" and relay.await_count == 1:
+                    writer.write(b"200\nFL")
+                elif (
                     (fault == "network" and relay.await_count == 1)
                     or (fault == "orphan_network" and relay.await_count == 2)
                     or fault == "limit"
@@ -288,11 +294,25 @@ async def verify(
                             "status": 2,
                             "stream_url": {
                                 "flv_pull_url": {
-                                    "SD1": "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=1"
+                                    "SD1": "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=1",
+                                    "HD1": "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=2",
                                 }
                             },
                         }
-                        read.return_value = {"status_code": 0, "data": {"data": [room]}}
+                        if fault in ("enter", "partial_header", "enter_conflict"):
+                            if fault != "enter_conflict":
+                                del room["owner"]
+                            user = {
+                                "sec_uid": "different"
+                                if fault == "enter_conflict"
+                                else account.external_uid
+                            }
+                            read.return_value = {
+                                "status_code": 0,
+                                "data": {"user": user, "data": [room]},
+                            }
+                        else:
+                            read.return_value = {"status_code": 0, "data": {"data": [room]}}
                     else:
                         codec = {
                             "codec_name": "avc",
@@ -325,7 +345,7 @@ async def verify(
                             },
                         }
                     if fault and n == 1:
-                        if fault.startswith("enter") or fault == "orphan_enter":
+                        if fault in ("enter", "enter_rejected", "enter_limit", "orphan_enter"):
                             temporary = EnterUnavailable("ENTER_NOT_SENT")
                             if fault == "enter_limit":
                                 read.side_effect = temporary
@@ -485,6 +505,7 @@ async def verify(
                             expected = {
                                 "enter_limit": 4,
                                 "enter_rejected": 1,
+                                "enter_conflict": 1,
                                 "orphan_enter": 3,
                                 "limit": 4,
                                 "orphan_network": 3,
@@ -499,11 +520,11 @@ async def verify(
                                 for failed in history:
                                     if failed.state == "FAILED":
                                         assert "media_requested" not in failed.process_info
-                                        assert failed.process_info["douyin_enter_failure"] == (
-                                            "ENTER_MISMATCH"
-                                            if fault == "enter_rejected"
-                                            else "ENTER_NOT_SENT"
-                                        )
+                                        assert failed.process_info["douyin_enter_failure"] == {
+                                            "enter_rejected": "ENTER_MISMATCH",
+                                            "enter_conflict": "ENTER_ANCHOR_MISMATCH",
+                                        }.get(fault, "ENTER_NOT_SENT")
+                                        assert "different" not in str(failed.process_info)
                             else:
                                 assert relay.await_count == expected
                             assert len(history) == (5 if fault == "review" else expected)
@@ -517,6 +538,12 @@ async def verify(
                                 assert history[-1].fence > 4
                                 assert "retry_since" not in history[-1].process_info
                                 assert history[-1].process_info["start_ms"] >= 720_000
+                            if fault == "partial_header":
+                                assert history[0].process_info["media_failure"] == "NETWORK"
+                                assert (
+                                    history[0].process_info["media_failure_detail"]
+                                    == "HEADER_INTERRUPTED"
+                                )
                             if fault == "not_found":
                                 assert history[0].process_info["media_failure"] == "NETWORK"
                                 assert (
@@ -528,7 +555,12 @@ async def verify(
                                 )
                             elif fault == "denied":
                                 assert history[0].state == "PERMISSION_REVIEW"
-                            elif fault in ("limit", "enter_limit", "enter_rejected"):
+                            elif fault in (
+                                "limit",
+                                "enter_limit",
+                                "enter_rejected",
+                                "enter_conflict",
+                            ):
                                 assert all(r.state == "FAILED" for r in history)
                             else:
                                 assert history[-1].state == "STOPPED"
