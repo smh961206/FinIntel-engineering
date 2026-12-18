@@ -1,6 +1,6 @@
 import { RecordingNotice } from "./RecordingNotice";
 import { LiveHint } from "./LiveHint";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Badge } from "../../components/ui/badge";
@@ -144,6 +144,61 @@ function SessionTimes({ session: s, detail = false }: { session: Session; detail
   );
 }
 
+const MAX_LEAD = 35000;
+const ESTIMATE_WINDOW = 10000;
+
+function useRecordingDuration(estimate: number | null, confirmed: number) {
+  const initial = Math.max(confirmed, Math.min(estimate ?? confirmed, confirmed + MAX_LEAD));
+  const [shown, setShown] = useState(initial);
+  const clock = useRef({ value: initial, sample: null as number | null, sampledAt: 0, next: 0 });
+
+  useEffect(() => {
+    const state = clock.current;
+    const now = performance.now();
+    if (estimate === null) {
+      state.sample = null;
+      state.value = Math.max(state.value, confirmed);
+      setShown(state.value);
+      return;
+    }
+
+    // 保留下一秒的截止时间。只有首次加载或长时间挂起后才重新对时。
+    if (!state.next || now - state.next > ESTIMATE_WINDOW) {
+      state.next = now + 1000;
+      state.value = Math.max(state.value, initial);
+      setShown(state.value);
+    }
+    if (state.sample !== estimate) {
+      state.sample = estimate;
+      state.sampledAt = now;
+    }
+    const expires = state.sampledAt + ESTIMATE_WINDOW;
+    const limit = Math.min(confirmed + MAX_LEAD, estimate + ESTIMATE_WINDOW);
+    let timer: number;
+    function schedule() {
+      if (state.value >= limit || state.next > expires) return;
+      timer = window.setTimeout(
+        () => {
+          const time = performance.now();
+          if (time >= expires + 1000) return;
+          state.value = Math.min(state.value + 1000, limit);
+          setShown(state.value);
+          // 批量确认可能领先墙钟数秒。每次只走一秒，微调节拍以消化偏差。
+          const target = initial + (time - state.sampledAt);
+          const correction = Math.max(-100, Math.min(100, (state.value - target) / 20));
+          state.next = time + 1000 + correction;
+          schedule();
+        },
+        Math.max(0, state.next - performance.now()),
+      );
+    }
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [estimate, confirmed, initial]);
+
+  return shown;
+}
+
 function RecordingClock({
   estimate,
   confirmed,
@@ -153,41 +208,8 @@ function RecordingClock({
   confirmed: number;
   detail: boolean;
 }) {
-  const [clock, setClock] = useState({
-    estimate,
-    confirmed,
-    shown: estimate ?? confirmed,
-    ticks: 0,
-  });
-  // 心跳暂不可用时冻结估值，不能退回上一个已确认批次，也不能继续推算。
-  if (estimate !== clock.estimate || confirmed !== clock.confirmed) {
-    setClock({
-      estimate,
-      confirmed,
-      shown: Math.max(clock.shown, confirmed, Math.min(estimate ?? confirmed, confirmed + 35000)),
-      ticks: estimate === clock.estimate ? clock.ticks : 0,
-    });
-  }
-  useEffect(() => {
-    if (estimate === null) return;
-    const timer = window.setInterval(() => {
-      setClock((last) => {
-        if (last.estimate !== estimate || last.ticks >= 10) return last;
-        const ticks = last.ticks + 1;
-        return {
-          ...last,
-          ticks,
-          shown: Math.max(last.shown, Math.min(last.confirmed + 35000, estimate + ticks * 1000)),
-        };
-      });
-    }, 1000);
-    const stop = window.setTimeout(() => window.clearInterval(timer), 11000);
-    return () => {
-      window.clearInterval(timer);
-      window.clearTimeout(stop);
-    };
-  }, [estimate]);
-  const approximate = clock.shown > confirmed;
+  const shown = useRecordingDuration(estimate, confirmed);
+  const approximate = shown !== confirmed;
   return (
     <LiveHint
       inLink={!detail}
@@ -204,7 +226,7 @@ function RecordingClock({
           约
         </span>
       )}
-      <span>{offset(clock.shown)}</span>
+      <span>{offset(shown)}</span>
     </LiveHint>
   );
 }

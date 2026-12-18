@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SessionInfo } from "./SessionInfo";
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { RecordingNotice } from "./RecordingNotice";
 
@@ -126,10 +126,73 @@ it("录制估算刷新时保持说明展开和键盘焦点，停止后撤下估�
   );
   expect(screen.getByRole("tooltip")).toHaveTextContent("已确认 00:00:55");
   expect(clock).toHaveFocus();
-  expect(clock).toHaveTextContent("00:00:57");
+  expect(clock).toHaveTextContent("约00:00:52");
   rerender(<SessionInfo session={sample} name="博主" detail />);
   expect(screen.queryByRole("tooltip")).toBeNull();
   expect(screen.getByText("00:00:50")).toBeVisible();
+});
+
+function recording(confirmed: number, estimate: number | null) {
+  return (
+    <SessionInfo
+      session={{
+        ...sample,
+        recording_state: "RECORDING",
+        recorded_ms: confirmed,
+        recording_estimate_ms: estimate,
+      }}
+      name="博主"
+      detail
+    />
+  );
+}
+
+it("检查点跃进、估算重复和轮询提前时，顶部逐秒走且不会在每次刷新时重新等一秒", async () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(recording(183000, 198000));
+    const clock = screen.getByRole("button", { name: "00:03:18" });
+    let last = 18;
+    let lastChange = 0;
+    for (let ms = 100; ms <= 20000; ms += 100) {
+      await act(() => vi.advanceTimersByTime(100));
+      if (ms < 5000 && ms % 400 === 0) view.rerender(recording(183000, 198000 + ms));
+      if (ms % 5000 === 0) view.rerender(recording(212999, Math.max(212999, 198000 + ms)));
+      const current = Number(clock.textContent.slice(-2));
+      if (last !== current) {
+        expect(current).toBe(last + 1);
+        expect(ms - lastChange).toBeGreaterThanOrEqual(900);
+        lastChange = ms;
+        last = current;
+      }
+      expect(ms - lastChange).toBeLessThan(1100);
+    }
+    expect(last).toBeGreaterThanOrEqual(38);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("相同估值不能续期，心跳缺失立即冻结，恢复后仍受确认值加 35 秒限制", async () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(recording(50000, 52000));
+    await act(() => vi.advanceTimersByTime(5000));
+    view.rerender(recording(51000, 52000));
+    await act(() => vi.advanceTimersByTime(9000));
+    expect(screen.getByText("00:01:02")).toBeVisible();
+    view.rerender(recording(51000, 64000));
+    await act(() => vi.advanceTimersByTime(1500));
+    view.rerender(recording(51000, null));
+    const frozen = view.container.textContent;
+    await act(() => vi.advanceTimersByTime(12000));
+    expect(view.container.textContent).toBe(frozen);
+    view.rerender(recording(51000, 85000));
+    await act(() => vi.advanceTimersByTime(12000));
+    expect(screen.getByText("00:01:26")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("页头收起正常延迟和已完成的 AI，仅对超过目标上限的延迟提示", () => {
