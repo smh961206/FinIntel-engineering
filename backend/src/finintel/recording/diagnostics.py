@@ -46,6 +46,32 @@ class Finding(BaseModel):
     seek: SeekStatus = "NOT_RUN"
     seek_ms: int | None = None
 
+    def review_hint(self) -> str | None:
+        """只给出复核建议。检查通过也不能据此自动补登或清理。"""
+        if self.status == "CORRUPT":
+            return "保留原件并核对可信清单和备份，禁止用当前文件覆盖已登记摘要。"
+        if self.status == "NO_DIGEST":
+            return "缺少可信摘要，保留原件并查找已提交的清单，不推算尾片时长。"
+        if self.status == "MISSING":
+            return "核对媒体卷挂载及备份，不创建空文件。"
+        if self.status == "UNSAFE":
+            return "检查文件类型和链接，暂停读取该路径。"
+        if self.status == "PENDING":
+            return "核对录制租约及封存进度，待写入结束后复查。"
+        if self.status == "UNREADABLE":
+            return "检查媒体卷可读性及权限。"
+        if "LIMIT" in (self.status, self.decode, self.seek):
+            return "检查超过资源上限，保留原件并分段复核。"
+        if "UNAVAILABLE" in (self.decode, self.seek):
+            return "核对本机 FFmpeg 是否可用。"
+        if "TIMEOUT" in (self.decode, self.seek):
+            return "检查超时，待资源充足后复查。"
+        if self.seek == "NO_FRAME":
+            return "目标偏移没有可验证的视频帧，核对片内时间范围。"
+        if "FAILED" in (self.decode, self.seek):
+            return "摘要一致但媒体检查失败，请在副本上核对音视频轨。"
+        return None
+
 
 class TailDiagnostics(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -54,17 +80,15 @@ class TailDiagnostics(BaseModel):
     findings: tuple[Finding, ...]
 
     @property
+    def review_actions(self) -> dict[str, str]:
+        actions = {f.name: hint for f in self.findings if (hint := f.review_hint())}
+        if self.state != "RECONNECT_WAIT" or not self.findings:
+            actions.setdefault("run", "核对运行状态和已封存范围，不按目录中的尾片推进恢复点。")
+        return actions
+
+    @property
     def needs_review(self) -> bool:
-        return (
-            self.state != "RECONNECT_WAIT"
-            or not self.findings
-            or any(
-                f.status != "MATCH"
-                or f.decode not in ("NOT_RUN", "DECODED")
-                or f.seek not in ("NOT_RUN", "FOUND")
-                for f in self.findings
-            )
-        )
+        return bool(self.review_actions)
 
 
 @contextmanager

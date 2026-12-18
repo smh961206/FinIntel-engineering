@@ -22,3 +22,17 @@ RollingPolicy 默认保留 128 MiB 可用空间，每个合成批次的 TS 高�
 | `.venv/bin/ruff check --fix` 与 `.venv/bin/mypy`，范围为 src/finintel/recording 下的 supervisor.py、lease.py、rolling.py 和 tests/test_recording_rolling.py | 均退出 0，4 文件 |
 
 无迁移。回退前须停止新投递，待子进程退出并核对 INTERRUPTED 和 RECORDING 前缀未完成的媒体任务。已有清单及业务记录保留，消费者和监管器须一同回退。
+
+## 2026-12-18 限容演练与加速长录制
+
+在仓库或发布目录运行 `bash scripts/test_m1_pipeline.sh --storage-check`。使用临时 PG17、本机采集镜像、只读源码和独立 32 MiB tmpfs，不挂载业务媒体和登录凭证。
+
+1. 供给 80 秒合成 TS 并保持输入打开。第一片 MKV 封存后，在内存盘创建 17 MiB 占位，使可用空间低于本次设置的 16 MiB 保留线。录制进入 INTERRUPTED，消费端复核两批共 10 个 TS。已封存 MKV 完整解码，无摘要尾片保留并跳过解码。低空间再次启动未创建第二次运行。
+2. 只对合成副本等长修改一个字节，尾片检查拒绝。诊断命令退出 1，分别报告摘要不符、缺少摘要和运行级复核。未登记片段未进入回放。只释放占位文件，新建合成场次重新开录并封存两片，旧尾片仍在。
+3. 在容器可写层加速处理 1800 秒合成流。验证 300 个 TS、30 个 MKV、视频摘要与回放时间轴，终点 1800064 毫秒，无登记缺口。媒体时长不代表连续运行了 30 分钟。
+
+初次误用仅适用于 RECORDING 的对账函数，退出 1，改用中断后实际消费路径。之后生成长样本超过 20 秒，退出 1，仅该样本生成超时调至 90 秒。最终命令退出 0。独立快照在 backend 执行 `PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_tail*.py tests/test_recording*.py tests/test_archive_check.py`，首次两项读取测试缺少现行接口必填字段，补齐后 122 项通过，1 条 Starlette 弃用警告。变更文件 Ruff、mypy 和脚本语法检查通过。
+
+仅发布诊断及演练工具，无迁移。回滚可使用上一版工具目录。未测业务卷硬配额、长时间多路并发、实际写满磁盘或损坏媒体自动修复。下一步在隔离卷验证多路并发和容量临界条件。
+
+基于 995b045 加本轮改动的独立快照运行 `bash scripts/test_m1_pipeline.sh`，临时 PG17 管线 75 项通过，退出 0。

@@ -3773,6 +3773,10 @@ tasks:
       status: mock_only
       scope: AT-053、AT-056 B站合成管道首次写入前复核，创建进程时关闭监控或撤销凭证均不写入媒体并回收子进程。数据库检查与管道写入仍非原子操作。
       evidence: docs/development/M1-02/preflight.md
+    storage_pressure:
+      status: mock_only
+      scope: 限容临时盘实测低空间中断、拒绝新开录及释放占位后新场开录。损坏合成副本和无摘要尾片只读复核。加速 30 分钟合成流共 300 个 TS、30 个 MKV，未测生产硬配额。
+      evidence: docs/development/M1-02/rolling.md
     container_restart:
       status: mock_only
       scope: AT-012 临时采集容器 SIGKILL 后原容器重启，真实租约到期后恢复可信前缀，旧票据失效，合成同场续录及缺口两侧音视频完整解码。未验证生产调度自动接管或跨卷重建。
@@ -3843,7 +3847,7 @@ tasks:
       - backend/tests/integration/test_live_pipeline.py
     scope: 真实账号后台直播检测、工作台状态展示、单机合成录制监管、同博主租约和锁、MKV 与断流登记、TS 复核与音频 PTS 映射
     recovery: 合成流滚动封存、磁盘余量保护、已提交恢复终点查询、租约过期后锁与封存前缀对账、强制终止监管器后同场续录实测、可信滚动录像和完整清单补登、合成尾片只读诊断命令、合成 MKV 摘要核对后可选音视频解码、按片内视频 PTS 抽检目标位置、同一合成运行跨 MKV 区间映射与断流拒绝、B站合成状态轮询前后复核授权租约与绑定版本、同一响应核查合成媒体候选并重新过滤过期项、合成录制启动前复核场次绑定及双租约与两轮候选、最终授权查询期间租约失效或接管时拒绝旧代启动
-    remaining: 长时压力与硬配额、缺少可信摘要或损坏的 MKV 尾片处置、业务容器重建与自动接管、真实平台守卫和播放器
+    remaining: 多路长时压力与业务卷硬配额、损坏或无摘要尾片的人工处置闭环、业务容器重建与自动接管、真实平台守卫和播放器
     douyin_monitor_acceptance: 2026-12-18 本机 B站 1 个和抖音 2 个账号连续自动检测均为 OFFLINE，真实开播及 AT-018 恢复待验收。
     requirement_documents:
       - docs/adr/ADR-057.md

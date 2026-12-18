@@ -37,15 +37,24 @@ export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/fin
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
 # 仅故障注入到刚创建的测试容器，复用临时 PG 的网络命名空间和一次性账号。
-if [[ "${1:-}" == "--container-restart" ]]; then
+if [[ "${1:-}" == "--container-restart" || "${1:-}" == "--storage-check" ]]; then
+  entry=container_restart.py
+  if [[ "$1" == "--storage-check" ]]; then entry=container_storage.py; fi
   test "$#" -eq 1
   export M102_TEMP_DSN="postgresql+psycopg://finintel_app@127.0.0.1:5432/finintel"
   runner=$(docker create --pull=never --network "container:$container" --cap-drop ALL \
     --security-opt=no-new-privileges -e M102_TEMP_DSN -e PGPASSWORD -e PYTHONDONTWRITEBYTECODE=1 \
     -e PYTHONPATH=/app/src:/case -v "$PWD/src:/app/src:ro" -v "$PWD/tests/integration:/case:ro" \
-    --entrypoint python "finintel-collector:${FININTEL_IMAGE_TAG:-linux-arm64}" /case/container_restart.py)
+    --tmpfs /pressure:rw,noexec,nosuid,size=32m,mode=1777 \
+    --entrypoint python "finintel-collector:${FININTEL_IMAGE_TAG:-linux-arm64}" "/case/$entry")
   trap 'docker rm -f "$runner" >/dev/null; docker stop "$container" >/dev/null' EXIT
   docker start "$runner" >/dev/null
+  if [[ "$entry" == container_storage.py ]]; then
+    result=$(docker wait "$runner")
+    docker logs "$runner"
+    test "$result" = 0
+    exit 0
+  fi
   for i in {1..45}; do
     if docker logs "$runner" 2>&1 | grep -qx READY; then break; fi
     [[ "$(docker inspect --format '{{.State.Running}}' "$runner")" == true ]] || break

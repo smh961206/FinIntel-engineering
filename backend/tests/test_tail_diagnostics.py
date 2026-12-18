@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from finintel.db.models import RecordingRun
-from finintel.recording.diagnostics import _diagnose
+from finintel.recording.diagnostics import Finding, TailDiagnostics, _diagnose
 
 NAME = "video-000000.mkv"
 
@@ -92,3 +92,35 @@ def test_unsafe_files(tmp_path: Path) -> None:
     link = tmp_path / "linked"
     link.symlink_to(tmp_path, target_is_directory=True)
     assert _diagnose(link, run)[0].status in ("UNSAFE", "UNREADABLE")
+
+
+def test_review_does_not_authorize_recovery(tmp_path: Path) -> None:
+    run = _run(tmp_path)
+    folder = tmp_path / run.id.hex
+    (folder / NAME).write_bytes(b"bad")
+    (folder / "video-000001.mkv").write_bytes(b"tail")
+    run.process_info["sealed_videos"] = [
+        {"name": NAME, "size": 3, "digest": hashlib.sha256(b"abc").hexdigest()}
+    ]
+    report = TailDiagnostics(
+        run_id=run.id, state=run.state, findings=_diagnose(tmp_path, run, decode=True)
+    )
+    assert report.needs_review
+    assert "备份" in report.review_actions[NAME]
+    assert "缺少可信摘要" in report.review_actions["video-000001.mkv"]
+    assert "恢复点" in report.review_actions["run"]
+    assert all(f.decode == "NOT_RUN" for f in report.findings)
+    assert (folder / NAME).read_bytes() == b"bad"
+
+
+def test_review_keeps_decode_and_seek_failures_distinct() -> None:
+    match = Finding(name=NAME, status="MATCH")
+    assert match.review_hint() is None
+    for status in ("FAILED", "TIMEOUT", "UNAVAILABLE", "LIMIT"):
+        assert match.model_copy(update={"decode": status}).review_hint()
+        assert match.model_copy(update={"seek": status}).review_hint()
+    no_frame = match.model_copy(update={"seek": "NO_FRAME"})
+    assert "偏移" in (no_frame.review_hint() or "")
+    assert not TailDiagnostics(
+        run_id=uuid4(), state="RECONNECT_WAIT", findings=(match,)
+    ).needs_review

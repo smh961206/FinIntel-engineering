@@ -37,3 +37,11 @@
 ## 验证与回退
 
 在 backend 目录对 src/finintel/recording/diagnostics.py、tests/test_tail_diagnostics.py、tests/integration/test_recording_diagnostics.py 执行 `.venv/bin/ruff check`、`.venv/bin/ruff format --check`、`.venv/bin/mypy`，均退出 0。单测 `.venv/bin/pytest -q tests/test_tail_diagnostics.py --tb=short` 涵盖缺失、同长度篡改、缺摘要、归属冲突、名称脱敏、软硬链接和 FIFO，3 项通过，退出 0。临时 PG 的租约检查与统一结果见[并行记录](../M1-parallel.md)。未验证平台媒体、真实断电、挂载替换和跨主机环境。回退时撤下调用入口及诊断模块，无新增迁移和文件写入。
+
+## 2026-12-18 逐片复核建议
+
+只读命令 `python -m finintel.entrypoints.diagnose_tail "$RUN_ID" --decode` 的 JSON 增加 `review_actions`，按规范文件名或 `run` 输出中文建议。空对象表示所选检查未发现待复核项。仍只接受已登记的合成运行。
+
+- CORRUPT 保留原件，对照可信清单与备份。NO_DIGEST 查找已提交的摘要，不从尾片推算时长。两者都不送入 FFmpeg。
+- 缺失、链接异常、不可读、待封存、资源超限、解码失败和目标帧不存在分别提示。中断状态即使每片摘要一致也保留运行级提示。
+- 退出码 0 表示所选检查无异常，1 为需要复核，2 为配置或参数错误。不自动修复、补登、清理或改变运行状态。详见[低空间演练](rolling.md)。

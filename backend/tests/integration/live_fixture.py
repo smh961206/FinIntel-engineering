@@ -43,7 +43,7 @@ async def create_live(database: Database) -> tuple[UUID, UUID, UUID]:
     return creator, content, session
 
 
-def synthetic(seconds: int) -> bytes:
+def synthetic(seconds: int, *, timeout: int = 20) -> bytes:
     return subprocess.run(
         [
             "ffmpeg",
@@ -76,5 +76,5 @@ def synthetic(seconds: int) -> bytes:
         ],
         check=True,
         capture_output=True,
-        timeout=20,
+        timeout=timeout,
     ).stdout

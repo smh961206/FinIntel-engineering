@@ -50,7 +50,11 @@ def main() -> int:
         return 2
     print(
         json.dumps(
-            {**report.model_dump(mode="json"), "needs_review": report.needs_review},
+            {
+                **report.model_dump(mode="json"),
+                "needs_review": report.needs_review,
+                "review_actions": report.review_actions,
+            },
             ensure_ascii=False,
         )
     )
