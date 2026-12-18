@@ -3684,8 +3684,8 @@ tasks:
   M1-02:
     status: in_progress
     bili_continuous:
-      status: in_progress
-      scope: ADR-065 当前授权 B 站会话持续录制。已跨首个 60 秒边界，首片 60.066 秒完整解码通过。未完成本场下播及最终封存验收，不延续下一场。
+      status: passed
+      scope: ADR-065 指定 B 站本场持续录制至自然下播并自动封存。11 片共 584132 毫秒，停录空档单列，唯一下播事件、清单摘要及逐片回放解码通过。未发生真实断流，未验收跨场自动录制或 AT-001 整体，不延续下一场。
       evidence: docs/development/M1-02/bili-continuous.md
     bili_trial:
       status: passed

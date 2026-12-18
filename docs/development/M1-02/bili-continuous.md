@@ -25,3 +25,21 @@
 - `UV_OFFLINE=1 npm_config_offline=true VITEST_MAX_WORKERS=3 make check` 首轮后端 374 项通过、111 项跳过，前端 116 项通过。设计检查因 ADR-065 状态行格式退出 1，已修正。
 - 本机原演示环境以 data/releases/bili-continuous/collector.yaml 和 current.yaml 固定后端版本及作用范围。第 4 次运行在 40 秒和 129 秒时均为 RECORDING，数据库受租约保护的进度从 30066 ms 增至 120066 ms。后者已有 3 个 MKV、22 个 TS、4 个进度清单。首个关闭的 MKV 用 ffprobe 检查得 60.066 秒、H.264 1280×720、AAC 48 kHz，ffmpeg -xerror 全部解码退出 0。7 个服务健康，付费开关关闭。未确认本场下播或最终封存。
 - 在 72e6082 加本轮文件的独立快照重跑上述 make check，退出 0。后端 374 项通过、111 项跳过，前端 118 项通过，构建、类型、设计、契约检查均通过。运行第 172 秒时，前两段的 CSV 范围依次为 0～60.066 秒、60.066～120.066 秒。
+
+## 本场下播和最终封存验收
+
+2026-12-18 在部署的 919945f 上观察到自然下播。未手动改库、停止进程或制造断流。第 4 次运行从 RECORDING 自动转到 STOPPED。平台连续 OFFLINE，经 SUSPECT_END 后在停录约 153 秒时自动 CLOSED，产生唯一 live.ended，已无有效录制租约。
+
+| 运行 | 录像片 | 实录毫秒 | 结果 |
+| --- | ---: | ---: | --- |
+| 第 3 次试录 | 1 | 20066 | STOPPED |
+| 第 4 次持续录制 | 10 | 564066 | STOPPED，94 个 TS，末片 24 秒 |
+| 合计 | 11 | 584132 | 与下播事件、回放范围一致 |
+
+第 1、2 次失败记录保留。第 3、4 次之间的 502964 毫秒为按本地时钟估算的停录空档，已登记为 CAPTURE_PAUSE，没有计入实录时长。本场未出现需要重连的实际断流。
+
+通过 API 容器执行 `docker exec -i finintel-demo-api-1 python - <会话UUID> < backend/src/finintel/recording/archive_check.py`（用实际参数替换占位符）。下播待确认时退出 2，关场后退出 0。只读检查指定 B 站会话、续录链、事件、时间轴、清单及 TS 摘要，按登记摘要校验 MKV，逐片派生临时 MP4 并以 FFmpeg -xerror 完整解码两轨。失败退出 1。仅适用于 ADR-065 先试录再同场续录的验收，在媒体保留期内执行。
+
+`cd backend && .venv/bin/python -m pytest -q tests/test_archive_check.py` 退出 0，5 项通过，覆盖空档计时、缺失或重复事件、错误时长、范围重叠、缺片和未关闭范围。无迁移。回退可撤销核验工具和测试，保留已封存媒体及记录，不恢复本场授权。下一步用离线故障注入验证重连上限及下播竞态，真实断流重连仍待有授权的场次验证。
+
+在 919945f 加本轮工具和测试的独立快照中运行 `UV_OFFLINE=1 npm_config_offline=true VITEST_MAX_WORKERS=3 make check` 退出 0。后端 379 通过、111 跳过，前端 118 通过，类型、构建、契约及设计检查通过。合入本场进度后又单独运行 `cd backend && .venv/bin/python ../scripts/validate_final_design.py` 通过。
