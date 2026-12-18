@@ -3884,9 +3884,9 @@ tasks:
         scope: ADR-075 用户批准本场一次重录，保留首录失败记录和未封存原文件。
         evidence: docs/development/M1-02/auto-record.md
         checks: 172 项单测、14 项临时 PG17 集成测试通过，Ruff、格式及七个文件 mypy 退出 0。Collector 单独部署完成。
-        latest: 19:28:15 第二代录制启动，19:31:27 仍 RECORDING；30 个 TS 与 3 个已关闭 MKV 摘要匹配，实际进度 180001 毫秒，旧 MKV 留存。
-        observers: 两个独立只读验收容器已观察 ACTIVE/RECORDING，等待自然下播后的计时与封存证据。
-        remaining: 待自然下播、最终录像封存、缺口登记和回放验证。此次人工复核重录不计作跨场自动录制或自然断流重连通过。
+        latest: 19:28:15 第二代录制启动，19:32:14 INTERRUPTED；19:34:24 平台仍 LIVE，无有效租约。35 个 TS 与 3 个已关闭 MKV 摘要匹配，滚动进度 210001 毫秒，可信录像前缀 180001 毫秒，尚无 MediaSegment 登记。
+        observers: 两个独立只读验收容器已观察 ACTIVE/INTERRUPTED，等待自然下播。
+        remaining: 新样本存在 2961 毫秒的 TS 清单跨片时差，当前守卫拒绝。需进一步区分时间映射异常和真实缺口，设计并验收真实录像可信前缀的故障恢复。一次性人工复核授权已消费，最终封存与回放尚未通过。
       next: 核对修复后真实开录、自然下播、跨场和有界重连。抖音仍待开启监控后的真实样本。
     recording_reconnect:
       status: mock_only
