@@ -69,3 +69,13 @@ RollingPolicy 默认保留 128 MiB 可用空间，每个合成批次的 TS 高�
 
 - `bash scripts/test_m1_pipeline.sh --capacity-check` 退出 0。临时 PG17 和 32 MiB 内存盘，五个独立进程通过屏障同时申请，每路预算 2720736 字节，保留线 26752592 字节。两路在准入后暂停，另三路拒绝，数据库仅两条运行。放行后两路 FFmpeg 均封存成功。
 - 首版锁文件在 macOS 本机并发首次创建时出现一次 ENOENT，改用目录锁。重复 100 轮全新目录五路竞争通过。backend 下 `PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_tail*.py tests/test_recording*.py tests/test_archive_check.py` 退出 0，137 项通过，一条 Starlette 弃用警告。覆盖保留线、精确临界、继承锁的子进程被终止、取消申请、异常槽位及复用。五个变更 Python 文件的 Ruff 检查、格式校验及 mypy 均退出 0。
+
+### e6a8f61 发布复验
+
+独立发布目录 `data/releases/e6a8f61` 包含该提交的 backend、config、prompts、schemas、deploy/db、验收脚本及本文，复用本机后端虚拟环境。采集器只读源码挂载覆盖文件通过 Compose 配置解析。下列测试仅使用独立容器和合成输入。
+
+- `bash scripts/test_m1_pipeline.sh --capacity-check` 退出 0，五进程再次得到两路封存、三路拒绝、两条运行。
+- 初次并行复验中，五路测试在生成合成输入时触发 45 秒超时。全链路测试缺少资源清单导致 19 项失败，另有一项时钟估算低于下限 27 毫秒。从同一提交补齐 prompts、schemas 后串行运行，未放宽断言。此前一次时间偏差仍应保留在记录中。
+- `bash scripts/test_m1_pipeline.sh` 退出 0，77 项通过。`bash scripts/test_m1_pipeline.sh --concurrent-check` 退出 0，五路重叠 132.734 秒，65 轮采样，每路最少 27 个心跳时间点，临界余量 40296448 字节，同博主重复及低空间请求均拒绝，15 个独立录像片通过，最终占用 20979712 字节。
+- `python scripts/validate_final_design.py` 在父提交 f49495b 及本轮快照均退出 1，进度依赖检查通过，ADR-070 的状态行不符合校验器格式。
+- 北京时间 13:50 业务采集器仍使用 995b045，一路真实录制的提交终点由 2218042 增至 2368042 毫秒，健康检查 /healthz 返回 200。依据 ADR-072 保持在录进程，未切换业务版本。下次空闲时应使用包含本修复及后续同场恢复变更的版本，避免覆盖后续修复。下一项可独立推进跨根目录共卷压力验证。
