@@ -99,3 +99,9 @@ RollingPolicy 默认保留 128 MiB 可用空间，每个合成批次的 TS 高�
 - 在 5b720f6 加本轮变更的独立快照，backend 下 `PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_recording*.py tests/test_tail*.py tests/test_archive_check.py` 退出 0，148 项通过，1 条 Starlette 弃用警告。五个变更 Python 文件的 Ruff、格式检查、mypy 和脚本语法均通过。
 - 在 738f345 加本轮预留与压测代码的隔离环境运行 `bash scripts/test_m1_pipeline.sh --soak-check`，退出 0。五路录制重叠 300.859 秒，149 轮采样，五进程采样跨度 293.476 秒，每路至少 60 个不同心跳。FFmpeg 合计 RSS 采样峰值 297119744 字节，末次采样累计 CPU 时间 12.33 秒。15 次跨目录超额请求均被拒绝，五路结束后重新申请成功。共 1500 个 TS、150 个独立 MKV，清单、索引和逐片音视频解码通过，最终内存盘占用 291110912 字节。
 - `bash scripts/test_m1_pipeline.sh --container-restart` 退出 0。临时容器被强制终止后重启，旧租约保护、续录和前后片解码通过。未核验的尾片保留。
+
+### 2540ad6 部署核验
+
+独立暂存快照的 `scripts/validate_final_design.py` 退出 0。2026-12-18 15:31（北京时间）复核原 Compose 摘要一致、无单场范围、零在录及零有效录制租约后，保留 02229e4 的原有配置，追加 `data/releases/2540ad6/collector.yaml`。仅对 collector 执行 `up --wait --no-deps --no-build --pull never -d collector`，退出 0。未重启其他服务，未移除独立审计容器。
+
+采集器实际挂载 2540ad6、配置摘要匹配、新版容量池可导入，原媒体目录可写。七个常驻服务健康，8080 的 /healthz 返回 200。发布目录下重新执行 `bash scripts/test_m1_pipeline.sh --volume-check` 退出 0，两路封存、三路拒绝，另一文件系统独立准入。复验后仍为零在录、零有效租约，未新增单场授权。回滚时在空闲窗口去掉该采集器覆盖文件，沿用部署前的 Compose 配置，仅重建 collector。
