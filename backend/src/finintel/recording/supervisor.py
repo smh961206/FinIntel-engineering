@@ -386,7 +386,10 @@ class RecorderSupervisor:
                         if worker.done():
                             break
                         await asyncio.to_thread(self.policy.check, folder)
-                        checkpoint = await asyncio.to_thread(index.checkpoint)
+                        checkpoint = await asyncio.to_thread(
+                            index.checkpoint,
+                            publish_live=isinstance(source, TrialStream) and source.continuous,
+                        )
                         if checkpoint or clock() >= heartbeat:
                             await self.store.update(
                                 ticket,

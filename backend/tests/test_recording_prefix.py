@@ -92,7 +92,7 @@ def test_spool_millisecond_boundaries(tmp_path: Path, second_start: str, accepte
     assert csv_path.read_text() == raw
 
 
-def test_real_spool_gap_keeps_pts_and_live_suffix(tmp_path: Path) -> None:
+def test_real_spool_gap_keeps_pts_and_playable_history(tmp_path: Path) -> None:
     ticket = Ticket(uuid4(), uuid4(), uuid4(), 1, 8, True)
     folder = tmp_path / ticket.run_id.hex
     folder.mkdir()
@@ -119,17 +119,18 @@ def test_real_spool_gap_keeps_pts_and_live_suffix(tmp_path: Path) -> None:
     )
     assert verify_prefix(tmp_path, run) == "INTERRUPTED"
     snap = Snapshot(
-        LiveWindow(run_id=ticket.run_id, start_ms=6101, end_ms=30100),
+        LiveWindow(run_id=ticket.run_id, start_ms=100, end_ms=30100),
         ticket.session_id,
         ticket.fence,
         prefix["manifest"],
         prefix["manifest_sha256"],
-        1,
     )
     playlist = render(tmp_path, snap, None)
-    assert b"#EXT-X-MEDIA-SEQUENCE:1" in playlist
-    assert b"#EXT-X-DISCONTINUITY-SEQUENCE:1" in playlist
-    assert playlist.count(b"#EXTINF:") == 4
+    assert b"#EXT-X-MEDIA-SEQUENCE:0" in playlist
+    assert b"#EXT-X-DISCONTINUITY\n" in playlist
+    assert playlist.count(b"#EXTINF:") == 5
+    assert b"#EXTINF:6.001,\n0.ts" in playlist
+    assert render(tmp_path, snap, 0) == b"0"
     assert index.pieces[0][2] == 3140
 
 
@@ -162,3 +163,35 @@ def test_bili_video_rounding_and_real_gap(tmp_path: Path, overlap: int) -> None:
         assert final[4].start_ms == final[3].end_ms == 243100
         assert final[5].start_ms - final[4].end_ms == 1559
     assert path.read_text() == raw
+
+
+def test_hls_tail_without_open_file_or_unverified_history(tmp_path: Path) -> None:
+    ticket = Ticket(uuid4(), uuid4(), uuid4(), 1, 1, True)
+    folder = tmp_path / ticket.run_id.hex
+    folder.mkdir()
+    index = RollingIndex(folder, ticket, 100)
+    (folder / "spool-000000.ts").write_bytes(b"0")
+    for i in range(1, 8):
+        with (folder / "spool.csv").open("a") as stream:
+            stream.write(f"spool-{i - 1:06d}.ts,{i - 1},{i}\n")
+        assert index.checkpoint(publish_live=True) is None
+        (folder / f"spool-{i:06d}.ts").write_bytes(str(i).encode())
+        update = index.checkpoint(publish_live=True)
+        assert update
+        assert len(update["hls_tail"]) == i % 5
+        assert ("manifest" in update) == (i == 5)
+        if i == 5:
+            filename, digest = update["manifest"], update["manifest_sha256"]
+        snap = Snapshot(
+            LiveWindow(run_id=ticket.run_id, start_ms=100, end_ms=100 + i * 1000),
+            ticket.session_id,
+            ticket.fence,
+            filename if i >= 5 else "",
+            digest if i >= 5 else "",
+            tuple(update["hls_tail"]),
+        )
+        assert render(tmp_path, snap, None).count(b"#EXTINF:") == i
+        assert render(tmp_path, snap, i - 1) == str(i - 1).encode()
+    (folder / "spool-000006.ts").write_bytes(b"x")
+    with pytest.raises(ValueError, match="摘要"):
+        render(tmp_path, snap, 6)

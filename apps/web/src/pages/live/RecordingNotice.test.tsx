@@ -168,3 +168,36 @@ it("正常结束只保留时间范围和已录时长，跨日保留结束日期"
   );
   expect(screen.getByRole("button", { name: "手动停录" })).toBeVisible();
 });
+
+it("直播心跳暂缺时保留估算，不倒退成上一批时长，切场后重新计时", () => {
+  const session = {
+    ...sample,
+    recording_state: "RECORDING",
+    recorded_ms: 1441000,
+    recording_estimate_ms: 1476000,
+  };
+  const view = render(<SessionInfo session={session} name="博主" detail />);
+  expect(screen.getByText("00:24:36")).toBeVisible();
+  view.rerender(
+    <SessionInfo session={{ ...session, recording_estimate_ms: null }} name="博主" detail />,
+  );
+  expect(screen.getByText("00:24:36")).toBeVisible();
+  expect(screen.getByText("约")).toBeVisible();
+  view.rerender(
+    <SessionInfo
+      session={{ ...session, recorded_ms: 1478000, recording_estimate_ms: null }}
+      name="博主"
+      detail
+    />,
+  );
+  expect(screen.getByText("00:24:38")).toBeVisible();
+  expect(screen.queryByText("约")).toBeNull();
+  view.rerender(
+    <SessionInfo
+      session={{ ...session, id: "next", recorded_ms: 0, recording_estimate_ms: 2000 }}
+      name="博主"
+      detail
+    />,
+  );
+  expect(screen.getByText("00:00:02")).toBeVisible();
+});

@@ -122,6 +122,7 @@ class RollingIndex:
         self.pieces: list[tuple[str, int, int, int]] = []
         self.digests: list[str] = []
         self.closed_videos: list[Video] = []
+        self.pending: list[tuple[int, int, int, str]] = []
 
     def _closed_videos(self, end_ms: int) -> list[dict[str, Any]]:
         # 录像和 TS 切片边界可能不同。只认有后继文件且完全落入可信前缀的录像。
@@ -159,28 +160,43 @@ class RollingIndex:
                     )
         return [asdict(video) for video in self.closed_videos]
 
-    def checkpoint(self) -> dict[str, Any] | None:
+    def checkpoint(self, *, publish_live: bool = False) -> dict[str, Any] | None:
+        # 播放可逐片推进，恢复和音频任务仍只看五片一批的不可变清单。
         count = len(self.pieces)
-        if not (self.folder / f"spool-{count + 5:06d}.ts").exists():
+        first_new = count + len(self.pending)
+        required = first_new + 1 if publish_live else count + 5
+        if not (self.folder / f"spool-{required:06d}.ts").exists():
             return None
         with (self.folder / "spool.csv").open(encoding="utf-8", newline="") as stream:
             rows = list(csv.reader(line for line in stream if line.endswith("\n")))
-        target = len(rows) // 5 * 5
-        if target > count and not (self.folder / f"spool-{target:06d}.ts").exists():
-            target -= 5
-        if target <= count:
+        closed = len(rows)
+        if not (self.folder / f"spool-{closed:06d}.ts").is_file():
+            closed -= 1
+        target = closed // 5 * 5
+        limit = closed if publish_live else target
+        if limit <= first_new:
             return None
-        for i in range(count, target):
+        for i in range(first_new, limit):
             name, start, end = rows[i]
             if name != f"spool-{i:06d}.ts":
                 raise ValueError("滚动清单不连续")
-            previous = self.pieces[-1][2] if i else None
+            previous = self.pieces[-1][2] if self.pieces else None
+            if self.pending:
+                previous = self.pending[-1][1]
             left, right = spool_bounds(
                 start, end, self.start_ms, previous, allow_gap=self.ticket.trial
             )
             path = self.folder / name
-            self.digests.append(sealed_digest(path))
-            self.pieces.append((name, left, right, path.stat().st_size))
+            digest = sealed_digest(path)
+            self.pending.append((left, right, path.stat().st_size, digest))
+        for i in range(count, target):
+            left, right, size, digest = self.pending[i - count]
+            self.pieces.append((f"spool-{i:06d}.ts", left, right, size))
+            self.digests.append(digest)
+        del self.pending[: target - count]
+        preview = {"hls_tail": list(self.pending), "media_started": True} if publish_live else {}
+        if target == count:
+            return preview
         filename = f"rolling-{target // 5:06d}.json"
         gaps = spool_gaps(list(self.pieces), self.start_ms)
         digest = publish_manifest(
@@ -195,6 +211,7 @@ class RollingIndex:
             },
         )
         return {
+            **preview,
             "manifest": filename,
             "manifest_sha256": digest,
             "audio_batches": target // 5,
@@ -210,6 +227,14 @@ class RollingIndex:
         }
 
     def verify(self, segments: list[tuple[str, int, int, int]], digests: list[str]) -> None:
+        for i, (left, right, size, digest) in enumerate(self.pending, len(self.pieces)):
+            if (
+                i >= len(segments)
+                or i >= len(digests)
+                or segments[i] != (f"spool-{i:06d}.ts", left, right, size)
+                or digests[i] != digest
+            ):
+                raise ValueError("已发布的直播分片发生变化")
         if (
             segments[: len(self.pieces)] != self.pieces
             or digests[: len(self.digests)] != self.digests

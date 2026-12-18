@@ -40,7 +40,7 @@ class Snapshot:
     fence: int
     filename: str
     digest: str
-    first_sequence: int = 0
+    tail: tuple[tuple[int, int, int, str], ...] = ()
 
 
 async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
@@ -64,21 +64,43 @@ async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
     if not run:
         return None
     info = run.process_info
-    origin = info.get("live_start_ms", info.get("start_ms"))
-    end = info.get("last_end_ms")
-    first_sequence = info.get("live_first_sequence", 0)
-    name, digest = info.get("manifest"), info.get("manifest_sha256")
-    if (
-        type(origin) is not int
-        or type(end) is not int
-        or not 0 <= origin < end
-        or type(first_sequence) is not int
-        or first_sequence < 0
-        or not isinstance(name, str)
-        or not re.fullmatch(r"rolling-[0-9]{6}\.json", name)
-        or not isinstance(digest, str)
-        or not re.fullmatch(r"[0-9a-f]{64}", digest)
-    ):
+    origin = info.get("start_ms")
+    end = info.get("last_end_ms", origin)
+    if type(origin) is not int or type(end) is not int or not 0 <= origin <= end:
+        return None
+    name, digest = info.get("manifest", ""), info.get("manifest_sha256", "")
+    if end > origin:
+        if (
+            not isinstance(name, str)
+            or not re.fullmatch(r"rolling-[0-9]{6}\.json", name)
+            or not isinstance(digest, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", digest)
+        ):
+            return None
+    elif name or digest:
+        return None
+    raw = info.get("hls_tail", [])
+    if not isinstance(raw, list) or len(raw) > 4:
+        return None
+    tail = []
+    for part in raw:
+        if not isinstance(part, list) or len(part) != 4:
+            return None
+        left, right, size, sha = part
+        if (
+            type(left) is not int
+            or type(right) is not int
+            or type(size) is not int
+            or left < end
+            or not 0 < right - left <= 12000
+            or not 0 < size <= _PART_LIMIT
+            or not isinstance(sha, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", sha)
+        ):
+            return None
+        tail.append((left, right, size, sha))
+        end = right
+    if end == origin or (not name and tail and tail[0][0] != origin):
         return None
     return Snapshot(
         LiveWindow(run_id=run.id, start_ms=origin, end_ms=end),
@@ -86,7 +108,7 @@ async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
         run.fence,
         name,
         digest,
-        first_sequence,
+        tuple(tail),
     )
 
 
@@ -105,26 +127,33 @@ def _read(directory: int, name: str, limit: int, digest: str) -> bytes:
 def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
     window = snap.window
     with _folder(root / window.run_id.hex) as directory:
-        data = json.loads(_read(directory, snap.filename, 4 * 1024**2, snap.digest))
-        if (data["session"], data["run"], data["fence"]) != (
-            str(snap.session_id),
-            str(window.run_id),
-            snap.fence,
-        ):
-            raise ValueError("清单归属错误")
-        rows, digests = data["segments"], data["spool_sha256"]
-        if not rows or len(rows) != len(digests) or len(rows) != int(snap.filename[8:14]) * 5:
-            raise ValueError("清单不完整")
-        gaps = spool_gaps(rows, rows[0][1])
-        if gaps != data.get("spool_gaps", []):
-            raise ValueError("直播缺口清单不符")
-        first = snap.first_sequence
-        if (
-            not 0 <= first < len(rows)
-            or rows[first][1] != window.start_ms
-            or window.start_ms != (gaps[-1][1] if gaps else rows[0][1])
-        ):
-            raise ValueError("直播连续窗口不匹配")
+        rows, digests = [], []
+        if snap.filename:
+            data = json.loads(_read(directory, snap.filename, 4 * 1024**2, snap.digest))
+            if (data["session"], data["run"], data["fence"]) != (
+                str(snap.session_id),
+                str(window.run_id),
+                snap.fence,
+            ):
+                raise ValueError("清单归属错误")
+            rows, digests = data["segments"], data["spool_sha256"]
+            if (
+                not isinstance(rows, list)
+                or not isinstance(digests, list)
+                or not rows
+                or len(rows) != len(digests)
+                or len(rows) != int(snap.filename[8:14]) * 5
+            ):
+                raise ValueError("清单不完整")
+            if spool_gaps(rows, window.start_ms) != data.get("spool_gaps", []):
+                raise ValueError("直播缺口清单不符")
+        for left, right, size, sha in snap.tail:
+            rows.append([f"spool-{len(rows):06d}.ts", left, right, size])
+            digests.append(sha)
+        if not rows:
+            raise ValueError("空直播清单")
+        spool_gaps(rows, window.start_ms)
+        target_duration = 12
         lines = []
         for index, (name, left, right, size) in enumerate(rows):
             if (
@@ -136,8 +165,12 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
                 or not 0 < size <= _PART_LIMIT
             ):
                 raise ValueError("分片位置异常")
-            if index >= first:
-                lines.append(f"#EXTINF:{(right - left) / 1000:.3f},\n{index}.ts\n")
+            # 使用相邻起点映射到会话时钟。视频稀疏时同片音频可能延续到下一起点。
+            if index and rows[index - 1][2] < left:
+                lines.append("#EXT-X-DISCONTINUITY\n")
+            until = rows[index + 1][1] if index + 1 < len(rows) else right
+            target_duration = max(target_duration, (until - left + 999) // 1000)
+            lines.append(f"#EXTINF:{(until - left) / 1000:.3f},\n{index}.ts\n")
         if rows[-1][2] != window.end_ms:
             raise ValueError("清单范围不符")
         if sequence is not None:
@@ -148,11 +181,10 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
             if len(part) != size:
                 raise ValueError("分片长度异常")
             return part
-    # 仅播放最后一段连续的 TS 时间区间；跨缺口后用新的窗口时基。
+    # 整次运行保持同一时间原点，避免每次出现间隔都销毁播放器。
     return (
-        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:12\n"
-        f"#EXT-X-MEDIA-SEQUENCE:{snap.first_sequence}\n"
-        f"#EXT-X-DISCONTINUITY-SEQUENCE:{len(gaps)}\n" + "".join(lines)
+        f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target_duration}\n"
+        "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-DISCONTINUITY-SEQUENCE:0\n" + "".join(lines)
     ).encode()
 
 

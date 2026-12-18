@@ -3853,6 +3853,13 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    live_playback_081:
+      status: in_progress
+      scope: ADR-081，录制详情估算与确认时长、已关闭分片发布、当前运行的历史回看。
+      evidence: docs/development/M1-02/playback.md
+      checks: 282 项后端单测、96 项临时 PG17 集成测试、84 项 Web 测试通过。Ruff、mypy、ESLint、TypeScript 和构建通过。
+      live: 2026-12-18 Web 和 API 已发布。本机 Chrome 90 秒内跨批次播放、顶部计时不倒退、回看开场第 30 秒及返回直播通过。本场沿用原采集进程。
+      next: 空闲后切换采集端，核查本场封存范围和独立副本，下一场实测逐片发布。
     bili_cdn_recovery:
       status: in_progress
       scope: ADR-079、080，B 站常态取流、备用接口、串行换线和真实 MKV 封存。

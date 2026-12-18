@@ -144,20 +144,69 @@ function SessionTimes({ session: s, detail = false }: { session: Session; detail
   );
 }
 
-function RecordingClock({ estimate, confirmed }: { estimate: number; confirmed: number }) {
-  const [seconds, setSeconds] = useState(0);
+function RecordingClock({
+  estimate,
+  confirmed,
+  detail,
+}: {
+  estimate: number | null;
+  confirmed: number;
+  detail: boolean;
+}) {
+  const [clock, setClock] = useState({
+    estimate,
+    confirmed,
+    shown: estimate ?? confirmed,
+    ticks: 0,
+  });
+  // 心跳暂不可用时冻结估值，不能退回上一个已确认批次，也不能继续推算。
+  if (estimate !== clock.estimate || confirmed !== clock.confirmed) {
+    setClock({
+      estimate,
+      confirmed,
+      shown: Math.max(clock.shown, confirmed, Math.min(estimate ?? confirmed, confirmed + 35000)),
+      ticks: estimate === clock.estimate ? clock.ticks : 0,
+    });
+  }
   useEffect(() => {
+    if (estimate === null) return;
     const timer = window.setInterval(() => {
-      setSeconds((value) => value + 1);
+      setClock((last) => {
+        if (last.estimate !== estimate || last.ticks >= 10) return last;
+        const ticks = last.ticks + 1;
+        return {
+          ...last,
+          ticks,
+          shown: Math.max(last.shown, Math.min(last.confirmed + 35000, estimate + ticks * 1000)),
+        };
+      });
     }, 1000);
     const stop = window.setTimeout(() => window.clearInterval(timer), 11000);
     return () => {
       window.clearInterval(timer);
       window.clearTimeout(stop);
     };
-  }, []);
-  const value = Math.min(confirmed + 35000, estimate + Math.min(seconds, 10) * 1000);
-  return offset(value);
+  }, [estimate]);
+  const approximate = clock.shown > confirmed;
+  return (
+    <LiveHint
+      inLink={!detail}
+      className="underline decoration-muted/60 decoration-dotted underline-offset-4 hover:text-accent"
+      description={
+        <>
+          <span className="block font-medium text-ink">已确认 {offset(confirmed)}</span>
+          {estimate === null ? "等待下一批录制分片确认。" : "时长按秒估算，最多领先 35 秒。"}
+        </>
+      }
+    >
+      {approximate && (
+        <span aria-hidden className="mr-0.5 text-secondary">
+          约
+        </span>
+      )}
+      <span>{offset(clock.shown)}</span>
+    </LiveHint>
+  );
 }
 
 export function SessionInfo({
@@ -173,19 +222,13 @@ export function SessionInfo({
   const recorded = recording !== "NOT_RECORDED";
   const estimate = s.recording_estimate_ms;
   const duration =
-    recording === "RECORDING" && estimate != null ? (
-      <LiveHint
-        inLink={!detail}
-        className="underline decoration-muted/60 decoration-dotted underline-offset-4 hover:text-accent"
-        description={
-          <>
-            <span className="block font-medium text-ink">已确认 {offset(s.recorded_ms)}</span>
-            时长按秒估算，最多领先 35 秒。
-          </>
-        }
-      >
-        <RecordingClock key={estimate} estimate={estimate} confirmed={s.recorded_ms} />
-      </LiveHint>
+    recording === "RECORDING" ? (
+      <RecordingClock
+        key={s.id}
+        estimate={estimate ?? null}
+        confirmed={s.recorded_ms}
+        detail={detail}
+      />
     ) : (
       offset(s.recorded_ms)
     );

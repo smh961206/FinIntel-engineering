@@ -185,6 +185,29 @@ async def _window(root: Path) -> None:
             assert (
                 await client.get(url.replace(str(target), str(sid)) + "/0.ts")
             ).status_code == 404
+            # 前五片之外的最新已关闭分片同样绑定会话、运行、租约与摘要。
+            async with database.session_factory.begin() as db:
+                run = await db.get(RecordingRun, ticket.run_id)
+                assert run
+                first = pieces[0]
+                saved = dict(run.process_info)
+                tail = [[*first[1:], data["spool_sha256"][0]]]
+                run.process_info = {"start_ms": 0, "hls_tail": tail}
+            window = (await client.get(f"/live-sessions/{target}/playback")).json()["live"]
+            assert window["start_ms"] == 0
+            assert window["end_ms"] == pieces[0][2]
+            assert (await client.get(url + "/index.m3u8")).text.count("#EXTINF:") == 1
+            assert (await client.get(url + "/0.ts")).status_code == 200
+            assert (await client.get(url + "/1.ts")).status_code == 404
+            async with database.session_factory.begin() as db:
+                run = await db.get(RecordingRun, ticket.run_id)
+                assert run
+                run.process_info = {**saved, "hls_tail": tail}
+            assert (await client.get(url + "/index.m3u8")).status_code == 404
+            async with database.session_factory.begin() as db:
+                run = await db.get(RecordingRun, ticket.run_id)
+                assert run
+                run.process_info = saved
             (active / pieces[0][0]).write_bytes(b"bad")
             assert (await client.get(url + "/0.ts")).status_code == 503
             async with database.session_factory.begin() as db:

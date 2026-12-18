@@ -78,3 +78,13 @@ M1-02、UI-006、CAP-06、AT-003。使用两份本机已保存、来源标为直
 #### 发布复验
 
 本机发布目录为 `data/releases/<提交短哈希>/`，保留上述两个工具的仓库相对路径。API 通过标准输入运行封存检查，浏览器脚本由本机 Python 运行，无需重启常驻进程。b08ce75 发布副本两项均复现退出 3，结果与上文一致。独立快照运行 `PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_archive_check.py tests/test_recording*.py` 105 项通过，1 条 Starlette 弃用警告。静态设计检查首次发现 ADR-066 状态和表格索引缺失，补齐已批准决策的元数据后通过。按 backend 的 Ruff 配置调整浏览器脚本换行后 lint 与格式检查通过。
+
+## 2026-12-18 录制详情与本地直播复测
+
+M1-02、UI-006、ADR-081。本轮仅核对本机场次的详情和本地播放。既有录制继续运行，浏览器没有另行向平台取流。
+
+- 后端在 backend 运行 `.venv/bin/pytest -q tests/test_bili*.py tests/test_config.py tests/test_auto_capture.py tests/test_recording*.py tests/test_tail*.py tests/test_archive_check.py --tb=short`，282 项通过，有 Starlette 弃用警告。仓库根目录 `bash scripts/test_m1_pipeline.sh` 临时 PG17 共 96 项通过。覆盖首片、完整批次、间隔前的历史回看、摘要变化、无效租约和错误会话。三份后端源文件和两份测试的 Ruff 检查、格式检查及 mypy 通过。
+- 在 apps/web 运行 `pnpm exec vitest run src/pages/live/RecordingNotice.test.tsx src/pages/LivePage.test.tsx src/pages/live/LiveWorkbench.test.tsx`，84 项通过。DOM 模拟器缺少媒体 load，真实解码另测。修改文件 ESLint、`pnpm exec tsc --noEmit` 和 `pnpm exec vite build --outDir <隔离发布目录>` 均通过。以上命令退出 0。
+- 保留原 Web 入口与 API 快照，独立更新 API。首次 Web 发布检查发现同名 HLS 调试映射文件因输出目录不同而不一致，切换前停止。保留原有映射并比对已有运行资源后原子切换入口。两份采集相关快照的 Compose 校验和断网容器导入通过，未热替换录制进程。
+- 使用 `uv run --offline --isolated --frozen --extra browser python -` 运行仅访问本机的 Playwright 检查，独立登录后退出。首次强制点击已自动隐藏的控件未返回直播，直接点击超时。改为移入视频唤醒控件再正常点击，两次成功。第二次连续观察 90 秒，每 2 秒采样共 45 次，顶部从约 00:35:11 到约 00:36:41，达到估算上限时短暂停住，无倒退。已确认窗口从 0–2100446 ms 变为 0–2191070 ms。视频累计帧数由 144 增至 2310，采样时无缓冲提示和媒体错误。拖到第 30 秒后读到 33.64 秒，点击返回直播后再次出画。索引、清单与 TS 请求均为 HTTP 200，重连 0。该样本有本地播放延迟，非低延迟或长稳验收。
+- 本场使用旧采集进程，仍按五片一批发布。21:20 旧进程仅记录四个已校验 MKV，后续分片因毫秒偏差有封存风险。独立副本逐片转封装、音视频解码和摘要校验，原片不改写。21:21 已存 36 段。副本不作为正式登记，未认定 AT-003 或关场回放通过。采集与出口只允许在自然关场、无活动场次、无运行及有效租约后切换。下一场确认逐片发布与最终封存。
