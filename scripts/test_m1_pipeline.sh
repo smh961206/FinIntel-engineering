@@ -36,6 +36,32 @@ unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+# 仅故障注入到刚创建的测试容器，复用临时 PG 的网络命名空间和一次性账号。
+if [[ "${1:-}" == "--container-restart" ]]; then
+  test "$#" -eq 1
+  export M102_TEMP_DSN="postgresql+psycopg://finintel_app@127.0.0.1:5432/finintel"
+  runner=$(docker create --pull=never --network "container:$container" --cap-drop ALL \
+    --security-opt=no-new-privileges -e M102_TEMP_DSN -e PGPASSWORD -e PYTHONDONTWRITEBYTECODE=1 \
+    -e PYTHONPATH=/app/src:/case -v "$PWD/src:/app/src:ro" -v "$PWD/tests/integration:/case:ro" \
+    --entrypoint python "finintel-collector:${FININTEL_IMAGE_TAG:-linux-arm64}" /case/container_restart.py)
+  trap 'docker rm -f "$runner" >/dev/null; docker stop "$container" >/dev/null' EXIT
+  docker start "$runner" >/dev/null
+  for i in {1..45}; do
+    if docker logs "$runner" 2>&1 | grep -qx READY; then break; fi
+    [[ "$(docker inspect --format '{{.State.Running}}' "$runner")" == true ]] || break
+    sleep 1
+  done
+  docker logs "$runner"
+  docker logs "$runner" 2>&1 | grep -qx READY
+  docker kill --signal KILL "$runner" >/dev/null
+  test "$(docker wait "$runner")" = 137
+  docker start "$runner" >/dev/null
+  result=$(docker wait "$runner")
+  docker logs "$runner"
+  test "$result" = 0
+  docker logs "$runner" 2>&1 | grep -q '^PASS:'
+  exit 0
+fi
 # 显式选择本地授权录像，复用一次性数据库。默认回归不读取用户文件。
 if [[ "${1:-}" == "--local-playback" ]]; then
   test "$#" -eq 3

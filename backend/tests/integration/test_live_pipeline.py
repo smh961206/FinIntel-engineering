@@ -2,7 +2,6 @@
 
 import asyncio
 import os
-import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +11,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from live_fixture import create_live
+from live_fixture import synthetic as synthetic
 from sqlalchemy import func, select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
@@ -47,43 +47,6 @@ pytestmark = [
     pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
 ]
 ROOT = Path(__file__).resolve().parents[3]
-
-
-def synthetic(seconds: int) -> bytes:
-    return subprocess.run(
-        [
-            "ffmpeg",
-            "-nostdin",
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            f"testsrc2=size=160x90:rate=5:duration={seconds}",
-            "-f",
-            "lavfi",
-            "-i",
-            f"sine=sample_rate=16000:duration={seconds}",
-            "-c:v",
-            "libx264",
-            "-threads",
-            "1",
-            "-sc_threshold",
-            "0",
-            "-g",
-            "10",
-            "-bf",
-            "0",
-            "-c:a",
-            "aac",
-            "-f",
-            "mpegts",
-            "pipe:1",
-        ],
-        check=True,
-        capture_output=True,
-        timeout=20,
-    ).stdout
 
 
 def test_live_pipeline(tmp_path: Path) -> None:

@@ -1,5 +1,6 @@
 """合成直播样本，无平台凭证或网络访问。"""
 
+import subprocess
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -40,3 +41,40 @@ async def create_live(database: Database) -> tuple[UUID, UUID, UUID]:
             )
         )
     return creator, content, session
+
+
+def synthetic(seconds: int) -> bytes:
+    return subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc2=size=160x90:rate=5:duration={seconds}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=sample_rate=16000:duration={seconds}",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "1",
+            "-sc_threshold",
+            "0",
+            "-g",
+            "10",
+            "-bf",
+            "0",
+            "-c:a",
+            "aac",
+            "-f",
+            "mpegts",
+            "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=20,
+    ).stdout

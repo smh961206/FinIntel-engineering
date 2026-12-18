@@ -127,34 +127,39 @@ def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]
     ):
         raise ValueError("最终清单和媒体登记不一致")
     for video, blob in rows:
-        with TemporaryDirectory() as temp:
-            output = Path(temp) / "play.mp4"
-            _derive(root, blob, output, video.start_ms - info["start_ms"])
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-nostdin",
-                    "-v",
-                    "error",
-                    "-xerror",
-                    "-threads",
-                    "1",
-                    "-protocol_whitelist",
-                    "file",
-                    "-i",
-                    str(output),
-                    "-map",
-                    "0:v:0",
-                    "-map",
-                    "0:a:0",
-                    "-f",
-                    "null",
-                    "-",
-                ],
-                check=True,
-                timeout=180,
-                stderr=subprocess.DEVNULL,
-            )
+        check_clip(root, blob, video.start_ms - info["start_ms"])
+
+
+def check_clip(root: Path, blob: MediaBlob, offset_ms: int) -> None:
+    """复用回放派生路径，完整解码音视频两轨。"""
+    with TemporaryDirectory() as temp:
+        output = Path(temp) / "play.mp4"
+        _derive(root, blob, output, offset_ms)
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-xerror",
+                "-threads",
+                "1",
+                "-protocol_whitelist",
+                "file",
+                "-i",
+                str(output),
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0",
+                "-f",
+                "null",
+                "-",
+            ],
+            check=True,
+            timeout=180,
+            stderr=subprocess.DEVNULL,
+        )
 
 
 async def audit(db: Database, root: Path, sid: UUID, *, require_disconnect: bool = False) -> int:
