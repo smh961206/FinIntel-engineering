@@ -1528,6 +1528,122 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /live-sessions/{session_id}/playback:
+    get:
+      operationId: getLivePlayback
+      tags:
+      - live
+      summary: getLivePlayback
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LivePlayback'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /live-sessions/{session_id}/playback/{segment_id}:
+    get:
+      operationId: readLiveClip
+      tags:
+      - live
+      summary: readLiveClip
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: segment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Range
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Strong revision token for mutable resource, immutable content hash for frozen resources.
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+        '206':
+          description: Partial media content
+          headers:
+            Content-Range:
+              schema:
+                type: string
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        '410':
+          description: Media or export expired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '416':
+          description: Invalid range
+          headers:
+            Content-Range:
+              schema:
+                type: string
   /live-sessions/{session_id}/reconnect:
     post:
       operationId: reconnectLive
@@ -7415,6 +7531,26 @@ components:
       required:
       - decision
       - reason
+    LivePlayback:
+      type: object
+      additionalProperties: false
+      required: [session_id, items]
+      properties:
+        session_id: {type: string, format: uuid}
+        items:
+          type: array
+          maxItems: 8192
+          items:
+            $ref: '#/components/schemas/PlaybackSpan'
+    PlaybackSpan:
+      type: object
+      additionalProperties: false
+      required: [kind, segment_id, start_ms, end_ms]
+      properties:
+        kind: {type: string, enum: [VIDEO, GAP, UNAVAILABLE]}
+        segment_id: {type: [string, 'null'], format: uuid}
+        start_ms: {type: integer, minimum: 0}
+        end_ms: {type: [integer, 'null'], minimum: 1}
     LiveSession:
       type: object
       additionalProperties: false

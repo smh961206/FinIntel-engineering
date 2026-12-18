@@ -16,7 +16,13 @@ services:
   scheduler: *source
   auth-egress: *source
   collector: *source
-  api: *source
+  api:
+    <<: *source
+    image: finintel-playback-api:${FININTEL_IMAGE_TAG:-linux-arm64}
+    build:
+      dockerfile: deploy/docker/playback.Dockerfile
+      args:
+        FININTEL_IMAGE_TAG: ${FININTEL_IMAGE_TAG:-linux-arm64}
   web:
     volumes:
       - ./apps/web/dist:/usr/share/nginx/html:ro

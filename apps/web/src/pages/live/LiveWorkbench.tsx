@@ -1,6 +1,7 @@
 import { Component, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ListTree, TextSearch } from "lucide-react";
 
+import { Playback } from "./Playback";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -46,6 +47,7 @@ interface Props {
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
   timeline: ApiSchemas["Timeline"] | undefined;
+  playback?: ApiSchemas["LivePlayback"] | undefined;
   hasMore?: boolean;
   pagination?: {
     cursor: string | null;
@@ -137,13 +139,27 @@ class TranscriptPanel extends Component<TranscriptProps> {
   }
 }
 
-export function LiveWorkbench({ session, segments, timeline, hasMore = false, pagination }: Props) {
+export function LiveWorkbench({
+  playback,
+  session,
+  segments,
+  timeline,
+  hasMore = false,
+  pagination,
+}: Props) {
   const lines = [...new Map(segments.map((line) => [line.id, line])).values()].sort(
     (a, b) => a.start_ms - b.start_ms || a.sequence_no - b.sequence_no,
   );
   const current = timeline?.content_id === session.content_id ? timeline : undefined;
   const topics = [...(current?.entries ?? [])].sort((a, b) => a.position - b.position);
   const [read, setRead] = useState<Set<string> | null>(null);
+  const [request, setRequest] = useState<{ ms: number | null; revision: number }>({
+    ms: null,
+    revision: 0,
+  });
+  function seek(ms: number | null) {
+    setRequest((old) => ({ ms, revision: old.revision + 1 }));
+  }
   const [panelName, setPanelName] = useState("逐字稿");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -178,6 +194,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
     stopLookup();
     pause();
     setSearch("");
+    seek(line?.start_ms ?? topic.start_ms);
     setSelected({ topicKey: topic.entry_key, anchorId: line?.anchor_id ?? null });
     setPanelName("逐字稿");
   }
@@ -207,6 +224,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
     if (found) {
       stopLookup();
       setMissingRow(null);
+      seek(found.start_ms);
       setSelected({ topicKey: active.entry_key, anchorId: found.anchor_id });
       return;
     }
@@ -225,6 +243,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
   const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
 
   function follow() {
+    seek(null);
     setMissingRow(null);
     stopLookup();
     setSelected(null);
@@ -281,6 +300,14 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
           className={cn("surface-panel min-w-0", panelName !== "逐字稿" && "max-lg:hidden")}
           aria-label="逐字稿"
         >
+          {playback && (
+            <Playback
+              key={request.revision}
+              playback={playback}
+              start={request.ms}
+              onReview={pause}
+            />
+          )}
           <div className="space-y-3 border-b border-border p-4">
             <h2 className="flex items-center gap-2 font-semibold">
               <TextSearch className="size-4 text-accent" aria-hidden />
@@ -395,7 +422,23 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
                 className={cn("rounded-md p-3", line === match && "bg-accent/10")}
               >
                 <p className="mb-1 text-xs tabular-nums text-secondary">
-                  {offset(line.start_ms)} – {offset(line.end_ms)}
+                  {playback?.items.length ? (
+                    <button
+                      type="button"
+                      className="text-accent hover:underline"
+                      onClick={() => {
+                        pause();
+                        seek(line.start_ms);
+                      }}
+                      aria-label={`定位录像 ${offset(line.start_ms)}`}
+                    >
+                      {offset(line.start_ms)} – {offset(line.end_ms)}
+                    </button>
+                  ) : (
+                    <>
+                      {offset(line.start_ms)} – {offset(line.end_ms)}
+                    </>
+                  )}
                 </p>
                 <p className="whitespace-pre-wrap break-words leading-6">
                   {highlight(line.text, keyword)}
@@ -460,8 +503,45 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
               </div>
             ))
           )}
-          <h2 className="border-t border-border pt-4 font-semibold">媒体回放</h2>
-          <p className="text-secondary">尚未接入可验证的媒体时间映射，仅支持文字定位。</p>
+          <h2 className="border-t border-border pt-4 font-semibold">录像断流</h2>
+          {!playback ? (
+            <p className="text-secondary">录像索引不可用，仅支持文字定位。</p>
+          ) : !playback.items.some((item) => item.kind !== "VIDEO") ? (
+            <p className="text-secondary">
+              {playback.items.length ? "未标记断流" : "暂无已封存录像"}
+            </p>
+          ) : (
+            <div className="max-h-60 space-y-2 overflow-y-auto">
+              {playback.items
+                .filter((item) => item.kind !== "VIDEO")
+                .map((span) => (
+                  <button
+                    type="button"
+                    key={span.start_ms}
+                    className="block w-full rounded-md bg-surface-muted p-2 text-left text-xs hover:text-accent"
+                    onClick={() => {
+                      pause();
+                      seek(span.start_ms);
+                      setPanelName("逐字稿");
+                    }}
+                  >
+                    {span.kind === "GAP" ? "断流" : "录像不可用"} · {offset(span.start_ms)} –{" "}
+                    {span.end_ms === null ? "尚未恢复" : offset(span.end_ms)}
+                  </button>
+                ))}
+            </div>
+          )}
+          <Button
+            size="compact"
+            disabled={!playback?.items.length}
+            onClick={() => {
+              pause();
+              seek(playback?.items[0]?.start_ms ?? 0);
+              setPanelName("逐字稿");
+            }}
+          >
+            查看录像
+          </Button>
         </aside>
       </div>
     </div>

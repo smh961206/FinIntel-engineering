@@ -5,7 +5,7 @@ import { useSseCoordinator } from "../sse/SseCoordinator";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
-import { getLive, getTimeline, getTranscript, listLive } from "../api/live";
+import { getLive, getPlayback, getTimeline, getTranscript, listLive } from "../api/live";
 import { DetailBackLink } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
 import { PlatformBadge } from "./creatorUi";
@@ -79,6 +79,11 @@ function Failure({ name, retry }: { name: string; retry: () => void }) {
 
 function Documents({ session }: { session: Session }) {
   const id = session.content_id;
+  const playback = useQuery({
+    queryKey: ["live", session.id, "playback"],
+    queryFn: ({ signal }) => getPlayback(session.id, signal),
+    refetchInterval: session.ended_at ? false : 30000,
+  });
   const transcript = useInfiniteQuery({
     queryKey: ["documents", id, "transcript"],
     initialPageParam: null as string | null,
@@ -104,10 +109,12 @@ function Documents({ session }: { session: Session }) {
       )}
       {timeline.isError && <Failure name="时间轴" retry={() => void timeline.refetch()} />}
       {(transcript.isPending || timeline.isPending) && <p role="status">正在读取直播资料…</p>}
-      {(transcript.data || timeline.data) && (
+      {playback.isError && <Failure name="录像索引" retry={() => void playback.refetch()} />}
+      {(transcript.data || timeline.data || playback.data) && (
         <LiveWorkbench
           key={session.id}
           session={session}
+          playback={playback.data}
           segments={rows}
           timeline={timeline.data}
           hasMore={transcript.hasNextPage}

@@ -1,0 +1,101 @@
+"""临时 PG17、合成 MKV、真实 FFmpeg 和进程内 HTTP。"""
+
+import asyncio
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from httpx import ASGITransport, AsyncClient
+from live_fixture import create_live
+from sqlalchemy import select
+from test_live_pipeline import synthetic
+
+from finintel.db.models import MediaHold, RecordingRun
+from finintel.db.session import Database, DatabaseSettings
+from finintel.recording.lease import PgLeaseStore
+from finintel.recording.playback import build_playback_router
+from finintel.recording.session import Session
+from finintel.recording.supervisor import RecorderSupervisor
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
+]
+
+
+def test_live_playback(tmp_path: Path) -> None:
+    asyncio.run(_play(tmp_path.resolve(), synthetic(66), synthetic(3)))
+
+
+async def _play(root: Path, source: bytes, tail: bytes) -> None:
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator, _, session = await create_live(database)
+        recorder = RecorderSupervisor(root, PgLeaseStore(database))
+        capture = await recorder.capture(
+            Session(session, datetime.now(UTC)), creator, source, start_ms=0
+        )
+        end = capture.videos[-1].end_ms
+        await recorder.capture(
+            capture.session.observe("LIVE", datetime.now(UTC), matched_session=session),
+            creator,
+            tail,
+            start_ms=end + 5000,
+        )
+        allowed = False
+
+        async def guard() -> None:
+            if not allowed:
+                raise HTTPException(401)
+
+        app = FastAPI()
+        app.include_router(build_playback_router(database, guard, root))
+        url = f"/live-sessions/{session}/playback"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            assert (await client.get(url)).status_code == 401
+            allowed = True
+            response = await client.get(url)
+            assert response.status_code == 200, response.text
+            a, b, gap, c = response.json()["items"]
+            assert a["end_ms"] == b["start_ms"] == capture.videos[1].start_ms
+            assert gap == dict(kind="GAP", segment_id=None, start_ms=end, end_ms=end + 5000)
+            assert c["start_ms"] == gap["end_ms"]
+            clip = url + "/" + b["segment_id"]
+            allowed = False
+            assert (await client.get(clip)).status_code == 401
+            allowed = True
+            assert (await client.get(clip.replace(str(session), str(uuid4())))).status_code == 404
+            data = await client.get(clip)
+            assert data.status_code == 200
+            assert data.content[4:8] == b"ftyp"
+            partial = await client.get(clip, headers={"Range": "bytes=5-16"})
+            assert partial.status_code == 206
+            assert partial.content == data.content[5:17]
+            assert (
+                await client.get(clip, headers={"Range": "bytes=999999999-"})
+            ).status_code == 416
+            # 仅在临时库模拟已封存试录的状态，不访问平台。
+            async with database.session_factory.begin() as db:
+                run = await db.get(RecordingRun, capture.run_id)
+                assert run
+                run.state = "STOPPED"
+                run.process_info = {**run.process_info, "synthetic": False}
+            assert (await client.get(clip)).status_code == 200
+            video = capture.videos[1].path
+            original = video.read_bytes()
+            video.write_bytes(b"x" + original[1:])
+            assert (await client.get(clip)).status_code == 409
+            video.unlink()
+            video.symlink_to(capture.videos[0].path)
+            assert (await client.get(clip)).status_code == 503
+            async with database.session() as db:
+                assert not await db.scalar(
+                    select(MediaHold.id).where(
+                        MediaHold.reason == "playback", MediaHold.released_at.is_(None)
+                    )
+                )
+    finally:
+        await database.dispose()

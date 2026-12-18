@@ -276,3 +276,41 @@ it("每次跨页最多五页，可显式继续", async () => {
   await user.click(screen.getByRole("button", { name: "跨页查找引用" }));
   expect(load).toHaveBeenCalledTimes(6);
 });
+
+it("按会话偏移跨片，断流不加载后片，显式恢复并可从文字重新定位", async () => {
+  const user = userEvent.setup();
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [
+      { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 2000 },
+      { kind: "VIDEO", segment_id: "b", start_ms: 2000, end_ms: 4000 },
+      { kind: "GAP", segment_id: null, start_ms: 4000, end_ms: 7000 },
+      { kind: "VIDEO", segment_id: "c", start_ms: 7000, end_ms: 9000 },
+    ],
+  };
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[{ ...first, start_ms: 2500, end_ms: 3000 }]}
+      timeline={timeline}
+      playback={playback}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: /媒体回放/ }));
+  const video = () => screen.getByLabelText("录像播放器");
+  expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/a");
+  fireEvent.ended(video());
+  expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/b");
+  fireEvent.ended(video());
+  expect(screen.queryByLabelText("录像播放器")).toBeNull();
+  await user.click(screen.getByText("从 00:00:07 继续播放"));
+  expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/c");
+  await user.click(screen.getByRole("button", { name: "定位录像 00:00:02" }));
+  Object.defineProperty(video(), "duration", { value: 2 });
+  fireEvent.loadedMetadata(video());
+  expect(video()).toHaveProperty("currentTime", 0.5);
+  fireEvent.change(screen.getByRole("slider"), { target: { value: "4000" } });
+  expect(screen.getByText("此处断流，已停止回放")).toBeVisible();
+  fireEvent.change(screen.getByRole("slider"), { target: { value: "7000" } });
+  expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/c");
+});

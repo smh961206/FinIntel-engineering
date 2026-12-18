@@ -24,6 +24,8 @@ Base `/api/v1`. `openapi.yaml` 为机器契约；DTO 为业务投影，不是表
 | GET | /auth-sessions/{session_id}/qr | getQr | auth | stream | — | 200 |
 | GET | /live-sessions | listLive | live | LiveSessionPage | — | 200 |
 | GET | /live-sessions/{session_id} | getLive | live | LiveSession | — | 200 |
+| GET | /live-sessions/{session_id}/playback | getLivePlayback | live | LivePlayback | — | 200 |
+| GET | /live-sessions/{session_id}/playback/{segment_id} | readLiveClip | live | stream | — | 200 |
 | POST | /live-sessions/{session_id}/reconnect | reconnectLive | live | Accepted | — | 202 |
 | GET | /contents | listContents | contents | ContentPage | — | 200 |
 | POST | /contents/import | importContent | contents | Accepted | ImportRequest | 202 |

@@ -60,6 +60,7 @@ python -m pytest -q --tb=short -m integration \
   tests/integration/test_report_trace.py \
   tests/integration/test_live_closeout.py \
   tests/integration/test_video_mapping.py \
+  tests/integration/test_playback.py \
   tests/integration/test_bili_monitor.py \
   tests/integration/test_correction_schedule.py \
   tests/integration/test_entity_bridge.py \

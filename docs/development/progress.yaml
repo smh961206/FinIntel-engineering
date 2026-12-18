@@ -3681,6 +3681,10 @@ tasks:
       status: mock_only
       scope: ADR-063 已核验 LIVE 自动建场、同场去重、换场和下播确认。临时 PG17 和模拟双平台响应验证，尚未部署或验收真实开播，未启用录制。
       evidence: docs/development/M1-02/live-monitor.md
+    local_playback:
+      status: mock_only
+      evidence: docs/development/M1-02/playback.md
+      scope: 已封存录像按会话偏移定位、相邻片续播、断流暂停与显式恢复。临时 PG17 管线 61 项、工作台组件 19 项、断网 Chrome 8 个场景通过。浏览器实播合成 MP4，未验收真实平台。
     feed_guard:
       status: mock_only
       scope: AT-053、AT-056 B站合成管道首次写入前复核，创建进程时关闭监控或撤销凭证均不写入媒体并回收子进程。数据库检查与管道写入仍非原子操作。

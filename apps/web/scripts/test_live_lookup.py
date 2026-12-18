@@ -32,7 +32,14 @@ def line(index: int) -> dict[str, object]:
     )
 
 
-def verify(browser: Browser, bundle: Path, stop: bool, width: int, height: int) -> None:
+def verify(
+    browser: Browser,
+    bundle: Path,
+    stop: bool,
+    width: int,
+    height: int,
+    clip: Path | None = None,
+) -> None:
     mobile = width < 1024
     context = browser.new_context(
         service_workers="block",
@@ -99,15 +106,28 @@ def verify(browser: Browser, bundle: Path, stop: bool, width: int, height: int) 
     )
     content = f"/api/v1/contents/{key(2)}"
     api = {
+        "/api/v1/live-monitors": {"items": []},
         "/api/v1/session": fixtures["sessionFixture"],
         "/api/v1/health": fixtures["healthFixture"],
         "/api/v1/snapshot": fixtures["snapshotFixture"],
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         f"/api/v1/live-sessions/{key(1)}": session,
+        f"/api/v1/live-sessions/{key(1)}/playback": dict(session_id=key(1), items=[]),
         content + "/timeline": dict(
             content_id=key(2), version_id=key(5), entries=[entry], missing_ranges=[]
         ),
     }
+    playback = f"/api/v1/live-sessions/{key(1)}/playback"
+    if clip:
+        api[playback] = dict(
+            session_id=key(1),
+            items=[
+                dict(kind="VIDEO", segment_id=key(10), start_ms=0, end_ms=2000),
+                dict(kind="VIDEO", segment_id=key(11), start_ms=2000, end_ms=4000),
+                dict(kind="GAP", segment_id=None, start_ms=4000, end_ms=7000),
+                dict(kind="VIDEO", segment_id=key(12), start_ms=7000, end_ms=9000),
+            ],
+        )
     calls: list[int] = []
     pending: list[Route] = []
     streams: list[Route] = []
@@ -137,6 +157,21 @@ def verify(browser: Browser, bundle: Path, stop: bool, width: int, height: int) 
             route.fulfill(path=bundle / "index.html")
         elif path.startswith("/assets/") and (bundle / path[1:]).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif clip and path in {playback + "/" + key(n) for n in (10, 11, 12)}:
+            data = clip.read_bytes()
+            interval = route.request.headers.get("range")
+            headers = {"Accept-Ranges": "bytes"}
+            if interval:
+                left, right = interval.removeprefix("bytes=").split("-")
+                first, last = int(left), min(int(right or len(data) - 1), len(data) - 1)
+                headers["Content-Range"] = f"bytes {first}-{last}/{len(data)}"
+                data = data[first : last + 1]
+            route.fulfill(
+                status=206 if interval else 200,
+                body=data,
+                headers=headers,
+                content_type="video/mp4",
+            )
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
@@ -157,6 +192,32 @@ def verify(browser: Browser, bundle: Path, stop: bool, width: int, height: int) 
 
     context.route("**/*", intercept)
     page.goto(f"{ORIGIN}/live/{key(1)}")
+    if clip:
+        activate(page.get_by_role("button", name="媒体回放", exact=False))
+        video = page.get_by_label("录像播放器")
+        video.evaluate("v => v.play()")
+        page.wait_for_function(
+            "id => document.querySelector('video')?.src.endsWith(id)", arg=key(11)
+        )
+        expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
+        expect(video).to_have_count(0)
+        activate(page.get_by_text("从 00:00:07 继续播放"))
+        page.wait_for_function(
+            "id => {const v=document.querySelector('video');"
+            "return v?.src.endsWith(id)&&v.currentTime>0}",
+            arg=key(12),
+        )
+        activate(page.get_by_role("button", name="定位录像 00:00:03", exact=True))
+        page.wait_for_function(
+            "id => {const v=document.querySelector('video');"
+            "return v?.src.endsWith(id)&&Math.abs(v.currentTime-1)<0.02&&!v.seeking}",
+            arg=key(11),
+        )
+        check_width()
+        assert not errors, errors
+        context.close()
+        print(width, "跨片、断流、恢复、文字定位通过")
+        return
     if mobile:
         switch = page.get_by_role("group", name="切换工作区")
         expect(switch).to_be_visible()
@@ -271,6 +332,34 @@ if __name__ == "__main__":
         )
         browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
         try:
+            clip = root / "sample.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=160x90:rate=10:duration=2",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=duration=2",
+                    "-c:v",
+                    "libx264",
+                    "-c:a",
+                    "aac",
+                    "-movflags",
+                    "+faststart",
+                    str(clip),
+                ],
+                check=True,
+                timeout=15,
+            )
+            for w, h in [(390, 844), (1440, 900)]:
+                verify(browser, root, True, w, h, clip)
             for w, h in [(390, 844), (320, 640), (1440, 900)]:
                 for stopped in (False, True):
                     verify(browser, root, stopped, w, h)

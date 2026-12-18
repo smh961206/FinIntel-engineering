@@ -51,3 +51,30 @@ export async function getTimeline(content_id: string, signal: AbortSignal) {
 export async function listMonitors(signal: AbortSignal) {
   return required((await api.GET("/live-monitors", { signal })).data).items;
 }
+
+export async function getPlayback(session_id: string, signal: AbortSignal) {
+  const playback = required(
+    (
+      await api.GET("/live-sessions/{session_id}/playback", {
+        params: { path: { session_id } },
+        signal,
+      })
+    ).data,
+  );
+  if (playback.session_id !== session_id) throw new Error("回放会话不匹配");
+  let end = 0;
+  for (const span of playback.items) {
+    if (
+      !Number.isSafeInteger(span.start_ms) ||
+      span.start_ms < end ||
+      (span.end_ms === null
+        ? span.kind !== "GAP"
+        : !Number.isSafeInteger(span.end_ms) || span.end_ms <= span.start_ms) ||
+      (span.kind === "VIDEO" ? !span.segment_id : span.segment_id !== null)
+    ) {
+      throw new Error("录像时间范围无效");
+    }
+    end = span.end_ms ?? Infinity;
+  }
+  return playback;
+}

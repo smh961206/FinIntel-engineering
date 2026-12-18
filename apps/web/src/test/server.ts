@@ -19,6 +19,9 @@ const credentialErrors: Record<string, string | null> = {
 };
 
 export const handlers = [
+  http.get("*/api/v1/live-sessions/:session/playback", ({ params }) =>
+    HttpResponse.json({ session_id: params.session, items: [] }),
+  ),
   http.get("*/api/v1/auth-sessions/verification", () => HttpResponse.json(null)),
   http.get("*/api/v1/live-monitors", () => HttpResponse.json({ items: [] })),
   http.get("*/api/v1/session", () => HttpResponse.json(sessionFixture)),
