@@ -66,7 +66,21 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
     info = run.process_info
     folder = root / run.id.hex
     prefix = tuple(Video(**v) for v in info.get("sealed_videos", []))
+    supplement = info.get("video_backfill")
     videos = prefix
+    if supplement:
+        if (
+            run.state != "INTERRUPTED"
+            or not run.ended_at
+            or not prefix
+            or info.get("pending_final_sha256")
+            or supplement["original_end_ms"] != prefix[-1].end_ms
+            or not supplement["videos"]
+        ):
+            raise ValueError("补登记来源与原始前缀不符")
+        videos += tuple(Video(**v) for v in supplement["videos"])
+        if videos[-1].end_ms != info["recovered_video_end_ms"]:
+            raise ValueError("补登记终点不符")
     final = {}
     digest = info.get("pending_final_sha256")
     if digest:
@@ -100,7 +114,7 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
             folder.is_symlink()
             or video.name != f"video-{i:06d}.mkv"
             or (i == 0 and video.start_ms != info["start_ms"])
-            or (not final and video.end_ms > info["last_end_ms"])
+            or (not final and i < len(prefix) and video.end_ms > info["last_end_ms"])
             or sealed_digest(path) != video.digest
             or path.stat().st_size != video.size
         ):

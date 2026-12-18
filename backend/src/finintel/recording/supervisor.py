@@ -118,7 +118,12 @@ def _sealed(
             previous = items[-1].end_ms if items else start_ms
             if kind == "spool" or allow_gap:
                 left, right = spool_bounds(
-                    start, end, start_ms, previous if i else None, allow_gap=allow_gap
+                    start,
+                    end,
+                    start_ms,
+                    previous if i else None,
+                    allow_gap=allow_gap,
+                    adjacent=(items[-1].path, path) if i else None,
                 )
             else:
                 left = start_ms + round(Decimal(start) * 1000)

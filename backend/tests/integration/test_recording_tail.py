@@ -172,3 +172,162 @@ async def _restart(
             [(trusted, offset, "DISCONNECT")] if trusted is not None else []
         )
     assert await leases.recovery_point(creator, session) == later.session.last_end_ms
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_closed_verified_video_backfill(tmp_path: Path, failed: bool) -> None:
+    asyncio.run(_backfill(tmp_path.resolve(), failed))
+
+
+async def _backfill(root: Path, failed: bool) -> None:
+    import csv
+    from dataclasses import replace
+
+    from finintel.db.models import AuditLog, DomainEvent, LiveSession
+    from finintel.recording.backfill import Evidence, backfill
+    from finintel.recording.playback import playback_index
+    from finintel.recording.rolling import sealed_digest
+    from finintel.recording.tail import verify_tail
+
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator, _, sid = await create_live(database)
+        store = InterruptedStore(database)
+        store.prefix_only = True
+        recorder = RecorderSupervisor(root, store, rolling=RollingPolicy(readrate=16))
+        with pytest.raises(OSError, match="终态写入"):
+            await recorder.capture(
+                Session(sid, datetime.now(UTC)), creator, synthetic(80), start_ms=0
+            )
+        async with database.session_factory.begin() as db:
+            lease = (
+                await db.scalars(select(RecordingLease).where(RecordingLease.creator_id == creator))
+            ).one()
+            lease.expires_at = datetime.now(UTC) - timedelta(seconds=3)
+            first = UUID(lease.owner_id)
+        await reconcile_page(database, root)
+        leases = PgLeaseStore(database)
+        end = await leases.recovery_point(creator, sid)
+        assert end
+        start = end + 30000
+        if failed:
+            from uuid import uuid4
+
+            second = uuid4()
+            async with database.session_factory.begin() as db:
+                lease = (
+                    await db.scalars(
+                        select(RecordingLease).where(RecordingLease.creator_id == creator)
+                    )
+                ).one()
+                lease.owner_id = str(second)
+                lease.fence += 1
+                db.add(
+                    RecordingRun(
+                        id=second,
+                        session_id=sid,
+                        run_no=2,
+                        fence=lease.fence,
+                        state="FAILED",
+                        started_at=datetime.now(UTC),
+                        ended_at=datetime.now(UTC),
+                        process_info=dict(
+                            synthetic=False,
+                            stop_reason="PRECHECK",
+                            previous_end_ms=end,
+                            continued_from=str(first),
+                        ),
+                    )
+                )
+        else:
+            later = await RecorderSupervisor(root, leases).capture(
+                Session(
+                    sid,
+                    datetime.now(UTC),
+                    last_end_ms=end,
+                    gap_reason="DISCONNECT",
+                    gap_precision="WALL_CLOCK_ESTIMATE",
+                ),
+                creator,
+                synthetic(4),
+                start_ms=start,
+            )
+            second = later.run_id
+        folder = root / first.hex
+        copies = [
+            Evidence(name, left, right, sealed_digest(folder / name))
+            for name, left, right in csv.reader((folder / "video.csv").read_text().splitlines())
+        ]
+        assert len(copies) == 2
+        async with database.session_factory.begin() as db:
+            old = await db.get(RecordingRun, first)
+            new = await db.get(RecordingRun, second)
+            assert old
+            assert new
+            old.process_info = {
+                **old.process_info,
+                "synthetic": False,
+                "continuous": True,
+                "recovered_video_end_ms": end,
+                "gaps": [],
+            }
+            if not failed:
+                new.state = "STOPPED"
+                new.process_info = {
+                    **new.process_info,
+                    "synthetic": False,
+                    "continued_from": str(first),
+                }
+        with pytest.raises(LeaseConflict, match="下播"):
+            await backfill(database, root, sid, {first: copies}, apply=True)
+        async with database.session_factory.begin() as db:
+            live = await db.get(LiveSession, sid)
+            assert live
+            live.state = "CLOSED"
+            live.platform_state = "OFFLINE"
+            live.ended_at = datetime.now(UTC)
+        with pytest.raises(ValueError, match="摘要"):
+            await backfill(
+                database,
+                root,
+                sid,
+                {first: [copies[0], replace(copies[1], sha256="0" * 64)]},
+                apply=True,
+            )
+        assert await backfill(database, root, sid, {first: copies}) == 1
+        before = await playback_index(database, sid)
+        assert len(before.items) == (1 if failed else 3)
+        assert await backfill(database, root, sid, {first: copies}, apply=True) == 1
+        assert await backfill(database, root, sid, {first: copies}, apply=True) == 0
+        after = await playback_index(database, sid)
+        if failed:
+            assert [s.kind for s in after.items] == ["VIDEO", "VIDEO"]
+        else:
+            assert [s.kind for s in after.items] == ["VIDEO", "VIDEO", "GAP", "VIDEO"]
+            assert after.items[0] == before.items[0]
+            assert after.items[-1] == before.items[-1]
+            assert after.items[2].start_ms == after.items[1].end_ms
+            assert after.items[2].end_ms == start
+        async with database.session() as db:
+            saved = await db.get(RecordingRun, first)
+            assert saved
+            assert len(verify_tail(root, saved).videos) == 2
+            log = (
+                await db.scalars(
+                    select(AuditLog).where(
+                        AuditLog.object_id == sid, AuditLog.operation == "recording.video_backfill"
+                    )
+                )
+            ).one()
+            assert log.changes["runs"][0]["original_end_ms"] == end
+            event = await db.scalar(
+                select(DomainEvent)
+                .where(DomainEvent.object_id == sid)
+                .order_by(DomainEvent.event_id.desc())
+            )
+            assert event
+            assert event.payload["recorded_ms"] == sum(
+                (s.end_ms or 0) - s.start_ms for s in after.items if s.kind == "VIDEO"
+            )
+    finally:
+        await database.dispose()

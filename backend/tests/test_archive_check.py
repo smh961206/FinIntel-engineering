@@ -209,3 +209,14 @@ def test_strict_automatic_evidence(fault: str) -> None:
         last.process_info["reconnect_attempt"] = True
     with pytest.raises(ValueError, match="自动续录"):
         check_reconnections(index, runs, require_automatic=True)
+
+
+def test_video_correction_requires_one_matching_event() -> None:
+    from finintel.recording.archive_check import check_correction
+
+    index, corrected = timeline()
+    original = corrected.model_copy(update={"recorded_ms": 20066})
+    assert check_timeline(index, check_correction([original], [corrected], 60000)) == 80066
+    for changes in ([], [original], [corrected, corrected]):
+        with pytest.raises(ValueError, match="补登记事件"):
+            check_correction([original], changes, 60000)

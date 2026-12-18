@@ -284,7 +284,7 @@ tasks:
   priority: P0
   auto_record: ADR-074，B 站和抖音开启直播监控后每场自动录制，无需逐场授权。
   media_recovery: ADR-077、079、080，B 站常态取流按可信来源逐跳校验，串行换线及按需使用备用接口。连续故障有界重连，异常录制先核验已封存前缀。
-  interrupted_recovery: ADR-076，真实 TS 正向时间间隔保留 PTS，异常后核验并登记可信录像前缀，受限同场重连。
+  interrupted_recovery: ADR-076、082，真实 TS 正向时间间隔保留 PTS，轻微重叠逐包核验，异常后登记可信录像前缀，受限同场重连。经明确授权对已关场录像逐片核验并补登记。
   title: 直播状态机与录制
   depends_on:
   - M1-01

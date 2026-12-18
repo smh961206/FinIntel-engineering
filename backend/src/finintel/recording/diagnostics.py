@@ -282,7 +282,9 @@ def _scan(
             if _VIDEO.fullmatch(item.name) or item.name == _MANIFEST:
                 names.add(item.name)
     info = run.process_info
-    expected = _videos(info.get("sealed_videos", []))
+    expected = _videos(
+        info.get("sealed_videos", []) + info.get("video_backfill", {}).get("videos", [])
+    )
     final = info.get("manifest") == _MANIFEST
     digest = info.get("manifest_sha256") if final else info.get("pending_final_sha256")
     if final or digest or _MANIFEST in names:

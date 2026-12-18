@@ -41,7 +41,13 @@ def stable_bili_run(run: RecordingRun) -> bool:
     """以本次实际封存的时间跨度解除连续故障熔断，不能把开录前的缺口计入。"""
     info = run.process_info
     start = info.get("start_ms")
-    end = info.get("recovered_video_end_ms") or info.get("last_end_ms")
+    # 关场后的补登不能追溯改变当时的重试计数。
+    supplement = info.get("video_backfill")
+    end = (
+        supplement["original_end_ms"]
+        if supplement
+        else info.get("recovered_video_end_ms") or info.get("last_end_ms")
+    )
     if not (
         info.get("retry_policy") == "bili_incident_v1"
         and run.state in ("STOPPED", "INTERRUPTED")
@@ -58,7 +64,8 @@ def stable_bili_run(run: RecordingRun) -> bool:
     for gap in gaps:
         if not isinstance(gap, dict) or type(gap.get("end_ms")) is not int:
             return False
-        start = max(start, gap["end_ms"])
+        if not supplement or gap["end_ms"] <= end:
+            start = max(start, gap["end_ms"])
     return end - start >= 300_000
 
 

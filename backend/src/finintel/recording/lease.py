@@ -60,12 +60,17 @@ class Video:
 
 
 async def _register_video(
-    db: AsyncSession, ticket: Ticket, items: tuple[Video, ...], now: datetime
+    db: AsyncSession,
+    ticket: Ticket,
+    items: tuple[Video, ...],
+    now: datetime,
+    *,
+    registered: int = 0,
 ) -> None:
     live = await db.get(LiveSession, ticket.session_id)
     if not live or live.creator_id != ticket.creator_id:
         raise LeaseConflict("缺少录制场次")
-    for seq, video in enumerate(items):
+    for seq, video in enumerate(items[registered:], start=registered):
         if video.name != f"video-{seq:06d}.mkv":
             raise ValueError("封存片序号不匹配")
         await db.execute(

@@ -12,6 +12,7 @@ from tempfile import NamedTemporaryFile
 from typing import Any
 
 from .lease import Ticket, Video
+from .packet_edges import aligned
 
 
 class StoragePressure(RuntimeError):
@@ -77,7 +78,13 @@ def sealed_digest(path: Path) -> str:
 
 
 def spool_bounds(
-    start: str, end: str, offset: int, previous: int | None, *, allow_gap: bool = False
+    start: str,
+    end: str,
+    offset: int,
+    previous: int | None,
+    *,
+    allow_gap: bool = False,
+    adjacent: tuple[Path, Path] | None = None,
 ) -> tuple[int, int]:
     """统一同一 FFmpeg 分片序列的毫秒边界，保留原始 CSV 和结束 PTS。"""
     left = offset + round(Decimal(start) * 1000)
@@ -86,6 +93,15 @@ def spool_bounds(
     # 真实录制保留较大正向间隔；合成批次与反向重叠仍要求连续。
     expected = offset if previous is None else previous
     tolerance = 0 if previous is None else 1
+    if (
+        allow_gap
+        and previous is not None
+        and adjacent is not None
+        and 2 <= previous - left <= 5
+        and right > previous
+        and aligned(*adjacent, left - offset, previous - offset)
+    ):
+        return previous, right
     if (
         left < expected - tolerance
         or (left > expected + tolerance and (previous is None or not allow_gap))
@@ -133,11 +149,23 @@ class RollingIndex:
                 for i, (name, start, end) in enumerate(rows):
                     if i < len(self.closed_videos):
                         continue
+                    if name != f"video-{i:06d}.mkv":
+                        break
                     previous = self.closed_videos[-1].end_ms if i else self.start_ms
                     if self.ticket.trial:
                         try:
                             left, right = spool_bounds(
-                                start, end, self.start_ms, previous if i else None, allow_gap=True
+                                start,
+                                end,
+                                self.start_ms,
+                                previous if i else None,
+                                allow_gap=True,
+                                adjacent=(
+                                    self.folder / f"video-{i - 1:06d}.mkv",
+                                    self.folder / name,
+                                )
+                                if i
+                                else None,
                             )
                         except SpoolTimelineError:
                             break
@@ -184,7 +212,12 @@ class RollingIndex:
             if self.pending:
                 previous = self.pending[-1][1]
             left, right = spool_bounds(
-                start, end, self.start_ms, previous, allow_gap=self.ticket.trial
+                start,
+                end,
+                self.start_ms,
+                previous,
+                allow_gap=self.ticket.trial,
+                adjacent=(self.folder / f"spool-{i - 1:06d}.ts", self.folder / name) if i else None,
             )
             path = self.folder / name
             digest = sealed_digest(path)

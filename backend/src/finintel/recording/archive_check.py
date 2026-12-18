@@ -15,6 +15,7 @@ from finintel.app_runtime import RuntimeContext
 from finintel.auth.bili_media import MAX_RECONNECTS
 from finintel.config.models import Role
 from finintel.db.models import (
+    AuditLog,
     DomainEvent,
     LiveSession,
     MediaBlob,
@@ -52,6 +53,21 @@ def check_timeline(index: LivePlayback, events: list[LivePayload]) -> int:
     ):
         raise ValueError("下播事件或实录时长不符")
     return duration
+
+
+def check_correction(
+    events: list[LivePayload], corrections: list[LivePayload], added_ms: int
+) -> list[LivePayload]:
+    """保留原下播事件，补登记必须有对应的后续更正，时长仅增加核验片段之和。"""
+    if (
+        added_ms <= 0
+        or len(events) != 1
+        or len(corrections) != 1
+        or corrections[0]
+        != events[0].model_copy(update={"recorded_ms": events[0].recorded_ms + added_ms})
+    ):
+        raise ValueError("补登记事件与原下播事件不匹配")
+    return corrections
 
 
 def check_reconnections(
@@ -321,6 +337,38 @@ async def audit(db: Database, root: Path, sid: UUID, *, require_disconnect: bool
             )
         )
         events = [LivePayload.model_validate(p) for p in payloads]
+        changes = [
+            r.process_info["video_backfill"] for r in sealed if r.process_info.get("video_backfill")
+        ]
+        if changes:
+            audits = await tx.scalars(
+                select(AuditLog.changes).where(
+                    AuditLog.operation == "recording.video_backfill", AuditLog.object_id == sid
+                )
+            )
+            recorded = [item for log in audits for item in log["runs"]]
+            if recorded != [
+                {k: v for k, v in change.items() if k != "videos"} for change in changes
+            ]:
+                raise ValueError("补登记审计不匹配")
+            added = sum(v["end_ms"] - v["start_ms"] for change in changes for v in change["videos"])
+            ended_id = (
+                select(DomainEvent.event_id)
+                .where(
+                    DomainEvent.topic == EventTopic.LIVE_ENDED.value, DomainEvent.object_id == sid
+                )
+                .scalar_subquery()
+            )
+            corrections = await tx.scalars(
+                select(DomainEvent.payload).where(
+                    DomainEvent.topic == EventTopic.LIVE_RECORDING_UPDATED.value,
+                    DomainEvent.object_id == sid,
+                    DomainEvent.event_id > ended_id,
+                )
+            )
+            events = check_correction(
+                events, [LivePayload.model_validate(p) for p in corrections], added
+            )
         groups: dict[UUID, list[tuple[Video, MediaBlob]]] = {r.id: [] for r in sealed}
         rows = await tx.execute(_videos(sid))
         for seg, _, blob, run, _ in sorted(rows, key=lambda row: row[0].start_ms):

@@ -195,3 +195,49 @@ def test_hls_tail_without_open_file_or_unverified_history(tmp_path: Path) -> Non
     (folder / "spool-000006.ts").write_bytes(b"x")
     with pytest.raises(ValueError, match="摘要"):
         render(tmp_path, snap, 6)
+
+
+@pytest.mark.parametrize(
+    ("overlap", "drift", "ok"),
+    [(2, 0, True), (3, 0, True), (5, 0, True), (6, 0, False), (3, -22, False), (3, 20, False)],
+)
+def test_verified_packet_overlap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, overlap: int, drift: int, ok: bool
+) -> None:
+    from decimal import Decimal
+
+    from finintel.recording import packet_edges
+    from finintel.recording.packet_edges import Edge
+    from finintel.recording.rolling import SpoolTimelineError
+
+    def packets(path: Path) -> dict[str, Edge]:
+        if path.name == "spool-000000.ts":
+            return {
+                "video": Edge(Decimal(1400), Decimal(7360), Decimal(40), 0),
+                "audio": Edge(Decimal(1400), Decimal(7379), Decimal(21), 1),
+            }
+        return {
+            "video": Edge(Decimal(7400 - overlap), Decimal(13360), Decimal(40), 0),
+            "audio": Edge(Decimal(7400 + drift), Decimal(13379), Decimal(21), 1),
+        }
+
+    monkeypatch.setattr(packet_edges, "edges", packets)
+    for i in range(3):
+        (tmp_path / f"spool-{i:06d}.ts").write_bytes(b"x")
+    raw = f"spool-000000.ts,0,6\nspool-000001.ts,5.{1000 - overlap},12\n"
+    csv_path = tmp_path / "spool.csv"
+    csv_path.write_text(raw)
+    index = RollingIndex(tmp_path, Ticket(uuid4(), uuid4(), uuid4(), 1, 1, True), 100)
+    if ok:
+        checkpoint = index.checkpoint(publish_live=True)
+        assert checkpoint
+        assert checkpoint["hls_tail"][1][:2] == (6100, 12100)
+        assert _sealed(tmp_path, "spool", "ts", 100, allow_gap=True)[1].start_ms == 6100
+    else:
+        with pytest.raises(SpoolTimelineError):
+            index.checkpoint(publish_live=True)
+        with pytest.raises(SpoolTimelineError):
+            _sealed(tmp_path, "spool", "ts", 100, allow_gap=True)
+    with pytest.raises(SpoolTimelineError):
+        _sealed(tmp_path, "spool", "ts", 100)
+    assert csv_path.read_text() == raw
