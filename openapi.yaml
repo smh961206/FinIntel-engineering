@@ -6614,6 +6614,8 @@ paths:
           type: string
           format: uuid
       responses:
+        '204':
+          description: 内容存在，尚未发布首个时间轴版本。仅适用于未指定版本的请求。
         '400':
           $ref: '#/components/responses/HTTP400'
         '401':
@@ -7720,7 +7722,13 @@ components:
           - type: string
             format: date-time
           - type: 'null'
+        recording_estimate_ms:
+          type: [integer, 'null']
+          minimum: 0
+          readOnly: true
+          description: 进流且租约有效时的短时显示估算，非最终时长。前端最多外推至已确认进度后 35 秒。
         recorded_ms:
+          description: 已登记视频累计时长加上当前未登记运行的已确认媒体进度，排除重连间隔。
           type: integer
           minimum: 0
         lag_ms:

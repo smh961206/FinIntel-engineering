@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import Select, Text, and_, case, cast, func, select, tuple_
+from sqlalchemy import Select, Text, and_, case, cast, func, select, true, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.live_sessions import NOT_RECORDED
@@ -17,6 +17,7 @@ from finintel.db.models import (
     MediaSegment,
     MonitorCursor,
     PlatformAccount,
+    RecordingLease,
     RecordingRun,
     ResourceRevision,
 )
@@ -100,6 +101,7 @@ class SessionView(BaseModel):
     started_at: AwareDatetime | None
     ended_at: AwareDatetime | None
     recorded_ms: int = Field(ge=0)
+    recording_estimate_ms: int | None = Field(default=None, ge=0)
     lag_ms: int | None = None
     revision: int = Field(ge=0)
     detected_at: AwareDatetime
@@ -112,11 +114,33 @@ class SessionPage(BaseModel):
 
 def session_query() -> Select[*tuple[Any, ...]]:
     latest = (
-        select(RecordingRun.state)
+        select(
+            RecordingRun.state,
+            RecordingRun.started_at,
+            RecordingRun.ended_at,
+            RecordingRun.process_info["start_ms"].astext.label("origin"),
+            RecordingRun.process_info["last_end_ms"].astext.label("checkpoint"),
+            RecordingLease.heartbeat_at,
+            RecordingLease.expires_at,
+            select(MediaSegment.id)
+            .where(MediaSegment.run_id == RecordingRun.id, MediaSegment.track == "video")
+            .correlate(RecordingRun)
+            .exists()
+            .label("registered"),
+        )
+        .outerjoin(
+            RecordingLease,
+            and_(
+                RecordingLease.session_id == RecordingRun.session_id,
+                RecordingLease.fence == RecordingRun.fence,
+                RecordingLease.owner_id == cast(RecordingRun.id, Text),
+            ),
+        )
         .where(RecordingRun.session_id == LiveSession.id)
         .order_by(RecordingRun.run_no.desc())
         .limit(1)
-        .scalar_subquery()
+        .correlate(LiveSession)
+        .lateral()
     )
     # 仅统计已登记的视频段，排除并行音轨和断流等待时间。
     duration = (
@@ -145,13 +169,23 @@ def session_query() -> Select[*tuple[Any, ...]]:
             PlatformAccount.platform,
             LiveSession.platform_state,
             LiveSession.state.label("session_state"),
-            func.coalesce(latest, NOT_RECORDED).label("recording_state"),
+            func.coalesce(latest.c.state, NOT_RECORDED).label("recording_state"),
+            latest.c.started_at.label("run_started"),
+            latest.c.ended_at.label("run_ended"),
+            latest.c.origin,
+            latest.c.checkpoint,
+            latest.c.registered,
+            latest.c.heartbeat_at,
+            latest.c.expires_at,
+            func.statement_timestamp().label("sampled"),
             LiveSession.started_at,
             LiveSession.ended_at,
             func.coalesce(duration, 0).label("recorded_ms"),
             func.coalesce(ResourceRevision.revision, 0).label("revision"),
             LiveSession.detected_at,
         )
+        .select_from(LiveSession)
+        .outerjoin(latest, true())
         .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
         .join(Creator, Creator.id == LiveSession.creator_id)
         .outerjoin(
@@ -166,7 +200,60 @@ def session_query() -> Select[*tuple[Any, ...]]:
 
 
 async def sessions(db: AsyncSession, query: Select[*tuple[Any, ...]]) -> list[SessionView]:
-    return [SessionView.model_validate(row) for row in (await db.execute(query)).mappings()]
+    result = []
+    for row in (await db.execute(query)).mappings():
+        view = SessionView.model_validate(row)
+        if (
+            view.recording_state in ("RECORDING", "STOPPING")
+            and row["run_ended"] is None
+            and not row["registered"]
+        ):
+            apply_progress(
+                view,
+                origin=row["origin"],
+                checkpoint=row["checkpoint"],
+                started=row["run_started"],
+                heartbeat=row["heartbeat_at"],
+                expires=row["expires_at"],
+                sampled=row["sampled"],
+            )
+        result.append(view)
+    return result
+
+
+def apply_progress(
+    view: SessionView,
+    *,
+    origin: str | None,
+    checkpoint: str | None,
+    started: datetime,
+    heartbeat: datetime | None,
+    expires: datetime | None,
+    sampled: datetime,
+) -> None:
+    """滚动清单的端点是场次偏移。只加本次进流部分，不能把断流或上次录制算进去。"""
+    if not origin or not origin.isdecimal() or len(origin) > 18:
+        return
+    confirmed = 0
+    if checkpoint is not None:
+        if not checkpoint.isdecimal() or len(checkpoint) > 18 or int(checkpoint) < int(origin):
+            return
+        confirmed = int(checkpoint) - int(origin)
+    view.recorded_ms += confirmed
+    if (
+        view.recording_state != "RECORDING"
+        or view.session_state != "ACTIVE"
+        or view.platform_state != "LIVE"
+        or not heartbeat
+        or not expires
+        or expires <= sampled
+        or sampled - heartbeat > timedelta(seconds=12)
+    ):
+        return
+    # 5 个约 6 秒的片段形成一个检查点。心跳并不证明媒体仍在增长。
+    elapsed = int((sampled - started).total_seconds() * 1000)
+    if 0 <= elapsed < confirmed + 35_000:
+        view.recording_estimate_ms = view.recorded_ms + max(0, elapsed - confirmed)
 
 
 def build_live_router(

@@ -40,10 +40,12 @@ export async function getTranscript(
 }
 
 export async function getTimeline(content_id: string, signal: AbortSignal) {
-  const timeline = required(
-    (await api.GET("/contents/{content_id}/timeline", { params: { path: { content_id } }, signal }))
-      .data,
-  );
+  const { data, response } = await api.GET("/contents/{content_id}/timeline", {
+    params: { path: { content_id } },
+    signal,
+  });
+  if (response.status === 204) return null;
+  const timeline = required(data);
   if (timeline.content_id !== content_id) throw new Error("时间轴内容不匹配");
   return timeline;
 }

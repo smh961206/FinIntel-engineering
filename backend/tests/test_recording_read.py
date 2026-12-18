@@ -194,7 +194,13 @@ def test_timeline_requires_known_version_and_explicit_gaps() -> None:
     key = uuid4()
     rows = db.execute.return_value
     rows.all.return_value = []
+    db.get.return_value = None
     assert client.get(path).status_code == 404
+    db.get.return_value = object()
+    assert client.get(path, params={"version_id": str(key)}).status_code == 404
+    empty = client.get(path)
+    assert empty.status_code == 204
+    assert not empty.content
     rows.all.return_value = [(key, {}), (uuid4(), {})]
     assert client.get(path).status_code == 409
     db.scalars.return_value = MagicMock()

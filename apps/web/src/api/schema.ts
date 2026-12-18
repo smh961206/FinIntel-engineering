@@ -2537,6 +2537,9 @@ export interface components {
             ai_state: string;
             started_at: string | null;
             ended_at: string | null;
+            /** @description 进流且租约有效时的短时显示估算，非最终时长。前端最多外推至已确认进度后 35 秒。 */
+            readonly recording_estimate_ms?: number | null;
+            /** @description 已登记视频累计时长加上当前未登记运行的已确认媒体进度，排除重连间隔。 */
             recorded_ms: number;
             lag_ms: number | null;
             revision: number;
@@ -8063,6 +8066,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Timeline"];
                 };
+            };
+            /** @description 内容存在，尚未发布首个时间轴版本。仅适用于未指定版本的请求。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["HTTP400"];
             401: components["responses"]["HTTP401"];

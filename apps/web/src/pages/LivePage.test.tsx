@@ -676,3 +676,25 @@ it("直播记录与详情显示本场原账号头像、名称和小平台标识�
   expect(within(main).getByText("海")).toBeVisible();
   expect(within(main).getByRole("img", { name: "B站" })).toBeVisible();
 });
+
+it("录制中逐秒显示估算时长，未生成时间轴不报错", async () => {
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        platform_state: "LIVE",
+        recording_state: "RECORDING",
+        recorded_ms: 60000,
+        recording_estimate_ms: 62000,
+      }),
+    ),
+    http.get(content + "/transcript", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.get(content + "/timeline", () => new HttpResponse(null, { status: 204 })),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  expect(await screen.findByText("时间轴尚未生成")).toBeInTheDocument();
+  expect(screen.queryByText("时间轴读取失败")).toBeNull();
+  expect(screen.getByText("≈00:01:02")).toHaveAttribute("title", "录制中估算，已确认 00:01:00");
+  expect(await screen.findByText("≈00:01:03", {}, { timeout: 2300 })).toBeInTheDocument();
+});

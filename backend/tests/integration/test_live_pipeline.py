@@ -25,6 +25,7 @@ from finintel.db.models import (
     Outbox,
     PlatformAccount,
     RecordingGap,
+    RecordingLease,
     RecordingRun,
     Task,
 )
@@ -404,5 +405,66 @@ async def _rolling(root: Path, source: bytes) -> None:
                 == 2
             )
             assert await db.get(Task, initial)
+    finally:
+        await database.dispose()
+
+
+def test_live_progress_excludes_previous_offset_and_stalls() -> None:
+    asyncio.run(_progress())
+
+
+async def _progress() -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator, _, sid = await create_live(database)
+        async with database.session() as db:
+            now = datetime.now(UTC)
+            run = RecordingRun(
+                session_id=sid,
+                run_no=1,
+                fence=1,
+                state="RECORDING",
+                started_at=now - timedelta(seconds=65),
+                process_info={"start_ms": 20000, "last_end_ms": 80000},
+            )
+            db.add(run)
+            await db.flush()
+            lease = RecordingLease(
+                creator_id=creator,
+                session_id=sid,
+                owner_id=str(run.id),
+                fence=1,
+                heartbeat_at=now,
+                expires_at=now + timedelta(seconds=30),
+            )
+            db.add(lease)
+            query = session_query().where(LiveSession.id == sid)
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.recorded_ms == 60000
+            assert view.recording_estimate_ms is not None
+            assert 65000 <= view.recording_estimate_ms <= 95000
+            lease.heartbeat_at = now - timedelta(seconds=16)
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.recording_estimate_ms is None
+            assert view.recorded_ms == 60000
+            lease.heartbeat_at = now
+            run.started_at = now - timedelta(seconds=150)
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.recording_estimate_ms is None
+            run.state = "STOPPING"
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.recorded_ms == 60000
+            assert view.recording_estimate_ms is None
+            run.ended_at = now
+            run.state = "RECONNECT_WAIT"
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.recorded_ms == 0
+            assert view.recording_estimate_ms is None
+            await db.rollback()
     finally:
         await database.dispose()

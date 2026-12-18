@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { ChevronRight, Timer, Radio, Cpu, Activity, Video } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Badge } from "../../components/ui/badge";
@@ -114,6 +115,22 @@ function Identity({
   );
 }
 
+function RecordingClock({ estimate, confirmed }: { estimate: number; confirmed: number }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setSeconds((value) => value + 1);
+    }, 1000);
+    const stop = window.setTimeout(() => window.clearInterval(timer), 11000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(stop);
+    };
+  }, []);
+  const value = Math.min(confirmed + 35000, estimate + Math.min(seconds, 10) * 1000);
+  return <span title={"录制中估算，已确认 " + offset(confirmed)}>≈{offset(value)}</span>;
+}
+
 export function SessionInfo({
   session: s,
   name,
@@ -125,6 +142,13 @@ export function SessionInfo({
 }) {
   const recording = s.recording_state;
   const recorded = recording !== "NOT_RECORDED";
+  const estimate = s.recording_estimate_ms;
+  const duration =
+    recording === "RECORDING" && estimate != null ? (
+      <RecordingClock key={String(estimate)} estimate={estimate} confirmed={s.recorded_ms} />
+    ) : (
+      offset(s.recorded_ms)
+    );
   const recordingClass = cn(
     recording === "RECORDING" && "text-accent",
     ["FAILED", "PERMISSION_REVIEW", "RECONNECT_WAIT"].includes(recording) && "text-warning",
@@ -140,7 +164,7 @@ export function SessionInfo({
         color: s.platform_state === "LIVE" ? "text-success" : "",
       },
       { label: "录制", value: labels[recording] ?? recording, icon: Video, color: recordingClass },
-      { label: "已录时长", value: recorded ? offset(s.recorded_ms) : "—", icon: Timer },
+      { label: "已录时长", value: recorded ? duration : "—", icon: Timer },
       { label: "AI 处理", value: labels[s.ai_state] ?? s.ai_state, icon: Cpu },
       { label: "延迟", value: lag, icon: Activity },
     ];
@@ -185,7 +209,7 @@ export function SessionInfo({
         {recorded && (
           <span className="tabular-nums text-secondary">
             <span className="sr-only">已录 </span>
-            {offset(s.recorded_ms)}
+            {duration}
           </span>
         )}
       </div>

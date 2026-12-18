@@ -3,7 +3,7 @@
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy import Select, and_, func, select, tuple_
 from sqlalchemy.orm import aliased
@@ -167,8 +167,13 @@ def mount_documents(router: APIRouter, database: Database) -> None:
             raise HTTPException(503, "原始稿或证据锚点缺失") from exc
         return Lines(items=items, next_cursor=str(items[-1].id) if len(rows) > limit else None)
 
-    @router.get("/contents/{content_id}/timeline", operation_id="getTimeline")
-    async def timeline(content_id: UUID, version_id: UUID | None = None) -> Timeline:
+    @router.get(
+        "/contents/{content_id}/timeline",
+        operation_id="getTimeline",
+        response_model=Timeline,
+        responses={204: {"description": "尚未生成时间轴"}},
+    )
+    async def timeline(content_id: UUID, version_id: UUID | None = None) -> Timeline | Response:
         query = (
             select(DocumentVersion.id, DocumentVersion.payload)
             .join(Document, Document.id == DocumentVersion.document_id)
@@ -181,6 +186,8 @@ def mount_documents(router: APIRouter, database: Database) -> None:
         async with database.session() as db:
             versions = (await db.execute(query.limit(2))).all()
             if not versions:
+                if version_id is None and await db.get(Content, content_id) is not None:
+                    return Response(status_code=204, headers={"Cache-Control": "no-store"})
                 raise HTTPException(404, "时间轴版本不存在")
             if len(versions) != 1:
                 raise HTTPException(409, "存在多个时间轴，请指定版本")

@@ -3911,6 +3911,16 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    live_clock:
+      status: mock_only
+      scope: ADR-071，滚动录制进度、重连暂停、时间轴未生成与真正错误分离。
+      checks:
+        - bash scripts/test_m1_pipeline.sh 退出 0，临时 PG17 合成录制回归 76 项通过。
+        - pytest -q tests/test_openapi_contract.py tests/test_recording_read.py 退出 0，19 项通过。Ruff、mypy、运行契约和 OpenAPI 校验通过。
+        - pnpm api:check、lint、build 退出 0。pnpm test --maxWorkers=1 首轮慢加载用例超时，未改代码复跑 143 项通过。
+        - 本地 Chrome 模拟接口 390 和 1440 像素宽度秒表推进，未生成时间轴无错误，退出 0。
+      rollback: 无迁移。仅恢复 API 和静态入口，保持采集容器运行。
+      next: 本场实际封存后的最终时长核对。
     session_identity:
       status: mock_only
       scope: 界面规范 7.2。直播记录和直播详情与监控列表统一使用 36 像素圆头像和名称旁的 16 像素平台 Logo。场次读取博主档案名和原账号，关闭监控后仍可搜索。停用、解绑、无授权或图片加载失败显示首字。博主变更后刷新列表和详情。

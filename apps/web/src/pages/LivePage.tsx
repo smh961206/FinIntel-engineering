@@ -126,6 +126,7 @@ function Documents({ session }: { session: Session }) {
   const timeline = useQuery({
     queryKey: ["documents", id, "timeline"],
     queryFn: ({ signal }) => getTimeline(id, signal),
+    refetchInterval: ({ state }) => (state.data === null && !session.ended_at ? 30000 : false),
   });
   const rows = transcript.data?.pages.flatMap((p) => p.items) ?? [];
   return (
@@ -197,7 +198,9 @@ function Detail({ id }: { id: string }) {
       state.data?.session_state === "CLOSED" ||
       (isProblemError(state.error) && state.error.status === 404)
         ? false
-        : 30000,
+        : state.data?.recording_state === "RECORDING"
+          ? 5000
+          : 30000,
   });
   if (isProblemError(detail.error) && detail.error.status === 404)
     return <DetailNotFound backTo="/live" />;
@@ -276,10 +279,15 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
 
   const list = useInfiniteQuery({
     queryKey: ["live", "list"],
-    refetchInterval: 30000,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => listLive(pageParam, signal),
     getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: ({ state }) =>
+      state.data?.pages.some((page) =>
+        page.items.some((item) => item.recording_state === "RECORDING"),
+      )
+        ? 10000
+        : 30000,
   });
   const names = new Map(monitors.data?.map((m) => [m.creator_id + m.platform, m.name]));
   const nameFor = (s: Session) => s.creator_name ?? names.get(s.creator_id + s.platform);

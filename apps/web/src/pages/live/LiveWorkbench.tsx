@@ -60,7 +60,7 @@ interface Lookup {
 interface Props {
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
-  timeline: ApiSchemas["Timeline"] | undefined;
+  timeline: ApiSchemas["Timeline"] | null | undefined;
   playback?: ApiSchemas["LivePlayback"] | undefined;
   hasMore?: boolean;
   ready?: boolean;
@@ -630,7 +630,7 @@ export function LiveWorkbench({
             ) : (
               !topics.length && (
                 <p className="text-sm text-secondary">
-                  {current ? "暂无主题" : "时间轴数据不可用"}
+                  {current ? "暂无主题" : timeline === null ? "时间轴尚未生成" : "时间轴数据不可用"}
                 </p>
               )
             )}
@@ -665,7 +665,9 @@ export function LiveWorkbench({
           {loading?.timeline ? (
             <Skeleton className="w-4/5" />
           ) : !current ? (
-            <p className="text-secondary">缺口信息不可用</p>
+            <p className="text-secondary">
+              {timeline === null ? "时间轴生成后可查看缺口" : "缺口信息不可用"}
+            </p>
           ) : current.missing_ranges.length === 0 ? (
             <p className="text-secondary">当前版本未标记缺口</p>
           ) : (
