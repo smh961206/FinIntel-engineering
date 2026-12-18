@@ -305,6 +305,10 @@ class PgLeaseStore:
                     or not denied.ended_at
                     or denied.process_info.get("synthetic") is not False
                     or denied.process_info.get("media_requested") is not True
+                    or (
+                        info.get("continuous") is True
+                        and denied.process_info.get("continuous") is not True
+                    )
                     or any(
                         k in denied.process_info
                         for k in ("reviewed_run", "pid", "media_started", "manifest")

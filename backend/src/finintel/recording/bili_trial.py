@@ -97,7 +97,7 @@ class BiliTrial:
         reviewed_run: UUID | None = None,
         rejected_preflight: UUID | None = None,
     ):
-        if direct and (continue_from or reviewed_run or rejected_preflight):
+        if direct and (continue_from or rejected_preflight):
             raise ValueError("持续首录不能复用旧运行")
         self.continuous = direct or continue_from is not None
         self.disconnected_at: datetime | None = None
@@ -283,6 +283,7 @@ class BiliTrial:
             log.warning("B站试录已封存 segments=%d", len(result.videos))
             if continuous and disconnected and self.restarts < MAX_RECONNECTS:
                 self.restarts += 1
+                self.reviewed_run = None
                 self.continue_from = result.run_id
                 self.used = False
         except Limited:

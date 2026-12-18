@@ -251,6 +251,26 @@ async def _verify(
             if direct:
                 from dataclasses import replace
 
+                review_id = uuid4() if direct == "limit" else None
+                if review_id:
+                    async with database.session_factory.begin() as db:
+                        db.add(
+                            RecordingRun(
+                                id=review_id,
+                                session_id=session_id,
+                                state="FAILED",
+                                run_no=1,
+                                fence=1,
+                                started_at=datetime.now(UTC),
+                                ended_at=datetime.now(UTC),
+                                process_info={
+                                    "continuous": True,
+                                    "synthetic": False,
+                                    "media_requested": True,
+                                },
+                            )
+                        )
+
                 async with database.session_factory.begin() as db:
                     db.add(
                         MonitorCursor(
@@ -279,6 +299,7 @@ async def _verify(
                             root,
                             path,
                             direct=True,
+                            reviewed_run=review_id,
                         )
                         await capture_live(account, direct_lease, uuid4())
                         direct_upstream.assert_not_awaited()
@@ -318,6 +339,10 @@ async def _verify(
                             .order_by(RecordingRun.run_no)
                         )
                     ).all()
+                    if review_id:
+                        assert records[0].state == "FAILED"
+                        assert records[1].process_info["reviewed_run"] == str(review_id)
+                        records = records[1:]
                     assert len(records) == {"limit": 4, "offline": 2, "denied": 2}.get(direct, 1)
                     assert all(r.ended_at for r in records)
                     assert records[0].process_info["last_end_ms"] > 22000

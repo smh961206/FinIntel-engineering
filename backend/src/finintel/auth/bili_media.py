@@ -22,6 +22,7 @@ LIMIT = 32 * 1024**2
 
 
 MAX_RECONNECTS = 3
+MAX_REDIRECTS = 3
 
 
 def direct_capture(scope: UUID, env: Mapping[str, str]) -> bool:
@@ -29,9 +30,12 @@ def direct_capture(scope: UUID, env: Mapping[str, str]) -> bool:
     value = env.get("BILI_CONTINUOUS_SESSION")
     if not value:
         return False
+    if env.get("BILI_REVIEWED_RUN") and (
+        env.get("BILI_NEXT_AFTER") or UUID(env["BILI_REVIEWED_RUN"]) == scope
+    ):
+        raise ValueError("持续复核范围冲突")
     if value != str(scope) or any(
-        env.get(key)
-        for key in ("BILI_CONTINUE_FROM", "BILI_REVIEWED_RUN", "BILI_REJECTED_PREFLIGHT")
+        env.get(key) for key in ("BILI_CONTINUE_FROM", "BILI_REJECTED_PREFLIGHT")
     ):
         raise ValueError("单场持续录制范围冲突")
     return True
@@ -60,6 +64,35 @@ async def relay(
 ) -> None:
     if not decimal_id(room) or len(room) > 32:
         raise ValueError("标准房间号无效")
+    seen: set[str] = set()
+    for hop in range(MAX_REDIRECTS + 1):
+        seen.add(url)
+        target = await _request(url, resolve, client, room, continuous)
+        if target is None:
+            return
+        if target in seen or hop == MAX_REDIRECTS:
+            raise ValueError("媒体重定向循环或超限")
+        logging.getLogger(__name__).info("B站媒体 HTTP 302 已核验跳转 %d", hop + 1)
+        url = target
+
+
+def _redirect(response: h11.Response, host: str) -> str:
+    locations = [v for k, v in response.headers if k == b"location"]
+    if len(locations) != 1:
+        raise ValueError("跳转目标不唯一")
+    target = locations[0].decode("ascii")
+    if target.startswith("//"):
+        target = "https:" + target
+    elif target.startswith("/"):
+        target = "https://" + host + target
+    # 不继承原请求签名、Cookie 或响应体。每跳仍须符合独立媒体地址约束。
+    media_host(target)
+    return target
+
+
+async def _request(
+    url: str, resolve: Resolver, client: asyncio.StreamWriter, room: str, continuous: bool
+) -> str | None:
     host = media_host(url)
     async with asyncio.timeout(6):
         addresses = await resolve(host)
@@ -105,23 +138,29 @@ async def relay(
                 async with asyncio.timeout(15):
                     chunk = await reader.read(65536 if continuous else min(65536, LIMIT - size))
                 if not chunk:
-                    return
+                    return None
                 size += len(chunk)
                 conn.receive_data(chunk)
             elif isinstance(event, h11.Response):
+                if event.status_code == 302:
+                    try:
+                        return _redirect(event, host)
+                    except ValueError:
+                        logging.getLogger(__name__).warning("B站出口拒绝 HTTP 302 非法目标")
+                        return None
                 if event.status_code == 403:
                     client.write(MEDIA_DENIED)
                     await client.drain()
                 if event.status_code != 200:
                     logging.getLogger(__name__).warning("B站出口拒绝 HTTP %d", event.status_code)
-                    return
+                    return None
                 client.write(MEDIA_OK)
                 await client.drain()
             elif isinstance(event, h11.Data):
                 client.write(event.data)
                 await client.drain()
             else:
-                return
+                return None
     finally:
         writer.close()
 

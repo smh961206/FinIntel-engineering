@@ -61,7 +61,7 @@ def test_trial_mode() -> None:
 
 @pytest.mark.parametrize("status", [403, 302, 200])
 def test_media_response(status: int, caplog: pytest.LogCaptureFixture) -> None:
-    """只输出固定状态码。不能把拒绝页当成视频，也不能跟随跳转。"""
+    """只输出固定状态码。不能把拒绝页当成视频，也不能跟随非法跳转。"""
     from unittest.mock import Mock
 
     async def check() -> None:
@@ -114,6 +114,71 @@ def test_direct_capture_is_explicit_and_single_session() -> None:
     assert direct_capture(scope, env)
     with pytest.raises(ValueError, match="范围冲突"):
         direct_capture(uuid4(), env)
-    for key in ("BILI_CONTINUE_FROM", "BILI_REVIEWED_RUN", "BILI_REJECTED_PREFLIGHT"):
+    reviewed = {**env, "BILI_REVIEWED_RUN": str(uuid4())}
+    assert direct_capture(scope, reviewed)
+    with pytest.raises(ValueError, match="范围冲突"):
+        direct_capture(scope, {**reviewed, "BILI_NEXT_AFTER": str(uuid4())})
+    for key in ("BILI_CONTINUE_FROM", "BILI_REJECTED_PREFLIGHT"):
         with pytest.raises(ValueError, match="范围冲突"):
             direct_capture(scope, {**env, key: str(uuid4())})
+
+
+@pytest.mark.parametrize("case", ["ok", "private", "loop", "denied", "limit", "duplicate"])
+def test_media_redirect(case: str) -> None:
+    from unittest.mock import Mock
+
+    async def check() -> None:
+        client = Mock(spec=asyncio.StreamWriter)
+        peers = []
+        for i in range(4):
+            reader = asyncio.StreamReader()
+            location = f"https://cdn{i + 1}.bilivideo.com/live.flv?new={i}"
+            if case == "loop":
+                location = "/live.flv?initial=secret"
+            headers = f"Location: {location}\r\n" * (2 if case == "duplicate" else 1)
+            if i == 1 and case in ("ok", "denied"):
+                status = 200 if case == "ok" else 403
+                raw = f"HTTP/1.1 {status} Response\r\nContent-Length: 3\r\n\r\nFLV"
+            else:
+                raw = f"HTTP/1.1 302 Found\r\n{headers}Content-Length: 3\r\n\r\nbad"
+            reader.feed_data(raw.encode())
+            reader.feed_eof()
+            writer = Mock(spec=asyncio.StreamWriter)
+            writer.get_extra_info.return_value = ("8.8.8.8", 443)
+            peers.append((reader, writer))
+        resolve = AsyncMock(
+            side_effect=[
+                ("8.8.8.8",),
+                ("127.0.0.1" if case == "private" else "8.8.8.8",),
+                ("8.8.8.8",),
+                ("8.8.8.8",),
+            ]
+        )
+        with patch("asyncio.open_connection", side_effect=peers) as connect:
+            task = relay(
+                "https://cdn0.bilivideo.com/live.flv?initial=secret",
+                resolve,
+                client,
+                room="123",
+                continuous=True,
+            )
+            if case in ("loop", "limit"):
+                with pytest.raises(ValueError, match="重定向"):
+                    await task
+            elif case == "private":
+                with pytest.raises(OSError, match="非公网"):
+                    await task
+            else:
+                await task
+        assert connect.await_count == {"limit": 4, "ok": 2, "denied": 2}.get(case, 1)
+        data = b"".join(c.args[0] for c in client.write.call_args_list)
+        assert data == {"ok": b"200\nFLV", "denied": b"403\n"}.get(case, b"")
+        for i in range(connect.await_count):
+            peers[i][1].close.assert_called_once()
+            assert connect.await_args_list[i].kwargs["server_hostname"] == f"cdn{i}.bilivideo.com"
+            if i:
+                sent = peers[i][1].write.call_args_list[0].args[0]
+                assert b"secret" not in sent
+                assert b"Cookie:" not in sent
+
+    asyncio.run(check())
