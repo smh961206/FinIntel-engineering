@@ -1742,6 +1742,10 @@ tasks:
         pytest -q tests/test_openapi_contract.py 通过 6 项，pnpm test --maxWorkers=1 通过 148 项。合入 02229e4 后复验前端 150 项、契约 6 项及临时 PG 删除专项 1 项均通过。
         pnpm api:check、pnpm build、改动文件 Ruff、mypy、ESLint、Prettier 均退出 0。
         沙箱 Chrome 模拟接口验证任务、直播的禁用原因、确认删除、空态及返回，覆盖 320、390、1440 像素。
+      deployment: >-
+        体验环境 8c2db05 仅更新 API 和静态资源，API、Web、采集服务健康，采集容器启动时间未变。
+        入口切换时首次探测出现一次 404，随后 /tasks 与 /live 连续三轮返回 200 且与构建入口逐字节一致。
+        已部署静态资源配合模拟接口在三种宽度下复验通过。回滚入口为 data/releases/8c2db05/previous.html，API 上一版本为 02229e4。
       limits: 未删除真实数据。无需数据库迁移，回滚时先还原前端再回退 API，保留历史标记。
     history_deletion:
       status: mock_only
