@@ -63,10 +63,9 @@ async def _target(
         )
     )
     if final:
-        # 接管事务未提交时普通快照仍能读到旧代。遇到写锁即放弃，不跨启动持锁。
-        query = query.with_for_update(
-            read=True, of=(RecordingLease, RecordingRun), skip_locked=True
-        )
+        # 停用、切换、场次变更或接管尚未提交时，普通快照仍可读到旧值。
+        # 对全部关联行做非阻塞共享锁检查，事务在启动前释放。
+        query = query.with_for_update(read=True, skip_locked=True)
     async with database.session() as db:
         account = await db.scalar(query)
     if not account:

@@ -1,4 +1,4 @@
-"""在单连接临时库中验证合成启动前检查。拒绝时不创建 FFmpeg 进程。"""
+"""在临时库中验证合成启动前检查。拒绝时不创建 FFmpeg 进程。"""
 
 import asyncio
 import os
@@ -15,6 +15,7 @@ from test_live_pipeline import synthetic
 from finintel.auth.platform_credentials import ActiveCredential, PlatformCredentialStore
 from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, Verdict
 from finintel.db.models import (
+    Creator,
     LiveSession,
     PlatformAccount,
     RecordingLease,
@@ -23,7 +24,8 @@ from finintel.db.models import (
 from finintel.db.session import Database, DatabaseSettings
 from finintel.recording.bili_capture import capture_bili_fixture
 from finintel.recording.lease import PgLeaseStore
-from finintel.recording.preflight import PreflightBlocked
+from finintel.recording.monitor import observe_bili_account
+from finintel.recording.preflight import PreflightBlocked, preflight_bili
 from finintel.recording.session import Session
 
 pytestmark = [
@@ -41,9 +43,18 @@ def test_fence_during_final_auth(tmp_path: Path, takeover: bool) -> None:
     asyncio.run(_verify(tmp_path.resolve(), synthetic(2), takeover=takeover))
 
 
-async def _verify(root: Path, source: bytes, *, takeover: bool | None = None) -> None:
+@pytest.mark.parametrize("pending", ["disable", "deactivate", "unknown"])
+def test_pending_target_change(tmp_path: Path, pending: str) -> None:
+    asyncio.run(_verify(tmp_path.resolve(), b"", pending=pending))
+
+
+async def _verify(
+    root: Path, source: bytes, *, takeover: bool | None = None, pending: str | None = None
+) -> None:
     database = Database(
-        DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"], pool_size=1, max_overflow=0)
+        DatabaseSettings(
+            os.environ["M004_APP_ASYNC_DSN"], pool_size=2 if pending else 1, max_overflow=0
+        )
     )
     try:
         creator, _, session_id = await create_live(database)
@@ -123,6 +134,38 @@ async def _verify(root: Path, source: bytes, *, takeover: bool | None = None) ->
                 }
 
         adapter = Adapter()
+        if pending:
+            previous = await observe_bili_account(
+                database, sessions, adapter, account.id, datetime.now(UTC)
+            )
+            ticket = await PgLeaseStore(database).acquire(
+                creator, session_id, {"synthetic": True, "start_ms": 0}
+            )
+            # 第二条连接保留未提交的修改，复核应立即拒绝，不能等待写事务。
+            async with database.session() as writer:
+                if pending == "disable":
+                    await writer.execute(
+                        update(PlatformAccount)
+                        .where(PlatformAccount.id == account.id)
+                        .values(live_enabled=False)
+                    )
+                elif pending == "deactivate":
+                    await writer.execute(
+                        update(Creator).where(Creator.id == creator).values(active=False)
+                    )
+                else:
+                    await writer.execute(
+                        update(LiveSession)
+                        .where(LiveSession.id == session_id)
+                        .values(platform_state="UNKNOWN")
+                    )
+                async with asyncio.timeout(3):
+                    with pytest.raises(PreflightBlocked, match="TARGET_STALE"):
+                        await preflight_bili(database, sessions, adapter, ticket, previous)
+                await writer.rollback()
+            await preflight_bili(database, sessions, adapter, ticket, previous)
+            return
+
         if takeover is not None:
             waiting = asyncio.Event()
             resume = asyncio.Event()

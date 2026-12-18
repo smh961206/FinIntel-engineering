@@ -28,3 +28,13 @@
 [临时库测试](../../../backend/tests/integration/test_bili_start.py)在单连接池中暂停末次授权读取，另一协程使录制租约失效或完成旧代模拟对账后领取新代。旧调用应拒绝启动，不创建媒体目录，不覆盖新租约或过期运行。未接管的过期运行仍交给正常对账。
 
 backend 下运行 `.venv/bin/ruff check`、`.venv/bin/ruff format` 和 `.venv/bin/mypy`，范围为 src/finintel/recording/preflight.py、tests/test_recording_preflight.py 和 tests/integration/test_bili_start.py，退出 0。`.venv/bin/pytest -q tests/test_recording_preflight.py --tb=short` 退出 0，10 项通过。临时 PG17 执行结果见[并行记录](../M1-parallel.md)。无新增迁移或公开 API，回退前停止合成启动并复核过期运行。
+
+## 2026-12-18 M1-02 · AT-053 开录前并发变更
+
+B 站合成启动的最后一次查询以 `FOR SHARE SKIP LOCKED` 检查博主、账号、场次、录制运行和租约。任一行正被更新时以 `TARGET_STALE` 放弃本次启动。无关字段的写入也可能使本次检查保守拒绝。事务在启动前结束，释放锁到创建进程之间仍存在竞态。
+
+`backend/tests/integration/test_bili_start.py` 以两个连接分别模拟账号关闭监控、博主停用和场次转为 UNKNOWN，要求写事务未提交时及时拒绝，回滚后再次复核成功。仅覆盖合成路径，无真实平台或部署验证。无迁移，回退时停止合成启动调用方并撤回 `backend/src/finintel/recording/preflight.py` 及对应测试，保留录制数据。
+
+- 修复前在仓库根目录执行 `PYTEST_ADDOPTS="-k pending_target_change" bash scripts/test_m1_pipeline.sh`，退出 1，三例均未抛出预期异常。
+- backend 下对上述两个 Python 文件执行 `.venv/bin/ruff check`、`.venv/bin/ruff format --check` 和 `MYPYPATH=tests/integration .venv/bin/mypy`，均退出 0。
+- 修复后仓库根目录 `bash scripts/test_m1_pipeline.sh` 退出 0，临时 PG17 通过 56 项。backend 下 `.venv/bin/pytest -q tests/test_recording_preflight.py --tb=short` 退出 0，10 项通过。

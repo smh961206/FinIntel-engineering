@@ -3671,6 +3671,10 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    pending_target_change:
+      status: mock_only
+      scope: AT-053 B站合成开录前拒绝未提交的关闭监控、停用博主和场次转为未知，回滚后可再次复核。临时 PG17 管线 56 项及复核单测 10 项通过。释放锁至启动进程间仍有竞态。
+      evidence: docs/development/M1-02/preflight.md
     digest_lease:
       status: mock_only
       scope: 计算合成录像摘要期间使租约过期，验证同博主并发启动被拒，旧代不发布最终清单，完成对账后新代可重新录制。
