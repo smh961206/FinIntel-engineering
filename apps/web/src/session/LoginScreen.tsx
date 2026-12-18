@@ -80,6 +80,7 @@ export function LoginScreen({
                   autoComplete="current-password"
                   autoFocus
                   value={password}
+                  disabled={submitting}
                   onChange={(event) => setPassword(event.target.value)}
                   placeholder="输入设置时创建的密码"
                 />
@@ -92,9 +93,11 @@ export function LoginScreen({
                   type="submit"
                   variant="primary"
                   className="w-full"
-                  disabled={submitting || password.trim().length === 0}
+                  disabled={!password.trim()}
+                  loading={submitting}
+                  loadingLabel="认证中"
                 >
-                  {submitting ? "正在认证…" : "进入 FinIntel"}
+                  进入 FinIntel
                 </Button>
               </form>
             </>
@@ -114,7 +117,8 @@ export function LoginScreen({
               <Button
                 variant="primary"
                 className="w-full"
-                disabled={submitting}
+                loading={submitting}
+                loadingLabel="连接中"
                 onClick={() => void reconnect()}
               >
                 <RefreshCw aria-hidden="true" />
@@ -137,7 +141,8 @@ export function LoginScreen({
               <Button
                 variant="primary"
                 className="w-full"
-                disabled={submitting}
+                loading={submitting}
+                loadingLabel="连接中"
                 onClick={() => void reconnect()}
               >
                 <RefreshCw aria-hidden="true" />

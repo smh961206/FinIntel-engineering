@@ -1,5 +1,7 @@
 import { OperationHistory } from "./CreatorOperations";
 import { isProblemError } from "../api/client";
+import { DetailSkeleton } from "../components/Loading";
+import { InlineLoading, RefreshLine } from "../components/ui/skeleton";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -45,7 +47,7 @@ const binding = {
   INVALID: "标识无效",
   CONFLICT: "归属冲突",
 };
-function PlatformHeading() {
+function PlatformHeading({ updating }: { updating: boolean }) {
   const tipId = useId();
   const [open, setOpen] = useState(false);
   return (
@@ -81,6 +83,7 @@ function PlatformHeading() {
           作品监控可按平台分别开启，直播监控只能选择一个平台。
         </div>
       </div>
+      {updating && <InlineLoading className="ml-auto text-xs" label="正在更新设置" />}
     </div>
   );
 }
@@ -151,9 +154,13 @@ function Profile({ id }: { id: string }) {
   }
   if (!detail.data)
     return (
-      <div className="space-y-4">
+      <div className="@container space-y-5">
         <DetailBackLink to="/creators" />
-        {detail.isPending ? "正在读取档案…" : <Failure error={detail.error} reload={reload} />}
+        {detail.isPending ? (
+          <DetailSkeleton label="正在读取博主详情" layout="creator" />
+        ) : (
+          <Failure error={detail.error} retrying={detail.isFetching} reload={reload} />
+        )}
       </div>
     );
   const { creator, accounts } = detail.data;
@@ -195,12 +202,14 @@ function Profile({ id }: { id: string }) {
                 onChange={(e) => setDraft({ ...draft, name: e.target.value })}
               />
               <Button
+                loading={change.isPending}
+                loadingLabel="保存中"
                 type="submit"
                 className="ml-auto"
                 variant="primary"
                 disabled={!name.trim() || name.trim() === draft.base.name || locked}
               >
-                {change.isPending ? "保存中…" : "保存名称"}
+                保存名称
               </Button>
               <Button
                 type="button"
@@ -369,9 +378,8 @@ function Profile({ id }: { id: string }) {
           </div>
         </DialogContent>
       </Dialog>
-      {change.isPending && recording && <p role="status">正在处理，请等待操作完成。</p>}
-      <Failure error={detail.error} reload={reload} />
-      <Failure error={change.error} reload={reload} />
+      <Failure error={detail.error} retrying={detail.isFetching} reload={reload} />
+      <Failure error={change.error} retrying={detail.isFetching} reload={reload} />
       {plan && (
         <section
           aria-label="待执行操作"
@@ -404,8 +412,9 @@ function Profile({ id }: { id: string }) {
         </section>
       )}
       <OperationHistory creator={creator} accounts={accounts} />
-      <section className="space-y-3">
-        <PlatformHeading />
+      <section className="relative space-y-3">
+        <PlatformHeading updating={change.isPending && !draft} />
+        <RefreshLine active={detail.isRefetching && !change.isPending} />
         {!accounts.length ? <p className="text-sm text-secondary">尚未绑定平台账号</p> : null}
         <div
           className={cn(
@@ -489,7 +498,7 @@ function Profile({ id }: { id: string }) {
           {creator.active && (
             <BindForm
               key={id}
-              mode={mode}
+              mode={health.isPending ? undefined : mode}
               creator={creator}
               accounts={accounts}
               disabled={disabled}

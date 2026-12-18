@@ -13,7 +13,8 @@ import { useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { listAttempts, type Attempt, type Task } from "../api/tasks";
 import { PlatformLogo } from "../components/PlatformLogo";
-import { TableLoadingState } from "../components/states";
+import { RowSkeletons } from "../components/Loading";
+import { RefreshLine } from "../components/ui/skeleton";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { cn, formatBeijingTime } from "../lib/utils";
@@ -103,10 +104,17 @@ export function TaskSummary({ task }: { task: Task }) {
               percent === null ? "text-sm text-secondary" : "text-xl",
             )}
           >
-            {percent === null ? "暂无数据" : String(percent) + "%"}
+            {percent === null
+              ? task.state === "RUNNING"
+                ? "进度未知"
+                : "暂无数据"
+              : String(percent) + "%"}
           </div>
         </div>
       </div>
+      {percent === null && task.state === "RUNNING" && (
+        <div role="progressbar" aria-label="执行进度" className="fi-track mt-4 h-1.5" />
+      )}
       {percent !== null && (
         <div
           role="progressbar"
@@ -236,7 +244,8 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
     ).values(),
   ];
   return (
-    <section className="surface-panel min-w-0 overflow-hidden">
+    <section className="surface-panel relative min-w-0 overflow-hidden">
+      <RefreshLine active={history.isRefetching} />
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-4 @lg:px-5">
         <div className="flex items-center gap-2">
           <History aria-hidden className="size-4 text-accent" />
@@ -251,7 +260,7 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
         <span className="text-xs text-muted">北京时间</span>
       </div>
       {history.isPending ? (
-        <TableLoadingState />
+        <RowSkeletons label="正在读取执行记录" layout="history" />
       ) : (
         <>
           {history.isError && (
@@ -262,6 +271,7 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
               {history.isFetchNextPageError ? "更多记录加载失败" : "执行记录加载失败"}
               <Button
                 size="compact"
+                loading={history.isFetching}
                 onClick={() =>
                   void (history.isFetchNextPageError ? history.fetchNextPage() : history.refetch())
                 }
@@ -283,9 +293,11 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
               className="w-full"
               variant="ghost"
               disabled={history.isFetching}
+              loading={history.isFetchingNextPage}
+              loadingLabel="加载中"
               onClick={() => void history.fetchNextPage()}
             >
-              {history.isFetchingNextPage ? "加载中…" : "加载更多记录"}
+              加载更多记录
             </Button>
           )}
         </>

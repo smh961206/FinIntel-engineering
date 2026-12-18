@@ -87,7 +87,9 @@ export function BatchManagement({ items }: { items: Item[] }) {
   const [preview, setPreview] = useState<Item[] | null>(null);
   const eligible = items.filter((item) => !skip(item, mode));
   const chosen = eligible.filter(({ row }) => selection.includes(row.id));
+  const [processed, setProcessed] = useState(0);
   const batch = useMutation({
+    onMutate: () => setProcessed(0),
     retry: false,
     mutationFn: async (targets: Item[]) => {
       const results = [];
@@ -102,6 +104,7 @@ export function BatchManagement({ items }: { items: Item[] }) {
             error: isProblemError(error) ? error.message : "请求未确认，请刷新核对。",
           });
         }
+        setProcessed(results.length);
       }
       return results;
     },
@@ -219,6 +222,19 @@ export function BatchManagement({ items }: { items: Item[] }) {
             </div>
           </>
         )}
+        {batch.isPending && preview && (
+          <div className="mb-4 flex items-center gap-3 text-xs text-secondary">
+            <progress
+              aria-label="批量处理进度"
+              className="h-1.5 min-w-0 flex-1 accent-accent"
+              value={processed}
+              max={preview.length}
+            />
+            <span className="tabular-nums">
+              已处理 {processed} / {preview.length}
+            </span>
+          </div>
+        )}
         <div className="flex flex-wrap justify-end gap-2">
           {preview && !results && (
             <Button disabled={batch.isPending} onClick={() => setPreview(null)}>
@@ -240,12 +256,11 @@ export function BatchManagement({ items }: { items: Item[] }) {
             (preview ? (
               <Button
                 variant="danger"
-                disabled={batch.isPending}
+                loading={batch.isPending}
+                loadingLabel="处理中"
                 onClick={() => batch.mutate(preview)}
               >
-                {batch.isPending
-                  ? "正在处理…"
-                  : "确认" + actions[mode] + "（" + String(preview.length) + "）"}
+                {"确认" + actions[mode] + "（" + String(preview.length) + "）"}
               </Button>
             ) : (
               <Button

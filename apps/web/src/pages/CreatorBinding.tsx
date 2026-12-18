@@ -1,3 +1,4 @@
+import { Spinner } from "../components/ui/skeleton";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CircleAlert,
@@ -42,7 +43,7 @@ export function BindForm({
   accounts,
   disabled,
 }: {
-  mode: string | null;
+  mode: string | null | undefined;
   creator: Creator;
   accounts: Account[];
   disabled: boolean;
@@ -92,6 +93,7 @@ export function BindForm({
   const preview = mode === "fake";
   const showForm = expanded || mode === "auth";
   function guidance() {
+    if (mode === undefined) return "正在检查本地服务…";
     if (preview)
       return "当前为离线预览，右下角的授权状态为模拟数据。启用平台核验服务后才能绑定真实账号。";
     if (mode !== "auth") return "平台核验服务暂不可用，请检查本地服务连接。";
@@ -135,6 +137,9 @@ export function BindForm({
         ) : null}
       </div>
       <p id="binding-guidance" role="status" className="text-xs leading-5 text-secondary">
+        {(mode === undefined || (mode === "auth" && credentials.isPending)) && (
+          <Spinner className="mr-1.5 inline size-3.5 text-accent" />
+        )}
         {guidance()}
       </p>
       {showForm ? (
@@ -196,8 +201,14 @@ export function BindForm({
                 bind.reset();
               }}
             />
-            <Button variant="primary" type="submit" disabled={locked || !valid || !ready}>
-              {bind.isPending ? "正在核验…" : "核验并绑定"}
+            <Button
+              variant="primary"
+              type="submit"
+              loading={bind.isPending}
+              loadingLabel="核验中"
+              disabled={locked || !valid || !ready}
+            >
+              核验并绑定
             </Button>
           </div>
           {url && !valid && (
@@ -303,7 +314,11 @@ export function RoomBinding({
               verified ? "text-success" : empty ? "text-secondary" : "text-warning",
             )}
           >
-            <StateIcon className="size-3.5" aria-hidden />
+            {resolving && !refresh.isPending ? (
+              <Spinner className="size-3.5 text-accent" />
+            ) : (
+              <StateIcon className="size-3.5" aria-hidden />
+            )}
             {stateText}
           </span>
           <span
@@ -332,14 +347,11 @@ export function RoomBinding({
                 className={cn(iconButton, "text-accent")}
                 title={refreshLabel}
                 aria-label={refreshLabel}
-                aria-busy={refresh.isPending}
+                loading={refresh.isPending}
                 disabled={busy}
                 onClick={() => refresh.mutate()}
               >
-                <RefreshCw
-                  aria-hidden
-                  className={refresh.isPending ? "motion-safe:animate-spin" : ""}
-                />
+                <RefreshCw aria-hidden />
               </Button>
             </div>
           ) : (
@@ -394,9 +406,11 @@ export function RoomBinding({
             <Button
               variant="primary"
               type="submit"
+              loading={save.isPending}
+              loadingLabel="保存中"
               disabled={!number || number === current || busy}
             >
-              {save.isPending ? "保存中…" : "保存直播间"}
+              保存直播间
             </Button>
           </div>
         </form>

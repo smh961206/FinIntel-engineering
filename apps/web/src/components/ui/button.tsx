@@ -2,6 +2,7 @@ import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 
+import { Spinner } from "./skeleton";
 import { cn } from "../../lib/utils";
 
 const buttonVariants = cva(
@@ -33,11 +34,51 @@ const buttonVariants = cva(
 export type ButtonProps = React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
+    loading?: boolean;
+    loadingLabel?: string;
   };
 
-export function Button({ className, variant, size, asChild = false, ...props }: ButtonProps) {
-  const Component = asChild ? Slot : "button";
-  return <Component className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+export function Button({
+  className,
+  variant,
+  size,
+  asChild = false,
+  loading = false,
+  loadingLabel,
+  children,
+  ...props
+}: ButtonProps) {
+  const classes = cn(buttonVariants({ variant, size }), className);
+  if (asChild)
+    return (
+      <Slot className={classes} {...props}>
+        {children}
+      </Slot>
+    );
+  return (
+    <button
+      {...props}
+      disabled={props.disabled || loading}
+      aria-busy={loading || props["aria-busy"]}
+      className={cn(classes, loading && "relative cursor-progress disabled:opacity-90")}
+    >
+      {loading ? (
+        <>
+          {/* 原文保留宽度及可访问名称，短按钮和图标按钮仅覆盖进度图标。 */}
+          <span className="inline-flex items-center gap-[inherit] opacity-0">{children}</span>
+          <span
+            aria-hidden
+            className="absolute inset-0 inline-flex items-center justify-center gap-1 whitespace-nowrap"
+          >
+            <Spinner />
+            {loadingLabel}
+          </span>
+        </>
+      ) : (
+        children
+      )}
+    </button>
+  );
 }
 
 export { buttonVariants };

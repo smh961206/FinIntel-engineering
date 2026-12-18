@@ -1,3 +1,4 @@
+import { InlineLoading } from "./ui/skeleton";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { api, isProblemError, writeHeaders, type ApiSchemas } from "../api/client";
 import { handoffStream } from "../api/handoffStream";
@@ -178,8 +179,10 @@ export function ManualArea({
     };
   }, [id, lease, csrf, stop, done]);
   return (
-    <div className="grid min-h-44 place-items-center bg-white p-3">
-      {frame && (
+    <div className="grid min-h-44 place-items-center bg-surface p-3">
+      {!frame ? (
+        <InlineLoading label="正在读取验证画面" />
+      ) : (
         <div
           className="max-w-full touch-none select-none"
           onPointerDownCapture={(e) => handlers().onPointerDown(e)}

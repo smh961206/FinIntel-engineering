@@ -22,7 +22,9 @@ import { isProblemError } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import { getHealth, getSnapshot, runtimeMode } from "../api/session";
 import { listTasks, type Task } from "../api/tasks";
-import { ErrorState, LoadingState } from "../components/states";
+import { RowSkeletons } from "../components/Loading";
+import { RefreshLine, Skeleton } from "../components/ui/skeleton";
+import { ErrorState, RefreshWarning } from "../components/states";
 import { TaskStatusBadge } from "../components/taskStatus";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -68,6 +70,7 @@ export function OverviewPage() {
         <Metric
           icon={Radio}
           label="正在直播"
+          loading={monitors.isPending}
           value={monitors.isSuccess ? monitors.data.filter((m) => m.state === "LIVE").length : "—"}
           tone="success"
           selected={monitorFilter === "LIVE"}
@@ -76,6 +79,7 @@ export function OverviewPage() {
         <Metric
           icon={CircleHelp}
           label="状态未知"
+          loading={monitors.isPending}
           value={
             monitors.isSuccess ? monitors.data.filter((m) => m.state === "UNKNOWN").length : "—"
           }
@@ -86,6 +90,7 @@ export function OverviewPage() {
         <Metric
           icon={Activity}
           label="活动任务"
+          loading={snapshotQuery.isPending}
           value={snapshotQuery.isSuccess ? snapshotQuery.data.active_tasks.length : "—"}
           selected={filter === "active"}
           onClick={() => setFilter(filter === "active" ? "recent" : "active")}
@@ -93,6 +98,7 @@ export function OverviewPage() {
         <Metric
           icon={CircleAlert}
           label="近期异常"
+          loading={tasksQuery.isPending}
           value={tasksQuery.isSuccess ? (failed?.length ?? "—") : "—"}
           tone={failed?.length ? "warning" : "neutral"}
           selected={filter === "failed"}
@@ -106,7 +112,8 @@ export function OverviewPage() {
           filter={monitorFilter}
           setFilter={setMonitorFilter}
         />
-        <section aria-label="任务动态" className="surface-panel min-w-0">
+        <section aria-label="任务动态" className="surface-panel relative min-w-0 overflow-hidden">
+          <RefreshLine active={source.isRefetching} />
           <PanelHeader
             icon={ListChecks}
             title="任务动态"
@@ -122,7 +129,7 @@ export function OverviewPage() {
             value={filter}
             onChange={setFilter}
           />
-          {source.isError ? (
+          {source.isError && !source.data ? (
             <ErrorState
               description={
                 isProblemError(source.error)
@@ -130,11 +137,13 @@ export function OverviewPage() {
                   : "暂时无法读取任务，请重试。"
               }
               onRetry={() => void source.refetch()}
+              retrying={source.isFetching}
             />
           ) : !source.data ? (
-            <LoadingState label="正在读取任务" />
+            <RowSkeletons label="正在读取任务" rows={4} />
           ) : (
             <>
+              <RefreshWarning query={source} label="任务" />
               <TaskList
                 key={filter}
                 items={
@@ -177,6 +186,7 @@ function Metric({
   icon: Icon,
   label,
   value,
+  loading,
   tone = "accent",
   selected,
   onClick,
@@ -184,6 +194,7 @@ function Metric({
   icon: LucideIcon;
   label: string;
   value: string | number;
+  loading: boolean;
   tone?: "success" | "warning" | "neutral" | "accent";
   selected: boolean;
   onClick: () => void;
@@ -203,7 +214,12 @@ function Metric({
           {label}
           <ChevronRight className="size-3 text-muted group-hover:text-accent" aria-hidden />
         </span>
-        <span className="text-lg font-semibold tabular-nums @lg:text-2xl">{value}</span>
+        <span
+          aria-busy={loading}
+          className="flex h-7 items-center text-lg font-semibold tabular-nums @lg:h-8 @lg:text-2xl"
+        >
+          {loading ? <Skeleton className="h-5 w-9" /> : value}
+        </span>
       </span>
       <span
         className={cn(
@@ -271,7 +287,7 @@ function TaskList({ items, empty }: { items: Task[]; empty: string }) {
                       className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-muted"
                     >
                       {percent === null ? (
-                        <span className="block h-full bg-accent/30 motion-safe:animate-pulse" />
+                        <span className="fi-track h-full" />
                       ) : (
                         <span
                           className="block h-full rounded-full bg-accent"

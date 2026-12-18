@@ -1,3 +1,4 @@
+import { InlineLoading } from "../../components/ui/skeleton";
 import { useState } from "react";
 import { gapLabel, offset as clock } from "./playbackTime";
 import { ChevronDown, ChevronUp, Film, SkipBack, SkipForward } from "lucide-react";
@@ -30,6 +31,7 @@ export function Playback({
     revision: 0,
   });
   const [position, setPosition] = useState(seek.ms);
+  const [buffering, setBuffering] = useState(false);
   const [outside, setOutside] = useState(false);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(start !== null);
@@ -56,6 +58,7 @@ export function Playback({
   function jump(ms: number, play = false) {
     onReview();
     setPosition(ms);
+    setBuffering(false);
     setOutside(false);
     setMessage("");
     setSeek((old) => ({ ms, play, revision: old.revision + 1 }));
@@ -77,6 +80,7 @@ export function Playback({
             const ms = currentEnd != null && position >= currentEnd ? currentEnd - 1 : position;
             setSeek((old) => ({ ...old, ms, play: false }));
           }
+          setBuffering(false);
           setOpen(!open);
         }}
       >
@@ -103,45 +107,62 @@ export function Playback({
       {open && (
         <div className="grid min-w-0 items-center gap-4 border-t border-border p-3 @[43rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @[43rem]:gap-6 @[43rem]:p-4">
           {current?.kind === "VIDEO" && current.segment_id && currentEnd != null && !outside ? (
-            <video
-              key={seek.revision}
-              aria-label="录像播放器"
-              className="aspect-video max-h-[35vh] w-full rounded-md bg-black"
-              controls
-              playsInline
-              preload="metadata"
-              src={`/api/v1/live-sessions/${encodeURIComponent(session_id)}/playback/${encodeURIComponent(current.segment_id)}`}
-              onPlay={onReview}
-              onLoadedMetadata={(event) => {
-                const video = event.currentTarget;
-                const offset = (seek.ms - current.start_ms) / 1000;
-                if (!Number.isFinite(video.duration) || offset >= video.duration) {
-                  setOutside(true);
-                  return;
+            <div className="relative">
+              {buffering && (
+                <InlineLoading
+                  label="正在缓冲"
+                  className="fi-refresh pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-surface/95 px-2 py-1 text-xs"
+                />
+              )}
+              <video
+                onWaiting={() => setBuffering(true)}
+                onSeeking={() => setBuffering(true)}
+                onSeeked={() => setBuffering(false)}
+                onPlaying={() => setBuffering(false)}
+                onCanPlay={() => setBuffering(false)}
+                onPause={() => setBuffering(false)}
+                key={seek.revision}
+                aria-label="录像播放器"
+                className="aspect-video max-h-[35vh] w-full rounded-md bg-black"
+                controls
+                playsInline
+                preload="metadata"
+                src={`/api/v1/live-sessions/${encodeURIComponent(session_id)}/playback/${encodeURIComponent(current.segment_id)}`}
+                onPlay={onReview}
+                onLoadedMetadata={(event) => {
+                  const video = event.currentTarget;
+                  const offset = (seek.ms - current.start_ms) / 1000;
+                  if (!Number.isFinite(video.duration) || offset >= video.duration) {
+                    setOutside(true);
+                    return;
+                  }
+                  video.currentTime = offset;
+                  if (seek.play)
+                    void video.play().catch(() => {
+                      if (video.isConnected) setMessage("请点击播放继续。");
+                    });
+                }}
+                onTimeUpdate={(event) =>
+                  setPosition(
+                    Math.min(
+                      currentEnd,
+                      current.start_ms + Math.round(event.currentTarget.currentTime * 1000),
+                    ),
+                  )
                 }
-                video.currentTime = offset;
-                if (seek.play)
-                  void video.play().catch(() => {
-                    if (video.isConnected) setMessage("请点击播放继续。");
-                  });
-              }}
-              onTimeUpdate={(event) =>
-                setPosition(
-                  Math.min(
-                    currentEnd,
-                    current.start_ms + Math.round(event.currentTarget.currentTime * 1000),
-                  ),
-                )
-              }
-              onError={() => setMessage("录像加载失败，请检查登录状态或文件是否可用。")}
-              onEnded={() => {
-                if (!right) {
-                  setMessage("已到录像末尾。");
-                  return;
-                }
-                jump(currentEnd, right.kind === "VIDEO" && right.start_ms === current.end_ms);
-              }}
-            />
+                onError={() => {
+                  setBuffering(false);
+                  setMessage("录像加载失败，请检查登录状态或文件是否可用。");
+                }}
+                onEnded={() => {
+                  if (!right) {
+                    setMessage("已到录像末尾。");
+                    return;
+                  }
+                  jump(currentEnd, right.kind === "VIDEO" && right.start_ms === current.end_ms);
+                }}
+              />
+            </div>
           ) : (
             <div className="rounded-md bg-surface-muted p-3" role="status">
               <p className="font-medium">

@@ -80,6 +80,106 @@
   --radius-dialog: 12px;
 }
 
+@keyframes fi-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+@layer components {
+  .fi-boot {
+    display: flex;
+    min-height: 100dvh;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    color: var(--fi-text-secondary);
+    font-size: 13px;
+  }
+
+  .fi-boot > span:first-child {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    border-radius: 11px;
+    background: var(--fi-accent);
+    color: var(--fi-accent-foreground);
+    font-size: 18px;
+    font-weight: 650;
+  }
+
+  .fi-boot strong {
+    color: var(--fi-text);
+    font-size: 21px;
+    letter-spacing: -0.025em;
+  }
+
+  .fi-boot .fi-track {
+    width: 152px;
+    height: 3px;
+    margin: 6px 0 2px;
+  }
+
+  .fi-track,
+  .fi-skeleton {
+    overflow: hidden;
+    background: color-mix(in srgb, var(--fi-border) 68%, var(--fi-surface));
+  }
+
+  .fi-track {
+    display: block;
+    border-radius: 999px;
+    background: var(--fi-accent-soft);
+  }
+
+  .fi-track::after,
+  .fi-skeleton::after {
+    content: "";
+    display: block;
+    height: 100%;
+    width: 36%;
+    border-radius: inherit;
+    background: var(--fi-accent);
+    transform: translateX(90%);
+  }
+
+  .fi-skeleton::after {
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--fi-surface) 70%, transparent),
+      transparent
+    );
+  }
+
+  .fi-refresh {
+    animation: fi-fade-in 160ms 600ms both;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .fi-track::after {
+      animation: fi-sweep 1.3s ease-in-out infinite;
+    }
+    .fi-skeleton::after {
+      animation: fi-sweep 1.65s 180ms ease-in-out infinite backwards;
+    }
+    .fi-boot {
+      animation: fi-fade-in 160ms 120ms both;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .fi-skeleton::after {
+      display: none;
+    }
+  }
+}
+
 @keyframes fi-fade-in {
   from {
     opacity: 0;

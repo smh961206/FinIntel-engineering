@@ -1,3 +1,4 @@
+import { Spinner, Skeleton } from "./ui/skeleton";
 import { ServiceDetails } from "./ServiceDetails";
 import { sseLabels } from "../sse/labels";
 import { useQuery } from "@tanstack/react-query";
@@ -434,11 +435,15 @@ function StatusBar({
 }) {
   const { session } = useSession();
   const sse = useSseCoordinator();
-  const snapshot = useQuery<Snapshot>({
+  const snapshotQuery = useQuery<Snapshot>({
     queryKey: queryKeys.snapshot,
     queryFn: ({ signal }) => getSnapshot(signal),
     enabled: false,
-  }).data;
+  });
+  const snapshot = snapshotQuery.data;
+  const connecting = ["initializing", "connecting", "reconnecting", "resetting"].includes(
+    sse.status,
+  );
   const serviceLabel =
     healthState === "ok"
       ? "本地服务正常"
@@ -455,12 +460,21 @@ function StatusBar({
 
   return (
     <footer className="flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-border bg-surface px-3 text-xs text-secondary sm:gap-4 sm:px-4">
-      <ServiceDetails label={serviceLabel} health={health} budget={snapshot?.budget} />
+      <ServiceDetails
+        pending={healthState === "pending"}
+        label={serviceLabel}
+        health={health}
+        budget={snapshot?.budget}
+      />
       <span className="inline-flex shrink-0 items-center gap-1.5">
-        <Connection
-          aria-hidden
-          className={cn("size-4", online ? "text-success" : "text-warning")}
-        />
+        {connecting ? (
+          <Spinner className="text-accent" />
+        ) : (
+          <Connection
+            aria-hidden
+            className={cn("size-4", online ? "text-success" : "text-warning")}
+          />
+        )}
         {realtimeLabel}
       </span>
       <div className="hidden items-center gap-4 border-l border-border pl-4 sm:flex">
@@ -468,14 +482,24 @@ function StatusBar({
           <ListChecks aria-hidden className="size-4 text-muted" />
           任务{" "}
           <span className="font-medium tabular-nums text-ink">
-            {snapshot?.active_tasks.length ?? "不可用"}
+            {snapshotQuery.isLoading ? (
+              <Skeleton className="w-6" />
+            ) : (
+              (snapshot?.active_tasks.length ?? "不可用")
+            )}
           </span>
         </span>
         <span className="hidden items-center gap-1.5 md:inline-flex">
           <WalletCards aria-hidden className="size-4 text-muted" />
           预算{" "}
           <span className="font-medium text-ink">
-            {snapshot?.budget.revision === 0 ? "未配置" : (snapshot?.budget.currency ?? "不可用")}
+            {snapshotQuery.isLoading ? (
+              <Skeleton className="w-10" />
+            ) : snapshot?.budget.revision === 0 ? (
+              "未配置"
+            ) : (
+              (snapshot?.budget.currency ?? "不可用")
+            )}
           </span>
         </span>
         <span className="hidden items-center gap-1.5 lg:inline-flex">
@@ -646,9 +670,8 @@ function ShellContent() {
               variant="ghost"
               size="iconCompact"
               aria-label={logoutPending ? "正在注销" : "注销"}
-              aria-busy={logoutPending}
+              loading={logoutPending}
               title={`注销 ${session?.authenticated ? "当前会话" : ""}`}
-              disabled={logoutPending}
               onClick={() => void logout().catch(() => undefined)}
             >
               <LogOut aria-hidden="true" />

@@ -25,6 +25,7 @@ import { Input } from "../components/ui/input";
 import { newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { accountIdentifier, platform, root, validProfileUrl } from "./creatorConfig";
+import { InlineLoading } from "../components/ui/skeleton";
 import { Failure } from "./creatorUi";
 
 type Target = {
@@ -165,7 +166,7 @@ export function ManagementAction({
               )}
             </label>
           ) : credentials.isPending ? (
-            <p>正在检查平台授权…</p>
+            <InlineLoading label="正在检查平台授权" />
           ) : (
             <Button
               onClick={() => {
@@ -189,24 +190,20 @@ export function ManagementAction({
           </Button>
           <Button
             variant={replace ? "primary" : "danger"}
-            disabled={pending || disabled || (replace && (!valid || !ready))}
+            loading={pending}
+            loadingLabel={target?.recording ? "处理中" : replace ? "核验中" : "删除中"}
+            disabled={disabled || (replace && (!valid || !ready))}
             onClick={() => {
               if (target) change.mutate(target);
             }}
           >
             {target?.recording
-              ? pending
-                ? "处理中…"
-                : replace
-                  ? "停录并核验换绑"
-                  : "停止录制并删除"
-              : pending
-                ? replace
-                  ? "核验中…"
-                  : "删除中…"
-                : replace
-                  ? "核验并更换"
-                  : "确认删除"}
+              ? replace
+                ? "停录并核验换绑"
+                : "停止录制并删除"
+              : replace
+                ? "核验并更换"
+                : "确认删除"}
           </Button>
         </div>
       </DialogContent>

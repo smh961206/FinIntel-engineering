@@ -25,14 +25,24 @@ import { PanelHeader } from "../components/PanelHeader";
 import { Input } from "../components/ui/input";
 import { platform } from "./creatorConfig";
 import { SessionInfo, SessionBadge, SessionColumns } from "./live/SessionInfo";
-import { EmptyState, ErrorState, LoadingState } from "../components/states";
+import { RowSkeletons, DetailSkeleton } from "../components/Loading";
+import { RefreshLine } from "../components/ui/skeleton";
+import { EmptyState, ErrorState } from "../components/states";
 import { Button } from "../components/ui/button";
 
 import { cn } from "../lib/utils";
 import { LiveWorkbench } from "./live/LiveWorkbench";
 
 type Session = ApiSchemas["LiveSession"];
-function Failure({ name, retry }: { name: string; retry: () => void }) {
+function Failure({
+  name,
+  retry,
+  retrying,
+}: {
+  name: string;
+  retry: () => void;
+  retrying: boolean;
+}) {
   return (
     <div
       role="alert"
@@ -40,7 +50,7 @@ function Failure({ name, retry }: { name: string; retry: () => void }) {
     >
       <CircleAlert aria-hidden className="size-4" />
       {name}读取失败
-      <Button variant="ghost" size="compact" onClick={retry}>
+      <Button variant="ghost" size="compact" loading={retrying} onClick={retry}>
         重试{name}
       </Button>
     </div>
@@ -67,9 +77,9 @@ function StopRecording({ session }: { session: Session }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="compact" disabled={stop.isPending}>
+        <Button size="compact" loading={stop.isPending} loadingLabel="封存中">
           <Square aria-hidden className="text-danger" />
-          {stop.isPending ? "正在封存…" : "停止本场录制"}
+          停止本场录制
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-md">
@@ -86,8 +96,13 @@ function StopRecording({ session }: { session: Session }) {
           <DialogClose asChild>
             <Button disabled={stop.isPending}>取消</Button>
           </DialogClose>
-          <Button variant="danger" disabled={stop.isPending} onClick={() => stop.mutate()}>
-            {stop.isPending ? "正在封存…" : "确认停录"}
+          <Button
+            variant="danger"
+            loading={stop.isPending}
+            loadingLabel="封存中"
+            onClick={() => stop.mutate()}
+          >
+            确认停录
           </Button>
         </div>
       </DialogContent>
@@ -118,6 +133,7 @@ function Documents({ session }: { session: Session }) {
       {transcript.isError && (
         <Failure
           name="逐字稿"
+          retrying={transcript.isFetching}
           retry={() =>
             void (transcript.isFetchNextPageError
               ? transcript.fetchNextPage()
@@ -125,10 +141,26 @@ function Documents({ session }: { session: Session }) {
           }
         />
       )}
-      {timeline.isError && <Failure name="时间轴" retry={() => void timeline.refetch()} />}
-      {(transcript.isPending || timeline.isPending) && <p role="status">正在读取直播资料…</p>}
-      {playback.isError && <Failure name="录像索引" retry={() => void playback.refetch()} />}
-      {(transcript.data || timeline.data || playback.data) && (
+      {timeline.isError && (
+        <Failure
+          name="时间轴"
+          retrying={timeline.isFetching}
+          retry={() => void timeline.refetch()}
+        />
+      )}
+      {playback.isError && (
+        <Failure
+          name="录像索引"
+          retrying={playback.isFetching}
+          retry={() => void playback.refetch()}
+        />
+      )}
+      {(transcript.data ||
+        timeline.data ||
+        playback.data ||
+        transcript.isPending ||
+        timeline.isPending ||
+        playback.isPending) && (
         <LiveWorkbench
           key={session.id}
           session={session}
@@ -136,11 +168,17 @@ function Documents({ session }: { session: Session }) {
           segments={rows}
           timeline={timeline.data}
           hasMore={transcript.hasNextPage}
+          loading={{
+            transcript: transcript.isPending,
+            timeline: timeline.isPending,
+            playback: playback.isPending,
+          }}
           ready={transcript.isSuccess && timeline.isSuccess && playback.isSuccess}
           pagination={{
             cursor: transcript.data?.pages.at(-1)?.next_cursor ?? null,
             count: transcript.data?.pages.length ?? 0,
             busy: transcript.isFetching,
+            loadingMore: transcript.isFetchingNextPage,
             failed: transcript.isError,
             load: () => void transcript.fetchNextPage({ cancelRefetch: false }),
           }}
@@ -177,11 +215,14 @@ function Detail({ id }: { id: string }) {
         status={session && <SessionBadge state={session.session_state} />}
         actions={session && <StopRecording key={session.id} session={session} />}
       />
-      {detail.isPending && <LoadingState />}
-      {detail.isError && <Failure name="直播会话" retry={() => void detail.refetch()} />}
+      {detail.isPending && <DetailSkeleton layout="live" label="正在读取直播详情" />}
+      {detail.isError && (
+        <Failure name="直播会话" retrying={detail.isFetching} retry={() => void detail.refetch()} />
+      )}
       {detail.data && (
         <>
-          <div className="@container surface-panel p-4">
+          <div className="@container surface-panel relative overflow-hidden p-4">
+            <RefreshLine active={detail.isRefetching} />
             <SessionInfo session={detail.data} name={name} detail />
           </div>
           {detail.data.recording_state === "PERMISSION_REVIEW" && detail.data.recorded_ms === 0 ? (
@@ -301,8 +342,9 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
             ref={records}
             tabIndex={-1}
             aria-label="直播记录"
-            className="@container surface-panel min-w-0 scroll-mt-4"
+            className="@container surface-panel relative min-w-0 scroll-mt-4"
           >
+            <RefreshLine active={list.isRefetching} />
             <PanelHeader
               icon={History}
               title="直播记录"
@@ -360,11 +402,26 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                 </button>
               </div>
             )}
-            {list.isPending && <LoadingState label="正在读取直播记录" />}
-            {list.isError && !list.isFetchNextPageError && (
+            {list.isPending && (
+              <div className="mt-3 divide-y divide-border border-t border-border">
+                <SessionColumns />
+                <RowSkeletons label="正在读取直播记录" layout="live" />
+              </div>
+            )}
+            {list.isRefetchError && (
+              <div className="p-3">
+                <Failure
+                  name="直播记录"
+                  retrying={list.isFetching}
+                  retry={() => void list.refetch()}
+                />
+              </div>
+            )}
+            {list.isError && !list.data && (
               <ErrorState
                 description="暂时无法读取会话，请检查服务连接。"
                 onRetry={() => void list.refetch()}
+                retrying={list.isFetching}
               />
             )}
             {list.isSuccess && !rows.length && (
@@ -402,7 +459,11 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
             )}
             {list.isFetchNextPageError && (
               <div className="p-3">
-                <Failure name="更多直播记录" retry={() => void list.fetchNextPage()} />
+                <Failure
+                  name="更多直播记录"
+                  retrying={list.isFetching}
+                  retry={() => void list.fetchNextPage()}
+                />
               </div>
             )}
             {list.hasNextPage && !list.isFetchNextPageError && (
@@ -410,9 +471,11 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                 <Button
                   size="compact"
                   disabled={list.isFetching}
+                  loading={list.isFetchingNextPage}
+                  loadingLabel="加载中"
                   onClick={() => void list.fetchNextPage()}
                 >
-                  {list.isFetchingNextPage ? "正在加载…" : "加载更多会话"}
+                  加载更多会话
                 </Button>
               </div>
             )}

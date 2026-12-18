@@ -21,7 +21,9 @@ import {
   type FakeAITaskWrite,
   type Task,
 } from "../api/tasks";
-import { ErrorState, ForbiddenState, LoadingState, TableLoadingState } from "../components/states";
+import { RowSkeletons, DetailSkeleton } from "../components/Loading";
+import { RefreshLine } from "../components/ui/skeleton";
+import { ErrorState, ForbiddenState, RefreshWarning } from "../components/states";
 import { taskStateLabels, TaskStatusBadge, terminalTaskStates } from "../components/taskStatus";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -152,11 +154,12 @@ function TaskListPage() {
           <>
             <Button
               variant="secondary"
-              disabled={createMutation.isPending}
+              loading={createMutation.isPending}
+              loadingLabel="创建中"
               onClick={() => createMutation.mutate()}
             >
               <Play aria-hidden="true" />
-              {createMutation.isPending ? "正在创建…" : "创建 Fake 任务"}
+              创建 Fake 任务
             </Button>
             <Select
               aria-label="Fake AI 场景"
@@ -169,11 +172,12 @@ function TaskListPage() {
             </Select>
             <Button
               variant="primary"
-              disabled={createAIMutation.isPending}
+              loading={createAIMutation.isPending}
+              loadingLabel="排队中"
               onClick={() => createAIMutation.mutate()}
             >
               <Play aria-hidden="true" />
-              {createAIMutation.isPending ? "Agent 排队中…" : "运行 Fake AI Agent"}
+              运行 Fake AI Agent
             </Button>
           </>
         ) : null}
@@ -188,9 +192,10 @@ function TaskListPage() {
         </div>
       ) : null}
 
-      <section className="surface-panel overflow-hidden">
+      <section className="surface-panel relative overflow-hidden">
+        <RefreshLine active={tasksQuery.isRefetching} />
         <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5">
-          <span className="sr-only" aria-live="polite">
+          <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             {matches.length}
             {tasksQuery.hasNextPage && !query ? "+" : ""}项
           </span>
@@ -253,8 +258,17 @@ function TaskListPage() {
           </div>
         </div>
         {tasksQuery.isPending ? (
-          <TableLoadingState />
-        ) : tasksQuery.error ? (
+          <>
+            <TaskColumns />
+            <RowSkeletons
+              label="正在加载任务"
+              layout="tasks"
+              rows={5}
+              className="border-t border-border"
+            />
+          </>
+        ) : tasksQuery.error &&
+          (!tasksQuery.data || (isProblemError(tasksQuery.error) && tasksQuery.error.forbidden)) ? (
           isProblemError(tasksQuery.error) && tasksQuery.error.forbidden ? (
             <ForbiddenState description={problemText(tasksQuery.error)} />
           ) : (
@@ -262,10 +276,12 @@ function TaskListPage() {
               title="任务列表加载失败"
               description={problemText(tasksQuery.error)}
               onRetry={() => void tasksQuery.refetch()}
+              retrying={tasksQuery.isFetching}
             />
           )
         ) : (
           <>
+            <RefreshWarning query={tasksQuery} label="任务" />
             {matches.length > 0 && <TaskColumns />}
             <div className="divide-y divide-border border-t border-border">
               {matches.map((task) => (
@@ -291,13 +307,20 @@ function TaskListPage() {
                 <span>
                   已加载 {uniqueItems.length} 项{query ? "，在已加载任务中搜索" : ""}
                 </span>
+                {tasksQuery.isFetchNextPageError && (
+                  <span role="alert" className="text-danger">
+                    更多任务加载失败
+                  </span>
+                )}
                 {tasksQuery.hasNextPage && (
                   <Button
                     size="compact"
                     disabled={tasksQuery.isFetching}
+                    loading={tasksQuery.isFetchingNextPage}
+                    loadingLabel="加载中"
                     onClick={() => void tasksQuery.fetchNextPage()}
                   >
-                    {tasksQuery.isFetchingNextPage ? "正在加载…" : "加载更多"}
+                    {tasksQuery.isFetchNextPageError ? "重试加载" : "加载更多"}
                   </Button>
                 )}
               </div>
@@ -350,20 +373,25 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     },
   });
 
-  if (taskQuery.isPending || taskQuery.error !== null) {
+  if (
+    !taskQuery.data ||
+    (isProblemError(taskQuery.error) &&
+      (taskQuery.error.status === 404 || taskQuery.error.forbidden))
+  ) {
     if (isProblemError(taskQuery.error) && taskQuery.error.status === 404) {
       return <DetailNotFound backTo="/tasks" />;
     }
     return (
-      <div className="space-y-3">
+      <div className="@container space-y-5">
         <DetailBackLink to="/tasks" />
         {taskQuery.isPending ? (
-          <LoadingState label="正在加载任务详情" />
+          <DetailSkeleton layout="task" label="正在加载任务详情" />
         ) : (
           <ErrorState
             title="任务详情加载失败"
             description={problemText(taskQuery.error)}
             onRetry={() => void taskQuery.refetch()}
+            retrying={taskQuery.isFetching}
           />
         )}
       </div>
@@ -375,10 +403,11 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   const paused = task.control === "paused" || task.control === "pause_requested";
   const cancelling = task.control === "cancel_requested";
   const compact = "@max-[32rem]:size-8 @max-[32rem]:px-0";
-  const blocked = action.isPending || (!terminal && (!task.cancel_allowed || cancelling));
+  const blocked =
+    taskQuery.isError || action.isPending || (!terminal && (!task.cancel_allowed || cancelling));
   const confirmLabel = terminal ? "重跑" : "取消";
   return (
-    <div className="@container space-y-5" data-testid="task-detail-page">
+    <div className="@container relative space-y-5" data-testid="task-detail-page">
       <DetailPageHeader
         backTo="/tasks"
         title="任务详情"
@@ -393,7 +422,11 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
             {!terminal && !cancelling && (
               <Button
                 className={compact}
-                disabled={action.isPending}
+                disabled={taskQuery.isError || action.isPending}
+                loading={
+                  action.isPending &&
+                  (action.variables === "pause" || action.variables === "resume")
+                }
                 title={paused ? "恢复" : "暂停"}
                 onClick={() => action.mutate(paused ? "resume" : "pause")}
               >
@@ -405,6 +438,10 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
               <DialogTrigger asChild>
                 <Button
                   title={confirmLabel}
+                  loading={
+                    action.isPending &&
+                    (action.variables === "cancel" || action.variables === "rerun")
+                  }
                   variant={terminal ? "primary" : "danger"}
                   disabled={blocked}
                   className={compact}
@@ -445,10 +482,11 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
       >
         <TaskIdentifier id={task.id} />
       </DetailPageHeader>
+      <RefreshWarning query={taskQuery} label="任务详情" />
       {action.isPending && (
-        <p role="status" className="text-sm text-secondary">
+        <span role="status" className="sr-only">
           正在提交操作并更新任务状态…
-        </p>
+        </span>
       )}
       {action.isError && (
         <p
@@ -458,7 +496,10 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           操作失败：{problemText(action.error)}
         </p>
       )}
-      <TaskSummary task={task} />
+      <div className="relative">
+        <RefreshLine active={action.isPending || taskQuery.isRefetching} />
+        <TaskSummary task={task} />
+      </div>
       <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)]">
         <ExecutionHistory taskId={task.id} />
         <TaskInfo task={task} />

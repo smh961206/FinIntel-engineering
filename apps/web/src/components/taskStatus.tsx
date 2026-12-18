@@ -53,7 +53,10 @@ export function TaskStatusBadge({ state }: { state: Task["state"] }) {
         state === "RUNNING" && "border-accent/30 text-accent",
       )}
     >
-      <Icon aria-hidden="true" className={cn("size-3", state === "RUNNING" && "animate-spin")} />
+      <Icon
+        aria-hidden="true"
+        className={cn("size-3", state === "RUNNING" && "motion-safe:animate-spin")}
+      />
       {taskStateLabels[state]}
     </Badge>
   );

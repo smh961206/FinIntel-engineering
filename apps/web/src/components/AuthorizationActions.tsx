@@ -1,3 +1,4 @@
+import { Spinner } from "./ui/skeleton";
 import { Clock3, ShieldCheck } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -181,11 +182,17 @@ function ScanPanel({
   return (
     <AuthorizationScanView seconds={seconds}>
       {scanned ? (
-        "已扫码，正在复验"
+        <span className="inline-flex items-center gap-2">
+          <Spinner className="text-accent" />
+          已扫码，正在复验
+        </span>
       ) : image ? (
         <img className="mx-auto size-40" src={image} alt="平台授权二维码" />
       ) : (
-        "正在获取二维码…"
+        <span className="mx-auto flex size-40 flex-col items-center justify-center gap-2 rounded-lg bg-surface-muted">
+          <Spinner className="size-5 text-accent" />
+          正在获取二维码…
+        </span>
       )}
     </AuthorizationScanView>
   );
@@ -303,13 +310,23 @@ export function AuthorizationActions({ credential }: { credential: Credential })
         </p>
       ) : null}
       <fieldset disabled={action.isPending} className="mt-3 flex flex-wrap gap-2">
-        {scan ? (
-          <Button size="compact" onClick={() => action.mutate("cancel")}>
+        {scan || (action.isPending && action.variables === "cancel") ? (
+          <Button
+            size="compact"
+            loading={action.isPending && action.variables === "cancel"}
+            loadingLabel="取消中"
+            onClick={() => action.mutate("cancel")}
+          >
             取消扫码
           </Button>
         ) : confirm ? (
           <>
-            <Button size="compact" onClick={() => action.mutate("revoke")}>
+            <Button
+              size="compact"
+              loading={action.isPending && action.variables === "revoke"}
+              loadingLabel="撤销中"
+              onClick={() => action.mutate("revoke")}
+            >
               确认撤销本地授权
             </Button>
             <Button size="compact" onClick={() => setConfirm(false)}>
@@ -318,12 +335,22 @@ export function AuthorizationActions({ credential }: { credential: Credential })
           </>
         ) : (
           <>
-            <Button size="compact" onClick={() => action.mutate("check")}>
+            <Button
+              size="compact"
+              loading={action.isPending && action.variables === "check"}
+              loadingLabel="请求中"
+              onClick={() => action.mutate("check")}
+            >
               {credential.requires_scan ? "扫码授权" : "检查连接"}
             </Button>
             {credential.reusable ? (
               <>
-                <Button size="compact" onClick={() => action.mutate("reauthorize")}>
+                <Button
+                  size="compact"
+                  loading={action.isPending && action.variables === "reauthorize"}
+                  loadingLabel="请求中"
+                  onClick={() => action.mutate("reauthorize")}
+                >
                   重新授权
                 </Button>
                 <Button size="compact" onClick={() => setConfirm(true)}>

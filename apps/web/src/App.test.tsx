@@ -414,6 +414,57 @@ describe("application shell", () => {
     });
   });
 
+  it("会话建立前只显示启动状态，认证中锁定表单，失败后可继续编辑", async () => {
+    const user = userEvent.setup();
+    let releaseSession!: () => void;
+    const sessionGate = new Promise<void>((resolve) => {
+      releaseSession = resolve;
+    });
+    let releaseLogin!: () => void;
+    const loginGate = new Promise<void>((resolve) => {
+      releaseLogin = resolve;
+    });
+    let requests = 0;
+    server.use(
+      http.get("*/api/v1/session", async () => {
+        await sessionGate;
+        return HttpResponse.json({
+          ...sessionFixture,
+          authenticated: false,
+          password_required: true,
+        });
+      }),
+      http.post("*/api/v1/session/login", async () => {
+        requests++;
+        await loginGate;
+        return HttpResponse.json(
+          { title: "请重试", status: 400, code: "BAD_REQUEST" },
+          { status: 400 },
+        );
+      }),
+    );
+    render(<App />);
+    expect(screen.getByRole("status")).toHaveTextContent("正在连接本地 FinIntel 服务");
+    expect(screen.queryByRole("navigation")).toBeNull();
+    releaseSession();
+    const password = await screen.findByLabelText("本地密码");
+    await user.type(password, "offline-fixture");
+    const enter = screen.getByRole("button", { name: "进入 FinIntel" });
+    try {
+      await user.click(enter);
+      expect(enter).toBeDisabled();
+      expect(enter).toHaveAttribute("aria-busy", "true");
+      expect(password).toBeDisabled();
+      enter.click();
+    } finally {
+      releaseLogin();
+    }
+    expect(await screen.findByRole("alert")).toHaveTextContent("登录失败");
+    expect(requests).toBe(1);
+    expect(enter).toBeEnabled();
+    expect(password).toBeEnabled();
+  });
+
   it("does not request platform authorization before local health is ready", async () => {
     let credentialRequests = 0;
     let releaseHealth: () => void = () => undefined;

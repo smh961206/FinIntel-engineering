@@ -1,5 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
+import { RowSkeletons } from "../components/Loading";
+import { RefreshLine } from "../components/ui/skeleton";
 import { PanelHeader } from "../components/PanelHeader";
 import { ChevronDown, Clock3, CircleAlert, ListFilter, Radio } from "lucide-react";
 import { listCreators } from "../api/creators";
@@ -195,7 +197,8 @@ export function LiveMonitors({
   const [expanded, setExpanded] = useState(false);
   const limit = overview ? 5 : 6;
   return (
-    <section className="@container surface-panel min-w-0" aria-label="直播监控">
+    <section className="@container surface-panel relative min-w-0" aria-label="直播监控">
+      <RefreshLine active={!collapsed && query.isRefetching} />
       <PanelHeader
         icon={Radio}
         title="直播监控"
@@ -236,18 +239,21 @@ export function LiveMonitors({
           setExpanded(false);
         }}
       />
-      {collapsed ? null : query.isPending ? (
-        <p role="status" className="p-4 text-sm text-muted">
-          正在读取直播监控…
-        </p>
-      ) : query.isError ? (
+      {!collapsed && query.isPending && (
+        <RowSkeletons
+          label="正在读取直播监控"
+          className={overview ? "mt-1" : "mt-3 border-t border-border [&>div]:min-h-20"}
+        />
+      )}
+      {!collapsed && query.isError && (
         <div role="alert" className="flex flex-wrap items-center gap-2 p-4 text-sm text-danger">
-          暂时无法读取直播监控
-          <Button size="compact" onClick={() => void query.refetch()}>
+          {query.data ? "刷新失败，以下为上次监控结果" : "暂时无法读取直播监控"}
+          <Button size="compact" loading={query.isFetching} onClick={() => void query.refetch()}>
             重试
           </Button>
         </div>
-      ) : !rows.length ? (
+      )}
+      {collapsed || !query.data ? null : !rows.length ? (
         <p className="p-5 text-sm text-secondary">
           尚未开启直播监控，前往{" "}
           <Link className="text-accent hover:underline" to="/creators">

@@ -53,6 +53,61 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   expect(list.getByLabelText("状态筛选")).toHaveValue("");
 });
 
+it("翻页等待时禁用重复请求，失败后保留已有任务并原地重试", async () => {
+  const user = userEvent.setup();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let requests = 0;
+  server.use(
+    http.get("*/api/v1/tasks", async ({ request }) => {
+      if (!new URL(request.url).searchParams.has("cursor"))
+        return HttpResponse.json({ items: [taskFixture], next_cursor: "more" });
+      requests++;
+      await gate;
+      if (requests === 1)
+        return HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "暂不可用",
+            status: 400,
+            code: "BAD_REQUEST",
+            retryable: false,
+            request_id: "page",
+          },
+          { status: 400 },
+        );
+      return HttpResponse.json({
+        items: [{ ...taskFixture, id: "added", kind: "douyin.live" }],
+        next_cursor: null,
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  const more = await list.findByRole("button", { name: "加载更多" });
+  const first = list.getByRole("link", { name: /运行时模拟任务/ });
+  try {
+    await user.click(more);
+    await waitFor(() => expect(more).toHaveAttribute("aria-busy", "true"));
+    expect(more).toBeDisabled();
+    more.click();
+    expect(first).toBeVisible();
+    expect(list.queryByRole("status", { name: "正在加载任务" })).toBeNull();
+  } finally {
+    release();
+  }
+  const retry = await list.findByRole("button", { name: "重试加载" });
+  expect(requests).toBe(1);
+  expect(first).toBeVisible();
+  await user.click(retry);
+  expect(await list.findByRole("link", { name: /douyin.live/ })).toBeVisible();
+  expect(first).toBeVisible();
+  expect(requests).toBe(2);
+});
+
 it.each(["runtime.fake", "notdouyin.live", "bilibili.douyin.sync"])("不为 %s 推断平台", (kind) => {
   expect(taskPlatform(kind)).toBeNull();
 });

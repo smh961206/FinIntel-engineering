@@ -12,7 +12,15 @@ import { Badge } from "../components/ui/badge";
 import { platform } from "./creatorConfig";
 import { cn } from "../lib/utils";
 
-export function Failure({ error, reload }: { error: unknown; reload?: () => void }) {
+export function Failure({
+  error,
+  reload,
+  retrying = false,
+}: {
+  error: unknown;
+  reload?: () => void;
+  retrying?: boolean;
+}) {
   if (!error) return null;
   const message =
     isProblemError(error) || error instanceof RecordingStopError
@@ -22,7 +30,7 @@ export function Failure({ error, reload }: { error: unknown; reload?: () => void
     <div role="alert" className="flex items-center gap-3 text-sm text-danger">
       {message}
       {reload ? (
-        <Button size="compact" onClick={reload}>
+        <Button size="compact" loading={retrying} onClick={reload}>
           重新加载
         </Button>
       ) : null}

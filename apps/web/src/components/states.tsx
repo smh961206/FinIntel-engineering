@@ -1,37 +1,6 @@
-import {
-  AlertTriangle,
-  Ban,
-  CircleSlash2,
-  Inbox,
-  LoaderCircle,
-  RefreshCw,
-  Wrench,
-} from "lucide-react";
+import { AlertTriangle, Ban, CircleSlash2, Inbox, RefreshCw, Wrench } from "lucide-react";
 
 import { Button } from "./ui/button";
-import { Skeleton } from "./ui/skeleton";
-
-export function LoadingState({ label = "正在加载" }: { label?: string }) {
-  return (
-    <div
-      role="status"
-      className="surface-panel flex min-h-40 flex-col items-center justify-center gap-3 p-6 text-secondary"
-    >
-      <LoaderCircle aria-hidden="true" className="size-5 animate-spin text-accent" />
-      <span>{label}</span>
-    </div>
-  );
-}
-
-export function TableLoadingState() {
-  return (
-    <div role="status" aria-label="正在加载任务" className="space-y-2 p-4">
-      {Array.from({ length: 6 }, (_, index) => (
-        <Skeleton key={index} className="h-10 w-full" />
-      ))}
-    </div>
-  );
-}
 
 export function EmptyState({
   title,
@@ -58,10 +27,12 @@ export function ErrorState({
   title = "加载失败",
   description,
   onRetry,
+  retrying,
 }: {
   title?: string;
   description: string;
   onRetry?: () => void;
+  retrying?: boolean;
 }) {
   return (
     <div
@@ -74,11 +45,29 @@ export function ErrorState({
         <p className="mt-1 max-w-lg text-sm text-secondary">{description}</p>
       </div>
       {onRetry !== undefined ? (
-        <Button onClick={onRetry}>
+        <Button onClick={onRetry} loading={!!retrying}>
           <RefreshCw aria-hidden="true" />
           重试
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+export function RefreshWarning({
+  label,
+  query,
+}: {
+  label: string;
+  query: { isRefetchError: boolean; isFetching: boolean; refetch: () => Promise<unknown> };
+}) {
+  if (!query.isRefetchError) return null;
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs text-warning">
+      刷新失败，当前显示上次读取的{label}
+      <Button size="compact" loading={query.isFetching} onClick={() => void query.refetch()}>
+        重试
+      </Button>
     </div>
   );
 }

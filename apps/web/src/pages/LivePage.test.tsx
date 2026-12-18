@@ -71,6 +71,44 @@ const missing = () =>
     { status: 404 },
   );
 
+it("直播资料各自加载，慢请求不误报空态且已到达的逐字稿可阅读", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    detail,
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", async () => {
+      await gate;
+      return HttpResponse.json(timeline);
+    }),
+    http.get(directory + "/" + session.id + "/playback", async () => {
+      await gate;
+      return HttpResponse.json({ session_id: session.id, items: [] });
+    }),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  try {
+    expect(await screen.findByText(first.text)).toBeVisible();
+    expect(screen.getByRole("status", { name: "正在读取时间轴" })).toBeInTheDocument();
+    expect(screen.getByText("正在读取录像索引")).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        /暂无主题|时间轴数据不可用|缺口信息不可用|录像索引不可用|暂无可回看的内容/,
+      ),
+    ).toBeNull();
+  } finally {
+    release();
+  }
+  expect(await screen.findByText("本周回顾")).toBeVisible();
+  expect(await screen.findByText("暂无已封存录像")).toBeVisible();
+  expect(screen.getByText(first.text)).toBeVisible();
+});
+
 it("会话翻页后进入详情，时间轴失败仍能读稿，单独重试后可定位", async () => {
   const user = userEvent.setup();
   let ready = false;

@@ -1,14 +1,8 @@
 import { usePlatformAuthPanel } from "./platformAuthContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ChevronDown,
-  ChevronUp,
-  LoaderCircle,
-  QrCode,
-  RefreshCw,
-  ShieldAlert,
-  ShieldCheck,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, QrCode, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Spinner } from "./ui/skeleton";
+import { RowSkeletons } from "./Loading";
 import { Fragment } from "react";
 
 import {
@@ -217,8 +211,14 @@ export function PlatformAuthStatus({
     refetchInterval: fakeMode ? false : 15_000,
   });
   const mutation = useMutation({
-    mutationFn: ({ platform, state }: { platform: CredentialPlatform; state: CredentialState }) =>
-      updateFakeCredential(platform, state, csrfToken),
+    mutationFn: ({
+      platform,
+      state,
+    }: {
+      platform: CredentialPlatform;
+      state: CredentialState;
+      source: "scan" | "select" | "check";
+    }) => updateFakeCredential(platform, state, csrfToken),
     onSuccess: (updated) => {
       queryClient.setQueryData<CredentialPage>(queryKeys.credentials, (current) =>
         current === undefined
@@ -266,7 +266,7 @@ export function PlatformAuthStatus({
       >
         {fakeMode ? <span className="text-warning">模拟</span> : null}
         {!serviceReady || loading ? (
-          <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-muted" />
+          <Spinner className="text-accent" />
         ) : needsAttention ? (
           <ShieldAlert aria-hidden="true" className="size-4 text-warning sm:hidden" />
         ) : (
@@ -348,10 +348,7 @@ export function PlatformAuthStatus({
                   role="status"
                   className="flex items-start gap-3 rounded-[8px] border border-border bg-surface-muted p-4 text-sm text-secondary"
                 >
-                  <LoaderCircle
-                    aria-hidden="true"
-                    className="mt-0.5 size-4 shrink-0 animate-spin"
-                  />
+                  <Spinner className="mt-0.5 text-accent" />
                   <div>
                     <p className="font-medium text-ink">等待本地服务连接</p>
                     <p className="mt-1 text-xs">
@@ -372,9 +369,7 @@ export function PlatformAuthStatus({
               ) : null}
 
               {serviceReady && loading ? (
-                <div role="status" className="py-12 text-center text-sm text-secondary">
-                  本地服务已连接，正在读取平台授权状态…
-                </div>
+                <RowSkeletons rows={2} label="本地服务已连接，正在读取平台授权状态" />
               ) : null}
 
               {failed ? (
@@ -387,6 +382,7 @@ export function PlatformAuthStatus({
                     type="button"
                     size="compact"
                     className="mt-3"
+                    loading={credentialsQuery.isFetching}
                     onClick={() => void credentialsQuery.refetch()}
                   >
                     <RefreshCw aria-hidden="true" />
@@ -497,13 +493,13 @@ export function PlatformAuthStatus({
                                 className="mt-3"
                                 aria-label={`模拟 ${platformName} 扫码成功`}
                                 disabled={mutation.isPending}
-                                onClick={() => mutation.mutate({ platform, state: "valid" })}
+                                loading={platformBusy && mutation.variables.source === "scan"}
+                                loadingLabel="确认中"
+                                onClick={() =>
+                                  mutation.mutate({ platform, state: "valid", source: "scan" })
+                                }
                               >
-                                {platformBusy ? (
-                                  <LoaderCircle aria-hidden="true" className="animate-spin" />
-                                ) : (
-                                  <QrCode aria-hidden="true" />
-                                )}
+                                <QrCode aria-hidden="true" />
                                 模拟扫码成功
                               </Button>
                             </div>
@@ -549,11 +545,13 @@ export function PlatformAuthStatus({
                               aria-label={`模拟 ${platformName} 授权状态`}
                               className="h-8 w-full appearance-none rounded-[6px] border border-border bg-surface py-0 pr-8 pl-2.5 text-xs text-ink disabled:opacity-50"
                               value={credential.state}
+                              aria-busy={platformBusy && mutation.variables.source === "select"}
                               disabled={mutation.isPending}
                               onChange={(event) =>
                                 mutation.mutate({
                                   platform,
                                   state: event.target.value as CredentialState,
+                                  source: "select",
                                 })
                               }
                             >
@@ -563,10 +561,14 @@ export function PlatformAuthStatus({
                                 </option>
                               ))}
                             </select>
-                            <ChevronDown
-                              aria-hidden="true"
-                              className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted"
-                            />
+                            {platformBusy && mutation.variables.source === "select" ? (
+                              <Spinner className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-accent" />
+                            ) : (
+                              <ChevronDown
+                                aria-hidden="true"
+                                className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted"
+                              />
+                            )}
                           </div>
                           <Button
                             type="button"
@@ -574,12 +576,16 @@ export function PlatformAuthStatus({
                             size="iconCompact"
                             aria-label={`模拟检查 ${platformName}`}
                             disabled={mutation.isPending}
-                            onClick={() => mutation.mutate({ platform, state: credential.state })}
+                            loading={platformBusy && mutation.variables.source === "check"}
+                            onClick={() =>
+                              mutation.mutate({
+                                platform,
+                                state: credential.state,
+                                source: "check",
+                              })
+                            }
                           >
-                            <RefreshCw
-                              aria-hidden="true"
-                              className={cn(platformBusy && "animate-spin")}
-                            />
+                            <RefreshCw aria-hidden />
                           </Button>
                         </div>
                       );

@@ -1,3 +1,4 @@
+import { Spinner } from "./ui/skeleton";
 import { ChevronRight } from "lucide-react";
 import { runtimeMode, type Health, type Snapshot } from "../api/session";
 import { cn, formatBeijingTime } from "../lib/utils";
@@ -15,10 +16,12 @@ const componentNames: Record<string, string> = {
 
 export function ServiceDetails({
   label,
+  pending,
   health,
   budget,
 }: {
   label: string;
+  pending: boolean;
   health: Health | undefined;
   budget: Snapshot["budget"] | undefined;
 }) {
@@ -30,13 +33,17 @@ export function ServiceDetails({
           title="查看系统组件"
           className="inline-flex shrink-0 items-center gap-1.5 rounded font-medium hover:text-accent"
         >
-          <span
-            aria-hidden
-            className={cn(
-              "size-2 rounded-full",
-              health?.status === "ok" ? "bg-success" : "bg-warning",
-            )}
-          />
+          {pending ? (
+            <Spinner className="size-3.5 text-accent" />
+          ) : (
+            <span
+              aria-hidden
+              className={cn(
+                "size-2 rounded-full",
+                health?.status === "ok" ? "bg-success" : "bg-warning",
+              )}
+            />
+          )}
           {label}
         </button>
       </DialogTrigger>

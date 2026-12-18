@@ -1733,6 +1733,13 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    loading_feedback:
+      status: mock_only
+      scope: UI-001、UI-002、UI-028、UI-031、UI-032 的前端加载体验。启动、登录、总览、博主、任务、直播、授权和验证共用等待样式。加载中保留导航与可操作区域，区分首次请求、后台刷新、翻页、提交和失败。直播资料分别加载，批量管理展示实际已处理数。
+      evidence: [apps/web/index.html, apps/web/src/styles.css, apps/web/src/components/Loading.tsx, apps/web/src/components/ui/button.tsx, apps/web/src/components/ui/skeleton.tsx, apps/web/src/components/states.tsx, apps/web/src/App.test.tsx, apps/web/src/pages/TasksPage.test.tsx, apps/web/src/pages/LivePage.test.tsx, docs/design/ui-ux.md]
+      checks: apps/web 下 pnpm lint、变更文件 pnpm exec prettier --check、pnpm build 均退出 0，主包仍有体积警告。工作区 pnpm test --maxWorkers=4 通过 146 项，含并行回看文案用例。本次独立快照并发复测遇到 9 项超时或元素等待失败，未改断言和时间限制，pnpm test --maxWorkers=1 复跑 142 项全通过，退出 0。backend 下 uv run --offline --isolated --frozen --extra browser python ../apps/web/scripts/test_live_lookup.py 使用模拟接口和合成录像验证回看等 8 个场景，退出 0。
+      browser: node /private/tmp/finintel-loading.I6YEWu/check.cjs verified 退出 0。沙箱 Chrome 拦截所有 API，模拟慢请求和刷新失败，核对 320、390、820、1024、1440 像素布局，深浅色和减少动效，翻页按钮等宽且无重复请求，慢刷新不移动原行，失败后保留内容并可重试。修复 320 像素档案占位溢出，补齐模拟任务可用时间和结果版本后未见页面异常。
+      next: 可继续做键盘与读屏器专项复核。未访问真实平台或调用付费服务。无 API 及数据库变更。
     detail_not_found:
       status: mock_only
       scope: 博主与任务详情 404 使用统一提示，返回列表时移除失效标签。其他加载错误保留重试。

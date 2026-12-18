@@ -5,6 +5,7 @@ import { connect, type Panel } from "../../../scripts/m101_handoff_client";
 import { AuthorizationScanView } from "./components/AuthorizationActions";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/ui/dialog";
 import { pointerHandlers } from "./components/handoffPointer";
+import { Spinner } from "./components/ui/skeleton";
 import { Button } from "./components/ui/button";
 import "./styles.css";
 
@@ -122,15 +123,24 @@ export function Trial() {
           <>
             <AuthorizationScanView seconds={seconds}>
               <p>
-                {view.mode === "manual"
-                  ? round === 2
-                    ? "请再次在模拟区域内拖动"
-                    : "请在模拟区域内拖动"
-                  : view.mode === "qr"
-                    ? round === 2
-                      ? "已更新测试二维码，请勿扫码"
-                      : "测试二维码，请勿扫码"
-                    : "正在核验"}
+                {view.mode === "manual" ? (
+                  round === 2 ? (
+                    "请再次在模拟区域内拖动"
+                  ) : (
+                    "请在模拟区域内拖动"
+                  )
+                ) : view.mode === "qr" ? (
+                  round === 2 ? (
+                    "已更新测试二维码，请勿扫码"
+                  ) : (
+                    "测试二维码，请勿扫码"
+                  )
+                ) : (
+                  <span className="inline-flex items-center gap-2">
+                    <Spinner />
+                    正在核验
+                  </span>
+                )}
               </p>
               {view.image && (
                 <img

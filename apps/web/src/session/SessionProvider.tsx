@@ -17,7 +17,7 @@ import {
 } from "../api/session";
 import { isProblemError, setProblemListener } from "../api/client";
 import { newIdempotencyKey } from "../lib/utils";
-import { LoadingState } from "../components/states";
+import { SessionLoading } from "../components/Loading";
 import { LoginScreen } from "./LoginScreen";
 
 export type SessionPhase =
@@ -243,13 +243,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   if (phase === "loading" || phase === "recovering") {
     return (
-      <main className="grid min-h-screen place-items-center bg-canvas p-6">
-        <div className="w-full max-w-md">
-          <LoadingState
-            label={phase === "recovering" ? "正在重新验证会话" : "正在连接本地 FinIntel 服务"}
-          />
-        </div>
-      </main>
+      <SessionLoading
+        label={phase === "recovering" ? "正在重新验证会话" : "正在连接本地 FinIntel 服务"}
+      />
     );
   }
 

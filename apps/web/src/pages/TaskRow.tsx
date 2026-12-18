@@ -62,7 +62,12 @@ export function TaskRow({ task }: { task: Task }) {
       </span>
       <span className="col-span-full flex items-center gap-2 text-xs tabular-nums text-secondary @[880px]:col-auto @max-[880px]:pl-12">
         <span className="sr-only">任务进度</span>
-        {progress === null ? (
+        {progress === null && task.state === "RUNNING" ? (
+          <>
+            <span aria-hidden className="fi-track h-1.5 flex-1" />
+            进度未知
+          </>
+        ) : progress === null ? (
           "暂无进度"
         ) : (
           <>

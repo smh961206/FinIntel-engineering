@@ -7,7 +7,8 @@ import { PageHeader } from "../components/PageHeader";
 import { createCreator, listCreators, type Account, type Creator } from "../api/creators";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Skeleton } from "../components/ui/skeleton";
+import { RefreshLine } from "../components/ui/skeleton";
+import { RowSkeletons } from "../components/Loading";
 import {
   Dialog,
   DialogClose,
@@ -85,8 +86,14 @@ function CreateDialog() {
                 取消
               </Button>
             </DialogClose>
-            <Button variant="primary" type="submit" disabled={!name.trim() || create.isPending}>
-              {create.isPending ? "正在创建…" : "创建档案"}
+            <Button
+              variant="primary"
+              type="submit"
+              loading={create.isPending}
+              loadingLabel="创建中"
+              disabled={!name.trim()}
+            >
+              创建档案
             </Button>
           </div>
         </form>
@@ -279,7 +286,6 @@ export function CreatorDirectory({
         <BatchManagement items={matches} />
         <CreateDialog />
       </PageHeader>
-      <Failure error={list.error} reload={() => void list.refetch()} />
       {rows.some(({ row }) => row.after_live_history?.[0]?.status === "expired") && (
         <div
           role="alert"
@@ -299,9 +305,10 @@ export function CreatorDirectory({
             ))}
         </div>
       )}
-      <section className="surface-panel overflow-hidden">
+      <section className="surface-panel relative overflow-hidden">
+        <RefreshLine active={list.isRefetching} />
         <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5">
-          <span className="sr-only" aria-live="polite">
+          <span className="sr-only" aria-live="polite" aria-busy={list.isPending}>
             {matches.length}
             {list.hasNextPage ? "+" : ""}项
           </span>
@@ -347,7 +354,16 @@ export function CreatorDirectory({
             ) : null}
           </div>
         </div>
-        {rows.length > 0 ? (
+        {list.isError && !list.isFetchNextPageError && (
+          <div className="px-4 pb-4">
+            <Failure
+              error={list.error}
+              retrying={list.isFetching}
+              reload={() => void list.refetch()}
+            />
+          </div>
+        )}
+        {list.isPending || rows.length > 0 ? (
           <div
             aria-hidden
             className={cn(
@@ -361,13 +377,7 @@ export function CreatorDirectory({
           </div>
         ) : null}
         <div className="divide-y divide-border border-t border-border">
-          {list.isPending ? (
-            <div role="status" className="space-y-3 p-5">
-              <span className="sr-only">正在读取档案…</span>
-              <Skeleton className="h-10" />
-              <Skeleton className="h-10" />
-            </div>
-          ) : null}
+          {list.isPending && <RowSkeletons label="正在读取博主档案" layout="creators" rows={4} />}
           {list.isSuccess && !matches.length ? (
             <div className="grid justify-items-center gap-2 px-4 py-14 text-center text-sm text-secondary">
               <UsersRound aria-hidden className="mb-2 size-9 text-muted" />
@@ -399,13 +409,21 @@ export function CreatorDirectory({
         </div>
         {list.hasNextPage ? (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-4 text-xs text-muted">
-            搜索和筛选仅涵盖已加载的 {rows.length} 份档案
+            {list.isFetchNextPageError ? (
+              <span role="alert" className="text-danger">
+                更多档案加载失败
+              </span>
+            ) : (
+              <>搜索和筛选仅涵盖已加载的 {rows.length} 份档案</>
+            )}
             <Button
               size="compact"
               disabled={list.isFetching}
+              loading={list.isFetchingNextPage}
+              loadingLabel="加载中"
               onClick={() => void list.fetchNextPage()}
             >
-              {list.isFetching ? "加载中…" : "加载更多"}
+              {list.isFetchNextPageError ? "重试加载" : "加载更多"}
             </Button>
           </div>
         ) : null}

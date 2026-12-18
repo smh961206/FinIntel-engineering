@@ -15,6 +15,8 @@ import { gapLabel, offset } from "./playbackTime";
 import { Playback } from "./Playback";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
+import { TextSkeleton } from "../../components/Loading";
+import { InlineLoading, Skeleton } from "../../components/ui/skeleton";
 import { EmptyState } from "../../components/states";
 import { Input } from "../../components/ui/input";
 import { cn } from "../../lib/utils";
@@ -62,10 +64,12 @@ interface Props {
   playback?: ApiSchemas["LivePlayback"] | undefined;
   hasMore?: boolean;
   ready?: boolean;
+  loading?: { transcript: boolean; timeline: boolean; playback: boolean };
   pagination?: {
     cursor: string | null;
     count: number;
     busy: boolean;
+    loadingMore?: boolean;
     failed: boolean;
     load: () => void;
   };
@@ -151,6 +155,7 @@ export function LiveWorkbench({
   timeline,
   hasMore = false,
   ready = false,
+  loading,
   pagination,
 }: Props) {
   const lines = [...new Map(segments.map((line) => [line.id, line])).values()].sort(
@@ -331,6 +336,14 @@ export function LiveWorkbench({
   }
   return (
     <div className="space-y-3">
+      {loading?.playback && (
+        <div className="surface-panel flex items-center px-4 py-3">
+          <span role="status" className="inline-flex items-center gap-2 text-sm text-secondary">
+            <Skeleton className="size-4" />
+            正在读取录像索引
+          </span>
+        </div>
+      )}
       {playback && playback.items.length > 0 && (
         <div ref={player} className="scroll-my-3">
           <Playback
@@ -342,19 +355,23 @@ export function LiveWorkbench({
         </div>
       )}
       <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <span className="inline-flex items-center gap-2 text-xs text-secondary" role="status">
-          <span
-            aria-hidden
-            className={cn("size-2 rounded-full", read ? "bg-warning" : "bg-accent")}
-          />
-          {read
-            ? `回看中 · 新增 ${unseen} 段`
-            : hasMore
-              ? "跟随已加载内容"
-              : session.ended_at
-                ? "已到本场末尾"
-                : "跟随最新内容"}
-        </span>
+        {loading?.transcript ? (
+          <InlineLoading className="text-xs" label="正在读取逐字稿" />
+        ) : pagination?.failed && !lines.length ? null : (
+          <span className="inline-flex items-center gap-2 text-xs text-secondary" role="status">
+            <span
+              aria-hidden
+              className={cn("size-2 rounded-full", read ? "bg-warning" : "bg-accent")}
+            />
+            {read
+              ? `回看中 · 新增 ${unseen} 段`
+              : hasMore
+                ? "跟随已加载内容"
+                : session.ended_at
+                  ? "已到本场末尾"
+                  : "跟随最新内容"}
+          </span>
+        )}
         {read && (
           <Button variant="primary" size="compact" onClick={follow}>
             <ArrowDown aria-hidden />
@@ -392,9 +409,11 @@ export function LiveWorkbench({
             <h2 className="flex items-center gap-2 font-semibold">
               <TextSearch className="size-4 text-accent" aria-hidden />
               逐字稿{" "}
-              <span className="text-xs font-normal text-secondary">
-                {visible.length} / {lines.length} 段
-              </span>
+              {!loading?.transcript && !(pagination?.failed && !lines.length) && (
+                <span className="text-xs font-normal text-secondary">
+                  {visible.length} / {lines.length} 段
+                </span>
+              )}
             </h2>
             <div className="relative">
               <Search aria-hidden className="absolute left-3 top-2.5 size-4 text-muted" />
@@ -448,20 +467,25 @@ export function LiveWorkbench({
             {selected && (
               <div className="space-y-2 text-sm text-secondary">
                 <p role="status" className="min-h-10 max-sm:min-h-15">
-                  {!active
-                    ? "当前时间轴中找不到所选主题，请重新选择。"
-                    : !total
-                      ? "该主题没有文字引用。"
-                      : !available.length
-                        ? `已加载分片中没有对应的文字锚点，或引用不唯一。${hasMore ? "可加载更多逐字稿后重试。" : ""}`
-                        : !match
-                          ? "引用已更新，请重新定位。"
-                          : `已定位第 ${index + 1} / ${available.length} 条可用引用`}
+                  {loading?.transcript
+                    ? "正在读取引用分片…"
+                    : !active
+                      ? "当前时间轴中找不到所选主题，请重新选择。"
+                      : !total
+                        ? "该主题没有文字引用。"
+                        : !available.length
+                          ? `已加载分片中没有对应的文字锚点，或引用不唯一。${hasMore ? "可加载更多逐字稿后重试。" : ""}`
+                          : !match
+                            ? "引用已更新，请重新定位。"
+                            : `已定位第 ${index + 1} / ${available.length} 条可用引用`}
                 </p>
                 {lookup ? (
-                  <Button size="compact" onClick={() => stopLookup("已停止查找。")}>
-                    停止查找
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <InlineLoading className="text-xs" label="正在跨页查找" />
+                    <Button size="compact" onClick={() => stopLookup("已停止查找。")}>
+                      停止查找
+                    </Button>
+                  </div>
                 ) : active && current && total > available.length && pagination?.cursor ? (
                   <Button
                     size="compact"
@@ -524,10 +548,16 @@ export function LiveWorkbench({
             onScroll={reviewScroll}
             reviewFilter={read ? keyword : null}
           >
-            {!visible.length && (
-              <p className="p-3 text-secondary">
-                {keyword ? "没有匹配的分片" : "尚无可显示的逐字稿"}
-              </p>
+            {loading?.transcript ? (
+              <TextSkeleton label="正在加载分片" />
+            ) : pagination?.failed && !lines.length ? (
+              <p className="p-3 text-secondary">逐字稿数据不可用</p>
+            ) : (
+              !visible.length && (
+                <p className="p-3 text-secondary">
+                  {keyword ? "没有匹配的分片" : "尚无可显示的逐字稿"}
+                </p>
+              )
             )}
             {visible.map((line) => (
               <article
@@ -569,9 +599,11 @@ export function LiveWorkbench({
                 className="w-full"
                 variant="ghost"
                 disabled={pagination.busy || !!lookup}
+                loading={pagination.loadingMore ?? pagination.busy}
+                loadingLabel="加载中"
                 onClick={pagination.load}
               >
-                {pagination.busy ? "正在加载…" : "加载更多逐字稿"}
+                加载更多逐字稿
               </Button>
             </div>
           )}
@@ -593,8 +625,14 @@ export function LiveWorkbench({
             tabIndex={0}
             className="max-h-[60vh] space-y-2 overflow-y-auto p-4"
           >
-            {!topics.length && (
-              <p className="text-sm text-secondary">{current ? "暂无主题" : "时间轴数据不可用"}</p>
+            {loading?.timeline ? (
+              <TextSkeleton label="正在读取时间轴" />
+            ) : (
+              !topics.length && (
+                <p className="text-sm text-secondary">
+                  {current ? "暂无主题" : "时间轴数据不可用"}
+                </p>
+              )
             )}
             {topics.map((topic) => (
               <button
@@ -624,7 +662,9 @@ export function LiveWorkbench({
             <ClockAlert aria-hidden className="size-4 text-accent" />
             时间轴缺口
           </h2>
-          {!current ? (
+          {loading?.timeline ? (
+            <Skeleton className="w-4/5" />
+          ) : !current ? (
             <p className="text-secondary">缺口信息不可用</p>
           ) : current.missing_ranges.length === 0 ? (
             <p className="text-secondary">当前版本未标记缺口</p>
@@ -642,7 +682,9 @@ export function LiveWorkbench({
             <VideoOff aria-hidden className="size-4 text-accent" />
             录像缺口
           </h2>
-          {!playback ? (
+          {loading?.playback ? (
+            <Skeleton className="w-3/5" />
+          ) : !playback ? (
             <p className="text-secondary">录像索引不可用，仅支持文字定位。</p>
           ) : !playback.items.some((item) => item.kind !== "VIDEO") ? (
             <p className="text-secondary">
