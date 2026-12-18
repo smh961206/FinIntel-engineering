@@ -36,6 +36,7 @@ class Session:
     last_end_ms: int | None = None
     gap_reason: str | None = None
     needs_confirmation: bool = False
+    gap_precision: str | None = None
 
     def __post_init__(self) -> None:
         if self.observed_at.utcoffset() != timedelta(0):
@@ -94,8 +95,12 @@ class Session:
             raise ValueError("无效会话偏移")
         gap = None
         if previous is not None and start_ms > previous:
-            gap = Gap(previous, start_ms, self.gap_reason or "MEDIA_GAP", precision)
-        return replace(self, recorder="RECORDING", last_end_ms=end_ms, gap_reason=None), gap
+            gap = Gap(
+                previous, start_ms, self.gap_reason or "MEDIA_GAP", self.gap_precision or precision
+            )
+        return replace(
+            self, recorder="RECORDING", last_end_ms=end_ms, gap_reason=None, gap_precision=None
+        ), gap
 
     def disconnected(self, run_no: int) -> Session:
         if run_no != self.run_no or self.recorder not in ("STARTING", "RECORDING"):

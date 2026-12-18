@@ -216,7 +216,12 @@ class BiliTrial:
             policy = None
             if continuous:
                 prior_end, start = await store.continuation(session_id)
-                session = replace(session, last_end_ms=prior_end, gap_reason="CAPTURE_PAUSE")
+                session = replace(
+                    session,
+                    last_end_ms=prior_end,
+                    gap_reason="DISCONNECT" if self.restarts else "CAPTURE_PAUSE",
+                    gap_precision="WALL_CLOCK_ESTIMATE",
+                )
                 policy = RollingPolicy(reserve_bytes=5 * 1024**3, max_spool_bytes=8 * 1024**3)
             async with asyncio.timeout(None if continuous else 55):
                 result = await RecorderSupervisor(self.root, store, rolling=policy).capture(

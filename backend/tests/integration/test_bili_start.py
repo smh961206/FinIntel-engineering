@@ -33,9 +33,11 @@ from finintel.recording.bili_capture import capture_bili_fixture
 from finintel.recording.bili_trial import BiliTrial
 from finintel.recording.lease import PgLeaseStore
 from finintel.recording.monitor import observe_bili_account
+from finintel.recording.playback import playback_index
 from finintel.recording.preflight import PreflightBlocked, preflight_bili
 from finintel.recording.session import Session
 from finintel.recording.supervisor import RecorderSupervisor
+from finintel.recording.tail import verify_tail
 
 pytestmark = [
     pytest.mark.integration,
@@ -322,8 +324,8 @@ async def _verify(
                 ):
                     path = Path(directory) / "c.sock"
                     async with await serve_media(path, AsyncMock(), session_id, continuous=True):
-                        for _ in range(2):
-                            await BiliTrial(
+                        for attempt in range(2):
+                            current = BiliTrial(
                                 session_id,
                                 database,
                                 sessions,
@@ -331,8 +333,20 @@ async def _verify(
                                 root,
                                 path,
                                 continue_from=trial_run.id,
-                            )(account, trial_lease, session_id)
+                            )
+                            await current(account, trial_lease, session_id)
+                            if attempt == 0:
+                                reconnect = current
                         more.assert_awaited_once()
+                        assert reconnect.restarts == 1
+                        async with database.session_factory.begin() as db:
+                            await db.execute(
+                                update(MonitorCursor)
+                                .where(MonitorCursor.account_id == account.id)
+                                .values(last_success_at=datetime.now(UTC))
+                            )
+                        await reconnect(account, trial_lease, session_id)
+                        assert more.await_count == 2
                 async with database.session() as db:
                     latest = (
                         await db.scalars(
@@ -355,13 +369,54 @@ async def _verify(
                     )
                     gap = (
                         await db.scalars(
-                            select(RecordingGap).where(RecordingGap.session_id == session_id)
+                            select(RecordingGap).where(
+                                RecordingGap.session_id == session_id,
+                                RecordingGap.reason == "CAPTURE_PAUSE",
+                            )
                         )
                     ).first()
                     assert gap
                     assert gap.precision == "WALL_CLOCK_ESTIMATE"
                     assert gap.start_ms == trial_run.process_info["last_end_ms"]
                     assert gap.end_ms == latest.process_info["start_ms"]
+                    assert gap.reason == "CAPTURE_PAUSE"
+                    resumed = (
+                        await db.scalars(
+                            select(RecordingRun).where(
+                                RecordingRun.session_id == session_id, RecordingRun.run_no == 4
+                            )
+                        )
+                    ).one()
+                    assert resumed.state == "STOPPED"
+                    assert resumed.process_info["continued_from"] == str(latest.id)
+                index = await playback_index(database, session_id)
+                assert [span.kind for span in index.items] == [
+                    "VIDEO",
+                    "GAP",
+                    "VIDEO",
+                    "VIDEO",
+                    "GAP",
+                    "VIDEO",
+                    "VIDEO",
+                ]
+                pause, before, lost, after = (index.items[i] for i in (1, 3, 4, 5))
+                assert pause.gap_cause == "CAPTURE_PAUSE"
+                assert lost.gap_cause == "DISCONNECT"
+                assert pause.gap_precision == lost.gap_precision == "WALL_CLOCK_ESTIMATE"
+                assert before.end_ms == lost.start_ms == latest.process_info["last_end_ms"]
+                assert after.start_ms == lost.end_ms == resumed.process_info["start_ms"]
+                assert lost.end_ms is not None
+                assert lost.end_ms > lost.start_ms
+                # 模拟最终清单已提交、分片尚未登记时的恢复。
+                resumed.process_info = {
+                    **resumed.process_info,
+                    # 首次滚动提交前只存在最终清单摘要，末尾不足五片的批次尚未发布。
+                    "audio_batches": 0,
+                    "pending_final_sha256": resumed.process_info["manifest_sha256"],
+                }
+                tail = await asyncio.to_thread(verify_tail, root, resumed)
+                assert tail.gaps == resumed.process_info["gaps"]
+                assert tail.final["audio_batches"] > 0
             return
         if during_spawn:
             children: list[asyncio.subprocess.Process] = []

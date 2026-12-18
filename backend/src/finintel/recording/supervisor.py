@@ -128,11 +128,7 @@ def _prepare_manifest(
         )
         session, gap = session.media(ticket.run_no, video.start_ms, video.end_ms, precision="PTS")
         if gap:
-            gaps.append(
-                replace(gap, precision="WALL_CLOCK_ESTIMATE")
-                if gap.reason == "CAPTURE_PAUSE"
-                else gap
-            )
+            gaps.append(gap)
     if hashed[: len(index.closed_videos)] != index.closed_videos:
         raise ValueError("已封存录像前缀发生变化")
     digests = [sealed_digest(piece.path) for piece in spools]
@@ -204,6 +200,7 @@ class RecorderSupervisor:
                     "start_ms": start_ms,
                     "previous_end_ms": session.last_end_ms,
                     "gap_reason": session.gap_reason,
+                    "gap_precision": session.gap_precision,
                 },
             )
             folder = self.root / ticket.run_id.hex

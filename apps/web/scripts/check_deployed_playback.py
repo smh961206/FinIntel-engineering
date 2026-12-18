@@ -4,10 +4,13 @@ import argparse
 import hashlib
 import json
 import os
+import time
+from itertools import pairwise
 from pathlib import Path
+from typing import Any
 from uuid import UUID, uuid4
 
-from playwright.sync_api import BrowserContext, expect, sync_playwright
+from playwright.sync_api import BrowserContext, Page, expect, sync_playwright
 
 ORIGIN = "http://127.0.0.1:8080"
 API = ORIGIN + "/api/v1"
@@ -40,6 +43,49 @@ def authenticate(context: BrowserContext, password_file: Path) -> str:
     return str(session["csrf_token"])
 
 
+def verify_gaps(page: Page, spans: list[dict[str, Any]], index_url: str) -> None:
+    slider = page.get_by_role("slider")
+    player = page.get_by_label("录像播放器")
+    for left, right in pairwise(spans):
+        check(left["end_ms"] == right["start_ms"], "时间线存在未标注空档或重叠")
+    for i, gap in enumerate(spans):
+        if gap["kind"] != "GAP":
+            continue
+        check(0 < i < len(spans) - 1, "缺口两侧不完整")
+        before, after = spans[i - 1], spans[i + 1]
+        check(before["kind"] == after["kind"] == "VIDEO", "缺口两侧不可播")
+        start, end = gap["start_ms"], gap["end_ms"]
+        check(end > start, "无效缺口")
+        label = {"CAPTURE_PAUSE": "录制暂停", "DISCONNECT": "断流"}[gap["gap_cause"]]
+        prefix = index_url.removeprefix(ORIGIN) + "/"
+        slider.fill(str(max(before["start_ms"], start - 1500)))
+        expect(player).to_have_attribute(
+            "src", prefix + str(UUID(before["segment_id"]))
+        )
+        player.evaluate("v => {v.muted=true;return v.play()}")
+        expect(page.get_by_text(f"此处{label}，已停止回放")).to_be_visible(
+            timeout=15000
+        )
+        expect(slider).to_have_value(str(start))
+        expect(player).to_have_count(0)
+        if gap["gap_precision"] == "WALL_CLOCK_ESTIMATE":
+            expect(page.get_by_text("按本机时钟估算", exact=False)).to_be_visible()
+        slider.fill(str(end - 1))
+        expect(player).to_have_count(0)
+        page.get_by_role("button", name="继续播放", exact=False).click()
+        expect(player).to_have_attribute("src", prefix + str(UUID(after["segment_id"])))
+        page.wait_for_function("""() => {const v=document.querySelector('video');
+            return v && !v.paused && v.currentTime>0.1 && v.currentTime<3 &&
+                v.getVideoPlaybackQuality().totalVideoFrames>2}""")
+        print(label, "后片已解码播放", flush=True)
+        player.evaluate("v=>v.pause()")
+        slider.fill(str(end))
+        expect(slider).to_have_value(str(end))
+        page.wait_for_function("""() => {const v=document.querySelector('video');
+            return v && !v.seeking && v.readyState>=2 && v.currentTime<0.025}""")
+        print(label, start, end, gap["gap_precision"], "边界和恢复通过", flush=True)
+
+
 def verify(context: BrowserContext, manifest: Path, width: int) -> None:
     record = json.loads(manifest.read_bytes())
     sid = UUID(record["session"])
@@ -51,9 +97,14 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> None:
     video = record["videos"][0]
     check(video["name"] == "video-000000.mkv", "首片名称无效")
     file = manifest.parent / video["name"]
-    check(not file.is_symlink() and file.stat().st_size == video["size"], "首片大小不符")
+    check(
+        not file.is_symlink() and file.stat().st_size == video["size"], "首片大小不符"
+    )
     with file.open("rb") as stream:
-        check(hashlib.file_digest(stream, "sha256").hexdigest() == video["digest"], "首片摘要不符")
+        check(
+            hashlib.file_digest(stream, "sha256").hexdigest() == video["digest"],
+            "首片摘要不符",
+        )
     spans = index["items"]
     hits = [
         s
@@ -63,12 +114,24 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> None:
     ]
     check(len(hits) == 1, "找不到唯一匹配首片")
     clip_url = index_url + "/" + str(UUID(hits[0]["segment_id"]))
-    part = context.request.get(clip_url, headers={"Range": "bytes=0-31"}, max_redirects=0)
-    check(part.status == 206 and part.body()[4:8] == b"ftyp", "MP4 Range 验证失败")
+    part = context.request.get(
+        clip_url, headers={"Range": "bytes=0-31"}, max_redirects=0
+    )
+    check(
+        part.status == 206 and part.body()[4:8] == b"ftyp",
+        f"MP4 Range 验证失败 HTTP {part.status}",
+    )
     page = context.new_page()
-    page.set_default_timeout(15000)
+    page.add_init_script(
+        "document.addEventListener('loadstart',e=>{if(e.target instanceof HTMLVideoElement)"
+        "e.target.muted=true},true)"
+    )
+    page.set_default_timeout(45000)
     statuses: list[int] = []
-    page.on("response", lambda res: statuses.append(res.status) if res.url == clip_url else None)
+    page.on(
+        "response",
+        lambda res: statuses.append(res.status) if res.url == clip_url else None,
+    )
     page.goto(f"{ORIGIN}/live/{sid}", wait_until="domcontentloaded")
     page.get_by_role("button", name="媒体回放", exact=False).click()
     player = page.get_by_label("录像播放器")
@@ -96,7 +159,9 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> None:
        return v && !v.seeking && v.readyState>=2 && Math.abs(v.currentTime*1000-ms)<25}""",
         arg=target,
     )
-    check(bool(statuses) and all(x in (200, 206) for x in statuses), "浏览器媒体请求失败")
+    check(
+        bool(statuses) and all(x in (200, 206) for x in statuses), "浏览器媒体请求失败"
+    )
     print(
         width,
         "视频段",
@@ -111,6 +176,7 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> None:
         statuses,
         flush=True,
     )
+    verify_gaps(page, spans, index_url)
     page.close()
 
 
@@ -123,6 +189,9 @@ def main() -> None:
         browser = pw.chromium.launch(channel="chrome", chromium_sandbox=True)
         try:
             for width in (1440, 390):
+                if width == 390:
+                    # 让上一视口取消的 Range 请求释放服务端转封装槽位。
+                    time.sleep(5)
                 context = browser.new_context(
                     service_workers="block",
                     viewport={"width": width, "height": 850},

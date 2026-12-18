@@ -89,6 +89,10 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
         recorder="STARTING",
         last_end_ms=info.get("previous_end_ms"),
         gap_reason=info.get("gap_reason"),
+        # 旧版同场续录没有单独保存时间精度。
+        gap_precision=(
+            "WALL_CLOCK_ESTIMATE" if info.get("continued_from") else info.get("gap_precision")
+        ),
     )
     gaps = []
     for i, video in enumerate(videos):
