@@ -1,3 +1,4 @@
+import { accountIdentifier } from "./creatorConfig";
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 import type { Account } from "../api/creators";
@@ -52,16 +53,13 @@ export function PlatformHeader({
   account: Account;
   children: React.ReactNode;
 }) {
+  const identifier = accountIdentifier(account);
   return (
     <header className="flex min-w-0 items-center gap-1.5 p-3 @[360px]/account:gap-2 @[360px]/account:px-5 @[360px]/account:py-4">
       <h3 className="flex shrink-0 items-center [&_svg]:size-6">
         <PlatformBadge kind={account.platform} />
       </h3>
-      {account.platform === "bilibili" ? (
-        <Identifier label="UID" value={account.external_id} />
-      ) : account.douyin_handle ? (
-        <Identifier label="抖音号" value={account.douyin_handle} />
-      ) : null}
+      {identifier && <Identifier {...identifier} />}
       <div className="ml-auto flex shrink-0 items-center @max-[300px]/account:[&_button]:size-7">
         {children}
       </div>

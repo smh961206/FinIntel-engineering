@@ -2067,6 +2067,12 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: passed
+    douyin_uid_display_20261218:
+      status: mock_only
+      scope: UI 7.9、ADR-040。creatorConfig 统一 CreatorDirectory、CreatorPlatform、CreatorManagement 的抖音号与数字 UID 展示顺序。CreatorsPage.test 覆盖列表回退、卡片复制和公开抖音号优先。
+      checks: apps/web 下 pnpm test src/pages/CreatorsPage.test.tsx（22/22）、pnpm typecheck、pnpm exec eslint（上述五个文件）均退出 0。
+      deployment: 仅更新 finintel-demo 8080 前端，隔离构建排除在途 LivePage 改动。pnpm build、pnpm test src/pages/CreatorsPage.test.tsx（22/22）退出 0。curl 核对 /creators 引用 index-CkB9ALZC.js，SHA256 与构建一致，/healthz 正常，七容器健康。保留旧包 index-XAQ61sut.js，可切回旧入口。无迁移。
+      next: 可在本地页面复核无抖音号的真实账号，未访问真实平台。
     acceptance_20261218:
       status: passed
       evidence: docs/development/M1-01/acceptance-20261218.md

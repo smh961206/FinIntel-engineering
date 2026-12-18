@@ -17,7 +17,7 @@ import {
 } from "../components/ui/dialog";
 import { cn, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
-import { platform, root } from "./creatorConfig";
+import { accountIdentifier, platform, root } from "./creatorConfig";
 import { Avatar, StateBadge, PlatformBadge, Failure } from "./creatorUi";
 
 function CreateDialog() {
@@ -109,12 +109,8 @@ function AccountHeadings() {
 }
 
 function AccountLine({ creator, account }: { creator: Creator; account: Account }) {
-  const displayId =
-    account.platform === "bilibili"
-      ? "UID · " + account.external_id
-      : account.douyin_handle
-        ? "抖音号 · " + account.douyin_handle
-        : account.external_id;
+  const id = accountIdentifier(account);
+  const displayId = id ? id.label + " · " + id.value : account.external_id;
   const live = creator.live_platform === account.platform;
   const issue = ["INVALID", "CONFLICT"].includes(account.room_binding_state)
     ? "绑定需检查"

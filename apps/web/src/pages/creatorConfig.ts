@@ -36,3 +36,10 @@ export function roomErrorMessage(account: Account, canManage: boolean) {
       return "暂时无法确认直播间，请稍后重试。";
   }
 }
+
+export function accountIdentifier(account: Account) {
+  if (account.platform === "bilibili") return { label: "UID", value: account.external_id };
+  const handle = account.douyin_handle?.trim();
+  if (handle) return { label: "抖音号", value: handle };
+  return account.platform_user_id ? { label: "UID", value: account.platform_user_id } : null;
+}

@@ -23,7 +23,7 @@ import {
 import { Input } from "../components/ui/input";
 import { newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
-import { platform, root, validProfileUrl } from "./creatorConfig";
+import { accountIdentifier, platform, root, validProfileUrl } from "./creatorConfig";
 import { Failure } from "./creatorUi";
 
 type Target = { creator: Creator; account?: Account | undefined };
@@ -70,12 +70,7 @@ export function ManagementAction({ creator, account, disabled, replace = false }
     },
   });
   const pending = change.isPending;
-  const identifier =
-    old?.platform === "bilibili"
-      ? "UID " + old.external_id
-      : old?.douyin_handle
-        ? "抖音号 " + old.douyin_handle
-        : "";
+  const identifier = old && accountIdentifier(old);
   return (
     <Dialog
       open={!!target}
@@ -118,7 +113,8 @@ export function ManagementAction({ creator, account, disabled, replace = false }
           {replace ? "" : "？"}
         </DialogTitle>
         <DialogDescription className="break-words">
-          「{target?.creator.name}」{identifier && " · " + identifier}
+          「{target?.creator.name}」
+          {identifier && " · " + identifier.label + " " + identifier.value}
           <br />
           {replace
             ? "新主页核验通过后才会解除原绑定。历史记录仍归原账号，新账号的作品和直播监控默认关闭。"

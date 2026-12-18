@@ -228,7 +228,24 @@ it("未开启监控时仍可查看已绑定平台", async () => {
   render(<App />);
   const row = await screen.findByRole("group", { name: /抖音/ });
   expect(within(row).getAllByText("未开启")).toHaveLength(2);
-  expect(row).toHaveTextContent(account.external_id);
+  expect(row).toHaveTextContent("UID · 144");
+  expect(row).not.toHaveTextContent(account.external_id);
+});
+
+it("缺少抖音号时展示并复制数字 UID", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () =>
+      HttpResponse.json({ items: [account], next_cursor: null }),
+    ),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  const card = within(await screen.findByRole("article"));
+  expect(card.getByText("UID · 144")).toBeVisible();
+  await user.click(card.getByRole("button", { name: "复制UID" }));
+  expect(await navigator.clipboard.readText()).toBe("144");
 });
 
 it("授权通道仅提交主页，绑定后按账号版本刷新房间", async () => {
