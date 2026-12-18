@@ -64,6 +64,8 @@ function StopRecording({ session }: { session: Session }) {
   });
   if (
     session.ended_at ||
+    (session.recording_stop_reason === "MANUAL" &&
+      ["RECONNECT_WAIT", "STOPPING"].includes(session.recording_state)) ||
     !["STARTING", "RECORDING", "RECONNECT_WAIT", "STOPPING"].includes(session.recording_state)
   )
     return null;
@@ -264,10 +266,7 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
       </DetailPageHeader>
       {detail.isPending && <DetailSkeleton layout="live" label="正在读取直播详情" />}
       {(detail.data || detail.isError) && (
-        <section
-          aria-label="直播会话"
-          className="@container surface-panel relative space-y-3 overflow-hidden p-4"
-        >
+        <section aria-label="直播会话" className="@container surface-panel relative space-y-3 p-4">
           <RefreshLine active={detail.isRefetching} />
           {detail.isError && (
             <ReadFailure

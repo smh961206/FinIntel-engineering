@@ -1,4 +1,6 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SessionInfo } from "./SessionInfo";
 import { it, expect } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { RecordingNotice } from "./RecordingNotice";
@@ -21,31 +23,111 @@ const sample: ApiSchemas["LiveSession"] = {
   recording_stop_reason: "NETWORK",
   reconnect_attempt: 2,
 };
-it("直播中未录制显示原因和次数，恢复后撤下提醒", () => {
+
+it("直播中未录制可悬停查看原因和次数，恢复后不再提示旧原因", async () => {
+  const user = userEvent.setup();
   const { rerender } = render(<RecordingNotice session={sample} detail />);
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "直播中但未录制 · 媒体连接中断 · 自动重连 2/3",
+  expect(screen.getByRole("alert")).toHaveTextContent("直播中但未录制，媒体连接中断，自动重连 2/3");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  const trigger = screen.getByRole("button", { name: /已停止/ });
+  await user.hover(trigger);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(
+    /直播中但未录制.*媒体连接中断.*自动重连 2\/3/,
   );
-  rerender(
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  await user.click(trigger);
+  rerender(<RecordingNotice session={{ ...sample, recording_state: "RECORDING" }} detail />);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent("自动重连 2/3");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("自动重连 2/3");
+  expect(screen.queryByText(/媒体连接中断/)).toBeNull();
+  await user.unhover(trigger);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+it("手动停录只说明本场影响，聚焦可读，失焦关闭", async () => {
+  const user = userEvent.setup();
+  render(<RecordingNotice session={{ ...sample, recording_stop_reason: "MANUAL" }} detail />);
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.tab();
+  const trigger = screen.getByRole("button", { name: "手动停录" });
+  expect(trigger).toHaveFocus();
+  expect(trigger).toHaveAccessibleDescription(/已手动停止本场录制.*监控设置不变/);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/自动重连 2\/3/);
+  await user.tab();
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+it("手停后出现故障仍显示失败，不误报停录完成", () => {
+  render(
     <RecordingNotice
-      session={{ ...sample, recording_state: "RECORDING", recording_stop_reason: null }}
+      session={{ ...sample, recording_state: "FAILED", recording_stop_reason: "MANUAL" }}
       detail
     />,
   );
-  expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent("自动重连 2/3");
-});
-it("区分手动停录、已下播和未录制", () => {
-  const { rerender } = render(
-    <RecordingNotice session={{ ...sample, recording_stop_reason: "MANUAL" }} detail />,
+  expect(screen.getByRole("button", { name: "录制失败" })).toHaveAccessibleDescription(
+    /已请求手动停录/,
   );
+  expect(screen.queryByText(/已手动停止本场录制/)).toBeNull();
+});
+
+it("没有停录原因时不猜测，点按外部关闭，仅直播中未录制告警", async () => {
+  const user = userEvent.setup();
+  const session = {
+    ...sample,
+    recording_state: "NOT_RECORDED",
+    recording_stop_reason: null,
+    reconnect_attempt: 0,
+  };
+  const { rerender } = render(<RecordingNotice session={session} detail />);
+  expect(screen.getByRole("alert")).toHaveTextContent(/^直播中但未录制$/);
+  const trigger = screen.getByRole("button", { name: "未录制" });
+  await user.pointer([{ keys: "[TouchA]", target: trigger }]);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/^直播中但未录制$/);
+  await user.pointer([{ keys: "[TouchB]", target: document.body }]);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  rerender(<RecordingNotice session={{ ...session, platform_state: "OFFLINE" }} detail />);
   expect(screen.queryByRole("alert")).toBeNull();
-  rerender(<RecordingNotice session={{ ...sample, platform_state: "OFFLINE" }} />);
-  expect(screen.queryByText("直播中但未录制")).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByText("未录制")).toBeVisible();
+});
+
+it.each([
+  { platform_state: "UNKNOWN" as const },
+  { session_state: "CLOSED" },
+  { ended_at: sample.detected_at },
+  { recording_state: "STARTING" },
+  { recording_state: "STOPPING" },
+])("平台未知、已结束或录制切换中不误报直播未录制 %o", (values) => {
+  render(<RecordingNotice session={{ ...sample, ...values }} detail />);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText(/直播中但未录制/)).toBeNull();
+});
+
+it("录制估算刷新时保持说明展开和键盘焦点，停止后撤下估算", async () => {
+  const user = userEvent.setup();
+  const session = {
+    ...sample,
+    recording_state: "RECORDING",
+    reconnect_attempt: 0,
+    recording_estimate_ms: 52000,
+  };
+  const { rerender } = render(<SessionInfo session={session} name="博主" detail />);
+  await user.tab();
+  const clock = screen.getByRole("button", { name: "00:00:52" });
+  expect(clock).toHaveFocus();
   rerender(
-    <RecordingNotice
-      session={{ ...sample, recording_state: "NOT_RECORDED", recording_stop_reason: null }}
+    <SessionInfo
+      session={{ ...session, recorded_ms: 55000, recording_estimate_ms: 57000 }}
+      name="博主"
+      detail
     />,
   );
-  expect(screen.getByText("直播中但未录制")).toBeVisible();
+  expect(screen.getByRole("tooltip")).toHaveTextContent("已确认 00:00:55");
+  expect(clock).toHaveFocus();
+  expect(clock).toHaveTextContent("00:00:57");
+  rerender(<SessionInfo session={sample} name="博主" detail />);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(screen.getByText("00:00:50")).toBeVisible();
 });

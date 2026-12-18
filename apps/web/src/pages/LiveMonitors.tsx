@@ -1,6 +1,7 @@
 import { ReadFailure } from "./live/ReadFailure";
+import { LiveHint } from "./live/LiveHint";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { RowSkeletons } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { PanelHeader } from "../components/PanelHeader";
@@ -28,8 +29,6 @@ const reasons: Record<NonNullable<Monitor["reason"]>, string> = {
 const labels = { LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "状态未知" };
 
 function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
-  const id = useId();
-  const [open, setOpen] = useState(false);
   const badge = (
     <span
       className={cn(
@@ -52,34 +51,17 @@ function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
   if (!m.reason) return badge;
   const retry = m.next_poll_at && ["LIMITED", "ERROR"].includes(m.reason);
   return (
-    <div
-      className={cn("relative", open ? "z-20" : "z-10")}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+    <LiveHint
+      className="rounded-full hover:bg-warning/10"
+      description={
+        <>
+          {reasons[m.reason]}
+          {retry && m.next_poll_at && " · " + formatBeijingTime(m.next_poll_at) + " 后重试"}
+        </>
+      }
     >
-      <button
-        type="button"
-        className="flex cursor-help rounded-full"
-        aria-describedby={id}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onClick={() => setOpen(true)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") setOpen(false);
-        }}
-      >
-        {badge}
-      </button>
-      <div
-        id={id}
-        role="tooltip"
-        hidden={!open}
-        className="absolute right-0 top-full mt-1 w-max max-w-[min(14rem,65vw)] rounded-lg border border-border bg-surface px-3 py-2 text-xs leading-5 text-ink shadow-lg"
-      >
-        {reasons[m.reason]}
-        {retry && m.next_poll_at && " · " + formatBeijingTime(m.next_poll_at) + " 后重试"}
-      </div>
-    </div>
+      {badge}
+    </LiveHint>
   );
 }
 

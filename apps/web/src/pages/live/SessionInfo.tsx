@@ -1,4 +1,5 @@
 import { RecordingNotice } from "./RecordingNotice";
+import { LiveHint } from "./LiveHint";
 import { useEffect, useState } from "react";
 import { ChevronRight, Timer, Radio, Sparkles, Activity, Video } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
@@ -9,7 +10,6 @@ import { offset } from "./playbackTime";
 
 type Session = ApiSchemas["LiveSession"];
 const labels: Record<string, string> = {
-  NOT_RECORDED: "未录制",
   LIVE: "直播中",
   OFFLINE: "未开播",
   UNKNOWN: "未知",
@@ -18,13 +18,7 @@ const labels: Record<string, string> = {
   CLOSED: "已结束",
   FINALIZING: "收尾中",
   INTERRUPTED: "已停止跟踪",
-  STARTING: "启动中",
-  RECORDING: "录制中",
-  RECONNECT_WAIT: "等待重连",
-  STOPPING: "封存中",
-  STOPPED: "已停止",
   FAILED: "失败",
-  PERMISSION_REVIEW: "需核查权限",
   RUNNING: "处理中",
   SUCCESS: "已完成",
 };
@@ -136,11 +130,7 @@ function RecordingClock({ estimate, confirmed }: { estimate: number; confirmed: 
     };
   }, []);
   const value = Math.min(confirmed + 35000, estimate + Math.min(seconds, 10) * 1000);
-  return (
-    <span title={"录制中按经过时间估算，最多领先已确认时长 35 秒。已确认 " + offset(confirmed)}>
-      {offset(value)}
-    </span>
-  );
+  return offset(value);
 }
 
 export function SessionInfo({
@@ -157,14 +147,21 @@ export function SessionInfo({
   const estimate = s.recording_estimate_ms;
   const duration =
     recording === "RECORDING" && estimate != null ? (
-      <RecordingClock key={String(estimate)} estimate={estimate} confirmed={s.recorded_ms} />
+      <LiveHint
+        inLink={!detail}
+        className="underline decoration-muted/60 decoration-dotted underline-offset-4 hover:text-accent"
+        description={
+          <>
+            <span className="block font-medium text-ink">已确认 {offset(s.recorded_ms)}</span>
+            时长按秒估算，最多领先 35 秒。
+          </>
+        }
+      >
+        <RecordingClock key={estimate} estimate={estimate} confirmed={s.recorded_ms} />
+      </LiveHint>
     ) : (
       offset(s.recorded_ms)
     );
-  const recordingClass = cn(
-    recording === "RECORDING" && "text-accent",
-    ["FAILED", "PERMISSION_REVIEW", "RECONNECT_WAIT"].includes(recording) && "text-warning",
-  );
   const lag = s.lag_ms === null ? "未知" : (s.lag_ms / 1000).toFixed(1) + " 秒";
 
   if (detail) {
@@ -176,7 +173,7 @@ export function SessionInfo({
         icon: Radio,
         color: s.platform_state === "LIVE" ? "text-success" : "",
       },
-      { label: "录制", value: labels[recording] ?? recording, icon: Video, color: recordingClass },
+      { label: "录制", value: <RecordingNotice session={s} detail />, icon: Video },
       { label: "已录时长", value: recorded ? duration : "—", icon: Timer },
       {
         label: "AI 处理",
@@ -186,29 +183,28 @@ export function SessionInfo({
       ...(ended ? [] : [{ label: "延迟", value: lag, icon: Activity }]),
     ];
     return (
-      <>
-        <dl
-          className={cn(
-            "grid gap-x-2 gap-y-3 @[30rem]:divide-x @[30rem]:divide-border @[30rem]:[&>div:not(:first-child)]:pl-4",
-            ended ? "grid-cols-2 @[30rem]:grid-cols-4" : "grid-cols-3 @[30rem]:grid-cols-5",
-          )}
-        >
-          {metrics.map(({ label, value, icon: Icon, color }) => (
-            <div key={label} className="space-y-1 text-xs text-muted">
-              <dt className="flex items-center gap-1">
-                <Icon aria-hidden className="size-3.5" />
-                {label}
-              </dt>
-              <dd
-                className={cn("block break-words text-sm font-medium tabular-nums text-ink", color)}
-              >
-                {value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <RecordingNotice session={s} detail />
-      </>
+      <dl
+        className={cn(
+          "grid gap-x-2 gap-y-3 @[30rem]:divide-x @[30rem]:divide-border @[30rem]:[&>div:not(:first-child)]:pl-4",
+          ended
+            ? "grid-cols-2 @[30rem]:grid-cols-4"
+            : "grid-cols-[0.85fr_1.15fr_1fr] @[30rem]:grid-cols-[1fr_minmax(7rem,1fr)_1fr_1fr_1fr]",
+        )}
+      >
+        {metrics.map(({ label, value, icon: Icon, color }) => (
+          <div key={label} className="space-y-1 text-xs text-muted">
+            <dt className="flex items-center gap-1">
+              <Icon aria-hidden className="size-3.5" />
+              {label}
+            </dt>
+            <dd
+              className={cn("block break-words text-sm font-medium tabular-nums text-ink", color)}
+            >
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
     );
   }
   return (
@@ -231,9 +227,6 @@ export function SessionInfo({
         <span>平台 {labels[s.platform_state]}</span>
       </div>
       <div className="flex flex-col gap-1 text-xs">
-        <span className={cn("font-medium", recordingClass)}>
-          {recording === "STOPPED" ? "录制已停止" : (labels[recording] ?? recording)}
-        </span>
         <RecordingNotice session={s} />
         {recorded && (
           <span className="tabular-nums text-secondary">

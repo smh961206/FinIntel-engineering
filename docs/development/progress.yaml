@@ -3997,6 +3997,28 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    live_recording_hints:
+      status: mock_only
+      scope: >-
+        2026-12-18，ADR-066、071、072，界面规范 7.2。列表与详情将提醒合入录制栏，区分异常、手停、封存和恢复。
+        统一停录原因、重连计数、估算进度和监控异常的悬停、焦点及触控说明。手停确认后避免重复停录入口。
+      evidence:
+        - apps/web/src/pages/live/LiveHint.tsx
+        - apps/web/src/pages/live/RecordingNotice.tsx
+        - apps/web/src/pages/live/SessionInfo.tsx
+        - apps/web/src/pages/LiveMonitors.tsx
+        - apps/web/src/pages/LivePage.tsx
+        - apps/web/src/pages/live/RecordingNotice.test.tsx
+        - apps/web/src/pages/LivePage.test.tsx
+        - docs/design/ui-ux.md
+      checks: >-
+        apps/web 下 pnpm test --maxWorkers=2 全部 179 项通过，pnpm lint、pnpm exec prettier --check（上述 TSX）、
+        pnpm build --outDir /private/tmp/finintel-live-hints.B0VaYV/build 均退出 0。jsdom 不实现媒体 load，构建仍有包体积提示。
+        backend 下 uv run --offline --frozen --extra browser --isolated python /private/tmp/finintel-live-hints.B0VaYV/check.py
+        退出 0。沙箱 Chrome 拦截请求，模拟 7 种状态，在 320、390、560、768、1040、1440 宽度检查提示完整可见、
+        指标不换行、卡片高度不随展开变化、整行跳转和监控提示，含深色、键盘及模拟触控。临时脚本与截图仅本机留存。
+        同一 uv 命令执行 ../apps/web/scripts/test_live_lookup.py 退出 0，合成媒体回归跨片、缺口定位、阅读位置与快照恢复。
+      limits: 未部署、未接入真实平台、未测移动真机。无接口、采集或数据库变更，可独立回退前端。下一步可离线验证 SSE 断线后录制状态和提示的恢复。
     reading_and_playback_summary:
       status: mock_only
       scope: 2026-12-18，UI-005、UI-030 局部交互。阅读区页签键盘切换、居中空状态、清空搜索后保留焦点、收紧问答占位、回放时长分列和录像缺口明细定位。

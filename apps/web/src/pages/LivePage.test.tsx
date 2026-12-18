@@ -327,8 +327,14 @@ it.each([
   expect(link).toHaveTextContent("平台 直播中");
   expect(link).toHaveTextContent(label);
   expect(link).toHaveTextContent("发现");
+  expect(within(link).queryByRole("button")).toBeNull();
+  await user.hover(within(link).getByText(label));
+  expect(screen.getByRole("tooltip")).toHaveTextContent("直播中但未录制");
   await user.click(link);
-  expect(await screen.findByText(title)).toBeVisible();
+  expect(await screen.findByRole("heading", { name: title })).toBeVisible();
+  const metric = screen.getByText("录制").nextElementSibling;
+  expect(metric).toContainElement(screen.getByRole("button", { name: label }));
+  expect(metric).toContainElement(screen.getByRole("alert"));
   expect(reads).toBe(0);
 });
 
@@ -433,7 +439,11 @@ it("停止本场录制只针对确认的会话，保留监控设置", async () =
   let calls = 0;
   server.use(
     http.get(directory + "/" + session.id, () =>
-      HttpResponse.json({ ...session, recording_state: calls ? "STOPPED" : "RECORDING" }),
+      HttpResponse.json({
+        ...session,
+        recording_state: calls ? "STOPPED" : "RECORDING",
+        recording_stop_reason: calls ? "MANUAL" : null,
+      }),
     ),
     http.get(content + "/timeline", () => HttpResponse.json(timeline)),
     http.get(content + "/transcript", () =>
@@ -449,11 +459,34 @@ it("停止本场录制只针对确认的会话，保留监控设置", async () =
   await user.click(await screen.findByRole("button", { name: "停止本场录制" }));
   expect(calls).toBe(0);
   await user.click(screen.getByRole("button", { name: "确认停录" }));
-  await waitFor(() =>
-    expect(screen.getByText("录制").nextElementSibling).toHaveTextContent("已停止"),
+  expect(await screen.findByRole("button", { name: "手动停录" })).toHaveAccessibleDescription(
+    /本场不会自动重录/,
   );
   expect(screen.queryByRole("button", { name: "停止本场录制" })).toBeNull();
   expect(calls).toBe(1);
+});
+
+it.each([
+  ["RECONNECT_WAIT", "手动停录"],
+  ["STOPPING", "封存中"],
+])("手停后的 %s 显示实际进度，不再提供重复停录入口", async (state, label) => {
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        recording_state: state,
+        platform_state: "LIVE",
+        recording_stop_reason: "MANUAL",
+      }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(content + "/transcript", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  expect(await screen.findByText(label)).toBeVisible();
+  expect(screen.queryByText("等待重连")).toBeNull();
+  expect(screen.queryByRole("button", { name: "停止本场录制" })).toBeNull();
 });
 
 it("筛选已加载的直播记录，进入直播详情再返回时保留筛选和搜索", async () => {
@@ -705,11 +738,14 @@ it("录制中逐秒显示估算时长，未生成时间轴不报错", async () =
   render(<App />);
   expect(await screen.findByText("时间轴尚未生成")).toBeInTheDocument();
   expect(screen.queryByText("时间轴读取失败")).toBeNull();
-  expect(screen.getByText("00:01:02")).toHaveAttribute(
-    "title",
-    "录制中按经过时间估算，最多领先已确认时长 35 秒。已确认 00:01:00",
-  );
+  const user = userEvent.setup();
+  const clock = screen.getByRole("button", { name: "00:01:02" });
+  await user.click(clock);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/已确认 00:01:00.*最多领先 35 秒/);
   expect(await screen.findByText("00:01:03", {}, { timeout: 2300 })).toBeInTheDocument();
+  expect(clock).toHaveFocus();
+  await user.click(clock);
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 it("资料全部失败时保留各模块，重试录像索引不触发逐字稿和时间轴请求", async () => {
