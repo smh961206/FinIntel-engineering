@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 from finintel.db.models import RecordingRun
 from finintel.db.session import Database, DatabaseSettings
+from finintel.recording.capacity import reserve_capacity
 from finintel.recording.lease import PgLeaseStore, Ticket
 from finintel.recording.rolling import RollingPolicy, StoragePressure
 from finintel.recording.session import Session
@@ -34,8 +35,12 @@ async def hold(ticket: Ticket) -> None:
 async def worker(db: Database, floor: int) -> None:
     creator, _, sid = await create_live(db)
     source = await asyncio.to_thread(SOURCE.read_bytes)
+    root = ROOT
+    if os.getenv("M102_CASE") == "--volume-check":
+        root = ROOT / sid.hex
+        await asyncio.to_thread(root.mkdir)
     recorder = RecorderSupervisor(
-        ROOT, PgLeaseStore(db), rolling=RollingPolicy(reserve_bytes=floor)
+        root, PgLeaseStore(db), rolling=RollingPolicy(reserve_bytes=floor)
     )
     await barrier("ready")
     try:
@@ -85,6 +90,15 @@ async def challenge(db: Database) -> None:
         assert sorted(states) == ["denied"] * 3 + ["held"] * 2, states
         async with db.session() as tx:
             assert await tx.scalar(select(func.count()).select_from(RecordingRun)) == 2
+        if os.getenv("M102_CASE") == "--volume-check":
+            # 两个准入者仍持锁。另一文件系统应能独立使用仅够一路的余量。
+            other = SOURCE.parent
+            assert (await asyncio.to_thread(other.stat)).st_dev != (
+                await asyncio.to_thread(ROOT.stat)
+            ).st_dev
+            policy = RollingPolicy(reserve_bytes=shutil.disk_usage(other).free - budget * 2)
+            with await reserve_capacity(other, policy, len(data)):
+                print("不同文件系统独立准入")
         for p, state in zip(workers, states, strict=True):
             if state == "held":
                 release(p)

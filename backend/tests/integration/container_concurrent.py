@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from finintel.db.models import RecordingLease, RecordingRun
 from finintel.db.session import Database, DatabaseSettings
 from finintel.recording.archive_check import check_run
+from finintel.recording.capacity import reserve_capacity
 from finintel.recording.lease import LeaseConflict, PgLeaseStore, Video
 from finintel.recording.playback import _videos, playback_index
 from finintel.recording.rolling import RollingPolicy, StoragePressure
@@ -23,16 +24,19 @@ from finintel.recording.supervisor import RecorderSupervisor
 
 ROOT = Path("/pressure")
 MIB = 1024**2
-SECONDS = 132
+SOAK = os.getenv("M102_CASE") == "--soak-check"
+SECONDS = 1800 if SOAK else 132
+RATE = 6 if SOAK else 1
+WALL = SECONDS // RATE
 LANES = 5
-POLICY = RollingPolicy(reserve_bytes=32 * MIB, readrate=1, feed_parts=SECONDS)
+POLICY = RollingPolicy(reserve_bytes=32 * MIB, readrate=RATE, feed_parts=SECONDS)
 
 
 def check_mount() -> None:
     mounts = Path("/proc/mounts").read_text().splitlines()
     if not any(line.split()[1:3] == [str(ROOT), "tmpfs"] for line in mounts):
         raise RuntimeError("仅允许独立内存盘")
-    if shutil.disk_usage(ROOT).total != 128 * MIB:
+    if shutil.disk_usage(ROOT).total != (1024 if SOAK else 128) * MIB:
         raise RuntimeError("内存盘容量不符")
 
 
@@ -83,10 +87,29 @@ async def challenge(db: Database, creator: UUID, sid: UUID, source: bytes) -> No
     print("重复开录与低空间新增请求均被拒绝，临界余量(bytes)", free, flush=True)
 
 
+async def probe_pool(root: Path, size: int) -> None:
+    # 第六个目录单独核算足以启动，与五路共享时必须拒绝。
+    floor = shutil.disk_usage(root).free - 2 * POLICY.startup_bytes(size)
+    assert floor > POLICY.reserve_bytes
+    probe = RollingPolicy(reserve_bytes=floor)
+    try:
+        with await reserve_capacity(root, probe, size):
+            raise AssertionError("在录容量预留丢失")
+    except StoragePressure as exc:
+        if "录制空间不足" not in str(exc):
+            raise
+
+
 async def exercise(db: Database) -> None:
     lanes = [await create_live(db) for _ in range(LANES)]
+    roots = {sid: ROOT / sid.hex if SOAK else ROOT for _, _, sid in lanes}
+    if SOAK:
+        for root in roots.values():
+            await asyncio.to_thread(root.mkdir)
     inputs = [
-        await asyncio.to_thread(synthetic, SECONDS, frequency=440 + i * 50, timeout=45)
+        await asyncio.to_thread(
+            synthetic, SECONDS, frequency=440 + i * 50, timeout=120 if SOAK else 45
+        )
         for i in range(LANES)
     ]
     start = time.monotonic()
@@ -100,7 +123,7 @@ async def exercise(db: Database) -> None:
     async with asyncio.TaskGroup() as group:
         tasks = [
             group.create_task(
-                RecorderSupervisor(ROOT, PgLeaseStore(db), rolling=POLICY).capture(
+                RecorderSupervisor(roots[sid], PgLeaseStore(db), rolling=POLICY).capture(
                     Session(sid, datetime.now(UTC)), creator, source, start_ms=0
                 )
             )
@@ -139,28 +162,31 @@ async def exercise(db: Database) -> None:
                 progress[run.session_id] = end
             pids = {key[2] for key in identities.values()}
             assert len(pids) == LANES
-            if elapsed <= SECONDS - 3:
+            if elapsed <= WALL - 3:
                 rss, cpu_seconds = await asyncio.to_thread(sample_processes, pids)
                 peak_rss = max(peak_rss, rss)
                 first_sample = first_sample or elapsed
                 last_sample = elapsed
             samples += 1
-            if not challenged and min(progress.values()) > 0:
+            if SOAK and samples % 10 == 1:
+                await probe_pool(ROOT, len(inputs[0]))
+                challenged = True
+            if not SOAK and not challenged and min(progress.values()) > 0:
                 await challenge(db, lanes[0][0], lanes[0][2], inputs[0])
                 challenged = True
             if samples % 10 == 0:
                 print("并发采样", samples, "最小提交终点(ms)", min(progress.values()), flush=True)
     assert challenged
-    assert min(progress.values()) >= 90000
+    assert min(progress.values()) >= (SECONDS - 42) * 1000
     async with db.session() as tx:
         runs = (await tx.scalars(select(RecordingRun))).all()
         assert len(runs) == LANES
         overlap = (
             min(r.ended_at for r in runs if r.ended_at) - max(r.started_at for r in runs)
         ).total_seconds()
-    assert overlap >= 120
-    assert last_sample - first_sample >= 120
-    assert min(map(len, beats.values())) >= 20
+    assert overlap >= WALL - 12
+    assert last_sample - first_sample >= WALL - 12
+    assert min(map(len, beats.values())) >= (45 if SOAK else 20)
     print(
         "五路进程采样跨度(s)",
         round(last_sample - first_sample, 3),
@@ -176,9 +202,9 @@ async def exercise(db: Database) -> None:
     for (_, content, sid), task in zip(lanes, tasks, strict=True):
         result = task.result()
         assert not result.gaps
-        assert len(result.spools) == 22
+        assert len(result.spools) == SECONDS // 6
         index = await playback_index(db, sid)
-        assert len(index.items) == 3
+        assert len(index.items) == (SECONDS + 59) // 60
         assert [(s.kind, s.start_ms, s.end_ms) for s in index.items] == [
             ("VIDEO", v.start_ms, v.end_ms) for v in result.videos
         ]
@@ -204,8 +230,13 @@ async def exercise(db: Database) -> None:
             )
         run = next(r for r in runs if r.id == result.run_id)
         assert run.state == "RECONNECT_WAIT"
-        assert run.process_info["audio_batches"] == 5
-        await asyncio.to_thread(check_run, ROOT, run, clips)
+        assert run.process_info["audio_batches"] == (SECONDS + 29) // 30
+        await asyncio.to_thread(check_run, roots[sid], run, clips)
+    if SOAK:
+        size = len(inputs[0])
+        free = shutil.disk_usage(ROOT).free
+        with await reserve_capacity(ROOT, RollingPolicy(reserve_bytes=free - 5 * size), size):
+            print("五路结束后已释放启动预算")
     print(
         "PASS: 五路持续录制，重叠秒",
         round(overlap, 3),
@@ -224,7 +255,7 @@ async def main() -> None:
     await asyncio.to_thread(check_mount)
     db = Database(DatabaseSettings(dsn=os.environ["M102_TEMP_DSN"]))
     try:
-        async with asyncio.timeout(480):
+        async with asyncio.timeout(1800 if SOAK else 480):
             await exercise(db)
     finally:
         await db.dispose()

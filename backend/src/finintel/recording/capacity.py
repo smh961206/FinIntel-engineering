@@ -1,4 +1,4 @@
-"""同一录制根目录共享启动预算。槽位是否有效只由内核锁决定。"""
+"""同一文件系统共享启动预算。槽位是否有效只由内核锁决定。"""
 
 import asyncio
 import fcntl
@@ -7,6 +7,7 @@ import os
 import re
 import stat
 import struct
+import tempfile
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -66,13 +67,28 @@ def _allocate(directory: int, root: Path, policy: RollingPolicy, size: int) -> i
         raise
 
 
+def _pool(root: Path) -> Path:
+    # Compose 的所有采集进程共享媒体挂载。独立运行时使用本机同用户临时目录。
+    media = os.environ.get("FININTEL_MEDIA_DIR")
+    device = root.stat().st_dev
+    if media:
+        base = Path(media)
+        if not base.is_absolute():
+            raise StoragePressure("媒体目录必须使用绝对路径")
+        return base / f".capacity-v2-{device}"
+    return Path(tempfile.gettempdir()) / f".finintel-capacity-{os.geteuid()}-{device}"
+
+
 def _reserve(root: Path, policy: RollingPolicy, size: int) -> io.FileIO:
     try:
         policy.admit(root, size)
-        path = root / ".capacity"
+        path = _pool(root)
         path.mkdir(mode=0o700, exist_ok=True)
         directory = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
+            info = os.fstat(directory)
+            if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                raise StoragePressure("容量预留目录权限异常")
             deadline = time.monotonic() + 5
             while not _lock(directory):
                 if time.monotonic() >= deadline:

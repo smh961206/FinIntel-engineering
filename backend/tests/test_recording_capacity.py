@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +16,11 @@ import pytest
 from finintel.recording import capacity
 from finintel.recording.capacity import _reserve, reserve_capacity
 from finintel.recording.rolling import RollingPolicy, StoragePressure
+
+
+@pytest.fixture(autouse=True)
+def shared_media(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FININTEL_MEDIA_DIR", str(tmp_path))
 
 
 def test_shared_floor_and_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -31,7 +37,7 @@ def test_shared_floor_and_reuse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     with _reserve(tmp_path, low, 32):
         pass
     # 两路活跃和一次被拒绝的请求至多留下三个可复用槽。
-    assert len(list((tmp_path / ".capacity").iterdir())) <= 3
+    assert len(list(capacity._pool(tmp_path).iterdir())) <= 3
 
 
 def test_child_keeps_reservation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -61,7 +67,7 @@ def test_invalid_active_slot(tmp_path: Path) -> None:
             _reserve(tmp_path, policy, 10)
     with _reserve(tmp_path, policy, 10):
         pass
-    (tmp_path / ".capacity" / ("a" * 32)).symlink_to(tmp_path / "other")
+    (capacity._pool(tmp_path) / ("a" * 32)).symlink_to(tmp_path / "other")
     with pytest.raises(StoragePressure):
         _reserve(tmp_path, policy, 10)
     assert not (tmp_path / "other").exists()
@@ -112,3 +118,36 @@ def test_concurrent_first_use(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
         root = tmp_path / str(i)
         root.mkdir()
         asyncio.run(compete(root))
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_same_device_nested_roots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: bool
+) -> None:
+    if not configured:
+        monkeypatch.delenv("FININTEL_MEDIA_DIR")
+        monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    left = tmp_path / "a"
+    right = tmp_path / "b" / "c"
+    left.mkdir()
+    right.mkdir(parents=True)
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(free=179))
+    with _reserve(left, RollingPolicy(reserve_bytes=100), 10):
+        with pytest.raises(StoragePressure, match="录制空间不足"):
+            _reserve(right, RollingPolicy(reserve_bytes=50), 10)
+        with _reserve(right, RollingPolicy(reserve_bytes=50), 9):
+            pass
+    with _reserve(right, RollingPolicy(reserve_bytes=50), 32):
+        pass
+
+
+def test_unsafe_volume_pool(tmp_path: Path) -> None:
+    pool = capacity._pool(tmp_path)
+    pool.mkdir()
+    pool.chmod(0o755)
+    with pytest.raises(StoragePressure, match="权限异常"):
+        _reserve(tmp_path, RollingPolicy(reserve_bytes=0), 10)
+    pool.rmdir()
+    pool.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(StoragePressure):
+        _reserve(tmp_path, RollingPolicy(reserve_bytes=0), 10)
