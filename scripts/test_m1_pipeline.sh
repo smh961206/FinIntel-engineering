@@ -40,7 +40,7 @@ export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/..
 entry=
 capacity=32m
 case "${1:-}" in
-  --container-restart) entry=container_restart.py ;;
+  --container-restart|--auto-restart) entry=container_restart.py ;;
   --capacity-check|--volume-check) entry=container_capacity.py ;;
   --concurrent-check) entry=container_concurrent.py; capacity=128m ;;
   --soak-check) entry=container_concurrent.py; capacity=1024m ;;

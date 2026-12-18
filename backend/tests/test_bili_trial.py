@@ -95,7 +95,7 @@ def test_media_response(status: int, caplog: pytest.LogCaptureFixture) -> None:
         elif status == 403:
             client.write.assert_called_once_with(b"403\n")
         else:
-            client.write.assert_not_called()
+            client.write.assert_called_once_with(b"302\n")
         writer.close.assert_called_once()
         if status != 200:
             assert f"HTTP {status}" in caplog.text
@@ -174,7 +174,13 @@ def test_media_redirect(case: str) -> None:
                 await task
         assert connect.await_count == {"limit": 4, "ok": 2, "denied": 2}.get(case, 1)
         data = b"".join(c.args[0] for c in client.write.call_args_list)
-        assert data == {"ok": b"200\nFLV", "denied": b"403\n"}.get(case, b"")
+        assert data == {
+            "ok": b"200\nFLV",
+            "denied": b"403\n",
+            "duplicate": b"302\n",
+            "loop": b"302\n",
+            "limit": b"302\n",
+        }.get(case, b"")
         for i in range(connect.await_count):
             peers[i][1].close.assert_called_once()
             assert connect.await_args_list[i].kwargs["server_hostname"] == f"cdn{i}.bilivideo.com"
@@ -202,3 +208,52 @@ def test_media_redirect(case: str) -> None:
 )
 def test_safe_retry(exc: Exception, reason: str, retry: bool) -> None:
     assert stop_reason(exc) == (reason, retry)
+
+
+@pytest.mark.parametrize(
+    ("location", "result"),
+    [
+        ("HTTPS://CDN.BILIVIDEO.COM:443/a.flv?k=1", "https://cdn.bilivideo.com/a.flv?k=1"),
+        ("//cdn.bilivideo.com:443/a.flv?k=1", "https://cdn.bilivideo.com/a.flv?k=1"),
+        ("./new.flv?k=1", "https://abc.bilivideo.com/d/new.flv?k=1"),
+        ("new.flv?k=1", "https://abc.bilivideo.com/d/new.flv?k=1"),
+        ("?key=2", "https://abc.bilivideo.com/d/old.flv?key=2"),
+        ("http://abc.bilivideo.com/a.flv?k=1", "SCHEME"),
+        ("https://cdn.bilivideo.com:8443/a.flv?k=1", "AUTHORITY"),
+        ("https://cdn.bilivideo.com.evil.example/a.flv?k=1", "AUTHORITY"),
+        ("https://x@cdn.bilivideo.com/a.flv?k=1", "AUTHORITY"),
+        ("../a.flv?k=1", "PATH"),
+        ("//abc.bilivideo.com/a.flv", "QUERY"),
+        ("//abc.bilivideo.com/a.m3u8?k=1", "PATH"),
+        ("/a.flv?key=1#other", "FORMAT"),
+        ("//[invalid/a.flv?k=1", "AUTHORITY"),
+    ],
+)
+def test_bili_location(location: str, result: str) -> None:
+    import h11
+
+    from finintel.auth.bili_media import RedirectRejected, _redirect
+
+    response = h11.Response(status_code=302, headers=[(b"location", location.encode())])
+    if result.startswith("https:"):
+        assert _redirect(response, "abc.bilivideo.com", path="/d/old.flv") == result
+    else:
+        with pytest.raises(RedirectRejected, match=f"^{result}$"):
+            _redirect(response, "abc.bilivideo.com", path="/d/old.flv")
+
+
+def test_gateway_network_failure() -> None:
+    from unittest.mock import Mock
+
+    async def check() -> None:
+        client = Mock(spec=asyncio.StreamWriter)
+        with patch("asyncio.open_connection", side_effect=TimeoutError):
+            await relay(
+                "https://cdn.bilivideo.com/live.flv?key=fixture",
+                AsyncMock(return_value=("8.8.8.8",)),
+                client,
+                room="123",
+            )
+        client.write.assert_called_once_with(b"503\n")
+
+    asyncio.run(check())

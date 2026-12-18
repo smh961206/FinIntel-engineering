@@ -25,6 +25,7 @@ from finintel.collection.live_poll import LivePoll
 from finintel.config.models import Role
 from finintel.recording.automatic import AutoRecorder
 from finintel.recording.bili_trial import BiliTrial
+from finintel.recording.reconcile import watch_expired
 from finintel.runtime.bootstrap import require_recovery_marker
 
 
@@ -74,6 +75,15 @@ async def authorization_service(
                         async with server.serve(socket):
                             workers = []
                             if monitor and isinstance(intercept, Path):
+                                if runtime.settings.runtime.mode == "auto_record":
+                                    workers.append(
+                                        group.create_task(
+                                            watch_expired(
+                                                runtime.database,
+                                                runtime.settings.deployment.media_dir,
+                                            )
+                                        )
+                                    )
                                 for platform in ("bilibili", "douyin"):
                                     trial = None
                                     reservation = None

@@ -50,3 +50,26 @@ AT-001、053、054 的真实双平台跨场自动触发、自然下播封存、�
 - 当前本场取流受出口守卫与连接上限阻塞。未改变白名单，未绕过跳转拒绝，未执行付费或平台额外请求。无迁移；回退只能在无在途录制时恢复旧采集/API 快照，保留已经登记及原始媒体。新 API 的 recovered 状态支持是已登记异常录像回放的依赖。
 - 工作区设计检查中，已有本机 secrets 目录触发静态检查断言，退出 1。将 Git 基线和本轮文档变更拷入独立快照重跑 `python scripts/validate_final_design.py`，退出 0。
 - 回退无数据库迁移。保留失败文件、重录文件和数据库登记；仅待本场结束且无在途录制后移除一次性配置。首次失败不作为自动断流重连验收样本。
+
+## 2026-12-18 本场关场、媒体跳转与异常接管
+
+按 [ADR-077](../../adr/ADR-077.md) 执行 M1-02。申明辉 B 站本场于 19:59:52 确认下播，计时观察器记录连续离线 123.939149 秒、关场前 4 次采样，退出 0。整场观察器报告 CLOSED 后核验退出 1，最后两轮启动失败，录像链不完整。没有发起第五次取流，无法从已结束的直播补录。旧出口的两次拒绝没有具体分类，不能认定是平台拒绝访问，也无法证明本次兼容的格式就是当时的目标。
+
+### 录像保全
+
+- 既有三段共 180001 毫秒。原首录 MKV 没有关闭记录，FFmpeg 提示文件提前结束。第二轮第四片有 CSV 关闭记录但没有已提交的滚动摘要，第五片为 0 字节。保留两次运行的全部文件，未追加任何推断登记。
+- 在本机 Git 忽略、权限 0700 的独立目录 `data/recovery/b42ff631-PP1N8l` 保存播放副本、索引及两份 SHA-256 清单。对五个非空 MKV 分别执行 `ffmpeg -nostdin -n -i 输入 -map 0:v:0 -map 0:a:0 -c copy -movflags +faststart 输出.mp4`，使用 `ffprobe` 逐轨测时、`ffmpeg -nostdin -v error -xerror -i 输出.mp4 -map 0:v:0 -map 0:a:0 -f null -` 全量解码、`shasum -a 256 -c` 复核，均退出 0。首录可读视频 29.920 秒，第二轮四段视频 240.001 秒，合计 269.921 秒，存在录制空档。独立导出不计入工作台已封存时长，也不由工作台自动清理。
+
+### 变更及离线验证
+
+- auth/bili_media 处理单一 Location 的等价 HTTPS 表示与安全相对地址。每跳仍核验官方域、查询、路径、公网地址、TLS 和对端。重定向拒绝与握手前网络失败通过不同的私有状态码报告。日志不保存目标，401 和 403 停止。超限、越界和访问拒绝不重试。
+- automatic、bili_trial、retry、lease、supervisor 复用新 LIVE 和新取流授权。按数据库最后一次运行、同场身份指纹和原五分钟窗口恢复。网络故障不重置序号，首次仍无媒体时明确记录等待缺口。live_control 保留等待期间的手停。auth_collector 每 15 秒调用 reconcile，对过期常态录制持原文件锁核验后登记，保留未确认尾片。archive_check 校验中间网络失败、授权与续录链。
+- `cd backend && .venv/bin/pytest -q tests/test_recording*.py tests/test_tail*.py tests/test_bili_trial.py tests/test_auto_capture.py tests/test_archive_check.py --tb=short` 退出 0，最终 214 项通过。临时 PG17 定向选择录制、手停和直播等 47 项通过，45 未选。最终 `bash scripts/test_m1_pipeline.sh` 退出 0，完整 92 项通过。涵盖断流、网络重试、权限拒绝、不合法跳转、原进程持锁、续录与重试上限。
+- `bash scripts/test_m1_pipeline.sh --auto-restart` 两次均退出 0。独立临时容器使用合成 FLV 与真实 FFmpeg，在出现已关闭片后强制停止并重新启动测试容器，等待真实租约到期。旧代有效期内禁止接管，过期后复核摘要、递增租约代次并续录。最终一次回放缺口 60064～113345 毫秒，前后片双轨解码通过。合成输入加速，测试场次原点预调 80 秒，未篡改租约时钟。此测试未访问真实平台。
+- Ruff 格式、检查和 `MYPYPATH=tests:tests/integration uv run --offline --isolated --frozen --extra browser mypy` 对变更的 14 个 Python 文件通过。首次本机默认环境缺 Playwright，直接加入源码路径使第三方代码被严格检查，改为锁定的独立环境后退出 0。独立 Git 快照运行 `python scripts/validate_final_design.py` 校验文档和任务图。首次因新增 ADR 索引状态格式退出 1，按既有格式修正后复验退出 0。
+
+### 部署与回退
+
+- 20:07:39 复查无开放场次、在录或有效租约。沿用本地 Compose 参数与挂载，叠加 `data/releases/auto077-eo9asm2j` 的 auth-egress.yaml、collector.yaml 和独立 API 配置。两组 `config --quiet`、`up -d --no-deps --no-build --pull never --wait` 及 nginx reload 退出 0。未重启数据库，未删除观察器。
+- 首次 API 快照中的旧离线核验器限制运行必须仍为 RECORDING，已中断运行触发 ValueError。20:08:56 以 api-verified.yaml 单独更新 API 核验模块。20:09:05 只读复查原场 CLOSED、无租约、三段回放 180001 毫秒、滚动及录像摘要复核通过。监控开启，授权有效，平台 OFFLINE，付费关闭。出口离线 302 样例通过，七项常驻服务健康，网页 HTTP 200。
+- 无数据库迁移。仅在无在途场次时恢复前版 API、Collector 和出口快照，保留数据及文件。下一步等待自然直播核对 AT-001、003、012、054 的实播部分，尤其是实际跳转与整场回放。未人为制造实播断流。

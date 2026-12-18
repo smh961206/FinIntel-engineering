@@ -26,6 +26,7 @@ from finintel.db.session import Database
 from finintel.recording.lease import Video
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
 from finintel.recording.reconcile import verify_prefix
+from finintel.recording.retry import automatic_retry
 from finintel.recording.tail import _final, verify_tail
 from finintel.runtime.models import EventTopic, LivePayload
 
@@ -54,13 +55,43 @@ def check_timeline(index: LivePlayback, events: list[LivePayload]) -> int:
 
 
 def check_reconnections(
-    index: LivePlayback, sealed: list[RecordingRun], *, require_automatic: bool = False
+    index: LivePlayback,
+    sealed: list[RecordingRun],
+    *,
+    require_automatic: bool = False,
+    failed_runs: tuple[RecordingRun, ...] = (),
 ) -> list[tuple[int, int]]:
     """对照录制代次和回放边界。只能核验已登记的断流，不能由缺口推断断流来自平台。"""
     gaps = {(s.start_ms, s.end_ms): s for s in index.items if s.kind == "GAP"}
     found: list[tuple[int, int]] = []
     for position, (prior, current) in enumerate(pairwise(sealed)):
         info = current.process_info
+        skipped = [r for r in failed_runs if prior.run_no < r.run_no < current.run_no]
+        if info.get("network_retry_run") or (skipped and not info.get("retry_precheck_run")):
+            if not skipped or not info.get("network_retry_run"):
+                raise ValueError("缺少网络重试证据")
+            chain = [prior, *skipped, current]
+            for source, dest in pairwise(chain):
+                identity = dest.process_info.get("auto_identity")
+                retry = automatic_retry(source, str(identity), dest.started_at)
+                if (
+                    not retry
+                    or retry.anchor != prior.id
+                    or not identity
+                    or dest.session_id != prior.session_id
+                    or dest.run_no != source.run_no + 1
+                    or dest.fence <= source.fence
+                    or dest.process_info.get("reconnect_attempt") != retry.attempt
+                    or dest.process_info.get("retry_since") != retry.since.isoformat()
+                    or (
+                        source != prior
+                        and (
+                            source.state != "FAILED"
+                            or dest.process_info.get("network_retry_run") != str(source.id)
+                        )
+                    )
+                ):
+                    raise ValueError("网络重试链不匹配")
         recovered = prior.process_info.get("recovered_video_end_ms")
         left = recovered or prior.process_info["last_end_ms"]
         right = info["start_ms"]
@@ -68,7 +99,8 @@ def check_reconnections(
         if (
             prior.session_id != index.session_id
             or current.session_id != index.session_id
-            or current.run_no != prior.run_no + (2 if info.get("retry_precheck_run") else 1)
+            or current.run_no
+            != prior.run_no + (2 if info.get("retry_precheck_run") else 1 + len(skipped))
             or current.fence <= prior.fence
             or info.get("continued_from") != str(prior.id)
             or info.get("previous_end_ms") != left
@@ -117,7 +149,7 @@ def check_reconnections(
                     type(previous) is not int
                     or type(attempt) is not int
                     or previous < 0
-                    or attempt != previous + 1
+                    or attempt != previous + 1 + len(skipped)
                     or attempt > MAX_RECONNECTS
                     or prior.process_info.get("manual_stop")
                     or (
@@ -128,6 +160,12 @@ def check_reconnections(
                             "TIMEOUT",
                             "STREAM_ENDED",
                             "NETWORK",
+                        )
+                        and not (
+                            prior.process_info.get("orphaned_at")
+                            and automatic_retry(
+                                prior, str(info.get("auto_identity")), current.started_at
+                            )
                         )
                         and not (
                             recovered
@@ -269,8 +307,11 @@ async def audit(db: Database, root: Path, sid: UUID, *, require_disconnect: bool
                 )
                 or not any(
                     r.run_no == failed.run_no + 1
-                    and r.process_info.get("retry_precheck_run") == str(failed.id)
-                    for r in sealed
+                    and (
+                        r.process_info.get("retry_precheck_run") == str(failed.id)
+                        or r.process_info.get("network_retry_run") == str(failed.id)
+                    )
+                    for r in runs
                 )
             ):
                 raise ValueError("中间失败运行没有明确复核关系")
@@ -292,7 +333,12 @@ async def audit(db: Database, root: Path, sid: UUID, *, require_disconnect: bool
             )
     index = await playback_index(db, sid)
     duration = check_timeline(index, events)
-    recovered = check_reconnections(index, sealed, require_automatic=require_disconnect)
+    recovered = check_reconnections(
+        index,
+        sealed,
+        require_automatic=require_disconnect,
+        failed_runs=tuple(r for r in runs if r.state == "FAILED"),
+    )
     registered = [(v.start_ms, v.end_ms) for r in sealed for v, _ in groups[r.id]]
     if registered != [(s.start_ms, s.end_ms) for s in index.items if s.kind == "VIDEO"]:
         raise ValueError("封存片段与回放时间轴不一致")

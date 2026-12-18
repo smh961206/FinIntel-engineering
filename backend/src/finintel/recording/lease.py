@@ -25,6 +25,8 @@ from finintel.db.session import Database
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
+from .retry import AutoRetry, automatic_retry
+
 
 class LeaseConflict(RuntimeError):
     """旧进程、租约或场次不允许本轮接管。"""
@@ -170,12 +172,16 @@ class PgLeaseStore:
         continue_from: UUID | None = None,
         restart_failed_run: UUID | None = None,
         retry_precheck_run: UUID | None = None,
+        auto_identity: str | None = None,
+        resume: AutoRetry | None = None,
     ) -> None:
         self.rejected_preflight = rejected_preflight
         self.continue_from = continue_from
         self.reviewed_run = reviewed_run
         self.restart_failed_run = restart_failed_run
         self.retry_precheck_run = retry_precheck_run
+        self.auto_identity = auto_identity
+        self.resume = resume
         self.database = database
         self.ttl = timedelta(seconds=30)
 
@@ -186,6 +192,10 @@ class PgLeaseStore:
             .order_by(RecordingRun.run_no.desc())
             .limit(1)
         )
+        if self.resume and prior and self.resume.prior_id != self.continue_from:
+            if prior.id != self.resume.prior_id or not self.continue_from:
+                raise LeaseConflict("启动故障已有后继运行")
+            prior = await db.get(RecordingRun, self.continue_from)
         if self.retry_precheck_run:
             if (
                 not prior
@@ -291,7 +301,9 @@ class PgLeaseStore:
             live = await db.get(LiveSession, session_id)
             if not live:
                 raise LeaseConflict("缺少本场会话")
-            origin = await self._failed_restart_origin(db, live)
+            origin = (
+                live.clock_origin_at if self.resume else await self._failed_restart_origin(db, live)
+            )
             now: datetime = (await db.execute(select(func.clock_timestamp()))).scalar_one()
             return max(0, (now - origin) // timedelta(milliseconds=1))
 
@@ -360,7 +372,50 @@ class PgLeaseStore:
             ):
                 raise LeaseConflict("旧录制尚未对账")
             previous: int | None
-            if self.restart_failed_run:
+            if self.auto_identity:
+                if info.get("synthetic") is not False or info.get("continuous") is not True:
+                    raise LeaseConflict("常态录制类型不符")
+                info = {**info, "auto_identity": self.auto_identity}
+            if self.resume:
+                last = await db.scalar(
+                    select(RecordingRun)
+                    .where(RecordingRun.session_id == session_id)
+                    .order_by(RecordingRun.run_no.desc())
+                    .limit(1)
+                    .with_for_update()
+                )
+                if (
+                    not self.auto_identity
+                    or not last
+                    or self.restart_failed_run
+                    or self.retry_precheck_run
+                    or self.reviewed_run
+                    or self.rejected_preflight
+                    or self.continue_from != self.resume.anchor
+                    or automatic_retry(last, self.auto_identity, now) != self.resume
+                ):
+                    raise LeaseConflict("常态录制恢复依据已变化")
+                info = {
+                    **info,
+                    "retry_since": self.resume.since.isoformat(),
+                    "reconnect_attempt": self.resume.attempt,
+                }
+                if last.state == "FAILED":
+                    info["network_retry_run"] = str(last.id)
+            if self.resume and not self.continue_from:
+                if (
+                    info.get("gap_reason") != "CAPTURE_PAUSE"
+                    or info.get("gap_precision") != "WALL_CLOCK_ESTIMATE"
+                    or await db.scalar(
+                        select(MediaSegment.id)
+                        .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
+                        .where(RecordingRun.session_id == session_id)
+                        .limit(1)
+                    )
+                ):
+                    raise LeaseConflict("首次取流故障不得越过已有录像")
+                previous = 0
+            elif self.restart_failed_run:
                 if (
                     self.continue_from
                     or self.reviewed_run
@@ -428,7 +483,13 @@ class PgLeaseStore:
                 ):
                     raise LeaseConflict("复核授权不适用或已使用")
                 info = {**info, "reviewed_run": str(denied.id)}
-            elif trial and number and not self.continue_from and not self.restart_failed_run:
+            elif (
+                trial
+                and number
+                and not self.continue_from
+                and not self.restart_failed_run
+                and not self.resume
+            ):
                 # 仅允许显式核对过、从未交付媒体请求的首次预检失败。禁止自动重试。
                 rejected = (
                     await db.get(RecordingRun, self.rejected_preflight)

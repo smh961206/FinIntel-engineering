@@ -1,6 +1,7 @@
-"""按账号保留当前场次重连状态。跨进程排重由 PgLeaseStore 在事务内完成。"""
+"""每次新 LIVE 从数据库重建同场重连状态。跨进程排重由 PgLeaseStore 在事务内完成。"""
 
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from finintel.db.session import Database
 
 from .bili_trial import BiliTrial
 from .reconcile import recover_real_prefix
+from .retry import automatic_retry, capture_identity
 
 
 class AutoRecorder:
@@ -37,15 +39,11 @@ class AutoRecorder:
         self.restart_failed_run = restart_failed_run
         self.recover_interrupted_run = recover_interrupted_run
         self.retry_precheck_run = retry_precheck_run
-        self.current: dict[UUID, BiliTrial] = {}
 
     async def __call__(
         self, account: PlatformAccount, lease: SessionLease, session_id: UUID
     ) -> None:
         if account.platform != self.platform or lease.platform != self.platform:
-            return
-        active = self.current.get(account.id)
-        if active and active.scope == session_id and active.used:
             return
         # 抖音首轮 reflow 可能刚更新绑定与版本。使用提交后的快照。
         async with self.db.session() as db:
@@ -65,50 +63,46 @@ class AutoRecorder:
                 or live.room_id != (row.web_rid if self.platform == "douyin" else row.room_id)
             ):
                 return
-            restart = recovery = retry = None
-            if not active or active.scope != session_id:
-                prior = await db.scalar(
-                    select(RecordingRun.id)
-                    .where(RecordingRun.session_id == session_id)
-                    .order_by(RecordingRun.run_no.desc())
-                    .limit(1)
-                )
-                restart = (
-                    prior
-                    if self.platform == "bilibili" and prior == self.restart_failed_run
-                    else None
-                )
-                recovery = (
-                    prior
-                    if self.platform == "bilibili" and prior == self.recover_interrupted_run
-                    else None
-                )
-                if (
-                    prior
-                    and self.platform == "bilibili"
-                    and prior == self.retry_precheck_run
-                    and self.recover_interrupted_run
-                ):
-                    retry = prior
-                    recovery = self.recover_interrupted_run
-                if prior and not restart and not recovery:
-                    return
-        if not active or active.scope != session_id:
-            if recovery and not retry:
-                await recover_real_prefix(self.db, self.root, session_id, recovery)
-            active = BiliTrial(
-                session_id,
-                self.db,
-                self.sessions,
-                self.read,
-                self.root,
-                self.socket,
-                direct=recovery is None,
-                platform=self.platform,
-                provider_room_id=live.external_session_key,
-                restart_failed_run=restart,
-                continue_from=recovery,
-                retry_precheck_run=retry,
+            identity = capture_identity(row, live, lease)
+            last = await db.scalar(
+                select(RecordingRun)
+                .where(RecordingRun.session_id == session_id)
+                .order_by(RecordingRun.run_no.desc())
+                .limit(1)
             )
-            self.current[account.id] = active
+        restart = recovery = retry = resume = None
+        if last:
+            if self.platform == "bilibili" and last.id == self.restart_failed_run:
+                restart = last.id
+            elif self.platform == "bilibili" and last.id == self.recover_interrupted_run:
+                recovery = last.id
+                await recover_real_prefix(self.db, self.root, session_id, recovery)
+            elif (
+                self.platform == "bilibili"
+                and last.id == self.retry_precheck_run
+                and self.recover_interrupted_run
+            ):
+                retry = last.id
+                recovery = self.recover_interrupted_run
+            else:
+                resume = automatic_retry(last, identity, datetime.now(UTC))
+                if not resume:
+                    return
+                recovery = resume.anchor
+        active = BiliTrial(
+            session_id,
+            self.db,
+            self.sessions,
+            self.read,
+            self.root,
+            self.socket,
+            direct=recovery is None,
+            platform=self.platform,
+            provider_room_id=live.external_session_key,
+            restart_failed_run=restart,
+            continue_from=recovery,
+            retry_precheck_run=retry,
+            auto_identity=identity,
+            resume=resume,
+        )
         await active(row, lease, session_id)

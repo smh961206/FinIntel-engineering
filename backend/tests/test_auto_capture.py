@@ -104,3 +104,47 @@ def test_same_platform_parallel() -> None:
         assert not poller.captures
 
     asyncio.run(run())
+
+
+def test_retry_is_bound_to_original_window_and_authorization() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from finintel.db.models import RecordingRun
+    from finintel.recording.retry import automatic_retry
+
+    now = datetime.now(UTC)
+    start = now - timedelta(minutes=5)
+    run = RecordingRun(
+        id=uuid4(),
+        run_no=2,
+        ended_at=now,
+        state="FAILED",
+        process_info={
+            "auto_identity": "one",
+            "synthetic": False,
+            "continuous": True,
+            "media_requested": True,
+            "media_failure": "NETWORK",
+            "stop_reason": "PRECHECK",
+            "reconnect_attempt": 1,
+            "retry_since": start.isoformat(),
+        },
+    )
+    retry = automatic_retry(run, "one", now)
+    assert retry
+    assert retry.attempt == 2
+    assert retry.since == start
+    assert automatic_retry(run, "two", now) is None
+    assert automatic_retry(run, "one", now + timedelta(microseconds=1)) is None
+    original = dict(run.process_info)
+    for change in (
+        {"manual_stop": True},
+        {"error_code": "PERMISSION_DENIED"},
+        {"media_failure": "REDIRECT_REJECTED"},
+        {"stop_reason": "STORAGE"},
+        {"pid": 1},
+        {"reconnect_attempt": 3},
+        {"retry_since": "invalid"},
+    ):
+        run.process_info = {**original, **change}
+        assert automatic_retry(run, "one", now) is None

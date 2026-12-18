@@ -363,8 +363,11 @@ class RecorderSupervisor:
                         assert stream is not None
                         try:
                             async for piece in source.chunks:
-                                stream.write(piece)
-                                await stream.drain()
+                                try:
+                                    stream.write(piece)
+                                    await stream.drain()
+                                except (BrokenPipeError, ConnectionResetError) as exc:
+                                    raise RecorderProcessFailed("FFmpeg 输入管道已断开") from exc
                         finally:
                             stream.close()
                         await process.wait()

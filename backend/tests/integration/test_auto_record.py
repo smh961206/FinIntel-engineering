@@ -28,14 +28,18 @@ from finintel.db.models import (
     RecordingRun,
 )
 from finintel.db.session import Database, DatabaseSettings
+from finintel.recording.archive_check import check_reconnections
 from finintel.recording.automatic import AutoRecorder
-from finintel.recording.lease import Ticket
+from finintel.recording.lease import PgLeaseStore, Ticket
+from finintel.recording.playback import playback_index
+from finintel.recording.reconcile import reconcile_expired
 from finintel.recording.rolling import RollingIndex
 from finintel.recording.supervisor import (
     FeedGuard,
     RecorderProcessFailed,
     RecorderSupervisor,
     TrialStream,
+    _claim,
 )
 
 pytestmark = [
@@ -82,10 +86,20 @@ async def fail_after_prefix(
     raise RecorderProcessFailed("合成子进程退出")
 
 
-async def verify(root: Path, platform: Platform, restart: bool, process_failure: bool) -> None:
+@pytest.mark.parametrize(
+    "fault", ["network", "redirect", "orphan", "orphan_network", "denied", "limit"]
+)
+def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
+    asyncio.run(verify(tmp_path.resolve(), "bilibili", False, fault.startswith("orphan"), fault))
+
+
+async def verify(
+    root: Path, platform: Platform, restart: bool, process_failure: bool, fault: str = ""
+) -> None:
     database = Database(
         DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"], pool_size=1, max_overflow=0)
     )
+    update = PgLeaseStore.update
     source = _flv(12)
     store = Mock(spec=PlatformCredentialStore)
     store.active = AsyncMock(
@@ -130,7 +144,16 @@ async def verify(root: Path, platform: Platform, restart: bool, process_failure:
                 assert kwargs["room"] == "123"
                 assert kwargs["continuous"]
                 assert kwargs.get("platform", "bilibili") == platform
-                writer.write(b"200\n" + source)
+                if (
+                    (fault == "network" and relay.await_count == 1)
+                    or (fault == "orphan_network" and relay.await_count == 2)
+                    or fault == "limit"
+                ):
+                    writer.write(b"503\n")
+                elif fault in ("redirect", "denied"):
+                    writer.write(b"302\n" if fault == "redirect" else b"403\n")
+                else:
+                    writer.write(b"200\n" + source)
                 await writer.drain()
 
             relay.side_effect = send
@@ -157,6 +180,10 @@ async def verify(root: Path, platform: Platform, restart: bool, process_failure:
                             "checked": now.isoformat(),
                         }
                         current.last_success_at = now
+                        if fault and n == 1:
+                            live = await db.get(LiveSession, session_id)
+                            assert live
+                            live.clock_origin_at = now - timedelta(seconds=60)
                         if failed_id and n == 1:
                             live = await db.get(LiveSession, session_id)
                             assert live
@@ -230,6 +257,120 @@ async def verify(root: Path, platform: Platform, restart: bool, process_failure:
                                 "playurl_info": {"playurl": {"stream": [stream]}},
                             },
                         }
+                    if fault and n == 1:
+
+                        async def observe_again(session_id: UUID = session_id) -> None:
+                            async with database.session_factory.begin() as db:
+                                row = await db.get(MonitorCursor, cursor.id)
+                                assert row
+                                row.last_success_at = datetime.now(UTC)
+                            await AutoRecorder(database, sessions, read, root, path, platform)(
+                                account, lease, session_id
+                            )
+
+                        if process_failure:
+                            # 丢弃最后一次收尾，模拟进程在持久化滚动前缀后消失。
+
+                            async def crash(
+                                self: PgLeaseStore,
+                                ticket: Ticket,
+                                info: dict[str, object],
+                                *,
+                                terminal: str | None = None,
+                            ) -> None:
+                                if terminal is None:
+                                    await update(self, ticket, info)
+
+                            with (
+                                patch.object(RecorderSupervisor, "_record", new=fail_after_prefix),
+                                patch.object(PgLeaseStore, "update", new=crash),
+                            ):
+                                await recorder(account, lease, session_id)
+                            await reconcile_expired(database, root)
+                            async with database.session_factory.begin() as db:
+                                stale = await db.scalar(
+                                    select(RecordingLease).where(
+                                        RecordingLease.session_id == session_id
+                                    )
+                                )
+                                assert stale
+                                stale.heartbeat_at = datetime.now(UTC) - timedelta(seconds=40)
+                                stale.expires_at = datetime.now(UTC) - timedelta(seconds=10)
+                            with _claim(root, creator.id):
+                                await reconcile_expired(database, root)
+                                async with database.session() as db:
+                                    assert (
+                                        await db.scalar(
+                                            select(RecordingRun.state).where(
+                                                RecordingRun.session_id == session_id
+                                            )
+                                        )
+                                        == "RECORDING"
+                                    )
+                            await reconcile_expired(database, root)
+                            await reconcile_expired(database, root)
+                        else:
+                            await recorder(account, lease, session_id)
+                        await recorder(account, lease, session_id)
+                        assert relay.await_count == 1
+                        for _ in range(
+                            5
+                            if fault in ("limit", "redirect", "denied")
+                            else (2 if fault == "orphan_network" else 1)
+                        ):
+                            await observe_again()
+                        async with database.session() as db:
+                            history = (
+                                await db.scalars(
+                                    select(RecordingRun)
+                                    .where(RecordingRun.session_id == session_id)
+                                    .order_by(RecordingRun.run_no)
+                                )
+                            ).all()
+                            expected = {
+                                "limit": 4,
+                                "orphan_network": 3,
+                                "redirect": 1,
+                                "denied": 1,
+                            }.get(fault, 2)
+                            assert len(history) == relay.await_count == read.await_count == expected
+                            assert [r.process_info["reconnect_attempt"] for r in history] == list(
+                                range(expected)
+                            )
+                            if fault == "redirect":
+                                assert (
+                                    history[0].process_info["media_failure"] == "REDIRECT_REJECTED"
+                                )
+                            elif fault == "denied":
+                                assert history[0].state == "PERMISSION_REVIEW"
+                            elif fault == "limit":
+                                assert all(r.state == "FAILED" for r in history)
+                            else:
+                                assert history[-1].state == "STOPPED"
+                                gap_row = await db.scalar(
+                                    select(RecordingGap).where(
+                                        RecordingGap.session_id == session_id
+                                    )
+                                )
+                                assert gap_row
+                                assert gap_row.start_ms == (20000 if process_failure else 0)
+                            if process_failure:
+                                assert history[0].process_info["recovered_video_end_ms"] == 20000
+                                assert history[-1].process_info["continued_from"] == str(
+                                    history[0].id
+                                )
+                                assert (
+                                    root / history[0].id.hex / "video-000001.mkv"
+                                ).read_bytes() == b"unverified"
+                        if process_failure:
+                            index = await playback_index(database, session_id)
+                            assert check_reconnections(
+                                index,
+                                [history[0], history[-1]],
+                                require_automatic=True,
+                                failed_runs=tuple(history[1:-1]),
+                            )
+                        return
                     if process_failure and n == 1:
                         with patch.object(RecorderSupervisor, "_record", new=fail_after_prefix):
                             await recorder(account, lease, session_id)

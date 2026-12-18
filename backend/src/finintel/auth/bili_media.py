@@ -17,6 +17,8 @@ from finintel.auth.egress import Resolver, public
 from finintel.auth.platform_credentials import Platform
 from finintel.collection.rooms import decimal_id
 
+MEDIA_TEMPORARY = b"503\n"
+MEDIA_REDIRECT_REJECTED = b"302\n"
 MEDIA_OK = b"200\n"
 MEDIA_DENIED = b"403\n"
 LIMIT = 32 * 1024**2
@@ -78,22 +80,56 @@ async def relay(
         if target is None:
             return
         if target in seen or hop == MAX_REDIRECTS:
+            client.write(MEDIA_REDIRECT_REJECTED)
+            await client.drain()
+            logging.getLogger(__name__).warning("媒体出口拒绝 HTTP 302 reason=LOOP_OR_LIMIT")
             raise ValueError("媒体重定向循环或超限")
         logging.getLogger(__name__).info("媒体 HTTP 302 已核验跳转 %d", hop + 1)
         url = target
 
 
-def _redirect(response: h11.Response, host: str, platform: Platform = "bilibili") -> str:
+class RedirectRejected(ValueError):
+    """只传固定原因码，不保存原始响应。"""
+
+
+def _redirect(
+    response: h11.Response, host: str, platform: Platform = "bilibili", *, path: str = "/"
+) -> str:
     locations = [v for k, v in response.headers if k == b"location"]
     if len(locations) != 1:
-        raise ValueError("跳转目标不唯一")
-    target = locations[0].decode("ascii")
+        raise RedirectRejected("LOCATION_COUNT")
+    try:
+        target = locations[0].decode("ascii")
+    except UnicodeDecodeError:
+        raise RedirectRejected("ENCODING") from None
+    if not re.fullmatch(r"[!-~]{1,8192}", target) or any(c in target for c in "#\\"):
+        raise RedirectRejected("FORMAT")
     if target.startswith("//"):
         target = "https:" + target
     elif target.startswith("/"):
         target = "https://" + host + target
-    # 不继承原请求签名、Cookie 或响应体。每跳仍须符合独立媒体地址约束。
-    media_host(target, platform)
+    elif platform == "bilibili" and target.startswith("?"):
+        target = "https://" + host + path + target
+    elif platform == "bilibili" and ":" not in target.partition("?")[0]:
+        # 仅拼接同目录文件名或子路径，禁止父目录和跨域解析。
+        target = "https://" + host + path.rpartition("/")[0] + "/" + target.removeprefix("./")
+    if not target.lower().startswith("https://"):
+        raise RedirectRejected("SCHEME")
+    try:
+        parts = urlsplit(target)
+    except ValueError:
+        raise RedirectRejected("AUTHORITY") from None
+    if not parts.query:
+        raise RedirectRejected("QUERY")
+    if not re.fullmatch(r"/[a-zA-Z0-9/_-]+[.]flv", parts.path):
+        raise RedirectRejected("PATH")
+    if platform == "bilibili":
+        authority = parts.netloc.lower().removesuffix(":443")
+        target = f"https://{authority}{parts.path}?{parts.query}"
+    try:
+        media_host(target, platform)
+    except ValueError:
+        raise RedirectRejected("AUTHORITY") from None
     return target
 
 
@@ -107,18 +143,24 @@ async def _request(
 ) -> str | None:
     host = media_host(url, platform)
     origin = "https://live.bilibili.com" if platform == "bilibili" else "https://live.douyin.com"
-    async with asyncio.timeout(6):
-        addresses = await resolve(host)
-        if not addresses or not all(public(ip) for ip in addresses):
-            raise OSError("非公网出口")
-        ip = str(ip_address(addresses[0]))
-        reader, writer = await asyncio.open_connection(
-            ip,
-            443,
-            flags=socket.AI_NUMERICHOST,
-            ssl=ssl.create_default_context(),
-            server_hostname=host,
-        )
+    try:
+        async with asyncio.timeout(6):
+            addresses = await resolve(host)
+            if not addresses or not all(public(ip) for ip in addresses):
+                raise OSError("非公网出口")
+            ip = str(ip_address(addresses[0]))
+            reader, writer = await asyncio.open_connection(
+                ip,
+                443,
+                flags=socket.AI_NUMERICHOST,
+                ssl=ssl.create_default_context(),
+                server_hostname=host,
+            )
+    except (TimeoutError, ConnectionError):
+        client.write(MEDIA_TEMPORARY)
+        await client.drain()
+        return None
+    streaming = False
     try:
         peer = writer.get_extra_info("peername")
         if not peer or peer[1] != 443 or ip_address(peer[0]) != ip_address(ip):
@@ -157,16 +199,19 @@ async def _request(
             elif isinstance(event, h11.Response):
                 if event.status_code == 302:
                     try:
-                        return _redirect(event, host, platform)
-                    except ValueError:
-                        logging.getLogger(__name__).warning("媒体出口拒绝 HTTP 302 非法目标")
+                        return _redirect(event, host, platform, path=parts.path)
+                    except RedirectRejected as exc:
+                        logging.getLogger(__name__).warning("媒体出口拒绝 HTTP 302 reason=%s", exc)
+                        client.write(MEDIA_REDIRECT_REJECTED)
+                        await client.drain()
                         return None
-                if event.status_code == 403:
+                if event.status_code in (401, 403):
                     client.write(MEDIA_DENIED)
                     await client.drain()
                 if event.status_code != 200:
                     logging.getLogger(__name__).warning("媒体出口拒绝 HTTP %d", event.status_code)
                     return None
+                streaming = True
                 client.write(MEDIA_OK)
                 await client.drain()
             elif isinstance(event, h11.Data):
@@ -174,6 +219,12 @@ async def _request(
                 await client.drain()
             else:
                 return None
+    except (ConnectionError, TimeoutError):
+        if streaming:
+            raise
+        client.write(MEDIA_TEMPORARY)
+        await client.drain()
+        return None
     finally:
         writer.close()
 

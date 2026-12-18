@@ -78,7 +78,17 @@ async def request_stop(db: AsyncSession, session_id: UUID) -> RecordingStop:
     )
     if not run:
         raise ValueError("本场没有录制运行")
-    if run.ended_at and run.state not in ("STOPPED", "RECONNECT_WAIT"):
+    if (
+        run.ended_at
+        and run.state not in ("STOPPED", "RECONNECT_WAIT")
+        and not (
+            run.process_info.get("auto_identity")
+            and (
+                run.process_info.get("media_failure") == "NETWORK"
+                or run.process_info.get("recovered_video_end_ms")
+            )
+        )
+    ):
         return RecordingStop(state="FAILED")
     if live.state in OPEN and not run.process_info.get("manual_stop"):
         mark_stop(db, run)

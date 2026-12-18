@@ -1,4 +1,4 @@
-"""合成流异常退出对账。仅确认数据库已登记摘要的前缀和最终清单。"""
+"""合成流及常态录制异常退出对账。仅确认数据库已登记摘要的前缀和最终清单。"""
 
 import asyncio
 import hashlib
@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from finintel.db.models import (
     Creator,
@@ -37,7 +38,11 @@ def verify_prefix(root: Path, run: RecordingRun) -> str:
         if any(key in info for key in ("manifest", "manifest_sha256", "last_end_ms")):
             raise ValueError("封存元数据不全")
         return "FAILED"
-    if type(batches) is not int or batches <= 0 or run.state not in ("RECORDING", "INTERRUPTED"):
+    if (
+        type(batches) is not int
+        or batches <= 0
+        or run.state not in ("RECORDING", "INTERRUPTED", "STOPPING")
+    ):
         raise ValueError("封存批次不符")
     folder = root / run.id.hex
     filename = f"rolling-{batches:06d}.json"
@@ -174,9 +179,9 @@ async def reconcile_page(
 
 
 async def recover_real_prefix(
-    database: Database, root: Path, session_id: UUID, run_id: UUID
+    database: Database, root: Path, session_id: UUID, run_id: UUID, *, expired: bool = False
 ) -> None:
-    """对已结束的真实运行，持原博主锁将可信滚动录像前缀登记为可回放媒体。"""
+    """持原博主锁核对已结束的真实运行，或过期且原进程已退出的常态录制。"""
     async with database.session() as db:
         live = await db.get(LiveSession, session_id)
         snapshot = await db.get(RecordingRun, run_id)
@@ -188,17 +193,27 @@ async def recover_real_prefix(
         raise LeaseConflict("缺少原录制锁")
     with _claim(root, creator_id) as (_, lock_id):
         if (
-            snapshot.state != "INTERRUPTED"
-            or not snapshot.ended_at
-            or snapshot.process_info.get("synthetic") is not False
+            snapshot.process_info.get("synthetic") is not False
             or snapshot.process_info.get("continuous") is not True
-            or snapshot.process_info.get("manual_stop")
             or snapshot.process_info.get("lock_id") != lock_id
         ):
             raise LeaseConflict("真实录制恢复条件不符")
+        if expired:
+            if (
+                snapshot.ended_at
+                or snapshot.state not in ("STARTING", "RECORDING", "STOPPING")
+                or not snapshot.process_info.get("auto_identity")
+            ):
+                raise LeaseConflict("不是待恢复的常态录制")
+        elif (
+            snapshot.state != "INTERRUPTED"
+            or not snapshot.ended_at
+            or snapshot.process_info.get("manual_stop")
+        ):
+            raise LeaseConflict("非异常结束的录制")
         await asyncio.to_thread(verify_prefix, root, snapshot)
         tail = await asyncio.to_thread(verify_tail, root, snapshot)
-        if not tail.videos or tail.final:
+        if not expired and (not tail.videos or tail.final):
             raise LeaseConflict("缺少已核验滚动录像前缀")
         async with database.session() as db, db.begin():
             await db.get(Creator, creator_id, with_for_update=True)
@@ -218,6 +233,9 @@ async def recover_real_prefix(
                 or lease.session_id != session_id
                 or lease.fence != snapshot.fence
                 or lease.owner_id != str(run_id)
+                or run.session_id != session_id
+                or run.fence != snapshot.fence
+                or run.run_no != snapshot.run_no
                 or run.state != snapshot.state
                 or run.ended_at != snapshot.ended_at
                 or run.process_info != snapshot.process_info
@@ -230,19 +248,36 @@ async def recover_real_prefix(
                 )
             ):
                 raise LeaseConflict("恢复期间运行或租约发生变化")
-            if run.process_info.get("recovered_video_end_ms") == tail.videos[-1].end_ms:
+            if (
+                tail.videos
+                and run.process_info.get("recovered_video_end_ms") == tail.videos[-1].end_ms
+            ):
                 return
             if await db.scalar(
                 select(MediaSegment.id).where(MediaSegment.run_id == run_id).limit(1)
             ):
                 raise LeaseConflict("已有未对账的录像登记")
             ticket = Ticket(creator_id, session_id, run_id, run.run_no, run.fence, True)
-            await register_capture(db, ticket, tail.videos, tail.gaps, now)
+            if tail.videos:
+                await register_capture(db, ticket, tail.videos, tail.gaps, now)
+            info = dict(run.process_info)
+            if expired:
+                run.ended_at = now
+                run.state = (
+                    "STOPPED" if tail.final else ("INTERRUPTED" if tail.videos else "FAILED")
+                )
+                info["orphaned_at"] = lease.heartbeat_at.isoformat()
+                info.setdefault("stop_reason", "FAILURE")
+                if tail.final:
+                    info.pop("pending_final_sha256", None)
+                    info.pop("sealed_videos", None)
+            if tail.videos and not tail.final:
+                info["recovered_video_end_ms"] = tail.videos[-1].end_ms
             run.process_info = {
-                **run.process_info,
-                "recovered_video_end_ms": tail.videos[-1].end_ms,
+                **info,
+                **tail.final,
                 "recovered_videos": len(tail.videos),
-                "tail_unverified": True,
+                "tail_unverified": not tail.final,
                 "gaps": tail.gaps,
             }
             version = await db.get(
@@ -262,3 +297,35 @@ async def recover_real_prefix(
                     "recorded_ms": sum(v.end_ms - v.start_ms for v in tail.videos),
                 },
             )
+
+
+async def reconcile_expired(database: Database, root: Path) -> None:
+    """在轮询之外对账，即使已下播也不能让过期运行阻塞关场。"""
+    async with database.session() as db:
+        candidates = (
+            await db.execute(
+                select(RecordingRun.session_id, RecordingRun.id)
+                .join(RecordingLease, RecordingLease.session_id == RecordingRun.session_id)
+                .where(
+                    RecordingLease.expires_at <= func.clock_timestamp(),
+                    RecordingLease.fence == RecordingRun.fence,
+                    RecordingRun.ended_at.is_(None),
+                    RecordingRun.state.in_(("STARTING", "RECORDING", "STOPPING")),
+                    RecordingRun.process_info["auto_identity"].astext.is_not(None),
+                )
+            )
+        ).all()
+    for session_id, run_id in candidates:
+        try:
+            await recover_real_prefix(database, root, session_id, run_id, expired=True)
+        except (LeaseConflict, OSError, ValueError, TypeError, KeyError) as exc:
+            logger.warning("常态录制待对账 run=%s error=%s", run_id, type(exc).__name__)
+
+
+async def watch_expired(database: Database, root: Path) -> None:
+    while True:
+        try:
+            await reconcile_expired(database, root)
+        except (SQLAlchemyError, OSError, TimeoutError) as exc:
+            logger.warning("常态录制对账暂不可用 error=%s", type(exc).__name__)
+        await asyncio.sleep(15)

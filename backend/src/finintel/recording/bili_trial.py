@@ -10,7 +10,14 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from finintel.auth.bili_media import MAX_RECONNECTS, MEDIA_DENIED, MEDIA_OK, media_host
+from finintel.auth.bili_media import (
+    MAX_RECONNECTS,
+    MEDIA_DENIED,
+    MEDIA_OK,
+    MEDIA_REDIRECT_REJECTED,
+    MEDIA_TEMPORARY,
+    media_host,
+)
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
 from finintel.auth.poll_errors import Limited, VerificationStopped
@@ -24,6 +31,7 @@ from .douyin import douyin_flv
 from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .reconcile import recover_real_prefix
+from .retry import AutoRetry
 from .rolling import RollingPolicy, SpoolTimelineError
 from .session import Session
 from .supervisor import (
@@ -128,12 +136,14 @@ class BiliTrial:
         rejected_preflight: UUID | None = None,
         restart_failed_run: UUID | None = None,
         retry_precheck_run: UUID | None = None,
+        auto_identity: str | None = None,
+        resume: AutoRetry | None = None,
     ):
         if direct and (continue_from or rejected_preflight):
             raise ValueError("持续首录不能复用旧运行")
         self.platform = platform
         self.provider_room_id = provider_room_id
-        if platform == "douyin" and (not direct or not provider_room_id):
+        if platform == "douyin" and ((not direct and not resume) or not provider_room_id):
             raise ValueError("抖音持续录制需绑定本场标识")
         if restart_failed_run and (
             platform != "bilibili"
@@ -144,11 +154,13 @@ class BiliTrial:
         ):
             raise ValueError("首次失败重录范围冲突")
         self.continuous = direct or continue_from is not None
-        self.disconnected_at: datetime | None = None
+        self.auto_identity = auto_identity
+        self.resume = resume
+        self.disconnected_at: datetime | None = resume.since if resume else None
         self.original: tuple[BiliBinding, UUID, bytes] | None = None
         self.scope = scope
         self.continue_from = continue_from
-        self.restarts = 0
+        self.restarts = resume.attempt if resume else 0
         self.reviewed_run = reviewed_run
         self.rejected_preflight = rejected_preflight
         self.restart_failed_run = restart_failed_run
@@ -183,7 +195,8 @@ class BiliTrial:
                 and (
                     self.disconnected_at is None
                     or (
-                        cursor.last_success_at > self.disconnected_at
+                        cursor.last_success_at
+                        > (self.resume.observed_after if self.resume else self.disconnected_at)
                         and now - self.disconnected_at <= timedelta(minutes=5)
                     )
                 )
@@ -288,6 +301,10 @@ class BiliTrial:
                 writer.write(f"{self.scope} {room} {url}\n".encode())
                 await writer.drain()
                 status = await reader.readexactly(4)
+                if status in (MEDIA_TEMPORARY, MEDIA_REDIRECT_REJECTED):
+                    failure = "NETWORK" if status == MEDIA_TEMPORARY else "REDIRECT_REJECTED"
+                    await store.update(ticket, {"media_failure": failure})
+                    raise PreflightBlocked(failure)
                 if status == MEDIA_DENIED:
                     raise MediaPermissionDenied("PERMISSION_DENIED")
                 if status != MEDIA_OK or await reader.readexactly(len(HEADER)) != HEADER:
@@ -323,7 +340,10 @@ class BiliTrial:
                     self.restarts,
                     disconnected,
                 )
-                await store.update(ticket, {"stop_reason": reason})
+                await store.update(
+                    ticket,
+                    {"stop_reason": reason, "disconnected_at": datetime.now(UTC).isoformat()},
+                )
             finally:
                 if writer:
                     writer.close()
@@ -335,6 +355,8 @@ class BiliTrial:
             continue_from=self.continue_from,
             restart_failed_run=self.restart_failed_run,
             retry_precheck_run=self.retry_precheck_run,
+            auto_identity=self.auto_identity,
+            resume=self.resume,
         )
         log = logging.getLogger(__name__)
         try:
@@ -354,7 +376,7 @@ class BiliTrial:
             session = Session(session_id, now)
             start = 0
             policy = None
-            if self.restart_failed_run:
+            if self.restart_failed_run or (self.resume and not self.continue_from):
                 start = await store.failed_restart_offset(session_id)
                 session = replace(
                     session,
