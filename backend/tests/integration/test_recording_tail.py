@@ -1,19 +1,21 @@
 """真实 FFmpeg 清单落盘后，模拟摘要登记或写入终态前中断。"""
 
 import asyncio
+import json
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from live_fixture import create_live
 from sqlalchemy import select
 from test_live_pipeline import synthetic
 
-from finintel.db.models import MediaSegment, RecordingLease, RecordingRun
+from finintel.db.models import MediaSegment, RecordingGap, RecordingLease, RecordingRun
 from finintel.db.session import Database, DatabaseSettings
-from finintel.recording.lease import PgLeaseStore, Ticket
+from finintel.recording.lease import LeaseConflict, PgLeaseStore, Ticket
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.rolling import RollingPolicy
 from finintel.recording.session import Session
@@ -36,8 +38,9 @@ class InterruptedStore(PgLeaseStore):
         await super().update(ticket, info, terminal=terminal)
 
 
-def test_short_unregistered_manifest(tmp_path: Path) -> None:
-    asyncio.run(_verify(tmp_path, synthetic(8), prefix_only=True, short=True))
+@pytest.mark.parametrize("prior", [False, True])
+def test_short_unregistered_manifest(tmp_path: Path, prior: bool) -> None:
+    asyncio.run(_verify(tmp_path, synthetic(8), prefix_only=True, short=True, prior=prior))
 
 
 @pytest.mark.parametrize("prefix_only", [True, False])
@@ -45,26 +48,38 @@ def test_tail(tmp_path: Path, prefix_only: bool) -> None:
     asyncio.run(_verify(tmp_path, synthetic(80 if prefix_only else 8), prefix_only))
 
 
-async def _verify(root: Path, source: bytes, prefix_only: bool, *, short: bool = False) -> None:
+async def _verify(
+    root: Path, source: bytes, prefix_only: bool, *, short: bool = False, prior: bool = False
+) -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
         creator, _, session = await create_live(database)
+        leases = PgLeaseStore(database)
+        initial = Session(session, datetime.now(UTC))
+        if prior:
+            first = await RecorderSupervisor(root, leases).capture(
+                initial, creator, source, start_ms=0
+            )
+            initial = first.session.observe("LIVE", datetime.now(UTC), matched_session=session)
+        trusted = initial.last_end_ms
         store = InterruptedStore(database)
         store.prefix_only = prefix_only
         supervisor = RecorderSupervisor(
             root, store, rolling=RollingPolicy(readrate=16 if prefix_only and not short else 0)
         )
         with pytest.raises(OSError, match="终态写入"):
-            await supervisor.capture(
-                Session(session, datetime.now(UTC)), creator, source, start_ms=0
-            )
+            await supervisor.capture(initial, creator, source, start_ms=trusted or 0)
         async with database.session_factory.begin() as db:
             lease = (
                 await db.scalars(select(RecordingLease).where(RecordingLease.creator_id == creator))
             ).one()
             lease.expires_at = datetime.now(UTC) - timedelta(seconds=5)
             run = (
-                await db.scalars(select(RecordingRun).where(RecordingRun.session_id == session))
+                await db.scalars(
+                    select(RecordingRun).where(
+                        RecordingRun.session_id == session, RecordingRun.ended_at.is_(None)
+                    )
+                )
             ).one()
             assert ("pending_final_sha256" in run.process_info) != prefix_only
             if prefix_only and not short:
@@ -90,6 +105,7 @@ async def _verify(root: Path, source: bytes, prefix_only: bool, *, short: bool =
                 assert saved.process_info["recovered_videos"] == 0
                 assert "last_end_ms" not in saved.process_info
                 assert "manifest_sha256" not in saved.process_info
+            await _restart(database, root, creator, run, trusted, original_manifest, source)
             assert manifest.read_bytes() == original_manifest
             assert video.read_bytes() == original_video
             return
@@ -113,3 +129,46 @@ async def _verify(root: Path, source: bytes, prefix_only: bool, *, short: bool =
         assert video.read_bytes() == original
     finally:
         await database.dispose()
+
+
+async def _restart(
+    database: Database,
+    root: Path,
+    creator: UUID,
+    run: RecordingRun,
+    trusted: int | None,
+    original_manifest: bytes,
+    source: bytes,
+) -> None:
+    session = run.session_id
+    leases = PgLeaseStore(database)
+    assert await leases.recovery_point(creator, session) == trusted
+    unverified = json.loads(original_manifest)["videos"][-1]["end_ms"]
+    assert unverified > (trusted or 0)
+    restarted = RecorderSupervisor(root, leases)
+    stale = Session(session, datetime.now(UTC), last_end_ms=unverified)
+    with pytest.raises(LeaseConflict, match="封存位置"):
+        await restarted.capture(stale, creator, source, start_ms=unverified)
+    # 偏移来自合成输入，只有已封存前缀才能作为断流缺口的左边界。
+    offset = trusted + 12000 if trusted is not None else 0
+    restored = Session(session, datetime.now(UTC), last_end_ms=trusted, gap_reason="DISCONNECT")
+    later = await restarted.capture(restored, creator, source, start_ms=offset)
+    await reconcile_page(database, root)
+    async with database.session() as db:
+        new = await db.get(RecordingRun, later.run_id)
+        assert new
+        assert new.run_no == run.run_no + 1
+        assert new.fence == run.fence + 1
+        assert not await db.scalar(select(MediaSegment).where(MediaSegment.run_id == run.id))
+        piece = (
+            await db.scalars(select(MediaSegment).where(MediaSegment.run_id == later.run_id))
+        ).one()
+        assert piece.start_ms == offset
+        assert piece.end_ms == later.session.last_end_ms
+        gaps = (
+            await db.scalars(select(RecordingGap).where(RecordingGap.session_id == session))
+        ).all()
+        assert [(g.start_ms, g.end_ms, g.reason) for g in gaps] == (
+            [(trusted, offset, "DISCONNECT")] if trusted is not None else []
+        )
+    assert await leases.recovery_point(creator, session) == later.session.last_end_ms

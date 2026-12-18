@@ -3675,6 +3675,10 @@ tasks:
       status: mock_only
       scope: AT-053、AT-056 B站合成管道首次写入前复核，创建进程时关闭监控或撤销凭证均不写入媒体并回收子进程。数据库检查与管道写入仍非原子操作。
       evidence: docs/development/M1-02/preflight.md
+    restart_after_unregistered_tail:
+      status: mock_only
+      scope: AT-003、AT-012 同场次续录拒绝未登记尾片终点，无历史封存时从零开始，有历史封存时按合成起点记录一次断流。录制单测 86 项、临时 PG17 管线 60 项通过。
+      evidence: docs/development/M1-02/tail.md
     unregistered_short_tail:
       status: mock_only
       scope: AT-003、AT-012 无检查点短录制在最终清单落盘后、摘要登记前中断，重复对账保留文件且不推进恢复位置。与首次写入复核共用临时 PG17 管线，59 项通过。

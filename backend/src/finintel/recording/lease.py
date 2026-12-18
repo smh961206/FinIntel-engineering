@@ -126,6 +126,33 @@ async def register_capture(
         db.add(RecordingGap(session_id=ticket.session_id, **gap))
 
 
+async def _sealed_end(db: AsyncSession, session_id: UUID) -> int | None:
+    """失败的短录制没有可信尾片。最新可恢复运行元数据损坏时禁止退回更早位置。"""
+    last = await db.scalar(
+        select(RecordingRun)
+        .where(
+            RecordingRun.session_id == session_id,
+            RecordingRun.state.in_(("RECONNECT_WAIT", "INTERRUPTED")),
+        )
+        .order_by(RecordingRun.run_no.desc())
+        .limit(1)
+    )
+    if last is None:
+        return None
+    info = last.process_info
+    end = info.get("last_end_ms")
+    batches = info.get("audio_batches")
+    if (
+        info.get("synthetic") is not True
+        or type(batches) is not int
+        or batches <= 0
+        or type(end) is not int
+        or end <= 0
+    ):
+        raise LeaseConflict("无可信封存终点")
+    return end
+
+
 class PgLeaseStore:
     """每博主保留租约行，释放只缩短到期时间，接管递增 fence。"""
 
@@ -159,22 +186,7 @@ class PgLeaseStore:
             )
             if active:
                 raise LeaseConflict("上个录制租约仍有效或尚未对账")
-            last = await db.scalar(
-                select(RecordingRun)
-                .where(
-                    RecordingRun.session_id == session_id,
-                    RecordingRun.state.in_(("RECONNECT_WAIT", "INTERRUPTED")),
-                    RecordingRun.process_info["audio_batches"].as_integer() > 0,
-                )
-                .order_by(RecordingRun.run_no.desc())
-                .limit(1)
-            )
-            if last is None:
-                return None
-            end = last.process_info.get("last_end_ms")
-            if last.process_info.get("synthetic") is not True or type(end) is not int or end <= 0:
-                raise LeaseConflict("无可信封存终点")
-            return end
+            return await _sealed_end(db, session_id)
 
     async def acquire(self, creator_id: UUID, session_id: UUID, info: dict[str, Any]) -> Ticket:
         async with self.database.session() as db, db.begin():
@@ -205,21 +217,15 @@ class PgLeaseStore:
                 .limit(1)
             ):
                 raise LeaseConflict("旧录制尚未对账")
-            last = await db.scalar(
-                select(RecordingRun)
-                .where(
-                    RecordingRun.session_id == session_id,
-                    RecordingRun.state.in_(("RECONNECT_WAIT", "INTERRUPTED")),
-                )
-                .order_by(RecordingRun.run_no.desc())
-                .limit(1)
-            )
-            if last:
-                previous = last.process_info.get("last_end_ms")
-                if not isinstance(previous, int) or info.get("previous_end_ms") != previous:
-                    raise LeaseConflict("会话封存位置已变化，须先恢复时间轴")
-                if info["start_ms"] < previous:
-                    raise LeaseConflict("会话起点早于上次封存位置")
+            previous = await _sealed_end(db, session_id)
+            claimed = info.get("previous_end_ms")
+            start = info.get("start_ms")
+            if claimed != previous or (claimed is not None and type(claimed) is not int):
+                raise LeaseConflict("会话封存位置已变化，须先恢复时间轴")
+            if type(start) is not int or (previous is None and start != 0):
+                raise LeaseConflict("无可信封存位置时必须从零开始")
+            if previous is not None and start < previous:
+                raise LeaseConflict("会话起点早于上次封存位置")
             number = await db.scalar(
                 select(func.max(RecordingRun.run_no)).where(RecordingRun.session_id == session_id)
             )

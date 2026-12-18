@@ -145,11 +145,16 @@ def test_recovery_checks_creator_and_lease() -> None:
         db.get.return_value = LiveSession(creator_id=creator)
         with pytest.raises(LeaseConflict, match="归属"):
             await store.recovery_point(uuid4(), session)
-        run = RecordingRun(process_info={"synthetic": True, "last_end_ms": 30064})
-        db.scalar.side_effect = [uuid4(), None, run, None, None]
+        run = RecordingRun(
+            process_info={"synthetic": True, "last_end_ms": 30064, "audio_batches": 1}
+        )
+        incomplete = RecordingRun(process_info={"synthetic": True, "last_end_ms": 30064})
+        db.scalar.side_effect = [uuid4(), None, run, None, None, None, incomplete]
         with pytest.raises(LeaseConflict, match="租约"):
             await store.recovery_point(creator, session)
         assert await store.recovery_point(creator, session) == 30064
         assert await store.recovery_point(creator, session) is None
+        with pytest.raises(LeaseConflict, match="无可信封存终点"):
+            await store.recovery_point(creator, session)
 
     asyncio.run(check())

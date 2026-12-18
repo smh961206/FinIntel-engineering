@@ -22,3 +22,15 @@
 `backend/tests/integration/test_recording_tail.py` 新增 8 秒合成样本，清单落盘后、登记最终摘要前注入写入失败。使租约过期后扫描两次。没有已提交的滚动检查点时，运行以 FAILED 结束并保留 tail_unverified 标记，不生成媒体分段、不写恢复终点，原清单和录像逐字节不变。沿用原有对账规则。仅新增测试，回退不影响存量数据。
 
 仓库根目录 `bash scripts/test_m1_pipeline.sh` 退出 0，临时 PG17 共 59 项通过。未模拟主机断电或真实平台故障。下一步可验证中断后同一场次重新开录时不会引用未确认尾片。
+
+## 2026-12-18 M1-02 · AT-003、AT-012 同场次重新开录
+
+`backend/src/finintel/recording/lease.py` 中，读取恢复点和领取录制租约共用封存终点检查。跳过无封存数据的 FAILED 运行。最新 RECONNECT_WAIT 或 INTERRUPTED 运行必须有合成标记、正整数批次数和终点，缺失时停止恢复。没有历史封存位置时只允许空前序终点和零起点。
+
+`backend/tests/integration/test_recording_tail.py` 分别构造首次短录制失败、已有完整录制后短录制失败。先尝试把未登记清单的终点传回监管器，再按数据库恢复点重新录制。检查拒绝旧偏移时不消耗代次，成功时运行序号和 fence 各加一。无前序时不生成缺口。有前序时用合成起点指定 12 秒断流，只登记一个 DISCONNECT 区间。重复对账不登记失败尾片，旧文件保持原样。`backend/tests/test_recording_rolling.py` 补充缺少批次数的拒绝用例。
+
+- 修复前仓库根目录执行 `PYTEST_ADDOPTS="-k short_unregistered_manifest" bash scripts/test_m1_pipeline.sh` 退出 1。无历史封存时未抛出租约冲突，有历史封存时通过。
+- backend 下对上述三个文件执行 `.venv/bin/ruff check`、`.venv/bin/ruff format --check`、`MYPYPATH=tests/integration .venv/bin/mypy`，均退出 0。`.venv/bin/pytest -q tests/test_recording*.py` 退出 0，86 项通过，Starlette TestClient 有一条弃用警告。
+- 修复后仓库根目录执行 `bash scripts/test_m1_pipeline.sh` 退出 0，临时 PG17 共 60 项通过。
+
+无数据库迁移或部署。回退前停止合成续录并等待进程退出，撤回租约模块及测试，保留运行和媒体记录。未验证真实平台时钟、主机断电或播放器缺口展示。下一步可离线核验播放器查询断流区间时不会跨缺口引用其他片段。
