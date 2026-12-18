@@ -15,7 +15,7 @@ from finintel.auth.douyin_scan import LOGIN, DouyinScan
 from finintel.auth.egress import allowed, avatar_url
 from finintel.auth.gateway import Request, exchange
 from finintel.auth.handoff import BusinessVerification, ManualSession, Rejected
-from finintel.auth.platform_sessions import SessionBlocked, douyin_guard
+from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, douyin_guard
 from finintel.auth.poll_errors import Limited, VerificationStopped
 from finintel.auth.scan_network import browser_proxy
 
@@ -205,8 +205,7 @@ class DouyinSession:
                         break
                 if response is None:
                     raise VerificationStopped("抖音未返回业务结果")
-            if self.epoch != epoch:
-                raise OSError("授权已变更")
+            await self._check(epoch, identity=identity)
             shared.set_result(deepcopy(response))
             return response
         finally:
@@ -242,7 +241,8 @@ class DouyinSession:
                 and not response.from_service_worker
                 and not response.request.redirected_from
                 and (
-                    response.headers.get("content-type", "").split(";")[0].strip().lower()
+                    response.status in (401, 429)
+                    or response.headers.get("content-type", "").split(";")[0].strip().lower()
                     == "application/json"
                     or response.headers.get("x-vc-bdturing-parameters")
                 )
@@ -254,13 +254,27 @@ class DouyinSession:
         resumed = False
         blocked = False
         try:
-            first = await page.goto(url, wait_until="commit")
+            try:
+                first = await page.goto(url, wait_until="commit")
+            except Error:
+                # Chromium 对空正文的错误页可能在收到响应头后中止导航。
+                if (
+                    results
+                    and results[-1].status == 401
+                    and not results[-1].headers.get("x-vc-bdturing-parameters")
+                ):
+                    raise Unauthorized from None
+                if results and results[-1].status == 429:
+                    raise Limited(results[-1].headers.get("retry-after")) from None
+                raise
             if first and first.status == 429:
                 raise Limited(first.headers.get("retry-after"))
             deadline = loop.time() + 15
             while loop.time() < deadline:
                 observer.check_page()
                 if not observer.pending and await observer.challenge_target():
+                    if resumed or not allow_home:
+                        raise VerificationStopped("抖音再次要求本人验证")
                     results.clear()
                     await self._handoff(observer)
                     resumed = True
@@ -275,6 +289,8 @@ class DouyinSession:
                         blocked = True
                         deadline = min(deadline, loop.time() + 3)
                         continue
+                    if current.status == 401:
+                        raise Unauthorized
                     payload = await current.json()
                     observer.check_page()
                     if observer.pending or await observer.challenge_target():

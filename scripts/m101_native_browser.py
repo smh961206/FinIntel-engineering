@@ -23,7 +23,8 @@ from finintel.auth.browser import BrowserAdapter
 from finintel.auth.douyin_scan import LOGIN
 from finintel.auth.egress import Resolver
 from finintel.auth.handoff import Binding, ManualSession, Pointer
-from finintel.auth.platform_sessions import Verdict
+from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, Verdict, douyin_guard
+from finintel.auth.poll_errors import VerificationStopped
 from finintel.auth.scan_failure import ScanBlocked
 from finintel.auth.scan_network import browser_proxy, serve_scan
 from finintel.auth.scan_sessions import ScanOutput
@@ -71,7 +72,9 @@ async def endpoint(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -
         method, path, _ = head.split(b"\r\n", 1)[0].decode("ascii").split()
         status = "200 OK"
         mime = "text/html"
-        if path == "/read-fixture":
+        if path == "/unauthorized-fixture":
+            status, data = "401 Unauthorized", ""
+        elif path == "/read-fixture":
             mime = "application/json"
             if b"passed=1" in head:
                 data = '{"status_code":0}'
@@ -153,6 +156,47 @@ async def click_fixture_refresh(manual: ManualSession, task: asyncio.Task[object
                 y=(button.top + button.bottom) / 2,
             ),
         )
+
+
+async def verify_read_guards(adapter: BrowserAdapter, state: bytes, owner: Binding) -> None:
+    session = adapter.douyin
+    access = session.verification
+    with pytest.raises(Unauthorized):
+        await session.read(state, LOGIN + "unauthorized-fixture")
+
+    # 本人接管后目标已失效，原页面随后交付的正确响应也不能继续使用。
+    valid = True
+
+    async def guard() -> None:
+        if not valid:
+            raise SessionBlocked("STALE", platform="douyin")
+
+    token = douyin_guard.set(guard)
+    try:
+        read = asyncio.create_task(adapter._douyin_profile("fixture", state))
+        await asyncio.wait_for(access.available.wait(), 5)
+        assert access.id
+        manual = access.access(access.id, owner, claim=True)
+        await click_fixture_refresh(manual, read)
+        valid = False
+        with pytest.raises(SessionBlocked, match="STALE"):
+            await read
+    finally:
+        douyin_guard.reset(token)
+    assert not access.id
+    assert not session.pending
+
+    # 已消耗一次本人交接的重试页再次出现验证，必须立即停止。
+    assert session.account.context
+    with pytest.raises(VerificationStopped, match="再次要求"):
+        await session._visit(
+            session.account.context,
+            LOGIN + "user/fixture",
+            LOGIN + "aweme/v1/web/user/profile/other/",
+            allow_home=False,
+        )
+    assert not access.id
+    assert not session.account.context.pages
 
 
 async def interrupted_preview(adapter: BrowserAdapter) -> None:
@@ -343,6 +387,7 @@ async def main() -> None:
                                 assert (await duplicate)[1] == "123"
                                 assert await other == Verdict.VALID
                                 assert not adapter.douyin.pending
+                                await verify_read_guards(adapter, state, owner)
                                 recovery = asyncio.create_task(
                                     adapter.douyin.read(state, LOGIN + "read-fixture")
                                 )
@@ -354,6 +399,9 @@ async def main() -> None:
                                 assert not access.id
                                 assert not page.context.pages
                                 assert adapter.douyin.account.context is page.context
+                        except BaseException:
+                            await adapter.douyin.reset()
+                            raise
                         finally:
                             task.cancel()
                             await asyncio.gather(task, return_exceptions=True)

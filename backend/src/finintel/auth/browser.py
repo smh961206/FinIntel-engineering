@@ -33,7 +33,7 @@ from finintel.auth.gateway import Request, exchange, permitted
 from finintel.auth.handoff import ManualSession, Rejected
 from finintel.auth.nickname import VerifiedNickname, mask_nickname
 from finintel.auth.platform_credentials import Platform
-from finintel.auth.platform_sessions import Verdict
+from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, Verdict
 from finintel.auth.poll_errors import Limited
 from finintel.auth.scan_network import browser_proxy
 from finintel.auth.scan_sessions import ScanOutput, ScanSessions
@@ -432,6 +432,8 @@ class BrowserAdapter:
                 response = await page.goto(url, wait_until="domcontentloaded")
             if not allowed(platform, page.url):
                 raise OSError("页面来源不符")
+            if response and response.status == 401 and not response.request.redirected_from:
+                raise Unauthorized
             if endpoint and isinstance(self.intercept, Path):
                 if response is None or response.status != 200 or response.request.redirected_from:
                     raise OSError("身份响应不可用")
@@ -451,8 +453,12 @@ class BrowserAdapter:
                     or response.headers.get("access-control-allow-credentials") != "true"
                 ):
                     raise OSError("空间响应来源不符")
-                return obj(json.loads(body))
-            return await document(response)
+                data = obj(json.loads(body))
+            else:
+                data = await document(response)
+            if platform == "bilibili" and type(data.get("code")) is int and data["code"] == -101:
+                raise SessionBlocked("EXPIRED", platform=platform)
+            return data
 
     async def verify(self, platform: Platform, storage_state: bytes) -> Verdict | VerifiedNickname:
         try:
@@ -472,6 +478,12 @@ class BrowserAdapter:
                 raw = user.get("nickname")
             name = mask_nickname(raw)
             return VerifiedNickname(name) if name else verdict
+        except Unauthorized:
+            return Verdict.EXPIRED
+        except SessionBlocked as exc:
+            if str(exc) == "EXPIRED" and exc.platform == platform:
+                return Verdict.EXPIRED
+            raise
         except OSError:
             return Verdict.UNKNOWN
 
@@ -625,6 +637,8 @@ class BrowserAdapter:
                             "Origin": "https://live.bilibili.com",
                         },
                     )
+                    if response.status == 401:
+                        raise Unauthorized
                     if response.status in (412, 429):
                         raise Limited(response.headers.get("retry-after"))
                     if response.status != 200:

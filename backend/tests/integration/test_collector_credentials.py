@@ -19,7 +19,7 @@ import pytest
 from finintel.app_runtime import RuntimeContext
 from finintel.auth.channel import CollectorAuth, Command, Reply, call_collector
 from finintel.auth.platform_credentials import Platform
-from finintel.auth.platform_sessions import SessionBlocked, SessionLease, Verdict
+from finintel.auth.platform_sessions import SessionBlocked, SessionLease, Unauthorized, Verdict
 from finintel.auth.scan_sessions import Scan, ScanSessions
 from finintel.collection.accounts import AccountStore, ProfileIdentity
 from finintel.collection.binding import Bind, Refresh, StaleBinding, account_view
@@ -231,6 +231,14 @@ def test_session_lifecycle() -> None:
                 await sessions.request("bilibili", lease, request)
             restarted = await context.platform_sessions(adapter)
             assert (await restarted.acquire("douyin")).credential_id == lease.credential_id
+
+            async def unauthorized(data: bytes) -> int:
+                raise Unauthorized
+
+            checks = adapter.checks
+            with pytest.raises(SessionBlocked, match="PERMISSION_DENIED"):
+                await sessions.request("douyin", lease, unauthorized)
+            assert adapter.checks == checks + 1
             before = await sessions.store.active("douyin")
             assert before
             for verdict in (Verdict.PERMISSION_DENIED, Verdict.UNKNOWN):
@@ -240,7 +248,14 @@ def test_session_lifecycle() -> None:
                 with pytest.raises(SessionBlocked, match=verdict.value):
                     await scans.start("douyin")
             assert adapter.count == 1
+            adapter.verdict = Verdict.VALID
+            current = await sessions.acquire("douyin")
             adapter.verdict = Verdict.EXPIRED
+            with pytest.raises(SessionBlocked, match="EXPIRED"):
+                await sessions.request("douyin", current, unauthorized)
+            record = await sessions.store.active("douyin")
+            assert record
+            assert record.state == "EXPIRED"
             failed = await scans.start("douyin")
             assert isinstance(failed, Scan)
             assert await finished(scans, failed) == "failed"
@@ -269,6 +284,20 @@ def test_session_lifecycle() -> None:
             with pytest.raises(SessionBlocked, match="STALE"):
                 await sessions.request("douyin", lease, request)
             assert calls == [1]
+            current = await sessions.acquire("douyin")
+            prior = await sessions.store.active("douyin")
+            assert prior
+
+            async def late(data: bytes) -> int:
+                assert await sessions.store.save_verified("douyin", b"replacement", expected=prior)
+                raise SessionBlocked("EXPIRED", platform="douyin")
+
+            with pytest.raises(SessionBlocked, match="STALE"):
+                await sessions.request("douyin", current, late)
+            latest = await sessions.store.active("douyin")
+            assert latest
+            assert latest.state == "VALID"
+            assert sessions.store.decrypt(latest) == b"replacement"
             assert await sessions.store.revoke(latest)
         finally:
             await scans.close()
@@ -570,6 +599,21 @@ def test_account_binding() -> None:
                 assert second.room_id == "333"
                 assert second.live_enabled
                 assert not first.live_enabled
+            poll_bili = LivePoll(context.database, sessions, profiles, "bilibili")
+            with patch.object(profiles, "play_status", return_value={"code": -101}) as read:
+                await poll_bili.poll(second)
+                await poll_bili.poll(second)
+                read.assert_awaited_once()
+            expired = await sessions.store.active("bilibili")
+            assert expired
+            assert expired.state == "EXPIRED"
+            async with context.database.session() as db:
+                item = (await monitor_page(db)).items[0]
+                assert (item.state, item.reason) == ("UNKNOWN", "AUTH")
+            assert await sessions.store.save_verified("bilibili", b"renewed", expected=expired)
+            await poll_bili.poll(second)
+            async with context.database.session() as db:
+                assert (await monitor_page(db)).items[0].state == "OFFLINE"
             await sessions.store.commit_auth("douyin", await sessions.store.active("douyin"))
         finally:
             await context.close()

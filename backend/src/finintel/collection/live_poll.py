@@ -81,17 +81,16 @@ class LivePoll:
             room = a.room_id
             if not room or a.room_binding_state != "VERIFIED":
                 return Observation(error="BINDING")
-            payload = await self.sessions.request(
-                self.platform,
-                lease,
-                lambda state: self.reader.play_status(room, state),
-                guard=guard,
-            )
+
+            async def read_status(state: bytes) -> dict[str, object]:
+                data = await self.reader.play_status(room, state)
+                if type(data.get("code")) is int and data["code"] == -101:
+                    raise SessionBlocked("EXPIRED", platform="bilibili")
+                return data
+
+            payload = await self.sessions.request(self.platform, lease, read_status, guard=guard)
             if payload.get("code") in (-412, -509):
                 raise Limited()
-            if payload.get("code") == -101:
-                self.sessions.invalidate(lease)
-                raise SessionBlocked("EXPIRED")
             return bilibili_room(payload, a.external_uid, expected_room_id=room)
         uid = a.platform_user_id
         if not uid:

@@ -2067,6 +2067,16 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: in_progress
+    auth_recovery_20261218:
+      status: mock_only
+      scope: AT-018、UI-035、ADR-057。B站明确返回 -101 时按原凭证及复核版本写回过期，失效期间直播显示未知。业务 401 触发身份复核，仍有效时停止该请求。抖音交接后复核租约及目标，重试页再次要求验证时停止。
+      checks:
+        - backend 下 .venv/bin/python -m pytest -q -m 'not integration' 退出 0，360 项通过，98 项未选。
+        - bash scripts/test_m101_db.sh 退出 0，临时 PG17 共 10 项通过，覆盖单次扫码、失效后停止请求、重授权后复查及迟到失效信号保护。
+        - backend 下 PYTHONPATH=tests MYPYPATH=tests:../scripts uv run --offline --isolated --frozen --extra browser python ../scripts/m101_native_browser.py 退出 0。首次新增空正文 401 用例暴露导航异常，修复后断网沙箱 Chromium 验证原响应恢复、并发共享、目标失效、重复验证停止与单次只读重试。
+        - apps/web 下 node_modules/.bin/vitest run AuthorizationActions 通过 11 项。六个 Python 文件 ruff check、ruff format --check、mypy 均退出 0，类型检查使用本机缓存的 Playwright。
+      remaining: 未部署。真实过期重登需独立可撤销测试身份，真实业务验证等待本人操作。租约到期不沿用旧结果。下一项可离线验证扫码和业务验证并发时的弹窗互斥。
+      rollback: 无迁移。回退 browser.py、douyin_session.py、platform_sessions.py、live_poll.py 并重启 Collector。已过期凭证仍需重新授权。
     offline_regression_20261218:
       status: mock_only
       scope: AT-018 授权界面回归。MSW 区分具体扫码会话和全局 verification 空闲响应，修复 4 项弹窗失败。补齐 ADR-060、061 状态与索引。保留设计检查的密钥目录限制。

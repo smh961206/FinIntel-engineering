@@ -36,6 +36,10 @@ class IdentityAdapter(Protocol):
     ) -> Verdict | VerifiedNickname: ...
 
 
+class Unauthorized(Exception):
+    """首方 401。业务接口拒绝访问后仍须由身份接口确认登录状态。"""
+
+
 class SessionBlocked(RuntimeError):
     """只携带安全状态码，禁止透传平台错误与凭据。"""
 
@@ -111,6 +115,8 @@ class PlatformSessions:
         try:
             async with asyncio.timeout(100 if platform == "douyin" else 20):
                 result = await self._adapter.verify(platform, state)
+        except Unauthorized:
+            return Verdict.EXPIRED, None
         except OSError:
             return Verdict.UNKNOWN, None
         if isinstance(result, VerifiedNickname):
@@ -209,8 +215,26 @@ class PlatformSessions:
             if guard:
                 await guard()
             return await operation(state)
-        except SessionBlocked:
+        except Unauthorized:
+            # 身份复核使用独立上下文，不能继承即将失效的业务租约和目标守卫。
+            if token is not None:
+                douyin_guard.reset(token)
+                token = None
+            await recheck()
             self.invalidate(lease)
+            await self.acquire(platform)
+            # 身份仍有效也不重放被拒绝的操作。
+            raise SessionBlocked("PERMISSION_DENIED", platform=platform) from None
+        except SessionBlocked as exc:
+            if str(exc) == "EXPIRED" and exc.platform == platform:
+                async with self._locks[platform]:
+                    if not self.current(lease, record):
+                        raise SessionBlocked("STALE", platform=platform) from None
+                    self.invalidate(lease)
+                    if not await self.store.record_check(record, "EXPIRED"):
+                        raise SessionBlocked("STALE", platform=platform) from None
+            else:
+                self.invalidate(lease)
             raise
         finally:
             if token is not None:
