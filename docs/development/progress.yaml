@@ -3982,6 +3982,13 @@ tasks:
         - pnpm build、api:check、lint、test --maxWorkers=1 退出 0，合并 8c2db05 后离线 Web 测试 151 项通过。
         - Chrome 沙箱合成 HLS 和 MP4，1440 与 390 宽度下切换、回拖、断流停住并返回直播，横向溢出均为零。
       remaining: 真机 Safari、长时间直播与弱网连续性未验收，不改变采集和平台访问权限。
+    module_retry:
+      status: mock_only
+      scope: 直播会话、逐字稿、时间轴、录像索引、播放、监控与记录的局部错误和独立重试。
+      checks:
+        - pnpm build、pnpm lint、pnpm test --maxWorkers=1 退出 0，16 个测试文件 153 项通过。首次断网测试按已有自动退避周期调整等待时间后复跑通过。
+        - 沙箱 Chrome 模拟接口 1440、390、320 像素无横向溢出，刷新失败保留会话，重试成功清除提示。
+      rollback: 只回滚静态入口，无数据库迁移。未在真实直播中注入网络故障。
     live_navigation_playback:
       status: mock_only
       scope: 实时直播双栏、监控折叠、按博主和平台筛选场次、分页去重与重试、返回原行、独立回放和缺口标识、逐字稿键盘定位。UI-005、UI-030 离线回归。未改变采集、授权或停录语义。

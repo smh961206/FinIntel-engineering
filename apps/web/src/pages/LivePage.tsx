@@ -21,7 +21,7 @@ import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
-import { History, Search, X, Square, WifiOff, CircleAlert } from "lucide-react";
+import { History, Search, X, Square, WifiOff } from "lucide-react";
 import { PanelHeader } from "../components/PanelHeader";
 import { Input } from "../components/ui/input";
 import { platform } from "./creatorConfig";
@@ -34,36 +34,14 @@ import {
 } from "./live/SessionInfo";
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
-import { EmptyState, ErrorState } from "../components/states";
+import { EmptyState } from "../components/states";
 import { Button } from "../components/ui/button";
 
 import { cn } from "../lib/utils";
+import { ReadFailure } from "./live/ReadFailure";
 import { LiveWorkbench } from "./live/LiveWorkbench";
 
 type Session = ApiSchemas["LiveSession"];
-function Failure({
-  name,
-  retry,
-  retrying,
-}: {
-  name: string;
-  retry: () => void;
-  retrying: boolean;
-}) {
-  return (
-    <div
-      role="alert"
-      className="flex flex-wrap items-center gap-2 rounded-lg bg-danger/5 px-3 py-2 text-sm text-danger"
-    >
-      <CircleAlert aria-hidden className="size-4" />
-      {name}读取失败
-      <Button variant="ghost" size="compact" loading={retrying} onClick={retry}>
-        重试{name}
-      </Button>
-    </div>
-  );
-}
-
 function StopRecording({ session }: { session: Session }) {
   const { csrfToken } = useSession();
   const client = useQueryClient();
@@ -123,6 +101,21 @@ function StopRecording({ session }: { session: Session }) {
   );
 }
 
+function LiveConnection() {
+  const { status } = useSseCoordinator();
+  if (!["reconnecting", "unavailable", "resetting"].includes(status)) return null;
+  return (
+    <p role="status" className="flex items-center gap-2 text-xs text-warning">
+      <WifiOff aria-hidden className="size-4 shrink-0" />
+      {status === "resetting"
+        ? "正在恢复实时数据…"
+        : status === "unavailable"
+          ? "实时更新中断，当前数据可能已过期"
+          : "实时更新中断，正在重连…"}
+    </p>
+  );
+}
+
 function Documents({ session }: { session: Session }) {
   const id = session.content_id;
   const playback = useQuery({
@@ -147,62 +140,60 @@ function Documents({ session }: { session: Session }) {
   });
   const rows = transcript.data?.pages.flatMap((p) => p.items) ?? [];
   return (
-    <>
-      {transcript.isError && (
-        <Failure
-          name="逐字稿"
-          retrying={transcript.isFetching}
-          retry={() =>
-            void (transcript.isFetchNextPageError
-              ? transcript.fetchNextPage()
-              : transcript.refetch())
-          }
-        />
-      )}
-      {timeline.isError && (
-        <Failure
-          name="时间轴"
-          retrying={timeline.isFetching}
-          retry={() => void timeline.refetch()}
-        />
-      )}
-      {playback.isError && (
-        <Failure
-          name="录像索引"
-          retrying={playback.isFetching}
-          retry={() => void playback.refetch()}
-        />
-      )}
-      {(transcript.data ||
-        timeline.data ||
-        playback.data ||
-        transcript.isPending ||
-        timeline.isPending ||
-        playback.isPending) && (
-        <LiveWorkbench
-          key={session.id}
-          session={session}
-          playback={playback.data}
-          segments={rows}
-          timeline={timeline.data}
-          hasMore={transcript.hasNextPage}
-          loading={{
-            transcript: transcript.isPending,
-            timeline: timeline.isPending,
-            playback: playback.isPending,
-          }}
-          ready={transcript.isSuccess && timeline.isSuccess && playback.isSuccess}
-          pagination={{
-            cursor: transcript.data?.pages.at(-1)?.next_cursor ?? null,
-            count: transcript.data?.pages.length ?? 0,
-            busy: transcript.isFetching,
-            loadingMore: transcript.isFetchingNextPage,
-            failed: transcript.isError,
-            load: () => void transcript.fetchNextPage({ cancelRefetch: false }),
-          }}
-        />
-      )}
-    </>
+    <LiveWorkbench
+      failures={{
+        transcript: transcript.isError && (
+          <ReadFailure
+            name="逐字稿"
+            retrying={transcript.isFetching}
+            stale={transcript.isRefetchError}
+            {...(transcript.isFetchNextPageError ? { message: "后续分片加载失败" } : {})}
+            retry={() =>
+              void (transcript.isFetchNextPageError
+                ? transcript.fetchNextPage()
+                : transcript.refetch())
+            }
+          />
+        ),
+        timeline: timeline.isError && (
+          <ReadFailure
+            name="时间轴"
+            stale={timeline.isRefetchError}
+            retrying={timeline.isFetching}
+            retry={() => void timeline.refetch()}
+          />
+        ),
+        playback: playback.isError && (
+          <ReadFailure
+            name="录像索引"
+            stale={playback.isRefetchError}
+            retrying={playback.isFetching}
+            retry={() => void playback.refetch()}
+          />
+        ),
+      }}
+      nextPageFailed={transcript.isFetchNextPageError}
+      key={session.id}
+      session={session}
+      playback={playback.data}
+      segments={rows}
+      timeline={timeline.data}
+      hasMore={transcript.hasNextPage}
+      loading={{
+        transcript: transcript.isPending,
+        timeline: timeline.isPending,
+        playback: playback.isPending,
+      }}
+      ready={transcript.isSuccess && timeline.isSuccess && playback.isSuccess}
+      pagination={{
+        cursor: transcript.data?.pages.at(-1)?.next_cursor ?? null,
+        count: transcript.data?.pages.length ?? 0,
+        busy: transcript.isFetching,
+        loadingMore: transcript.isFetchingNextPage,
+        failed: transcript.isError,
+        load: () => void transcript.fetchNextPage({ cancelRefetch: false }),
+      }}
+    />
   );
 }
 
@@ -267,15 +258,26 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
         {session && <SessionIdentity session={session} name={name} detail />}
       </DetailPageHeader>
       {detail.isPending && <DetailSkeleton layout="live" label="正在读取直播详情" />}
-      {detail.isError && (
-        <Failure name="直播会话" retrying={detail.isFetching} retry={() => void detail.refetch()} />
+      {(detail.data || detail.isError) && (
+        <section
+          aria-label="直播会话"
+          className="@container surface-panel relative space-y-3 overflow-hidden p-4"
+        >
+          <RefreshLine active={detail.isRefetching} />
+          {detail.isError && (
+            <ReadFailure
+              name="直播会话"
+              stale={detail.isRefetchError}
+              retrying={detail.isFetching}
+              retry={() => void detail.refetch()}
+            />
+          )}
+          {!detail.isError && <LiveConnection />}
+          {detail.data && <SessionInfo session={detail.data} name={name} detail />}
+        </section>
       )}
       {detail.data && (
         <>
-          <div className="@container surface-panel relative overflow-hidden p-4">
-            <RefreshLine active={detail.isRefetching} />
-            <SessionInfo session={detail.data} name={name} detail />
-          </div>
           {detail.data.recording_state === "PERMISSION_REVIEW" && detail.data.recorded_ms === 0 ? (
             <EmptyState
               title="媒体服务器拒绝访问"
@@ -379,6 +381,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
   return (
     <>
       <PageHeader description="点「场次」按博主和平台查看直播记录。" />
+      <LiveConnection />
       <div className="@container">
         <div
           className={cn(
@@ -464,21 +467,15 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                 <RowSkeletons label="正在读取直播记录" layout="live" />
               </div>
             )}
-            {list.isRefetchError && (
-              <div className="p-3">
-                <Failure
+            {list.isError && !list.isFetchNextPageError && (
+              <div className="border-t border-border p-4">
+                <ReadFailure
                   name="直播记录"
+                  stale={list.isRefetchError}
                   retrying={list.isFetching}
                   retry={() => void list.refetch()}
                 />
               </div>
-            )}
-            {list.isError && !list.data && (
-              <ErrorState
-                description="暂时无法读取会话，请检查服务连接。"
-                onRetry={() => void list.refetch()}
-                retrying={list.isFetching}
-              />
             )}
             {list.isSuccess && !rows.length && (
               <EmptyState title="暂无直播会话" description="发现直播并创建会话后，会在这里显示。" />
@@ -515,8 +512,9 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
             )}
             {list.isFetchNextPageError && (
               <div className="p-3">
-                <Failure
+                <ReadFailure
                   name="更多直播记录"
+                  message="更多直播记录加载失败"
                   retrying={list.isFetching}
                   retry={() => void list.fetchNextPage()}
                 />
@@ -545,7 +543,6 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
 export function LivePage() {
   const { sessionId } = useParams();
   const [filters, setFilters] = useState(initial);
-  const { status } = useSseCoordinator();
   const previous = useRef<string | undefined>(undefined);
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -563,15 +560,6 @@ export function LivePage() {
   }, [sessionId]);
   return (
     <section ref={root} className="scroll-mt-6 space-y-4">
-      {["reconnecting", "unavailable", "resetting"].includes(status) && (
-        <p
-          role="status"
-          className="flex items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning"
-        >
-          <WifiOff aria-hidden className="size-4 shrink-0" />
-          实时更新中断，已加载内容仍可查看。正在尝试恢复…
-        </p>
-      )}
       {sessionId ? (
         <Detail key={sessionId} id={sessionId} />
       ) : (

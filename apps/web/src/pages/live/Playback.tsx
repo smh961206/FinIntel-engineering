@@ -1,3 +1,4 @@
+import { ReadFailure } from "./ReadFailure";
 import { MediaVideo } from "./MediaVideo";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { useState } from "react";
@@ -17,6 +18,7 @@ function at(items: Span[], ms: number) {
 export function Playback({
   playback,
   start,
+  indexFailure,
   onReview,
   onLive,
   recording,
@@ -24,6 +26,7 @@ export function Playback({
 }: {
   playback: ApiSchemas["LivePlayback"];
   start: number | null;
+  indexFailure?: React.ReactNode;
   onReview: () => void;
   onLive: () => void;
   recording: boolean;
@@ -48,7 +51,8 @@ export function Playback({
   const [position, setPosition] = useState(seek.ms);
   const [buffering, setBuffering] = useState(false);
   const [outside, setOutside] = useState(false);
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [hint, setHint] = useState("");
   const [open, setOpen] = useState(true);
   const index = following ? items.length - 1 : at(items, seek.ms);
   const current = items[index];
@@ -79,12 +83,17 @@ export function Playback({
     setPosition(ms);
     setBuffering(false);
     setOutside(false);
-    setMessage("");
+    setError("");
+    setHint("");
     setSeek((old) => ({ ms, play, revision: old.revision + 1 }));
   }
+  const notice = indexFailure && (
+    <div className="border-b border-border px-4 py-3">{indexFailure}</div>
+  );
   if (!last)
     return (
       <div className="surface-panel overflow-hidden">
+        {notice}
         <div className="grid min-h-44 place-items-center bg-zinc-950 px-4 text-center text-sm text-zinc-300">
           <div>
             <Film aria-hidden className="mx-auto mb-2 size-7" />
@@ -137,6 +146,7 @@ export function Playback({
           )}
         </span>
       </button>
+      {notice}
       {open && (
         <div className="grid min-w-0 items-center gap-4 border-t border-border p-3 @[43rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @[43rem]:gap-6 @[43rem]:p-4">
           <div className="col-span-full flex flex-wrap items-center gap-2">
@@ -182,13 +192,16 @@ export function Playback({
                 onWaiting={() => setBuffering(true)}
                 onSeeking={() => setBuffering(true)}
                 onSeeked={() => setBuffering(false)}
-                onPlaying={() => setBuffering(false)}
+                onPlaying={() => {
+                  setBuffering(false);
+                  setHint("");
+                }}
                 onCanPlay={() => setBuffering(false)}
                 onPause={() => setBuffering(false)}
                 key={`${current.segment_id}:${seek.revision}`}
                 stream={stream}
                 follow={following}
-                report={setMessage}
+                report={setError}
                 startSeconds={following ? 0 : Math.max(0, (seek.ms - current.start_ms) / 1000)}
                 muted={following}
                 autoPlay={following}
@@ -217,7 +230,7 @@ export function Playback({
                   video.currentTime = offset;
                   if (seek.play)
                     void video.play().catch(() => {
-                      if (video.isConnected) setMessage("请点击播放继续。");
+                      if (video.isConnected) setHint("请点击播放继续。");
                     });
                 }}
                 onTimeUpdate={(event) =>
@@ -230,11 +243,11 @@ export function Playback({
                 }
                 onError={() => {
                   setBuffering(false);
-                  setMessage("录像加载失败，请检查登录状态或文件是否可用。");
+                  setError("录像加载失败，请检查登录状态或文件是否可用。");
                 }}
                 onEnded={() => {
                   if (!right) {
-                    setMessage("已到录像末尾。");
+                    setHint("已到录像末尾。");
                     return;
                   }
                   jump(currentEnd, right.kind === "VIDEO" && right.start_ms === current.end_ms);
@@ -284,16 +297,18 @@ export function Playback({
             </div>
           )}
           <div className="min-w-0 space-y-2">
-            {message && (
-              <div role="status" className="text-secondary">
-                {message}{" "}
-                <Button
-                  size="compact"
-                  onClick={() => (following ? goLive() : jump(position, true))}
-                >
-                  重新加载
-                </Button>
-              </div>
+            {error ? (
+              <ReadFailure
+                name={following ? "直播播放" : "录像播放"}
+                message={error}
+                retry={() => (following ? goLive() : jump(position, true))}
+              />
+            ) : (
+              hint && (
+                <p role="status" className="text-secondary">
+                  {hint}
+                </p>
+              )
             )}
             <div className="flex justify-between text-xs tabular-nums text-secondary">
               <span>会话位置 {clock(preview ?? position)}</span>

@@ -1,3 +1,4 @@
+import { ReadFailure } from "./live/ReadFailure";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import { RowSkeletons } from "../components/Loading";
@@ -246,11 +247,14 @@ export function LiveMonitors({
         />
       )}
       {!collapsed && query.isError && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 p-4 text-sm text-danger">
-          {query.data ? "刷新失败，以下为上次监控结果" : "暂时无法读取直播监控"}
-          <Button size="compact" loading={query.isFetching} onClick={() => void query.refetch()}>
-            重试
-          </Button>
+        <div className="p-4">
+          <ReadFailure
+            name="直播监控"
+            stale={query.isRefetchError}
+            message={query.data ? "刷新失败，以下为上次监控结果" : "暂时无法读取直播监控"}
+            retrying={query.isFetching}
+            retry={() => void query.refetch()}
+          />
         </div>
       )}
       {collapsed || !query.data ? null : !rows.length ? (

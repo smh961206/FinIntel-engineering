@@ -64,6 +64,8 @@ interface Props {
   playback?: ApiSchemas["LivePlayback"] | undefined;
   hasMore?: boolean;
   ready?: boolean;
+  failures?: Partial<Record<"transcript" | "timeline" | "playback", React.ReactNode>>;
+  nextPageFailed?: boolean;
   loading?: { transcript: boolean; timeline: boolean; playback: boolean };
   pagination?: {
     cursor: string | null;
@@ -140,7 +142,7 @@ class TranscriptPanel extends Component<TranscriptProps> {
         onScroll={this.props.onScroll}
         tabIndex={0}
         aria-label="逐字稿分片"
-        className="max-h-[55vh] overflow-y-auto p-3 text-sm"
+        className="max-h-[55vh] overflow-y-auto p-3 text-sm empty:hidden"
       >
         {this.props.children}
       </div>
@@ -156,6 +158,8 @@ export function LiveWorkbench({
   hasMore = false,
   ready = false,
   loading,
+  failures,
+  nextPageFailed,
   pagination,
 }: Props) {
   const lines = [...new Map(segments.map((line) => [line.id, line])).values()].sort(
@@ -353,9 +357,16 @@ export function LiveWorkbench({
           </span>
         </div>
       )}
+      {!playback && failures?.playback && (
+        <section aria-label="录像索引" className="surface-panel p-4">
+          <h2 className="mb-3 font-semibold">媒体回放</h2>
+          {failures.playback}
+        </section>
+      )}
       {playback && (
         <div ref={player} className="scroll-my-3">
           <Playback
+            indexFailure={failures?.playback}
             key={request.revision}
             playback={playback}
             timeline={timeline}
@@ -366,7 +377,7 @@ export function LiveWorkbench({
           />
         </div>
       )}
-      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-sm empty:hidden">
         {loading?.transcript ? (
           <InlineLoading className="text-xs" label="正在读取逐字稿" />
         ) : pagination?.failed && !lines.length ? null : (
@@ -409,6 +420,12 @@ export function LiveWorkbench({
             }}
           >
             {name}
+            {((name === "逐字稿" && failures?.transcript) ||
+              (name === "时间轴" && failures?.timeline)) && (
+              <span className="size-1.5 rounded-full bg-warning">
+                <span className="sr-only">加载异常</span>
+              </span>
+            )}
           </Button>
         ))}
       </div>
@@ -430,6 +447,7 @@ export function LiveWorkbench({
             <div className="relative">
               <Search aria-hidden className="absolute left-3 top-2.5 size-4 text-muted" />
               <Input
+                disabled={!!failures?.transcript && !lines.length}
                 type="search"
                 aria-label="搜索已加载逐字稿"
                 placeholder="搜索已加载逐字稿"
@@ -549,6 +567,9 @@ export function LiveWorkbench({
               </div>
             )}
           </div>
+          {failures?.transcript && !nextPageFailed && (
+            <div className="p-4">{failures.transcript}</div>
+          )}
           {read && missingRow && (
             <p role="status" className="px-4 pt-3 text-sm text-secondary">
               原回看分片不在当前逐字稿中。请重新选择阅读位置，或使用上方的返回按钮。
@@ -562,9 +583,7 @@ export function LiveWorkbench({
           >
             {loading?.transcript ? (
               <TextSkeleton label="正在加载分片" />
-            ) : pagination?.failed && !lines.length ? (
-              <p className="p-3 text-secondary">逐字稿数据不可用</p>
-            ) : (
+            ) : pagination?.failed && !lines.length ? null : (
               !visible.length && (
                 <p className="p-3 text-secondary">
                   {keyword ? "没有匹配的分片" : "尚无可显示的逐字稿"}
@@ -605,6 +624,9 @@ export function LiveWorkbench({
               </article>
             ))}
           </TranscriptPanel>
+          {nextPageFailed && failures?.transcript && (
+            <div className="border-t border-border p-3">{failures.transcript}</div>
+          )}
           {hasMore && pagination && !pagination.failed && (
             <div className="border-t border-border p-2">
               <Button
@@ -631,15 +653,17 @@ export function LiveWorkbench({
               <span className="text-xs font-normal text-secondary">{topics.length} 个主题</span>
             )}
           </h2>
+          {failures?.timeline && <div className="p-4">{failures.timeline}</div>}
           <div
             ref={chronology}
             onScroll={reviewScroll}
             tabIndex={0}
-            className="max-h-[60vh] space-y-2 overflow-y-auto p-4"
+            className="max-h-[60vh] space-y-2 overflow-y-auto p-4 empty:hidden"
           >
             {loading?.timeline ? (
               <TextSkeleton label="正在读取时间轴" />
             ) : (
+              !failures?.timeline &&
               !topics.length && (
                 <p className="text-sm text-secondary">
                   {current ? "暂无主题" : timeline === null ? "时间轴尚未生成" : "时间轴数据不可用"}
@@ -676,6 +700,8 @@ export function LiveWorkbench({
           </h2>
           {loading?.timeline ? (
             <Skeleton className="w-4/5" />
+          ) : !current && failures?.timeline ? (
+            <p className="text-secondary">等待时间轴恢复</p>
           ) : !current ? (
             <p className="text-secondary">
               {timeline === null ? "时间轴生成后可查看缺口" : "缺口信息不可用"}
@@ -698,6 +724,8 @@ export function LiveWorkbench({
           </h2>
           {loading?.playback ? (
             <Skeleton className="w-3/5" />
+          ) : !playback && failures?.playback ? (
+            <p className="text-secondary">等待录像索引恢复</p>
           ) : !playback ? (
             <p className="text-secondary">录像索引不可用，仅支持文字定位。</p>
           ) : !playback.items.some((item) => item.kind !== "VIDEO") ? (

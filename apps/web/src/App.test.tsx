@@ -114,7 +114,7 @@ describe("application shell", () => {
     const monitors = within(await screen.findByRole("region", { name: "直播监控" }));
     expect(await monitors.findByRole("alert")).toHaveTextContent("暂时无法读取直播监控");
     expect(await screen.findByRole("link", { name: /运行时模拟任务/ })).toBeVisible();
-    await user.click(monitors.getByRole("button", { name: "重试" }));
+    await user.click(monitors.getByRole("button", { name: "重试直播监控" }));
     expect(await monitors.findByRole("link", { name: "博主管理" })).toBeVisible();
   });
 

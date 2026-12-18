@@ -704,3 +704,62 @@ it("录制中逐秒显示估算时长，未生成时间轴不报错", async () =
   expect(screen.getByText("≈00:01:02")).toHaveAttribute("title", "录制中估算，已确认 00:01:00");
   expect(await screen.findByText("≈00:01:03", {}, { timeout: 2300 })).toBeInTheDocument();
 });
+
+it("资料全部失败时保留各模块，重试录像索引不触发逐字稿和时间轴请求", async () => {
+  const user = userEvent.setup();
+  let reads = 0;
+  let online = false;
+  server.use(
+    detail,
+    http.get(content + "/transcript", () => {
+      reads++;
+      return missing();
+    }),
+    http.get(content + "/timeline", () => {
+      reads++;
+      return missing();
+    }),
+    http.get(directory + "/" + session.id + "/playback", () =>
+      online ? HttpResponse.json({ session_id: session.id, items: [] }) : missing(),
+    ),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  for (const [area, resource] of [
+    ["逐字稿", "逐字稿"],
+    ["主题时间轴", "时间轴"],
+    ["录像索引", "录像索引"],
+  ] as const) {
+    const panel = await screen.findByRole("region", { name: area });
+    expect(await within(panel).findByRole("button", { name: "重试" + resource })).toBeVisible();
+  }
+  expect(screen.queryByText(/暂无可回看|尚无可显示|时间轴数据不可用|暂无已封存录像/)).toBeNull();
+  const before = reads;
+  online = true;
+  await user.click(screen.getByRole("button", { name: "重试录像索引" }));
+  expect(await screen.findByText("暂无已封存录像")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "重试录像索引" })).toBeNull();
+  expect(reads).toBe(before);
+});
+
+it("直播会话首次读取失败只在概览中重试，恢复后加载工作区", async () => {
+  let available = false;
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      available ? HttpResponse.json(session) : HttpResponse.error(),
+    ),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  const info = await screen.findByRole("region", { name: "直播会话" }, { timeout: 5000 });
+  const retry = within(info).getByRole("button", { name: "重试直播会话" });
+  expect(screen.queryByRole("region", { name: "逐字稿" })).toBeNull();
+  available = true;
+  await userEvent.setup().click(retry);
+  expect(await screen.findByText(first.text)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "重试直播会话" })).toBeNull();
+}, 8000);
