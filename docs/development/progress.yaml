@@ -3671,6 +3671,14 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    digest_lease:
+      status: mock_only
+      scope: 计算合成录像摘要期间使租约过期，验证同博主并发启动被拒，旧代不发布最终清单，完成对账后新代可重新录制。
+      evidence: docs/development/M1-parallel.md
+    short_capture_lease:
+      status: mock_only
+      scope: 合成 FFmpeg 短录制结束后、生成最终清单前复核租约。临时 PG17 验证旧代失效时不生成最终清单，保留未完成运行供对账。
+      evidence: docs/development/M1-parallel.md
     overview_layout:
       status: mock_only
       scope: OverviewPage、LiveMonitors 共用 PanelHeader。AppShell 左下角通过 ServiceDetails 展示组件明细。App.test 和 PageHeader.test 覆盖入口位置与对话框。
@@ -3729,6 +3737,14 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
   M1-03:
     status: in_progress
+    late_revision_archive:
+      status: mock_only
+      scope: Fake 时间轴修订已生成后归档校对稿或目标时间轴，扫描不补投、生成准备拒绝、发布事务回滚。历史版本、当前指针及事件保持不变。
+      evidence: docs/development/M1-parallel.md
+    archived_transcript:
+      status: mock_only
+      scope: 已归档原稿或校对稿不得进入时间轴修订和下播覆盖统计。临时 PG17 验证历史关联保留，恢复有效后再次可读。
+      evidence: docs/development/M1-parallel.md
     evidence:
       - docs/development/M1-03/offline.md
       - docs/development/M1-parallel.md
@@ -3760,6 +3776,14 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    missing_review_row:
+      status: mock_only
+      scope: UI-005、UI-006。快照移除首个可见回看分片时提示，保留回看模式，不以同时间其他行代替。桌面和两种模拟触摸视口验证二次快照与返回操作。
+      evidence: docs/development/M1-parallel.md
+    review_position:
+      status: mock_only
+      scope: UI-005、UI-006。模拟断线续接与 SSE 快照重建，跨页回看时保持首个可见逐字稿分片的面板内位置。桌面与两种模拟触摸视口已验证。
+      evidence: docs/development/M1-parallel.md
     evidence:
       - docs/development/M1-04/workbench.md
       - docs/development/M1-parallel.md

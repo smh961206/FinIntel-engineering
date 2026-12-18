@@ -33,6 +33,7 @@ async def _head(db: AsyncSession, content: UUID) -> DocumentVersion | None:
         .join(Document, Document.current_version_id == DocumentVersion.id)
         .where(
             Document.kind == "timeline",
+            Document.state == "active",
             Document.content_id == content,
             DocumentVersion.origin != "human",
             DocumentVersion.schema_version == "timeline-offline-v1",

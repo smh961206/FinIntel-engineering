@@ -102,9 +102,9 @@ def _sealed(folder: Path, kind: str, extension: str, start_ms: int) -> tuple[Seg
     return tuple(items)
 
 
-def _finalize(
+def _prepare_manifest(
     folder: Path, ticket: Ticket, session: Session, start_ms: int, index: RollingIndex
-) -> tuple[Capture, tuple[Video, ...], str]:
+) -> tuple[Capture, tuple[Video, ...], dict[str, object]]:
     videos = _sealed(folder, "video", "mkv", start_ms)
     spools = _sealed(folder, "spool", "ts", start_ms)
     hashed = []
@@ -137,7 +137,7 @@ def _finalize(
     return (
         Capture(ticket.run_id, session.disconnected(ticket.run_no), videos, spools, tuple(gaps)),
         tuple(hashed),
-        publish_manifest(folder / "manifest.json", manifest),
+        manifest,
     )
 
 
@@ -193,13 +193,20 @@ class RecorderSupervisor:
                 index = RollingIndex(folder, ticket, start_ms)
                 await self._record(fd, folder, ticket, source, index)
                 await asyncio.to_thread(self.policy.check, folder)
-                result, videos, manifest_hash = await asyncio.to_thread(
-                    _finalize,
+                # 短片可能在首次周期心跳前结束，写最终清单前先复核并续租。
+                await self.store.update(ticket, {})
+                result, videos, manifest = await asyncio.to_thread(
+                    _prepare_manifest,
                     folder,
                     ticket,
                     replace(starting, run_no=ticket.run_no),
                     start_ms,
                     index,
+                )
+                # 摘要计算和落盘同步可能跨过租约截止时间。旧代不能继续发布清单。
+                await self.store.update(ticket, {})
+                manifest_hash = await asyncio.to_thread(
+                    publish_manifest, folder / "manifest.json", manifest
                 )
             except BaseException:
                 # 旧代失败不得覆盖已经接管的进程。

@@ -14,10 +14,12 @@ from live_fixture import create_live
 from sqlalchemy import func, select
 from test_live_pipeline import synthetic
 
-from finintel.db.models import RecordingGap, RecordingLease, RecordingRun
+from finintel.db.models import MediaSegment, RecordingGap, RecordingLease, RecordingRun
 from finintel.db.session import Database, DatabaseSettings
+from finintel.recording import supervisor
 from finintel.recording.lease import LeaseConflict, PgLeaseStore
 from finintel.recording.reconcile import reconcile_page
+from finintel.recording.rolling import sealed_digest
 from finintel.recording.session import Session
 from finintel.recording.supervisor import RecorderSupervisor, _claim
 
@@ -59,6 +61,102 @@ if __name__ == "__main__":
 
 def test_supervisor_crash(tmp_path: Path) -> None:
     asyncio.run(_scenario(tmp_path))
+
+
+def test_expiry_during_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def run() -> None:
+        database = _database()
+        try:
+            creator, _, session = await create_live(database)
+            loop = asyncio.get_running_loop()
+            store = PgLeaseStore(database)
+            recorder = RecorderSupervisor(tmp_path, store)
+            initial = Session(session, datetime.now(UTC))
+            source = await asyncio.to_thread(synthetic, 2)
+
+            async def expire() -> None:
+                async with database.session_factory.begin() as db:
+                    lease = await db.scalar(
+                        select(RecordingLease).where(RecordingLease.creator_id == creator)
+                    )
+                    assert lease
+                    now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+                    lease.expires_at = now - timedelta(seconds=1)
+                # 摘要线程仍受本机排他锁保护，过期也不能并发接管。
+                with pytest.raises(LeaseConflict, match="持锁"):
+                    await recorder.capture(initial, creator, source, start_ms=0)
+
+            def expire_on_video(path: Path) -> str:
+                if path.suffix == ".mkv":
+                    asyncio.run_coroutine_threadsafe(expire(), loop).result(timeout=10)
+                return sealed_digest(path)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(supervisor, "sealed_digest", expire_on_video)
+                with pytest.raises(LeaseConflict, match="已失效"):
+                    await recorder.capture(initial, creator, source, start_ms=0)
+            await reconcile_page(database, tmp_path)
+            async with database.session() as db:
+                old = await db.scalar(
+                    select(RecordingRun).where(RecordingRun.session_id == session)
+                )
+                assert old
+                assert old.state == "FAILED"
+                assert old.process_info["tail_unverified"]
+                assert not await db.scalar(
+                    select(MediaSegment.id).where(MediaSegment.run_id == old.id)
+                )
+            assert not await asyncio.to_thread((tmp_path / old.id.hex / "manifest.json").exists)
+            new = await recorder.capture(initial, creator, source, start_ms=0)
+            await reconcile_page(database, tmp_path)
+            async with database.session() as db:
+                saved = await db.get(RecordingRun, new.run_id)
+                assert saved
+                assert saved.fence > old.fence
+                assert saved.state == "RECONNECT_WAIT"
+        finally:
+            await database.dispose()
+
+    asyncio.run(run())
+
+
+def test_lease_expires_after_start_before_first_heartbeat(tmp_path: Path) -> None:
+    async def run() -> None:
+        database = _database()
+        try:
+            creator, _, session = await create_live(database)
+
+            class ExpiringRecorder(RecorderSupervisor):
+                async def _feed(self, process: asyncio.subprocess.Process, source: bytes) -> None:
+                    # PID 已登记，FFmpeg 尚未收到输入。短片可能在周期心跳前就结束。
+                    async with database.session_factory.begin() as db:
+                        lease = await db.scalar(
+                            select(RecordingLease).where(RecordingLease.creator_id == creator)
+                        )
+                        assert lease
+                        now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+                        lease.expires_at = now - timedelta(seconds=1)
+                    await super()._feed(process, source)
+
+            recorder = ExpiringRecorder(tmp_path, PgLeaseStore(database))
+            with pytest.raises(LeaseConflict, match="已失效"):
+                await recorder.capture(
+                    Session(session, datetime.now(UTC)), creator, synthetic(2), start_ms=0
+                )
+            assert not await asyncio.to_thread(lambda: list(tmp_path.glob("*/manifest.json")))
+            async with database.session() as db:
+                old = await db.scalar(
+                    select(RecordingRun).where(RecordingRun.session_id == session)
+                )
+                assert old
+                assert old.ended_at is None
+                assert "pending_final_sha256" not in old.process_info
+            with _claim(tmp_path, creator):
+                pass
+        finally:
+            await database.dispose()
+
+    asyncio.run(run())
 
 
 async def _crash(database: Database, root: Path, creator: UUID, session: UUID) -> RecordingRun:

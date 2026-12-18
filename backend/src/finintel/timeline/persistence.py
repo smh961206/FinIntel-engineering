@@ -124,10 +124,13 @@ async def publish(
             select(Document)
             .where(Document.content_id == content_id, Document.kind == "timeline")
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
     ).one_or_none()
     if document is None:
         document = Document(id=uuid4(), kind="timeline", content_id=content_id)
+    elif document.state != "active":
+        raise ValueError("时间轴已归档或不可用")
     parent = document.current_version_id
     version = await db.get(DocumentVersion, parent) if parent else None
     # 人工另存可能沿用相同输入摘要，不能把人工版本当作自动任务产物。

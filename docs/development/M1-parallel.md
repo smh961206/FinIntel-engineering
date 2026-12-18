@@ -285,3 +285,40 @@
 | 根目录 `backend/.venv/bin/python scripts/validate_runtime_contracts.py`、`backend/.venv/bin/python scripts/validate_final_design.py` | 均退出 1，授权接口的路径级 parameters 与 ADR-051～053 的状态格式仍无法解析。任务进度和依赖检查通过 |
 
 没有新增迁移、公开 API 或部署。回退前暂停合成录制和样本扫描，复核在途运行、任务和当前人工版本，保留录制、历史版本与实体关联。最终复核至进程启动之间仍有竞态窗口。未验收真实平台、付费供应商、手机真机或媒体播放。下一步可离线验证启动后首个心跳前租约失效、人工稿撤回后的修订资格、工作台断线恢复时的回看位置。
+
+## 第十五轮 · 短录制结束复核、归档稿隔离与回看位置恢复
+
+2026-12-18。依据 ADR-054 提案及现有离线范围，沿用 M1-02～04 的正式依赖。三个任务保持 in_progress。
+
+- **M1-02（CAP-03）**。在 `recording/supervisor.py` 中，合成 FFmpeg 退出且磁盘检查完成后，先以原票据续租，再生成最终清单。短录制可能没有周期心跳。`test_recording_crash.py` 在进程登记后、供给合成流前使租约失效，原实现会留下 manifest.json。修复后不再写入该清单，继承锁释放，过期运行保留给对账。复核和文件写入仍非原子操作，最终摘要登记及发布仍须校验租约。
+- **M1-03～04（D-24、FLOW-04/05）**。`timeline/revision.py` 读取输入时复核原稿归属、类型、有效状态和当前版本，发布时同步锁定原稿。校对稿也须有效。`test_entity_bridge.py` 验证归档原稿或校对稿后读取和发布复核均失败，事务回滚后实体快照保持一致。`test_coverage_db.py` 验证人工校对稿归档后阻止下播覆盖统计，恢复后与原有结果一致。未新增人工撤回接口。
+- **M1-04（UI-005、UI-006）**。`LiveWorkbench.tsx` 在 DOM 更新前记录首个可见分片及其相对面板的偏移，更新后仅对仍存在的同一节点补偿位移。切换搜索、返回实时或分片消失时不猜测位置。`LivePage.test.tsx` 模拟断线后事件缺口，前文增高 48 像素时原偏移从 -12 变为 36，修复后保持 -12。`apps/web/scripts/test_live_lookup.py` 拦截本地 Chrome 请求，关闭原生滚动锚定，使用浏览器 EventSource 接收合成 stream.reset，确认三页重载后分片 51 的位置误差不超过 1 像素。
+
+| 离线验证命令 | 结果 |
+| --- | --- |
+| 根目录 `bash scripts/test_m1_pipeline.sh` | 修复前退出 1，50 通过、2 失败。修复后及收紧异常断言后均退出 0，临时 PG17 各 52 项通过 |
+| apps/web 下 `node_modules/.bin/vitest run LivePage -t 断线`、`node_modules/.bin/vitest run LivePage LiveWorkbench` | 修复前单测退出 1，修复后两文件共 16 项退出 0 |
+| backend 下 `uv run --offline --frozen --extra browser --isolated python ../apps/web/scripts/test_live_lookup.py` | 退出 0，1440×900、390×844、320×640 各 2 项通过 |
+| backend 下 `.venv/bin/ruff check`、`.venv/bin/ruff format --check` 对本次 6 个 Python 文件，`uv run --offline --isolated --frozen --extra browser mypy ../apps/web/scripts/test_live_lookup.py` | 修正测试断言及格式后全部退出 0 |
+| fbc4509 加本轮 8 个代码与测试文件的独立快照中 `UV_OFFLINE=1 npm_config_offline=true make check` | 退出 0，后端 360 项通过，99 项集成跳过，其中 52 项另由临时库脚本覆盖。前端 109 项通过。静态检查、构建、契约及设计检查通过。未包含并行的 M1-01 工作区变更 |
+
+无迁移、公开接口变更或部署。回退时停止合成录制及时间轴样本任务后恢复对应代码，保留媒体、版本及关联。未测真实账号、付费模型、手机真机、播放器或长期运行。后续可离线验证生成最终摘要期间租约接管、修订任务执行中归档后发布被拒、快照重建时回看分片消失的提示。
+
+## 第十六轮 · 摘要期间租约失效、归档后拒绝修订与回看分片缺失
+
+2026-12-18。基于 dc72ba6 及第十五轮未提交工作继续验证。M1-01 已按[双平台验收范围](M1-01/acceptance-20261218.md)通过，M1-02 的正式任务依赖已满足。沿用 ADR-054 提案的合成输入、Fake 模型和临时数据库范围。M1-02～04 仍在进行中。
+
+- **M1-02（CAP-03）**。`recording/supervisor.py` 将媒体摘要计算和清单写入分开。摘要完成后先用原票据复核租约，再写清单，文件 I/O 不持有数据库事务。`test_recording_crash.py` 在 MKV 摘要期间使租约过期。相同博主的第二次启动受本机锁阻止。过期运行未写最终清单，也未登记视频段。对账将该无前缀的短录制标为失败，新代随后能正常封存。复核至写文件间仍有时间窗口，数据库仍以租约内登记的摘要为准。
+- **M1-03～04（D-24、FLOW-04/05）**。`timeline/trigger.py`、`generation.py` 和 `persistence.py` 同步检查目标时间轴的有效状态，发布锁定时重读数据库，避免把归档目标作为新建或幂等命中。`test_entity_revision.py` 在完成 Fake 生成后，分别归档输入校对稿和目标时间轴，验证旧结果不能提交，事件和版本指针未变化，重复扫描不投递，重新准备也拒绝。恢复后继续验证人工版本优先。没有新增归档接口。
+- **M1-04（UI-005、UI-006）**。`LiveWorkbench.tsx` 使用首个可见分片的 ID 判断原行是否消失。缺失时保留回看模式并提示，不按时间猜测替代行。原行恢复、选择新位置、搜索或返回末尾会结束提示。`LiveWorkbench.test.tsx` 覆盖同时间的替代分片、空列表及恢复后原行在视口外消失。`apps/web/scripts/test_live_lookup.py` 第二次发送合成 stream.reset 并移除回看行，验证提示和返回操作。
+
+| 命令 | 结果 |
+| --- | --- |
+| `PYTEST_ADDOPTS="-k 'expiry_during_digest or entity_revision'" bash scripts/test_m1_pipeline.sh` | 先退出 1，复现过期清单残留、归档时间轴仍可发布。修复后退出 0，2 项通过 |
+| `bash scripts/test_m1_pipeline.sh` | 增加生成准备断言后退出 0，一次性 PG17 中 53 项通过 |
+| apps/web 下 `node_modules/.bin/vitest run LiveWorkbench -t 快照缺少`、`node_modules/.bin/vitest run LiveWorkbench LivePage` | 修复前退出 1，修复后退出 0，两文件 17 项通过 |
+| backend 下 `uv run --offline --frozen --extra browser --isolated python ../apps/web/scripts/test_live_lookup.py` | 首次误将补载计数期望设为 0，退出 1。改为验证跨页增加 50 段、移除后剩 49 段，退出 0。独立快照复跑 6 项通过。仅模拟触摸，无真机验收 |
+| backend 下 `.venv/bin/ruff check`、`.venv/bin/ruff format --check` 对本轮及前轮共 10 个 Python 文件，`uv run --offline --frozen --extra browser --isolated mypy ../apps/web/scripts/test_live_lookup.py` | 修复格式及类型引用后均退出 0 |
+| 独立源码快照中 `UV_OFFLINE=1 npm_config_offline=true make check` | 退出 0。后端 360 项、前端 111 项通过。默认跳过 100 项集成，其中 53 项另以临时库执行，47 项未执行。静态检查、构建、契约和设计检查通过，62 份 ADR 与任务依赖一致 |
+
+无迁移、公开接口或部署改动。回退时先停止合成录制和修订扫描，核对在途清单与任务，再回退代码并保留历史数据。未验证真实平台、付费模型、真实设备与长时负载。下一步可离线验证清单落盘后摘要登记前中断的恢复、多锚点中非目标稿件归档时的修订资格，以及回看分片跨页恢复时的手动重新定位。

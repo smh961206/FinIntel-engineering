@@ -75,14 +75,22 @@ async def read_inputs(
         .select_from(SourceAnchor)
         .join(DocumentVersion, DocumentVersion.id == SourceAnchor.source_version_id)
         .join(TranscriptSegment, TranscriptSegment.raw_document_id == DocumentVersion.document_id)
-        .where(SourceAnchor.id.in_(ids), TranscriptSegment.content_id == content)
+        .join(Document, Document.id == TranscriptSegment.raw_document_id)
+        .where(
+            SourceAnchor.id.in_(ids),
+            TranscriptSegment.content_id == content,
+            Document.content_id == content,
+            Document.kind == "raw_asr",
+            Document.state == "active",
+            Document.current_version_id == DocumentVersion.id,
+        )
         .order_by(TranscriptSegment.id)
     )
     if lock:
-        raw = raw.with_for_update(of=TranscriptSegment)
+        raw = raw.with_for_update(of=(TranscriptSegment, Document))
     selected = {key: (version, doc) for key, version, doc in await db.execute(raw)}
     if selected.keys() != ids:
-        raise ValueError("逐字稿不属于当前内容")
+        raise ValueError("逐字稿不属于当前内容或原稿已失效")
     docs = {doc for _, doc in selected.values() if doc is not None}
     corrected: dict[UUID, UUID] = {}
     text: dict[UUID, str] = {}
@@ -101,6 +109,7 @@ async def read_inputs(
             .where(
                 Document.content_id == content,
                 Document.kind == "transcript",
+                Document.state == "active",
                 Document.id.in_(docs),
                 VersionInput.role == "raw_asr",
                 VersionCitation.anchor_id.in_(ids),
@@ -114,7 +123,7 @@ async def read_inputs(
                 corrected[anchor] = version
                 text[anchor] = body
         if corrected.keys() != {key for key, (_, doc) in selected.items() if doc is not None}:
-            raise ValueError("校对稿缺少原始版本或引用")
+            raise ValueError("校对稿缺少原始版本或引用，或校对稿已失效")
     versions = {corrected.get(key, raw_id) for key, (raw_id, _) in selected.items()}
     if lock and versions:
         # 即使原先没有关联，也要先锁父版本。新关联外键检查需取得 KEY SHARE。

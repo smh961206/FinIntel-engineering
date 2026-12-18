@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { Component, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ListTree, TextSearch } from "lucide-react";
 
 import type { ApiSchemas } from "../../api/client";
@@ -78,6 +78,65 @@ function highlight(text: string, keyword: string) {
   );
 }
 
+interface TranscriptProps {
+  panel: React.RefObject<HTMLDivElement | null>;
+  onScroll: React.UIEventHandler<HTMLDivElement>;
+  reviewFilter: string | null;
+  onMissing: (id: string) => void;
+  children: React.ReactNode;
+}
+
+type ReadingPosition = { row: Element; offset: number } | null;
+
+// 只有 DOM 更新前才能测得旧稿的位置。复用同一分片节点，不按估算行高或时间定位。
+class TranscriptPanel extends Component<TranscriptProps> {
+  override getSnapshotBeforeUpdate(previous: TranscriptProps): ReadingPosition {
+    const { reviewFilter, panel } = this.props;
+    const node = panel.current;
+    if (reviewFilter === null || reviewFilter !== previous.reviewFilter || !node?.clientHeight)
+      return null;
+    const top = node.getBoundingClientRect().top;
+    let left = 0;
+    let right = node.children.length;
+    while (left < right) {
+      const mid = Math.floor((left + right) / 2);
+      const child = node.children.item(mid);
+      if (!child) return null;
+      if (child.getBoundingClientRect().bottom <= top) left = mid + 1;
+      else right = mid;
+    }
+    const row = node.children.item(left);
+    if (!row?.matches("article")) return null;
+    return { row, offset: row.getBoundingClientRect().top - top };
+  }
+
+  override componentDidUpdate(_prev: TranscriptProps, _state: unknown, position: ReadingPosition) {
+    const panel = this.props.panel.current;
+    if (!position || !panel?.clientHeight) return;
+    if (!panel.contains(position.row)) {
+      const id = position.row.getAttribute("data-segment-id");
+      if (id) this.props.onMissing(id);
+      return;
+    }
+    const offset = position.row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    if (offset !== position.offset) panel.scrollTop += offset - position.offset;
+  }
+
+  override render() {
+    return (
+      <div
+        ref={this.props.panel}
+        onScroll={this.props.onScroll}
+        tabIndex={0}
+        aria-label="逐字稿分片"
+        className="max-h-[55vh] overflow-y-auto p-3 text-sm"
+      >
+        {this.props.children}
+      </div>
+    );
+  }
+}
+
 export function LiveWorkbench({ session, segments, timeline, hasMore = false, pagination }: Props) {
   const lines = [...new Map(segments.map((line) => [line.id, line])).values()].sort(
     (a, b) => a.start_ms - b.start_ms || a.sequence_no - b.sequence_no,
@@ -90,6 +149,9 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
   const [selected, setSelected] = useState<Selection | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [notice, setNotice] = useState("");
+  const [missingRow, setMissingRow] = useState<string | null>(null);
+  // 原行重新出现即结束本次提示，避免它以后在别处消失时再次误报。
+  if (missingRow && lines.some((line) => line.id === missingRow)) setMissingRow(null);
   const transcript = useRef<HTMLDivElement>(null);
   const chronology = useRef<HTMLDivElement>(null);
   const target = useRef<HTMLElement>(null);
@@ -112,6 +174,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
   }
 
   function locate(topic: Topic, line?: Segment) {
+    setMissingRow(null);
     stopLookup();
     pause();
     setSearch("");
@@ -143,6 +206,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
     const found = available.find((line) => !lookup.loaded.has(line.anchor_id));
     if (found) {
       stopLookup();
+      setMissingRow(null);
       setSelected({ topicKey: active.entry_key, anchorId: found.anchor_id });
       return;
     }
@@ -161,6 +225,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
   const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
 
   function follow() {
+    setMissingRow(null);
     stopLookup();
     setSelected(null);
     setSearch("");
@@ -232,6 +297,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
               onChange={(e) => {
                 pause();
                 stopLookup();
+                setMissingRow(null);
                 setSearch(e.target.value);
                 setSelected(null);
               }}
@@ -304,12 +370,16 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
               </div>
             )}
           </div>
-          <div
-            ref={transcript}
+          {read && missingRow && (
+            <p role="status" className="px-4 pt-3 text-sm text-secondary">
+              原回看分片不在当前逐字稿中。请重新选择阅读位置，或使用上方的返回按钮。
+            </p>
+          )}
+          <TranscriptPanel
+            panel={transcript}
+            onMissing={setMissingRow}
             onScroll={reviewScroll}
-            tabIndex={0}
-            aria-label="逐字稿分片"
-            className="max-h-[55vh] overflow-y-auto p-3 text-sm"
+            reviewFilter={read ? keyword : null}
           >
             {!visible.length && (
               <p className="p-3 text-secondary">
@@ -319,6 +389,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
             {visible.map((line) => (
               <article
                 key={line.id}
+                data-segment-id={line.id}
                 ref={line === match ? target : null}
                 aria-current={line === match}
                 className={cn("rounded-md p-3", line === match && "bg-accent/10")}
@@ -331,7 +402,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
                 </p>
               </article>
             ))}
-          </div>
+          </TranscriptPanel>
         </section>
         <section
           className={cn("surface-panel min-w-0", panelName !== "时间轴" && "max-lg:hidden")}

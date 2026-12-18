@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -147,7 +147,7 @@ it("逐字稿续页失败保留已读数据和时间轴，重试使用相同游�
   expect(screen.queryByRole("button", { name: "加载更多逐字稿" })).not.toBeInTheDocument();
 });
 
-it("断线保留校对稿，从已处理事件续接，遇到缺口重新读取快照", async () => {
+it("断线续接后遇到事件缺口，重建快照时保留回看分片及其屏内偏移", async () => {
   let cursor = "10";
   let text = first.text;
   let reads = 0;
@@ -156,7 +156,16 @@ it("断线保留校对稿，从已处理事件续接，遇到缺口重新读取�
     http.get("*/api/v1/snapshot", () => HttpResponse.json({ ...snapshotFixture, cursor })),
     http.get(content + "/transcript", () => {
       reads++;
-      return HttpResponse.json({ items: [{ ...first, text }], next_cursor: null });
+      const reading = {
+        ...first,
+        id: "27b6f3b4-c2ea-4008-b444-6cde2caae37b",
+        anchor_id: "1878071c-46e3-49ae-9016-0adb74322d84",
+        sequence_no: 1,
+        start_ms: 30100,
+        end_ms: 60200,
+        text: "正在回看的分片",
+      };
+      return HttpResponse.json({ items: [{ ...first, text }, reading], next_cursor: null });
     }),
     http.get(content + "/timeline", () => HttpResponse.json(timeline)),
   );
@@ -197,6 +206,16 @@ it("断线保留校对稿，从已处理事件续接，遇到缺口重新读取�
   text = "校对版本已加载";
   send("11");
   await screen.findByText(text);
+  const panel = screen.getByLabelText("逐字稿分片");
+  Object.defineProperties(panel, { scrollHeight: { value: 800 }, clientHeight: { value: 200 } });
+  const [above, reading] = screen.getAllByRole("article");
+  if (!above || !reading) throw new Error("缺少测试分片");
+  // 模拟重连后前一段校对文字换行，当前分片向下移动 48px。
+  const height = () => (above.textContent.includes("快照重建") ? 148 : 100);
+  above.getBoundingClientRect = () => new DOMRect(0, -panel.scrollTop, 300, height());
+  reading.getBoundingClientRect = () => new DOMRect(0, height() - panel.scrollTop, 300, 300);
+  fireEvent.scroll(panel, { target: { scrollTop: 112 } });
+  expect(reading.getBoundingClientRect().top).toBe(-12);
   send("11");
   act(() => {
     latest().close();
@@ -211,6 +230,9 @@ it("断线保留校对稿，从已处理事件续接，遇到缺口重新读取�
   send("13");
   await screen.findByText(text);
   await waitFor(() => expect(latest().url).toContain("after=14"));
+  expect(screen.getByText("回看中 · 新增 0 段")).toBeVisible();
+  expect(reading).toBeInTheDocument();
+  expect(reading.getBoundingClientRect().top).toBe(-12);
 });
 
 it("显式跨页查找跳过无关分片，命中后不再请求下一页", async () => {

@@ -242,5 +242,22 @@ async def _verify(root: Path, change: str) -> None:
             assert snapshot.entity_hash
             assert snapshot.entities[0].ref == str(entity)
             assert snapshot.corrected == {spec.anchor_id: version}
+        # 独立事务模拟归档后读、发布复核与撤销归档。历史关联保留，但不得复用失效稿。
+        for key in (spec.raw_version_id, version):
+            async with database.session() as db:
+                source = await db.get(DocumentVersion, key)
+                assert source
+                document = await db.get(Document, source.document_id)
+                assert document
+                document.state = "archived"
+                await db.flush()
+                for lock in (False, True):
+                    reason = "原稿已失效" if key == spec.raw_version_id else "校对稿已失效"
+                    with pytest.raises(ValueError, match=reason):
+                        await read_inputs(db, content, {spec.anchor_id}, lock=lock)
+                await db.rollback()
+            async with database.session() as db:
+                restored = await read_inputs(db, content, {spec.anchor_id}, lock=True)
+                assert restored == snapshot
     finally:
         await database.dispose()

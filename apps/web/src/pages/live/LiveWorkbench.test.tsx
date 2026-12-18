@@ -90,6 +90,42 @@ it("向上回看暂停跟随，重复事件和修订不重复计数，返回后�
   await user.click(screen.getByRole("button", { name: "返回实时位置" }));
   expect(panel.scrollTop).toBe(600);
 });
+it("快照缺少回看分片时提示，不按时间猜测替代位置，原片恢复或返回实时后清除", async () => {
+  const user = userEvent.setup();
+  const view = (segments: ApiSchemas["TranscriptSegment"][]) => (
+    <LiveWorkbench session={session} segments={segments} timeline={timeline} />
+  );
+  const { rerender } = render(view([first, last]));
+  const panel = screen.getByLabelText("逐字稿分片");
+  Object.defineProperties(panel, { scrollHeight: { value: 600 }, clientHeight: { value: 100 } });
+  const reading = screen.getByText(first.text).closest("article");
+  if (!reading) throw new Error("缺少回看分片");
+  reading.getBoundingClientRect = () => new DOMRect(0, -10, 300, 80);
+  const next = screen.getByText(last.text).closest("article");
+  if (!next) throw new Error("缺少下一分片");
+  next.getBoundingClientRect = () => new DOMRect(0, 70, 300, 80);
+  fireEvent.scroll(panel, { target: { scrollTop: 10 } });
+  const replacement = { ...first, id: "other", anchor_id: "other", text: "同时间的其他分片" };
+  const warning = /原回看分片不在当前逐字稿中/;
+  rerender(view([replacement, last]));
+  expect(screen.getByText(warning)).toBeVisible();
+  expect(screen.getByText(/回看中/)).toBeVisible();
+  expect(panel.scrollTop).toBe(10);
+  rerender(view([first, last]));
+  expect(screen.queryByText(warning)).toBeNull();
+  const restored = screen.getByText(first.text).closest("article");
+  if (!restored) throw new Error("未恢复回看分片");
+  // 读者已经滚到下一段，原分片再被移除时不应重现旧提示。
+  restored.getBoundingClientRect = () => new DOMRect(0, -90, 300, 80);
+  next.getBoundingClientRect = () => new DOMRect(0, -10, 300, 80);
+  rerender(view([last]));
+  expect(screen.queryByText(warning)).toBeNull();
+  rerender(view([]));
+  expect(screen.getByText(warning)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "返回实时位置" }));
+  expect(screen.queryByText(warning)).toBeNull();
+  expect(panel.scrollTop).toBe(600);
+});
 it("缺少锚点不按猜测时间定位，其他内容的时间轴不得串入", async () => {
   const user = userEvent.setup();
   const { rerender } = render(

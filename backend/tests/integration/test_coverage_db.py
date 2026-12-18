@@ -174,6 +174,14 @@ async def _verify() -> None:
             assert second.lines[0].text == "样本原文。"
             assert second.lines[0].raw_text == "样本原文"
             assert second.gaps[0].reason == "ASR_MISSING"
+            # 人工稿撤回后不应静默退回原文，也不能继续把已归档版本算作已校对。
+            correction.state = "archived"
+            await db.flush()
+            with pytest.raises(ValueError, match="校对稿已失效"):
+                await read_coverage(db, session, lock=True)
+            correction.state = "active"
+            await db.flush()
+            assert await read_coverage(db, session, lock=True) == second
             live = await db.get(LiveSession, session)
             assert live
             live.platform_state = "UNKNOWN"

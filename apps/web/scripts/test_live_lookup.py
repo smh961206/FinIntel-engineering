@@ -110,11 +110,19 @@ def verify(browser: Browser, bundle: Path, stop: bool, width: int, height: int) 
     }
     calls: list[int] = []
     pending: list[Route] = []
+    streams: list[Route] = []
+    rebuilt = False
+    removed: str | None = None
 
     def respond(route: Route, n: int) -> None:
+        items = [line(i) for i in range(n, n + 25)]
+        items = [item for item in items if item["id"] != removed]
+        if rebuilt and n == 0:
+            items[0]["text"] = "快照补回的校对稿\n" * 6
+            items[0]["corrected_version_id"] = key(500)
         route.fulfill(
             json={
-                "items": [line(i) for i in range(n, n + 25)],
+                "items": items,
                 "next_cursor": str(n + 25),
             }
         )
@@ -132,7 +140,10 @@ def verify(browser: Browser, bundle: Path, stop: bool, width: int, height: int) 
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
-            route.fulfill(status=204)
+            if stop or removed is not None:
+                route.fulfill(status=204)
+            else:
+                streams.append(route)
         elif path == content + "/transcript":
             n = int(parse_qs(parsed.query).get("cursor", ["0"])[0])
             calls.append(n)
@@ -198,11 +209,48 @@ def verify(browser: Browser, bundle: Path, stop: bool, width: int, height: int) 
         assert pane.evaluate("node => node.scrollTop") > 72
     check_width()
     assert calls == [0, 25, 50], calls
+    if not stop:
+        # 模拟没有原生滚动锚定的浏览器，验证真实 EventSource 重建三页快照。
+        pane.evaluate("node => node.style.overflowAnchor = 'none'")
+        offset = """node => node.getBoundingClientRect().top -
+            node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top"""
+        before = target.evaluate(offset)
+        rebuilt = True
+        api["/api/v1/snapshot"] = {**fixtures["snapshotFixture"], "cursor": "14"}
+        assert len(streams) == 1
+        with page.expect_request("**/stream?*after=14"):
+            streams.pop().fulfill(
+                content_type="text/event-stream",
+                body='event: stream.reset\ndata: {"reason":"event_gap"}\n\n',
+            )
+        expect(pane.get_by_text("快照补回的校对稿")).to_be_attached()
+        expect(selected).to_contain_text("离线分片 51")
+        assert abs(target.evaluate(offset) - before) <= 1
+        assert calls == [0, 25, 50] * 2, calls
+        # 首次暂停时只有 25 段，跨页后补载 50 段。从补载部分移除当前行。
+        expect(page.get_by_text("回看中 · 新增 50 段")).to_be_visible()
+        removed = pane.evaluate("""node => Array.from(node.querySelectorAll('article'))
+            .find(row => row.getBoundingClientRect().bottom > node.getBoundingClientRect().top)
+            ?.dataset.segmentId""")
+        assert removed
+        api["/api/v1/snapshot"] = {**fixtures["snapshotFixture"], "cursor": "18"}
+        with page.expect_request("**/stream?*after=18"):
+            streams.pop().fulfill(
+                content_type="text/event-stream",
+                body='event: stream.reset\ndata: {"reason":"event_gap"}\n\n',
+            )
+        warning = page.get_by_text("原回看分片不在当前逐字稿中", exact=False)
+        expect(warning).to_be_visible()
+        expect(page.get_by_text("回看中 · 新增 49 段")).to_be_visible()
+        assert calls == [0, 25, 50] * 3, calls
+        check_width()
+        activate(page.get_by_role("button", name="返回已加载末尾"))
+        expect(warning).to_have_count(0)
     assert not errors, errors
     context.close()
     print(
         f"{width}×{height}",
-        "通过：停止后迟到响应不抢位置" if stop else "通过：跨两页定位且命中实际可见",
+        "通过：停止后迟到响应不抢位置" if stop else "通过：跨页定位、快照恢复、分片缺失提示与返回",
     )
 
 

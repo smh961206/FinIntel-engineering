@@ -30,7 +30,7 @@ from finintel.live_maintenance import live_maintenance
 from finintel.live_media import seal_audio
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.service import ClaimedAttempt
-from finintel.runtime.worker import ExecutionContext, LeaseGuard
+from finintel.runtime.worker import ExecutionContext, LeaseGuard, WorkerExecutionError
 from finintel.timeline import Batch, freeze_inputs
 from finintel.timeline.persistence import publish
 from finintel.timeline.trigger import revision_windows, scan_revisions
@@ -278,17 +278,48 @@ async def _verify(root: Path) -> None:
         claim = await runtime.claim(task_id=task_id, dispatch_generation=1, worker_id="late")
         assert isinstance(claim, ClaimedAttempt)
         guard = LeaseGuard(runtime, claim, heartbeat_seconds=1, lease_seconds=30)
-        outcome = await worker.task_worker.handlers["timeline.delta"].execute(
-            ExecutionContext(claim, "timeline.delta", claim.input_manifest, guard, runtime)
-        )
+        handler = worker.task_worker.handlers["timeline.delta"]
+        context = ExecutionContext(claim, "timeline.delta", claim.input_manifest, guard, runtime)
+        outcome = await handler.execute(context)
         manual = uuid4()
         document_id = head.document_id
+        events = select(DomainEvent.event_id).where(DomainEvent.object_id == document_id)
+        async with database.session() as db:
+            prior = set(await db.scalars(events))
+            corrected_version = await db.get(DocumentVersion, version)
+            assert corrected_version
+            transcript_id = corrected_version.document_id
+        # 发布事务失败后仍使用原领取记录，逐一验证不同的迟到结果保护条件。
+        for archived, reason in (
+            (transcript_id, "校对稿已失效"),
+            (document_id, "时间轴已归档"),
+        ):
+            async with database.session_factory.begin() as db:
+                target_doc = await db.get(Document, archived, with_for_update=True)
+                assert target_doc
+                target_doc.state = "archived"
+            with pytest.raises(ValueError, match=reason):
+                await runtime.complete_attempt(
+                    claim, outcome_state=outcome.state, result_manifest={}, publish=outcome.publish
+                )
+            assert not await scan_revisions(runtime, (pending,))
+            with pytest.raises(WorkerExecutionError) as rejected:
+                await handler.execute(context)
+            assert rejected.value.code == "STALE_TIMELINE_INPUT"
+            assert rejected.value.side_effect_state == "none"
+            async with database.session_factory.begin() as db:
+                current = await db.get(Document, document_id)
+                assert current
+                assert current.current_version_id == revision
+                assert set(await db.scalars(events)) == prior
+                target_doc = await db.get(Document, archived, with_for_update=True)
+                assert target_doc
+                assert target_doc.state == "archived"
+                target_doc.state = "active"
         async with database.session_factory.begin() as db:
             document = await db.get(Document, document_id, with_for_update=True)
             assert document
             assert document.current_version_id == revision
-            events = select(DomainEvent.event_id).where(DomainEvent.object_id == document_id)
-            prior = set(await db.scalars(events))
             # 人工版本和正在生成的版本共用相同输入，仍不得命中自动任务幂等分支。
             db.add(
                 DocumentVersion(

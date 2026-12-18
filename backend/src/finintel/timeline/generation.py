@@ -47,11 +47,12 @@ async def prepare(runtime: AgentRuntime, context: ExecutionContext, batch: Batch
     async with runtime.database.session() as db:
         if await db.scalar(active_session_content(batch.session_id)) != content:
             raise ValueError("会话不匹配")
-        head = await db.scalar(
-            select(Document.current_version_id).where(
-                Document.kind == "timeline", Document.content_id == content
-            )
+        document = await db.scalar(
+            select(Document).where(Document.kind == "timeline", Document.content_id == content)
         )
+        if document and document.state != "active":
+            raise ValueError("时间轴已归档或不可用")
+        head = document.current_version_id if document else None
         if base != (str(head) if head else None):
             raise ValueError("时间轴基线已变化")
         evidence = await _evidence(db, content, set(batch.anchor_ids))
