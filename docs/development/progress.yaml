@@ -1,5 +1,5 @@
 version: '2.25'
-note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 passes through real active revocation and reauthorization, while natural credential expiry and formal CAS remain M1-01 coverage. CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 按 ADR-048 通过技术验收，独立质量评测保留至上线前。 POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 本机授权部署已复验双平台登录与账号绑定，剩余验收见 formal_session_reuse.remaining。早期诊断的 historical_status 和各次命令结果仅描述当时环境。
+note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 的真实失效由独立测试身份在官方客户端下线后复验。未等待自然计时到期，正式 CAS 在临时 PG17 验证。 CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 按 ADR-048 通过技术验收，独立质量评测保留至上线前。 POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 按用户确认的授权和绑定范围通过，详见 acceptance_20261218。早期诊断的 historical_status 和各次命令结果仅描述当时环境。
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
@@ -2066,11 +2066,13 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression, exit_code: 0, result: 100 段音频、12 段校对、12 份 OCR、166 条历史用量记录匹配}
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
-    status: in_progress
+    status: passed
     acceptance_20261218:
-      status: in_progress
+      status: passed
       evidence: docs/development/M1-01/acceptance-20261218.md
       scope: 真实审计补足抖音手填后核验及同账号开播与下播。ADR-062 明确 AT-029 首次添加范围。临时 PG17 验证无新增任务、跨场次长期地址替换及旧响应保护。前端每 15 秒只读本机授权状态。
+      real: 2026-12-18 隔离测试环境双平台扫码及重启复用通过。抖音扫码前本人验证后成功出码。B站官方客户端下线测试会话后 10:30:04 EXPIRED，取消重扫保持过期，10:31:05 重登 VALID，10:31:33 重启仍有效。未等待凭证自然到期。
+      boundaries: 按用户确认，已登录查询中自然触发的本人验证由 M1-02 和 M2-01 真实监听验收。手动回溯留在 M2-01。无主库迁移，隔离验收页启用 ADR-035 密码保护。
     auth_recovery_20261218:
       status: mock_only
       scope: AT-018、UI-035、ADR-057。B站明确返回 -101 时按原凭证及复核版本写回过期，失效期间直播显示未知。业务 401 触发身份复核，仍有效时停止该请求。抖音交接后复核租约及目标，重试页再次要求验证时停止。
@@ -2195,7 +2197,7 @@ tasks:
     verification_requirements_draft:
       file: docs/product/douyin-verification.md
       scope: 2026-12-18 AT-018 本人验证与监控恢复需求草案，关联 M1-02、M2-01。个人微信和 AI 诊断待评审，未新增运行或验收证据。
-    current_summary: 2026-12-18 双平台真实授权、重启免扫码复验和主页绑定已有证据。B站房间直查已部署。抖音同账号手填后开播核验、OFFLINE → LIVE → OFFLINE 已有真实记录。真实过期重登和业务途中本人验证仍待验。
+    current_summary: 2026-12-18 双平台真实授权、重启免扫码复验和主页绑定已有证据。B站房间直查已部署。抖音同账号手填后开播核验、OFFLINE → LIVE → OFFLINE 已有真实记录。独立测试身份失效、取消和重登复用通过。真实业务途中本人验证保留在直播和作品监听验收。
     mobile_status_bar:
       scope: 2026-12-18 UI-001/UI-035 登录后底栏使用动态视口和底部安全区。未验证真机浏览器工具栏，不代表平台授权验收。
       files: [apps/web/src/components/AppShell.tsx, apps/web/src/styles.css, apps/web/scripts/test_live_lookup.py]
@@ -2264,7 +2266,7 @@ tasks:
         - {command: bash scripts/test_m101_compose.sh web, exit_code: 0, status: mock_only}
     formal_session_reuse:
       requirement_status: accepted
-      implementation_status: in_progress
+      implementation_status: passed
       collector_database_channel:
         user_approval: '2026-12-17'
         status: passed
@@ -3655,17 +3657,18 @@ tasks:
           - {command: "cd backend && .venv/bin/ruff check tests/test_manual_session.py src/finintel/auth/{channel,browser,platform_api,handoff,douyin_scan,scan_sessions}.py src/finintel/entrypoints/auth_collector.py ../scripts/m101_joint.py", exit_code: 0}
           - {command: "cd apps/web && node scripts/generate-api.mjs --check && node_modules/.bin/eslint src/components/AuthorizationActions{,.test}.tsx src/components/{ManualArea.tsx,handoffPointer.ts} src/{api/credentials.ts,handoffTrial.tsx} && node_modules/.bin/tsc --noEmit && node_modules/.bin/vitest run src/components/AuthorizationActions.test.tsx", exit_code: 0, passed: 7, status: mock_only}
       live_observation_review:
-        status: in_progress
-        scope: 2026-12-18 04:49 北京时间只读核对本机正式账号的房间检查记录。AT-041 单次开播及未开播均有证据，未验证同账号转换。
+        status: passed
+        scope: 2026-12-18 04:49 首轮核查只有不同账号单次状态。后续只读审计证实同一账号 09:24:47 开播、09:53:01 下播。
         evidence:
           - docs/development/M1-01/controlled-deployment.md
+          - docs/development/M1-01/acceptance-20261218.md
         checks:
           - {command: "docker exec finintel-demo-db-1 psql（只读查询 account.room_checked、account.room_manual 及绑定来源）", exit_code: 0, result: "抖音一个账号 3 次 LIVE + VERIFIED，另一个账号 1 次 OFFLINE，手填后尚无重查记录"}
       remaining:
         - AT-039、AT-040 的 B站直查已验证，手填重查已在临时 PG17 验证，待真实未解析样本。不修改已核验绑定来制造样本。
         - AT-042 已在临时 PG17 验证长期地址变更。真实地址变化与抖音业务中途触发本人验证后恢复原操作待观察。后台定时轮询与自动录制归 M1-02。
         - 按 ADR-062，AT-029 新增不自动回溯已验证。完整手动回溯留在 M2-01。
-        - AT-018 已有独立测试身份，待隔离演练真实失效、单次扫码、失败回滚及重登复用，不撤销主账号。
+        - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
     overview_layout:
