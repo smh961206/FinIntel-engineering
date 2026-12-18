@@ -262,7 +262,11 @@ export function LiveWorkbench({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span className="text-secondary" role="status">
+        <span className="inline-flex items-center gap-2 text-xs text-secondary" role="status">
+          <span
+            aria-hidden
+            className={cn("size-2 rounded-full", read ? "bg-warning" : "bg-accent")}
+          />
           {read ? `回看中 · 新增 ${unseen} 段` : hasMore ? "跟随已加载内容" : "跟随最新内容"}
         </span>
         {read && (
@@ -272,12 +276,17 @@ export function LiveWorkbench({
           </Button>
         )}
       </div>
-      <div role="group" aria-label="切换工作区" className="flex flex-wrap gap-2 lg:hidden">
+      <div
+        role="group"
+        aria-label="切换工作区"
+        className="grid grid-cols-3 gap-1 rounded-lg bg-surface-muted p-1 lg:hidden"
+      >
         {["逐字稿", "时间轴", "缺口与回放"].map((name) => (
           <Button
             key={name}
             size="compact"
-            variant={panelName === name ? "primary" : "secondary"}
+            variant="ghost"
+            className="px-1 aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-sm"
             aria-pressed={panelName === name}
             onClick={() => {
               stopLookup();

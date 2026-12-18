@@ -1,15 +1,18 @@
-import { ArrowLeft, FileSearch, UserRoundSearch } from "lucide-react";
+import { ArrowLeft, FileSearch, VideoOff, UserRoundSearch } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useLayoutStore } from "../stores/layoutStore";
 import { navigationItemForPath } from "./navigation";
 import { Button } from "./ui/button";
 
-export function DetailNotFound({ backTo }: { backTo: "/creators" | "/tasks" }) {
+export function DetailNotFound({ backTo }: { backTo: "/creators" | "/tasks" | "/live" }) {
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const closeTab = useLayoutStore((state) => state.closeTab);
-  const creator = backTo === "/creators";
-  const Icon = creator ? UserRoundSearch : FileSearch;
+  const { Icon, title } = {
+    "/creators": { Icon: UserRoundSearch, title: "找不到这位博主" },
+    "/tasks": { Icon: FileSearch, title: "找不到这条任务" },
+    "/live": { Icon: VideoOff, title: "找不到这场直播" },
+  }[backTo];
   const list = navigationItemForPath(backTo).title;
 
   return (
@@ -18,9 +21,7 @@ export function DetailNotFound({ backTo }: { backTo: "/creators" | "/tasks" }) {
         <Icon aria-hidden className="size-7" strokeWidth={1.75} />
       </div>
       <div role="status">
-        <h1 className="mt-4 text-xl font-semibold text-ink">
-          {creator ? "找不到这位博主" : "找不到这条任务"}
-        </h1>
+        <h1 className="mt-4 text-xl font-semibold text-ink">{title}</h1>
         <p className="mt-2 text-sm leading-6 text-secondary text-pretty">
           链接可能已失效，请返回列表查找。
         </p>

@@ -17,71 +17,28 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import { getLive, getPlayback, getTimeline, getTranscript, listLive } from "../api/live";
-import { DetailBackLink } from "../components/DetailPageHeader";
+import { isProblemError } from "../api/client";
+import { DetailNotFound } from "../components/DetailNotFound";
+import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
-import { PlatformBadge } from "./creatorUi";
+import { ChevronRight, History, Search, X, Square, WifiOff, CircleAlert } from "lucide-react";
+import { PanelHeader } from "../components/PanelHeader";
+import { Input } from "../components/ui/input";
+import { platform } from "./creatorConfig";
+import { SessionInfo, SessionBadge } from "./live/SessionInfo";
 import { EmptyState, ErrorState, LoadingState } from "../components/states";
 import { Button } from "../components/ui/button";
-import { formatBeijingTime } from "../lib/utils";
+
 import { LiveWorkbench } from "./live/LiveWorkbench";
 
 type Session = ApiSchemas["LiveSession"];
-const labels: Record<string, string> = {
-  LIVE: "直播中",
-  OFFLINE: "未开播",
-  UNKNOWN: "未知",
-  ACTIVE: "进行中",
-  SUSPECT_END: "等待下播确认",
-  CLOSED: "已结束",
-  FINALIZING: "收尾中",
-  INTERRUPTED: "中断",
-  STARTING: "启动中",
-  RECORDING: "录制中",
-  RECONNECT_WAIT: "等待重连",
-  STOPPING: "封存中",
-  STOPPED: "已停止",
-  FAILED: "失败",
-  PERMISSION_REVIEW: "需核查权限",
-  RUNNING: "处理中",
-  SUCCESS: "已完成",
-};
-
-function SessionInfo({
-  session: s,
-  monitors,
-}: {
-  session: Session;
-  monitors: ReturnType<typeof useLiveMonitors>["data"];
-}) {
-  const monitor = monitors?.find((m) => m.creator_id === s.creator_id && m.platform === s.platform);
-  return (
-    <div className="flex flex-wrap items-center gap-3 text-sm text-secondary">
-      <PlatformBadge kind={s.platform} compact={false} />
-      <div className="mr-auto">
-        <div className="break-words font-semibold text-ink">
-          {monitor?.name ?? "会话"} #{s.id.slice(0, 8)}
-        </div>
-        {formatBeijingTime(s.started_at ?? s.detected_at)} {s.started_at ? "开播" : "发现"}
-      </div>
-      <span>平台 {labels[s.platform_state]}</span>
-      <span>会话 {labels[s.session_state] ?? s.session_state}</span>
-      {s.recording_state === "NOT_RECORDED" ? (
-        <span>未录制</span>
-      ) : (
-        <span>
-          录制 {labels[s.recording_state] ?? s.recording_state} · {Math.floor(s.recorded_ms / 1000)}{" "}
-          秒
-        </span>
-      )}
-      <span>AI {labels[s.ai_state] ?? s.ai_state}</span>
-      <span>延迟 {s.lag_ms === null ? "未知" : (s.lag_ms / 1000).toFixed(1) + " 秒"}</span>
-    </div>
-  );
-}
-
 function Failure({ name, retry }: { name: string; retry: () => void }) {
   return (
-    <div role="alert" className="flex items-center gap-2 text-sm text-danger">
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-2 rounded-lg bg-danger/5 px-3 py-2 text-sm text-danger"
+    >
+      <CircleAlert aria-hidden className="size-4" />
       {name}读取失败
       <Button variant="ghost" size="compact" onClick={retry}>
         重试{name}
@@ -110,7 +67,8 @@ function StopRecording({ session }: { session: Session }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button className="mt-3" size="compact" disabled={stop.isPending}>
+        <Button size="compact" disabled={stop.isPending}>
+          <Square aria-hidden className="text-danger" />
           {stop.isPending ? "正在封存…" : "停止本场录制"}
         </Button>
       </DialogTrigger>
@@ -201,19 +159,32 @@ function Detail({ id }: { id: string }) {
   const detail = useQuery({
     queryKey: ["live", "detail", id],
     queryFn: ({ signal }) => getLive(id, signal),
-    refetchInterval: (query) => (query.state.data?.session_state === "CLOSED" ? false : 30000),
+    refetchInterval: ({ state }) =>
+      state.data?.session_state === "CLOSED" ||
+      (isProblemError(state.error) && state.error.status === 404)
+        ? false
+        : 30000,
   });
+  if (isProblemError(detail.error) && detail.error.status === 404)
+    return <DetailNotFound backTo="/live" />;
+  const session = detail.data;
+  const name = monitors.data?.find(
+    (m) => m.creator_id === session?.creator_id && m.platform === session.platform,
+  )?.name;
   return (
     <>
-      <DetailBackLink to="/live" />
-      <PageHeader description="会话、录制和 AI 处理状态独立更新。" />
+      <DetailPageHeader
+        backTo="/live"
+        title="直播详情"
+        status={session && <SessionBadge state={session.session_state} />}
+        actions={session && <StopRecording key={session.id} session={session} />}
+      />
       {detail.isPending && <LoadingState />}
       {detail.isError && <Failure name="直播会话" retry={() => void detail.refetch()} />}
       {detail.data && (
         <>
-          <div className="surface-panel p-4">
-            <SessionInfo session={detail.data} monitors={monitors.data} />
-            <StopRecording key={detail.data.id} session={detail.data} />
+          <div className="@container surface-panel p-4">
+            <SessionInfo session={detail.data} name={name} detail />
           </div>
           {detail.data.recording_state === "PERMISSION_REVIEW" && detail.data.recorded_ms === 0 ? (
             <EmptyState
@@ -234,9 +205,22 @@ function Detail({ id }: { id: string }) {
   );
 }
 
-function Directory() {
+const sessionFilters = [
+  ["all", "全部"],
+  ["ACTIVE", "进行中"],
+  ["CLOSED", "已结束"],
+  ["recorded", "已录制"],
+] as const;
+type Filters = {
+  monitor: MonitorFilter;
+  state: (typeof sessionFilters)[number][0];
+  search: string;
+};
+const initial: Filters = { monitor: "all", state: "all", search: "" };
+
+function Directory({ value, update }: { value: Filters; update: (value: Filters) => void }) {
   const monitors = useLiveMonitors();
-  const [monitorFilter, setMonitorFilter] = useState<MonitorFilter>("all");
+
   const list = useInfiniteQuery({
     queryKey: ["live", "list"],
     refetchInterval: 30000,
@@ -244,48 +228,143 @@ function Directory() {
     queryFn: ({ pageParam, signal }) => listLive(pageParam, signal),
     getNextPageParam: (page) => page.next_cursor,
   });
+  const names = new Map(monitors.data?.map((m) => [m.creator_id + m.platform, m.name]));
   const rows = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const query = value.search.trim().toLowerCase();
+  const matches = rows.filter((s) => {
+    if (
+      value.state === "recorded"
+        ? s.recorded_ms <= 0
+        : value.state !== "all" && s.session_state !== value.state
+    )
+      return false;
+    return (
+      !query ||
+      [names.get(s.creator_id + s.platform), platform[s.platform], s.platform, s.id].some((text) =>
+        text?.toLowerCase().includes(query),
+      )
+    );
+  });
+  const clearSearch = () => update({ ...value, search: "" });
   return (
     <>
-      <PageHeader description="后台自动检测开播状态。直播会话按发现时间排列。" />
-      <LiveMonitors query={monitors} filter={monitorFilter} setFilter={setMonitorFilter} />
-      {list.isPending && <LoadingState />}
-      {list.isError && (
-        <ErrorState
-          description="暂时无法读取会话，请检查服务连接。"
-          onRetry={() => void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
+      <PageHeader description="查看监控账号的开播状态，按发现时间浏览直播记录。" />
+      <LiveMonitors
+        query={monitors}
+        filter={value.monitor}
+        setFilter={(monitor) => update({ ...value, monitor })}
+      />
+      <section aria-label="直播记录" className="@container surface-panel">
+        <PanelHeader
+          icon={History}
+          title="直播记录"
+          filterLabel="筛选直播记录"
+          options={sessionFilters}
+          value={value.state}
+          onChange={(state) => update({ ...value, state })}
+          summary={
+            <div className="relative w-full @[30rem]:w-64">
+              <Search aria-hidden className="absolute left-3 top-2.5 size-4 text-muted" />
+              <Input
+                aria-label="搜索直播记录"
+                placeholder="搜索博主、平台或场次 ID"
+                value={value.search}
+                className="px-9"
+                onChange={(event) => update({ ...value, search: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") clearSearch();
+                }}
+              />
+              {value.search && (
+                <Button
+                  size="iconCompact"
+                  variant="ghost"
+                  aria-label="清空直播搜索"
+                  className="absolute right-1 top-0.5"
+                  onClick={clearSearch}
+                >
+                  <X aria-hidden />
+                </Button>
+              )}
+            </div>
+          }
         />
-      )}
-      {list.isSuccess && !rows.length && (
-        <EmptyState title="暂无直播会话" description="发现直播并创建会话后，会在这里显示。" />
-      )}
-      {rows.map((s) => (
-        <Link
-          className="surface-panel block p-4 hover:border-accent"
-          key={s.id}
-          to={"/live/" + s.id}
-        >
-          <SessionInfo session={s} monitors={monitors.data} />
-        </Link>
-      ))}
-      {list.hasNextPage && (
-        <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-          加载更多会话
-        </Button>
-      )}
+        {list.isPending && <LoadingState label="正在读取直播记录" />}
+        {list.isError && (
+          <ErrorState
+            description="暂时无法读取会话，请检查服务连接。"
+            onRetry={() => void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
+          />
+        )}
+        {list.isSuccess && !rows.length && (
+          <EmptyState title="暂无直播会话" description="发现直播并创建会话后，会在这里显示。" />
+        )}
+        {list.isSuccess && rows.length > 0 && !matches.length && (
+          <EmptyState
+            title="已加载的记录中没有匹配结果"
+            description={
+              list.hasNextPage ? "可以加载更多记录或更改筛选条件。" : "请尝试其他关键词或筛选条件。"
+            }
+            action={
+              <Button size="compact" onClick={() => update({ ...initial, monitor: value.monitor })}>
+                清除筛选
+              </Button>
+            }
+          />
+        )}
+        <div className="mt-3 divide-y divide-border">
+          {matches.map((s) => (
+            <Link
+              key={s.id}
+              to={"/live/" + s.id}
+              className="group flex items-center gap-2 px-4 py-4 text-sm transition-colors hover:bg-surface-muted/60 focus-visible:bg-surface-muted"
+            >
+              <SessionInfo session={s} name={names.get(s.creator_id + s.platform)} />
+              <ChevronRight
+                aria-hidden
+                className="size-4 shrink-0 text-muted group-hover:text-accent"
+              />
+            </Link>
+          ))}
+        </div>
+        {rows.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-secondary">
+            <span role="status">
+              已加载 {rows.length} 场
+              {matches.length !== rows.length && <>，匹配 {matches.length} 场</>}
+            </span>
+            {list.hasNextPage && !list.isFetchNextPageError && (
+              <Button
+                size="compact"
+                disabled={list.isFetching}
+                onClick={() => void list.fetchNextPage()}
+              >
+                {list.isFetchingNextPage ? "正在加载…" : "加载更多会话"}
+              </Button>
+            )}
+          </div>
+        )}
+      </section>
     </>
   );
 }
 
 export function LivePage() {
   const { sessionId } = useParams();
+  const [filters, setFilters] = useState(initial);
   const { status } = useSseCoordinator();
   return (
     <section className="space-y-4">
       {["reconnecting", "unavailable", "resetting"].includes(status) && (
-        <p role="status">实时更新中断，已加载内容仍可查看。正在尝试恢复…</p>
+        <p
+          role="status"
+          className="flex items-center gap-2 rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning"
+        >
+          <WifiOff aria-hidden className="size-4 shrink-0" />
+          实时更新中断，已加载内容仍可查看。正在尝试恢复…
+        </p>
       )}
-      {sessionId ? <Detail id={sessionId} /> : <Directory />}
+      {sessionId ? <Detail id={sessionId} /> : <Directory value={filters} update={setFilters} />}
     </section>
   );
 }

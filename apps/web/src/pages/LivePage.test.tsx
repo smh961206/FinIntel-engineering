@@ -414,3 +414,55 @@ it("停止本场录制只针对确认的会话，保留监控设置", async () =
   expect(screen.queryByRole("button", { name: "停止本场录制" })).toBeNull();
   expect(calls).toBe(1);
 });
+
+it("筛选已加载的直播记录，进入直播详情再返回时保留筛选和搜索", async () => {
+  const user = userEvent.setup();
+  const ended = {
+    ...session,
+    id: "e42c62bb-7360-4619-9c25-6cb25dd355f2",
+    session_state: "CLOSED",
+    platform: "douyin",
+    recording_state: "NOT_RECORDED",
+    recorded_ms: 0,
+    ended_at: "2026-12-17T01:00:00Z",
+  };
+  server.use(
+    http.get(directory, () => HttpResponse.json({ items: [session, ended], next_cursor: null })),
+    http.get(directory + "/" + ended.id, () => HttpResponse.json(ended)),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  expect(await screen.findByRole("link", { name: /abdcbabc/ })).toHaveTextContent("00:00:30");
+  await user.click(screen.getByRole("button", { name: "已录制" }));
+  expect(screen.queryByRole("link", { name: /e42c62bb/ })).toBeNull();
+  const input = screen.getByLabelText("搜索直播记录");
+  await user.type(input, "抖音");
+  expect(screen.getByText("已加载的记录中没有匹配结果")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "已结束" }));
+  await user.click(screen.getByRole("link", { name: /e42c62bb/ }));
+  expect(await screen.findByRole("heading", { name: "直播详情" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "直播详情 · e42c62bb…" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  expect(await screen.findByText("本场未录制")).toBeVisible();
+  await user.click(screen.getByRole("link", { name: "返回实时直播" }));
+  expect(await screen.findByLabelText("搜索直播记录")).toHaveValue("抖音");
+  expect(screen.getByRole("button", { name: "已结束" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByLabelText("搜索直播记录"));
+  await user.keyboard("{Escape}");
+  expect(screen.getByLabelText("搜索直播记录")).toHaveValue("");
+});
+
+it("失效直播链接返回实时直播并关闭失效标签", async () => {
+  server.use(
+    http.get(directory + "/" + session.id, missing),
+    http.get(directory, () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "找不到这场直播" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "返回实时直播" }));
+  expect(await screen.findByText("暂无直播会话")).toBeVisible();
+  expect(screen.queryByRole("tab", { name: /直播详情/ })).toBeNull();
+});

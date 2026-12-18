@@ -130,14 +130,20 @@ export function navigationItemForPath(pathname: string): NavigationItem {
   );
 }
 
+const detailTitles: Record<string, string> = {
+  "/creators": "博主档案",
+  "/tasks": "任务详情",
+  "/live": "直播详情",
+};
+
 export function navigationLabelForPath(pathname: string): string {
+  pathname = pathname.split(/[?#]/, 1)[0] ?? pathname;
   const item = navigationItemForPath(pathname);
   if (pathname === item.path) {
     return item.title;
   }
   const suffix = pathname.slice(item.path.length + 1).split("/")[0] ?? "";
   const shortId = suffix.length > 8 ? `${suffix.slice(0, 8)}…` : suffix;
-  const title =
-    item.path === "/creators" ? "博主档案" : item.path === "/tasks" ? "任务详情" : item.title;
+  const title = detailTitles[item.path] ?? item.title;
   return shortId.length > 0 ? `${title} · ${shortId}` : item.title;
 }

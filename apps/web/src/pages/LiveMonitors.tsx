@@ -151,7 +151,7 @@ export function LiveMonitors({
     .filter((m) => filter === "all" || m.state === filter)
     .sort((a, b) => rank[a.state] - rank[b.state]);
   const [expanded, setExpanded] = useState(false);
-  const limit = overview && !expanded ? 5 : sorted.length;
+  const limit = overview ? 5 : 6;
   return (
     <section className="@container surface-panel min-w-0" aria-label="直播监控">
       <PanelHeader
@@ -207,7 +207,7 @@ export function LiveMonitors({
                 "mx-4 my-4 gap-3 @[690px]:grid-cols-2 @[1020px]:grid-cols-3 [&>div]:border [&>div]:border-border [&>div]:px-3 [&>div:hover]:border-accent/50",
             )}
           >
-            {sorted.slice(0, limit).map((m) => {
+            {sorted.slice(0, expanded ? undefined : limit).map((m) => {
               const account = accounts.get(m.account_id);
               return (
                 <MonitorRow
@@ -227,11 +227,12 @@ export function LiveMonitors({
               {filter === "LIVE" ? "暂无确认开播的账号" : "暂无状态未知的账号"}
             </p>
           )}
-          {overview && sorted.length > 5 && (
+          {sorted.length > limit && (
             <Button
               className="w-full"
               size="compact"
               variant="ghost"
+              aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}
             >
               {expanded ? "收起" : "查看全部 " + String(sorted.length) + " 个账号"}
