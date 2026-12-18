@@ -39,17 +39,32 @@ export function DetailPageHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="@container space-y-2">
-      <DetailBackLink to={backTo} />
+    <header className={compact ? "@container" : "@container space-y-2"}>
+      {!compact && <DetailBackLink to={backTo} />}
       <div
         className={
           compact
-            ? "flex items-start gap-2 @sm:items-center @sm:gap-4"
+            ? "flex items-start gap-1.5 @sm:items-center @sm:gap-3"
             : "flex items-center gap-2 @sm:gap-4"
         }
       >
+        {compact && (
+          <Button asChild size="iconCompact" variant="ghost" className="-ml-2">
+            <Link
+              to={backTo}
+              aria-label={"返回" + navigationItemForPath(backTo).title}
+              title={"返回" + navigationItemForPath(backTo).title}
+            >
+              <ArrowLeft aria-hidden />
+            </Link>
+          </Button>
+        )}
         {avatar && (
-          <div className={compact ? "shrink-0 @max-sm:[&>span]:size-10" : "hidden @sm:block"}>
+          <div
+            className={
+              compact ? "shrink-0 [&>span]:size-10 @max-sm:[&>span]:size-8" : "hidden @sm:block"
+            }
+          >
             {avatar}
           </div>
         )}
@@ -67,7 +82,11 @@ export function DetailPageHeader({
               <div className="flex min-w-0 items-center gap-1">
                 <h1
                   title={typeof title === "string" ? title : undefined}
-                  className="truncate text-xl leading-[1.3] font-semibold @sm:text-2xl"
+                  className={
+                    compact
+                      ? "truncate text-base font-semibold @sm:text-xl"
+                      : "truncate text-xl leading-[1.3] font-semibold @sm:text-2xl"
+                  }
                 >
                   {title}
                 </h1>

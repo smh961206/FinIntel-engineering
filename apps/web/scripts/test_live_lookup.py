@@ -230,7 +230,9 @@ def verify(
         expect(blank).to_be_empty()
         expect(video).to_be_visible()
         left, player, chat = (node.bounding_box() for node in (tabs, media, blank))
-        assert left and player and chat
+        assert left
+        assert player
+        assert chat
         if mobile:
             assert player["y"] + player["height"] <= left["y"] < chat["y"]
         else:
@@ -254,7 +256,8 @@ def verify(
             expect(gaps).to_have_attribute("aria-expanded", "true")
             expect(media.get_by_role("list", name="录像缺口明细")).to_be_in_viewport()
             assert media.bounding_box() == before_gaps, "展开缺口时播放器布局发生变化"
-            assert original and original.evaluate("node => node.isConnected")
+            assert original
+            assert original.evaluate("node => node.isConnected")
             check_width()
             activate(media.get_by_role("button", name="定位至断流", exact=False))
             expect(page.get_by_text("此处断流，已停止回放")).to_be_in_viewport()
@@ -268,13 +271,57 @@ def verify(
             context.close()
             print(width, "空文稿、键盘切换、缺口展开及定位通过")
             return
+        expect(media.get_by_label("播放速度")).to_be_visible()
+        if mobile:
+            workspace = page.locator("#app-workspace")
+            workspace.evaluate("n=>n.scrollTop=n.scrollHeight")
+            assert media.evaluate(
+                "n=>Math.abs(n.getBoundingClientRect().top-document.querySelector('#app-workspace').getBoundingClientRect().top)<2"
+            )
+            assert tabs.evaluate(
+                """n=>n.getBoundingClientRect().top>=document.querySelector('[aria-label="媒体回放"]').getBoundingClientRect().bottom"""
+            )
+        else:
+            rail = media.get_by_label("会话回放位置")
+            box = rail.bounding_box()
+            assert box
+            rail.hover(position={"x": 7 + (box["width"] - 14) * 8 / 9, "y": 10})
+            expect(media.get_by_role("tooltip")).to_contain_text("跨页主题")
+        activate(page.get_by_role("button", name="复制场次编号"))
+        expect(page.get_by_label("待复制内容")).to_have_value(key(1))
+        activate(page.get_by_role("button", name="关闭", exact=True))
+        activate(page.get_by_role("button", name="专注阅读", exact=True))
+        expect(page.locator("[data-reading-focus]")).to_be_in_viewport()
+        assert page.locator("[data-reading-focus]").evaluate(
+            "n=>n.getBoundingClientRect().top===0"
+        )
+        activate(page.get_by_role("button", name="阅读设置"))
+        page.get_by_label("字号", exact=True).select_option("18")
+        page.get_by_role("button", name="关闭", exact=True).click()
+        expect(page.locator("[data-source]").first).to_have_css("font-size", "18px")
+        activate(tabs.get_by_role("button", name="时间轴", exact=True))
+        topic_search = page.get_by_label("搜索时间轴")
+        topic_search.fill("无结果")
+        expect(page.get_by_text("未找到匹配的主题")).to_be_visible()
+        topic_search.fill("合成")
+        expect(page.locator("mark")).to_have_text("合成")
+        activate(page.get_by_role("button", name="导出时间轴"))
+        with page.expect_download() as download:
+            activate(page.get_by_role("button", name="Markdown"))
+        assert "跨页主题" in download.value.path().read_text()
+        activate(page.get_by_role("button", name="关闭", exact=True))
+        topic_search.fill("")
+        activate(tabs.get_by_role("button", name="逐字稿", exact=True))
+        page.keyboard.press("Escape")
+        expect(page.locator("[data-reading-focus]")).to_have_count(0)
+        expect(video).to_be_visible()
         transcript = page.get_by_label("逐字稿分片")
         # 连续短段落共用段头。按内容实际高度选取离底部 80 像素的回看位置。
         transcript.evaluate(
             "node => node.scrollTop = node.scrollHeight - node.clientHeight - 80"
         )
         assert transcript.evaluate(
-            "node => node.scrollTop > 0 && node.scrollHeight - node.scrollTop - node.clientHeight > 24"
+            "n => n.scrollTop > 0 && n.scrollHeight - n.scrollTop - n.clientHeight > 24"
         )
         search = page.get_by_role("searchbox", name="搜索整场逐字稿")
         expect(search).to_be_visible()
@@ -283,16 +330,17 @@ def verify(
         expect(page.get_by_text("25 段", exact=True)).to_have_count(0)
         expect(page.get_by_text("1 处缺口", exact=True)).to_have_count(0)
         tab_box, search_box = tabs.bounding_box(), search.bounding_box()
-        assert tab_box and search_box
+        assert tab_box
+        assert search_box
         assert 0 <= search_box["y"] - tab_box["y"] - tab_box["height"] <= 16
         position = transcript.evaluate("node => node.scrollTop")
         original = video.element_handle()
         for name in ("时间轴", "逐字稿"):
             activate(tabs.get_by_role("button", name=name, exact=True))
-            assert original and original.evaluate("node => node.isConnected")
-        assert (
-            position > 0 and transcript.evaluate("node => node.scrollTop") == position
-        )
+            assert original
+            assert original.evaluate("node => node.isConnected")
+        assert position > 0
+        assert transcript.evaluate("node => node.scrollTop") == position
         video.evaluate("v => v.play()")
         page.wait_for_function(
             "id => document.querySelector('video')?.src.endsWith(id)", arg=key(11)
@@ -377,6 +425,13 @@ def verify(
         activate(page.get_by_role("button", name="清空搜索", exact=True))
         expect(search).to_be_focused()
         expect(search).to_have_value("")
+        if not mobile:
+            detail = page.get_by_role("contentinfo").get_by_text(
+                "实时更新中断", exact=False
+            )
+            expect(detail).to_be_visible(timeout=10000)
+            activate(page.get_by_role("button", name="收起连接说明"))
+            expect(detail).to_have_count(0)
         check_width()
         assert not errors, errors
         context.close()

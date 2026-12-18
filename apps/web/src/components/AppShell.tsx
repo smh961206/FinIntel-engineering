@@ -349,6 +349,7 @@ function AppTabs() {
                 <button
                   type="button"
                   role="tab"
+                  aria-label={title}
                   id={`app-tab-${index}`}
                   data-tab-path={tab.path}
                   data-pinned={pinned ? "true" : undefined}
@@ -370,7 +371,9 @@ function AppTabs() {
                   {pinned ? (
                     <Pin aria-hidden="true" className="size-3 shrink-0 text-muted" />
                   ) : null}
-                  <span className="truncate">{title}</span>
+                  <span className="truncate">
+                    {tab.path.startsWith("/live/") ? "直播详情" : title}
+                  </span>
                 </button>
                 {tab.path !== "/" ? (
                   <button
@@ -476,6 +479,7 @@ function StatusBar({
           />
         )}
         {realtimeLabel}
+        <span id="connection-detail" />
       </span>
       <div className="hidden items-center gap-4 border-l border-border pl-4 sm:flex">
         <span className="inline-flex items-center gap-1.5">

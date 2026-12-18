@@ -1076,3 +1076,114 @@ it("触屏复制带时间戳时遇到剪贴板拒绝，可手动复制同一份�
     write.mockRestore();
   }
 });
+
+it("播放器快捷键避开搜索框，记住本场有效位置、倍速与音量", () => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: "session",
+    items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 60000 }],
+  };
+  const page = (
+    <LiveWorkbench
+      session={{ ...session, recording_state: "STOPPED", ended_at: session.detected_at }}
+      segments={[first]}
+      timeline={timeline}
+      playback={playback}
+    />
+  );
+  const view = render(page);
+  const rail = () => screen.getByLabelText("会话回放位置");
+  fireEvent.keyDown(screen.getByLabelText("搜索整场逐字稿"), { key: "ArrowRight" });
+  expect(rail()).toHaveValue("0");
+  fireEvent.keyDown(window, { key: "ArrowRight" });
+  expect(rail()).toHaveValue("5000");
+  fireEvent.keyDown(window, { key: "ArrowLeft" });
+  expect(rail()).toHaveValue("0");
+  fireEvent.keyDown(window, { key: "m" });
+  expect(screen.getByLabelText("取消静音")).toBeVisible();
+  fireEvent.keyDown(window, { key: "f" });
+  expect(screen.getByLabelText("退出全屏")).toBeVisible();
+  const video = screen.getByLabelText("录像播放器");
+  const play = vi.fn();
+  Object.defineProperty(video, "play", { value: play });
+  fireEvent.keyDown(window, { key: " " });
+  expect(play).toHaveBeenCalledOnce();
+  fireEvent.change(screen.getByLabelText("播放速度"), { target: { value: "1.5" } });
+  fireEvent.change(screen.getByLabelText("音量"), { target: { value: "0.45" } });
+  fireEvent.timeUpdate(video, { target: { currentTime: 12.35 } });
+  view.unmount();
+  render(page);
+  expect(rail()).toHaveValue("12350");
+  expect(screen.getByLabelText("播放速度")).toHaveValue("1.5");
+  expect(screen.getByLabelText("音量")).toHaveValue("0.45");
+});
+
+it("从选区复制原文和带分片起点的场次引用", async () => {
+  const user = userEvent.setup();
+  render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
+  const range = document.createRange();
+  const text = screen.getByText(first.text).firstChild;
+  if (!text) throw Error("缺少正文");
+  range.setStart(text, 0);
+  range.setEnd(text, 2);
+  const selection = window.getSelection();
+  if (!selection) throw Error("选区不可用");
+  selection.removeAllRanges();
+  selection.addRange(range);
+  fireEvent(document, new Event("selectionchange"));
+  await user.click(screen.getByLabelText("复制选文"));
+  expect(await navigator.clipboard.readText()).toBe("目标");
+  await user.click(screen.getByLabelText("复制引用"));
+  expect(await navigator.clipboard.readText()).toBe(
+    "> [00:00:01.100] 目标\n\n来源 · 直播场次 session",
+  );
+  selection.removeAllRanges();
+});
+
+it.each([
+  ["QUEUED", "本场 AI 等待生成。"],
+  ["RUNNING", "本场 AI 正在处理中。"],
+  ["FAILED", "本场 AI 处理失败。"],
+])("空稿显示整场处理状态 %s", (state, message) => {
+  render(<LiveWorkbench session={{ ...session, ai_state: state }} segments={[]} timeline={null} />);
+  expect(screen.getAllByText(message)).toHaveLength(2);
+});
+
+it("画中画只操作正在显示的录像，退出调用浏览器接口", async () => {
+  const user = userEvent.setup();
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 60000 }],
+  };
+  const enter = vi.fn().mockResolvedValue({});
+  const exit = vi.fn().mockResolvedValue(undefined);
+  const keys = ["pictureInPictureEnabled", "pictureInPictureElement", "exitPictureInPicture"];
+  const previous = keys.map((key) => Object.getOwnPropertyDescriptor(document, key));
+  try {
+    Object.defineProperty(document, "pictureInPictureEnabled", { value: true, configurable: true });
+    render(
+      <LiveWorkbench
+        session={session}
+        segments={[first]}
+        timeline={timeline}
+        playback={playback}
+      />,
+    );
+    const video = screen.getByLabelText("录像播放器");
+    Object.defineProperty(video, "requestPictureInPicture", { value: enter });
+    await user.click(screen.getByLabelText("画中画"));
+    expect(enter).toHaveBeenCalledOnce();
+    Object.defineProperty(document, "pictureInPictureElement", {
+      value: video,
+      configurable: true,
+    });
+    Object.defineProperty(document, "exitPictureInPicture", { value: exit, configurable: true });
+    await user.click(screen.getByLabelText("画中画"));
+    expect(exit).toHaveBeenCalledOnce();
+  } finally {
+    keys.forEach((key, i) => {
+      const descriptor = previous[i];
+      if (descriptor) Object.defineProperty(document, key, descriptor);
+      else Reflect.deleteProperty(document, key);
+    });
+  }
+});

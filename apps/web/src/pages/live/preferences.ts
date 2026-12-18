@@ -1,0 +1,19 @@
+export function recall(key: string, fallback: number, allowed?: number[]) {
+  try {
+    const raw = localStorage.getItem("finintel.live." + key);
+    const value = Number(raw);
+    if (raw && Number.isFinite(value) && (!allowed || allowed.includes(value))) return value;
+  } catch {
+    /* 隐私模式下仍可播放。 */
+  }
+  return fallback;
+}
+
+export function remember(key: string, value: number | null) {
+  try {
+    if (value === null) localStorage.removeItem("finintel.live." + key);
+    else localStorage.setItem("finintel.live." + key, String(value));
+  } catch {
+    /* 存储不可用时仅保留本次设置。 */
+  }
+}

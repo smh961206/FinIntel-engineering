@@ -14,6 +14,8 @@ import { documentGaps, withGaps } from "./InlineGaps";
 import { TimelineRow, TranscriptCopy, TranscriptRow } from "./ReadingItems";
 import { transcriptContinuations } from "./transcriptGroups";
 import { TranscriptSearchProgress, type TranscriptPagination } from "./TranscriptSearch";
+import { useReading } from "./useReading";
+import { ReadingTools } from "./ReadingTools";
 import { Playback } from "./Playback";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
@@ -334,14 +336,36 @@ export function LiveWorkbench({
     if (line) setResultId(line.id);
   }
 
+  const root = useRef<HTMLDivElement>(null);
+  const reading = useReading(root);
+  const { focus, setFocus } = reading;
+  const [topicSearch, setTopicSearch] = useState("");
+  const term = topicSearch.trim();
+  const filtered = term
+    ? topics.filter((t) =>
+        [t.heading, t.summary].some((s) => s.toLowerCase().includes(term.toLowerCase())),
+      )
+    : topics;
+  const aiHint = (
+    {
+      PENDING: "本场 AI 等待生成。",
+      WAITING: "本场 AI 等待生成。",
+      QUEUED: "本场 AI 等待生成。",
+      RUNNING: "本场 AI 正在处理中。",
+      PROCESSING: "本场 AI 正在处理中。",
+      PARTIAL_SUCCESS: "本场 AI 仅完成了部分处理。",
+      FAILED: "本场 AI 处理失败。",
+    } as Record<string, string>
+  )[session.ai_state];
   const showPlayback = useCallback(
     (ms: number) => {
+      setFocus(false);
       stopLookup();
       setSelected(null);
       pause();
       seek(ms, true);
     },
-    [pause, seek, stopLookup, setSelected],
+    [pause, seek, stopLookup, setSelected, setFocus],
   );
 
   function locate(topic: Topic, line?: Segment) {
@@ -483,7 +507,12 @@ export function LiveWorkbench({
   return (
     <div className="@container">
       <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @[48rem]:gap-y-0">
-        <div className="min-w-0 @[48rem]:col-start-2">
+        <div
+          className={cn(
+            "min-w-0 @[48rem]:col-start-2",
+            hasVideo && "self-start [@media(min-height:620px)]:sticky top-0 z-10",
+          )}
+        >
           {loading?.playback && (
             <div className="surface-panel flex items-center px-4 py-3">
               <span role="status" className="inline-flex items-center gap-2 text-sm text-secondary">
@@ -501,6 +530,7 @@ export function LiveWorkbench({
           {playback && (
             <div ref={player} className="scroll-my-3">
               <Playback
+                topics={topics}
                 indexFailure={failures?.playback}
                 key={request.revision}
                 playback={playback}
@@ -514,18 +544,32 @@ export function LiveWorkbench({
           )}
         </div>
         <div
-          className={cn(
-            "surface-panel relative min-w-0 rounded-xl @[48rem]:col-start-1 @[48rem]:row-start-1",
-            compact
-              ? "h-64 @[48rem]:h-auto @[48rem]:min-h-72"
-              : "h-[clamp(28rem,68dvh,46rem)] @[48rem]:h-auto @[48rem]:min-h-[26rem]",
-          )}
+          ref={root}
+          data-reading-focus={focus ? "true" : undefined}
+          style={
+            {
+              "--read-size": String(reading.size) + "px",
+              "--read-line": String(reading.line),
+            } as React.CSSProperties
+          }
+          className={
+            focus
+              ? "fixed inset-0 z-40 bg-surface"
+              : cn(
+                  "surface-panel relative min-w-0 rounded-xl @[48rem]:col-start-1 @[48rem]:row-start-1",
+                  compact
+                    ? "h-64 @[48rem]:h-auto @[48rem]:min-h-72"
+                    : "h-[clamp(28rem,68dvh,46rem)] @[48rem]:h-auto @[48rem]:min-h-[26rem]",
+                  hasVideo &&
+                    "@max-[48rem]:h-[max(15rem,calc(100dvh_-_11rem_-_clamp(13rem,56.25cqw,68vh)))]",
+                )
+          }
         >
-          <div className="absolute inset-0 flex flex-col overflow-hidden rounded-xl">
+          <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-hidden rounded-xl">
             <div
               role="group"
               aria-label="切换工作区"
-              className="flex gap-1.5 px-4 pt-3.5 pb-2"
+              className="flex gap-1 px-2 pt-3.5 pb-2 [&_button]:px-2"
               onKeyDown={(event) => {
                 if (event.key === "Home") switchPanel("时间轴");
                 else if (event.key === "End") switchPanel("逐字稿");
@@ -555,6 +599,12 @@ export function LiveWorkbench({
                 </Button>
               ))}
             </div>
+            <ReadingTools
+              root={root}
+              reading={reading}
+              data={{ panel: panelName, session, lines, topics, gaps, hasMore }}
+              failed={!!(panelName === "逐字稿" ? failures?.transcript : failures?.timeline)}
+            />
             <span role="status" aria-label="逐字稿更新" className="sr-only">
               {unseen > 0 && `有 ${unseen} 段新内容`}
             </span>
@@ -787,9 +837,10 @@ export function LiveWorkbench({
                     icon={AudioLines}
                     title="暂无逐字稿"
                     description={
-                      hasVideo
+                      aiHint ??
+                      (hasVideo
                         ? "可以先通过播放器回看本场录像。"
-                        : "转写完成后，可在这里阅读和搜索原文。"
+                        : "转写完成后，可在这里阅读和搜索原文。")
                     }
                   >
                     {topics.length > 0 && (
@@ -840,6 +891,22 @@ export function LiveWorkbench({
               }
               aria-label="主题时间轴"
             >
+              {panelName === "时间轴" && topics.length > 0 && (
+                <div className="relative mx-4 my-1.5">
+                  <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
+                  <Input
+                    type="search"
+                    aria-label="搜索时间轴"
+                    placeholder="搜索主题或摘要"
+                    className="pl-9"
+                    value={topicSearch}
+                    onChange={(e) => {
+                      setTopicSearch(e.target.value);
+                      if (chronology.current) chronology.current.scrollTop = 0;
+                    }}
+                  />
+                </div>
+              )}
               {failures?.timeline && <div className="p-4">{failures.timeline}</div>}
               <div
                 ref={chronology}
@@ -863,9 +930,10 @@ export function LiveWorkbench({
                             : "时间轴数据不可用"
                       }
                       description={
-                        timeline === null && !session.ended_at
+                        aiHint ??
+                        (timeline === null && !session.ended_at
                           ? "直播期间每 30 秒自动检查更新。"
-                          : "主题生成后，可按时间查看内容摘要。"
+                          : "主题生成后，可按时间查看内容摘要。")
                       }
                     >
                       {lines.length > 0 && (
@@ -876,8 +944,16 @@ export function LiveWorkbench({
                     </ReadingPlaceholder>
                   )
                 )}
-                {withGaps(topics, gaps.topics, (topic) => (
+                {term && !!topics.length && !filtered.length && (
+                  <ReadingPlaceholder icon={Search} title="未找到匹配的主题">
+                    <Button size="compact" onClick={() => setTopicSearch("")}>
+                      清空搜索
+                    </Button>
+                  </ReadingPlaceholder>
+                )}
+                {withGaps(filtered, term ? [] : gaps.topics, (topic) => (
                   <TimelineRow
+                    keyword={term}
                     key={topic.entry_key}
                     topic={topic}
                     selected={topic === active}

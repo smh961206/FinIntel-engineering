@@ -3997,6 +3997,48 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    live_detail_reading_and_playback:
+      status: mock_only
+      scope: >-
+        2026-12-18，UI-005、UI-030。按场次精简页头和指标，复制完整编号，连接异常连续 8 秒才展开底栏说明。
+        详情按内容汇总已登记的转写、校对和时间轴任务，区分等待、处理、失败、部分完成和暂无内容。
+        支持吸顶、快捷键、浏览器本地进度与偏好、主题悬停、画中画和窄屏倍速。
+        阅读区增加专注模式、字号、行距、时间轴搜索、选文复制与引用、两种文稿的 Markdown 和 TXT 全文导出。
+      evidence:
+        - backend/src/finintel/live_read.py
+        - backend/tests/test_recording_read.py
+        - apps/web/src/api/live.ts
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/src/components/CopyValue.tsx
+        - apps/web/src/components/DetailPageHeader.tsx
+        - apps/web/src/pages/LivePage.tsx
+        - apps/web/src/pages/LivePage.test.tsx
+        - apps/web/src/pages/live/SessionInfo.tsx
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/pages/live/PlaybackRail.tsx
+        - apps/web/src/pages/live/preferences.ts
+        - apps/web/src/pages/live/LiveWorkbench.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - apps/web/src/pages/live/ReadingItems.tsx
+        - apps/web/src/pages/live/ReadingTools.tsx
+        - apps/web/src/pages/live/useReading.ts
+        - apps/web/src/pages/live/readingExport.ts
+        - apps/web/scripts/test_live_lookup.py
+        - docs/design/ui-ux.md
+        - docs/development/M1-parallel.md
+      checks: >-
+        apps/web 下变更文件 pnpm exec prettier --check、pnpm lint、
+        pnpm build --outDir /private/tmp/finintel-detail.xCzoWp/final、pnpm test --maxWorkers=2 均退出 0，
+        16 个文件 197 项通过。backend 下 .venv/bin/python -m pytest -q tests/test_recording_read.py
+        退出 0，21 项通过。变更 Python 文件 Ruff check、format --check 及后端两文件 mypy 退出 0。
+        backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+        退出 0，Chrome 沙箱内合成录像与请求拦截，13 个场景覆盖 320 至 1440 像素、吸顶、主题悬停、
+        窄屏倍速、阅读设置、专注模式、时间轴搜索及下载、手动复制编号、断线提示、缺口与跨页定位。
+      limits: >-
+        未部署。数据库为模拟行和 PostgreSQL 查询编译，未连真实平台、数据库、付费模型或手机。
+        画中画仅测试模拟接口，卸载媒体元素、换片或跳转时可能退出。AI 状态仅代表整场已登记任务。
+        jsdom 缺少媒体 load，Vite 包体积与 Starlette 测试客户端弃用提示仍存在。
+        无迁移，回退前后端代码即可，浏览器本机偏好不影响录制。下一步可用临时 PG 验证实际任务组合和查询耗时。
     transcript_search_and_copy:
       status: mock_only
       scope: >-

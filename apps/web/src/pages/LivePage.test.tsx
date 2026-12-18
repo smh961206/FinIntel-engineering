@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 
+import { readingText } from "./live/readingExport";
 import { liveDetailInterval } from "../api/live";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
@@ -138,8 +139,8 @@ it("会话翻页后进入详情，时间轴失败仍能读稿，单独重试后�
   await user.click(link);
   expect(await screen.findByText(first.text)).toBeVisible();
   expect(window.location.pathname).toBe("/live/" + session.id);
-  expect(screen.getByText("平台").nextElementSibling).toHaveTextContent("未知");
-  expect(screen.getByText("延迟").nextElementSibling).toHaveTextContent("未知");
+  expect(screen.queryByText("平台")).toBeNull();
+  expect(screen.queryByText("延迟")).toBeNull();
   const retry = await screen.findByRole("button", { name: "重试时间轴" });
   ready = true;
   await user.click(retry);
@@ -260,7 +261,7 @@ it("断线续接后遇到事件缺口，重建快照时保留回看分片及其�
     latest().close();
     latest().onerror?.(new Event("error"));
   });
-  expect(screen.getByText(/实时更新中断/)).toBeVisible();
+  expect(screen.queryByText(/实时更新中断/)).toBeNull();
   expect(screen.getByText(text)).toBeVisible();
   await waitFor(() => expect(latest().url).toContain("after=11"), { timeout: 2500 });
   expect(reads).toBe(2);
@@ -514,7 +515,7 @@ it("筛选已加载的直播记录，进入直播详情再返回时保留筛选�
   expect(screen.getByText("已加载的记录中没有匹配结果")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "已结束" }));
   await user.click(screen.getByRole("link", { name: /e42c62bb/ }));
-  expect(await screen.findByRole("heading", { name: /#e42c62bb/ })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "复制场次编号" })).toBeVisible();
   expect(screen.getByRole("tab", { name: "直播详情 · e42c62bb…" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -705,14 +706,16 @@ it("直播记录与详情显示本场原账号头像、名称和小平台标识�
   await user.click(link);
   await screen.findByText("本场未录制");
   const main = screen.getByRole("main");
-  const heading = within(main).getByRole("heading", { name: /海风档案.*#abdcbabc/ });
+  const heading = within(main).getByRole("heading", { name: /海风档案/ });
   expect(heading).not.toHaveTextContent("直播详情");
   expect(heading.querySelector("time")).toBeNull();
   const header = heading.closest("header");
   if (!header) throw new Error("缺少直播详情页头");
   expect(within(header).getByText("海风档案")).toBeVisible();
   expect(within(heading).getByRole("img", { name: "B站" })).toBeVisible();
-  expect(within(header).getByText("#abdcbabc")).toBeVisible();
+  expect(within(header).queryByText("#abdcbabc")).toBeNull();
+  await user.click(within(header).getByLabelText("复制场次编号"));
+  expect(await navigator.clipboard.readText()).toBe(session.id);
   expect(header.querySelector("img")).toHaveAttribute("src", "/api/v1/accounts/original/avatar");
   expect(within(header).queryByText("已录时长")).toBeNull();
   expect(main.querySelector("img")).toHaveAttribute("src", "/api/v1/accounts/original/avatar");
@@ -813,7 +816,7 @@ it("直播会话首次读取失败只在概览中重试，恢复后加载工作�
   expect(screen.queryByRole("button", { name: "重试直播会话" })).toBeNull();
 }, 8000);
 
-it("已结束场次省略延迟，未知 AI 状态显示占位符", async () => {
+it("已结束场次省略延迟和未知 AI 状态", async () => {
   server.use(
     http.get(directory + "/" + session.id, () =>
       HttpResponse.json({
@@ -829,7 +832,7 @@ it("已结束场次省略延迟，未知 AI 状态显示占位符", async () => 
   render(<App />);
   const summary = within(await screen.findByRole("region", { name: "直播会话" }));
   expect(summary.queryByText("延迟")).toBeNull();
-  expect(summary.getByText("AI 处理").nextElementSibling).toHaveTextContent("—");
+  expect(summary.queryByText("AI 处理")).toBeNull();
 });
 
 it.each([null, "录制租约仍有效"])(
@@ -872,6 +875,12 @@ it("已停止跟踪且无待处理事项时停止轮询，封存或任务未完�
   expect(liveDetailInterval({ ...stopped, delete_blocker: null })).toBe(false);
   expect(liveDetailInterval({ ...stopped, delete_blocker: "转写未完成" })).toBe(30000);
   expect(liveDetailInterval(stopped)).toBe(30000);
+  expect(liveDetailInterval({ ...stopped, session_state: "CLOSED", ai_state: "RUNNING" })).toBe(
+    30000,
+  );
+  expect(liveDetailInterval({ ...stopped, session_state: "CLOSED", ai_state: "SUCCESS" })).toBe(
+    false,
+  );
   expect(liveDetailInterval({ ...session, recording_state: "RECORDING" })).toBe(5000);
 });
 
@@ -963,4 +972,31 @@ it("重复游标时截断整场搜索并提示重读，避免重复请求", asyn
   expect(screen.getByRole("button", { name: "重试逐字稿" })).toBeVisible();
   expect(screen.queryByText("没有找到匹配的内容")).toBeNull();
   expect(calls).toBe(2);
+});
+
+it("逐字稿导出读到末页，按分片去重，重复游标时不生成残缺文件", async () => {
+  let repeat = false;
+  server.use(
+    http.get(content + "/transcript", ({ request }) => {
+      const later = new URL(request.url).searchParams.has("cursor");
+      return HttpResponse.json({
+        items: later ? [first, { ...first, id: "next", text: "第二页", start_ms: 33000 }] : [first],
+        next_cursor: later && !repeat ? null : "next",
+      });
+    }),
+  );
+  const data = {
+    panel: "逐字稿" as const,
+    session,
+    lines: [first],
+    topics: [],
+    gaps: { transcript: [], topics: [] },
+    hasMore: true,
+  };
+  const signal = new AbortController().signal;
+  const text = await readingText(data, false, signal);
+  expect(text.split(first.text)).toHaveLength(2);
+  expect(text).toContain("00:00:33 第二页");
+  repeat = true;
+  await expect(readingText(data, true, signal)).rejects.toThrow("分页重复");
 });

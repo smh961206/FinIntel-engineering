@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffectEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   Film,
+  PictureInPicture2,
   Maximize,
   Minimize,
   Pause,
@@ -22,13 +23,16 @@ import { gapDuration, gapLabel, offset as clock } from "./playbackTime";
 import { cn } from "../../lib/utils";
 import { ReadFailure } from "./ReadFailure";
 
-type Span = ApiSchemas["PlaybackSpan"];
+import { recall, remember } from "./preferences";
 
+type Span = ApiSchemas["PlaybackSpan"];
+const rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const iconButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/20 disabled:opacity-40 [&_svg]:size-[19px]";
 
 export function Playback({
   playback,
+  topics = [],
   start,
   indexFailure,
   onReview,
@@ -36,6 +40,7 @@ export function Playback({
   onPosition,
   recording,
 }: {
+  topics?: ApiSchemas["TimelineEntry"][];
   playback: ApiSchemas["LivePlayback"];
   start: number | null;
   indexFailure?: React.ReactNode;
@@ -57,17 +62,36 @@ export function Playback({
     : playback.items;
   const last = items.at(-1);
   const end = last?.end_ms ?? last?.start_ms ?? 0;
-  const [seek, setSeek] = useState({
-    ms: start ?? items.find((s) => s.kind === "VIDEO")?.start_ms ?? 0,
-    play: false,
-    revision: 0,
-    follow: start === null,
+  const progressKey = "position." + session_id;
+  const [seek, setSeek] = useState(() => {
+    const saved = recall(progressKey, -1);
+    const resume =
+      !live &&
+      !recording &&
+      items.some(
+        (s) =>
+          s.kind === "VIDEO" &&
+          s.segment_id &&
+          saved >= s.start_ms &&
+          s.end_ms !== null &&
+          saved < s.end_ms,
+      );
+    return {
+      ms:
+        start ??
+        (resume ? saved : undefined) ??
+        items.find((s) => s.kind === "VIDEO")?.start_ms ??
+        0,
+      play: false,
+      revision: 0,
+      follow: start === null,
+    };
   });
   const [position, setPosition] = useState(seek.ms);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(!!live && start === null);
-  const [volume, setVolume] = useState(1);
-  const [rate, setRate] = useState(1);
+  const [volume, setVolume] = useState(() => Math.max(0, Math.min(1, recall("volume", 1))));
+  const [rate, setRate] = useState(() => recall("rate", 1, rates));
   const [buffering, setBuffering] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [outside, setOutside] = useState(false);
@@ -212,6 +236,60 @@ export function Playback({
       void box.requestFullscreen().catch(() => setHint("当前浏览器无法全屏播放。"));
     else setFullscreen(!fullscreen);
   }
+
+  useEffect(() => {
+    if (live || recording) return;
+    if (finished) remember(progressKey, null);
+    else if (readingTime !== null) remember(progressKey, readingTime);
+  }, [readingTime, live, recording, progressKey, finished]);
+
+  const keydown = useEffectEvent((e: KeyboardEvent) => {
+    if (
+      !frame.current ||
+      e.defaultPrevented ||
+      e.ctrlKey ||
+      e.altKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      document.querySelector('[role="dialog"],[data-reading-focus]') ||
+      window.getSelection()?.toString()
+    )
+      return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (
+      target !== rail.current &&
+      target?.closest('input,textarea,select,[contenteditable],[role="textbox"]')
+    )
+      return;
+    const key = e.key.toLowerCase();
+    if (key === " " && (e.repeat || target?.closest("button,a"))) {
+      if (e.repeat && !target?.closest("button,a")) e.preventDefault();
+      return;
+    }
+    if (key === "arrowleft" || key === "arrowright")
+      jump(cursor + (key === "arrowright" ? 5000 : -5000));
+    else if (!e.repeat && key === " " && playable) toggle();
+    else if (!e.repeat && key === "f") expand();
+    else if (!e.repeat && key === "m") setMuted((v) => !v);
+    else return;
+    e.preventDefault();
+    wake();
+  });
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => keydown(e);
+    window.addEventListener("keydown", listen);
+    return () => window.removeEventListener("keydown", listen);
+  }, []);
+  async function picture() {
+    const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
+    if (!video) return;
+    try {
+      if (document.pictureInPictureElement === video) await document.exitPictureInPicture();
+      else await video.requestPictureInPicture();
+    } catch {
+      setHint("暂时无法打开画中画，请先播放视频或检查浏览器权限。");
+    }
+  }
   const notice = indexFailure && <div className="surface-panel px-4 py-3">{indexFailure}</div>;
   if (!last)
     return (
@@ -246,7 +324,7 @@ export function Playback({
           "@container isolate flex items-center justify-center overflow-hidden bg-black text-white " +
           (fullscreen
             ? "fixed inset-0 z-50 h-dvh w-screen"
-            : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-[11px]")
+            : "relative aspect-video max-h-[68vh] min-h-52 w-full rounded-[11px]")
         }
       >
         {playable &&
@@ -446,6 +524,7 @@ export function Playback({
           }
         >
           <PlaybackRail
+            topics={topics}
             ref={rail}
             items={items}
             end={end}
@@ -453,10 +532,11 @@ export function Playback({
             live={!!live}
             seek={jump}
           />
-          <div className="flex items-center gap-0.5 text-xs tabular-nums @md:gap-2 @md:text-sm @max-[20rem]:[&_.size-8]:w-7">
+          <div className="flex items-center gap-0.5 @max-[32rem]:flex-wrap text-xs tabular-nums @md:gap-2 @md:text-sm @max-[20rem]:[&_.size-8]:w-7">
             <button
               className={iconButton}
               aria-label={action}
+              title={action + "（空格）"}
               disabled={!playable || !!error}
               onClick={toggle}
             >
@@ -503,6 +583,7 @@ export function Playback({
             <div className="group/volume flex shrink-0 items-center">
               <button
                 className={iconButton}
+                title="静音 / 取消静音（M）"
                 aria-label={muted ? "取消静音" : "静音"}
                 onClick={() => setMuted(!muted)}
               >
@@ -521,13 +602,14 @@ export function Playback({
                   setMuted(value === 0);
                   if (value > 0) {
                     setVolume(value);
+                    remember("volume", value);
                     const video = frame.current?.querySelector("video");
                     if (video) video.volume = value;
                   }
                 }}
               />
             </div>
-            <span className="min-w-0 flex-1 whitespace-nowrap @max-[24rem]:text-[11px]">
+            <span className="min-w-0 flex-1 whitespace-nowrap @max-[32rem]:order-first @max-[32rem]:flex-none @max-[32rem]:basis-full @max-[24rem]:text-[11px]">
               {following ? (
                 <span
                   className="inline-flex items-center gap-1.5"
@@ -558,17 +640,18 @@ export function Playback({
             )}
             {!following && (
               <select
-                className="cursor-pointer appearance-none rounded bg-transparent p-1 text-center hover:bg-white/15 @max-[23rem]:hidden"
+                className="cursor-pointer appearance-none rounded bg-transparent p-1 text-center hover:bg-white/15 @max-[32rem]:ml-auto"
                 aria-label="播放速度"
                 value={rate}
                 onChange={(e) => {
                   const speed = Number(e.target.value);
                   setRate(speed);
+                  remember("rate", speed);
                   const video = frame.current?.querySelector("video");
                   if (video) video.playbackRate = speed;
                 }}
               >
-                {[0.5, 0.75, 1, 1.25, 1.5, 2].map((speed) => (
+                {rates.map((speed) => (
                   <option className="bg-zinc-900" key={speed} value={speed}>
                     {speed === 1 ? "倍速" : String(speed) + "×"}
                   </option>
@@ -584,8 +667,19 @@ export function Playback({
                 }}
               />
             )}
+            {document.pictureInPictureEnabled && playable && (
+              <button
+                className={iconButton}
+                aria-label="画中画"
+                title="画中画"
+                onClick={() => void picture()}
+              >
+                <PictureInPicture2 />
+              </button>
+            )}
             <button
               className={iconButton}
+              title="全屏 / 退出全屏（F）"
               aria-label={fullscreen ? "退出全屏" : "全屏"}
               onClick={expand}
             >

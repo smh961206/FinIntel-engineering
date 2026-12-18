@@ -1,5 +1,6 @@
 import { Check, Copy, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { cn } from "../lib/utils";
 
 export function CopyValue({
@@ -69,5 +70,29 @@ export function CopyValue({
         {result}
       </span>
     </button>
+  );
+}
+
+export function ManualCopy({ text, close }: { text: string | null; close: () => void }) {
+  if (text === null) return null;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent className="max-w-sm">
+        <DialogTitle>手动复制</DialogTitle>
+        <DialogDescription>浏览器无法直接写入剪贴板，请复制下方文字。</DialogDescription>
+        <textarea
+          aria-label="待复制内容"
+          readOnly
+          className="mt-3 h-32 w-full rounded-lg border border-border bg-surface p-3 text-sm"
+          ref={(el) => el?.select()}
+          value={text}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }

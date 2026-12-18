@@ -20,6 +20,11 @@ const labels: Record<string, string> = {
   INTERRUPTED: "已停止跟踪",
   FAILED: "失败",
   RUNNING: "处理中",
+  PENDING: "等待生成",
+  WAITING: "等待生成",
+  QUEUED: "排队中",
+  PROCESSING: "处理中",
+  PARTIAL_SUCCESS: "部分完成",
   SUCCESS: "已完成",
 };
 
@@ -88,9 +93,11 @@ export function SessionIdentity({
           <PlatformBadge kind={s.platform} />
         </span>
       </span>
-      <span className="text-xs font-normal tabular-nums text-muted" title={s.id}>
-        #{s.id.slice(0, 8)}
-      </span>
+      {!detail && (
+        <span className="text-xs font-normal tabular-nums text-muted" title={s.id}>
+          #{s.id.slice(0, 8)}
+        </span>
+      )}
     </span>
   );
 }
@@ -166,33 +173,36 @@ export function SessionInfo({
 
   if (detail) {
     const ended = !!s.ended_at || s.session_state === "CLOSED";
+    const stoppedNormally =
+      recording === "STOPPED" &&
+      (!s.recording_stop_reason || ["STREAM_ENDED", "OFFLINE"].includes(s.recording_stop_reason));
     const metrics = [
-      {
-        label: "平台",
-        value: labels[s.platform_state],
-        icon: Radio,
-        color: s.platform_state === "LIVE" ? "text-success" : "",
-      },
-      { label: "录制", value: <RecordingNotice session={s} detail />, icon: Video },
-      { label: "已录时长", value: recorded ? duration : "—", icon: Timer },
-      {
-        label: "AI 处理",
-        value: s.ai_state === "UNKNOWN" ? "—" : (labels[s.ai_state] ?? s.ai_state),
-        icon: Sparkles,
-      },
-      ...(ended ? [] : [{ label: "延迟", value: lag, icon: Activity }]),
+      ...(!ended && s.platform_state !== "UNKNOWN"
+        ? [
+            {
+              label: "平台",
+              value: labels[s.platform_state] ?? s.platform_state,
+              icon: Radio,
+              color: s.platform_state === "LIVE" ? "text-success" : "",
+            },
+          ]
+        : []),
+      ...(!ended || !stoppedNormally
+        ? [{ label: "录制", value: <RecordingNotice session={s} detail />, icon: Video }]
+        : []),
+      ...(recorded && (s.recorded_ms > 0 || recording === "RECORDING")
+        ? [{ label: "已录时长", value: duration, icon: Timer }]
+        : []),
+      ...(s.ai_state !== "UNKNOWN" && (!ended || s.ai_state !== "SUCCESS")
+        ? [{ label: "AI 处理", value: labels[s.ai_state] ?? s.ai_state, icon: Sparkles }]
+        : []),
+      ...(!ended && s.lag_ms !== null ? [{ label: "延迟", value: lag, icon: Activity }] : []),
     ];
+    if (!metrics.length) return null;
     return (
-      <dl
-        className={cn(
-          "grid gap-x-2 gap-y-3 @[30rem]:divide-x @[30rem]:divide-border @[30rem]:[&>div:not(:first-child)]:pl-4",
-          ended
-            ? "grid-cols-2 @[30rem]:grid-cols-4"
-            : "grid-cols-[0.85fr_1.15fr_1fr] @[30rem]:grid-cols-[1fr_minmax(7rem,1fr)_1fr_1fr_1fr]",
-        )}
-      >
+      <dl className="flex flex-wrap items-center gap-x-5 gap-y-1">
         {metrics.map(({ label, value, icon: Icon, color }) => (
-          <div key={label} className="space-y-1 text-xs text-muted">
+          <div key={label} className="inline-flex items-center gap-1.5 text-xs text-muted">
             <dt className="flex items-center gap-1">
               <Icon aria-hidden className="size-3.5" />
               {label}

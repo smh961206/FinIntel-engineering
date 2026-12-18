@@ -6,12 +6,14 @@ type Span = ApiSchemas["PlaybackSpan"];
 
 export function PlaybackRail({
   ref,
+  topics,
   items,
   end,
   position,
   live,
   seek,
 }: {
+  topics: ApiSchemas["TimelineEntry"][];
   ref: Ref<HTMLInputElement>;
   items: Span[];
   end: number;
@@ -24,6 +26,13 @@ export function PlaybackRail({
   const [hover, setHover] = useState<number | null>(null);
   const value = Math.min(end, drag ?? position);
   const point = drag ?? hover;
+  const topic =
+    point === null
+      ? undefined
+      : topics.find(
+          (t) =>
+            t.start_ms !== null && t.end_ms !== null && point >= t.start_ms && point < t.end_ms,
+        );
   const gaps = items.filter((item) => item.kind !== "VIDEO");
   const pct = (ms: number) => String((100 * ms) / Math.max(end, 1)) + "%";
   const tolerance = width > 0 ? (end * 3) / width : 0;
@@ -57,6 +66,7 @@ export function PlaybackRail({
           style={{ left: pct(point), transform: "translateX(-" + pct(point) + ")" }}
         >
           {hit ? gapDescription(hit) : live && point === end ? "直播" : offset(point)}
+          {!hit && topic && <span className="block max-w-56 truncate">{topic.heading}</span>}
         </div>
       )}
       <div className="pointer-events-none absolute inset-x-[7px] h-1 rounded-full bg-white/35 transition-[height] group-hover/rail:h-1.5">

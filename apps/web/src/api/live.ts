@@ -93,7 +93,8 @@ export async function getPlayback(session_id: string, signal: AbortSignal) {
 }
 
 export function liveDetailInterval(session?: ApiSchemas["LiveSession"]) {
-  if (session?.session_state === "CLOSED") return false;
+  if (session?.session_state === "CLOSED")
+    return ["PENDING", "RUNNING"].includes(session.ai_state) ? 30000 : false;
   if (session?.session_state === "INTERRUPTED" && session.delete_blocker === null) return false;
   return session?.recording_state === "RECORDING" ? 5000 : 30000;
 }

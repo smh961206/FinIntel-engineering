@@ -206,13 +206,14 @@ export const TranscriptRow = memo(function TranscriptRow({
           <ReadingTime item={line} onSeek={onSeek} />
         </div>
       )}
-      <p className="whitespace-pre-wrap break-words text-[15px] leading-6 text-zinc-700 dark:text-zinc-200">
+      <p className="whitespace-pre-wrap break-words text-[length:var(--read-size)] leading-[var(--read-line)] text-zinc-700 dark:text-zinc-200">
         {continuation && (
           <span className="mr-2">
             <ReadingTime item={line} onSeek={onSeek} />
           </span>
         )}
         <span
+          data-source={line.start_ms}
           className={cn(
             !keyword &&
               (current || playing) &&
@@ -227,12 +228,14 @@ export const TranscriptRow = memo(function TranscriptRow({
 });
 
 export function TimelineRow({
+  keyword = "",
   topic,
   selected,
   playing,
   onSeek,
   onLocate,
 }: {
+  keyword?: string;
   topic: Topic;
   selected: boolean;
   playing: boolean;
@@ -252,14 +255,17 @@ export function TimelineRow({
         type="button"
         aria-pressed={selected}
         aria-current={playing ? "time" : undefined}
-        className="rounded text-left text-[15px] leading-6 break-words before:float-right before:h-6 before:w-7"
+        data-source={topic.start_ms ?? ""}
+        className="select-text rounded text-left text-[length:var(--read-size)] leading-[var(--read-line)] break-words before:float-right before:h-6 before:w-7"
         title="定位逐字稿引用"
-        onClick={onLocate}
+        onClick={(e) => {
+          if (!e.detail || !window.getSelection()?.toString()) onLocate();
+        }}
       >
         <strong className={cn("mr-1.5 font-semibold", !selected && !playing && "text-ink")}>
-          {topic.heading}
-        </strong>
-        {topic.summary}
+          {highlight(topic.heading, keyword, false)}
+        </strong>{" "}
+        {highlight(topic.summary, keyword, false)}
       </button>
       <CopyValue
         compact

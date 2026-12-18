@@ -9,7 +9,8 @@ import {
   DialogTrigger,
   DialogClose,
 } from "../components/ui/dialog";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { useSseCoordinator } from "../sse/SseCoordinator";
@@ -47,6 +48,7 @@ import { Button } from "../components/ui/button";
 
 import { cn } from "../lib/utils";
 import { ReadFailure } from "./live/ReadFailure";
+import { CopyValue, ManualCopy } from "../components/CopyValue";
 import { LiveWorkbench } from "./live/LiveWorkbench";
 
 type Session = ApiSchemas["LiveSession"];
@@ -113,21 +115,47 @@ function StopRecording({ session }: { session: Session }) {
 
 function LiveConnection() {
   const { status } = useSseCoordinator();
-  if (!["reconnecting", "unavailable", "resetting"].includes(status)) return null;
-  return (
-    <p role="status" className="flex items-center gap-2 text-xs text-warning">
+  const offline = ["connecting", "reconnecting", "unavailable", "resetting"].includes(status);
+  return offline ? <ConnectionDetail /> : null;
+}
+
+function ConnectionDetail() {
+  const [delayed, setDelayed] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDelayed(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  const slot = delayed && document.getElementById("connection-detail");
+  if (!slot) return null;
+  return createPortal(
+    <span
+      role="status"
+      className="fixed bottom-11 left-3 z-30 flex max-w-[calc(100vw-1.5rem)] items-center gap-2 rounded-lg border border-border bg-surface p-2 text-xs whitespace-normal text-warning shadow-md"
+    >
       <WifiOff aria-hidden className="size-4 shrink-0" />
-      {status === "resetting"
-        ? "正在恢复实时数据…"
-        : status === "unavailable"
-          ? "实时更新中断，当前数据可能已过期"
-          : "实时更新中断，正在重连…"}
-    </p>
+      实时更新中断，当前数据可能已过期。请检查本地服务和网络连接。
+      <button
+        aria-label="收起连接说明"
+        className="rounded p-1 hover:bg-surface-muted"
+        onClick={() => setDelayed(false)}
+      >
+        <X className="size-4" />
+      </button>
+    </span>,
+    slot,
   );
 }
 
 function Documents({ session }: { session: Session }) {
   const id = session.content_id;
+  const processing = ["PENDING", "RUNNING"].includes(session.ai_state);
+  const wasProcessing = useRef(processing);
+  const client = useQueryClient();
+  useEffect(() => {
+    if (wasProcessing.current && !processing)
+      void client.invalidateQueries({ queryKey: ["documents", id] });
+    wasProcessing.current = processing;
+  }, [client, id, processing]);
   const playback = useQuery({
     queryKey: ["live", session.id, "playback"],
     queryFn: ({ signal }) => getPlayback(session.id, signal),
@@ -146,7 +174,8 @@ function Documents({ session }: { session: Session }) {
   const timeline = useQuery({
     queryKey: ["documents", id, "timeline"],
     queryFn: ({ signal }) => getTimeline(id, signal),
-    refetchInterval: ({ state }) => (state.data === null && !session.ended_at ? 30000 : false),
+    refetchInterval: ({ state }) =>
+      state.data === null && (!session.ended_at || processing) ? 30000 : false,
   });
   const rows = useMemo(
     () => transcript.data?.pages.flatMap((p) => p.items) ?? [],
@@ -225,6 +254,7 @@ function Detail({ id }: { id: string }) {
   );
 }
 function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+  const [manual, setManual] = useState<string | null>(null);
   const monitors = useLiveMonitors();
   const detail = useQuery({
     queryKey: ["live", "detail", id],
@@ -244,10 +274,14 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
     )?.name;
   return (
     <>
+      <ManualCopy text={manual} close={() => setManual(null)} />
       <DetailPageHeader
         backTo="/live"
         title={session ? <SessionIdentity session={session} name={name} detail /> : "直播详情"}
         compact
+        edit={
+          session && <CopyValue compact onBlocked={setManual} label="场次编号" value={session.id} />
+        }
         avatar={session && <SessionAvatar session={session} name={name} large />}
         status={session && <SessionBadge state={session.session_state} />}
         actions={
@@ -275,7 +309,10 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
       </DetailPageHeader>
       {detail.isPending && <DetailSkeleton layout="live" label="正在读取直播详情" />}
       {(detail.data || detail.isError) && (
-        <section aria-label="直播会话" className="@container surface-panel relative space-y-3 p-4">
+        <section
+          aria-label="直播会话"
+          className="@container relative space-y-1.5 border-b border-border pb-2"
+        >
           <RefreshLine active={detail.isRefetching} />
           {detail.isError && (
             <ReadFailure
@@ -285,7 +322,9 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
               retry={() => void detail.refetch()}
             />
           )}
-          {!detail.isError && <LiveConnection />}
+          {!detail.isError && !detail.data.ended_at && detail.data.session_state !== "CLOSED" && (
+            <LiveConnection />
+          )}
           {detail.data && <SessionInfo session={detail.data} name={name} detail />}
         </section>
       )}
