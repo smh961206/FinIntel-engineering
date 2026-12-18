@@ -2520,6 +2520,8 @@ export interface components {
             state: "STOPPING" | "STOPPED" | "FAILED";
         };
         LiveSession: {
+            /** @description 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。 */
+            delete_blocker?: string | null;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -2811,6 +2813,8 @@ export interface components {
             creator_ids?: string[];
         };
         Task: {
+            /** @description 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。 */
+            delete_blocker?: string | null;
             /** Format: uuid */
             id: string;
             kind: string;

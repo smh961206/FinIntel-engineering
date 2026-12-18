@@ -40,6 +40,10 @@ Dependency = Callable[..., Awaitable[Any]]
 ConnectionValidator = Callable[[Request], Awaitable[bool]]
 
 
+class TaskDetail(TaskDTO):
+    delete_blocker: str | None
+
+
 def build_task_router(
     runtime: TaskRuntime,
     *,
@@ -93,12 +97,13 @@ def build_task_router(
 
     @router.get(
         "/tasks/{id}",
-        response_model=TaskDTO,
+        response_model=TaskDetail,
         operation_id="getTasksItem",
         dependencies=auth,
     )
-    async def get_task(id: uuid.UUID) -> TaskDTO:
-        return (await runtime.get_task(id, visible_only=True)).dto()
+    async def get_task(id: uuid.UUID) -> TaskDetail:
+        view = await runtime.get_task(id, visible_only=True)
+        return TaskDetail(**view.dto().model_dump(), delete_blocker=view.delete_blocker)
 
     @router.get(
         "/tasks/{id}/attempts",

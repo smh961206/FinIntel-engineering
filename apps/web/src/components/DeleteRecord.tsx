@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api, isProblemError } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import { useSession } from "../session/SessionProvider";
@@ -20,6 +20,7 @@ export function DeleteRecord({
   revision,
   name,
   disabled,
+  blocker,
   onDeleted,
 }: {
   kind: "task" | "live";
@@ -27,11 +28,19 @@ export function DeleteRecord({
   revision: number;
   name: string;
   disabled: boolean;
+  blocker: string | null | undefined;
   onDeleted: () => void;
 }) {
   const client = useQueryClient();
   const { csrfToken } = useSession();
   const [version, setVersion] = useState<number | null>(null);
+  const [hint, setHint] = useState(false);
+  const hintId = useId();
+  const reason = disabled
+    ? "正在更新记录或读取失败，请刷新后再试。"
+    : blocker === undefined
+      ? "暂时无法确认删除条件，请刷新后再试。"
+      : blocker;
   const task = kind === "task";
   const title = task ? "任务记录" : "直播记录";
   const detail = task ? queryKeys.task(id) : ["live", "detail", id];
@@ -66,6 +75,47 @@ export function DeleteRecord({
   const stale =
     (version !== null && version !== revision) ||
     (isProblemError(remove.error) && [404, 409, 412].includes(remove.error.status));
+  const conflict =
+    isProblemError(remove.error) && remove.error.status === 409 ? remove.error.message : null;
+  const icon = (
+    <>
+      <Trash2 aria-hidden />
+      <span className="@max-[32rem]:sr-only">删除</span>
+    </>
+  );
+  if (reason && version === null) {
+    return (
+      <div className="relative" onMouseLeave={() => setHint(false)}>
+        <Button
+          type="button"
+          aria-label={"删除" + title}
+          aria-disabled="true"
+          aria-describedby={hintId}
+          className="cursor-help text-muted hover:border-border @max-[32rem]:size-8 @max-[32rem]:px-0"
+          onMouseEnter={() => setHint(true)}
+          onFocus={() => setHint(true)}
+          onBlur={() => setHint(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setHint(false);
+          }}
+          onClick={() => {
+            setHint(true);
+            if (!disabled) void client.invalidateQueries({ queryKey: detail });
+          }}
+        >
+          {icon}
+        </Button>
+        <div
+          id={hintId}
+          role="tooltip"
+          hidden={!hint}
+          className="absolute top-full right-0 z-20 mt-2 w-56 max-w-[80vw] rounded-lg border border-border bg-surface px-3 py-2 text-xs leading-5 text-secondary shadow-md"
+        >
+          {reason}
+        </div>
+      </div>
+    );
+  }
   return (
     <Dialog
       open={version !== null}
@@ -84,8 +134,7 @@ export function DeleteRecord({
           title={"删除" + title}
           className="@max-[32rem]:size-8 @max-[32rem]:px-0"
         >
-          <Trash2 aria-hidden />
-          <span className="@max-[32rem]:sr-only">删除</span>
+          {icon}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-md">
@@ -101,9 +150,11 @@ export function DeleteRecord({
             <p className="mt-1 break-all font-mono text-xs text-secondary">{id}</p>
           </div>
         </div>
-        {stale || remove.isError ? (
+        {reason || stale || remove.isError ? (
           <p role="alert" className="mb-3 text-sm text-danger">
-            {stale ? "记录已变化，请关闭弹窗并重新核对。" : "删除未确认，请检查连接后重试。"}
+            {reason ??
+              conflict ??
+              (stale ? "记录已变化，请关闭弹窗并重新核对。" : "删除未确认，请检查连接后重试。")}
           </p>
         ) : null}
         <div className="flex justify-end gap-2">
@@ -114,9 +165,10 @@ export function DeleteRecord({
             variant="danger"
             loading={remove.isPending}
             loadingLabel="删除中"
-            disabled={disabled || stale}
+            disabled={reason !== null || stale}
             onClick={() => {
-              if (version !== null && !remove.isPending) remove.mutate(version);
+              if (version !== null && !reason && !stale && !remove.isPending)
+                remove.mutate(version);
             }}
           >
             确认删除

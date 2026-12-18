@@ -4,13 +4,27 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Text, cast, literal, select
+from sqlalchemy import Text, cast, func, literal, select, union_all
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
 
-from finintel.db.models import AuditLog, LiveSession, RecordingRun, ResourceRevision, Setting, Task
+from finintel.db.models import (
+    AgentRun,
+    AuditLog,
+    LiveSession,
+    RecordingLease,
+    RecordingRun,
+    ResourceRevision,
+    Setting,
+    Task,
+    TaskAttempt,
+    TaskDependency,
+    ToolCall,
+    UsageReservation,
+)
 from finintel.db.session import Database
-from finintel.runtime.states import is_terminal_task_state
+from finintel.runtime.states import TASK_TERMINAL_STATES, is_terminal_task_state
 
 type Kind = Literal["task", "live"]
 
@@ -24,6 +38,86 @@ def visible(kind: Kind, identifier: InstrumentedAttribute[UUID]) -> ColumnElemen
     return ~select(Setting.id).where(Setting.key == key).exists()
 
 
+async def task_delete_blocker(db: AsyncSession, task: Task) -> str | None:
+    # 复用重试前的对账判定，包括费用未知且尚无对账凭证的情况。
+    from finintel.runtime.service import TaskRuntime
+
+    if not is_terminal_task_state(task.state):
+        return "任务尚未结束，请等待任务结束后再删除。"
+    if await db.scalar(
+        select(TaskAttempt.id)
+        .where(TaskAttempt.task_id == task.id, TaskAttempt.state == "RUNNING")
+        .limit(1)
+    ):
+        return "仍有执行中的任务尝试，请等待执行结束。"
+
+    # 依赖与重跑都可能跨多级。UNION 去重，避免重复路径或环导致无限递归。
+    edges = union_all(
+        select(TaskDependency.depends_on_id.label("parent"), TaskDependency.task_id.label("child")),
+        select(Task.rerun_of_task_id, Task.id).where(Task.rerun_of_task_id.is_not(None)),
+    ).subquery()
+    children = select(edges.c.child).where(edges.c.parent == task.id).cte(recursive=True)
+    children = children.union(
+        select(edges.c.child).join(children, edges.c.parent == children.c.child)
+    )
+    pending = await db.scalar(
+        select(Task.state)
+        .join(children, Task.id == children.c.child)
+        .where(Task.state.not_in(TASK_TERMINAL_STATES))
+        .limit(1)
+    )
+    if pending:
+        if pending == "RETRY_WAITING":
+            return "关联任务正在等待重试，请等待重试结束或取消该任务。"
+        return "下游任务或重跑任务尚未结束，请稍后再试。"
+
+    runs = (
+        select(AgentRun.id)
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .where(TaskAttempt.task_id == task.id)
+    )
+    calls = select(ToolCall.id).where(ToolCall.agent_run_id.in_(runs))
+    unsettled = select(UsageReservation.id).where(
+        (UsageReservation.agent_run_id.in_(runs) | UsageReservation.tool_call_id.in_(calls)),
+        UsageReservation.state.in_(("reserved", "submitted", "unknown")),
+    )
+    if await db.scalar(select(unsettled.exists())) or await TaskRuntime.reconciliation_required(
+        db, task
+    ):
+        return "任务费用尚未结清，请等待预留释放或完成对账。"
+    return None
+
+
+async def live_delete_blocker(
+    db: AsyncSession, session_id: UUID, content_id: UUID, state: str
+) -> str | None:
+    if state != "CLOSED":
+        return "本场直播尚未结束，请在直播结束后再删除。"
+    if await db.scalar(
+        select(RecordingRun.id)
+        .where(
+            RecordingRun.session_id == session_id,
+            RecordingRun.state.in_(("STARTING", "RECORDING", "RECONNECT_WAIT", "STOPPING")),
+        )
+        .limit(1)
+    ):
+        return "本场仍在录制、重连或封存，请等待录制结束。"
+    if await db.scalar(
+        select(RecordingLease.id).where(
+            RecordingLease.session_id == session_id,
+            RecordingLease.expires_at > func.clock_timestamp(),
+        )
+    ):
+        return "录制租约仍有效，请等待录制进程释放租约。"
+    if await db.scalar(
+        select(Task.id)
+        .where(Task.content_id == content_id, Task.state.not_in(TASK_TERMINAL_STATES))
+        .limit(1)
+    ):
+        return "本场还有未结束的转写、分析或媒体处理等任务，请到任务中心查看。"
+    return None
+
+
 async def delete_record(database: Database, kind: Kind, identifier: UUID, match: str) -> None:
     key = _prefix(kind) + str(identifier)
     async with database.session() as db, db.begin():
@@ -32,7 +126,7 @@ async def delete_record(database: Database, kind: Kind, identifier: UUID, match:
             if task is None:
                 raise HTTPException(404, "任务不存在")
             revision = task.revision
-            eligible = is_terminal_task_state(task.state)
+            record: Task | LiveSession = task
         else:
             live = await db.get(LiveSession, identifier, with_for_update=True)
             if live is None:
@@ -41,21 +135,18 @@ async def delete_record(database: Database, kind: Kind, identifier: UUID, match:
                 ResourceRevision, ("live_session", str(identifier)), with_for_update=True
             )
             revision = version.revision if version else 0
-            active = await db.scalar(
-                select(RecordingRun.id)
-                .where(
-                    RecordingRun.session_id == identifier,
-                    RecordingRun.state.in_(("STARTING", "RECORDING", "RECONNECT_WAIT", "STOPPING")),
-                )
-                .limit(1)
-            )
-            eligible = live.state == "CLOSED" and active is None
+            record = live
         if await db.scalar(select(Setting.id).where(Setting.key == key)):
             return
         if match != f'"{kind}-revision-{revision}"':
             raise HTTPException(412, "记录已变化，请重新查看后确认")
-        if not eligible:
-            raise HTTPException(409, "记录尚未结束，无法删除")
+        blocker = (
+            await task_delete_blocker(db, record)
+            if isinstance(record, Task)
+            else await live_delete_blocker(db, record.id, record.content_id, record.state)
+        )
+        if blocker:
+            raise HTTPException(409, blocker)
         db.add(Setting(key=key, value={"revision": revision}))
         db.add(
             AuditLog(

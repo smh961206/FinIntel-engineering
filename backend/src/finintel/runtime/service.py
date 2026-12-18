@@ -42,7 +42,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
-from finintel.history import visible
+from finintel.history import task_delete_blocker, visible
 from finintel.runtime.config import RuntimeConfig, RuntimeLimits
 from finintel.runtime.errors import (
     AttemptNotFound,
@@ -177,6 +177,7 @@ class DependencyDecision:
 class TaskView:
     task: Task
     attempt_no: int
+    delete_blocker: str | None = None
 
     def dto(self) -> TaskDTO:
         manifest = dict(self.task.result_manifest)
@@ -403,8 +404,9 @@ class TaskRuntime:
             if task is None:
                 raise TaskNotFound(f"task does not exist: {task_id}")
             attempt_no = await self._latest_attempt_no(uow.session, task_id)
+            blocker = await task_delete_blocker(uow.session, task) if visible_only else None
             await uow.commit()
-            return TaskView(task=task, attempt_no=attempt_no)
+            return TaskView(task=task, attempt_no=attempt_no, delete_blocker=blocker)
 
     async def list_tasks(
         self,

@@ -106,7 +106,7 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-067](ADR-067.md) | 本场结束后执行管理操作 | accepted |
 | [ADR-068](ADR-068.md) | 未开播时管理操作立即生效 | accepted |
 | [ADR-069](ADR-069.md) | 下播操作记录、未执行提醒和批量管理 | accepted |
-| [ADR-070](ADR-070.md) | 任务和直播历史记录删除 | proposed |
+| [ADR-070](ADR-070.md) | 任务和直播历史记录删除 | accepted |
 | [ADR-071](ADR-071.md) | 录制进度与未生成时间轴 | accepted |
 | [ADR-072](ADR-072.md) | 本场录制中断原因及有界恢复 | accepted |
 

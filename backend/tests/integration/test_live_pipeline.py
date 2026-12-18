@@ -28,6 +28,7 @@ from finintel.db.models import (
     RecordingLease,
     RecordingRun,
     Task,
+    TaskDependency,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
@@ -422,7 +423,7 @@ async def _delete_history() -> None:
 
     database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     try:
-        _, _, sid = await create_live(database)
+        creator, content, sid = await create_live(database)
         config = load_runtime_config(ROOT)
         runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
         app = FastAPI()
@@ -449,7 +450,89 @@ async def _delete_history() -> None:
                         live.state = "CLOSED"
                         live.ended_at = datetime.now(UTC)
                 assert (await client.delete(url, headers={"If-Match": "stale"})).status_code == 412
-                assert (await client.get(url)).status_code == 200
+                assert (await client.get(url)).json()["delete_blocker"] is None
+
+                async def blocked(
+                    reason: str, url: str = url, headers: dict[str, str] = headers
+                ) -> None:
+                    message = (await client.get(url)).json()["delete_blocker"]
+                    assert reason in message
+                    response = await client.delete(url, headers=headers)
+                    assert response.status_code == 409
+                    assert response.json()["detail"] == message
+
+                if kind == "task":
+                    async with database.session() as db, db.begin():
+                        parent = await db.get(Task, sid)
+                        assert parent
+                        parent.result_manifest = {"failure": {"side_effect_state": "unknown"}}
+                    await blocked("对账")
+                    async with database.session() as db, db.begin():
+                        parent = await db.get(Task, sid)
+                        assert parent
+                        parent.result_manifest = {}
+                        db.add(
+                            Task(
+                                id=content,
+                                kind="runtime.fake",
+                                state="RUNNING",
+                                idempotency_key=str(content),
+                            )
+                        )
+                        await db.flush()
+                        db.add(TaskDependency(task_id=content, depends_on_id=sid))
+                    await blocked("下游")
+                    async with database.session() as db, db.begin():
+                        child = await db.get(Task, content)
+                        assert child
+                        child.state = "SUCCESS"
+                        db.add(
+                            Task(
+                                id=creator,
+                                kind="runtime.fake",
+                                state="RETRY_WAITING",
+                                rerun_of_task_id=content,
+                                idempotency_key=str(creator),
+                            )
+                        )
+                    await blocked("重试")
+                    async with database.session() as db, db.begin():
+                        retry = await db.get(Task, creator)
+                        assert retry
+                        retry.state = "CANCELLED"
+                else:
+                    now = datetime.now(UTC)
+                    async with database.session() as db, db.begin():
+                        db.add(
+                            RecordingLease(
+                                id=sid,
+                                creator_id=creator,
+                                session_id=sid,
+                                owner_id="fixture",
+                                fence=1,
+                                heartbeat_at=now,
+                                expires_at=now + timedelta(minutes=5),
+                            )
+                        )
+                    await blocked("租约")
+                    async with database.session() as db, db.begin():
+                        lease = await db.get(RecordingLease, sid)
+                        assert lease
+                        lease.expires_at = now - timedelta(seconds=1)
+                        db.add(
+                            Task(
+                                kind="live_segment.asr",
+                                state="WAITING_BUDGET",
+                                content_id=content,
+                                idempotency_key="asr-" + str(sid),
+                            )
+                        )
+                    await blocked("转写")
+                    async with database.session() as db, db.begin():
+                        asr = await db.scalar(select(Task).where(Task.content_id == content))
+                        assert asr
+                        asr.state = "SUCCESS"
+                assert (await client.get(url)).json()["delete_blocker"] is None
                 for _ in range(2):
                     assert (await client.delete(url, headers=headers)).status_code == 204
                 assert str(sid) not in [r["id"] for r in (await client.get(path)).json()["items"]]

@@ -489,16 +489,15 @@ function TaskRecord({ taskId, onDeleted }: { taskId: string; onDeleted: () => vo
                 </div>
               </DialogContent>
             </Dialog>
-            {terminal && (
-              <DeleteRecord
-                kind="task"
-                id={task.id}
-                name={taskTitle(task.kind)}
-                revision={task.revision}
-                disabled={blocked}
-                onDeleted={onDeleted}
-              />
-            )}
+            <DeleteRecord
+              kind="task"
+              id={task.id}
+              name={taskTitle(task.kind)}
+              revision={task.revision}
+              disabled={taskQuery.isError || action.isPending}
+              blocker={terminal ? task.delete_blocker : "任务尚未结束，请等待任务结束后再删除。"}
+              onDeleted={onDeleted}
+            />
           </>
         }
       >

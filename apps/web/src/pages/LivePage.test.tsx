@@ -667,7 +667,13 @@ it("直播记录与详情显示本场原账号头像、名称和小平台标识�
   await user.click(link);
   await screen.findByText("本场未录制");
   const main = screen.getByRole("main");
-  expect(within(main).getByText("海风档案")).toBeVisible();
+  const header = within(main).getByRole("heading", { name: "直播详情" }).closest("header");
+  if (!header) throw new Error("缺少直播详情页头");
+  expect(within(header).getByText("海风档案")).toBeVisible();
+  expect(within(header).getByRole("img", { name: "B站" })).toBeVisible();
+  expect(within(header).getByText("#abdcbabc")).toBeVisible();
+  expect(header.querySelector("img")).toHaveAttribute("src", "/api/v1/accounts/original/avatar");
+  expect(within(header).queryByText("已录时长")).toBeNull();
   expect(main.querySelector("img")).toHaveAttribute("src", "/api/v1/accounts/original/avatar");
   const image = main.querySelector("img");
   if (!image) throw new Error("缺少直播头像");

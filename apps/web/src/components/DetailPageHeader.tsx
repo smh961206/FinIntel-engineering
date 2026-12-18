@@ -21,6 +21,7 @@ export function DetailPageHeader({
   backTo,
   title,
   avatar,
+  compact = false,
   edit,
   editor,
   status,
@@ -30,6 +31,7 @@ export function DetailPageHeader({
   backTo: string;
   title: string;
   avatar?: ReactNode;
+  compact?: boolean;
   edit?: ReactNode;
   editor?: ReactNode;
   status?: ReactNode;
@@ -39,13 +41,29 @@ export function DetailPageHeader({
   return (
     <header className="@container space-y-2">
       <DetailBackLink to={backTo} />
-      <div className="flex items-center gap-2 @sm:gap-4">
-        {avatar && <div className="hidden @sm:block">{avatar}</div>}
+      <div
+        className={
+          compact
+            ? "flex items-start gap-2 @sm:items-center @sm:gap-4"
+            : "flex items-center gap-2 @sm:gap-4"
+        }
+      >
+        {avatar && (
+          <div className={compact ? "shrink-0 @max-sm:[&>span]:size-10" : "hidden @sm:block"}>
+            {avatar}
+          </div>
+        )}
         <div className="min-w-0 flex-1 space-y-1">
           {editor ? (
             editor
           ) : (
-            <div className="flex flex-col gap-1 @lg:flex-row @lg:items-center @lg:gap-2">
+            <div
+              className={
+                compact
+                  ? "flex flex-wrap items-center gap-x-2 gap-y-1"
+                  : "flex flex-col gap-1 @lg:flex-row @lg:items-center @lg:gap-2"
+              }
+            >
               <div className="flex min-w-0 items-center gap-1">
                 <h1
                   title={title}

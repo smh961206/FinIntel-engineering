@@ -22,7 +22,7 @@ from finintel.db.models import (
     ResourceRevision,
 )
 from finintel.db.session import Database
-from finintel.history import visible
+from finintel.history import live_delete_blocker, visible
 from finintel.live_documents import mount_documents
 
 
@@ -125,6 +125,10 @@ class SessionView(BaseModel):
     lag_ms: int | None = None
     revision: int = Field(ge=0)
     detected_at: AwareDatetime
+
+
+class SessionDetail(SessionView):
+    delete_blocker: str | None
 
 
 class SessionPage(BaseModel):
@@ -350,12 +354,14 @@ def build_live_router(
         )
 
     @router.get("/live-sessions/{session_id}", operation_id="getLive")
-    async def get_live(session_id: UUID) -> SessionView:
+    async def get_live(session_id: UUID) -> SessionDetail:
         async with database.session() as db:
             rows = await sessions(db, session_query().where(LiveSession.id == session_id))
-        if not rows:
-            raise HTTPException(404, "未找到直播会话")
-        return rows[0]
+            if not rows:
+                raise HTTPException(404, "未找到直播会话")
+            view = rows[0]
+            blocker = await live_delete_blocker(db, view.id, view.content_id, view.session_state)
+            return SessionDetail(**view.model_dump(), delete_blocker=blocker)
 
     mount_documents(router, database)
     return router

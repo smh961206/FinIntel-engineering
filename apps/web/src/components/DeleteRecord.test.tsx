@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -25,7 +25,7 @@ const cases = [
     api: "live-sessions",
   },
 ] as const;
-it.each(cases)("$target 进行中不提供删除入口", async ({ kind, path, api, target }) => {
+it.each(cases)("$target 进行中禁用删除并说明原因", async ({ kind, path, api, target }) => {
   server.use(
     http.get("*/api/v1/" + api + "/" + id, () =>
       HttpResponse.json(
@@ -51,7 +51,15 @@ it.each(cases)("$target 进行中不提供删除入口", async ({ kind, path, ap
   window.history.replaceState({}, "", "/" + path + "/" + id);
   render(<App />);
   await screen.findByText(kind === "task" ? "任务信息" : "本场未录制", {}, { timeout: 5000 });
-  expect(screen.queryByRole("button", { name: "删除" + target })).toBeNull();
+  const trigger = screen.getByRole("button", { name: "删除" + target });
+  expect(trigger).toHaveAttribute("aria-disabled", "true");
+  const user = userEvent.setup();
+  await user.hover(trigger);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("尚未结束");
+  await user.click(trigger);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 it.each(cases)(
@@ -64,12 +72,13 @@ it.each(cases)(
       http.get(url + "/" + id, () =>
         HttpResponse.json(
           kind === "task"
-            ? { ...taskFixture, state: "SUCCESS", revision: 2 }
+            ? { ...taskFixture, state: "SUCCESS", revision: 2, delete_blocker: null }
             : {
                 id,
                 creator_id: id,
                 content_id: id,
                 session_state: "CLOSED",
+                delete_blocker: null,
                 platform_state: "OFFLINE",
                 recording_state: "NOT_RECORDED",
                 platform: "douyin",
@@ -107,3 +116,43 @@ it.each(cases)(
   },
   15000,
 );
+
+it("下游任务结束后可重新检查，确认期间新增阻碍则停止删除并展示原因", async () => {
+  const user = userEvent.setup();
+  const url = "*/api/v1/tasks/" + id;
+  let blocker: string | null = "下游任务尚未结束";
+  let deletes = 0;
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json({ ...taskFixture, state: "SUCCESS", delete_blocker: blocker }),
+    ),
+    http.delete(url, () => {
+      deletes++;
+      blocker = "任务费用尚未结清，请完成对账。";
+      return HttpResponse.json(
+        { title: "无法删除", status: 409, detail: blocker, type: "about:blank" },
+        { status: 409, headers: { "Content-Type": "application/problem+json" } },
+      );
+    }),
+  );
+  window.history.replaceState({}, "", "/tasks/" + id);
+  render(<App />);
+  const button = () => screen.getByRole("button", { name: "删除任务记录" });
+  await screen.findByText("任务信息");
+  await user.click(button());
+  expect(screen.getByRole("tooltip")).toHaveTextContent("下游任务");
+  expect(deletes).toBe(0);
+  blocker = null;
+  await user.click(button());
+  await waitFor(() => expect(button()).not.toHaveAttribute("aria-disabled"));
+  await user.click(button());
+  const confirm = screen.getByRole("button", { name: "确认删除" });
+  await user.click(confirm);
+  await waitFor(() =>
+    expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("对账"),
+  );
+  expect(confirm).toBeDisabled();
+  expect(deletes).toBe(1);
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  expect(button()).toHaveAttribute("aria-disabled", "true");
+});

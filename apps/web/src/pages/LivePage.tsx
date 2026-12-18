@@ -25,7 +25,13 @@ import { History, Search, X, Square, WifiOff, CircleAlert } from "lucide-react";
 import { PanelHeader } from "../components/PanelHeader";
 import { Input } from "../components/ui/input";
 import { platform } from "./creatorConfig";
-import { SessionInfo, SessionBadge, SessionColumns } from "./live/SessionInfo";
+import {
+  SessionAvatar,
+  SessionIdentity,
+  SessionInfo,
+  SessionBadge,
+  SessionColumns,
+} from "./live/SessionInfo";
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { EmptyState, ErrorState } from "../components/states";
@@ -78,9 +84,15 @@ function StopRecording({ session }: { session: Session }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="compact" loading={stop.isPending} loadingLabel="封存中">
+        <Button
+          size="compact"
+          title="停止本场录制"
+          className="@max-[32rem]:size-8 @max-[32rem]:px-0"
+          loading={stop.isPending}
+          loadingLabel="封存中"
+        >
           <Square aria-hidden className="text-danger" />
-          停止本场录制
+          <span className="@max-[32rem]:sr-only">停止本场录制</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-md">
@@ -224,26 +236,32 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
       <DetailPageHeader
         backTo="/live"
         title="直播详情"
+        compact
+        avatar={session && <SessionAvatar session={session} name={name} large />}
         status={session && <SessionBadge state={session.session_state} />}
         actions={
-          session &&
-          (session.session_state === "CLOSED" &&
-          !["STARTING", "RECORDING", "RECONNECT_WAIT", "STOPPING"].includes(
-            session.recording_state,
-          ) ? (
-            <DeleteRecord
-              kind="live"
-              id={session.id}
-              name={(name ?? "直播场次") + " · " + platform[session.platform]}
-              revision={session.revision}
-              disabled={detail.isError}
-              onDeleted={onDeleted}
-            />
-          ) : (
-            <StopRecording key={session.id} session={session} />
-          ))
+          session && (
+            <>
+              <StopRecording key={session.id} session={session} />
+              <DeleteRecord
+                kind="live"
+                id={session.id}
+                name={(name ?? "直播场次") + " · " + platform[session.platform]}
+                revision={session.revision}
+                disabled={detail.isError}
+                blocker={
+                  session.session_state !== "CLOSED"
+                    ? "本场直播尚未结束，请在直播结束后再删除。"
+                    : session.delete_blocker
+                }
+                onDeleted={onDeleted}
+              />
+            </>
+          )
         }
-      />
+      >
+        {session && <SessionIdentity session={session} name={name} detail />}
+      </DetailPageHeader>
       {detail.isPending && <DetailSkeleton layout="live" label="正在读取直播详情" />}
       {detail.isError && (
         <Failure name="直播会话" retrying={detail.isFetching} retry={() => void detail.refetch()} />

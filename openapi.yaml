@@ -7765,6 +7765,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        delete_blocker:
+          description: 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
         id:
           type: string
           format: uuid
@@ -8597,6 +8603,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        delete_blocker:
+          description: 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。
+          anyOf:
+          - type: string
+            minLength: 1
+          - type: 'null'
         id:
           type: string
           format: uuid

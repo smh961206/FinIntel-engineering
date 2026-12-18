@@ -63,54 +63,56 @@ export function SessionColumns() {
   );
 }
 
-function Identity({
-  session: s,
-  name,
-  detail,
-}: {
-  session: Session;
-  name: string | undefined;
-  detail: boolean;
-}) {
-  const time = s.started_at ?? s.detected_at;
+type IdentityProps = { session: Session; name: string | undefined };
+
+export function SessionAvatar({ session: s, name, large }: IdentityProps & { large?: boolean }) {
   // 不能用当前监控账号补齐旧场次头像，同平台可能已经换绑。
   const account = s.avatar_account_id
     ? { id: s.avatar_account_id, creator_id: s.creator_id, platform: s.platform }
     : null;
   return (
-    <div className="flex min-w-0 items-center gap-2.5">
-      <Avatar
-        creator={{ id: s.creator_id, name: name ?? "直播场次", active: account !== null }}
-        accounts={account ? [account] : undefined}
-      />
-      <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-            <span
-              className={cn(
-                "font-semibold text-ink group-hover:text-accent",
-                detail ? "break-all" : "truncate",
-              )}
-              title={name}
-            >
-              {name ?? "直播场次"}
-            </span>
-            <span className="inline-flex shrink-0 [&_svg]:size-4">
-              <PlatformBadge kind={s.platform} />
-            </span>
+    <Avatar
+      large={large ?? false}
+      creator={{ id: s.creator_id, name: name ?? "直播场次", active: account !== null }}
+      accounts={account ? [account] : undefined}
+    />
+  );
+}
+
+export function SessionIdentity({
+  session: s,
+  name,
+  detail = false,
+}: IdentityProps & { detail?: boolean }) {
+  const time = s.started_at ?? s.detected_at;
+  return (
+    <div className={detail ? "flex flex-wrap items-center gap-x-3 gap-y-1" : "min-w-0 space-y-1"}>
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+          <span
+            className={cn(
+              "truncate font-semibold text-ink group-hover:text-accent",
+              detail && "text-sm",
+            )}
+            title={name}
+          >
+            {name ?? "直播场次"}
           </span>
-          <span className="text-xs font-normal tabular-nums text-muted" title={s.id}>
-            #{s.id.slice(0, 8)}
+          <span className="inline-flex shrink-0 [&_svg]:size-4">
+            <PlatformBadge kind={s.platform} />
           </span>
-        </div>
-        <div className="flex flex-wrap gap-x-3 text-xs tabular-nums text-secondary">
-          <time dateTime={time}>
-            {s.started_at ? "开播" : "发现"} {formatBeijingTime(time)}
-          </time>
-          {detail && s.ended_at && (
-            <time dateTime={s.ended_at}>结束 {formatBeijingTime(s.ended_at)}</time>
-          )}
-        </div>
+        </span>
+        <span className="text-xs font-normal tabular-nums text-muted" title={s.id}>
+          #{s.id.slice(0, 8)}
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-x-3 text-xs tabular-nums text-secondary">
+        <time dateTime={time}>
+          {s.started_at ? "开播" : "发现"} {formatBeijingTime(time)}
+        </time>
+        {detail && s.ended_at && (
+          <time dateTime={s.ended_at}>结束 {formatBeijingTime(s.ended_at)}</time>
+        )}
       </div>
     </div>
   );
@@ -155,7 +157,7 @@ export function SessionInfo({
     ["FAILED", "PERMISSION_REVIEW", "RECONNECT_WAIT"].includes(recording) && "text-warning",
   );
   const lag = s.lag_ms === null ? "未知" : (s.lag_ms / 1000).toFixed(1) + " 秒";
-  const identity = <Identity session={s} name={name} detail={detail} />;
+
   if (detail) {
     const metrics = [
       {
@@ -170,9 +172,8 @@ export function SessionInfo({
       { label: "延迟", value: lag, icon: Activity },
     ];
     return (
-      <div className="grid items-center gap-4 @[54rem]:grid-cols-[minmax(0,1fr)_minmax(35rem,62%)]">
-        {identity}
-        <dl className="grid grid-cols-3 gap-x-2 gap-y-3 border-t border-border pt-3 @[30rem]:grid-cols-5 @[54rem]:border-t-0 @[54rem]:border-l @[54rem]:pt-0 @[54rem]:pl-5">
+      <>
+        <dl className="grid grid-cols-3 gap-x-2 gap-y-3 @[30rem]:grid-cols-5 @[30rem]:divide-x @[30rem]:divide-border @[30rem]:[&>div:not(:first-child)]:pl-4">
           {metrics.map(({ label, value, icon: Icon, color }) => (
             <div key={label} className="space-y-1 text-xs text-muted">
               <dt className="flex items-center gap-1">
@@ -187,10 +188,8 @@ export function SessionInfo({
             </div>
           ))}
         </dl>
-        <div className="col-span-full empty:hidden">
-          <RecordingNotice session={s} detail />
-        </div>
-      </div>
+        <RecordingNotice session={s} detail />
+      </>
     );
   }
   return (
@@ -201,7 +200,10 @@ export function SessionInfo({
         "@max-[40rem]:grid-cols-[minmax(6rem,1.1fr)_minmax(4.5rem,1fr)_minmax(0,1fr)] @max-[40rem]:gap-x-1",
       )}
     >
-      <div className="min-w-0 @max-[40rem]:col-span-full @max-[40rem]:pr-5">{identity}</div>
+      <div className="flex min-w-0 items-center gap-2.5 @max-[40rem]:col-span-full @max-[40rem]:pr-5">
+        <SessionAvatar session={s} name={name} />
+        <SessionIdentity session={s} name={name} />
+      </div>
       <div className="flex flex-col items-start gap-1 text-xs text-secondary">
         <SessionBadge state={s.session_state} />
         <span>平台 {labels[s.platform_state]}</span>
