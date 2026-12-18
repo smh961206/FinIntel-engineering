@@ -2539,6 +2539,13 @@ export interface components {
             ai_state: string;
             started_at: string | null;
             ended_at: string | null;
+            /**
+             * @description 当前运行的脱敏停录原因，历史未记录时为空
+             * @enum {string|null}
+             */
+            readonly recording_stop_reason?: "NETWORK" | "TIMEOUT" | "STREAM_ENDED" | "STATUS_STALE" | "AUTH_UNKNOWN" | "AUTH_BLOCKED" | "OFFLINE" | "TARGET_CHANGED" | "MANUAL" | "PERMISSION_DENIED" | "PRECHECK" | "STORAGE" | "FAILURE" | null;
+            /** @description 当前录制链已发起的自动重连次数 */
+            readonly reconnect_attempt?: number;
             /** @description 进流且租约有效时的短时显示估算，非最终时长。前端最多外推至已确认进度后 35 秒。 */
             readonly recording_estimate_ms?: number | null;
             /** @description 已登记视频累计时长加上当前未登记运行的已确认媒体进度，排除重连间隔。 */

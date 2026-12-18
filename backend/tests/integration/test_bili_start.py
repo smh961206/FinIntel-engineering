@@ -4,6 +4,7 @@ import asyncio
 import os
 import subprocess
 import tempfile
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,12 @@ from test_live_pipeline import synthetic
 
 from finintel.auth.bili_media import serve_media
 from finintel.auth.platform_credentials import ActiveCredential, PlatformCredentialStore
-from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, Verdict
+from finintel.auth.platform_sessions import (
+    IdentityAdapter,
+    PlatformSessions,
+    SessionBlocked,
+    Verdict,
+)
 from finintel.collection.live_sessions import observe_session
 from finintel.collection.rooms import Observation
 from finintel.db.models import (
@@ -33,9 +39,11 @@ from finintel.db.models import (
     ResourceRevision,
 )
 from finintel.db.session import Database, DatabaseSettings
+from finintel.live_read import session_query
+from finintel.live_read import sessions as read_sessions
 from finintel.recording.archive_check import check_reconnections
 from finintel.recording.bili_capture import capture_bili_fixture
-from finintel.recording.bili_trial import BiliTrial
+from finintel.recording.bili_trial import BiliTrial, flv_chunks
 from finintel.recording.lease import PgLeaseStore
 from finintel.recording.monitor import observe_bili_account
 from finintel.recording.playback import playback_index
@@ -284,8 +292,21 @@ async def _verify(
                             last_success_at=datetime.now(UTC),
                         )
                     )
+
+                async def interrupted(*args: Any, **kwargs: Any) -> AsyncIterator[bytes]:
+                    try:
+                        async for chunk in flv_chunks(*args, **kwargs):
+                            yield chunk
+                    except asyncio.IncompleteReadError:
+                        if direct == "limit" and adapter.calls == 1:
+                            raise SessionBlocked("UNKNOWN") from None
+                        if direct == "limit" and adapter.calls == 2:
+                            raise PreflightBlocked("STATUS_STALE") from None
+                        raise
+
                 with (
                     tempfile.TemporaryDirectory() as directory,
+                    patch("finintel.recording.bili_trial.flv_chunks", interrupted),
                     patch("finintel.auth.bili_media.relay", side_effect=relay) as direct_upstream,
                 ):
                     path = Path(directory) / "d.sock"
@@ -350,6 +371,23 @@ async def _verify(
                     assert records[0].state == "STOPPED"
                     if direct == "limit":
                         assert capture_live.restarts == 3
+                        assert [r.process_info["stop_reason"] for r in records] == [
+                            "AUTH_UNKNOWN",
+                            "STATUS_STALE",
+                            "STREAM_ENDED",
+                            "STREAM_ENDED",
+                        ]
+                        assert [r.process_info["reconnect_attempt"] for r in records] == [
+                            0,
+                            1,
+                            2,
+                            3,
+                        ]
+                        (view,) = await read_sessions(
+                            db, session_query().where(LiveSession.id == session_id)
+                        )
+                        assert view.reconnect_attempt == 3
+                        assert view.recording_stop_reason == "STREAM_ENDED"
                         assert all(r.state == "STOPPED" for r in records)
                         gaps = (
                             await db.scalars(

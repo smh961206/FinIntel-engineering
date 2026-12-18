@@ -6,8 +6,10 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from finintel.auth.bili_media import media_host, relay
+from finintel.auth.platform_sessions import SessionBlocked
 from finintel.config.models import RuntimeConfig
-from finintel.recording.bili_trial import flv_chunks
+from finintel.recording.bili_trial import flv_chunks, stop_reason
+from finintel.recording.preflight import PreflightBlocked
 
 
 @pytest.mark.parametrize(
@@ -182,3 +184,21 @@ def test_media_redirect(case: str) -> None:
                 assert b"Cookie:" not in sent
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    ("exc", "reason", "retry"),
+    [
+        (ConnectionResetError(), "NETWORK", True),
+        (TimeoutError(), "TIMEOUT", True),
+        (asyncio.IncompleteReadError(b"", 4), "STREAM_ENDED", True),
+        (PreflightBlocked("STATUS_STALE"), "STATUS_STALE", True),
+        (PreflightBlocked("TARGET_STALE"), "TARGET_CHANGED", False),
+        (PreflightBlocked("OFFLINE"), "OFFLINE", False),
+        (SessionBlocked("UNKNOWN"), "AUTH_UNKNOWN", True),
+        (SessionBlocked("EXPIRED"), "AUTH_BLOCKED", False),
+        (SessionBlocked("PERMISSION_DENIED"), "AUTH_BLOCKED", False),
+    ],
+)
+def test_safe_retry(exc: Exception, reason: str, retry: bool) -> None:
+    assert stop_reason(exc) == (reason, retry)

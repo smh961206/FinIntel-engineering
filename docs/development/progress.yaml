@@ -3750,6 +3750,15 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    recording_reconnect:
+      status: mock_only
+      scope: ADR-072，同场暂时核验异常和过期观测恢复，停录原因、重连次数及页面提醒。
+      evidence:
+        - 临时 PG17 上 scripts/test_m1_pipeline.sh 选择 bili、manual_stop、live_progress，23 项通过，54 项未选，退出 0。合成流以 UNKNOWN 和 STATUS_STALE 触发同场续录并验证上限。
+        - pytest -q tests/test_bili_trial.py tests/test_recording_read.py 通过 41 项，test_openapi_contract.py 通过 6 项。Ruff、mypy 与 OpenAPI 校验通过。
+        - pnpm api:check、lint、build、test --maxWorkers=1 退出 0，149 项通过。
+      next: 现有真实场次已另行续录。保持原进程，封存后切换采集端。新逻辑尚未真实断流验收。
+      rollback: 无迁移。保留已登记录像和缺口，仅无在途录制时回退采集端。
     bili_next_once:
       status: in_progress
       scope: 原房间预留已触发，本场首录收到 HTTP 302。授权本场复核后已部署 995b045，真实进流及首片解码通过。已取消下一场配置，付费关闭。待自然断流、下播及最终封存验收。

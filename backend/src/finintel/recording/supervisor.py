@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 from .capacity import reserve_capacity
 from .lease import LeaseConflict, LeaseStore, Ticket, Video
-from .rolling import RollingIndex, RollingPolicy, publish_manifest, sealed_digest
+from .rolling import RollingIndex, RollingPolicy, StoragePressure, publish_manifest, sealed_digest
 from .session import Gap, Session
 
 FeedGuard = Callable[[], Awaitable[None]]
@@ -239,10 +239,17 @@ class RecorderSupervisor:
                         ticket, {"error_code": "PERMISSION_DENIED"}, terminal="PERMISSION_REVIEW"
                     )
                 raise
-            except BaseException:
+            except BaseException as exc:
                 # 旧代失败不得覆盖已经接管的进程。
                 with suppress(LeaseConflict):
-                    await self.store.update(ticket, {}, terminal="FAILED")
+                    reason = (
+                        "STORAGE"
+                        if isinstance(exc, StoragePressure)
+                        else ("PRECHECK" if not folder.exists() else "FAILURE")
+                    )
+                    await self.store.update(
+                        ticket, {"stop_reason": reason} if trial else {}, terminal="FAILED"
+                    )
                 raise
             # 先在旧代租约下确认已封存清单摘要，事务失败时仅凭磁盘文件不得补登。
             await self.store.update(ticket, {"pending_final_sha256": manifest_hash})

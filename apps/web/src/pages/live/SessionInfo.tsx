@@ -1,3 +1,4 @@
+import { RecordingNotice } from "./RecordingNotice";
 import { useEffect, useState } from "react";
 import { ChevronRight, Timer, Radio, Cpu, Activity, Video } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
@@ -186,6 +187,9 @@ export function SessionInfo({
             </div>
           ))}
         </dl>
+        <div className="col-span-full empty:hidden">
+          <RecordingNotice session={s} detail />
+        </div>
       </div>
     );
   }
@@ -206,6 +210,7 @@ export function SessionInfo({
         <span className={cn("font-medium", recordingClass)}>
           {recording === "STOPPED" ? "录制已停止" : (labels[recording] ?? recording)}
         </span>
+        <RecordingNotice session={s} />
         {recorded && (
           <span className="tabular-nums text-secondary">
             <span className="sr-only">已录 </span>

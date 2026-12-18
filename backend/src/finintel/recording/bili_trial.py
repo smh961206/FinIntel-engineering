@@ -82,6 +82,25 @@ async def flv_chunks(
         yield tag + payload
 
 
+def stop_reason(exc: Exception) -> tuple[str, bool]:
+    """只有瞬时故障允许在封存后等待同一授权下的新 LIVE。"""
+    if isinstance(exc, SessionBlocked):
+        return ("AUTH_UNKNOWN", True) if str(exc) == "UNKNOWN" else ("AUTH_BLOCKED", False)
+    if isinstance(exc, PreflightBlocked):
+        if str(exc) == "STATUS_STALE":
+            return "STATUS_STALE", True
+        if str(exc) == "OFFLINE":
+            return "OFFLINE", False
+        return "TARGET_CHANGED", False
+    if isinstance(exc, TimeoutError):
+        return "TIMEOUT", True
+    if isinstance(exc, asyncio.IncompleteReadError):
+        return "STREAM_ENDED", True
+    if isinstance(exc, ConnectionError):
+        return "NETWORK", True
+    return "FAILURE", False
+
+
 class BiliTrial:
     def __init__(
         self,
@@ -185,19 +204,24 @@ class BiliTrial:
                         MonitorCursor.account_id == a.id, MonitorCursor.kind == "live"
                     )
                 )
+                if cursor and cursor.state == "OFFLINE":
+                    raise PreflightBlocked("OFFLINE")
                 if (
                     not cursor
                     or cursor.cursor_data.get("session_id") != str(session_id)
-                    or cursor.state == "OFFLINE"
+                    or cursor.cursor_data.get("revision") != binding.revision
                     or cursor.cursor_data.get("reason") in ("AUTH", "BINDING", "VERIFY", "PAUSED")
-                    or not cursor.last_success_at
-                    or datetime.now(UTC) - cursor.last_success_at > timedelta(seconds=75)
                 ):
-                    raise PreflightBlocked("STATUS_UNAVAILABLE")
+                    raise PreflightBlocked("TARGET_STALE")
+                if not cursor.last_success_at or datetime.now(
+                    UTC
+                ) - cursor.last_success_at > timedelta(seconds=75):
+                    raise PreflightBlocked("STATUS_STALE")
 
         async def prepare(active: Ticket) -> FeedGuard:
             nonlocal writer, reader, ticket
             ticket = active
+            await store.update(ticket, {"reconnect_attempt": self.restarts})
             async with asyncio.timeout(23):
 
                 async def refresh(state: bytes) -> dict[str, object]:
@@ -228,14 +252,26 @@ class BiliTrial:
                         reader, ongoing if continuous else guard, continuous=continuous
                     ):
                         yield piece
-            except (asyncio.IncompleteReadError, ConnectionError, TimeoutError):
+            except (
+                asyncio.IncompleteReadError,
+                ConnectionError,
+                TimeoutError,
+                SessionBlocked,
+                PreflightBlocked,
+            ) as exc:
                 if not continuous:
                     raise
-                self.disconnected_at = datetime.now(UTC)
-                disconnected = True
-            except (SessionBlocked, PreflightBlocked):
-                if not continuous:
-                    raise
+                reason, retryable = stop_reason(exc)
+                disconnected = retryable and self.restarts < MAX_RECONNECTS
+                if disconnected:
+                    self.disconnected_at = datetime.now(UTC)
+                log.warning(
+                    "持续录制中断 reason=%s attempt=%d retry=%s",
+                    reason,
+                    self.restarts,
+                    disconnected,
+                )
+                await store.update(ticket, {"stop_reason": reason})
             finally:
                 if writer:
                     writer.close()
@@ -251,8 +287,10 @@ class BiliTrial:
             identity = (binding, lease.credential_id, lease.digest)
             if self.continuous:
                 if self.original is not None and identity != self.original:
+                    log.warning("取消续录 reason=TARGET_CHANGED attempt=%d", self.restarts)
                     return
                 if self.disconnected_at and now - self.disconnected_at > timedelta(minutes=5):
+                    log.warning("取消续录 reason=WINDOW_EXPIRED attempt=%d", self.restarts)
                     return
                 if not await self._live(binding):
                     # 旧回调或尚无断流后的新观测。不消耗录制机会，也不发起取流。

@@ -102,6 +102,25 @@ class SessionView(BaseModel):
     started_at: AwareDatetime | None
     ended_at: AwareDatetime | None
     recorded_ms: int = Field(ge=0)
+    recording_stop_reason: (
+        Literal[
+            "NETWORK",
+            "TIMEOUT",
+            "STREAM_ENDED",
+            "STATUS_STALE",
+            "AUTH_UNKNOWN",
+            "AUTH_BLOCKED",
+            "OFFLINE",
+            "TARGET_CHANGED",
+            "MANUAL",
+            "PERMISSION_DENIED",
+            "PRECHECK",
+            "STORAGE",
+            "FAILURE",
+        ]
+        | None
+    ) = None
+    reconnect_attempt: int = Field(default=0, ge=0, le=3)
     recording_estimate_ms: int | None = Field(default=None, ge=0)
     lag_ms: int | None = None
     revision: int = Field(ge=0)
@@ -117,6 +136,9 @@ def session_query() -> Select[*tuple[Any, ...]]:
     latest = (
         select(
             RecordingRun.state,
+            RecordingRun.process_info["stop_reason"].astext.label("stop_reason"),
+            RecordingRun.process_info["manual_stop"].astext.label("manual_stop"),
+            RecordingRun.process_info["reconnect_attempt"].astext.label("attempt"),
             RecordingRun.started_at,
             RecordingRun.ended_at,
             RecordingRun.process_info["start_ms"].astext.label("origin"),
@@ -171,6 +193,33 @@ def session_query() -> Select[*tuple[Any, ...]]:
             LiveSession.platform_state,
             LiveSession.state.label("session_state"),
             func.coalesce(latest.c.state, NOT_RECORDED).label("recording_state"),
+            case(
+                (latest.c.manual_stop == "true", "MANUAL"),
+                (latest.c.state == "PERMISSION_REVIEW", "PERMISSION_DENIED"),
+                (
+                    latest.c.stop_reason.in_(
+                        (
+                            "NETWORK",
+                            "TIMEOUT",
+                            "STREAM_ENDED",
+                            "STATUS_STALE",
+                            "AUTH_UNKNOWN",
+                            "AUTH_BLOCKED",
+                            "OFFLINE",
+                            "TARGET_CHANGED",
+                            "MANUAL",
+                            "PERMISSION_DENIED",
+                            "PRECHECK",
+                            "STORAGE",
+                            "FAILURE",
+                        )
+                    ),
+                    latest.c.stop_reason,
+                ),
+            ).label("recording_stop_reason"),
+            case((latest.c.attempt.in_(("1", "2", "3")), latest.c.attempt), else_="0").label(
+                "reconnect_attempt"
+            ),
             latest.c.started_at.label("run_started"),
             latest.c.ended_at.label("run_ended"),
             latest.c.origin,

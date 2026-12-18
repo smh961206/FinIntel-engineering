@@ -476,7 +476,7 @@ async def _progress() -> None:
     try:
         creator, _, sid = await create_live(database)
         async with database.session() as db:
-            now = datetime.now(UTC)
+            now = (await db.execute(select(func.statement_timestamp()))).scalar_one()
             run = RecordingRun(
                 session_id=sid,
                 run_no=1,
