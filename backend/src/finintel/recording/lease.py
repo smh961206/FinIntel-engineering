@@ -386,6 +386,8 @@ class PgLeaseStore:
                 )
                 if platform == "bilibili":
                     info["retry_policy"] = "bili_incident_v1"
+                elif platform == "douyin":
+                    info["retry_policy"] = "douyin_enter_v1"
             if self.resume:
                 last = await db.scalar(
                     select(RecordingRun)

@@ -15,6 +15,7 @@ from test_bili_start import _flv
 from finintel.auth.bili_media import serve_media
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, Verdict
+from finintel.auth.poll_errors import EnterUnavailable
 from finintel.collection.live_sessions import notify_session, observe_session
 from finintel.collection.rooms import Observation
 from finintel.db.models import (
@@ -109,7 +110,20 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "fault", ["network", "not_found", "redirect", "denied", "limit", "orphan", "orphan_network"]
+    "fault",
+    [
+        "enter",
+        "enter_limit",
+        "enter_rejected",
+        "orphan_enter",
+        "network",
+        "not_found",
+        "redirect",
+        "denied",
+        "limit",
+        "orphan",
+        "orphan_network",
+    ],
 )
 def test_douyin_record_recovery(tmp_path: Path, fault: str) -> None:
     asyncio.run(verify(tmp_path.resolve(), "douyin", False, fault.startswith("orphan"), fault))
@@ -311,6 +325,16 @@ async def verify(
                             },
                         }
                     if fault and n == 1:
+                        if fault.startswith("enter") or fault == "orphan_enter":
+                            temporary = EnterUnavailable("ENTER_NOT_SENT")
+                            if fault == "enter_limit":
+                                read.side_effect = temporary
+                            elif fault == "enter_rejected":
+                                read.side_effect = EnterUnavailable("ENTER_MISMATCH")
+                            elif fault == "orphan_enter":
+                                read.side_effect = [read.return_value, temporary, read.return_value]
+                            else:
+                                read.side_effect = [temporary, read.return_value]
 
                         async def observe_again(session_id: UUID = session_id) -> None:
                             async with database.session_factory.begin() as db:
@@ -390,11 +414,12 @@ async def verify(
                                 )
                             return
                         backup.assert_not_awaited()
-                        assert relay.await_count == 1
+                        assert relay.await_count == (0 if fault.startswith("enter") else 1)
                         for _ in range(
                             5
-                            if fault in ("limit", "redirect", "denied")
-                            else (2 if fault == "orphan_network" else 1)
+                            if fault
+                            in ("limit", "redirect", "denied", "enter_limit", "enter_rejected")
+                            else (2 if fault in ("orphan_network", "orphan_enter") else 1)
                         ):
                             if fault == "review":
                                 # 用旧版的四次无媒体预检失败复现现场，保留原始历史和代次。
@@ -458,12 +483,29 @@ async def verify(
                                 )
                             ).all()
                             expected = {
+                                "enter_limit": 4,
+                                "enter_rejected": 1,
+                                "orphan_enter": 3,
                                 "limit": 4,
                                 "orphan_network": 3,
                                 "redirect": 1,
                                 "denied": 1,
                             }.get(fault, 2)
-                            assert relay.await_count == read.await_count == expected
+                            assert read.await_count == expected
+                            if fault.startswith("enter") or fault == "orphan_enter":
+                                assert relay.await_count == {"enter": 1, "orphan_enter": 2}.get(
+                                    fault, 0
+                                )
+                                for failed in history:
+                                    if failed.state == "FAILED":
+                                        assert "media_requested" not in failed.process_info
+                                        assert failed.process_info["douyin_enter_failure"] == (
+                                            "ENTER_MISMATCH"
+                                            if fault == "enter_rejected"
+                                            else "ENTER_NOT_SENT"
+                                        )
+                            else:
+                                assert relay.await_count == expected
                             assert len(history) == (5 if fault == "review" else expected)
                             assert [r.process_info["reconnect_attempt"] for r in history] == (
                                 [0, 1, 2, 3, 0] if fault == "review" else list(range(expected))
@@ -486,7 +528,7 @@ async def verify(
                                 )
                             elif fault == "denied":
                                 assert history[0].state == "PERMISSION_REVIEW"
-                            elif fault == "limit":
+                            elif fault in ("limit", "enter_limit", "enter_rejected"):
                                 assert all(r.state == "FAILED" for r in history)
                             else:
                                 assert history[-1].state == "STOPPED"

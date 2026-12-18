@@ -8,6 +8,7 @@ from uuid import UUID
 
 from finintel.auth.bili_media import MAX_RECONNECTS
 from finintel.auth.platform_sessions import SessionLease
+from finintel.auth.poll_errors import ENTER_RETRY
 from finintel.db.models import LiveSession, PlatformAccount, RecordingRun
 
 
@@ -69,17 +70,49 @@ def stable_bili_run(run: RecordingRun) -> bool:
     return end - start >= 300_000
 
 
+def retryable_enter(run: RecordingRun) -> bool:
+    """只有新版抖音授权页的明确临时故障可以在没有媒体请求时重试。"""
+    info = run.process_info
+    failure = info.get("douyin_enter_failure")
+    return (
+        run.state == "FAILED"
+        and info.get("retry_policy") == "douyin_enter_v1"
+        and info.get("stop_reason") == "PRECHECK"
+        and isinstance(failure, str)
+        and failure in ENTER_RETRY
+        and not any(
+            k in info
+            for k in (
+                "media_requested",
+                "media_failure",
+                "media_source",
+                "media_attempts",
+                "media_started",
+                "pid",
+                "manifest",
+                "pending_final_sha256",
+                "audio_batches",
+                "manual_stop",
+                "error_code",
+                "last_end_ms",
+            )
+        )
+    )
+
+
 def automatic_retry(
     run: RecordingRun, identity: str, now: datetime, *, reviewed_redirect: UUID | None = None
 ) -> AutoRetry | None:
     info = run.process_info
+    enter = retryable_enter(run)
     attempt = info.get("reconnect_attempt")
     if (
         not run.ended_at
         or info.get("auto_identity") != identity
         or info.get("synthetic") is not False
         or info.get("continuous") is not True
-        or info.get("media_requested") is not True
+        or (not enter and info.get("media_requested") is not True)
+        or ("douyin_enter_failure" in info and not enter)
         or info.get("manual_stop")
         or info.get("error_code")
         or type(attempt) is not int
@@ -119,7 +152,7 @@ def automatic_retry(
     since = run.ended_at
     try:
         if run.state == "FAILED" and reason == "PRECHECK":
-            if info.get("media_failure") != "NETWORK" or any(
+            if (not enter and info.get("media_failure") != "NETWORK") or any(
                 k in info for k in ("pid", "media_started", "manifest", "pending_final_sha256")
             ):
                 return None

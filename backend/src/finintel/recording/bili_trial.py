@@ -21,7 +21,7 @@ from finintel.auth.bili_media import (
 )
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
-from finintel.auth.poll_errors import Limited, VerificationStopped
+from finintel.auth.poll_errors import EnterUnavailable, Limited, VerificationStopped
 from finintel.collection.rooms import Observation
 from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
@@ -267,11 +267,33 @@ class BiliTrial:
 
                 return await self.sessions.request(self.platform, lease, refresh, guard=guard)
 
-            payload = await fetch(self.read)
             if self.platform == "douyin":
                 assert self.provider_room_id
-                yield "DOUYIN", douyin_flv(payload, a.external_uid, self.provider_room_id, room)
+                # 页面加载可能跨过一次录制租约。等待时只复核和续租，不发布媒体进度。
+                request = asyncio.create_task(fetch(self.read))
+                try:
+                    while not request.done():
+                        done, _ = await asyncio.wait({request}, timeout=8)
+                        if not done:
+                            await guard()
+                            await store.update(ticket, {})
+                    payload = await request
+                except EnterUnavailable as exc:
+                    await store.update(ticket, {"douyin_enter_failure": exc.reason})
+                    raise PreflightBlocked(exc.reason) from None
+                finally:
+                    if not request.done():
+                        request.cancel()
+                        await asyncio.gather(request, return_exceptions=True)
+                await guard()
+                yield (
+                    "DOUYIN",
+                    douyin_flv(
+                        payload, a.external_uid, self.provider_room_id, room, attempt=self.restarts
+                    ),
+                )
                 return
+            payload = await fetch(self.read)
 
             async def alternate() -> dict[str, object]:
                 assert self.backup
@@ -295,7 +317,7 @@ class BiliTrial:
             failure = "FLV_UNAVAILABLE"
             count = 0
             try:
-                async with asyncio.timeout(23):
+                async with asyncio.timeout(55 if self.platform == "douyin" else 23):
                     async for source, url in routes():
                         await guard()
                         count += 1

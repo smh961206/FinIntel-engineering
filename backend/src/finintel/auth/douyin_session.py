@@ -11,13 +11,14 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.async_api import Browser, BrowserContext, Error, Response, Route, StorageState
+from playwright.async_api import TimeoutError as BrowserTimeout
 
 from finintel.auth.douyin_scan import LOGIN, DouyinScan
 from finintel.auth.egress import allowed, avatar_url
 from finintel.auth.gateway import Request, exchange
 from finintel.auth.handoff import BusinessVerification, ManualSession, Rejected
 from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, douyin_guard
-from finintel.auth.poll_errors import Limited, VerificationStopped
+from finintel.auth.poll_errors import EnterUnavailable, Limited, VerificationStopped
 from finintel.auth.scan_network import browser_proxy
 
 type Document = dict[str, object]
@@ -37,6 +38,23 @@ def douyin_state(state: bytes) -> bytes:
         raise OSError("缺少抖音登录状态")
     origins = [entry for entry in saved["origins"] if entry["origin"] == LOGIN.rstrip("/")]
     return json.dumps({"cookies": cookies, "origins": origins}, separators=(",", ":")).encode()
+
+
+def _room_asset(url: str, kind: str) -> bool:
+    if not url.startswith("https://"):
+        return False
+    parts = urlsplit(url)
+    path = parts.path.lower()
+    if path.endswith((".flv", ".m3u8", ".ts", ".m4s", ".mp4", ".mpd", ".aac", ".webm")):
+        return False
+    if kind in ("script", "stylesheet", "font", "image"):
+        return True
+    # 播放页会通过 fetch 预加载静态模块，不能只按 script 类型识别。
+    return (
+        kind in ("fetch", "xhr", "other")
+        and (parts.netloc == "live.douyin.com" or parts.netloc.endswith(".douyinstatic.com"))
+        and path.endswith((".js", ".mjs", ".wasm", ".css", ".json"))
+    )
 
 
 class Profile:
@@ -239,45 +257,68 @@ class DouyinSession:
         observer = DouyinScan(page, lambda _: None, native=True, read_url=url)
         results: list[Response] = []
 
+        enter = endpoint == ENTER
+        sent = False
+        rejected = False
+        ready_at: float | None = None
+
+        def ready(_: object) -> None:
+            nonlocal ready_at
+            ready_at = asyncio.get_running_loop().time()
+
         def receive(response: Response) -> None:
+            nonlocal rejected
+            if (response.url.split("?")[0] if endpoint else response.url) != (endpoint or url):
+                return
             if (
-                (response.url.split("?")[0] == endpoint if endpoint else response.url == url)
-                and (
-                    endpoint != ENTER
-                    or parse_qs(urlsplit(response.url).query, keep_blank_values=True).get("web_rid")
-                    == [url.rsplit("/", 1)[1]]
-                )
-                and response.request.method == "GET"
-                and response.frame == page.main_frame
-                and not response.from_service_worker
-                and not response.request.redirected_from
-                and (
-                    response.status in (401, 429)
-                    or response.headers.get("content-type", "").split(";")[0].strip().lower()
-                    == "application/json"
-                    or response.headers.get("x-vc-bdturing-parameters")
+                response.request.method != "GET"
+                or response.from_service_worker
+                or response.frame != page.main_frame
+                or response.request.redirected_from
+                or (
+                    enter
+                    and parse_qs(urlsplit(response.url).query, keep_blank_values=True).get(
+                        "web_rid"
+                    )
+                    != [url.rsplit("/", 1)[1]]
                 )
             ):
-                results[:] = [response]
-
-        if endpoint == ENTER:
-            # 播放器不得另开上游。只接收官网页面的房间响应。
-            async def restrict(route: Route) -> None:
-                req = route.request
-                if req.method == "GET" and (
-                    req.url == url
-                    or req.url.split("?")[0] == ENTER
-                    or (
-                        req.resource_type in ("script", "stylesheet", "font", "image")
-                        and req.url.startswith("https://")
-                        and not urlsplit(req.url)
-                        .path.lower()
-                        .endswith((".flv", ".m3u8", ".ts", ".m4s", ".mp4"))
+                rejected = True
+                return
+            mime = response.headers.get("content-type", "").split(";")[0].strip().lower()
+            if (
+                response.status in (401, 429)
+                or response.headers.get("x-vc-bdturing-parameters")
+                or mime == "application/json"
+                or (
+                    enter
+                    and (
+                        response.status >= 400
+                        or (mime.startswith("application/") and mime.endswith("+json"))
                     )
-                ):
-                    await route.continue_()
-                else:
-                    await route.abort()
+                )
+            ):
+                if enter and results:
+                    return
+                results[:] = [response]
+            else:
+                rejected = True
+
+        if enter:
+            page.on("domcontentloaded", ready)
+
+            async def restrict(route: Route) -> None:
+                nonlocal sent
+                req = route.request
+                if req.method == "GET":
+                    if req.url.split("?")[0] == ENTER:
+                        sent = True
+                        await route.fallback()
+                        return
+                    if req.url == url or _room_asset(req.url, req.resource_type):
+                        await route.fallback()
+                        return
+                await route.abort()
 
             await page.route("**/*", restrict)
         page.on("response", receive)
@@ -287,6 +328,10 @@ class DouyinSession:
         try:
             try:
                 first = await page.goto(url, wait_until="commit")
+            except BrowserTimeout:
+                if enter and allow_home and not results and not rejected and not observer.invalid:
+                    raise EnterUnavailable("ENTER_NAV_TIMEOUT") from None
+                raise
             except Error:
                 # Chromium 对空正文的错误页可能在收到响应头后中止导航。
                 if (
@@ -300,8 +345,21 @@ class DouyinSession:
                 raise
             if first and first.status == 429:
                 raise Limited(first.headers.get("retry-after"))
-            deadline = loop.time() + 15
+            if enter and first and first.headers.get("x-vc-bdturing-parameters"):
+                blocked = True
+            if enter and first and first.status >= 400 and not blocked:
+                if first.status == 401:
+                    raise Unauthorized
+                raise EnterUnavailable(
+                    "ENTER_SERVER_ERROR"
+                    if allow_home and first.status in (502, 503, 504)
+                    else "ENTER_REJECTED"
+                )
+            # 保留提前收到的响应。页面就绪后给足 20 秒，慢资源不能无限延后截止点。
+            deadline = loop.time() + (26 if enter else 15)
             while loop.time() < deadline:
+                if enter and not resumed and ready_at is not None:
+                    deadline = min(deadline, ready_at + 20)
                 observer.check_page()
                 if not observer.pending and await observer.challenge_target():
                     if resumed or not allow_home:
@@ -322,19 +380,45 @@ class DouyinSession:
                         continue
                     if current.status == 401:
                         raise Unauthorized
-                    payload = await current.json()
+                    if (
+                        enter
+                        and not blocked
+                        and not resumed
+                        and allow_home
+                        and not rejected
+                        and current.status in (502, 503, 504)
+                    ):
+                        raise EnterUnavailable("ENTER_SERVER_ERROR")
+                    if (
+                        enter
+                        and current.status >= 400
+                        and not current.headers.get("content-type", "")
+                        .lower()
+                        .startswith("application/json")
+                    ):
+                        raise EnterUnavailable("ENTER_REJECTED")
+                    try:
+                        payload = await current.json()
+                    except (Error, ValueError):
+                        if enter:
+                            raise EnterUnavailable("ENTER_INVALID") from None
+                        raise
                     observer.check_page()
                     if observer.pending or await observer.challenge_target():
                         continue
                     if not isinstance(payload, dict):
+                        if enter:
+                            raise EnterUnavailable("ENTER_INVALID")
                         raise OSError("抖音响应格式不符")
                     if verification_required(payload):
                         # 官网可能先返回接口提示，随后再挂载验证控件。
                         blocked = True
                         deadline = min(deadline, loop.time() + 3)
-                    elif current.status == 200:
+                    elif current.status == 200 or (enter and 200 <= current.status < 300):
                         return payload
                     else:
+                        if enter:
+                            raise EnterUnavailable("ENTER_REJECTED")
                         raise OSError("抖音业务请求失败")
                 await asyncio.sleep(0.15)
         finally:
@@ -346,6 +430,10 @@ class DouyinSession:
             await self._check(epoch)
             await self._official_challenge(ctx)
         elif not resumed:
+            if enter:
+                if rejected or not allow_home:
+                    raise EnterUnavailable("ENTER_MISMATCH")
+                raise EnterUnavailable("ENTER_NO_RESPONSE" if sent else "ENTER_NOT_SENT")
             raise OSError("抖音未返回预期的业务响应")
         return None
 

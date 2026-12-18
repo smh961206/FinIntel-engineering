@@ -20,3 +20,22 @@ class Limited(OSError):
                     self.delay = (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds()
             except (TypeError, ValueError, OverflowError):
                 pass
+
+
+class EnterUnavailable(OSError):
+    """仅用于已绑定的抖音直播页，异常消息不包含平台数据。"""
+
+    def __init__(self, reason: str):
+        if reason not in ENTER_RETRY and reason not in (
+            "ENTER_REJECTED",
+            "ENTER_INVALID",
+            "ENTER_MISMATCH",
+        ):
+            raise ValueError("未定义的直播页诊断分类")
+        self.reason = reason
+        super().__init__(reason)
+
+
+ENTER_RETRY = frozenset(
+    {"ENTER_NAV_TIMEOUT", "ENTER_NOT_SENT", "ENTER_NO_RESPONSE", "ENTER_SERVER_ERROR"}
+)

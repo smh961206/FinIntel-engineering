@@ -288,3 +288,93 @@ def test_bili_reconnect_counts_consecutive_faults_only() -> None:
     retry = automatic_retry(run, "fixture", now)
     assert retry
     assert retry.attempt == 2
+
+
+@pytest.mark.parametrize("key", ["pull_datas", "live_core_sdk_data"])
+def test_douyin_nested_flv(key: str) -> None:
+    import json
+
+    url = "https://pull-flv-x.douyincdn.com/live/test.flv?fixture=1"
+    core = {"data": {"origin": {"main": {"flv": url}}}}
+    stream: dict[str, Any] = {key: {"pull_data": {"stream_data": json.dumps(core)}}}
+    room = {"status": 2, "owner": {"sec_uid": "fixture"}, "id_str": "789", "stream_url": stream}
+    payload: dict[str, object] = {"status_code": 0, "data": {"data": [room]}}
+    assert douyin_flv(payload, "fixture", "789", "123") == url
+    stream[key]["pull_data"]["stream_data"] = json.dumps(
+        {"data": {"origin": {"main": {"flv": url, "drm": True}}}}
+    )
+    with pytest.raises(PreflightBlocked):
+        douyin_flv(payload, "fixture", "789", "123")
+    stream[key]["pull_data"]["stream_data"] = json.dumps(core)
+    stream["is_paid"] = True
+    with pytest.raises(PreflightBlocked):
+        douyin_flv(payload, "fixture", "789", "123")
+
+
+def test_douyin_rotates_only_verified_candidates() -> None:
+    host = "https://pull-flv-x.douyincdn.com/live/"
+    first = host + "a.flv?fixture=1"
+    second = host + "b.flv?fixture=2"
+    room = {
+        "status": 2,
+        "id_str": "789",
+        "owner": {"sec_uid": "fixture"},
+        "stream_url": {
+            "flv_pull_url": {"SD1": first, "SD2": first, "HD1": host + "c.flv?expires=1000000000"},
+            "live_core_sdk_data": {
+                "pull_data": {"stream_data": {"data": {"origin": {"main": {"flv": second}}}}}
+            },
+        },
+    }
+    payload: dict[str, object] = {"status_code": 0, "data": {"data": [room]}}
+    assert [douyin_flv(payload, "fixture", "789", "123", attempt=i) for i in range(4)] == [
+        first,
+        second,
+        first,
+        second,
+    ]
+
+
+def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from finintel.auth.poll_errors import ENTER_RETRY
+    from finintel.db.models import RecordingRun
+    from finintel.recording.retry import automatic_retry
+
+    now = datetime.now(UTC)
+    run = RecordingRun(id=uuid4(), run_no=1, state="FAILED", ended_at=now)
+    base = {
+        "auto_identity": "fixture",
+        "continuous": True,
+        "synthetic": False,
+        "retry_policy": "douyin_enter_v1",
+        "stop_reason": "PRECHECK",
+        "reconnect_attempt": 0,
+        "douyin_enter_failure": "ENTER_NO_RESPONSE",
+    }
+    for code in ENTER_RETRY:
+        run.process_info = {**base, "douyin_enter_failure": code}
+        retry = automatic_retry(run, "fixture", now)
+        assert retry
+        assert retry.anchor is None
+        assert retry.attempt == 1
+        assert automatic_retry(run, "changed", now) is None
+        assert automatic_retry(run, "fixture", now + timedelta(seconds=301)) is None
+    for change in (
+        {"douyin_enter_failure": None},
+        {"douyin_enter_failure": "ENTER_INVALID"},
+        {"douyin_enter_failure": "ENTER_REJECTED"},
+        {"retry_policy": "bili_incident_v1"},
+        {"retry_policy": None},
+        {"media_failure": "LIMITED"},
+        {"media_requested": True},
+        {"error_code": "PERMISSION_DENIED"},
+        {"manual_stop": True},
+        {"pid": 1},
+        {"media_started": True},
+        {"reconnect_attempt": 3},
+        {"last_end_ms": 2000},
+    ):
+        run.process_info = {**base, **change}
+        assert automatic_retry(run, "fixture", now) is None

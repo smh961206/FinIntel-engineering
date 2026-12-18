@@ -21,6 +21,12 @@
 - 临时库使用模拟授权、合成 FLV、真实套接字及 FFmpeg。覆盖两场自动开录、分片、封存、下播事件和派生回放，以及 503、404、拒绝跳转、权限拒绝、重试封顶、进程异常、孤儿接管及其后网络故障。第二场在独立临时目录损坏一个样本，确认验收失败。未修改任何历史媒体。抖音实播、真实 CDN 与自然触发本人验证仍待验收。
 - 在 backend 运行 `.venv/bin/pytest -q tests/test_{bili*,config,auto_capture,recording*,tail*,archive_check,live_maintenance,room_binding}.py --tb=short`，首次沙箱禁止 Unix 套接字，按权限重跑最终 330 项通过，退出 0。Starlette TestClient 存在既有弃用警告。对本轮六个 Python 文件执行 `.venv/bin/ruff check`、`.venv/bin/ruff format --check` 和 `PYTHONPATH=tests/integration MYPYPATH=tests/integration .venv/bin/mypy`，均退出 0。
 
+### 2026-12-19 抖音真实开播首测
+
+- 上海时间 00:37:00 和 00:37:34 监控识别 LIVE 并自动建场。00:38:05 检测 OFFLINE，00:38:41 恢复 LIVE，同一场从 ACTIVE 进入 SUSPECT_END 后回到 ACTIVE。授权仍为 VALID。
+- 截至 00:39:12，使用观察容器的只读事务复核会话、录制运行和租约。唯一一次运行耗时 15.576 秒，FAILED / PRECHECK。采集器脱敏日志为 OSError，未标记媒体请求，无 FFmpeg 进程标记、有效租约和可播放录像。Chrome 实查详情提示「直播中但未录制，录制启动检查未通过」和「暂无可播放的本地视频」。AT-001 本次未通过，未验证直播播放、计时、回看或 AT-018 本人验证恢复。
+- 运行容器的抖音会话、取流和重试代码摘要与仓库一致。耗时符合授权直播页等待 web/enter 的 15 秒窗口，现有证据不能区分导航超时、请求未发出或响应不符合条件。未进入媒体请求阶段，同场未触发媒体网络重试。下一步应在授权会话内区分各阶段并记录脱敏失败分类，不记录请求地址、签名、凭据或响应正文。
+
 ## 一次性关场验收
 
 独立的 `deploy/recording-acceptance.compose.yaml` 使用只读源码快照、媒体目录和应用数据库凭据引用，只连接内部数据库网络。无开放端口、平台凭据、采集套接字或模型配置。查询事务只读，每个容器最多 1 个数据库连接、0.75 核和 640 MiB，派生文件在独立 tmpfs。部署前核验镜像、源文件和 Compose 摘要、网络 internal 及挂载模式。
@@ -57,3 +63,18 @@
 - 在 backend 执行 `PYTHONPATH=../apps/web/scripts uv run --offline --isolated --frozen --extra browser python -B /private/tmp/finintel-clock.u7wnKq/verify.py` 退出 0。临时脚本以沙箱 Chrome 和拦截的合成响应加载新构建，初值 198000 毫秒，第 5 秒确认值从 183000 跳到 212999，约 10 秒估值不变，随后恢复。6 次详情采样，前台 03:18～03:43 无漏秒，间隔 899～1058 毫秒，停录回到登记值 03:41。新计时待下次真实开播复核。
 - 仅新增带哈希的资源并原子替换 Web 入口。本机 HTTP 检查入口、主包 index-Cb4SmI3y.js、HLS 和样式均返回 200，与构建逐字节一致。发布后 Chrome 新页复核本场已结束、已录和回放总长均为 00:18:41。回退可用临时目录中的 previous.html 原子恢复旧入口（index-DyciJ1Jb.js），保留两版资源。无迁移、服务重启或媒体修改。
 - 本次发布前后 API 容器健康检查均异常，缺少 db_app 挂载文件。已登录页面可用，采集器正常，72 小时观察仍在运行。未改动凭据，须在服务重启前另行处理。
+
+### ADR-085 抖音首录与恢复回归
+
+- 首场最终 CLOSED，独立验收 NO_PLAYABLE_VIDEO，退出 1，录像数 0。旧版读取两种嵌套 FLV 的新增样本均以 FLV_UNAVAILABLE 失败。现场没有媒体请求，不能把样本问题认定为首场唯一原因。
+- 2026-12-19 在 backend 的锁定离线环境运行 `uv run --offline --frozen --isolated --extra browser python -B -m pytest -q tests --ignore=tests/integration --tb=short`，555 项通过，已有 Starlette TestClient 弃用警告。变更的 10 个 Python 文件 Ruff、mypy 通过。最初普通虚拟环境缺 Playwright 类型，切换到 browser 依赖组并修正页面事件回调类型。
+- 根目录 `bash scripts/test_m1_pipeline.sh` 退出 0，临时 PG17、合成平台和真实 FFmpeg 共 111 项通过，覆盖 B 站、抖音、同一 LIVE 不重试、后续观测恢复、预检四次封顶、错房拒绝、孤儿接管后再遇预检失败与缺口保留。
+- backend 中用上述 uv 环境运行 `python -B ../scripts/m102_douyin_enter.py` 和 `PYTHONPATH=tests python ../scripts/m101_native_browser.py`，均退出 0。断网沙箱 Chrome 覆盖静态模块加载后 15.5 秒返回、无请求、无响应、错房、无效 JSON、403、429、503，并验证媒体和 POST 均未放行。原授权、本人验证交接与重定向联测通过。未人为触发平台验证，真实录制仍待开播。
+
+### 2026-12-19 部署与回退核对
+
+- 仅替换采集器线上源码中 auth/douyin_session.py、auth/poll_errors.py 与 recording 下的 douyin.py、bili_trial.py、retry.py、lease.py，目录 `data/releases/douyin085-dDrWCj/collector-src`。通过独立 Git 树与发布目录双向校验这六个文件的 SHA-256。关场核验另用包含新 archive_check.py 的独立只读源码。没有修改公开接口或迁移数据库。
+- Compose config、一次性 collector 镜像预检通过，校验原镜像、数据库 m101_0004、82 张表、恢复标记和模拟取流。首次更新前无直播、录制、有效录制租约或待操作扫码。00:52:45 采集器就绪。并行持久化迁移期间，发现 API/Worker 已切换目录而采集器仍指向先前临时目录。两处各 2370 文件，总计各 9711366822 字节，期间未录制。未移动或删除媒体。
+- 按本机 persistence-jVum5h 的 persist.env 和 stack.yaml（保留新版采集器源码、持久数据和凭据）复查，确认无活动直播、录制、租约和扫码，执行 `docker compose ... up -d --no-deps --no-build --pull never --wait --wait-timeout 95 collector`。本次发布仅切换采集器。最终 `config --format json | backend/.venv/bin/python scripts/check_local_mounts.py --running`、`python -m finintel.healthcheck --role collector --auth-channel` 退出 0。七项服务健康，确认采集器与 API 共用 data/finintel-demo/media，auto_record 开，付费关。回退使用同一持久化配置仅覆盖采集器 /app/src 为 review083final-jp0uwa1k/collector-src，在业务空闲时重新执行相同检查。
+- 迁移后旧 72 小时观察不连续，新观察从 00:51:37 起算。切换时抖音授权曾为 UNKNOWN，00:54:37 观察到 1 路超时。00:55:08 与 00:55:39 抖音轮询均成功 OFFLINE，00:55:37 超时数归零。两平台凭据 VALID，唯一开启的直播监控仍为申明辉抖音，未切换平台。B 站离线回归通过，未新增真实 B 站场次。
+- 新的独立只读验收容器 finintel-m102-douyin-085 仅等待 00:55 后申明辉抖音首场，沿用 deploy/recording-acceptance.compose.yaml 的隔离、资源和凭据约束。启动后 WAITING，关场后用 `docker logs --tail 6 finintel-m102-douyin-085` 核对。不能将就绪或离线测试计为真实录制通过。

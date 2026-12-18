@@ -28,7 +28,7 @@ from finintel.db.session import Database
 from finintel.recording.lease import Video
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
 from finintel.recording.reconcile import verify_prefix
-from finintel.recording.retry import automatic_retry, stable_bili_run
+from finintel.recording.retry import automatic_retry, retryable_enter, stable_bili_run
 from finintel.recording.tail import _final, verify_tail
 from finintel.runtime.models import EventTopic, LivePayload
 
@@ -324,7 +324,10 @@ async def audit(
         for failed in (r for r in runs if r.state == "FAILED" and r.run_no > sealed[0].run_no):
             if (
                 failed.process_info.get("stop_reason") != "PRECHECK"
-                or failed.process_info.get("media_requested") is not True
+                or (
+                    failed.process_info.get("media_requested") is not True
+                    and not (platform == "douyin" and retryable_enter(failed))
+                )
                 or any(
                     key in failed.process_info
                     for key in ("pid", "media_started", "manifest", "error_code")
