@@ -3997,6 +3997,37 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    reading_tabs_and_playback:
+      status: mock_only
+      scope: >-
+        2026-12-18，UI-005、UI-030 局部交互。时间轴与逐字稿采用文字页签，默认读稿。
+        主题起点定位录像，正文定位引用。逐字稿按段搜索、显示命中并支持复制。
+        播放高亮使用真实区间，回放只滚动阅读区，手动阅读后等显式定位再恢复。
+        分别展示无稿、无主题、尚未生成和无搜索结果，保留加载、失败及缺口提示。
+      evidence:
+        - apps/web/src/pages/live/LiveWorkbench.tsx
+        - apps/web/src/pages/live/ReadingItems.tsx
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/pages/LivePage.tsx
+        - apps/web/src/components/CopyValue.tsx
+        - apps/web/src/pages/CreatorPlatform.tsx
+        - apps/web/src/pages/CreatorBinding.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - apps/web/src/pages/LivePage.test.tsx
+        - apps/web/scripts/test_live_lookup.py
+        - docs/design/ui-ux.md
+      checks: >-
+        apps/web 下 pnpm test LivePage.test.tsx LiveWorkbench.test.tsx --maxWorkers=2 通过 57 项，
+        pnpm test --maxWorkers=2 全部 183 项通过。pnpm lint、pnpm exec prettier --check（上述 TSX）、
+        pnpm build --outDir /private/tmp/finintel-reader.aKLtuZ/build、浏览器脚本的 Ruff check 及 format --check 均退出 0。
+        jsdom 不实现媒体 load，构建仍提示部分包超过 500 kB。
+        backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+        退出 0。沙箱 Chrome 使用拦截响应和合成录像，13 个场景覆盖跨片播放、手动阅读与重新定位、空状态、键盘、
+        引用、缺口和快照恢复。同一 uv 命令运行 /private/tmp/finintel-reader.aKLtuZ/preview.py 退出 0，
+        检查 320、390、1440 像素下的长文、搜索和空状态，未见横向溢出。
+      limits: >-
+        仅搜索及复制已加载文字。未识别说话人，未提供编辑和删除。未部署、未连接真实平台或移动真机，
+        无接口或数据库迁移，前端可独立回退。下一步可离线验证跨页搜索及迟到修订下的阅读位置。
     compact_reading_header:
       status: mock_only
       scope: >-

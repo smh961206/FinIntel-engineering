@@ -101,9 +101,9 @@ def verify(
         "summary": "合成测试",
         "state": "OPEN",
         "part_no": 1,
-        "start_ms": 51000,
-        "end_ms": 52000,
-        "anchor_ids": [key(251)],
+        "start_ms": 7000 if clip else 51000,
+        "end_ms": 9000 if clip else 52000,
+        "anchor_ids": [key(207 if clip else 251)],
     }
     content = f"/api/v1/contents/{key(2)}"
     api = {
@@ -238,7 +238,7 @@ def verify(
             assert media.evaluate(
                 "node => node.clientHeight === node.firstElementChild.offsetHeight"
             ), "播放器下方不应保留统计区"
-            expect(page.get_by_text("尚无可显示的逐字稿")).to_be_visible()
+            expect(page.get_by_text("暂无逐字稿")).to_be_visible()
             tabs.get_by_role("button", name="逐字稿").press("ArrowRight")
             expect(tabs.get_by_role("button", name="时间轴")).to_be_focused()
             expect(page.get_by_text("时间轴尚未生成")).to_be_visible()
@@ -265,7 +265,7 @@ def verify(
             print(width, "空文稿、键盘切换、缺口展开及定位通过")
             return
         transcript = page.get_by_label("逐字稿分片")
-        transcript.evaluate("node => node.scrollTop = 130")
+        transcript.evaluate("node => node.scrollTop = 1050")
         search = page.get_by_role("searchbox", name="搜索已加载逐字稿")
         expect(search).to_be_visible()
         expect(page.get_by_text("正在回看", exact=True)).to_have_count(0)
@@ -287,6 +287,9 @@ def verify(
         page.wait_for_function(
             "id => document.querySelector('video')?.src.endsWith(id)", arg=key(11)
         )
+        assert transcript.evaluate("node => node.scrollTop") == position, (
+            "手动阅读期间跨片播放抢走了阅读位置"
+        )
         expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
         expect(video).to_have_count(0)
         activate(page.get_by_text("跳过缺口 · 00:00:07"))
@@ -295,16 +298,48 @@ def verify(
             "return v?.src.endsWith(id)&&v.currentTime>0}",
             arg=key(12),
         )
+        page.wait_for_function("""() => {
+            const panel = document.querySelector('[aria-label="逐字稿分片"]')
+            const row = panel?.querySelector('article[aria-current="time"]')
+            if (!row) return false
+            const bounds = panel.getBoundingClientRect(), rect = row.getBoundingClientRect()
+            return rect.top >= bounds.top && rect.bottom <= bounds.bottom
+        }""")
+        assert transcript.evaluate("node => node.scrollTop") < position
         activate(page.get_by_role("button", name="定位录像 00:00:03", exact=True))
         page.wait_for_function(
             "id => {const v=document.querySelector('video');"
             "return v?.src.endsWith(id)&&Math.abs(v.currentTime-1)<0.02&&!v.seeking}",
             arg=key(11),
         )
+        expect(transcript.locator('article[aria-current="time"]')).to_contain_text(
+            "离线分片 3"
+        )
+        activate(tabs.get_by_role("button", name="时间轴", exact=True))
+        activate(page.get_by_role("button", name="定位主题录像 00:00:07", exact=True))
+        expect(video).to_have_attribute("src", playback + "/" + key(12))
+        topic = page.get_by_role("button", name="跨页主题", exact=False)
+        expect(topic).to_have_attribute("aria-current", "time")
+        expect(transcript).to_be_hidden()
+        activate(topic)
+        expect(transcript.locator('article[aria-current="true"]')).to_contain_text(
+            "离线分片 7"
+        )
+        activate(page.get_by_role("button", name="关闭引用定位"))
+        search.fill("离线分片")
+        expect(transcript.locator("mark")).to_have_count(25)
+        assert transcript.locator("mark").first.evaluate(
+            "node => node.getClientRects().length === 1"
+        )
+        search.fill("未命中")
+        expect(page.get_by_text("没有找到匹配的内容")).to_be_visible()
+        activate(page.get_by_role("button", name="清空搜索", exact=True))
+        expect(search).to_be_focused()
+        expect(search).to_have_value("")
         check_width()
         assert not errors, errors
         context.close()
-        print(width, "跨片、断流、恢复、文字定位通过")
+        print(width, "跨片、断流、恢复、时间跳转、高亮、引用与搜索空状态通过")
         return
     switch = page.get_by_role("group", name="切换工作区")
     expect(switch).to_be_visible()

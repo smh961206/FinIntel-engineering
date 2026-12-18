@@ -1,39 +1,7 @@
 import { accountIdentifier } from "./creatorConfig";
-import { Check, Copy } from "lucide-react";
-import { useState } from "react";
+import { CopyValue } from "../components/CopyValue";
 import type { Account } from "../api/creators";
 import { PlatformBadge } from "./creatorUi";
-
-export function CopyValue({ label, value }: { label: string; value: string }) {
-  const [result, setResult] = useState("");
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setResult("已复制");
-    } catch {
-      setResult("请手动复制");
-    }
-  }
-  return (
-    <button
-      type="button"
-      className="inline-flex shrink-0 items-center gap-1 rounded p-1 text-secondary hover:bg-accent-soft hover:text-accent"
-      onClick={() => void copy()}
-      onBlur={() => setResult("")}
-      title={"复制" + label}
-      aria-label={"复制" + label}
-    >
-      {result === "已复制" ? (
-        <Check className="size-3.5 text-success" aria-hidden />
-      ) : (
-        <Copy className="size-3.5" aria-hidden />
-      )}
-      <span role="status" className="text-xs empty:hidden">
-        {result}
-      </span>
-    </button>
-  );
-}
 
 function Identifier({ label, value }: { label: string; value: string }) {
   return (

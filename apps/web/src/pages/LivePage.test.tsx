@@ -99,7 +99,7 @@ it("直播资料各自加载，慢请求不误报空态且已到达的逐字稿�
     expect(screen.getByText("正在读取录像索引")).toBeInTheDocument();
     expect(
       screen.queryByText(
-        /暂无主题|时间轴数据不可用|缺口信息不可用|录像索引不可用|暂无可回看的内容/,
+        /暂无时间轴主题|时间轴数据不可用|缺口信息不可用|录像索引不可用|暂无可回看的内容/,
       ),
     ).toBeNull();
   } finally {
@@ -627,7 +627,7 @@ it("直播记录翻页失败后原地重试，重叠场次按较新版本展示�
   expect(cursors).toEqual([null, "next", "next"]);
 });
 
-it("录像、时间轴、逐字稿都确认为空时只显示一处提示", async () => {
+it("录像与文稿都为空时按页签展示空状态，保留录制操作", async () => {
   server.use(
     detail,
     http.get(content + "/transcript", () => HttpResponse.json({ items: [], next_cursor: null })),
@@ -635,7 +635,11 @@ it("录像、时间轴、逐字稿都确认为空时只显示一处提示", asyn
   );
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
-  expect(await screen.findByText("暂无可回看的内容")).toBeVisible();
+  expect(await screen.findByText("暂无逐字稿")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "时间轴" }));
+  expect(await screen.findByText("暂无时间轴主题")).toBeVisible();
+  expect(screen.getByRole("region", { name: "逐字稿" })).toHaveClass("hidden");
+  expect(screen.queryByRole("button", { name: "查看逐字稿" })).toBeNull();
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(screen.queryByRole("button", { name: /媒体回放/ })).toBeNull();
   expect(screen.getByRole("button", { name: "停止本场录制" })).toBeVisible();
@@ -777,7 +781,7 @@ it("资料全部失败时保留各模块，重试录像索引不触发逐字稿�
     expect(await within(panel).findByRole("button", { name: "重试" + resource })).toBeVisible();
   }
   expect(
-    screen.queryByText(/暂无可回看|尚无可显示|时间轴数据不可用|暂无可播放的本地视频/),
+    screen.queryByText(/暂无可回看|暂无逐字稿|时间轴数据不可用|暂无可播放的本地视频/),
   ).toBeNull();
   const before = reads;
   online = true;

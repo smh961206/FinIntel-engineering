@@ -194,7 +194,6 @@ function Documents({ session }: { session: Session }) {
         timeline: timeline.isPending,
         playback: playback.isPending,
       }}
-      ready={transcript.isSuccess && timeline.isSuccess && playback.isSuccess}
       pagination={{
         cursor: transcript.data?.pages.at(-1)?.next_cursor ?? null,
         count: transcript.data?.pages.length ?? 0,

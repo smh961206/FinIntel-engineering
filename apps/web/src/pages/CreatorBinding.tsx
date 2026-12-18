@@ -33,7 +33,7 @@ import { Select } from "../components/ui/select";
 import { usePlatformAuthPanel } from "../components/platformAuthContext";
 import { cn, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
-import { CopyValue } from "./CreatorPlatform";
+import { CopyValue } from "../components/CopyValue";
 import { validProfileUrl, platform, root, roomBase, roomNumberFor } from "./creatorConfig";
 import { Failure, PlatformBadge } from "./creatorUi";
 

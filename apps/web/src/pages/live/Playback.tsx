@@ -33,13 +33,15 @@ export function Playback({
   indexFailure,
   onReview,
   onLive,
+  onPosition,
   recording,
 }: {
   playback: ApiSchemas["LivePlayback"];
   start: number | null;
   indexFailure?: React.ReactNode;
-  onReview: () => void;
+  onReview: (reason?: "seek") => void;
   onLive: () => void;
+  onPosition: (ms: number | null, replaying: boolean) => void;
   recording: boolean;
 }) {
   const { live, session_id } = playback;
@@ -124,6 +126,18 @@ export function Playback({
     current?.kind === "VIDEO" && current.segment_id && current.end_ms !== null && !outside;
   const base = "/api/v1/live-sessions/" + encodeURIComponent(session_id);
   const cursor = following ? end : position;
+  // 文字高亮跟随实际播放位置。直播进度条显示的直播边缘可能领先于画面。
+  const readingTime =
+    playable &&
+    !error &&
+    (!following || playing) &&
+    position >= current.start_ms &&
+    position < (current.end_ms ?? 0)
+      ? position
+      : null;
+  useEffect(() => {
+    onPosition(readingTime, playing && !following);
+  }, [readingTime, playing, following, onPosition]);
   function wake() {
     setIdle(false);
     window.clearTimeout(timer.current);
@@ -161,7 +175,7 @@ export function Playback({
     const edge = !!live && ms >= end;
     const target = Math.max(0, Math.min(ms, last?.end_ms === null ? end : end - 1));
     if (edge) onLive();
-    else onReview();
+    else onReview(advance ? undefined : "seek");
     setDelayed(false);
     setReloading(false);
     setPosition(target);
