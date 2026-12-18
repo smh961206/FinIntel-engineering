@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import random
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
@@ -51,12 +52,19 @@ def backoff(errors: int) -> float:
 
 class LivePoll:
     def __init__(
-        self, db: Database, sessions: PlatformSessions, reader: Reader, platform: Platform
+        self,
+        db: Database,
+        sessions: PlatformSessions,
+        reader: Reader,
+        platform: Platform,
+        *,
+        on_live: Callable[[Account, SessionLease, UUID], Awaitable[None]] | None = None,
     ):
         self.db = db
         self.sessions = sessions
         self.reader = reader
         self.platform = platform
+        self.on_live = on_live
         self.confirmed: dict[UUID, tuple[int, str]] = {}
 
     async def current(self, target: Account) -> None:
@@ -138,7 +146,12 @@ class LivePoll:
             reason = "ERROR"
         if reason:
             result = Observation()
-        await self.save(a, result, reason, delay, verified=verified, started=started)
+        session_id = await self.save(a, result, reason, delay, verified=verified, started=started)
+        if session_id and self.on_live and verified:
+            try:
+                await self.on_live(a, verified[0], session_id)
+            except Limited as exc:
+                await self.save(a, Observation(), "LIMITED", exc.delay)
 
     async def save(
         self,
@@ -149,13 +162,13 @@ class LivePoll:
         *,
         verified: tuple[SessionLease, ActiveCredential] | None = None,
         started: datetime | None = None,
-    ) -> None:
+    ) -> UUID | None:
         now = datetime.now(UTC)
         async with self.db.session() as db, db.begin():
             owner = await db.get(Creator, a.creator_id, with_for_update=True)
             row = await db.get(Account, a.id, with_for_update=True)
             if not row or not owner or row.platform != self.platform:
-                return
+                return None
             valid = (
                 owner.active
                 and not owner.archived_at
@@ -164,7 +177,7 @@ class LivePoll:
                 and configuration(row) == configuration(a)
             )
             if not valid and reason != "LIMITED":
-                return
+                return None
             cursor = await db.scalar(
                 select(MonitorCursor)
                 .where(MonitorCursor.account_id == a.id, MonitorCursor.kind == "live")
@@ -181,10 +194,10 @@ class LivePoll:
                 and prior.get("checked")
                 and datetime.fromisoformat(prior["checked"]) > started
             ):
-                return
+                return None
             if result.status != "UNKNOWN":
                 if verified is None:
-                    return
+                    return None
                 lease, record = verified
                 # 等待博主锁时可能已撤销或重新扫码。通用连接只读取凭证元数据。
                 current = await db.scalar(
@@ -310,6 +323,10 @@ class LivePoll:
             self.confirmed[a.id] = (revision, result.provider_room_id)
         else:
             self.confirmed.pop(a.id, None)
+
+        if result.status == "LIVE" and session_data.get("session_id"):
+            return UUID(str(session_data["session_id"]))
+        return None
 
     async def tick(self) -> float:
         now = datetime.now(UTC)

@@ -1,0 +1,90 @@
+"""单次媒体出口的拒绝路径，禁止网络。"""
+
+import asyncio
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from finintel.auth.bili_media import media_host, relay
+from finintel.config.models import RuntimeConfig
+from finintel.recording.bili_trial import flv_chunks
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "localhost",
+        "bilivideo.com.evil.com",
+        "x.bilivideo.com:443",
+        "bad@x.bilivideo.com",
+        "127.0.0.1",
+        "x.bilivideo.com#",
+    ],
+)
+def test_forbidden_host(host: str) -> None:
+    with pytest.raises(ValueError, match=r"媒体地址|官方 FLV"):
+        media_host("https://" + host + "/abc.flv?key=fixture")
+
+
+def test_mixed_addresses() -> None:
+    with patch("asyncio.open_connection") as connect, pytest.raises(OSError, match="非公网"):
+        asyncio.run(
+            relay(
+                "https://cdn.bilivideo.com/live.flv?key=fixture",
+                AsyncMock(return_value=("8.8.8.8", "127.0.0.1")),
+                AsyncMock(),
+            )
+        )
+    connect.assert_not_called()
+
+
+def test_encrypted_tag() -> None:
+    async def check() -> None:
+        reader = asyncio.StreamReader()
+        reader.feed_data(bytes([41]) + bytes(10))
+        chunks = flv_chunks(reader, AsyncMock())
+        await anext(chunks)
+        with pytest.raises(ValueError, match="FLV 标签"):
+            await anext(chunks)
+
+    asyncio.run(check())
+
+
+def test_trial_mode() -> None:
+    assert RuntimeConfig(mode="bili_trial", capture_enabled=True).capture_enabled
+    with pytest.raises(ValueError, match="单场试录"):
+        RuntimeConfig(capture_enabled=True)
+    with pytest.raises(ValueError, match="禁止付费"):
+        RuntimeConfig(mode="bili_trial", capture_enabled=True, paid_calls_enabled=True)
+
+
+@pytest.mark.parametrize("status", [403, 302])
+def test_media_denial(status: int, caplog: pytest.LogCaptureFixture) -> None:
+    """只输出固定状态码。不能把拒绝页当成视频，也不能跟随跳转。"""
+    from unittest.mock import Mock
+
+    async def check() -> None:
+        reader = asyncio.StreamReader()
+        reader.feed_data(
+            f"HTTP/1.1 {status} Denied\r\n"
+            "Location: https://invalid.example/\r\n"
+            "Content-Length: 6\r\n\r\ndenied".encode()
+        )
+        reader.feed_eof()
+        writer = Mock(spec=asyncio.StreamWriter)
+        writer.get_extra_info.return_value = ("8.8.8.8", 443)
+        client = Mock(spec=asyncio.StreamWriter)
+        with patch("asyncio.open_connection", return_value=(reader, writer)) as connect:
+            await relay(
+                "https://cdn.bilivideo.com/live.flv?key=private_fixture",
+                AsyncMock(return_value=("8.8.8.8",)),
+                client,
+            )
+            connect.assert_awaited_once()
+        client.write.assert_not_called()
+        writer.close.assert_called_once()
+        assert f"HTTP {status}" in caplog.text
+        assert "private_fixture" not in caplog.text
+        assert "invalid.example" not in caplog.text
+
+    asyncio.run(check())

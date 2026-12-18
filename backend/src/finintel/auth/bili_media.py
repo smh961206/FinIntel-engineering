@@ -1,0 +1,114 @@
+"""ADR-064 单次、限时、无凭证的 B 站 FLV 出口。"""
+
+import asyncio
+import logging
+import re
+import socket
+import ssl
+from ipaddress import ip_address
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import h11
+
+from finintel.auth.egress import Resolver, public
+
+LIMIT = 32 * 1024**2
+
+
+def media_host(url: str) -> str:
+    if len(url) > 8192 or not re.fullmatch(r"https://[!-~]+", url) or any(c in url for c in "#\\"):
+        raise ValueError("媒体地址不符合要求")
+    parts = urlsplit(url)
+    if (
+        not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.bilivideo\.com", parts.netloc)
+        or not re.fullmatch(r"/[a-zA-Z0-9/_-]+\.flv", parts.path)
+        or not parts.query
+    ):
+        raise ValueError("仅允许官方 FLV")
+    return parts.netloc
+
+
+async def relay(url: str, resolve: Resolver, client: asyncio.StreamWriter) -> None:
+    host = media_host(url)
+    async with asyncio.timeout(6):
+        addresses = await resolve(host)
+        if not addresses or not all(public(ip) for ip in addresses):
+            raise OSError("非公网出口")
+        ip = str(ip_address(addresses[0]))
+        reader, writer = await asyncio.open_connection(
+            ip,
+            443,
+            flags=socket.AI_NUMERICHOST,
+            ssl=ssl.create_default_context(),
+            server_hostname=host,
+        )
+    try:
+        peer = writer.get_extra_info("peername")
+        if not peer or peer[1] != 443 or ip_address(peer[0]) != ip_address(ip):
+            raise OSError("地址变化")
+        conn = h11.Connection(h11.CLIENT)
+        parts = urlsplit(url)
+        writer.write(
+            conn.send(
+                h11.Request(
+                    method="GET",
+                    target=(parts.path + "?" + parts.query).encode(),
+                    headers=[
+                        ("Host", host),
+                        ("Referer", "https://live.bilibili.com/"),
+                        ("Connection", "close"),
+                    ],
+                )
+            )
+            or b""
+        )
+        writer.write(conn.send(h11.EndOfMessage()) or b"")
+        await writer.drain()
+        size = 0
+        while True:
+            event = conn.next_event()
+            if event is h11.NEED_DATA:
+                chunk = await reader.read(min(65536, LIMIT - size))
+                if not chunk:
+                    return
+                size += len(chunk)
+                conn.receive_data(chunk)
+            elif isinstance(event, h11.Response):
+                if event.status_code != 200:
+                    logging.getLogger(__name__).warning("B站出口拒绝 HTTP %d", event.status_code)
+                    return
+            elif isinstance(event, h11.Data):
+                client.write(event.data)
+                await client.drain()
+            else:
+                return
+    finally:
+        writer.close()
+
+
+async def serve_media(path: Path, resolve: Resolver, session: UUID) -> asyncio.Server:
+    used = False
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        nonlocal used
+        try:
+            async with asyncio.timeout(30):
+                line = (await reader.readline()).decode("ascii").removesuffix("\n")
+                scope, url = line.split(" ", 1)
+                if used or scope != str(session):
+                    return
+                media_host(url)
+                used = True
+                await relay(url, resolve, writer)
+        except (OSError, ValueError, h11.ProtocolError) as exc:
+            logging.getLogger(__name__).warning("B站出口停止 %s", type(exc).__name__)
+            return
+        finally:
+            writer.close()
+
+    server = await asyncio.start_unix_server(handle, path=path, limit=9000, start_serving=False)
+    await asyncio.to_thread(path.chmod, 0o600)
+    await server.start_serving()
+    return server

@@ -307,6 +307,13 @@ def load_effective_settings(
         raise ConfigLoadError("config_dir values disagree between loader and environment")
     overlay = business_overlay(database_rows)
     effective = _apply_overrides(defaults, env, overlay)
+    if effective.runtime.mode == "bili_trial" and (
+        role is not Role.COLLECTOR
+        or env.mode != "bili_trial"
+        or env.capture_enabled is not True
+        or not active_environment.get("BILI_TRIAL_SESSION")
+    ):
+        raise ConfigLoadError("单场录制必须显式指定 Collector 和场次")
     contract_path = Path(effective.contracts.queues)
     if not contract_path.is_absolute() and contract_path.parts[:1] == ("config",):
         contract_path = root.parent / contract_path

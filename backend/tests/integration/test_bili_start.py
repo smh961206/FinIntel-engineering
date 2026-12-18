@@ -2,6 +2,8 @@
 
 import asyncio
 import os
+import subprocess
+import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -13,6 +15,7 @@ from live_fixture import create_live
 from sqlalchemy import func, select, update
 from test_live_pipeline import synthetic
 
+from finintel.auth.bili_media import serve_media
 from finintel.auth.platform_credentials import ActiveCredential, PlatformCredentialStore
 from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, Verdict
 from finintel.db.models import (
@@ -24,6 +27,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.recording.bili_capture import capture_bili_fixture
+from finintel.recording.bili_trial import BiliTrial
 from finintel.recording.lease import PgLeaseStore
 from finintel.recording.monitor import observe_bili_account
 from finintel.recording.preflight import PreflightBlocked, preflight_bili
@@ -34,6 +38,29 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
 ]
+
+
+def test_single_bili_trial(tmp_path: Path) -> None:
+    flv = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            "pipe:0",
+            "-c",
+            "copy",
+            "-bsf:a",
+            "aac_adtstoasc",
+            "-f",
+            "flv",
+            "pipe:1",
+        ],
+        input=synthetic(22),
+        capture_output=True,
+        check=True,
+    ).stdout
+    asyncio.run(_verify(tmp_path.resolve(), flv, trial=True))
 
 
 def test_guarded_start(tmp_path: Path) -> None:
@@ -59,6 +86,7 @@ async def _verify(
     root: Path,
     source: bytes,
     *,
+    trial: bool = False,
     takeover: bool | None = None,
     pending: str | None = None,
     during_spawn: str | None = None,
@@ -122,11 +150,13 @@ async def _verify(
                     "codec_name": "avc",
                     "drm": False,
                     "current_qn": 80,
-                    "base_url": "/test.flv",
+                    "base_url": "/test.flv?" if trial else "/test.flv",
                     "url_info": [
                         {
-                            "host": "https://cdn.example",
-                            "extra": f"?expires={expires}&fixture=private",
+                            "host": "https://test.bilivideo.com"
+                            if trial
+                            else "https://cdn.example",
+                            "extra": ("" if trial else "?") + f"expires={expires}&fixture=private",
                         }
                     ],
                 }
@@ -146,6 +176,67 @@ async def _verify(
                 }
 
         adapter = Adapter()
+        if trial:
+
+            async def relay(url: str, _resolver: object, writer: asyncio.StreamWriter) -> None:
+                assert url.startswith("https://test.bilivideo.com/test.flv?")
+                writer.write(source)
+                await writer.drain()
+
+            with (
+                tempfile.TemporaryDirectory() as directory,
+                patch("finintel.auth.bili_media.relay", side_effect=relay) as upstream,
+            ):
+                path = Path(directory) / "b.sock"
+                async with await serve_media(path, AsyncMock(), session_id):
+                    trial_lease = await sessions.acquire("bilibili")
+                    rejected = uuid4()
+                    async with database.session_factory.begin() as db:
+                        db.add(
+                            RecordingRun(
+                                id=rejected,
+                                session_id=session_id,
+                                state="FAILED",
+                                run_no=1,
+                                fence=1,
+                                started_at=datetime.now(UTC),
+                                ended_at=datetime.now(UTC),
+                                process_info={"synthetic": False},
+                            )
+                        )
+                    action = BiliTrial(
+                        session_id,
+                        database,
+                        sessions,
+                        adapter.get_room_play_info,
+                        root,
+                        path,
+                        rejected_preflight=rejected,
+                    )
+                    await action(account, trial_lease, uuid4())
+                    assert not action.used
+                    await action(account, trial_lease, session_id)
+                    await action(account, trial_lease, session_id)
+                    await BiliTrial(
+                        session_id, database, sessions, adapter.get_room_play_info, root, path
+                    )(account, trial_lease, session_id)
+                    upstream.assert_awaited_once()
+            assert adapter.calls == 1
+            async with database.session() as db:
+                trial_run = (
+                    await db.scalars(
+                        select(RecordingRun).where(
+                            RecordingRun.session_id == session_id, RecordingRun.run_no == 2
+                        )
+                    )
+                ).one()
+                assert trial_run.state == "STOPPED"
+                assert trial_run.process_info["media_requested"] is True
+                assert trial_run.process_info["synthetic"] is False
+                assert 19000 <= trial_run.process_info["last_end_ms"] <= 20500
+                assert "fixture" not in str(trial_run.process_info)
+                assert (root / trial_run.id.hex / "video-000000.mkv").stat().st_size > 0
+            return
         if during_spawn:
             children: list[asyncio.subprocess.Process] = []
             spawn = asyncio.create_subprocess_exec

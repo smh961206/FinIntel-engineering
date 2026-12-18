@@ -1,11 +1,13 @@
 """本机授权通道的进程生命周期。显式选择受控出口或合成响应。"""
 
 import asyncio
+import os
 import signal
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from playwright.async_api import Browser, async_playwright
 
@@ -19,6 +21,7 @@ from finintel.auth.channel import SOCKET, CollectorAuth
 from finintel.auth.egress import Resolver
 from finintel.collection.live_poll import LivePoll
 from finintel.config.models import Role
+from finintel.recording.bili_trial import BiliTrial
 from finintel.runtime.bootstrap import require_recovery_marker
 
 
@@ -69,8 +72,29 @@ async def authorization_service(
                             workers = []
                             if monitor and isinstance(intercept, Path):
                                 for platform in ("bilibili", "douyin"):
+                                    trial = None
+                                    if (
+                                        runtime.settings.runtime.capture_enabled
+                                        and platform == "bilibili"
+                                        and (scope := os.getenv("BILI_TRIAL_SESSION"))
+                                    ):
+                                        trial = BiliTrial(
+                                            UUID(scope),
+                                            runtime.database,
+                                            server.sessions,
+                                            adapter.play_status,
+                                            runtime.settings.deployment.media_dir,
+                                            intercept.with_name("bili.sock"),
+                                            rejected_preflight=UUID(rejected)
+                                            if (rejected := os.getenv("BILI_REJECTED_PREFLIGHT"))
+                                            else None,
+                                        )
                                     poller = LivePoll(
-                                        runtime.database, server.sessions, adapter, platform
+                                        runtime.database,
+                                        server.sessions,
+                                        adapter,
+                                        platform,
+                                        on_live=trial,
                                     )
                                     workers.append(group.create_task(poller.run()))
                             try:

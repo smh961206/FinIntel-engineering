@@ -66,18 +66,16 @@ class Role(StrEnum):
 
 
 class RuntimeConfig(StrictModel):
-    mode: Literal["fake"] = "fake"
+    mode: Literal["fake", "bili_trial"] = "fake"
     capture_enabled: bool = False
     paid_calls_enabled: bool = False
     timezone: str = "Asia/Shanghai"
     schema_required: bool = True
 
     @model_validator(mode="after")
-    def require_fake_safe_mode(self) -> RuntimeConfig:
-        if self.capture_enabled or self.paid_calls_enabled:
-            raise ValueError("M0-03 only supports fake mode with capture and paid calls disabled")
-        if self.mode != "fake":
-            raise ValueError("M0-03 only supports fake mode")
+    def require_safe_mode(self) -> RuntimeConfig:
+        if self.paid_calls_enabled or self.capture_enabled != (self.mode == "bili_trial"):
+            raise ValueError("仅限单场试录启用录制，禁止付费调用")
         return self
 
 

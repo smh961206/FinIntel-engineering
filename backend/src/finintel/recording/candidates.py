@@ -1,4 +1,4 @@
-"""只读审查合成 B 站响应，不保存、返回或请求媒体地址。"""
+"""审查 B 站响应。公开摘要不包含媒体地址。"""
 
 import re
 from collections.abc import Iterator
@@ -79,7 +79,15 @@ def _entries(playurl: dict[str, object]) -> Iterator[tuple[ProtocolName, int, st
                             host,
                         )
                         or not isinstance(extra, str)
-                        or (extra and not extra.startswith(("?", "&")))
+                        or (
+                            extra
+                            and not extra.startswith(("?", "&"))
+                            and not (
+                                "?" in base
+                                and base.endswith(("?", "&"))
+                                and re.match(r"[a-zA-Z0-9_-]+=", extra)
+                            )
+                        )
                     ):
                         continue
                     url = host.removesuffix("/") + base + extra

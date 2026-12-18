@@ -107,3 +107,16 @@ def test_access(fields: dict[str, object]) -> None:
 )
 def test_unsupported(fields: dict[str, object]) -> None:
     assert inspect_candidates(payload(stream(**fields)), "123", "456", NOW).status == "UNAVAILABLE"
+
+
+@pytest.mark.parametrize("base", ["/live/test.flv?", "/live/test.flv?foo=1&"])
+def test_split_query(base: str) -> None:
+    extra = [{"host": "https://cdn.example", "extra": "expires=1800000020&sign=fixture"}]
+    assert (
+        inspect_candidates(payload(stream(base_url=base, url_info=extra)), "123", "456", NOW).status
+        == "READY"
+    )
+    assert (
+        inspect_candidates(payload(stream(url_info=extra)), "123", "456", NOW).status
+        == "UNAVAILABLE"
+    )

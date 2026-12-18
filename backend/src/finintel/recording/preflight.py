@@ -1,4 +1,4 @@
-"""仅为本地已有场次的合成录制复核开录条件，不传递媒体地址。"""
+"""为本地已有场次复核开录条件，不传递媒体地址。"""
 
 from datetime import UTC, datetime
 
@@ -18,7 +18,12 @@ class PreflightBlocked(RuntimeError):
 
 
 async def _target(
-    database: Database, ticket: Ticket, previous: BiliPoll, *, final: bool = False
+    database: Database,
+    ticket: Ticket,
+    previous: BiliPoll,
+    *,
+    final: bool = False,
+    feeding: bool = False,
 ) -> PlatformAccount:
     binding = previous.binding
     if (
@@ -53,9 +58,11 @@ async def _target(
             RecordingRun.id == ticket.run_id,
             RecordingRun.run_no == ticket.run_no,
             RecordingRun.fence == ticket.fence,
-            RecordingRun.state == "STARTING",
+            RecordingRun.state.in_(
+                ("STARTING", "RECORDING") if feeding and ticket.trial else ("STARTING",)
+            ),
             RecordingRun.ended_at.is_(None),
-            RecordingRun.process_info.contains({"synthetic": True}),
+            RecordingRun.process_info.contains({"synthetic": not ticket.trial}),
             RecordingLease.creator_id == ticket.creator_id,
             RecordingLease.owner_id == str(ticket.run_id),
             RecordingLease.fence == ticket.fence,

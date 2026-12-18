@@ -18,8 +18,11 @@ from finintel.db.models import (
     RecordingGap,
     RecordingLease,
     RecordingRun,
+    ResourceRevision,
 )
 from finintel.db.session import Database
+from finintel.runtime.events import DomainEventWriter
+from finintel.runtime.models import EventTopic
 
 
 class LeaseConflict(RuntimeError):
@@ -33,6 +36,7 @@ class Ticket:
     run_id: UUID
     run_no: int
     fence: int
+    trial: bool = False
 
 
 class LeaseStore(Protocol):
@@ -156,7 +160,8 @@ async def _sealed_end(db: AsyncSession, session_id: UUID) -> int | None:
 class PgLeaseStore:
     """每博主保留租约行，释放只缩短到期时间，接管递增 fence。"""
 
-    def __init__(self, database: Database) -> None:
+    def __init__(self, database: Database, *, rejected_preflight: UUID | None = None) -> None:
+        self.rejected_preflight = rejected_preflight
         self.database = database
         self.ttl = timedelta(seconds=30)
 
@@ -229,10 +234,32 @@ class PgLeaseStore:
             number = await db.scalar(
                 select(func.max(RecordingRun.run_no)).where(RecordingRun.session_id == session_id)
             )
+            trial = info.get("synthetic") is False
+            if trial and number:
+                # 仅允许显式核对过、从未交付媒体请求的首次预检失败。禁止自动重试。
+                rejected = (
+                    await db.get(RecordingRun, self.rejected_preflight)
+                    if self.rejected_preflight and number == 1
+                    else None
+                )
+                if (
+                    not rejected
+                    or rejected.session_id != session_id
+                    or rejected.state != "FAILED"
+                    or not rejected.ended_at
+                    or rejected.process_info.get("synthetic") is not False
+                    or any(
+                        key in rejected.process_info
+                        for key in ("media_requested", "pid", "media_started", "manifest")
+                    )
+                ):
+                    raise LeaseConflict("该场次已使用试录机会")
             if not lease:
                 lease = RecordingLease(creator_id=creator_id, fence=0)
                 db.add(lease)
-            ticket = Ticket(creator_id, session_id, uuid4(), (number or 0) + 1, lease.fence + 1)
+            ticket = Ticket(
+                creator_id, session_id, uuid4(), (number or 0) + 1, lease.fence + 1, trial
+            )
             lease.session_id = session_id
             lease.fence = ticket.fence
             lease.owner_id = str(ticket.run_id)
@@ -280,7 +307,7 @@ class PgLeaseStore:
             info = dict(info)
             videos = info.pop("videos", ())
             run.process_info = {**run.process_info, **info}
-            if terminal == "RECONNECT_WAIT":
+            if terminal == "RECONNECT_WAIT" or (ticket.trial and terminal == "STOPPED"):
                 await register_capture(db, ticket, videos, info.get("gaps", []), now)
                 run.process_info = {
                     k: v
@@ -294,5 +321,25 @@ class PgLeaseStore:
                     if terminal == "FAILED" and run.process_info.get("audio_batches")
                     else terminal
                 )
+                if ticket.trial:
+                    version = await db.get(
+                        ResourceRevision,
+                        ("live_session", str(ticket.session_id)),
+                        with_for_update=True,
+                    )
+                    if version:
+                        version.revision += 1
+                        version.updated_at = now
+                    await DomainEventWriter().append(
+                        db,
+                        topic=EventTopic.LIVE_RECORDING_UPDATED,
+                        object_id=ticket.session_id,
+                        payload={
+                            "session_id": ticket.session_id,
+                            "recording_state": run.state,
+                            "session_state": "ACTIVE",
+                            "recorded_ms": sum(v.end_ms - v.start_ms for v in videos),
+                        },
+                    )
             elif info.get("media_started"):
                 run.state = "RECORDING"

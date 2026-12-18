@@ -6,12 +6,15 @@ import json
 import logging
 import os
 import socket
+from contextlib import AsyncExitStack
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import UUID
 
 import h11
 from pydantic import BaseModel, ConfigDict, Field
 
+from finintel.auth.bili_media import serve_media
 from finintel.auth.challenge_images import ImagePermissions, digest, image_candidate
 from finintel.auth.egress import (
     ASSETS,
@@ -410,7 +413,13 @@ async def exchange(req: Request, path: Path = SOCKET) -> tuple[dict[str, str], b
 async def main() -> None:
     if os.getuid() != 10001 or SOCKET.parent.stat().st_mode & 0o077:
         raise RuntimeError("出口目录权限不符")
-    async with await serve_scan(SOCKET.with_name("scan.sock"), resolve), await serve() as server:
+    async with AsyncExitStack() as stack:
+        await stack.enter_async_context(await serve_scan(SOCKET.with_name("scan.sock"), resolve))
+        if scope := os.getenv("BILI_TRIAL_SESSION"):
+            await stack.enter_async_context(
+                await serve_media(SOCKET.with_name("bili.sock"), resolve, UUID(scope))
+            )
+        server = await stack.enter_async_context(await serve())
         await server.serve_forever()
 
 

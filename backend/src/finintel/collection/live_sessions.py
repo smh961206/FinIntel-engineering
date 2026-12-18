@@ -1,9 +1,9 @@
-"""ADR-063：在监听事务内管理已核验、尚未接入录制的场次。"""
+"""ADR-063：在监听事务内管理已核验、未录制或已完成试录的场次。"""
 
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.rooms import Observation
@@ -12,6 +12,7 @@ from finintel.db.models import (
     Content,
     Creator,
     LiveSession,
+    MediaSegment,
     MonitorCursor,
     PlatformAccount,
     RecordingRun,
@@ -39,15 +40,32 @@ async def _transition(db: AsyncSession, live: LiveSession, at: datetime) -> None
     else:
         await db.flush()
         return
+    recording_state = (
+        await db.scalar(
+            select(RecordingRun.state)
+            .where(RecordingRun.session_id == live.id)
+            .order_by(RecordingRun.run_no.desc())
+        )
+        or NOT_RECORDED
+    )
+    duration = (
+        await db.scalar(
+            select(func.sum(MediaSegment.end_ms - MediaSegment.start_ms))
+            .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
+            .where(RecordingRun.session_id == live.id, MediaSegment.track == "video")
+        )
+        if recording_state != NOT_RECORDED
+        else 0
+    )
     await DomainEventWriter().append(
         db,
         topic=topic,
         object_id=live.id,
         payload={
             "session_id": live.id,
-            "recording_state": NOT_RECORDED,
+            "recording_state": recording_state,
             "session_state": live.state,
-            "recorded_ms": 0,
+            "recorded_ms": duration or 0,
         },
     )
 
@@ -78,7 +96,15 @@ async def observe_session(
             or prior.get("session_id") != str(live.id)
             or live.state == "FINALIZING"
             or live.ended_at is not None
-            or await db.scalar(select(RecordingRun.id).where(RecordingRun.session_id == live.id))
+            or await db.scalar(
+                select(RecordingRun.id).where(
+                    RecordingRun.session_id == live.id,
+                    (
+                        RecordingRun.ended_at.is_(None)
+                        | ~RecordingRun.process_info.contains({"synthetic": False})
+                    ),
+                )
+            )
         ):
             # 不替其他流程封存会话或结束已有录制。
             return {}

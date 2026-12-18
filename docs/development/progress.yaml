@@ -3677,9 +3677,13 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    bili_trial:
+      status: blocked
+      scope: ADR-064 单场限时联调，自动触发成功，唯一一次媒体请求被 CDN 以 HTTP 403 拒绝。无真实录像，已关闭试录。合成 FLV 封存通过。
+      evidence: docs/development/M1-02/bili-trial.md
     auto_session:
-      status: mock_only
-      scope: ADR-063 已核验 LIVE 自动建场、同场去重、换场和下播确认。临时 PG17 和模拟双平台响应验证，尚未部署或验收真实开播，未启用录制。
+      status: in_progress
+      scope: ADR-063 已部署 faed99c，确认 B 站 1 场及抖音 2 场真实 LIVE 自动建场，多轮无重复。换场与下播计时仅临时 PG17 验证。
       evidence: docs/development/M1-02/live-monitor.md
     local_playback:
       status: mock_only

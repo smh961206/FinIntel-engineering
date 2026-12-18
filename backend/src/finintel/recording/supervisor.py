@@ -1,10 +1,10 @@
-"""单机有限合成 TS 的录制监管。没有网络、任意路径或平台凭证输入。"""
+"""单机合成 TS 及有限 FLV 的录制监管。没有网络、任意路径或平台凭证输入。"""
 
 import asyncio
 import csv
 import fcntl
 import os
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
@@ -16,6 +16,11 @@ from .rolling import RollingIndex, RollingPolicy, publish_manifest, sealed_diges
 from .session import Gap, Session
 
 FeedGuard = Callable[[], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
+class TrialStream:
+    chunks: AsyncIterator[bytes]
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,13 +161,16 @@ class RecorderSupervisor:
         self,
         session: Session,
         creator_id: UUID,
-        source: bytes,
+        source: bytes | TrialStream,
         *,
         start_ms: int,
         resume: bool = False,
         before_start: Callable[[Ticket], Awaitable[FeedGuard | None]] | None = None,
     ) -> Capture:
-        if (
+        trial = isinstance(source, TrialStream)
+        if trial and (before_start is None or start_ms or resume):
+            raise ValueError("试录必须复核且禁止续录")
+        if isinstance(source, bytes) and (
             not source
             or len(source) > 64 * 1024**2
             or len(source) % 188
@@ -172,7 +180,9 @@ class RecorderSupervisor:
         if start_ms < (session.last_end_ms or 0) or (session.last_end_ms is None and start_ms):
             raise ValueError("无效会话偏移")
         starting = session.begin_run(resume=resume)
-        await asyncio.to_thread(self.policy.admit, self.root, len(source))
+        await asyncio.to_thread(
+            self.policy.admit, self.root, len(source) if isinstance(source, bytes) else 32 * 1024**2
+        )
         with _claim(self.root, creator_id) as (fd, lock_id):
             ticket = await self.store.acquire(
                 creator_id,
@@ -180,7 +190,7 @@ class RecorderSupervisor:
                 {
                     "lock_id": lock_id,
                     "epoch": str(self.epoch),
-                    "synthetic": True,
+                    "synthetic": not trial,
                     "start_ms": start_ms,
                     "previous_end_ms": session.last_end_ms,
                     "gap_reason": session.gap_reason,
@@ -228,7 +238,7 @@ class RecorderSupervisor:
                     "last_end_ms": result.session.last_end_ms,
                     "gaps": [asdict(gap) for gap in result.gaps],
                 },
-                terminal="RECONNECT_WAIT",
+                terminal="STOPPED" if trial else "RECONNECT_WAIT",
             )
             return result
 
@@ -256,7 +266,7 @@ class RecorderSupervisor:
         fd: int,
         folder: Path,
         ticket: Ticket,
-        source: bytes,
+        source: bytes | TrialStream,
         index: RollingIndex,
         before_feed: FeedGuard | None,
     ) -> None:
@@ -270,7 +280,7 @@ class RecorderSupervisor:
             "-protocol_whitelist",
             "pipe",
             "-f",
-            "mpegts",
+            "flv" if isinstance(source, TrialStream) else "mpegts",
             "-i",
             "pipe:0",
             *_output("video", "mkv", 60),
@@ -292,7 +302,18 @@ class RecorderSupervisor:
                     # FFmpeg 仅从管道读入。复核与首次写入在同一协程中连续执行。
                     if before_feed is not None:
                         await before_feed()
-                    await self._feed(process, source)
+                    if isinstance(source, bytes):
+                        await self._feed(process, source)
+                    else:
+                        stream = process.stdin
+                        assert stream is not None
+                        try:
+                            async for piece in source.chunks:
+                                stream.write(piece)
+                                await stream.drain()
+                        finally:
+                            stream.close()
+                        await process.wait()
 
                 worker = asyncio.create_task(feed())
                 try:
