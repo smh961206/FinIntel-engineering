@@ -3997,6 +3997,30 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    live_header:
+      status: mock_only
+      scope: >-
+        2026-12-18，M1-04 UI-005。按用户确认移除独立状态栏，合并平台与会话标签。
+        开播或发现时间、结束时间、录制状态与时长并入页头，保留异常、手停和估算说明。
+        AI 仅显示处理中、部分完成和失败，未结束且实测延迟超过 PRD 的 90 秒目标上限才提示。
+      evidence:
+        - apps/web/src/components/DetailPageHeader.tsx
+        - apps/web/src/pages/LivePage.tsx
+        - apps/web/src/pages/live/RecordingNotice.tsx
+        - apps/web/src/pages/live/SessionInfo.tsx
+        - apps/web/src/pages/LivePage.test.tsx
+        - apps/web/src/pages/live/RecordingNotice.test.tsx
+        - docs/design/ui-ux.md
+      checks: >-
+        apps/web 下 pnpm exec prettier --check（上述 TSX）、pnpm lint、pnpm test --maxWorkers=2
+        和 pnpm build --outDir /private/tmp/finintel-header.Dvx3uW/verified 退出 0，199 项通过。
+        backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+        退出 0，13 个沙箱 Chrome 场景通过。最后微调极窄屏换行后复跑变更组件 ESLint、构建、全量单测，
+        同一 uv 命令运行 /private/tmp/finintel-header.Dvx3uW/review.py 退出 0，
+        以合成场次检查 320、390、768、1280、1440 像素下的录制、手停、已结束和重连异常页头。
+      limits: >-
+        未部署，未连接真实平台或手机。后端 lag_ms 缺失时隐藏。构建仍有包体积提示，jsdom 不实现媒体 load。
+        无迁移，回退本次前端变更即可。下一步可在本机部署后复验页头和录制提示。
     live_detail_reading_and_playback:
       status: mock_only
       scope: >-

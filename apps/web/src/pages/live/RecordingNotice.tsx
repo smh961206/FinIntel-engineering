@@ -62,9 +62,14 @@ export function RecordingNotice({
     manual && "text-secondary",
   );
 
+  const dot =
+    detail && state === "RECORDING" ? (
+      <span aria-hidden className="size-1.5 rounded-full bg-red-500" />
+    ) : null;
   if (!heading && !count) {
     return (
       <span className={cn("inline-flex items-center gap-1 font-medium", color)}>
+        {dot}
         {attention && <CircleAlert aria-hidden className="size-3.5 shrink-0" />}
         {label}
       </span>
@@ -97,7 +102,7 @@ export function RecordingNotice({
           </>
         }
       >
-        <Icon aria-hidden className="size-3.5 shrink-0" />
+        {dot ?? <Icon aria-hidden className="size-3.5 shrink-0" />}
         {label}
         {detail && attempt > 0 && !manual && (running || state === "RECONNECT_WAIT") && (
           <span className="hidden @[42rem]:inline tabular-nums">{attempt}/3</span>

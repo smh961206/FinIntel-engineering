@@ -1,7 +1,7 @@
 import { RecordingNotice } from "./RecordingNotice";
 import { LiveHint } from "./LiveHint";
 import { useEffect, useState } from "react";
-import { ChevronRight, Timer, Radio, Sparkles, Activity, Video } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Badge } from "../../components/ui/badge";
 import { cn, formatBeijingTime } from "../../lib/utils";
@@ -28,11 +28,11 @@ const labels: Record<string, string> = {
   SUCCESS: "已完成",
 };
 
-export function SessionBadge({ state }: { state: string }) {
+function SessionBadge({ state }: { state: string }) {
   return (
     <Badge
       className={cn(
-        state === "ACTIVE" && "border-success/20 bg-success/10 text-success",
+        (state === "ACTIVE" || state === "LIVE") && "border-success/20 bg-success/10 text-success",
         ["SUSPECT_END", "INTERRUPTED"].includes(state) &&
           "border-warning/20 bg-warning/10 text-warning",
       )}
@@ -102,25 +102,45 @@ export function SessionIdentity({
   );
 }
 
-export function SessionTimes({
-  session: s,
-  detail = false,
-}: {
-  session: Session;
-  detail?: boolean;
-}) {
+export function DetailBadge({ session: s }: { session: Session }) {
+  const state =
+    s.session_state === "ACTIVE" && !s.ended_at && s.platform_state === "LIVE"
+      ? "LIVE"
+      : s.session_state;
+  return state === "UNKNOWN" ? null : <SessionBadge state={state} />;
+}
+
+function SessionTimes({ session: s, detail = false }: { session: Session; detail?: boolean }) {
   const time = s.started_at ?? s.detected_at;
+  const start = formatBeijingTime(time);
+  if (!detail)
+    return (
+      <div className="text-xs tabular-nums text-secondary">
+        <time dateTime={time}>
+          {s.started_at ? "开播" : "发现"} {start}
+        </time>
+      </div>
+    );
+  const end = s.ended_at ? formatBeijingTime(s.ended_at) : null;
+  const range = !!s.started_at && !!end && s.session_state !== "INTERRUPTED";
+  const sameDay = start.slice(0, 10) === end?.slice(0, 10);
+  const crossYear = end !== null && start.slice(0, 4) !== end.slice(0, 4);
+  const dateStart = crossYear ? 0 : 5;
+  const startLabel = start.slice(dateStart, -3);
+  const endLabel = end?.slice(sameDay ? 11 : dateStart, -3);
   return (
-    <div className="flex flex-wrap gap-x-3 text-xs tabular-nums text-secondary">
-      <time dateTime={time}>
-        {s.started_at ? "开播" : "发现"} {formatBeijingTime(time)}
+    <span className="inline-flex flex-wrap items-center gap-x-1">
+      <time dateTime={time} title={start} className="whitespace-nowrap">
+        {startLabel}
+        {!range && (s.started_at ? " 开播" : " 发现")}
       </time>
-      {detail && s.ended_at && (
-        <time dateTime={s.ended_at}>
-          {s.session_state === "INTERRUPTED" ? "停止跟踪" : "结束"} {formatBeijingTime(s.ended_at)}
+      {s.ended_at && end && (
+        <time dateTime={s.ended_at} title={end} className="whitespace-nowrap">
+          {range ? "– " : s.session_state === "INTERRUPTED" ? "停止跟踪 " : "结束 "}
+          {endLabel}
         </time>
       )}
-    </div>
+    </span>
   );
 }
 
@@ -176,45 +196,34 @@ export function SessionInfo({
     const stoppedNormally =
       recording === "STOPPED" &&
       (!s.recording_stop_reason || ["STREAM_ENDED", "OFFLINE"].includes(s.recording_stop_reason));
-    const metrics = [
-      ...(!ended && s.platform_state !== "UNKNOWN"
-        ? [
-            {
-              label: "平台",
-              value: labels[s.platform_state] ?? s.platform_state,
-              icon: Radio,
-              color: s.platform_state === "LIVE" ? "text-success" : "",
-            },
-          ]
-        : []),
-      ...(!ended || !stoppedNormally
-        ? [{ label: "录制", value: <RecordingNotice session={s} detail />, icon: Video }]
-        : []),
-      ...(recorded && (s.recorded_ms > 0 || recording === "RECORDING")
-        ? [{ label: "已录时长", value: duration, icon: Timer }]
-        : []),
-      ...(s.ai_state !== "UNKNOWN" && (!ended || s.ai_state !== "SUCCESS")
-        ? [{ label: "AI 处理", value: labels[s.ai_state] ?? s.ai_state, icon: Sparkles }]
-        : []),
-      ...(!ended && s.lag_ms !== null ? [{ label: "延迟", value: lag, icon: Activity }] : []),
-    ];
-    if (!metrics.length) return null;
+    const showNotice =
+      recording !== "UNKNOWN" && !(ended && (stoppedNormally || recording === "NOT_RECORDED"));
+    const showDuration = recorded && (s.recorded_ms > 0 || recording === "RECORDING");
+    const failed = ["FAILED", "PARTIAL_SUCCESS"].includes(s.ai_state);
+    const processing = ["RUNNING", "PROCESSING"].includes(s.ai_state);
     return (
-      <dl className="flex flex-wrap items-center gap-x-5 gap-y-1">
-        {metrics.map(({ label, value, icon: Icon, color }) => (
-          <div key={label} className="inline-flex items-center gap-1.5 text-xs text-muted">
-            <dt className="flex items-center gap-1">
-              <Icon aria-hidden className="size-3.5" />
-              {label}
-            </dt>
-            <dd
-              className={cn("block break-words text-sm font-medium tabular-nums text-ink", color)}
-            >
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 tabular-nums text-secondary @max-[21rem]:gap-x-1.5">
+        <SessionTimes session={s} detail />
+        {(showNotice || showDuration) && (
+          <span className="inline-flex flex-wrap items-center gap-x-1.5">
+            {showNotice && <RecordingNotice session={s} detail />}
+            {showDuration && (
+              <span className="whitespace-nowrap">
+                {recording !== "RECORDING" && "已录 "}
+                <span>{duration}</span>
+              </span>
+            )}
+          </span>
+        )}
+        {(processing || failed) && (
+          <span className={failed ? "text-warning" : undefined}>
+            AI {s.ai_state === "FAILED" ? "处理失败" : labels[s.ai_state]}
+          </span>
+        )}
+        {!ended && s.lag_ms !== null && s.lag_ms > 90000 && (
+          <span className="text-warning">AI 延迟 {lag}</span>
+        )}
+      </div>
     );
   }
   return (

@@ -333,7 +333,9 @@ it.each([
   expect(screen.getByRole("tooltip")).toHaveTextContent("直播中但未录制");
   await user.click(link);
   expect(await screen.findByRole("heading", { name: title })).toBeVisible();
-  const metric = screen.getByText("录制").nextElementSibling;
+  const metric = screen.getByLabelText("复制场次编号").closest("header");
+  expect(metric).toHaveTextContent("直播中");
+  expect(screen.queryByRole("region", { name: "直播会话" })).toBeNull();
   expect(metric).toContainElement(screen.getByRole("button", { name: label }));
   expect(metric).toContainElement(screen.getByRole("alert"));
   expect(reads).toBe(0);
@@ -794,7 +796,7 @@ it("资料全部失败时保留各模块，重试录像索引不触发逐字稿�
   expect(reads).toBe(before);
 });
 
-it("直播会话首次读取失败只在概览中重试，恢复后加载工作区", async () => {
+it("直播会话首次读取失败就地重试，恢复后加载工作区", async () => {
   let available = false;
   server.use(
     http.get(directory + "/" + session.id, () =>
@@ -830,7 +832,11 @@ it("已结束场次省略延迟和未知 AI 状态", async () => {
   );
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
-  const summary = within(await screen.findByRole("region", { name: "直播会话" }));
+  const header = (await screen.findByLabelText("复制场次编号")).closest("header");
+  if (!header) throw Error("缺少直播详情页头");
+  expect(screen.queryByRole("region", { name: "直播会话" })).toBeNull();
+  const summary = within(header);
+  expect(summary.getByText("已结束")).toBeVisible();
   expect(summary.queryByText("延迟")).toBeNull();
   expect(summary.queryByText("AI 处理")).toBeNull();
 });

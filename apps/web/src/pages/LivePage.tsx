@@ -36,9 +36,8 @@ import { platform } from "./creatorConfig";
 import {
   SessionAvatar,
   SessionIdentity,
-  SessionTimes,
+  DetailBadge,
   SessionInfo,
-  SessionBadge,
   SessionColumns,
 } from "./live/SessionInfo";
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
@@ -283,7 +282,7 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
           session && <CopyValue compact onBlocked={setManual} label="场次编号" value={session.id} />
         }
         avatar={session && <SessionAvatar session={session} name={name} large />}
-        status={session && <SessionBadge state={session.session_state} />}
+        status={session && <DetailBadge session={session} />}
         actions={
           session && (
             <>
@@ -305,28 +304,21 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
           )
         }
       >
-        {session && <SessionTimes session={session} detail />}
+        {session && <SessionInfo session={session} name={name} detail />}
       </DetailPageHeader>
       {detail.isPending && <DetailSkeleton layout="live" label="正在读取直播详情" />}
-      {(detail.data || detail.isError) && (
-        <section
-          aria-label="直播会话"
-          className="@container relative space-y-1.5 border-b border-border pb-2"
-        >
-          <RefreshLine active={detail.isRefetching} />
-          {detail.isError && (
-            <ReadFailure
-              name="直播会话"
-              stale={detail.isRefetchError}
-              retrying={detail.isFetching}
-              retry={() => void detail.refetch()}
-            />
-          )}
-          {!detail.isError && !detail.data.ended_at && detail.data.session_state !== "CLOSED" && (
-            <LiveConnection />
-          )}
-          {detail.data && <SessionInfo session={detail.data} name={name} detail />}
+      {detail.isError && (
+        <section aria-label="直播会话">
+          <ReadFailure
+            name="直播会话"
+            stale={detail.isRefetchError}
+            retrying={detail.isFetching}
+            retry={() => void detail.refetch()}
+          />
         </section>
+      )}
+      {!detail.isError && session && !session.ended_at && session.session_state !== "CLOSED" && (
+        <LiveConnection />
       )}
       {detail.data && (
         <>

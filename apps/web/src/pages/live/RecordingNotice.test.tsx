@@ -131,3 +131,40 @@ it("录制估算刷新时保持说明展开和键盘焦点，停止后撤下估�
   expect(screen.queryByRole("tooltip")).toBeNull();
   expect(screen.getByText("00:00:50")).toBeVisible();
 });
+
+it("页头收起正常延迟和已完成的 AI，仅对超过目标上限的延迟提示", () => {
+  const session = {
+    ...sample,
+    recording_state: "RECORDING",
+    reconnect_attempt: 0,
+    lag_ms: 90000,
+    ai_state: "SUCCESS",
+  };
+  const view = render(<SessionInfo session={session} name="博主" detail />);
+  expect(screen.queryByText(/延迟|AI/)).toBeNull();
+  expect(screen.getByText("录制中")).toBeVisible();
+  view.rerender(
+    <SessionInfo session={{ ...session, lag_ms: 93000, ai_state: "FAILED" }} name="博主" detail />,
+  );
+  expect(screen.getByText("AI 处理失败")).toBeVisible();
+  expect(screen.getByText("AI 延迟 93.0 秒")).toBeVisible();
+});
+
+it("正常结束只保留时间范围和已录时长，跨日保留结束日期", () => {
+  const session = {
+    ...sample,
+    session_state: "CLOSED",
+    started_at: "2026-12-18T15:30:00Z",
+    ended_at: "2026-12-18T16:10:00Z",
+    recording_stop_reason: "STREAM_ENDED" as const,
+    lag_ms: 95000,
+    ai_state: "SUCCESS",
+  };
+  const view = render(<SessionInfo session={session} name="博主" detail />);
+  expect(view.container).toHaveTextContent("12/18 23:30– 12/19 00:10已录 00:00:50");
+  expect(screen.queryByText(/已停止|AI|延迟/)).toBeNull();
+  view.rerender(
+    <SessionInfo session={{ ...session, recording_stop_reason: "MANUAL" }} name="博主" detail />,
+  );
+  expect(screen.getByRole("button", { name: "手动停录" })).toBeVisible();
+});
