@@ -3734,11 +3734,11 @@ tasks:
     status: in_progress
     bili_next_once:
       status: in_progress
-      scope: ADR-065 原房间下一场单次授权，零付费，首次 LIVE 建场占用预留。临时 PG17 验证 20 项通过。待本场真实录制、断流证据和下播封存，不能以旧场停录空档替代。
+      scope: 原房间预留已触发，本场首录收到 HTTP 302。授权本场复核后已部署 995b045，真实进流及首片解码通过。已取消下一场配置，付费关闭。待自然断流、下播及最终封存验收。
       evidence: docs/development/M1-02/bili-continuous.md
     bili_direct_continuous:
-      status: mock_only
-      scope: ADR-065 指定场次首次 LIVE 直接持续录制，断流后同场新观测、五分钟窗口、三次重连上限与下播竞态。临时 PG17、合成 FLV 和本地 FFmpeg 验证。新场次未授权，真实断流未验收。
+      status: in_progress
+      scope: ADR-065 持续首录、本场复核重开、同场新观测、五分钟窗口、三次重连上限与下播竞态。真实复核重开已进流，三次重连仅临时 PG17 和合成 FLV 验证。
       evidence: docs/development/M1-02/bili-continuous.md
     bili_continuous:
       status: passed

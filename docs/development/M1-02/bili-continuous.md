@@ -68,3 +68,13 @@
 - 已部署 de6d57f。finintel-demo 的 Collector 和 auth-egress 使用 data/releases/de6d57f/collector.yaml 与 next.yaml。Compose config --quiet、up -d --no-deps --no-build --pull never --wait --wait-timeout 100 auth-egress collector 均退出 0。设计检查 validate_final_design.py 退出 0。
 - 已验证两端单场范围一致、媒体套接字就绪、付费关闭、七个常驻服务健康。独立容器 finintel-bili-audit-de6d57f 正在 WAITING，媒体挂载只读。它是本次一次性任务，Docker 重启后需复核进程状态。服务重建前须检查本场配置和在途录制，避免漏录或截断。
 - 原场已 CLOSED，部署后连续轮询 OFFLINE，后继场次为零。当前仅完成部署和待命检查，未开始新场取流。下播后按任务日志及退出码核对验收结论，未发生真实断流时保留该项待验。
+
+### 本场 HTTP 302 修复和持续录制复核
+
+2026-12-18 12:59:38（北京时间）预留场次首录收到 HTTP 302，旧出口未处理跳转，Collector 报 IncompleteReadError，未启动 FFmpeg，未保存录像。用户授权原房间本场重新取流，零付费，录至下播，不延续。旧失败保留。
+
+- 995b045 修改 auth/bili_media.py、recording/bili_trial.py、recording/lease.py、test_bili_trial.py、integration/test_bili_start.py 及 ADR-065。最多三次 302，逐跳重新核验，拒绝越界和签名继承。复核仅指向同场未启动媒体的失败。首次成功后只可按原断流规则继续。无迁移。
+- 独立快照 `python -m pytest -q tests/test_bili_trial.py` 19 项通过。沿用 scripts/test_m1_pipeline.sh 临时 PG17 初始化，`python -m pytest -q --tb=short -m integration tests/integration/test_bili_monitor.py tests/integration/test_bili_start.py` 20 项通过，包含复核后首次持续录制和三次断流恢复。修正测试变量类型冲突后 mypy、Ruff check 和集成重测退出 0。
+- 本机演示环境使用 data/releases/995b045/collector.yaml 和 current.yaml，仅更新授权出口和 Collector。Compose config --quiet 及 up --wait 均退出 0。已移除下一场预留并验证付费关闭。录制未结束前不能重建两个进流服务。
+- 本次运行第 68 秒已登记 60066 毫秒滚动进度，2 个 MKV、12 个 TS、2 个滚动清单。首个已关闭片 ffprobe 得 60.066 秒、H.264 1280×720、AAC 48 kHz，FFmpeg -xerror 解码双轨退出 0。重新取流已成功，日志未证明本次请求也经过 302。录制启动前的缺失内容未补录，首录失败后的人工复核不作自然断流验收。原只读验收任务已观察到 ACTIVE/RECORDING，待自然下播后核验。
+- 独立快照执行 `UV_OFFLINE=1 npm_config_offline=true VITEST_MAX_WORKERS=3 make check`。首轮退出 2，直播查询测试缺 creator_name 和 avatar_account_id。995b045 加并行提交 4115074 中的 test_recording_read.py 及本场进度记录后重跑，退出 0。后端 398 项通过、122 项跳过，前端 136 项通过，构建、契约和设计检查通过。实际运行第 223 秒滚动进度已增至 210066 毫秒。
