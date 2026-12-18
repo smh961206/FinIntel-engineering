@@ -2112,6 +2112,16 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: passed
+    creator_delete_checks:
+      status: mock_only
+      scope: ADR-066，博主归档按全部账号检查，平台解绑按原账号检查。删除操作不再自动停录，统一提示未封存、有效租约、任务和费用原因，持锁复验。
+      evidence: [backend/src/finintel/collection/delete_checks.py, backend/tests/integration/test_manual_recording_stop.py, apps/web/src/pages/CreatorsPage.test.tsx, apps/web/src/components/BlockedDelete.tsx]
+      checks: >-
+        隔离快照 bash scripts/test_m1_pipeline.sh 临时 PG17 回归 79 项，扩展作品发布覆盖后专项 4 项，
+        bash scripts/test_m101_db.sh 10 项，pytest -q tests/test_openapi_contract.py 6 项，
+        pnpm test --maxWorkers=1 合入直播回放后 162 项。pnpm api:check、pnpm build、
+        ESLint、Prettier、Ruff、mypy 均退出 0。沙箱 Chrome 模拟双平台在 320、390、768、1440 像素下验证禁用原因、独立解绑确认及取消。
+      limits: 未删除真实数据，不修改监控、换绑或停用流程。无迁移，回退时先还原前端再回退 API。
     creator_operations:
       status: mock_only
       scope: ADR-069，延迟管理记录、未执行提醒、批量停用和关闭直播监控。

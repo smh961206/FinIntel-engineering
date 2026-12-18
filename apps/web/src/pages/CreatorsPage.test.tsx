@@ -9,6 +9,7 @@ import { credentialPageFixture, healthFixture, sessionFixture } from "../test/fi
 import { server } from "../test/server";
 
 const creator: Creator = {
+  delete_blocker: null,
   id: "00000000-0000-4000-8000-000000000021",
   name: "海风",
   active: true,
@@ -17,6 +18,7 @@ const creator: Creator = {
   revision: 0,
 };
 const account: Account = {
+  delete_blocker: null,
   id: "00000000-0000-4000-8000-000000000031",
   creator_id: creator.id,
   platform: "douyin",
@@ -956,4 +958,97 @@ it("未执行提醒跳转详情并按北京时间显示下播操作记录", asyn
   expect(history.getByRole("alert")).toHaveTextContent("目标账号已失效");
   await user.click(history.getByText(/下播操作记录 ·/));
   expect(history.getByText("2026/12/18 11:20:21")).toBeVisible();
+});
+
+it("录制阻止归档和本账号解绑，不影响另一平台，点按仅重新检查", async () => {
+  const user = userEvent.setup();
+  let recording = true;
+  let writes = 0;
+  const reason = "请先在直播详情停止录制，等待封存完成后再删除。";
+  const other = { ...account, id: account.id + "2", platform: "bilibili", external_id: "123" };
+  server.use(
+    http.get(profile, () =>
+      HttpResponse.json({ ...creator, delete_blocker: recording ? reason : null }),
+    ),
+    http.get(profile + "/accounts", () =>
+      HttpResponse.json({
+        items: [
+          {
+            ...account,
+            recording_session_id: recording ? creator.id : null,
+            delete_blocker: recording ? reason : null,
+          },
+          other,
+        ],
+        next_cursor: null,
+      }),
+    ),
+    http.put("*/api/v1/live-sessions/:id/recording-stop", () => {
+      writes++;
+      return HttpResponse.json({ state: "STOPPED" });
+    }),
+    http.delete("*/api/v1/accounts/:id", () => {
+      writes++;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.delete(profile, () => {
+      writes++;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  const button = (name: string) => screen.getByRole("button", { name });
+  await screen.findByRole("button", { name: "删除博主" });
+  for (const name of ["删除博主", "删除抖音账号"]) {
+    expect(button(name)).toHaveAttribute("aria-disabled", "true");
+    await user.click(button(name));
+    expect(screen.getByRole("tooltip")).toHaveTextContent(reason);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.keyboard("{Escape}");
+  }
+  await user.click(button("删除B站账号"));
+  expect(button("确认删除")).toBeEnabled();
+  await user.click(button("取消"));
+  recording = false;
+  await user.click(button("删除抖音账号"));
+  await waitFor(() => expect(button("删除博主")).not.toHaveAttribute("aria-disabled"));
+  expect(writes).toBe(0);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("解绑确认时新增未结费用，自动刷新并阻止重复删除", async () => {
+  const user = userEvent.setup();
+  let writes = 0;
+  const reason = "关联任务费用尚未结清，请等待预留释放或完成对账。";
+  server.use(
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () =>
+      HttpResponse.json({
+        items: [{ ...account, delete_blocker: writes ? reason : null }],
+        next_cursor: null,
+      }),
+    ),
+    http.delete("*/api/v1/accounts/" + account.id, () => {
+      writes++;
+      return HttpResponse.json({ status: 409, detail: reason }, { status: 409 });
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "删除抖音账号" }));
+  const confirm = screen.getByRole("button", { name: "确认删除" });
+  await user.click(confirm);
+  await waitFor(() =>
+    expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("费用"),
+  );
+  expect(confirm).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "删除抖音账号" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    ),
+  );
+  expect(writes).toBe(1);
 });

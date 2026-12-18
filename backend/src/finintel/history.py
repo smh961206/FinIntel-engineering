@@ -4,10 +4,11 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Text, cast, func, literal, select, union_all
+from sqlalchemy import Select, Text, cast, func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import CTE
 
 from finintel.db.models import (
     AgentRun,
@@ -38,6 +39,30 @@ def visible(kind: Kind, identifier: InstrumentedAttribute[UUID]) -> ColumnElemen
     return ~select(Setting.id).where(Setting.key == key).exists()
 
 
+def task_tree(roots: Select[UUID]) -> CTE:
+    # 依赖与重跑都可能跨多级。UNION 去重，避免重复路径或环导致无限递归。
+    edges = union_all(
+        select(TaskDependency.depends_on_id.label("parent"), TaskDependency.task_id.label("child")),
+        select(Task.rerun_of_task_id, Task.id).where(Task.rerun_of_task_id.is_not(None)),
+    ).subquery()
+    children = roots.cte(recursive=True)
+    return children.union(select(edges.c.child).join(children, edges.c.parent == children.c.id))
+
+
+async def has_unsettled_usage(db: AsyncSession, tasks: Select[UUID]) -> bool:
+    runs = (
+        select(AgentRun.id)
+        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+        .where(TaskAttempt.task_id.in_(tasks))
+    )
+    calls = select(ToolCall.id).where(ToolCall.agent_run_id.in_(runs))
+    unsettled = select(UsageReservation.id).where(
+        (UsageReservation.agent_run_id.in_(runs) | UsageReservation.tool_call_id.in_(calls)),
+        UsageReservation.state.in_(("reserved", "submitted", "unknown")),
+    )
+    return bool(await db.scalar(select(unsettled.exists())))
+
+
 async def task_delete_blocker(db: AsyncSession, task: Task) -> str | None:
     # 复用重试前的对账判定，包括费用未知且尚无对账凭证的情况。
     from finintel.runtime.service import TaskRuntime
@@ -51,18 +76,10 @@ async def task_delete_blocker(db: AsyncSession, task: Task) -> str | None:
     ):
         return "仍有执行中的任务尝试，请等待执行结束。"
 
-    # 依赖与重跑都可能跨多级。UNION 去重，避免重复路径或环导致无限递归。
-    edges = union_all(
-        select(TaskDependency.depends_on_id.label("parent"), TaskDependency.task_id.label("child")),
-        select(Task.rerun_of_task_id, Task.id).where(Task.rerun_of_task_id.is_not(None)),
-    ).subquery()
-    children = select(edges.c.child).where(edges.c.parent == task.id).cte(recursive=True)
-    children = children.union(
-        select(edges.c.child).join(children, edges.c.parent == children.c.child)
-    )
+    children = task_tree(select(Task.id).where(Task.id == task.id))
     pending = await db.scalar(
         select(Task.state)
-        .join(children, Task.id == children.c.child)
+        .join(children, Task.id == children.c.id)
         .where(Task.state.not_in(TASK_TERMINAL_STATES))
         .limit(1)
     )
@@ -71,19 +88,9 @@ async def task_delete_blocker(db: AsyncSession, task: Task) -> str | None:
             return "关联任务正在等待重试，请等待重试结束或取消该任务。"
         return "下游任务或重跑任务尚未结束，请稍后再试。"
 
-    runs = (
-        select(AgentRun.id)
-        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-        .where(TaskAttempt.task_id == task.id)
-    )
-    calls = select(ToolCall.id).where(ToolCall.agent_run_id.in_(runs))
-    unsettled = select(UsageReservation.id).where(
-        (UsageReservation.agent_run_id.in_(runs) | UsageReservation.tool_call_id.in_(calls)),
-        UsageReservation.state.in_(("reserved", "submitted", "unknown")),
-    )
-    if await db.scalar(select(unsettled.exists())) or await TaskRuntime.reconciliation_required(
-        db, task
-    ):
+    if await has_unsettled_usage(
+        db, select(Task.id).where(Task.id == task.id)
+    ) or await TaskRuntime.reconciliation_required(db, task):
         return "任务费用尚未结清，请等待预留释放或完成对账。"
     return None
 

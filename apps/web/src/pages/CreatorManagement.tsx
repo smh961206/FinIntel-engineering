@@ -1,3 +1,5 @@
+import { BlockedDelete } from "../components/BlockedDelete";
+import { isProblemError } from "../api/client";
 import { stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Trash2 } from "lucide-react";
@@ -64,12 +66,30 @@ export function ManagementAction({
     old &&
     validProfileUrl(old.platform, url) &&
     url.trim().replace(/\/$/, "") !== old.profile_url.replace(/\/$/, "");
+  const check = () => void client.invalidateQueries({ queryKey: [...root, "detail", creator.id] });
+  const cause = (account ?? creator).delete_blocker;
+  const reason = replace
+    ? null
+    : recording
+      ? (cause ?? "请先在直播详情停止录制，等待封存完成后再删除。")
+      : cause === undefined
+        ? "暂时无法确认删除条件，请刷新后再试。"
+        : cause;
+  const changed =
+    !replace &&
+    target &&
+    (account
+      ? target.account?.revision !== account.revision
+      : target.creator.revision !== creator.revision);
   const change = useMutation({
     mutationFn: async (snapshot: Target) => {
-      if (snapshot.recording) await stopRecording(snapshot.recording, csrfToken);
+      if (replace && snapshot.recording) await stopRecording(snapshot.recording, csrfToken);
       if (!snapshot.account) await archiveCreator(snapshot.creator, csrfToken);
       else if (replace) await replaceAccount(snapshot.account, csrfToken, key, url.trim());
       else await unlinkAccount(snapshot.account, csrfToken);
+    },
+    onError: (error) => {
+      if (!replace && isProblemError(error) && [404, 409, 412].includes(error.status)) check();
     },
     onSuccess: (_, snapshot) => {
       setTarget(null);
@@ -84,6 +104,17 @@ export function ManagementAction({
   });
   const pending = change.isPending;
   const identifier = old && accountIdentifier(old);
+  const conflict =
+    !replace && isProblemError(change.error) && [404, 409, 412].includes(change.error.status);
+  if (reason && !target)
+    return (
+      <BlockedDelete
+        variant={account ? "account" : "creator"}
+        label={label}
+        reason={reason}
+        onCheck={check}
+      />
+    );
   return (
     <Dialog
       open={!!target}
@@ -134,10 +165,9 @@ export function ManagementAction({
             : old
               ? "仅解除该平台的绑定并停止对应监控，保留历史记录和其他平台账号。"
               : "将归档博主及全部平台账号，停止所有相关监控并保留历史记录。"}
-          {target?.recording &&
-            (replace
-              ? "将先停止并保存本场录制，再核验新主页。核验失败也不会自动恢复录制。"
-              : "将先停止本场录制并保存已录内容。")}
+          {replace &&
+            target?.recording &&
+            "将先停止并保存本场录制，再核验新主页。核验失败也不会自动恢复录制。"}
         </DialogDescription>
         {replace &&
           old &&
@@ -177,6 +207,11 @@ export function ManagementAction({
               检查{platform[old.platform]}授权
             </Button>
           ))}
+        {!change.error && (reason || changed) && (
+          <p role="alert" className="text-sm text-danger">
+            {reason ?? "记录已更新，请关闭弹窗并重新核对。"}
+          </p>
+        )}
         <Failure
           error={change.error}
           reload={() => {
@@ -192,18 +227,14 @@ export function ManagementAction({
             variant={replace ? "primary" : "danger"}
             loading={pending}
             loadingLabel={target?.recording ? "处理中" : replace ? "核验中" : "删除中"}
-            disabled={disabled || (replace && (!valid || !ready))}
+            disabled={
+              disabled || !!reason || !!changed || conflict || (replace && (!valid || !ready))
+            }
             onClick={() => {
               if (target) change.mutate(target);
             }}
           >
-            {target?.recording
-              ? replace
-                ? "停录并核验换绑"
-                : "停止录制并删除"
-              : replace
-                ? "核验并更换"
-                : "确认删除"}
+            {replace ? (target?.recording ? "停录并核验换绑" : "核验并更换") : "确认删除"}
           </Button>
         </div>
       </DialogContent>

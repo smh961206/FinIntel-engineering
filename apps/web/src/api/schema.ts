@@ -2267,6 +2267,8 @@ export interface components {
             target_id?: string | null;
         };
         Creator: {
+            /** @description 博主详情，覆盖其所有平台。非空文本说明当前阻止删除的原因，null 表示可确认，提交时重新检查。 */
+            delete_blocker?: string | null;
             /** Format: uuid */
             id: string;
             name: string;
@@ -2288,6 +2290,8 @@ export interface components {
             active: boolean;
         };
         Account: {
+            /** @description 博主账号列表，限定当前绑定。非空文本说明当前阻止删除的原因，null 表示可确认，提交时重新检查。 */
+            delete_blocker?: string | null;
             /** Format: uuid */
             id: string;
             /** Format: uuid */

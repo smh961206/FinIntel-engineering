@@ -119,6 +119,14 @@ class Page[T](BaseModel):
     next_cursor: str | None
 
 
+class CreatorDetail(CreatorView):
+    delete_blocker: str | None
+
+
+class AccountDetail(AccountView):
+    delete_blocker: str | None
+
+
 class CreatorPage(Page[CreatorView]):
     accounts: list[AccountView]
 

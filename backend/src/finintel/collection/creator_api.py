@@ -24,11 +24,13 @@ from finintel.collection.accounts import (
 from finintel.collection.after_live import configure, tracked
 from finintel.collection.binding import Bind, Refresh, Replacement
 from finintel.collection.creator_models import (
+    AccountDetail,
     AccountPatch,
     AccountReplacement,
     AccountView,
     AccountWrite,
     AfterLive,
+    CreatorDetail,
     CreatorPage,
     CreatorPatch,
     CreatorView,
@@ -38,6 +40,7 @@ from finintel.collection.creator_models import (
     RecordingStop,
 )
 from finintel.collection.creator_query import account_views, creator_query, load_history
+from finintel.collection.delete_checks import delete_blocker, require_deletable
 from finintel.collection.live_control import release_monitor, request_stop
 from finintel.db.models import ApiIdempotency, AuditLog, Creator, PlatformAccount
 from finintel.db.session import Database
@@ -270,9 +273,12 @@ def build_creator_router(
             )
 
     @router.get("/creators/{creator_id}")
-    async def get_creator(creator_id: UUID, response: Response) -> CreatorView:
+    async def get_creator(creator_id: UUID, response: Response) -> CreatorDetail:
         async with database.session() as db:
-            return tagged(response, await detail(db, creator_id, history=True))
+            view = tagged(response, await detail(db, creator_id, history=True))
+            return CreatorDetail(
+                **view.model_dump(), delete_blocker=await delete_blocker(db, creator_id)
+            )
 
     @router.post("/creators", dependencies=writes)
     async def create_creator(body: CreatorWrite, key: Key, response: Response) -> CreatorView:
@@ -342,7 +348,7 @@ def build_creator_router(
     @router.get("/creators/{creator_id}/accounts")
     async def accounts(
         creator_id: UUID, limit: Limit = 50, cursor: UUID | None = None
-    ) -> Page[AccountView]:
+    ) -> Page[AccountDetail]:
         async with database.session() as db:
             await detail(db, creator_id)
             query = (
@@ -356,8 +362,15 @@ def build_creator_router(
             if cursor:
                 query = query.where(PlatformAccount.id > cursor)
             rows = (await db.scalars(query)).all()
-            return Page(
-                items=await account_views(db, rows[:limit]),
+            views = await account_views(db, rows[:limit])
+            return Page[AccountDetail](
+                items=[
+                    AccountDetail(
+                        **view.model_dump(),
+                        delete_blocker=await delete_blocker(db, creator_id, view.id),
+                    )
+                    for view in views
+                ],
                 next_cursor=str(rows[limit - 1].id) if len(rows) > limit else None,
             )
 
@@ -438,6 +451,7 @@ def build_creator_router(
         async with database.session() as db, db.begin():
             creator = await lock_creator(db, creator_id)
             check_match(if_match, "creator", (await detail(db, creator_id)).revision)
+            await require_deletable(db, creator_id)
             await release_for_management(db, creator_id)
             rows = await db.scalars(
                 select(PlatformAccount)
@@ -458,6 +472,7 @@ def build_creator_router(
     async def unlink_account(account_id: UUID, if_match: Match = None) -> Response:
         async with database.session() as db, db.begin():
             creator, row = await lock_account(db, account_id, if_match)
+            await require_deletable(db, creator.id, row.id)
             await release_for_management(db, creator.id, row.id)
             archive_account(db, row)
             await bump_creator(db, creator.id)

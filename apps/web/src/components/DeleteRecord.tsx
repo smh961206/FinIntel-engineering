@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { api, isProblemError } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import { useSession } from "../session/SessionProvider";
+import { BlockedDelete } from "./BlockedDelete";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -34,8 +35,6 @@ export function DeleteRecord({
   const client = useQueryClient();
   const { csrfToken } = useSession();
   const [version, setVersion] = useState<number | null>(null);
-  const [hint, setHint] = useState(false);
-  const hintId = useId();
   const reason = disabled
     ? "正在更新记录或读取失败，请刷新后再试。"
     : blocker === undefined
@@ -85,35 +84,14 @@ export function DeleteRecord({
   );
   if (reason && version === null) {
     return (
-      <div className="relative" onMouseLeave={() => setHint(false)}>
-        <Button
-          type="button"
-          aria-label={"删除" + title}
-          aria-disabled="true"
-          aria-describedby={hintId}
-          className="cursor-help text-muted hover:border-border @max-[32rem]:size-8 @max-[32rem]:px-0"
-          onMouseEnter={() => setHint(true)}
-          onFocus={() => setHint(true)}
-          onBlur={() => setHint(false)}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setHint(false);
-          }}
-          onClick={() => {
-            setHint(true);
-            if (!disabled) void client.invalidateQueries({ queryKey: detail });
-          }}
-        >
-          {icon}
-        </Button>
-        <div
-          id={hintId}
-          role="tooltip"
-          hidden={!hint}
-          className="absolute top-full right-0 z-20 mt-2 w-56 max-w-[80vw] rounded-lg border border-border bg-surface px-3 py-2 text-xs leading-5 text-secondary shadow-md"
-        >
-          {reason}
-        </div>
-      </div>
+      <BlockedDelete
+        label={"删除" + title}
+        reason={reason}
+        variant="record"
+        onCheck={() => {
+          if (!disabled) void client.invalidateQueries({ queryKey: detail });
+        }}
+      />
     );
   }
   return (
