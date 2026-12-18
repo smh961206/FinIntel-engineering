@@ -39,3 +39,7 @@ M1-02、UI-006、CAP-06、AT-003。使用两份本机已保存、来源标为直
 - backend/src/finintel/recording/playback.py 以片段在本轮运行中的起点平移原始时间戳，避免 FFmpeg 按最早音轨归零。修复前第二片画面起点 128 毫秒，修复后 ffprobe 为 0。第二片登记 20000 毫秒，Chrome 片长由 20127 变为 19999 毫秒。首片登记 60136 毫秒，Chrome 片长仍为 59999 毫秒，不推测末尾缺失的画面。apps/web/src/pages/live 下 playbackTime.ts、Playback.tsx、LiveWorkbench.tsx 和 LiveWorkbench.test.tsx 将断流时间显示到毫秒。无法定位的片尾明确提示，避免回到片头误播。
 - 本机部署镜像的断网临时容器复测同一来源前 78 秒。仅探测元数据时管道提前关闭，退出 1。改用 ffprobe -count_frames 全片解码，退出 0，第二片 H.264 399 帧、AAC 776 帧，起点均为 0。
 - 独立快照执行 `bash scripts/test_m1_pipeline.sh` 退出 0，62 项通过。apps/web 执行 `pnpm build` 及 `node_modules/.bin/vitest run LiveWorkbench LivePage` 退出 0，20 项通过，主包约 895 kB。变更文件 Ruff、mypy、ESLint 及格式检查通过。无数据库迁移，回滚前后端回放文件并恢复旧网页入口，保留原媒体。下一步用确有自然断流记录的本地场次复核，不自动重试 CDN。
+
+### 真实回放验证后的本机部署
+
+`20e017f` 独立提交快照包含总览更新 9e850df。静态设计检查、`pnpm build`、`node_modules/.bin/vitest run LiveWorkbench LivePage App.test.tsx`（41 项）通过。使用首份真实文件对最终网页构建重跑上述命令，桌面和模拟触摸均退出 0。API 沿用现有源码挂载，确认 playback.py 与提交一致后执行 `docker restart --timeout 12 finintel-demo-api-1`，退出 0。未重启采集器。原子切换网页后，8080 的 HTML、index-Cm8fCJir.js、index-KxPH7ggx.css 与提交构建逐字节一致。健康检查 200，匿名索引与分片请求均 401，七个服务健康。旧入口临时备份 /private/tmp/m102-real.YCSU69/previous.html。未将外部录像写入演示库，未对用户登录会话执行回放。
