@@ -41,7 +41,7 @@ from finintel.db.models import (
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_read import session_query
 from finintel.live_read import sessions as read_sessions
-from finintel.recording.archive_check import check_reconnections
+from finintel.recording.archive_check import audit, check_reconnections
 from finintel.recording.bili_capture import capture_bili_fixture
 from finintel.recording.bili_trial import BiliTrial, flv_chunks
 from finintel.recording.lease import PgLeaseStore
@@ -302,6 +302,8 @@ async def _verify(
                             raise SessionBlocked("UNKNOWN") from None
                         if direct == "limit" and adapter.calls == 2:
                             raise PreflightBlocked("STATUS_STALE") from None
+                        if direct == "limit" and adapter.calls == 3:
+                            raise ConnectionResetError from None
                         raise
 
                 with (
@@ -374,7 +376,7 @@ async def _verify(
                         assert [r.process_info["stop_reason"] for r in records] == [
                             "AUTH_UNKNOWN",
                             "STATUS_STALE",
-                            "STREAM_ENDED",
+                            "NETWORK",
                             "STREAM_ENDED",
                         ]
                         assert [r.process_info["reconnect_attempt"] for r in records] == [
@@ -425,19 +427,24 @@ async def _verify(
                             )
                             await db.flush()
                         now = datetime.now(UTC)
-                        for delay in (0, 60, 120):
+                        # 已有 119 秒离线，未知观测打断确认，须重新连续满 120 秒。
+                        previous_check = now - timedelta(seconds=1)
+                        for delay in (0, 60, 119, 120, 121, 181, 240, 241):
                             at = now + timedelta(seconds=delay)
                             cursor.cursor_data = {
                                 **cursor.cursor_data,
-                                "checked": (at - timedelta(seconds=60)).isoformat(),
+                                "checked": previous_check.isoformat(),
                             }
+                            previous_check = at
+                            observation = Observation("UNKNOWN" if delay == 120 else "OFFLINE")
                             result = await observe_session(
-                                db, owner, account, cursor, Observation("OFFLINE"), at
+                                db, owner, account, cursor, observation, at
                             )
                             cursor.cursor_data = {**cursor.cursor_data, **result}
                             live = await db.get(LiveSession, session_id)
                             assert live
-                            assert live.state == ("CLOSED" if delay == 120 else "SUSPECT_END")
+                            expected = {120: "ACTIVE", 241: "CLOSED"}.get(delay, "SUSPECT_END")
+                            assert live.state == expected
                         events = (
                             await db.scalars(
                                 select(DomainEvent).where(
@@ -451,6 +458,8 @@ async def _verify(
                             r.process_info["last_end_ms"] - r.process_info["start_ms"]
                             for r in records
                         )
+                    # 仅合成 FLV 和临时数据库，提交后走完整只读核验及逐片解码。
+                    assert await audit(database, root, session_id, require_disconnect=True) == 0
                 return
 
             with (

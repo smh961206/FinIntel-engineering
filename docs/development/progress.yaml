@@ -3790,6 +3790,18 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    next_live_joint_check:
+      status: in_progress
+      scope: 本轮真实验收仅跟踪用户许可的一个 B 站房间的下一场，其他路为合成流。不人为断流，不转写，零付费。
+      evidence:
+        - 2026-12-18 在已确认上场 CLOSED、房间 OFFLINE、绑定有效、无在录和有效租约后启用一次性预留。ADR-074 并行部署后复核 auto_record 保留相同预留、上场与绑定版本，付费关闭。验收编号不限制共享实例的日常录制。
+        - 两个只读 API 容器分别运行 bili_watch 和 bili_timing，媒体挂载只读。16:06 仍 WAITING，七项常驻服务健康。未认定真实开播、持续时长、重连或下播验收通过。
+        - 2540ad6 加本轮工具和测试，bash scripts/test_m1_pipeline.sh 临时 PG17 通过 79 项。d39ed54 加本轮改动以 -k 选择 auto_record、bili、manual_stop、live_progress 通过 26 项，57 未选。均退出 0。
+        - 合成 FLV 覆盖授权暂不可核验、过期状态、连接重置、三次重连、离线 119 秒后 UNKNOWN 重新累计 120 秒、唯一下播事件及逐片音视频解码。四段实录合计 96256 ms，不含三个断流区间。
+        - pytest -q tests/test_bili_timing.py tests/test_archive_check.py 通过 28 项。四个 Python 文件 Ruff 与 mypy 检查退出 0。
+        - 2540ad6 的 bash scripts/test_m1_pipeline.sh --soak-check 退出 0。五路各 30 分钟合成输入以 6 倍速运行，重叠 303.164 秒，150 轮采样，每路至少 60 个心跳时间点，150 个录像分片全部核验并解码，启动预算释放。未验证真实多平台并发或数小时墙钟运行。
+      next: 自然下播后分别核对两个任务退出码及日志。计时 3 表示缺少连续窗口，封存 3 表示封存通过但无断流样本。任一为 1 需排查。超长稳定性按实际媒体长度报告。
+      rollback: 无迁移。可单独撤下两个只读任务，不重启采集端。Docker 重启或共享实例再次发布后复核验收进程和预留，不将验收转给后续场次。
     auto_record:
       priority: P0
       status: in_progress

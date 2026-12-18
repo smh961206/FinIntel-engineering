@@ -195,3 +195,95 @@ async def _next_bili(case: str) -> None:
                 await state(db, plan)
     finally:
         await db.dispose()
+
+
+def test_next_bili_timing_read_only() -> None:
+    asyncio.run(_measure_window())
+
+
+async def _measure_window() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from finintel.collection.bili_next import NextBili
+    from finintel.db.models import Content, LiveSession, MonitorCursor
+    from finintel.recording import bili_timing
+
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, sid = await create_live(database)
+        start = datetime.now(UTC)
+        async with database.session_factory.begin() as tx:
+            live = await tx.get(LiveSession, sid)
+            assert live
+            account = await tx.get(PlatformAccount, live.account_id)
+            assert account
+            plan = NextBili(uuid4(), sid, account.room_binding_revision)
+            content = uuid4()
+            tx.add(
+                Content(
+                    id=content,
+                    creator_id=live.creator_id,
+                    kind="live",
+                    title="上场",
+                    state="active",
+                )
+            )
+            await tx.flush()
+            prior = LiveSession(
+                id=plan.after,
+                content_id=content,
+                clock_origin_at=live.detected_at - timedelta(hours=1),
+                creator_id=live.creator_id,
+                account_id=live.account_id,
+                room_id=live.room_id,
+                detected_at=live.detected_at - timedelta(hours=1),
+                ended_at=live.detected_at - timedelta(minutes=1),
+                state="CLOSED",
+                platform_state="OFFLINE",
+            )
+            tx.add(prior)
+            live.state, live.platform_state = "SUSPECT_END", "OFFLINE"
+            tx.add(
+                MonitorCursor(
+                    account_id=live.account_id,
+                    kind="live",
+                    state="OFFLINE",
+                    cursor_data={
+                        "session_id": str(sid),
+                        "revision": plan.revision,
+                        "offline_since": start.isoformat(),
+                    },
+                    last_success_at=start,
+                )
+            )
+
+        times = iter((60, 120))
+
+        async def advance(_: int) -> None:
+            elapsed = next(times)
+            async with database.session_factory.begin() as tx:
+                current = await tx.get(LiveSession, sid)
+                assert current
+                cursor = (
+                    await tx.scalars(
+                        select(MonitorCursor).where(MonitorCursor.account_id == current.account_id)
+                    )
+                ).one()
+                cursor.last_success_at = start + timedelta(seconds=elapsed)
+                if elapsed == 120:
+                    current.state = "CLOSED"
+                    current.ended_at = cursor.last_success_at
+
+        context = SimpleNamespace(database=database, close=AsyncMock())
+        with (
+            patch(
+                "finintel.recording.bili_timing.RuntimeContext.build",
+                AsyncMock(return_value=context),
+            ),
+            patch.object(bili_timing, "asyncio", SimpleNamespace(sleep=advance)),
+        ):
+            assert await bili_timing.measure(plan) == 0
+        context.close.assert_awaited_once()
+    finally:
+        await database.dispose()
