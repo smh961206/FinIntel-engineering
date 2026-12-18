@@ -3966,6 +3966,21 @@ tasks:
         - 本地 Chrome 模拟接口 390 和 1440 像素宽度秒表推进，未生成时间轴无错误，退出 0。
       rollback: 无迁移。仅恢复 API 和静态入口，保持采集容器运行。
       next: 本场实际封存后的最终时长核对。
+    review_copy:
+      status: mock_only
+      scope: UI-005 回看时隐藏零计数，按是否还有分页及场次结束时间区分三个返回按钮文案，保留原跟随与计数逻辑。
+      evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+      checks: apps/web 下 pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx 通过 37 项，pnpm exec tsc --noEmit 和三份 TSX 的 Prettier 检查均退出 0。
+      next: 窄屏跨页回看已随双栏工作区离线复验。
+    live_inline_gaps:
+      status: mock_only
+      scope: UI-005、M1-04，播放器管理录像缺口，逐字稿和主题时间轴双栏按时间插入已知缺口，空稿及结束状态精简。
+      checks:
+        - pnpm build、pnpm lint、pnpm test --maxWorkers=1 退出 0，16 个文件 160 项通过。
+        - 后端目录 Ruff 检查三个回放脚本退出 0。沙箱 Chrome 运行 test_live_lookup.py 退出 0，合成视频跨片、暂停、跳过、跨页定位、快照与回看恢复通过。
+        - 模拟 502.964 秒录像缺口，1440、390、320 宽度悬停、毫秒定位、缺口聚焦均通过，无页面横向溢出。
+      rollback: 仅恢复前端入口，无数据库迁移，无采集服务变更。
+      next: 真实设备触控与长场次回放仍待验收。
     session_identity:
       status: mock_only
       scope: 界面规范 7.2。直播记录和直播详情与监控列表统一使用 36 像素圆头像和名称旁的 16 像素平台 Logo。场次读取博主档案名和原账号，关闭监控后仍可搜索。停用、解绑、无授权或图片加载失败显示首字。博主变更后刷新列表和详情。

@@ -105,7 +105,7 @@ it("直播资料各自加载，慢请求不误报空态且已到达的逐字稿�
     release();
   }
   expect(await screen.findByText("本周回顾")).toBeVisible();
-  expect(await screen.findByText("暂无已封存录像")).toBeVisible();
+  expect(await screen.findByText("暂无可播放的本地视频")).toBeVisible();
   expect(screen.getByText(first.text)).toBeVisible();
 });
 
@@ -268,7 +268,7 @@ it("断线续接后遇到事件缺口，重建快照时保留回看分片及其�
   send("13");
   await screen.findByText(text);
   await waitFor(() => expect(latest().url).toContain("after=14"));
-  expect(screen.getByText("回看中 · 新增 0 段")).toBeVisible();
+  expect(screen.getByText("正在回看")).toBeVisible();
   expect(reading).toBeInTheDocument();
   expect(reading.getBoundingClientRect().top).toBe(-12);
 });
@@ -733,11 +733,13 @@ it("资料全部失败时保留各模块，重试录像索引不触发逐字稿�
     const panel = await screen.findByRole("region", { name: area });
     expect(await within(panel).findByRole("button", { name: "重试" + resource })).toBeVisible();
   }
-  expect(screen.queryByText(/暂无可回看|尚无可显示|时间轴数据不可用|暂无已封存录像/)).toBeNull();
+  expect(
+    screen.queryByText(/暂无可回看|尚无可显示|时间轴数据不可用|暂无可播放的本地视频/),
+  ).toBeNull();
   const before = reads;
   online = true;
   await user.click(screen.getByRole("button", { name: "重试录像索引" }));
-  expect(await screen.findByText("暂无已封存录像")).toBeVisible();
+  expect(await screen.findByText("暂无可播放的本地视频")).toBeVisible();
   expect(screen.queryByRole("button", { name: "重试录像索引" })).toBeNull();
   expect(reads).toBe(before);
 });
@@ -763,3 +765,22 @@ it("直播会话首次读取失败只在概览中重试，恢复后加载工作�
   expect(await screen.findByText(first.text)).toBeVisible();
   expect(screen.queryByRole("button", { name: "重试直播会话" })).toBeNull();
 }, 8000);
+
+it("已结束场次省略延迟，未知 AI 状态显示占位符", async () => {
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        session_state: "CLOSED",
+        ended_at: session.detected_at,
+        recording_state: "NOT_RECORDED",
+        ai_state: "UNKNOWN",
+      }),
+    ),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  const summary = within(await screen.findByRole("region", { name: "直播会话" }));
+  expect(summary.queryByText("延迟")).toBeNull();
+  expect(summary.getByText("AI 处理").nextElementSibling).toHaveTextContent("—");
+});

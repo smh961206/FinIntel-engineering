@@ -159,6 +159,7 @@ export function SessionInfo({
   const lag = s.lag_ms === null ? "未知" : (s.lag_ms / 1000).toFixed(1) + " 秒";
 
   if (detail) {
+    const ended = !!s.ended_at || s.session_state === "CLOSED";
     const metrics = [
       {
         label: "平台",
@@ -168,12 +169,21 @@ export function SessionInfo({
       },
       { label: "录制", value: labels[recording] ?? recording, icon: Video, color: recordingClass },
       { label: "已录时长", value: recorded ? duration : "—", icon: Timer },
-      { label: "AI 处理", value: labels[s.ai_state] ?? s.ai_state, icon: Cpu },
-      { label: "延迟", value: lag, icon: Activity },
+      {
+        label: "AI 处理",
+        value: s.ai_state === "UNKNOWN" ? "—" : (labels[s.ai_state] ?? s.ai_state),
+        icon: Cpu,
+      },
+      ...(ended ? [] : [{ label: "延迟", value: lag, icon: Activity }]),
     ];
     return (
       <>
-        <dl className="grid grid-cols-3 gap-x-2 gap-y-3 @[30rem]:grid-cols-5 @[30rem]:divide-x @[30rem]:divide-border @[30rem]:[&>div:not(:first-child)]:pl-4">
+        <dl
+          className={cn(
+            "grid gap-x-2 gap-y-3 @[30rem]:divide-x @[30rem]:divide-border @[30rem]:[&>div:not(:first-child)]:pl-4",
+            ended ? "grid-cols-2 @[30rem]:grid-cols-4" : "grid-cols-3 @[30rem]:grid-cols-5",
+          )}
+        >
           {metrics.map(({ label, value, icon: Icon, color }) => (
             <div key={label} className="space-y-1 text-xs text-muted">
               <dt className="flex items-center gap-1">

@@ -68,7 +68,7 @@ def verify_gaps(page: Page, spans: list[dict[str, Any]], index_url: str) -> None
             expect(page.get_by_text("按本机时钟估算", exact=False)).to_be_visible()
         slider.fill(str(end - 1))
         expect(player).to_have_count(0)
-        page.get_by_role("button", name="继续播放", exact=False).click()
+        page.get_by_role("button", name="跳过缺口", exact=False).click()
         expect(player).to_have_attribute("src", prefix + str(UUID(after["segment_id"])))
         page.wait_for_function("""() => {const v=document.querySelector('video');
             return v && !v.paused && v.currentTime>0.1 && v.currentTime<3 &&

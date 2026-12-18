@@ -226,10 +226,9 @@ async def verify(
     )
     await expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
     assert str(c.segment_id) not in requested
-    await page.get_by_role("button", name="继续播放", exact=False).click()
+    await page.get_by_role("button", name="跳过缺口", exact=False).click()
     await playing(c.segment_id)
-    if width < 1024:
-        await page.get_by_role("button", name="缺口与回放").click()
+    await page.get_by_role("button", name="处录像缺口", exact=False).click()
     await page.get_by_role("button", name="断流 ·", exact=False).click()
     await expect(video).to_have_count(0)
     await expect(page.get_by_role("slider")).to_have_value(str(gap.start_ms))

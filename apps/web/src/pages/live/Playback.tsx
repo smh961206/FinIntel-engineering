@@ -2,7 +2,7 @@ import { ReadFailure } from "./ReadFailure";
 import { MediaVideo } from "./MediaVideo";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { useState } from "react";
-import { gapLabel, offset as clock } from "./playbackTime";
+import { gapDescription, gapDuration, gapLabel, offset as clock } from "./playbackTime";
 import { ChevronDown, ChevronUp, Film, SkipBack, SkipForward } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
@@ -22,7 +22,6 @@ export function Playback({
   onReview,
   onLive,
   recording,
-  timeline,
 }: {
   playback: ApiSchemas["LivePlayback"];
   start: number | null;
@@ -30,7 +29,6 @@ export function Playback({
   onReview: () => void;
   onLive: () => void;
   recording: boolean;
-  timeline: ApiSchemas["Timeline"] | null | undefined;
 }) {
   const { live, session_id } = playback;
   const items: Span[] = live
@@ -53,6 +51,8 @@ export function Playback({
   const [outside, setOutside] = useState(false);
   const [error, setError] = useState("");
   const [hint, setHint] = useState("");
+  const [showGaps, setShowGaps] = useState(false);
+  const [hover, setHover] = useState<Span | null>(null);
   const [open, setOpen] = useState(true);
   const index = following ? items.length - 1 : at(items, seek.ms);
   const current = items[index];
@@ -112,40 +112,75 @@ export function Playback({
   };
   return (
     <div className="@container surface-panel overflow-hidden text-sm">
-      <button
-        type="button"
-        className="flex w-full flex-wrap items-center gap-2 px-4 py-3 font-semibold hover:bg-surface-muted/60 focus-visible:-outline-offset-2"
-        aria-expanded={open}
-        onClick={() => {
-          if (open && !outside) {
-            // 分片终点为开区间。收起再展开不能把整场末尾误判为未登记位置。
-            const ms = currentEnd != null && position >= currentEnd ? currentEnd - 1 : position;
-            setSeek((old) => ({ ...old, ms, play: false }));
-          }
-          setBuffering(false);
-          setOpen(!open);
-        }}
-      >
-        <Film className="size-4 text-accent" aria-hidden />
-        媒体回放
-        <span className="text-xs font-normal text-secondary">{videoCount} 片</span>
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+        <h2 className="flex items-center gap-2 font-semibold">
+          <Film className="size-4 text-accent" aria-hidden />
+          媒体回放
+        </h2>
+        {videoCount > 0 && <span className="text-xs text-secondary">{videoCount} 个片段</span>}
         {unavailable.length > 0 && (
-          <span className="text-xs font-normal text-warning">{unavailable.length} 处缺口</span>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-md bg-warning/10 px-2 py-1 text-xs font-medium text-warning hover:bg-warning/20"
+            aria-expanded={showGaps}
+            onClick={() => setShowGaps(!showGaps)}
+          >
+            {unavailable.length} 处录像缺口{" "}
+            {showGaps ? (
+              <ChevronUp aria-hidden className="size-3.5" />
+            ) : (
+              <ChevronDown aria-hidden className="size-3.5" />
+            )}
+          </button>
         )}
-        <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-accent">
-          {open ? (
-            <>
-              收起
-              <ChevronUp aria-hidden className="size-4" />
-            </>
-          ) : (
-            <>
-              展开
-              <ChevronDown aria-hidden className="size-4" />
-            </>
-          )}
-        </span>
-      </button>
+        <button
+          type="button"
+          aria-label={open ? "收起媒体回放" : "展开媒体回放"}
+          className="ml-auto flex items-center rounded-md p-2 hover:bg-surface-muted"
+          aria-expanded={open}
+          onClick={() => {
+            if (open && !outside) {
+              // 分片终点为开区间。收起再展开不能把整场末尾误判为未登记位置。
+              const ms = currentEnd != null && position >= currentEnd ? currentEnd - 1 : position;
+              setSeek((old) => ({ ...old, ms, play: false }));
+            }
+            setBuffering(false);
+            setOpen(!open);
+          }}
+        >
+          <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-accent">
+            {open ? (
+              <>
+                收起
+                <ChevronUp aria-hidden className="size-4" />
+              </>
+            ) : (
+              <>
+                展开
+                <ChevronDown aria-hidden className="size-4" />
+              </>
+            )}
+          </span>
+        </button>
+      </div>
+      {showGaps && unavailable.length > 0 && (
+        <div className="max-h-48 overflow-y-auto border-t border-border p-2">
+          {unavailable.map((span) => (
+            <button
+              type="button"
+              key={span.start_ms}
+              className="block w-full rounded-md px-3 py-2 text-left text-xs tabular-nums text-secondary hover:bg-surface-muted hover:text-accent"
+              onClick={() => {
+                setOpen(true);
+                setShowGaps(false);
+                jump(span.start_ms);
+              }}
+            >
+              {gapDescription(span)}
+            </button>
+          ))}
+        </div>
+      )}
       {notice}
       {open && (
         <div className="grid min-w-0 items-center gap-4 border-t border-border p-3 @[43rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @[43rem]:gap-6 @[43rem]:p-4">
@@ -279,7 +314,8 @@ export function Playback({
               {gap && gap.end_ms !== null && (
                 <p className="mt-1 text-secondary">
                   {gap.gap_precision === "WALL_CLOCK_ESTIMATE" ? "按本机时钟估算，缺失约" : "缺失"}{" "}
-                  {(gap.end_ms - gap.start_ms) / 1000} 秒{!resume && " · 恢复点暂无可播放录像"}
+                  {gapDuration(gap)}
+                  {!resume && " · 恢复点暂无可播放录像"}
                 </p>
               )}
               <div className="mt-2 flex flex-wrap gap-2">
@@ -289,8 +325,12 @@ export function Playback({
                   </Button>
                 )}
                 {resume && (
-                  <Button size="compact" onClick={() => jump(resume.start_ms, true)}>
-                    从 {clock(resume.start_ms, true)} 继续播放
+                  <Button
+                    variant="primary"
+                    size="compact"
+                    onClick={() => jump(resume.start_ms, true)}
+                  >
+                    {gap ? "跳过缺口" : "下一可播放片段"} · {clock(resume.start_ms, true)}
                   </Button>
                 )}
               </div>
@@ -314,37 +354,33 @@ export function Playback({
               <span>会话位置 {clock(preview ?? position)}</span>
               <span>{clock(end)}</span>
             </div>
-            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-xs text-secondary">
-              <span>时间轴缺口 {timeline ? timeline.missing_ranges.length : "—"}</span>
-              <div className="relative h-2 overflow-hidden rounded bg-surface-muted">
-                {timeline?.missing_ranges.map((gap, i) => (
-                  <span
-                    key={i}
-                    title={clock(gap.start_ms) + " – " + clock(gap.end_ms) + " " + gap.reason}
-                    className="absolute inset-y-0 min-w-px bg-danger"
-                    style={{
-                      left: percent(gap.start_ms),
-                      width: percent(gap.end_ms - gap.start_ms),
-                    }}
-                  />
-                ))}
-              </div>
-              <span>录像缺口 {unavailable.length}</span>
-              <div className="relative h-2 overflow-hidden rounded bg-surface-muted">
-                {unavailable.map((span) => (
-                  <span
-                    key={span.start_ms}
-                    title={gapLabel(span)}
-                    className="absolute inset-y-0 min-w-px bg-warning"
-                    style={{
-                      left: span.end_ms === null ? "calc(100% - 2px)" : percent(span.start_ms),
-                      width: span.end_ms === null ? "2px" : percent(span.end_ms - span.start_ms),
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-            <div className="relative flex h-7 items-center">
+            <div
+              className="relative flex h-7 items-center"
+              onPointerLeave={() => setHover(null)}
+              onPointerMove={(event) => {
+                const bounds = event.currentTarget.getBoundingClientRect();
+                const ms = Math.max(
+                  0,
+                  Math.min(
+                    limit,
+                    ((event.clientX - bounds.left - 8) / Math.max(1, bounds.width - 16)) * limit,
+                  ),
+                );
+                setHover(
+                  unavailable.find(
+                    (span) => ms >= span.start_ms && (span.end_ms === null || ms < span.end_ms),
+                  ) ?? null,
+                );
+              }}
+            >
+              {hover && unavailable.includes(hover) && (
+                <span
+                  role="tooltip"
+                  className="pointer-events-none absolute inset-x-0 bottom-full z-10 mx-auto w-fit max-w-full rounded-md bg-ink px-3 py-2 text-xs tabular-nums text-surface shadow-md"
+                >
+                  {gapDescription(hover)}
+                </span>
+              )}
               <div
                 aria-hidden
                 className="pointer-events-none absolute inset-x-2 h-1.5 overflow-hidden rounded-full bg-border"
@@ -353,7 +389,7 @@ export function Playback({
                 {unavailable.map((span) => (
                   <span
                     key={span.start_ms}
-                    className="absolute inset-y-0 min-w-px bg-warning"
+                    className="absolute inset-y-0 min-w-[2px] bg-orange-500"
                     style={{
                       left: span.end_ms === null ? "calc(100% - 2px)" : percent(span.start_ms),
                       width: span.end_ms === null ? "2px" : percent(span.end_ms - span.start_ms),
@@ -398,7 +434,7 @@ export function Playback({
                 }
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-1">
+            <div className="grid grid-cols-2 gap-2 @[24rem]:flex @[24rem]:flex-wrap @[24rem]:justify-between">
               <Button size="compact" onClick={() => jump(Math.max(0, position - 10000), true)}>
                 后退 10 秒
               </Button>
@@ -413,12 +449,6 @@ export function Playback({
                 <SkipBack aria-hidden />
                 上一片
               </Button>
-              {unavailable.length > 0 && (
-                <span className="inline-flex items-center gap-1 text-xs text-secondary">
-                  <span aria-hidden className="size-2 rounded-sm bg-warning" />
-                  缺口
-                </span>
-              )}
               <Button size="compact" disabled={!next} onClick={() => next && jump(next.start_ms)}>
                 下一片
                 <SkipForward aria-hidden />

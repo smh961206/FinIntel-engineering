@@ -1,0 +1,77 @@
+import { ClockAlert } from "lucide-react";
+import type { ReactNode } from "react";
+import type { ApiSchemas } from "../../api/client";
+import { gapLabel, offset } from "./playbackTime";
+
+type Gap = { start_ms: number; end_ms: number | null; reason: string };
+const reasons: Record<string, string> = {
+  ASR_MISSING: "转写缺失",
+  AUDIO_MISSING: "音频缺失",
+  CORRECTION_MISSING: "尚未校对",
+  CAPTURE_PAUSE: "录制暂停",
+  DISCONNECT: "断流",
+  MANUAL_STOP: "手动停录",
+  TAIL_UNVERIFIED: "尾段未核验",
+};
+
+export function documentGaps(
+  timeline: ApiSchemas["Timeline"] | undefined,
+  playback?: ApiSchemas["LivePlayback"],
+) {
+  const transcript = new Map<string, Gap>();
+  const topics = new Map<string, Gap>();
+  const key = (g: Pick<Gap, "start_ms" | "end_ms">) => [g.start_ms, g.end_ms].join("/");
+  for (const span of playback?.items ?? []) {
+    if (span.kind === "GAP") transcript.set(key(span), { ...span, reason: gapLabel(span) });
+  }
+  for (const gap of timeline?.missing_ranges ?? []) {
+    const id = key(gap);
+    const reason = reasons[gap.reason] ?? gap.reason;
+    const previous = topics.get(id);
+    if (!previous) topics.set(id, { ...gap, reason });
+    else if (!previous.reason.split("、").includes(reason)) previous.reason += "、" + reason;
+    if (
+      !transcript.has(id) &&
+      ["转写缺失", "音频缺失", "录制暂停", "断流", "手动停录"].includes(reason)
+    ) {
+      transcript.set(id, { ...gap, reason });
+    }
+  }
+  return { transcript: [...transcript.values()], topics: [...topics.values()] };
+}
+
+export function withGaps<T extends { start_ms: number | null }>(
+  rows: readonly T[],
+  gaps: Gap[],
+  render: (row: T) => ReactNode,
+) {
+  if (!gaps.length) return rows.map(render);
+  const entries = rows.map((row) => ({ time: row.start_ms ?? Infinity, node: render(row) }));
+  for (const gap of gaps) {
+    entries.push({
+      time: gap.start_ms,
+      node: (
+        <div
+          key={["gap", gap.start_ms, gap.end_ms].join("/")}
+          data-gap
+          tabIndex={-1}
+          className="my-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning focus:ring-2 focus:ring-warning/40"
+        >
+          <ClockAlert aria-hidden className="size-3.5 shrink-0" />
+          <span
+            className="tabular-nums"
+            title={
+              offset(gap.start_ms, true) +
+              " – " +
+              (gap.end_ms === null ? "尚未恢复" : offset(gap.end_ms, true))
+            }
+          >
+            {offset(gap.start_ms)} – {gap.end_ms === null ? "尚未恢复" : offset(gap.end_ms)}
+          </span>
+          <span className="break-words">{gap.reason}</span>
+        </div>
+      ),
+    });
+  }
+  return entries.sort((a, b) => a.time - b.time).map((entry) => entry.node);
+}

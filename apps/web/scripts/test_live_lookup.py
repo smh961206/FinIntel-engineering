@@ -202,7 +202,7 @@ def verify(
         )
         expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
         expect(video).to_have_count(0)
-        activate(page.get_by_text("从 00:00:07 继续播放"))
+        activate(page.get_by_text("跳过缺口 · 00:00:07"))
         page.wait_for_function(
             "id => {const v=document.querySelector('video');"
             "return v?.src.endsWith(id)&&v.currentTime>0}",
@@ -290,7 +290,7 @@ def verify(
         assert abs(target.evaluate(offset) - before) <= 1
         assert calls == [0, 25, 50] * 2, calls
         # 首次暂停时只有 25 段，跨页后补载 50 段。从补载部分移除当前行。
-        expect(page.get_by_text("回看中 · 新增 50 段")).to_be_visible()
+        expect(page.get_by_text("有 50 段新内容")).to_be_visible()
         removed = pane.evaluate("""node => Array.from(node.querySelectorAll('article'))
             .find(row => row.getBoundingClientRect().bottom > node.getBoundingClientRect().top)
             ?.dataset.segmentId""")
@@ -303,10 +303,10 @@ def verify(
             )
         warning = page.get_by_text("原回看分片不在当前逐字稿中", exact=False)
         expect(warning).to_be_visible()
-        expect(page.get_by_text("回看中 · 新增 49 段")).to_be_visible()
+        expect(page.get_by_text("有 49 段新内容")).to_be_visible()
         assert calls == [0, 25, 50] * 3, calls
         check_width()
-        activate(page.get_by_role("button", name="返回已加载末尾"))
+        activate(page.get_by_role("button", name="跳到当前页末尾"))
         expect(warning).to_have_count(0)
     assert not errors, errors
     context.close()
