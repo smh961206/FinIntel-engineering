@@ -12,7 +12,6 @@ import {
 import { queryKeys } from "../api/queryKeys";
 import { getSnapshot, type Snapshot } from "../api/session";
 import { useSession } from "../session/SessionProvider";
-import { compareDecimalStrings } from "../lib/utils";
 import { domainEventTopics, parseDomainEvent, type DomainEvent } from "./events";
 import { QueryEventBridge, eventIdIsAfter } from "./queryBridge";
 
@@ -59,7 +58,7 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
   const [lastEventAt, setLastEventAt] = useState<string | null>(null);
   const [resetReason, setResetReason] = useState<string | null>(null);
   const lastAppliedRef = useRef("0");
-  const resetInFlightRef = useRef(false);
+  const resetInFlightRef = useRef<symbol | null>(null);
   const authenticated = session?.authenticated === true;
 
   const rebuildFromSnapshot = useCallback(
@@ -67,7 +66,8 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
       if (resetInFlightRef.current) {
         return;
       }
-      resetInFlightRef.current = true;
+      const token = Symbol();
+      resetInFlightRef.current = token;
       setResetReason(reason);
       setStatus("resetting");
       setControl(null);
@@ -77,17 +77,19 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
           queryFn: ({ signal }) => getSnapshot(signal),
           staleTime: 0,
         });
+        if (resetInFlightRef.current !== token) return;
         lastAppliedRef.current = snapshot.cursor;
         setLastAppliedEventId(snapshot.cursor);
         await queryClient.invalidateQueries();
+        if (resetInFlightRef.current !== token) return;
         setControl({
           epoch: snapshot.epoch,
           cursor: snapshot.cursor,
         });
       } catch {
-        setStatus("unavailable");
+        if (resetInFlightRef.current === token) setStatus("unavailable");
       } finally {
-        resetInFlightRef.current = false;
+        if (resetInFlightRef.current === token) resetInFlightRef.current = null;
       }
     },
     [queryClient],
@@ -95,6 +97,7 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!authenticated) {
+      resetInFlightRef.current = null;
       setControl(null);
       setStatus("session_required");
       return;
@@ -129,6 +132,12 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
   }, [authenticated, queryClient]);
 
   useEffect(() => {
+    if (!authenticated || status !== "unavailable") return;
+    const timer = setTimeout(() => void rebuildFromSnapshot(resetReason), 3000);
+    return () => clearTimeout(timer);
+  }, [authenticated, status, rebuildFromSnapshot, resetReason]);
+
+  useEffect(() => {
     if (control === null || !authenticated) {
       return;
     }
@@ -148,12 +157,24 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
       sessionCheckTimer = setTimeout(() => {
         sessionCheckTimer = null;
         void recoverAfterStreamInterruption().then((authenticated) => {
-          if (!authenticated && !disposed) {
+          if (disposed) return;
+          if (!authenticated) {
             source.close();
             setStatus("session_required");
+          } else if (source.readyState === EventSource.CLOSED) {
+            disposed = true;
+            bridge.flushNow();
+            setControl({ epoch: control.epoch, cursor: lastAppliedRef.current });
           }
         });
       }, 600);
+    };
+
+    const reset = (reason: string) => {
+      if (disposed) return;
+      disposed = true;
+      source.close();
+      void rebuildFromSnapshot(reason);
     };
 
     const handleReset = (frame: MessageEvent<string>) => {
@@ -171,35 +192,31 @@ export function SseCoordinator({ children }: { children: ReactNode }) {
       } catch {
         reason = "invalid_reset_frame";
       }
-      source.close();
-      void rebuildFromSnapshot(reason);
+      reset(reason);
     };
 
     const handleTopic = (topic: string, frame: MessageEvent<string>) => {
+      if (disposed) return;
       const event: DomainEvent | null = parseDomainEvent(frame.data);
-      if (event === null || event.topic !== topic) {
-        source.close();
-        void rebuildFromSnapshot("schema_unsupported");
-        return;
-      }
-      if (event.epoch !== control.epoch) {
-        source.close();
-        void rebuildFromSnapshot("epoch_changed");
-        return;
-      }
-      if (
-        compareDecimalStrings(event.event_id, lastAppliedRef.current) <= 0 ||
-        !eventIdIsAfter(event.event_id, lastAppliedRef.current)
-      ) {
-        return;
+      if (event === null || event.topic !== topic) return reset("schema_unsupported");
+      if (event.epoch !== control.epoch) return reset("epoch_changed");
+      if (frame.lastEventId !== event.event_id) return reset("event_id_mismatch");
+      if (!eventIdIsAfter(event.event_id, lastAppliedRef.current)) return;
+      if (BigInt(event.event_id) !== BigInt(lastAppliedRef.current) + 1n) return reset("event_gap");
+      try {
+        bridge.apply(event);
+      } catch {
+        return reset("event_apply_failed");
       }
       lastAppliedRef.current = event.event_id;
       setLastAppliedEventId(event.event_id);
       setLastEventAt(event.occurred_at);
-      bridge.apply(event);
     };
 
     source.onopen = () => {
+      if (disposed) return;
+      if (sessionCheckTimer !== null) clearTimeout(sessionCheckTimer);
+      sessionCheckTimer = null;
       setStatus("connected");
     };
     source.onerror = () => {

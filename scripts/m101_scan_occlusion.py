@@ -12,7 +12,8 @@ from m101_platform_fixture import QR_HTML, qr_fixture, resolve_fixture
 from playwright.async_api import Browser, Locator, Page, async_playwright
 
 from finintel.auth.browser import LOGIN, BrowserAdapter, OfflineRoute
-from finintel.auth.douyin_scan import QR, UNSAFE
+from finintel.auth.douyin_scan import QR
+from finintel.auth.scan_failure import ScanBlocked
 
 
 def blank() -> str:
@@ -87,7 +88,7 @@ async def exercise(browser: Browser, case: str) -> None:
 
             with (
                 patch.object(Locator, "screenshot", change_after_capture),
-                pytest.raises(OSError, match="安全验证"),
+                pytest.raises(ScanBlocked, match=r"^SCAN_CHALLENGE$"),
             ):
                 await asyncio.wait_for(task, 6)
             assert not changes
@@ -102,7 +103,7 @@ async def exercise(browser: Browser, case: str) -> None:
             "error",
             "duplicate",
         }:
-            with pytest.raises(OSError, match=UNSAFE):
+            with pytest.raises(ScanBlocked, match=r"^SCAN_QR_REJECTED$"):
                 await asyncio.wait_for(task, 6)
             assert not changes
             return
@@ -127,7 +128,7 @@ async def exercise(browser: Browser, case: str) -> None:
                 document.cookie='sessionid=fixture; Path=/; Secure';
                 document.body.insertAdjacentHTML('beforeend','<p>请完成下列验证</p>');
             }""")
-            with pytest.raises(OSError, match="安全验证"):
+            with pytest.raises(ScanBlocked, match=r"^SCAN_CHALLENGE$"):
                 await asyncio.wait_for(task, 6)
             assert changes == [first, None]
             return
@@ -136,7 +137,7 @@ async def exercise(browser: Browser, case: str) -> None:
                 document.body.insertAdjacentHTML('beforeend',
                   '<div style="position:fixed;inset:0;background:red;pointer-events:none"></div>');
             }""")
-            with pytest.raises(OSError, match=UNSAFE):
+            with pytest.raises(ScanBlocked, match=r"^SCAN_QR_REJECTED$"):
                 await asyncio.wait_for(task, 6)
             assert changes == [first, None]
             return

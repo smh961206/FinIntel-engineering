@@ -1,0 +1,130 @@
+"""PT-003 已校验增量的纯归约，证据与时间均由宿主提供。"""
+
+from dataclasses import dataclass, replace
+from typing import Any, Self
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class Gap(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    start_ms: int = Field(ge=0)
+    end_ms: int
+    reason: str = Field(min_length=1, max_length=4000)
+
+    @model_validator(mode="after")
+    def valid_range(self) -> Self:
+        if self.start_ms >= self.end_ms:
+            raise ValueError("缺口区间无效")
+        return self
+
+
+class Batch(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    session_id: UUID
+    fence: int = Field(gt=0)
+    anchor_ids: tuple[UUID, ...]
+    delta: dict[str, Any]
+    missing_ranges: tuple[Gap, ...] = ()
+    corrected: dict[UUID, UUID] = Field(default_factory=dict)
+    entity_hash: str | None = None
+    # 普通批次沿用原序列化和业务幂等键。
+    rebuild_entities: bool = Field(default=False, strict=True, exclude_if=lambda flag: not flag)
+
+
+@dataclass(frozen=True)
+class Evidence:
+    version_id: UUID
+    part_no: int
+    start_ms: int
+    end_ms: int
+
+
+@dataclass(frozen=True)
+class Entry:
+    key: UUID
+    heading: str
+    summary: str
+    state: str
+    anchors: tuple[UUID, ...]
+
+    def bounds(self, evidence: dict[UUID, Evidence], gaps: tuple[Gap, ...]) -> tuple[int, int, int]:
+        if not self.anchors or any(key not in evidence for key in self.anchors):
+            raise ValueError("存在未授权或未登记的锚点")
+        refs = [evidence[key] for key in self.anchors]
+        if len({ref.part_no for ref in refs}) != 1:
+            raise ValueError("主题不能跨分 P")
+        start = min(ref.start_ms for ref in refs)
+        end = max(ref.end_ms for ref in refs)
+        if any(start < gap.end_ms and end > gap.start_ms for gap in gaps):
+            raise ValueError("主题跨越缺口，须拆分")
+        return refs[0].part_no, start, end
+
+
+def _entry(item: dict[str, Any], before: tuple[Entry, ...] = (), key: UUID | None = None) -> Entry:
+    if item["state"] != "closed" and any(old.state == "closed" for old in before):
+        raise ValueError("已关闭主题不能再打开")
+    refs = [a for old in before for a in old.anchors]
+    refs.extend(UUID(a) for a in item["anchor_refs"])
+    return Entry(
+        key or uuid4(), item["heading"], item["summary"], item["state"], tuple(dict.fromkeys(refs))
+    )
+
+
+def reduce_delta(
+    base: tuple[Entry, ...], batch: Batch, evidence: dict[UUID, Evidence]
+) -> tuple[list[Entry], dict[str, list[str]]]:
+    entries = list(base)
+    local: set[str] = set()
+    mapping: dict[str, list[str]] = {}
+
+    def index(ref: str) -> int:
+        for i, item in enumerate(entries):
+            if str(item.key) == ref:
+                return i
+        raise ValueError("主题不在当前版本中")
+
+    for op in batch.delta["operations"]:
+        kind = op["op"]
+        if kind == "APPEND":
+            if op["local_key"] in local:
+                raise ValueError("重复 local_key")
+            local.add(op["local_key"])
+            entries.append(_entry(op["entry"]))
+            continue
+        if kind == "MERGE":
+            positions = [index(ref) for ref in op["entry_refs"]]
+            if len(positions) < 2 or len(set(positions)) != len(positions):
+                raise ValueError("合并主题必须互异")
+            before = tuple(entries[i] for i in sorted(positions))
+            merged = _entry(op["entry"], before)
+            for item in before:
+                mapping[str(item.key)] = [str(merged.key)]
+                entries.remove(item)
+            entries.insert(min(positions), merged)
+            continue
+        if kind not in ("UPDATE", "EXTEND", "CLOSE", "SPLIT"):
+            raise ValueError("本批不支持情报、预测或核验提案")
+        pos = index(op["entry_ref"])
+        old = entries[pos]
+        if kind == "CLOSE":
+            entries[pos] = replace(old, state="closed")
+        elif kind == "UPDATE":
+            entries[pos] = _entry(op["entry"], (old,), old.key)
+        elif kind == "EXTEND":
+            if old.state == "closed":
+                raise ValueError("不能延伸已关闭主题")
+            refs = tuple(UUID(a) for a in op["anchor_refs"])
+            entries[pos] = replace(old, anchors=tuple(dict.fromkeys(old.anchors + refs)))
+        else:
+            parts = [_entry(item) for item in op["entries"]]
+            if old.state == "closed" and any(part.state != "closed" for part in parts):
+                raise ValueError("拆分不能重开主题")
+            if not set(old.anchors).issubset(a for part in parts for a in part.anchors):
+                raise ValueError("拆分丢失原证据")
+            mapping[str(old.key)] = [str(part.key) for part in parts]
+            entries[pos : pos + 1] = parts
+    for entry in entries:
+        entry.bounds(evidence, batch.missing_ranges)
+    return entries, mapping

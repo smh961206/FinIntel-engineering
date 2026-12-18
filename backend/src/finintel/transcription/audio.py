@@ -4,9 +4,11 @@ import hashlib
 import json
 import struct
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from uuid import UUID
 
-from finintel.ai.models import ASRRequest
+if TYPE_CHECKING:
+    from finintel.ai.models import ASRRequest
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,7 +65,7 @@ class AudioSegment:
         provider_config_hash: str,
         generation: int,
         timeout_seconds: float,
-    ) -> ASRRequest:
+    ) -> "ASRRequest":
         """由外层任务提供已授权的媒体引用及包含供应商和模型的配置摘要。"""
         if (
             not all(s.strip() for s in (audio_ref, preprocessing_version, provider_config_hash))
@@ -82,6 +84,9 @@ class AudioSegment:
             ],
             separators=(",", ":"),
         )
+        # 授权 Collector 导入任务调度时不应加载依赖该调度器的 AI 运行时。
+        from finintel.ai.models import ASRRequest
+
         return ASRRequest(
             request_key=hashlib.sha256(identity.encode()).hexdigest(),
             audio_ref=audio_ref,

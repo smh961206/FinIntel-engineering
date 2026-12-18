@@ -81,3 +81,32 @@ def test_avatar_download_has_no_browser_headers() -> None:
     ):
         with pytest.raises(ValueError, match=r"^$"):
             request_bytes(Request(platform="bilibili", url=bad), h11.Connection(h11.CLIENT))
+
+
+def test_douyin_challenge_get_only_from_home() -> None:
+    url = "https://verify.snssdk.com/captcha/get?test=1"
+    headers = {"origin": "https://www.douyin.com", "cookie": "private"}
+    req = Request(platform="douyin", url=url, headers=headers)
+    raw = request_bytes(req, h11.Connection(h11.CLIENT))
+    assert raw.startswith(b"GET /captcha/get?test=1 ")
+    assert b"private" not in raw
+    assert not permitted("douyin", url)
+    for bad in (
+        url.replace("get", "verify"),
+        url.replace("get", "get/other"),
+        url.replace("snssdk.com", "snssdk.com.example"),
+        url.replace("https:", "http:"),
+        url + "#fragment",
+        url.replace("/get", "/%67et"),
+    ):
+        with pytest.raises(ValueError, match=r"^$"):
+            request_bytes(
+                Request(platform="douyin", url=bad, headers=headers), h11.Connection(h11.CLIENT)
+            )
+    for other in (
+        Request(platform="bilibili", url=url, headers=headers),
+        Request(platform="douyin", url=url),
+        Request(platform="douyin", url=url, headers={"origin": "https://example.invalid"}),
+    ):
+        with pytest.raises(ValueError, match=r"^$"):
+            request_bytes(other, h11.Connection(h11.CLIENT))

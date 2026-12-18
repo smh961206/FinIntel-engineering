@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import h11
 from pydantic import BaseModel, ConfigDict, Field
 
-from finintel.auth.egress import ASSETS, Resolver, allowed, avatar_url, pinned_tls
+from finintel.auth.egress import ASSETS, Resolver, allowed, avatar_url, challenge_read, pinned_tls
 from finintel.auth.platform_credentials import Platform
 
 SOCKET = Path("/run/finintel-auth/egress.sock")
@@ -80,7 +80,10 @@ async def resolve(host: str) -> tuple[str, ...]:
 
 def request_bytes(req: Request, connection: h11.Connection) -> bytes:
     avatar = avatar_url(req.platform, req.url)
-    if not avatar and not permitted(req.platform, req.url):
+    challenge = challenge_read(req.platform, req.url)
+    if challenge and req.headers.get("origin") != "https://www.douyin.com":
+        raise ValueError
+    if not avatar and not challenge and not permitted(req.platform, req.url):
         raise ValueError
     url = urlsplit(req.url)
     headers = {"host": url.netloc, "connection": "close", "accept-encoding": "identity"}
@@ -88,7 +91,7 @@ def request_bytes(req: Request, connection: h11.Connection) -> bytes:
         if avatar:
             break
         value = req.headers.get(key)
-        if not value or (key == "cookie" and url.netloc in ASSETS[req.platform]):
+        if not value or (key == "cookie" and (challenge or url.netloc in ASSETS[req.platform])):
             continue
         if key in {"origin", "referer"}:
             if not allowed(req.platform, value):
@@ -107,6 +110,7 @@ async def fetch(req: Request, resolver: Resolver) -> tuple[dict[str, str], bytes
     conn = h11.Connection(h11.CLIENT, max_incomplete_event_size=32768)
     raw = request_bytes(req, conn)
     avatar = avatar_url(req.platform, req.url)
+    challenge = challenge_read(req.platform, req.url)
     headers: dict[str, str] = {}
     body = bytearray()
     async with pinned_tls(req.platform, req.url, resolver) as (reader, writer):
@@ -127,7 +131,9 @@ async def fetch(req: Request, resolver: Resolver) -> tuple[dict[str, str], bytes
                         continue
                     if name not in RESPONSE_HEADERS:
                         continue
-                    if name == "set-cookie" and urlsplit(req.url).netloc in ASSETS[req.platform]:
+                    if name == "set-cookie" and (
+                        challenge or urlsplit(req.url).netloc in ASSETS[req.platform]
+                    ):
                         continue
                     if name in headers and name != "set-cookie":
                         raise OSError("响应头重复")

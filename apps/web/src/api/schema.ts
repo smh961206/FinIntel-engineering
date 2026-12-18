@@ -368,6 +368,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth-sessions/{session_id}/handoff": {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Handoff-Lease": string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        /** 仅读取当前本人操作区域，禁止缓存 */
+        get: operations["readHandoff"];
+        put?: never;
+        /** 仅提交当前代次下一序号的主指针操作，不自动重试 */
+        post: operations["submitHandoffPointer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth-sessions/{session_id}/qr": {
         parameters: {
             query?: never;
@@ -2140,6 +2162,57 @@ export interface components {
             /** @enum {string} */
             platform: "bilibili" | "douyin";
         };
+        HandoffGeneration: string;
+        HandoffSequence: number;
+        HandoffFrame: {
+            generation: components["schemas"]["HandoffGeneration"];
+            sequence: components["schemas"]["HandoffSequence"];
+            /** Format: date-time */
+            expires_at: string;
+            /** @description 本人操作区原比例 PNG，宽高各不超过 640 像素，同代次可更新。指针按 320×96 归一化。解码后不超过 512 KiB，禁止落盘。 */
+            png: string;
+        };
+        /**
+         * @example {
+         *       "generation": "00000000000000000000000000000001",
+         *       "sequence": 1,
+         *       "phase": "down",
+         *       "x": 24,
+         *       "y": 48
+         *     }
+         * @example {
+         *       "generation": "00000000000000000000000000000001",
+         *       "sequence": 2,
+         *       "phase": "move",
+         *       "x": 78,
+         *       "y": 48
+         *     }
+         * @example {
+         *       "generation": "00000000000000000000000000000001",
+         *       "sequence": 3,
+         *       "phase": "up",
+         *       "x": 106,
+         *       "y": 48
+         *     }
+         */
+        HandoffPointer: {
+            generation: components["schemas"]["HandoffGeneration"];
+            sequence: components["schemas"]["HandoffSequence"];
+            /** @enum {string} */
+            phase: "down" | "move" | "up";
+            x: number;
+            y: number;
+        };
+        /**
+         * @example {
+         *       "id": "00000000-0000-4000-8000-000000000721",
+         *       "platform": "douyin",
+         *       "state": "failed",
+         *       "expires_at": "2026-12-17T12:00:00Z",
+         *       "qr_url": null,
+         *       "failure_code": "SCAN_FRAME"
+         *     }
+         */
         AuthSession: {
             /** Format: uuid */
             id: string;
@@ -2149,6 +2222,13 @@ export interface components {
             state: "pending" | "scanned" | "confirmed" | "expired" | "failed" | "cancelled";
             /** Format: date-time */
             expires_at: string;
+            /** @description 仅 pending 阶段的受限本人操作，缺省为否 */
+            handoff_required?: boolean;
+            /**
+             * @description 仅抖音扫码失败时可选的脱敏原因。未知框架不能推断为验证页。
+             * @enum {string}
+             */
+            failure_code?: "SCAN_CHALLENGE" | "SCAN_FRAME" | "SCAN_QR_REJECTED";
             /** @description 仅通过同源授权图片接口读取二维码 */
             qr_url: null;
         };
@@ -3725,6 +3805,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description 仅抖音。创建时绑定的随机操作权，后续受保护请求须携带。 */
+                "X-Handoff-Lease"?: string;
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
@@ -3760,7 +3842,10 @@ export interface operations {
     getAuth: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 仅抖音。创建时绑定的随机操作权，后续受保护请求须携带。 */
+                "X-Handoff-Lease"?: string;
+            };
             path: {
                 session_id: string;
             };
@@ -3794,6 +3879,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description 仅抖音。创建时绑定的随机操作权，后续受保护请求须携带。 */
+                "X-Handoff-Lease"?: string;
                 "Idempotency-Key": string;
                 "X-CSRF-Token": string;
             };
@@ -3824,10 +3911,91 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
+    readHandoff: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Handoff-Lease": string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前受限画面 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HandoffFrame"];
+                };
+            };
+            /** @description 当前无画面，撤图并重新检查扫码会话 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["HTTP403"];
+            /** @description 操作权已失效 */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["HTTP503"];
+        };
+    };
+    submitHandoffPointer: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Handoff-Lease": string;
+                "X-CSRF-Token": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HandoffPointer"];
+            };
+        };
+        responses: {
+            /** @description 输入已处理，不代表授权成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["HTTP403"];
+            409: components["responses"]["HTTP409"];
+            /** @description 操作权已失效 */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["HTTP503"];
+        };
+    };
     getQr: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 仅抖音。创建时绑定的随机操作权，后续受保护请求须携带。 */
+                "X-Handoff-Lease"?: string;
+            };
             path: {
                 session_id: string;
             };

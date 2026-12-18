@@ -12,6 +12,7 @@ import hashlib
 import json
 import random
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -26,6 +27,10 @@ from finintel.db.invariants import barrier_can_release, task_and_outbox
 from finintel.db.models import (
     AgentRun,
     DomainEvent,
+    MediaArtifact,
+    MediaBlob,
+    MediaHold,
+    Outbox,
     PlatformCredential,
     Task,
     TaskAttempt,
@@ -64,6 +69,9 @@ from finintel.runtime.states import (
     ensure_task_transition,
     is_terminal_task_state,
 )
+from finintel.transcription.capacity import asr_capacity
+
+type ResultPublisher = Callable[[AsyncSession, Task], Awaitable[dict[str, object]]]
 
 ACTIVE_TASK_STATES = frozenset(TaskState) - TASK_TERMINAL_STATES
 SAFE_SIDE_EFFECT_STATES = frozenset({"none", "not_sent", "confirmed"})
@@ -90,6 +98,7 @@ class TaskDraft:
     rerun_generation: int = 0
     external_side_effects: bool = False
     handler: str = "fake"
+    hold_artifact_id: uuid.UUID | None = None
 
     def idempotency_key(self) -> str:
         canonical = {
@@ -102,6 +111,8 @@ class TaskDraft:
             "workflow_key": self.workflow_key,
             "workflow_version": self.workflow_version,
         }
+        if self.hold_artifact_id is not None:
+            canonical["hold_artifact_id"] = str(self.hold_artifact_id)
         encoded = json.dumps(
             canonical,
             ensure_ascii=False,
@@ -221,6 +232,23 @@ class TaskRuntime:
         self.events = event_writer or DomainEventWriter()
 
     @staticmethod
+    def _unknown_effect(task: Task) -> bool:
+        manifest = task.result_manifest
+        return task.control_reason == UNKNOWN_SIDE_EFFECT_REASON or any(
+            isinstance(info, dict) and info.get("side_effect_state") in ("submitted", "unknown")
+            for info in (manifest, manifest.get("failure"), manifest.get("recovery"))
+        )
+
+    @staticmethod
+    def asr_resend_required(task: Task) -> bool:
+        """费用已查明仍不代表可重发。批准仅由 ASR 专用入口在持锁后登记。"""
+        return (
+            task.kind == "live_segment.asr"
+            and TaskRuntime._unknown_effect(task)
+            and not task.result_manifest.get("asr_resend_ledger_id")
+        )
+
+    @staticmethod
     async def reconciliation_required(session: AsyncSession, task: Task) -> bool:
         """取消可能改写控制原因，仍需按任务检查所有尝试的付费预留。"""
         usage = (
@@ -232,12 +260,7 @@ class TaskRuntime:
         pending = usage.where(UsageReservation.state.in_(("submitted", "unknown")))
         if await session.scalar(select(pending.exists())):
             return True
-        manifest = task.result_manifest
-        unknown = task.control_reason == UNKNOWN_SIDE_EFFECT_REASON or any(
-            isinstance(info, dict) and info.get("side_effect_state") in ("submitted", "unknown")
-            for info in (manifest, manifest.get("failure"), manifest.get("recovery"))
-        )
-        if not unknown:
+        if not TaskRuntime._unknown_effect(task):
             return False
         latest = (
             select(TaskAttempt.id)
@@ -250,6 +273,12 @@ class TaskRuntime:
         proof = usage.join(UsageLedger, UsageLedger.reservation_id == UsageReservation.id).where(
             TaskAttempt.id == latest, UsageLedger.quality == "reconciled"
         )
+        approved = task.result_manifest.get("asr_resend_ledger_id")
+        if task.kind == "live_segment.asr" and approved:
+            try:
+                proof = proof.where(UsageLedger.id == uuid.UUID(str(approved)))
+            except ValueError:
+                return True
         return not await session.scalar(select(proof.exists()))
 
     async def create_task(
@@ -263,6 +292,11 @@ class TaskRuntime:
         existing = await self._get_task_by_idempotency_key(idempotency_key)
         if existing is not None:
             return await self.get_task(existing.id)
+        if draft.kind == "live_segment.asr":
+            if self.config is None:
+                raise MissingRuntimeConfiguration("缺少 ASR 并发配置")
+            if draft.content_id is None:
+                raise ValueError("ASR 任务缺少直播内容归属")
         if self.config is not None and draft.queue not in self.config.queues.queues:
             raise MissingRuntimeConfiguration(f"unknown runtime queue: {draft.queue}")
         try:
@@ -329,6 +363,23 @@ class TaskRuntime:
                     outbox_payload=self._dispatch_payload(task),
                 )
             await uow.flush()
+            if draft.hold_artifact_id is not None:
+                artifact = await uow.session.scalar(
+                    select(MediaArtifact)
+                    .join(MediaBlob, MediaBlob.id == MediaArtifact.blob_id)
+                    .where(
+                        MediaArtifact.id == draft.hold_artifact_id,
+                        MediaArtifact.content_id == task.content_id,
+                        MediaArtifact.released_at.is_(None),
+                        MediaBlob.state == "ready",
+                        MediaBlob.deleted_at.is_(None),
+                    )
+                    .with_for_update()
+                )
+                if artifact is None:
+                    raise InvalidTaskInput("媒体已释放、不可用或与任务内容不匹配")
+                uow.session.add(MediaHold(artifact_id=artifact.id, task_id=task.id, reason="asr"))
+                await uow.flush()
             await self._append_task_event(
                 uow.session,
                 task,
@@ -445,6 +496,8 @@ class TaskRuntime:
                 return ClaimRejected(f"control_{task.control}")
             if dispatch_generation > 1 and await self.reconciliation_required(uow.session, task):
                 return ClaimRejected(UNKNOWN_SIDE_EFFECT_REASON)
+            if self.asr_resend_required(task):
+                return ClaimRejected("asr_resend_approval_required")
             is_available = await uow.session.scalar(
                 select(func.clock_timestamp() >= task.available_at)
             )
@@ -464,6 +517,26 @@ class TaskRuntime:
             )
             if active_attempt is not None:
                 return ClaimRejected("active_attempt")
+
+            if task.kind == "live_segment.asr" and not await asr_capacity(
+                uow.session, task, self.config
+            ):
+                # 当前消息会被确认。用新代次延迟唤醒，不创建 attempt 或占用重试额度。
+                task.dispatch_generation += 1
+                task.updated_at = datetime.now(UTC)
+                outbox_id = await task_and_outbox(
+                    uow.session,
+                    task=task,
+                    topic="task.dispatch",
+                    outbox_payload=self._dispatch_payload(task),
+                )
+                outbox = await uow.session.get(Outbox, outbox_id)
+                assert outbox is not None
+                outbox.available_at = outbox.available_at + timedelta(
+                    seconds=self.limits.heartbeat_seconds
+                )
+                await uow.commit()
+                return ClaimRejected("asr_capacity")
 
             next_values = (
                 await uow.session.execute(
@@ -506,7 +579,7 @@ class TaskRuntime:
             task.result_manifest = {
                 key: value
                 for key, value in task.result_manifest.items()
-                if key not in ("side_effect_state", "recovery", "failure")
+                if key not in ("side_effect_state", "recovery", "failure", "asr_resend_ledger_id")
             }
             task.control_reason = None
             task.updated_at = datetime.now(UTC)
@@ -722,6 +795,7 @@ class TaskRuntime:
         outcome_state: TaskState,
         result_manifest: dict[str, object],
         progress: Decimal | float = 1,
+        publish: ResultPublisher | None = None,
     ) -> TaskView:
         if outcome_state not in {TaskState.SUCCESS, TaskState.PARTIAL_SUCCESS}:
             raise InvalidTaskTransition("successful completion must use SUCCESS or PARTIAL_SUCCESS")
@@ -740,6 +814,12 @@ class TaskRuntime:
             assert attempt is not None
             ensure_task_transition(task.state, outcome_state)
             ensure_attempt_transition(attempt.state, AttemptState.SUCCEEDED)
+            if publish is not None:
+                # 只允许本地数据库写入，模型和媒体处理均在进入事务前完成。
+                published = await publish(uow.session, task)
+                await uow.flush()
+                await self._require_attempt_authority(uow.session, task, attempt, claim)
+                result_manifest = {**result_manifest, **published}
             attempt.state = AttemptState.SUCCEEDED.value
             attempt.heartbeat_at = datetime.now(UTC)
             attempt.ended_at = datetime.now(UTC)
@@ -919,6 +999,8 @@ class TaskRuntime:
                 raise TaskNotFound(f"task does not exist: {task_id}")
             if is_terminal_task_state(task.state):
                 return TaskView(task=task, attempt_no=0)
+            if self.asr_resend_required(task):
+                raise TaskControlRevoked("待核验重发的 ASR 任务不可暂停")
             if task.control == TaskControl.PAUSED:
                 return TaskView(task=task, attempt_no=0)
             if task.state == TaskState.RUNNING:
@@ -1064,6 +1146,15 @@ class TaskRuntime:
         request_key: str | None = None,
     ) -> TaskView:
         source = await self.get_task(task_id)
+        if source.task.kind in {
+            "live_segment.asr",
+            "live_segment.correct",
+            "live_segment.classify_entities",
+            "timeline.delta",
+            "live.partial_report",
+            "live.partial_report.index",
+        }:
+            raise RerunNotAllowed("直播结果重跑须先重新核验媒体和基准版本")
         if not is_terminal_task_state(source.task.state):
             raise RerunNotAllowed("only a terminal task can be rerun")
         async with self.database.session() as session:
@@ -1215,7 +1306,9 @@ class TaskRuntime:
                 task = await self._lock_task(uow.session, task_id)
                 if task is None or task.control != TaskControl.NONE:
                     continue
-                if await self.reconciliation_required(uow.session, task):
+                if self.asr_resend_required(task) or await self.reconciliation_required(
+                    uow.session, task
+                ):
                     continue
                 due = await uow.session.scalar(select(func.clock_timestamp() >= task.available_at))
                 if not due:
@@ -1333,6 +1426,8 @@ class TaskRuntime:
     ) -> None:
         if task.control != TaskControl.NONE:
             raise TaskControlRevoked("a controlled task cannot be queued")
+        if self.asr_resend_required(task):
+            raise TaskControlRevoked("请核验原媒体并显式确认 ASR 重发")
         if task.state not in {
             TaskState.PENDING.value,
             TaskState.WAITING_DEPENDENCY.value,
@@ -1348,8 +1443,9 @@ class TaskRuntime:
         task.state = TaskState.QUEUED.value
         task.control_reason = None
         task.dispatch_generation += 1
-        task.available_at = datetime.now(UTC)
-        task.updated_at = datetime.now(UTC)
+        # 立即入队与领取必须使用同一个时钟，避免消息到达时尚不可领取。
+        task.available_at = (await session.execute(select(func.clock_timestamp()))).scalar_one()
+        task.updated_at = task.available_at
         await task_and_outbox(
             session,
             task=task,

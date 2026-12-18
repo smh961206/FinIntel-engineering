@@ -2514,18 +2514,400 @@ tasks:
           - {command: "docker run --rm -i --pull never --network none (无出口可见与隐藏框架校准)", exit_code: 0, status: mock_only}
           - {command: "docker run --rm -i --pull never --network none (经受限出口单次 iframe 元数据诊断)", exit_code: 2, status: blocked}
           - {command: "docker run --rm -i --pull never --network none (无出口同页网址变更和双候选对照)", exit_code: 0, status: mock_only}
+      douyin_navigation_diagnostic:
+        status: blocked
+        scope: 2026-12-17 两轮各两次隔离实测均未到二维码请求。同址更新后两次均在挂载子框架时停止。未部署，未扫码，无正式库迁移
+        evidence:
+          - docs/adr/ADR-052.md
+          - docs/development/M1-01/douyin-qr-publication.md
+          - backend/src/finintel/auth/douyin_scan.py
+          - scripts/m101_qr_diagnostic.py
+        tests:
+          - {command: "隔离容器 python /probe/test.py（m101_qr_diagnostic.py，无出口）", exit_code: 0, passed: 17, status: mock_only}
+          - {command: "隔离容器 python /probe/test.py --live-once（修改前后各两次）", exit_code: 2, status: blocked}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_scan_occlusion.py", exit_code: 0, passed: 13}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_platform_browser.py", exit_code: 0, status: mock_only}
+          - {command: M101_JOINT=1 bash scripts/test_m101_db.sh, exit_code: 0, passed: 11}
+      douyin_window_handoff:
+        status: mock_only
+        scope: 本机沙箱 Chrome 原窗口恢复、合成验证、最小化、操作权回收、重绘校验及二次模拟验证前撤图。增加第二标签页、其他上下文和结束后迟到出图拒绝，12 个窗口场景。正式显示输入通道仍阻塞，未接入真实账号
+        evidence:
+          - docs/development/M1-01/window-handoff.md
+          - scripts/m101_handoff.py
+          - scripts/test_m101_handoff.py
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python -m pytest -q -s -c pyproject.toml ../scripts/test_m101_handoff.py ../scripts/test_m101_window_lease.py --tb=short", exit_code: 0, passed: 7, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/m101_handoff.py ../scripts/test_m101_handoff.py", exit_code: 0}
+      douyin_native_visibility:
+        status: blocked
+        scope: 本机存在覆盖目标矩形的其他进程窗口，原生正向交接未通过。瞬时页面和测试面板负例通过，浏览器交接回归仅用原生检查替身
+        evidence:
+          - docs/development/M1-01/window-handoff.md
+          - scripts/m101_window_check.swift
+          - scripts/m101_handoff.py
+          - scripts/test_m101_handoff.py
+        tests:
+          - {command: 'swift -module-cache-path "$TMPDIR/m101-swift-modules" -D WINDOW_TEST scripts/m101_window_check.swift', exit_code: 0, passed: 14, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python -m pytest -q -s -c pyproject.toml ../scripts/test_m101_handoff.py ../scripts/test_m101_window_lease.py --tb=short", exit_code: 0, passed: 9, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/m101_handoff.py ../scripts/test_m101_handoff.py", exit_code: 0}
+      douyin_web_handoff:
+        status: mock_only
+        scope: 网页内合成控件点击、回到二维码、二次交接与失联撤图，未接入正式 API、授权抽屉或真实平台
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - scripts/m101_web_handoff.py
+          - scripts/m101_web_handoff.html
+          - scripts/test_m101_web_handoff.py
+          - scripts/test_m101_web_handoff.sh
+        tests:
+          - {command: "bash scripts/test_m101_web_handoff.sh", exit_code: 0, passed: 15, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/m101_web_handoff.py ../scripts/test_m101_web_handoff.py", exit_code: 0}
+          - {command: "Mac 离线双进程 Playwright 合成网页联测，临时脚本调用 setup", exit_code: 0, status: mock_only}
+      douyin_web_pointer:
+        status: mock_only
+        scope: 候选 OpenAPI、指针 DTO、合成受控拖动及撤图。未注册正式路由、未部署或操作真实账号
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - docs/development/M1-01/handoff.openapi.yaml
+          - docs/development/M1-01/handoff.generated.d.ts
+          - scripts/check_m101_handoff_contract.py
+          - scripts/m101_web_handoff.py
+          - scripts/m101_web_handoff.html
+          - scripts/test_m101_web_handoff.py
+          - scripts/m101_platform_fixture.py
+          - backend/src/finintel/transcription/audio.py
+        tests:
+          - {command: "bash scripts/test_m101_web_handoff.sh", exit_code: 0, passed: 27, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/check_m101_handoff_contract.py", exit_code: 0}
+          - {command: "Mac 离线双进程 Chrome 临时脚本调用 gesture 的 drag 与 mid_cancel", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser pytest -q tests/test_auth_*.py tests/test_transcription*.py", exit_code: 0, passed: 65}
+      douyin_web_http:
+        status: mock_only
+        scope: TypeScript 与独立 FastAPI 回环 HTTP 联调，绑定合成身份、扫码会话和发起页随机值，验证失联和取消竞争。未挂载正式路由
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - docs/development/M1-01/handoff.openapi.yaml
+          - docs/development/M1-01/handoff.generated.d.ts
+          - backend/src/finintel/auth/handoff.py
+          - scripts/m101_handoff_client.ts
+          - scripts/m101_handoff_http.py
+          - scripts/test_m101_handoff_http.py
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/test_m101_handoff_http.py", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/check_m101_handoff_contract.py", exit_code: 0}
+          - {command: "bash scripts/test_m101_web_handoff.sh", exit_code: 0, passed: 27, status: mock_only}
+      douyin_handoff_process:
+        status: mock_only
+        scope: Mac 回环 HTTP API、私有 Unix 套接字与独立合成 Collector，验证取消、失联、旧会话和输入回执中断。未接入正式 Compose、React 授权抽屉或真实平台
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - scripts/m101_handoff_server.py
+          - scripts/m101_handoff_wire.py
+          - scripts/m101_handoff_collector.py
+          - scripts/m101_handoff_http.py
+          - scripts/m101_web_handoff.py
+          - scripts/test_m101_handoff_http.py
+          - scripts/test_m101_handoff_process.py
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/test_m101_handoff_process.py", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/test_m101_handoff_http.py", exit_code: 0, status: mock_only}
+          - {command: "bash scripts/test_m101_web_handoff.sh", exit_code: 0, passed: 27, status: mock_only}
+      douyin_handoff_react:
+        status: mock_only
+        scope: M1-01 共享授权显示组件和独立 React 抽屉，合成拖动、撤图、取消、Esc、模拟失焦与迟到二维码。未开放正式入口，AT-018 真实恢复仍待验
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - apps/web/build-handoff.mjs
+          - apps/web/src/handoffTrial.tsx
+          - apps/web/src/components/AuthorizationActions.tsx
+          - scripts/m101_handoff_client.ts
+          - scripts/m101_handoff_server.py
+          - scripts/m101_handoff_http.py
+          - scripts/test_m101_handoff_process.py
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/test_m101_handoff_process.py", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/test_m101_handoff_http.py", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/m101_handoff_{collector,wire,server,http}.py ../scripts/test_m101_handoff_{process,http}.py ../scripts/m101_web_handoff.py", exit_code: 0}
+          - {command: "cd backend && .venv/bin/ruff check ../scripts/{m101_handoff_server,m101_handoff_http,test_m101_handoff_process}.py", exit_code: 0}
+          - {command: "cd apps/web && node_modules/.bin/eslint src/handoffTrial.tsx src/components/AuthorizationActions.tsx && node_modules/.bin/tsc --noEmit && node_modules/.bin/vitest run src/components/AuthorizationActions.test.tsx src/components/PlatformAuthStatus.test.tsx", exit_code: 0, passed: 1, status: mock_only}
+          - {command: "cd apps/web && node_modules/.bin/prettier --check build-handoff.mjs src/handoffTrial.tsx src/components/AuthorizationActions.tsx ../../scripts/m101_handoff_client.ts", exit_code: 0}
+      douyin_handoff_repeat:
+        status: mock_only
+        scope: 同一合成会话二次验证，换代、旧码撤销、延迟首码丢弃、两张测试码像素比对。未连接真实抖音
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - apps/web/src/handoffTrial.tsx
+          - scripts/m101_handoff_client.ts
+          - scripts/m101_handoff_collector.py
+          - scripts/m101_handoff_server.py
+          - scripts/m101_web_handoff.py
+          - scripts/test_m101_handoff_process.py
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/test_m101_handoff_process.py", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/test_m101_handoff_http.py", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/m101_handoff_{collector,wire,server,http}.py ../scripts/test_m101_handoff_{process,http}.py ../scripts/m101_web_handoff.py", exit_code: 0}
+          - {command: "cd backend && .venv/bin/ruff check ../scripts/{m101_handoff_collector,m101_handoff_server,m101_web_handoff,test_m101_handoff_process}.py", exit_code: 0}
+          - {command: "cd apps/web && node_modules/.bin/eslint src/handoffTrial.tsx && node_modules/.bin/tsc --noEmit && node_modules/.bin/prettier --check src/handoffTrial.tsx ../../scripts/m101_handoff_client.ts && node_modules/.bin/vitest run src/components/AuthorizationActions.test.tsx", exit_code: 0, passed: 1, status: mock_only}
+      douyin_handoff_interruption:
+        status: mock_only
+        scope: 第二轮拖动中途过期或失去指针捕获，撤图、迟到操作拒绝和新演练回归，真实凭证过期与重登未验
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - apps/web/src/handoffTrial.tsx
+          - scripts/m101_handoff_http.py
+          - scripts/m101_handoff_collector.py
+          - scripts/m101_handoff_server.py
+          - scripts/test_m101_handoff_process.py
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/test_m101_handoff_process.py", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/test_m101_handoff_http.py", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/m101_handoff_{collector,wire,server,http}.py ../scripts/test_m101_handoff_{process,http}.py ../scripts/m101_web_handoff.py", exit_code: 0}
+          - {command: "cd backend && .venv/bin/ruff check ../scripts/{m101_handoff_collector,m101_handoff_http,m101_handoff_server,test_m101_handoff_process}.py", exit_code: 0}
+          - {command: "cd apps/web && node_modules/.bin/eslint src/handoffTrial.tsx && node_modules/.bin/tsc --noEmit && node_modules/.bin/prettier --check src/handoffTrial.tsx && node_modules/.bin/vitest run src/components/AuthorizationActions.test.tsx", exit_code: 0, passed: 1, status: mock_only}
+      douyin_handoff_container:
+        status: mock_only
+        scope: 本机授权 Compose 默认配置静态核对。单个断网 Collector 镜像内运行正式扫描策略合成诊断 17 组及 React 跨进程演练 3 组。正式通道拒绝演练命令。真实框架与跨容器通道未验
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - scripts/test_m101_handoff_container.sh
+          - scripts/test_m101_handoff_container.py
+          - scripts/test_m101_handoff_process.py
+          - scripts/m101_sandbox.py
+          - scripts/m101_handoff_collector.py
+          - scripts/m101_handoff_server.py
+        tests:
+          - {command: "bash scripts/test_m101_handoff_container.sh", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/test_m101_handoff_container.py ../scripts/m101_sandbox.py ../scripts/m101_handoff_{collector,wire,server,http}.py ../scripts/test_m101_handoff_{process,http}.py ../scripts/m101_web_handoff.py", exit_code: 0}
+          - {command: "cd backend && .venv/bin/ruff check ../scripts/{test_m101_handoff_{container,process},m101_{sandbox,handoff_{collector,server}}}.py", exit_code: 0}
+      douyin_handoff_pair:
+        status: mock_only
+        scope: 双断网容器通过临时卷通信，API 只读挂载、身份隔离、Collector 正常退出与替换、旧会话拒绝、新会话 React 再次出码。未接入正式服务或真实平台
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - scripts/m101_handoff_pair.py
+          - scripts/test_m101_handoff_pair.py
+          - scripts/m101_handoff_collector.py
+          - scripts/test_m101_handoff_container.py
+          - scripts/test_m101_handoff_process.py
+        tests:
+          - {command: "python3 scripts/test_m101_handoff_pair.py", exit_code: 0, status: mock_only}
+          - {command: "bash scripts/test_m101_handoff_container.sh", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/m101_handoff_pair.py ../scripts/test_m101_handoff_{pair,container}.py ../scripts/m101_sandbox.py ../scripts/m101_handoff_{collector,wire,server,http}.py ../scripts/test_m101_handoff_{process,http}.py ../scripts/m101_web_handoff.py", exit_code: 0}
+          - {command: "cd backend && .venv/bin/ruff check ../scripts/{m101_handoff_{pair,collector},test_m101_handoff_{pair,process,container}}.py && .venv/bin/ruff format --check ../scripts/{m101_handoff_{pair,collector},test_m101_handoff_{pair,process,container}}.py", exit_code: 0}
+      douyin_handoff_crash:
+        status: mock_only
+        scope: 合成移动已送达但回执前异常退出，页面撤图、不自动重发、处理独占临时卷残留、手动创建新会话。API 全程存活，未验证正式持久凭证恢复
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - scripts/m101_handoff_pair.py
+          - scripts/test_m101_handoff_pair.py
+          - scripts/m101_handoff_client.ts
+          - apps/web/src/handoffTrial.tsx
+        tests:
+          - {command: "python3 scripts/test_m101_handoff_pair.py --crash", exit_code: 0, status: mock_only}
+          - {command: "python3 scripts/test_m101_handoff_pair.py", exit_code: 0, status: mock_only}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/m101_handoff_pair.py ../scripts/test_m101_handoff_{pair,container}.py ../scripts/m101_sandbox.py ../scripts/m101_handoff_{collector,wire,server,http}.py ../scripts/test_m101_handoff_{process,http}.py ../scripts/m101_web_handoff.py", exit_code: 0}
+          - {command: "cd backend && .venv/bin/ruff check ../scripts/{m101_handoff_pair,test_m101_handoff_pair}.py && .venv/bin/ruff format --check ../scripts/{m101_handoff_pair,test_m101_handoff_pair}.py", exit_code: 0}
+          - {command: "cd apps/web && node_modules/.bin/eslint src/handoffTrial.tsx && node_modules/.bin/tsc --noEmit && node_modules/.bin/prettier --check src/handoffTrial.tsx ../../scripts/m101_handoff_client.ts && node_modules/.bin/vitest run src/components/AuthorizationActions.test.tsx", exit_code: 0, passed: 1, status: mock_only}
+      douyin_scan_stop_reason:
+        status: mock_only
+        scope: 正式 Collector、PG17、API 和 React 抽屉接入三种抖音扫码停止原因，合成页面跨进程联调通过。未部署，未开放本人验证画面，真实 AT-018 仍待验
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/douyin-qr-publication.md
+          - openapi.yaml
+          - apps/web/src/api/schema.ts
+          - apps/web/src/components/AuthorizationActions.tsx
+          - apps/web/src/components/AuthorizationActions.test.tsx
+          - backend/src/finintel/auth/douyin_scan.py
+          - backend/src/finintel/auth/scan_failure.py
+          - backend/src/finintel/auth/scan_sessions.py
+          - backend/src/finintel/auth/channel.py
+          - backend/tests/test_openapi_contract.py
+          - scripts/m101_joint.py
+        tests:
+          - {command: "M101_JOINT=1 bash scripts/test_m101_db.sh", exit_code: 0, passed: 11, status: mock_only}
+          - {command: "M101_JOINT_UI=1 M101_JOINT=1 bash scripts/test_m101_db.sh", exit_code: 0, passed: 11, status: mock_only}
+          - {command: "cd backend && .venv/bin/python -m pytest -q tests/test_openapi_contract.py", exit_code: 0, passed: 6}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy src/finintel/auth/{channel,douyin_scan,scan_failure,scan_sessions}.py", exit_code: 0}
+          - {command: "cd backend && .venv/bin/ruff check src/finintel/auth/{channel,douyin_scan,scan_failure,scan_sessions}.py ../scripts/m101_joint.py tests/test_openapi_contract.py", exit_code: 0}
+          - {command: "cd apps/web && node scripts/generate-api.mjs --check && node_modules/.bin/eslint src/components/AuthorizationActions{,.test}.tsx && node_modules/.bin/tsc --noEmit && node_modules/.bin/vitest run src/components/AuthorizationActions.test.tsx", exit_code: 0, passed: 6, status: mock_only}
+          - {command: "cd apps/web && node_modules/.bin/prettier --check src/components/AuthorizationActions{,.test}.tsx", exit_code: 0}
+      douyin_live_child_document:
+        status: blocked
+        scope: 本次追加一次真实登录页隔离探针，已用完。主文档 200，首次拒绝 frame_attached，异源子文档不符合现有规则且报告请求失败，未观察到响应，无二维码请求。未访问目标主页、未扫码、未保存登录态、未部署
+        evidence:
+          - docs/development/M1-01/douyin-qr-publication.md
+          - scripts/m101_qr_diagnostic.py
+        tests:
+          - {command: "无出口临时容器 python /probe/test.py", exit_code: 0, passed: 17, status: mock_only}
+          - {command: "原受限出口临时容器 python /probe/test.py --live-once", exit_code: 2, status: blocked}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy ../scripts/m101_qr_diagnostic.py", exit_code: 0}
+          - {command: "cd backend && .venv/bin/ruff check ../scripts/m101_qr_diagnostic.py && .venv/bin/ruff format --check ../scripts/m101_qr_diagnostic.py", exit_code: 0}
+      douyin_home_qr_candidate:
+        status: blocked
+        scope: 已部署至本机 8080，主页面只允许抖音根地址。七项服务健康，授权状态接口 200，用户实测最新会话 failed，错误码 SCAN_CHALLENGE。旧版验证触发后会话终止，已部署首页本人操作更新，等待实际出码与扫码
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/douyin-qr-publication.md
+          - backend/src/finintel/auth/douyin_scan.py
+          - scripts/test_m101_qr_offline.sh
+          - scripts/m101_qr_diagnostic.py
+          - scripts/m101_joint.py
+        tests:
+          - {command: "bash scripts/test_m101_qr_offline.sh", exit_code: 0, passed: 25, status: mock_only}
+          - {command: "M101_JOINT_UI=1 M101_JOINT=1 bash scripts/test_m101_db.sh", exit_code: 0, passed: 11, status: mock_only}
+          - {command: "cd apps/web && pnpm exec vitest run src/components/AuthorizationActions.test.tsx", exit_code: 0, passed: 7, status: mock_only}
+          - {command: "docker restart --time 12 finintel-demo-collector-1 finintel-demo-api-1", exit_code: 0}
+      douyin_5100_resource_categories:
+        status: blocked
+        scope: 用户再次看到 5100，两次均出现相同的来源、路径及方法拒绝。未观察到 image 失败记录。已更新固定分类和网页提示，未扩大出口。Collector healthy，8080 入口 index-C9wA_Bd6.js，前版入口备份在 /private/tmp/finintel-before-resource.7jkzNb
+        evidence:
+          - docs/adr/ADR-053.md
+          - backend/src/finintel/auth/douyin_scan.py
+          - apps/web/src/components/ManualArea.tsx
+          - scripts/m101_manual_resume.py
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_manual_resume.py", exit_code: 0, status: mock_only}
+          - {command: "cd apps/web && pnpm run build --outDir /private/tmp/finintel-resource-web.8zBUdL", exit_code: 0}
+          - {command: "docker restart --timeout 12 finintel-demo-collector-1", exit_code: 0}
+      douyin_verification_resources:
+        status: blocked
+        scope: 用户已看到本人验证区域，拼图位置显示网络错误 5100。新会话确认验证相关 fetch 因来源和路径受阻，脚本因来源受阻，XHR 因来源及方法受阻。尚未确认哪一项导致 5100。已部署脱敏失败分类，Collector 和出口健康，8080 会话与授权状态均 200。未放开出口或自动重试
+        evidence:
+          - docs/adr/ADR-053.md
+          - backend/src/finintel/auth/douyin_scan.py
+          - scripts/m101_manual_resume.py
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_manual_resume.py", exit_code: 0, status: mock_only}
+          - {command: "docker restart --timeout 12 finintel-demo-collector-1", exit_code: 0}
+      douyin_home_locating_frame:
+        status: blocked
+        scope: 用户实测 no_document / locating / 2。已修正定位阶段的第二次无请求挂载，丢弃旧定位结果后重新检查原页。已部署本机 Collector，健康检查正常，8080 会话及授权均 200。真实验证、出码待验
+        evidence:
+          - docs/adr/ADR-053.md
+          - backend/src/finintel/auth/douyin_scan.py
+          - scripts/m101_manual_resume.py
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_manual_resume.py", exit_code: 0, status: mock_only}
+          - {command: "docker restart --timeout 12 finintel-demo-collector-1", exit_code: 0}
+      douyin_home_transient_frame:
+        status: blocked
+        scope: 用户实测 SCAN_FRAME，Collector 首次拒绝 no_document / root / 2。已部署第二个无请求临时框架移除后的主页面复查，Collector healthy，8080 会话和授权状态均 200。抖音未授权，真实验证和出码待验
+        evidence:
+          - docs/adr/ADR-053.md
+          - backend/src/finintel/auth/douyin_scan.py
+          - scripts/m101_qr_diagnostic.py
+        tests:
+          - {command: "bash scripts/test_m101_qr_offline.sh", exit_code: 0, passed: 28, status: mock_only}
+          - {command: "docker restart --timeout 12 finintel-demo-collector-1", exit_code: 0}
+      douyin_home_frame_retry:
+        status: blocked
+        scope: 本人操作版最新真实扫码 failed / SCAN_FRAME，旧记录无法判断具体分支。已部署两次串行临时子文档独立核验和首次停止原因分类。Collector healthy，8080 会话及授权接口 200，抖音仍未授权
+        evidence:
+          - docs/adr/ADR-053.md
+          - backend/src/finintel/auth/douyin_scan.py
+          - scripts/m101_qr_diagnostic.py
+        tests:
+          - {command: "bash scripts/test_m101_qr_offline.sh", exit_code: 0, passed: 27, status: mock_only}
+          - {command: "docker restart --timeout 12 finintel-demo-collector-1", exit_code: 0}
+      douyin_home_manual_deployment:
+        status: blocked
+        scope: 已在本机 8080 部署抖音根文档出码前本人验证区域及同页恢复。等待真实验证组件加载、本人操作和官方二维码验收
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/douyin-qr-publication.md
+          - backend/src/finintel/auth/douyin_manual.py
+          - backend/src/finintel/auth/douyin_scan.py
+          - backend/src/finintel/auth/browser.py
+          - backend/src/finintel/auth/handoff.py
+          - apps/web/src/components/ManualArea.tsx
+          - scripts/m101_manual_resume.py
+        tests:
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser python ../scripts/m101_manual_resume.py", exit_code: 0, status: mock_only}
+          - {command: "docker restart --timeout 12 finintel-demo-collector-1 finintel-demo-api-1", exit_code: 0}
+      douyin_formal_manual_session:
+        status: mock_only
+        target_flow: docs/development/M1-01/douyin-authorization-flow.md
+        scope: 正式授权抽屉、API、私有通道及 Collector 复用原扫码会话，合成控件通过点击、拖动、撤图、重新出码和取消验收。已部署首页验证区域适配器，尚未通过真实站点验证
+        evidence:
+          - docs/adr/ADR-053.md
+          - docs/development/M1-01/web-handoff.md
+          - openapi.yaml
+          - apps/web/src/api/schema.ts
+          - apps/web/src/api/credentials.ts
+          - apps/web/src/components/AuthorizationActions.tsx
+          - apps/web/src/components/AuthorizationActions.test.tsx
+          - apps/web/src/components/ManualArea.tsx
+          - apps/web/src/components/handoffPointer.ts
+          - apps/web/src/handoffTrial.tsx
+          - backend/src/finintel/auth/handoff.py
+          - backend/src/finintel/auth/platform_api.py
+          - backend/src/finintel/auth/channel.py
+          - backend/src/finintel/auth/scan_sessions.py
+          - backend/src/finintel/auth/browser.py
+          - backend/src/finintel/auth/douyin_scan.py
+          - backend/src/finintel/entrypoints/auth_collector.py
+          - backend/tests/test_manual_session.py
+          - scripts/m101_joint.py
+        tests:
+          - {command: "M101_JOINT_UI=1 M101_JOINT=1 bash scripts/test_m101_db.sh", exit_code: 0, passed: 11, status: mock_only}
+          - {command: "bash scripts/test_m101_handoff_container.sh", exit_code: 0, status: mock_only}
+          - {command: "cd backend && .venv/bin/python -m pytest -q tests/test_manual_session.py tests/test_openapi_contract.py", exit_code: 0, passed: 11}
+          - {command: "cd backend && uv run --offline --isolated --frozen --extra browser mypy src/finintel/auth/{browser,channel,douyin_scan,scan_failure,scan_sessions,handoff,platform_api}.py src/finintel/entrypoints/auth_collector.py", exit_code: 0}
+          - {command: "cd backend && .venv/bin/ruff check tests/test_manual_session.py src/finintel/auth/{channel,browser,platform_api,handoff,douyin_scan,scan_sessions}.py src/finintel/entrypoints/auth_collector.py ../scripts/m101_joint.py", exit_code: 0}
+          - {command: "cd apps/web && node scripts/generate-api.mjs --check && node_modules/.bin/eslint src/components/AuthorizationActions{,.test}.tsx src/components/{ManualArea.tsx,handoffPointer.ts} src/{api/credentials.ts,handoffTrial.tsx} && node_modules/.bin/tsc --noEmit && node_modules/.bin/vitest run src/components/AuthorizationActions.test.tsx", exit_code: 0, passed: 7, status: mock_only}
       remaining:
-        - 两次真实页面均在出码前拒绝，仅首次观察到新增框架。需离线区分首次拒绝原因，保持保护条件不变，真实二维码响应未验
-        - 抖音真实授权、主页绑定及房间核验、真实开播状态和独立测试身份过期恢复
-        - 用户暂无独立测试身份，真实过期重登保留待验，不撤销主账号
+        - 本次真实异源子文档请求失败，来源可信性及用途仍未确认。继续拒绝未知框架，真实二维码响应未验
+        - 抖音真实授权、重启复用、已提供的目标主页绑定、房间核验及真实开播待验
+        - 用户确认有独立测试身份，可本人操作。真实过期重登待隔离演练，不撤销主账号
         - 抖音本人操作官方验证页已完成离线方案审查（docs/adr/ADR-049.md 提案），宿主双进程离线回收通过，容器缺少隔离显示与输入通道，正式授权仍阻塞，现有安全限制不变，真实跨进程复用未验
   M1-02:
     status: in_progress
     evidence:
       - docs/development/M1-02/README.md
       - docs/development/M1-parallel.md
-    scope: 会话归约、断流缺口、TS 解码、本地合成媒体与会话查询
-    remaining: 正式监管进程、租约与重启恢复、有界磁盘 Spool、平台取流守卫、播放器
+      - docs/development/M1-02/supervisor.md
+      - docs/development/M1-02/rolling.md
+      - docs/development/M1-02/reconcile.md
+      - docs/development/M1-02/crash.md
+      - docs/development/M1-02/tail.md
+      - docs/development/M1-02/diagnostics.md
+      - docs/development/M1-02/decode.md
+      - docs/development/M1-02/seek.md
+      - docs/development/M1-02/mapping.md
+      - docs/development/M1-02/bili.md
+      - docs/development/M1-02/candidates.md
+      - docs/development/M1-02/preflight.md
+      - backend/tests/test_recording_preflight.py
+      - backend/tests/integration/test_bili_start.py
+      - backend/tests/test_recording_candidates.py
+      - backend/tests/test_recording_bili.py
+      - backend/tests/integration/test_bili_monitor.py
+      - backend/tests/test_recording_mapping.py
+      - backend/tests/integration/test_video_mapping.py
+      - backend/tests/test_tail_seek.py
+      - backend/tests/test_tail_decode.py
+      - backend/tests/integration/test_recording_diagnostics.py
+      - backend/tests/integration/test_live_closeout.py
+      - backend/tests/integration/test_recording_tail.py
+      - backend/tests/integration/test_recording_crash.py
+      - backend/tests/integration/test_recording_reconcile.py
+      - scripts/test_m1_pipeline.sh
+      - backend/tests/integration/test_live_pipeline.py
+    scope: 单机合成录制监管、同博主租约和锁、MKV 与断流登记、TS 复核与音频 PTS 映射
+    recovery: 合成流滚动封存、磁盘余量保护、已提交恢复终点查询、租约过期后锁与封存前缀对账、强制终止监管器后同场续录实测、可信滚动录像和完整清单补登、合成尾片只读诊断命令、合成 MKV 摘要核对后可选音视频解码、按片内视频 PTS 抽检目标位置、同一合成运行跨 MKV 区间映射与断流拒绝、B站合成状态轮询前后复核授权租约与绑定版本、同一响应核查合成媒体候选并重新过滤过期项、合成录制启动前复核场次绑定及双租约与两轮候选
+    remaining: 长时压力与硬配额、缺少可信摘要或损坏的 MKV 尾片处置、真实容器重启、真实平台守卫和播放器
     requirement_documents:
       - docs/adr/ADR-016.md
       - docs/adr/ADR-025.md
@@ -2538,15 +2920,63 @@ tasks:
     evidence:
       - docs/development/M1-03/offline.md
       - docs/development/M1-parallel.md
-    scope: 接收实际样本计数、Fake ASR、乱序水位与缺口、内存版本保护
-    remaining: 持久任务与版本、费用事务、模型校对、真实时效
+      - docs/development/M1-03/persistence.md
+      - docs/development/M1-03/correction.md
+      - docs/development/M1-03/holds.md
+      - docs/development/M1-03/reschedule.md
+      - docs/development/M1-03/lost.md
+      - docs/development/M1-03/checkpoint.md
+      - docs/development/M1-03/review.md
+      - docs/development/M1-03/evidence.md
+      - docs/development/M1-03/schedule.md
+      - docs/development/M1-03/entity.md
+      - docs/development/M1-03/entity-revision.md
+      - backend/tests/integration/test_entity_revision.py
+      - backend/tests/integration/test_entity_bridge.py
+      - backend/tests/integration/test_correction_schedule.py
+      - backend/tests/integration/test_asr_evidence.py
+      - backend/tests/integration/test_asr_review.py
+      - backend/tests/integration/test_asr_checkpoint.py
+      - backend/tests/integration/test_live_closeout.py
+      - backend/tests/integration/test_asr_lost.py
+      - backend/tests/integration/test_asr_reschedule.py
+      - backend/tests/integration/test_asr_holds.py
+      - scripts/test_m1_pipeline.sh
+      - backend/tests/integration/test_live_pipeline.py
+    scope: ASR Task、Outbox 和媒体保护、Fake 预算与账本、乱序逐字稿及锚点事务发布
+    recovery: 已登记合成批次缺任务补投、场内与全局配额、离线校对版本发布与人工修改保护、等价原稿与费用核验后释放终态保护、Fake 未知费用对账后单次批准重发、LOST 尝试按发送与结算状态恢复、已结算 Fake 响应核验后本地重放、按页只读核查费用与检查点及媒体保护、按任务关联尝试与对账证据、对账到单次批准再到领取的账本归属核查、按指定离线样本匹配合成原稿后幂等补投校对、合成校对版本关联指定已知实体并交给时间轴读取、按实体变化定位局部修订并复核归档状态、失联恢复和立即入队使用数据库时钟
+    remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
     evidence:
       - docs/development/M1-04/workbench.md
       - docs/development/M1-parallel.md
-    scope: 会话列表与详情、逐字稿和时间轴查询、回看与检索、事件缓存刷新
-    remaining: PT-003、版本操作、真实 SSE 重连、媒体回放、下播报告及索引
+      - docs/development/M1-04/incremental.md
+      - docs/development/M1-04/revision.md
+      - docs/development/M1-04/trigger.md
+      - docs/development/M1-04/windows.md
+      - docs/development/M1-04/coverage.md
+      - docs/development/M1-04/partial-report.md
+      - docs/development/M1-04/schedule.md
+      - docs/development/M1-04/index.md
+      - docs/development/M1-04/trace.md
+      - docs/development/M1-04/revisit.md
+      - docs/development/M1-04/cross-page.md
+      - docs/development/M1-04/browser-lookup.md
+      - apps/web/scripts/test_live_lookup.py
+      - backend/tests/integration/test_report_trace.py
+      - backend/tests/integration/test_report_index.py
+      - backend/tests/integration/test_report_schedule.py
+      - backend/tests/integration/test_live_closeout.py
+      - backend/tests/integration/test_partial_report.py
+      - backend/tests/integration/test_coverage_db.py
+      - backend/tests/integration/test_timeline_windows.py
+      - backend/tests/integration/test_timeline_trigger.py
+      - scripts/test_m1_pipeline.sh
+      - backend/tests/integration/test_live_pipeline.py
+    scope: 工作台、离线 PT-003 编译与样本回放、六种操作归约、增量版本和多锚点读取
+    recovery: 冻结校对和实体引用、迟到缺口回填、SSE 断线续接与缺口重建组件测试、已冻结样本匹配后幂等触发局部修订、跨窗口重编译与新版本补齐历史实体摘要、下播覆盖率与离线部分报告版本发布、合成场次自动调度和迟到修订、部分报告按版本建立离线文本索引并核对原始引用、当前摘录命中回溯至音频分片、独立返回合成音频可用性与录像映射状态、工作台按主题引用顺序定位已加载文字并保留回看位置、按需跨页查找及停止后迟到结果隔离、沙箱 Chrome 桌面合成回归验证跨页定位和停止后不抢位置
+    remaining: 校对和实体 DAG、真实主题生成、超大共享锚点复核、浏览器端到端恢复、媒体回放、正式下播报告和索引
   M2-01:
     status: not_started
     evidence: []

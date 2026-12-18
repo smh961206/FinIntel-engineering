@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { LiveWorkbench } from "./LiveWorkbench";
 
@@ -117,4 +117,126 @@ it("窄屏切换到时间轴，选择主题后回到逐字稿", async () => {
   expect(screen.getByRole("button", { name: "时间轴" })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByRole("button", { name: /板块观察/ }));
   expect(screen.getByRole("button", { name: "逐字稿" })).toHaveAttribute("aria-pressed", "true");
+});
+
+function withAnchors(...anchor_ids: string[]): ApiSchemas["Timeline"] {
+  return { ...timeline, entries: timeline.entries.map((entry) => ({ ...entry, anchor_ids })) };
+}
+
+it("按引用顺序切换，跳过重复引用和其他分 P，拒绝歧义锚点", async () => {
+  const user = userEvent.setup();
+  render(
+    <LiveWorkbench
+      session={session}
+      segments={[
+        first,
+        last,
+        { ...first, id: "c", part_no: 2, anchor_id: "other" },
+        { ...first, id: "d", anchor_id: "conflict" },
+        { ...last, id: "e", anchor_id: "conflict", text: "冲突" },
+      ]}
+      timeline={withAnchors("other", "conflict", "next", "next", "anchor")}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: /板块观察/ }));
+  expect(screen.getByText("回顾").closest("article")).toHaveAttribute("aria-current", "true");
+  expect(screen.getByText(/另有 2 条引用/)).toBeVisible();
+  const previous = screen.getByRole("button", { name: "上一条引用" });
+  const next = screen.getByRole("button", { name: "下一条引用" });
+  expect(previous).toBeDisabled();
+  await user.click(next);
+  expect(screen.getAllByRole("article")[0]).toHaveAttribute("aria-current", "true");
+  expect(next).toBeDisabled();
+  await user.click(previous);
+  expect(screen.getByText("回顾").closest("article")).toHaveAttribute("aria-current", "true");
+});
+
+it("补载与修订不会自动跳转，原引用失效后须显式重新定位", async () => {
+  const user = userEvent.setup();
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  try {
+    const view = (segments: ApiSchemas["TranscriptSegment"][], ...anchors: string[]) => (
+      <LiveWorkbench
+        session={session}
+        segments={segments}
+        timeline={withAnchors(...anchors)}
+        hasMore
+      />
+    );
+    const { rerender } = render(view([last], "anchor"));
+    await user.click(screen.getByRole("button", { name: /板块观察/ }));
+    expect(screen.getByText(/加载更多逐字稿后重试/)).toBeVisible();
+    rerender(view([first, last], "anchor"));
+    expect(scroll).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "重新定位" }));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    rerender(view([first, last], "next", "anchor"));
+    expect(screen.getAllByRole("article")[0]).toHaveAttribute("aria-current", "true");
+    rerender(view([first, last], "next"));
+    expect(screen.getByText(/引用已更新/)).toBeVisible();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "重新定位" }));
+    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("回顾").closest("article")).toHaveAttribute("aria-current", "true");
+    rerender(view([first, last]));
+    expect(screen.getByText("该主题没有文字引用。")).toBeVisible();
+  } finally {
+    scroll.mockRestore();
+  }
+});
+
+it.each(["停止", "修订", "场次", "切换面板"])("%s后迟到的续页不抢位置", async (action) => {
+  const user = userEvent.setup();
+  const load = vi.fn();
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  const view = (done: boolean) => (
+    <LiveWorkbench
+      session={done && action === "场次" ? { ...session, id: "other" } : session}
+      segments={done ? [last, first] : [last]}
+      hasMore
+      pagination={{
+        count: done ? 2 : 1,
+        cursor: done ? "two" : "one",
+        load,
+        busy: false,
+        failed: false,
+      }}
+      timeline={done && action === "修订" ? { ...timeline, version_id: "v2" } : timeline}
+    />
+  );
+  try {
+    const { rerender } = render(view(false));
+    await user.click(screen.getByRole("button", { name: /板块观察/ }));
+    await user.click(screen.getByRole("button", { name: "跨页查找引用" }));
+    if (action === "停止") await user.click(screen.getByRole("button", { name: "停止查找" }));
+    if (action === "切换面板") await user.click(screen.getByRole("button", { name: "时间轴" }));
+    rerender(view(true));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(scroll).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "停止查找" })).not.toBeInTheDocument();
+  } finally {
+    scroll.mockRestore();
+  }
+});
+
+it("每次跨页最多五页，可显式继续", async () => {
+  const user = userEvent.setup();
+  const load = vi.fn();
+  const view = (count: number) => (
+    <LiveWorkbench
+      session={session}
+      segments={[last]}
+      hasMore
+      pagination={{ count, cursor: String(count), load, busy: false, failed: false }}
+      timeline={timeline}
+    />
+  );
+  const { rerender } = render(view(1));
+  await user.click(screen.getByRole("button", { name: /板块观察/ }));
+  await user.click(screen.getByRole("button", { name: "跨页查找引用" }));
+  for (let count = 2; count <= 6; count++) rerender(view(count));
+  expect(load).toHaveBeenCalledTimes(5);
+  expect(screen.getByText(/已查找 5 页/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "跨页查找引用" }));
+  expect(load).toHaveBeenCalledTimes(6);
 });

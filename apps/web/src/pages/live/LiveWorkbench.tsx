@@ -9,11 +9,51 @@ import { cn } from "../../lib/utils";
 type Segment = ApiSchemas["TranscriptSegment"];
 type Topic = ApiSchemas["TimelineEntry"];
 
+interface Selection {
+  topicKey: string;
+  anchorId: string | null;
+}
+
+function references(topic: Topic, lines: Segment[]) {
+  const ids = new Set(topic.anchor_ids);
+  const byAnchor = new Map<string, Segment | null>();
+  for (const line of lines) {
+    if (!ids.has(line.anchor_id) || (topic.part_no !== null && line.part_no !== topic.part_no))
+      continue;
+    // 不同分片共用同一锚点时，不能猜测该选哪一个。
+    byAnchor.set(line.anchor_id, byAnchor.has(line.anchor_id) ? null : line);
+  }
+  const available: Segment[] = [];
+  for (const id of ids) {
+    const line = byAnchor.get(id);
+    if (line) available.push(line);
+  }
+  return { available, total: ids.size };
+}
+
+const pageLimit = 5;
+
+interface Lookup {
+  sessionId: string;
+  timelineVersion: string;
+  topic: Topic;
+  loaded: Set<string>;
+  firstPageCount: number;
+  cursors: Set<string>;
+}
+
 interface Props {
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
   timeline: ApiSchemas["Timeline"] | undefined;
   hasMore?: boolean;
+  pagination?: {
+    cursor: string | null;
+    count: number;
+    busy: boolean;
+    failed: boolean;
+    load: () => void;
+  };
 }
 
 function offset(ms: number) {
@@ -38,7 +78,7 @@ function highlight(text: string, keyword: string) {
   );
 }
 
-export function LiveWorkbench({ session, segments, timeline, hasMore = false }: Props) {
+export function LiveWorkbench({ session, segments, timeline, hasMore = false, pagination }: Props) {
   const lines = [...new Map(segments.map((line) => [line.id, line])).values()].sort(
     (a, b) => a.start_ms - b.start_ms || a.sequence_no - b.sequence_no,
   );
@@ -47,7 +87,9 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false }: 
   const [read, setRead] = useState<Set<string> | null>(null);
   const [panelName, setPanelName] = useState("逐字稿");
   const [search, setSearch] = useState("");
-  const [selected, setSelected] = useState<Topic | null>(null);
+  const [selected, setSelected] = useState<Selection | null>(null);
+  const [lookup, setLookup] = useState<Lookup | null>(null);
+  const [notice, setNotice] = useState("");
   const transcript = useRef<HTMLDivElement>(null);
   const chronology = useRef<HTMLDivElement>(null);
   const target = useRef<HTMLElement>(null);
@@ -55,20 +97,71 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false }: 
   const visible = keyword
     ? lines.filter((line) => line.text.toLowerCase().includes(keyword.toLowerCase()))
     : lines;
-  const active = topics.find((topic) => topic.entry_key === selected?.entry_key);
-  const match =
-    active &&
-    lines.find(
-      (line) =>
-        active.anchor_ids.includes(line.anchor_id) &&
-        (active.part_no === null || active.part_no === line.part_no),
-    );
-  const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
+  const active = topics.find((topic) => topic.entry_key === selected?.topicKey);
+  const { available, total } = active ? references(active, lines) : { available: [], total: 0 };
+  const index = available.findIndex((line) => line.anchor_id === selected?.anchorId);
+  const match = available[index];
 
   function pause() {
     if (!read) setRead(new Set(lines.map((line) => line.id)));
   }
+
+  function stopLookup(message = "") {
+    setLookup(null);
+    setNotice(message);
+  }
+
+  function locate(topic: Topic, line?: Segment) {
+    stopLookup();
+    pause();
+    setSearch("");
+    setSelected({ topicKey: topic.entry_key, anchorId: line?.anchor_id ?? null });
+    setPanelName("逐字稿");
+  }
+
+  // 只在新的分页结果已经渲染后决定是否定位。旧请求仍可填充缓存。
+  useLayoutEffect(() => {
+    if (!lookup || !pagination) return;
+    if (
+      lookup.sessionId !== session.id ||
+      lookup.timelineVersion !== current?.version_id ||
+      lookup.topic !== active
+    ) {
+      stopLookup("时间轴已更新，已停止查找。");
+      return;
+    }
+    if (pagination.failed) {
+      stopLookup("逐字稿读取失败，已停止查找。");
+      return;
+    }
+    if (pagination.busy) return;
+    const pages = pagination.count - lookup.firstPageCount;
+    if (pages !== lookup.cursors.size) {
+      if (pages < 0 || pages > lookup.cursors.size) stopLookup("分页已变化，已停止查找。");
+      return;
+    }
+    const found = available.find((line) => !lookup.loaded.has(line.anchor_id));
+    if (found) {
+      stopLookup();
+      setSelected({ topicKey: active.entry_key, anchorId: found.anchor_id });
+      return;
+    }
+    if (!pagination.cursor || lookup.cursors.has(pagination.cursor)) {
+      stopLookup("未找到其他可定位的引用。");
+      return;
+    }
+    if (pages >= pageLimit) {
+      stopLookup(`已查找 ${pageLimit} 页，可继续查找。`);
+      return;
+    }
+    setLookup({ ...lookup, cursors: new Set(lookup.cursors).add(pagination.cursor) });
+    pagination.load();
+  }, [lookup, pagination, session.id, current?.version_id, active, available]);
+
+  const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
+
   function follow() {
+    stopLookup();
     setSelected(null);
     setSearch("");
     setRead(null);
@@ -86,7 +179,8 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false }: 
 
   useLayoutEffect(() => {
     if (selected && target.current) target.current.scrollIntoView({ block: "nearest" });
-  }, [selected, match?.id]);
+    // 仅响应显式定位，分页补载和时间轴修订不移动阅读位置。
+  }, [selected]);
 
   return (
     <div className="space-y-3">
@@ -108,7 +202,10 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false }: 
             size="compact"
             variant={panelName === name ? "primary" : "secondary"}
             aria-pressed={panelName === name}
-            onClick={() => setPanelName(name)}
+            onClick={() => {
+              stopLookup();
+              setPanelName(name);
+            }}
           >
             {name}
           </Button>
@@ -134,14 +231,77 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false }: 
               value={search}
               onChange={(e) => {
                 pause();
+                stopLookup();
                 setSearch(e.target.value);
                 setSelected(null);
               }}
             />
-            {selected && !match && (
-              <p role="status" className="text-sm text-secondary">
-                已加载分片中没有对应的文字锚点。
-              </p>
+            {selected && (
+              <div className="space-y-2 text-sm text-secondary">
+                <p role="status">
+                  {!active
+                    ? "当前时间轴中找不到所选主题，请重新选择。"
+                    : !total
+                      ? "该主题没有文字引用。"
+                      : !available.length
+                        ? `已加载分片中没有对应的文字锚点，或引用不唯一。${hasMore ? "可加载更多逐字稿后重试。" : ""}`
+                        : !match
+                          ? "引用已更新，请重新定位。"
+                          : `已定位第 ${index + 1} / ${available.length} 条可用引用`}
+                </p>
+                {lookup ? (
+                  <Button size="compact" onClick={() => stopLookup("已停止查找。")}>
+                    停止查找
+                  </Button>
+                ) : active && current && total > available.length && pagination?.cursor ? (
+                  <Button
+                    size="compact"
+                    disabled={pagination.busy || pagination.failed}
+                    onClick={() => {
+                      setNotice("");
+                      setLookup({
+                        sessionId: session.id,
+                        timelineVersion: current.version_id,
+                        topic: active,
+                        loaded: new Set(available.map((line) => line.anchor_id)),
+                        firstPageCount: pagination.count,
+                        cursors: new Set(),
+                      });
+                    }}
+                  >
+                    跨页查找引用
+                  </Button>
+                ) : null}
+                {notice && <p role="status">{notice}</p>}
+                {active && available.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {match && available.length > 1 && (
+                      <Button
+                        size="compact"
+                        disabled={index === 0}
+                        onClick={() => locate(active, available[index - 1])}
+                      >
+                        上一条引用
+                      </Button>
+                    )}
+                    <Button size="compact" onClick={() => locate(active, match ?? available[0])}>
+                      重新定位
+                    </Button>
+                    {match && available.length > 1 && (
+                      <Button
+                        size="compact"
+                        disabled={index === available.length - 1}
+                        onClick={() => locate(active, available[index + 1])}
+                      >
+                        下一条引用
+                      </Button>
+                    )}
+                    {total > available.length && (
+                      <span>另有 {total - available.length} 条引用暂不可定位</span>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
           <div
@@ -196,12 +356,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false }: 
                 type="button"
                 aria-pressed={topic === active}
                 className="block w-full break-words rounded-r-md border-l-2 border-border p-3 text-left hover:bg-surface-muted aria-pressed:border-accent aria-pressed:bg-accent/10"
-                onClick={() => {
-                  pause();
-                  setSearch("");
-                  setSelected({ ...topic });
-                  setPanelName("逐字稿");
-                }}
+                onClick={() => locate(topic, references(topic, lines).available[0])}
               >
                 <span className="text-xs tabular-nums text-secondary">
                   {topic.start_ms === null ? "时间未知" : offset(topic.start_ms)}

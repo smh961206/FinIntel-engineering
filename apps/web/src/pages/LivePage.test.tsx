@@ -1,10 +1,12 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
+import { BrowserEventSource } from "../test/setup";
+import { snapshotFixture } from "../test/fixtures";
 import { server } from "../test/server";
 
 const session: ApiSchemas["LiveSession"] = {
@@ -143,4 +145,96 @@ it("逐字稿续页失败保留已读数据和时间轴，重试使用相同游�
   expect(screen.getAllByRole("article")).toHaveLength(2);
   expect(cursors).toEqual([null, "segments-2", "segments-2"]);
   expect(screen.queryByRole("button", { name: "加载更多逐字稿" })).not.toBeInTheDocument();
+});
+
+it("断线保留校对稿，从已处理事件续接，遇到缺口重新读取快照", async () => {
+  let cursor = "10";
+  let text = first.text;
+  let reads = 0;
+  server.use(
+    detail,
+    http.get("*/api/v1/snapshot", () => HttpResponse.json({ ...snapshotFixture, cursor })),
+    http.get(content + "/transcript", () => {
+      reads++;
+      return HttpResponse.json({ items: [{ ...first, text }], next_cursor: null });
+    }),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  await screen.findByText(first.text);
+  const latest = () => {
+    const stream = BrowserEventSource.instances.at(-1);
+    if (!stream) throw new Error("尚未连接事件流");
+    return stream;
+  };
+  await waitFor(() => expect(latest().url).toContain("after=10"));
+  const send = (id: string) => {
+    const topic = "transcript.segment.corrected";
+    act(() => {
+      latest().dispatchEvent(
+        new MessageEvent(topic, {
+          lastEventId: id,
+          data: JSON.stringify({
+            schema_version: "1",
+            epoch: snapshotFixture.epoch,
+            event_id: id,
+            occurred_at: "2026-12-17T00:01:00Z",
+            object_id: first.id,
+            topic,
+            payload: {
+              content_id: session.content_id,
+              version_id: first.raw_version_id,
+              anchor_id: first.anchor_id,
+              start_ms: 0,
+              end_ms: 30100,
+            },
+          }),
+        }),
+      );
+    });
+  };
+  text = "校对版本已加载";
+  send("11");
+  await screen.findByText(text);
+  send("11");
+  act(() => {
+    latest().close();
+    latest().onerror?.(new Event("error"));
+  });
+  expect(screen.getByText(/实时更新中断/)).toBeVisible();
+  expect(screen.getByText(text)).toBeVisible();
+  await waitFor(() => expect(latest().url).toContain("after=11"), { timeout: 2500 });
+  expect(reads).toBe(2);
+  cursor = "14";
+  text = "快照重建后已更新";
+  send("13");
+  await screen.findByText(text);
+  await waitFor(() => expect(latest().url).toContain("after=14"));
+});
+
+it("显式跨页查找跳过无关分片，命中后不再请求下一页", async () => {
+  const user = userEvent.setup();
+  const cursors: (string | null)[] = [];
+  server.use(
+    detail,
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(content + "/transcript", ({ request }) => {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      cursors.push(cursor);
+      return HttpResponse.json({
+        items: cursor === "3" ? [first] : [],
+        next_cursor: String(cursors.length + 1),
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: /本周回顾/ }));
+  const find = await screen.findByRole("button", { name: "跨页查找引用" });
+  expect(cursors).toEqual([null]);
+  await user.click(find);
+  expect(await screen.findByText(/已定位第/)).toBeVisible();
+  expect(screen.getByRole("article")).toHaveAttribute("aria-current", "true");
+  expect(cursors).toEqual([null, "2", "3"]);
 });

@@ -1,3 +1,4 @@
+import { useSseCoordinator } from "../sse/SseCoordinator";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
@@ -96,6 +97,13 @@ function Documents({ session }: { session: Session }) {
           segments={rows}
           timeline={timeline.data}
           hasMore={transcript.hasNextPage}
+          pagination={{
+            cursor: transcript.data?.pages.at(-1)?.next_cursor ?? null,
+            count: transcript.data?.pages.length ?? 0,
+            busy: transcript.isFetching,
+            failed: transcript.isError,
+            load: () => void transcript.fetchNextPage({ cancelRefetch: false }),
+          }}
         />
       )}
       {transcript.hasNextPage && (
@@ -175,7 +183,13 @@ function Directory() {
 
 export function LivePage() {
   const { sessionId } = useParams();
+  const { status } = useSseCoordinator();
   return (
-    <section className="space-y-4">{sessionId ? <Detail id={sessionId} /> : <Directory />}</section>
+    <section className="space-y-4">
+      {["reconnecting", "unavailable", "resetting"].includes(status) && (
+        <p role="status">实时更新中断，已加载内容仍可查看。正在尝试恢复…</p>
+      )}
+      {sessionId ? <Detail id={sessionId} /> : <Directory />}
+    </section>
   );
 }

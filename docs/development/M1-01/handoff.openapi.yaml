@@ -1,0 +1,158 @@
+openapi: 3.1.1
+info:
+  title: FinIntel 抖音网页接管候选契约
+  version: 0.2.0-draft
+  description: 隔离演练，未注册正式路由。限已登录的本机同源会话、当前授权发起标签页和仍在等待的抖音扫码会话。
+servers:
+  - url: /api/v1
+security:
+  - sessionCookie: []
+    tabLease: []
+paths:
+  /auth-sessions:
+    post:
+      operationId: startHandoffTrial
+      description: 仅隔离演练。创建时绑定本机会话与标签页随机值摘要，不能接管已有扫码会话。
+      parameters:
+        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/Key'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [platform]
+              properties:
+                platform: {const: douyin, type: string}
+      responses:
+        '200':
+          description: 新建的演练会话
+          content:
+            application/json:
+              schema: {$ref: '../../../openapi.yaml#/components/schemas/AuthSession'}
+        default: {$ref: '#/components/responses/Stopped'}
+  /auth-sessions/{session_id}/cancel:
+    post:
+      operationId: cancelHandoffTrial
+      parameters:
+        - {$ref: '#/components/parameters/Session'}
+        - {$ref: '#/components/parameters/Csrf'}
+        - {$ref: '#/components/parameters/Key'}
+      responses:
+        '200':
+          description: 已撤销
+          content:
+            application/json:
+              schema: {$ref: '../../../openapi.yaml#/components/schemas/Ack'}
+        default: {$ref: '#/components/responses/Stopped'}
+  /auth-sessions/{session_id}/qr:
+    get:
+      operationId: readTrialQr
+      parameters:
+        - {$ref: '#/components/parameters/Session'}
+      responses:
+        '200':
+          description: 独立重绘后的合成二维码，仅允许 no-store
+          content:
+            image/png: {schema: {type: string, format: binary}}
+        default: {$ref: '#/components/responses/Stopped'}
+  /auth-sessions/{session_id}/handoff:
+    parameters:
+      - $ref: '#/components/parameters/Session'
+    get:
+      operationId: readHandoff
+      description: 当前受限画面。仅首次取得或新代次更换操作代次。无画面时清空旧图。
+      responses:
+        '200':
+          description: 仅当前接管区域，不含二维码
+          headers:
+            Cache-Control: {required: true, schema: {type: string, const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Frame'}
+        '204':
+          description: 没有接管画面，waiting 时撤图，qr 时才允许读取独立二维码
+          headers:
+            X-Handoff-Phase:
+              required: true
+              schema: {type: string, enum: [waiting, qr]}
+        default: {$ref: '#/components/responses/Stopped'}
+    post:
+      operationId: submitHandoffPointer
+      description: 一次一个主指针事件。只接收下一序号，无自动重试，确认仅表示已处理输入。
+      parameters:
+        - in: header
+          name: X-CSRF-Token
+          required: true
+          schema: {type: string, minLength: 1}
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 128}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Pointer'}
+      responses:
+        '204': {description: 输入已处理，不表示验证或登录成功}
+        '409': {description: 代次、顺序或手势冲突，停止操作}
+        '410': {description: 已撤销或超时}
+        default: {$ref: '#/components/responses/Stopped'}
+components:
+  securitySchemes:
+    sessionCookie: {type: apiKey, in: cookie, name: finintel_session}
+    tabLease: {type: apiKey, in: header, name: X-Handoff-Lease}
+  parameters:
+    Csrf: {name: X-CSRF-Token, in: header, required: true, schema: {type: string, minLength: 1}}
+    Key: {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+    Session:
+      in: path
+      name: session_id
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Stopped:
+      description: 失败后撤图、结束输入、禁止重发。错误按主契约 Problem 脱敏。
+      content:
+        application/problem+json:
+          schema: {$ref: '../../../openapi.yaml#/components/schemas/Problem'}
+  schemas:
+    Generation:
+      type: string
+      pattern: '^[0-9a-f]{32}$'
+    Sequence:
+      type: integer
+      minimum: 1
+      maximum: 512
+    Frame:
+      type: object
+      additionalProperties: false
+      required: [generation, sequence, expires_at, png]
+      properties:
+        generation: {$ref: '#/components/schemas/Generation'}
+        sequence: {$ref: '#/components/schemas/Sequence'}
+        expires_at: {type: string, format: date-time}
+        png:
+          type: string
+          contentEncoding: base64
+          contentMediaType: image/png
+          minLength: 4
+          maxLength: 699052
+          description: 固定 320×96 合成区域。解码后不超过 512 KiB，禁止落盘。
+    Pointer:
+      type: object
+      additionalProperties: false
+      required: [generation, sequence, phase, x, y]
+      properties:
+        generation: {$ref: '#/components/schemas/Generation'}
+        sequence: {$ref: '#/components/schemas/Sequence'}
+        phase: {type: string, enum: [down, move, up]}
+        x: {type: integer, minimum: 0, maximum: 319}
+        y: {type: integer, minimum: 0, maximum: 95}
+      examples:
+        - {generation: '00000000000000000000000000000001', sequence: 1, phase: down, x: 24, y: 48}
+        - {generation: '00000000000000000000000000000001', sequence: 2, phase: move, x: 78, y: 48}
+        - {generation: '00000000000000000000000000000001', sequence: 3, phase: up, x: 106, y: 48}

@@ -23,12 +23,21 @@ from finintel.app_runtime import (
 from finintel.config.models import Role
 from finintel.db.session import Database
 from finintel.heartbeat import write_heartbeat
+from finintel.live_maintenance import live_maintenance
 from finintel.runtime.bootstrap import (
     require_recovery_marker,
     runtime_config_from_environment,
 )
 from finintel.runtime.config import RuntimeConfig
 from finintel.runtime.worker import RuntimeWorkerApp, build_runtime_worker
+from finintel.timeline import TimelineHandler
+from finintel.timeline.partial_report import PartialReportHandler
+from finintel.timeline.report_index import KIND as INDEX_KIND
+from finintel.timeline.report_index import ReportIndexHandler
+from finintel.transcription.correction import CorrectionHandler
+from finintel.transcription.entity import KIND as ENTITY_KIND
+from finintel.transcription.entity import EntityHandler
+from finintel.transcription.persistence import ASRHandler
 
 
 async def build_application_worker(
@@ -60,6 +69,12 @@ async def build_application_worker(
         config=config,
         handlers={
             "ai": stack.handler,
+            INDEX_KIND: ReportIndexHandler(),
+            ENTITY_KIND: EntityHandler(),
+            "live.partial_report": PartialReportHandler(stack.runtime),
+            "live_correct": CorrectionHandler(stack.runtime),
+            "live_asr": ASRHandler(stack.providers, stack.budgets),
+            "timeline.delta": TimelineHandler(stack.resources, stack.runtime),
             "ai_unknown": unknown.handler,
         },
     )
@@ -83,7 +98,7 @@ async def run_worker() -> None:
             currency=context.settings.budget.currency,
         )
     )
-    worker, _stack = await build_application_worker(
+    worker, stack = await build_application_worker(
         database=context.database,
         queue_database_url=queue_database_url(context.settings),
         config=config,
@@ -106,7 +121,12 @@ async def run_worker() -> None:
 
     heartbeat_task = asyncio.create_task(heartbeat_loop())
     try:
-        async with worker.app.open_async():
+        async with (
+            worker.app.open_async(),
+            live_maintenance(
+                worker.runtime, stack.providers, context.settings.deployment.media_dir
+            ),
+        ):
             await worker.app.run_worker_async(
                 queues=list(config.queues.queues),
                 concurrency=max(queue.concurrency for queue in config.queues.queues.values()),

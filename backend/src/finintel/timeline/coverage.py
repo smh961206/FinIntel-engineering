@@ -1,0 +1,308 @@
+"""下播后按已登记的会话媒体偏移统计。不得把墙钟差当作源媒体长度。"""
+
+from collections.abc import Iterable
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.db.models import (
+    Content,
+    Document,
+    DocumentVersion,
+    LiveSession,
+    MediaArtifact,
+    MediaSegment,
+    RecordingGap,
+    RecordingRun,
+    SourceAnchor,
+    TranscriptSegment,
+)
+
+from .revision import read_inputs
+
+type Span = tuple[int, int]
+
+
+class _Snapshot(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class Missing(_Snapshot):
+    start_ms: int
+    end_ms: int | None
+    reason: str
+    precision: str
+
+
+class Line(_Snapshot):
+    anchor_id: UUID
+    raw_version_id: UUID
+    corrected_version_id: UUID | None
+    start_ms: int
+    end_ms: int
+    precision: str
+    raw_text: str
+    text: str
+
+
+class Coverage(_Snapshot):
+    session_id: UUID
+    content_id: UUID
+    ended_at: AwareDatetime
+    sealed_at: AwareDatetime
+    duration_ms: int | None
+    audio_ms: int
+    transcribed_ms: int
+    corrected_ms: int
+    audio_bps: int | None
+    transcribed_bps: int | None
+    corrected_bps: int | None
+    partial: bool
+    gaps: tuple[Missing, ...]
+    lines: tuple[Line, ...]
+
+
+def _merge(spans: Iterable[Span]) -> list[Span]:
+    result: list[Span] = []
+    for start, end in sorted(spans):
+        if start < 0 or end <= start:
+            raise ValueError("媒体区间无效")
+        if result and start <= result[-1][1]:
+            result[-1] = (result[-1][0], max(result[-1][1], end))
+        else:
+            result.append((start, end))
+    return result
+
+
+def _subtract(source: list[Span], excluded: list[Span]) -> list[Span]:
+    """两个已归并的半开区间列表，线性求差。"""
+    result = []
+    i = 0
+    for start, end in source:
+        while i < len(excluded) and excluded[i][1] <= start:
+            i += 1
+        while i < len(excluded) and excluded[i][0] < end:
+            left, right = excluded[i]
+            if start < left:
+                result.append((start, left))
+            start = max(start, right)
+            if right >= end:
+                break
+            i += 1
+        if start < end:
+            result.append((start, end))
+    return result
+
+
+def _duration(spans: list[Span]) -> int:
+    return sum(end - start for start, end in spans)
+
+
+def summarize(
+    *,
+    session_id: UUID,
+    content_id: UUID,
+    ended_at: datetime,
+    sealed_at: datetime,
+    extent: int,
+    audio: list[Span],
+    lines: list[Line],
+    gaps: list[Missing],
+) -> Coverage:
+    sound = _merge(audio)
+    raw = _merge((line.start_ms, line.end_ms) for line in lines)
+    corrected = _merge((line.start_ms, line.end_ms) for line in lines if line.corrected_version_id)
+    end = max([extent, *(b for _, b in sound), *(g.end_ms or g.start_ms for g in gaps)])
+    known = _merge((g.start_ms, g.end_ms) for g in gaps if g.end_ms is not None)
+    open_ends = [g.start_ms for g in gaps if g.end_ms is None]
+    if open_ends and min(open_ends) < end:
+        raise ValueError("开放缺口后存在未核验的媒体或缺口")
+    sound = _subtract(sound, known)
+    if _subtract(raw, sound):
+        raise ValueError("逐字稿超出已登记音频或跨越断流")
+    missing = list(gaps)
+    for reason, spans in (
+        ("AUDIO_MISSING", _subtract([(0, end)], _merge(sound + known))),
+        ("ASR_MISSING", _subtract(sound, raw)),
+        ("CORRECTION_MISSING", _subtract(raw, corrected)),
+    ):
+        missing.extend(
+            Missing(start_ms=a, end_ms=b, reason=reason, precision="SEGMENT") for a, b in spans
+        )
+    duration = None if open_ends or not end else end
+    audio_ms, raw_ms, corrected_ms = map(_duration, (sound, raw, corrected))
+    return Coverage(
+        audio_bps=audio_ms * 10000 // duration if duration else None,
+        transcribed_bps=raw_ms * 10000 // duration if duration else None,
+        corrected_bps=corrected_ms * 10000 // duration if duration else None,
+        session_id=session_id,
+        content_id=content_id,
+        ended_at=ended_at,
+        sealed_at=sealed_at,
+        duration_ms=duration,
+        audio_ms=audio_ms,
+        transcribed_ms=raw_ms,
+        corrected_ms=corrected_ms,
+        partial=bool(missing) or not lines,
+        gaps=tuple(
+            sorted(missing, key=lambda g: (g.start_ms, g.reason, g.end_ms or -1, g.precision))
+        ),
+        lines=tuple(sorted(lines, key=lambda line: (line.start_ms, line.end_ms, line.anchor_id))),
+    )
+
+
+async def _lines(
+    db: AsyncSession, content: UUID, audio: dict[UUID, MediaSegment], *, lock: bool
+) -> list[Line]:
+    query = (
+        select(TranscriptSegment)
+        .where(TranscriptSegment.content_id == content)
+        .order_by(TranscriptSegment.id)
+    )
+    if lock:
+        query = query.with_for_update()
+    rows = (await db.scalars(query.execution_options(populate_existing=True))).all()
+    docs = {r.raw_document_id for r in rows}
+    refs = (
+        select(Document.id, DocumentVersion, SourceAnchor)
+        .select_from(Document)
+        .join(DocumentVersion, DocumentVersion.id == Document.current_version_id)
+        .join(SourceAnchor, SourceAnchor.source_version_id == DocumentVersion.id)
+        .where(
+            Document.id.in_(docs),
+            Document.content_id == content,
+            Document.kind == "raw_asr",
+            DocumentVersion.document_id == Document.id,
+            DocumentVersion.origin == "source",
+        )
+        .order_by(Document.id, SourceAnchor.id)
+    )
+    if lock:
+        refs = refs.with_for_update()
+    sources = {}
+    for doc, version, anchor in await db.execute(refs.execution_options(populate_existing=True)):
+        if doc in sources:
+            raise ValueError("分片原文锚点不唯一")
+        sources[doc] = (version, anchor)
+    if sources.keys() != docs:
+        raise ValueError("缺少可信原文或锚点")
+    inputs = await read_inputs(db, content, {a.id for _, a in sources.values()}, lock=lock)
+    result = []
+    for row in rows:
+        version, anchor = sources[row.raw_document_id]
+        segment = audio.get(row.artifact_id) if row.artifact_id else None
+        if (
+            not segment
+            or anchor.media_segment_id != segment.id
+            or anchor.artifact_id != row.artifact_id
+            or row.part_no != 1
+            or anchor.part_no != 1
+            or not (row.start_ms == segment.start_ms == anchor.start_ms)
+            or not (row.end_ms == segment.end_ms == anchor.end_ms)
+            or row.precision != anchor.precision
+            or anchor.quote_text != version.body
+            or not version.body
+            or not inputs.text.get(anchor.id, version.body)
+        ):
+            raise ValueError("逐字稿、原始证据与音频映射不一致")
+        result.append(
+            Line(
+                anchor_id=anchor.id,
+                raw_version_id=version.id,
+                corrected_version_id=inputs.corrected.get(anchor.id),
+                start_ms=row.start_ms,
+                end_ms=row.end_ms,
+                precision=row.precision,
+                raw_text=version.body,
+                text=inputs.text.get(anchor.id, version.body),
+            )
+        )
+    return result
+
+
+async def read_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = False) -> Coverage:
+    live = await db.get(LiveSession, session_id, with_for_update=lock, populate_existing=True)
+    if (
+        not live
+        or live.state not in ("FINALIZING", "CLOSED")
+        or live.platform_state != "OFFLINE"
+        or not live.ended_at
+    ):
+        raise ValueError("场次尚未确认下播")
+    if lock:
+        # 外键检查阻止在发布快照后、事务提交前插入新的逐字稿。
+        await db.get(Content, live.content_id, with_for_update=True, populate_existing=True)
+    runs = (
+        select(RecordingRun)
+        .where(RecordingRun.session_id == session_id)
+        .order_by(RecordingRun.run_no)
+    )
+    media = (
+        select(MediaSegment, MediaArtifact)
+        .join(MediaArtifact, MediaArtifact.id == MediaSegment.artifact_id)
+        .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
+        .where(RecordingRun.session_id == session_id)
+        .order_by(MediaSegment.id)
+    )
+    holes = select(RecordingGap).where(RecordingGap.session_id == session_id)
+    if lock:
+        runs = runs.with_for_update()
+        media = media.with_for_update()
+        holes = holes.with_for_update()
+    extent = 0
+    sealed_at = live.ended_at
+    tail = False
+    for run in await db.scalars(runs.execution_options(populate_existing=True)):
+        if not run.ended_at or run.state not in (
+            "RECONNECT_WAIT",
+            "INTERRUPTED",
+            "FAILED",
+            "STOPPED",
+        ):
+            raise ValueError("仍有未终止的录制运行")
+        sealed_at = max(sealed_at, run.ended_at)
+        last = run.process_info.get("last_end_ms", 0)
+        if type(last) is not int or last < 0:
+            raise ValueError("封存终点无效")
+        extent = max(extent, last)
+        tail = bool(run.process_info.get("tail_unverified")) or run.state in (
+            "INTERRUPTED",
+            "FAILED",
+        )
+    audio = {}
+    for item, artifact in await db.execute(media.execution_options(populate_existing=True)):
+        if (
+            artifact.content_id != live.content_id
+            or artifact.part_no != 1
+            or artifact.kind != item.track
+        ):
+            raise ValueError("媒体归属错误或不支持多分 P")
+        extent = max(extent, item.end_ms)
+        if item.track == "audio":
+            audio[item.artifact_id] = item
+    gaps = [
+        Missing(start_ms=g.start_ms, end_ms=g.end_ms, reason=g.reason, precision=g.precision)
+        for g in await db.scalars(holes.execution_options(populate_existing=True))
+    ]
+    if tail and not any(g.end_ms is None for g in gaps):
+        gaps.append(
+            Missing(
+                start_ms=max([extent, *(g.end_ms or 0 for g in gaps)]),
+                end_ms=None,
+                reason="TAIL_UNVERIFIED",
+                precision="UNKNOWN",
+            )
+        )
+    return summarize(
+        session_id=session_id,
+        content_id=live.content_id,
+        ended_at=live.ended_at,
+        sealed_at=sealed_at,
+        extent=extent,
+        audio=[(seg.start_ms, seg.end_ms) for seg in audio.values()],
+        lines=await _lines(db, live.content_id, audio, lock=lock),
+        gaps=gaps,
+    )

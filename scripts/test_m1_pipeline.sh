@@ -1,0 +1,67 @@
+#!/bin/bash
+# 只允许本机随机端口和全新内存卷。不会读取现有项目数据库地址。
+set -euo pipefail
+cd "$(dirname "$0")/../backend"
+export PATH="$PWD/.venv/bin:$PATH" PYTHONPATH="$PWD/src:$PWD/tests/integration"
+image=$(awk '/image:/{print $2}' ../deploy/db/m002-test-compose.yaml)
+POSTGRES_PASSWORD=$(python -c 'import secrets; print(secrets.token_hex(24))')
+export POSTGRES_PASSWORD
+container=$(docker run --pull=never --rm -d -p 127.0.0.1::5432 \
+  --tmpfs /var/lib/postgresql/data --tmpfs /run/secrets \
+  -e POSTGRES_DB=finintel -e POSTGRES_PASSWORD \
+  -v "$PWD/../deploy/db/10-bootstrap.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro" \
+  "$image" bash -ec '
+    for role in owner app collector backup; do
+      printf "%s" "$POSTGRES_PASSWORD-$role" >"/run/secrets/db_$role"
+    done
+    exec docker-entrypoint.sh postgres')
+trap 'docker stop "$container" >/dev/null' EXIT
+port=$(docker port "$container" 5432/tcp | cut -d: -f2)
+[[ "$port" =~ ^[0-9]+$ ]]
+export PGHOST=127.0.0.1 PGPORT="$port" PGDATABASE=finintel PGUSER=finintel_owner
+export PGPASSWORD="$POSTGRES_PASSWORD-owner"
+for i in {1..40}; do
+  if pg_isready -q; then break; fi
+  sleep 1
+done
+psql -XAtc "SHOW server_version" | grep '^17\.'
+export FININTEL_DATABASE_URL="postgresql+psycopg://finintel_owner@127.0.0.1:$port/finintel"
+export FININTEL_MAINTENANCE_DSN="postgresql://finintel_owner@127.0.0.1:$port/finintel"
+alembic upgrade head
+python -m finintel.db.maintenance apply-queue-schema
+python -m finintel.db.maintenance grant-runtime
+python -m finintel.db.maintenance verify
+export PGUSER=finintel_app PGPASSWORD="$POSTGRES_PASSWORD-app"
+unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
+export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
+export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
+export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+python -m pytest -q --tb=short -m integration \
+  tests/integration/test_live_pipeline.py \
+  tests/integration/test_asr_persistence.py \
+  tests/integration/test_timeline.py \
+  tests/integration/test_correction.py \
+  tests/integration/test_recording_reconcile.py \
+  tests/integration/test_asr_holds.py \
+  tests/integration/test_timeline_trigger.py \
+  tests/integration/test_recording_crash.py \
+  tests/integration/test_timeline_windows.py \
+  tests/integration/test_asr_reschedule.py \
+  tests/integration/test_recording_tail.py \
+  tests/integration/test_asr_lost.py \
+  tests/integration/test_coverage_db.py \
+  tests/integration/test_partial_report.py \
+  tests/integration/test_recording_diagnostics.py \
+  tests/integration/test_asr_checkpoint.py \
+  tests/integration/test_report_schedule.py \
+  tests/integration/test_asr_review.py \
+  tests/integration/test_report_index.py \
+  tests/integration/test_asr_evidence.py \
+  tests/integration/test_report_trace.py \
+  tests/integration/test_live_closeout.py \
+  tests/integration/test_video_mapping.py \
+  tests/integration/test_bili_monitor.py \
+  tests/integration/test_correction_schedule.py \
+  tests/integration/test_entity_bridge.py \
+  tests/integration/test_bili_start.py \
+  tests/integration/test_entity_revision.py

@@ -11,7 +11,8 @@ Object.defineProperty(Element.prototype, "scrollIntoView", {
   value: () => undefined,
 });
 
-class BrowserEventSource {
+export class BrowserEventSource extends EventTarget {
+  static readonly CLOSED = 2;
   static instances: BrowserEventSource[] = [];
   readonly url: string;
   readyState = 0;
@@ -20,12 +21,11 @@ class BrowserEventSource {
   onmessage: ((event: MessageEvent<string>) => void) | null = null;
 
   constructor(url: string | URL) {
+    super();
     this.url = String(url);
     BrowserEventSource.instances.push(this);
   }
 
-  addEventListener(): void {}
-  removeEventListener(): void {}
   close(): void {
     this.readyState = 2;
   }
@@ -53,6 +53,7 @@ Object.defineProperty(window, "matchMedia", {
 beforeAll(() => server.listen());
 afterEach(() => {
   cleanup();
+  BrowserEventSource.instances.length = 0;
   server.resetHandlers();
   window.localStorage.clear();
   window.history.replaceState({}, "", "/");

@@ -15,13 +15,14 @@ from finintel.app_runtime import RuntimeContext
 from finintel.auth.avatars import Avatars
 from finintel.auth.channel import CollectorAuth
 from finintel.auth.douyin_scan import DouyinScan
-from finintel.auth.egress import HOSTS, Pin, Resolver, avatar_url, pin
+from finintel.auth.egress import HOSTS, Pin, Resolver, avatar_url, challenge_read, pin
 from finintel.auth.egress import allowed as allowed
 from finintel.auth.gateway import Request, exchange, permitted
+from finintel.auth.handoff import ManualSession
 from finintel.auth.nickname import VerifiedNickname, mask_nickname
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import Verdict
-from finintel.auth.scan_sessions import ScanSessions
+from finintel.auth.scan_sessions import ScanOutput, ScanSessions
 from finintel.collection.accounts import AccountStore
 from finintel.collection.rooms import decimal_id
 
@@ -96,15 +97,34 @@ class OfflineRoute:
         )
 
 
+type ManualSource = Callable[[DouyinScan, ManualSession], Awaitable[None]]
 type Intercept = Callable[[OfflineRoute], Awaitable[None]] | Path
 
 
 type Capture = Callable[[BrowserRequest, bytes], None]
 
 
-async def controlled(route: Route, platform: Platform, path: Path, capture: Capture | None) -> None:
+async def controlled(
+    route: Route,
+    platform: Platform,
+    path: Path,
+    capture: Capture | None,
+    *,
+    manual_scan: bool = False,
+) -> None:
     request = route.request
-    if not permitted(platform, request.url) or request.resource_type not in {
+    challenge = challenge_read(platform, request.url)
+    if challenge and (
+        not manual_scan
+        or request.method != "GET"
+        or request.redirected_from
+        or request.resource_type not in {"xhr", "fetch"}
+        or request.frame.parent_frame is not None
+        or request.frame.url != LOGIN["douyin"]
+    ):
+        await route.abort()
+        return
+    if not (challenge or permitted(platform, request.url)) or request.resource_type not in {
         "document",
         "script",
         "stylesheet",
@@ -122,10 +142,15 @@ async def controlled(route: Route, platform: Platform, path: Path, capture: Capt
             for k in ("cookie", "accept", "user-agent", "referer", "origin", "accept-language")
             if k in raw
         }
+        if challenge:
+            headers.pop("cookie", None)
+            if headers.get("origin") != DY:
+                await route.abort()
+                return
         reply, body = await exchange(
             Request(platform=platform, url=request.url, headers=headers), path
         )
-        if capture is not None:
+        if capture is not None and not challenge:
             capture(request, body)
         await route.fulfill(status=200, headers=reply, body=body)
     except (OSError, ValueError, asyncio.IncompleteReadError):
@@ -133,23 +158,44 @@ async def controlled(route: Route, platform: Platform, path: Path, capture: Capt
 
 
 class BrowserAdapter:
-    def __init__(self, browser: Browser, *, resolve: Resolver | None, intercept: Intercept):
+    def __init__(
+        self,
+        browser: Browser,
+        *,
+        resolve: Resolver | None,
+        intercept: Intercept,
+        offline_manual: ManualSource | None = None,
+    ):
         if isinstance(intercept, Path) != (resolve is None):
             raise ValueError("出口和合成解析器不得混用")
+        if offline_manual is not None and isinstance(intercept, Path):
+            raise ValueError("合成操作源禁止使用平台出口")
+        self.offline_manual = offline_manual
         self.browser = browser
         self.intercept = intercept
         self.resolve = resolve
 
     @asynccontextmanager
     async def context(
-        self, platform: Platform, state: bytes | None = None, *, capture: Capture | None = None
+        self,
+        platform: Platform,
+        state: bytes | None = None,
+        *,
+        capture: Capture | None = None,
+        manual_scan: bool = False,
     ) -> AsyncIterator[BrowserContext]:
         async def guard(route: Route) -> None:
             if route.request.redirected_from or route.request.method != "GET":
                 await route.abort()
                 return
             if isinstance(self.intercept, Path):
-                await controlled(route, platform, self.intercept, capture)
+                await controlled(
+                    route,
+                    platform,
+                    self.intercept,
+                    capture,
+                    manual_scan=manual_scan and state is None,
+                )
                 return
             if self.resolve is None:
                 await route.abort()
@@ -191,10 +237,24 @@ class BrowserAdapter:
             raise OSError("平台浏览器响应不可用") from None
 
     async def scan(self, platform: Platform, publish: Callable[[bytes | None], None]) -> bytes:
-        async with self.context(platform) as ctx:
+        manual = publish.manual if isinstance(publish, ScanOutput) else None
+        async with self.context(
+            platform, manual_scan=platform == "douyin" and manual is not None
+        ) as ctx:
             page = await ctx.new_page()
             if platform == "douyin":
-                return await DouyinScan(page, publish).run(self.browser)
+                scan = DouyinScan(
+                    page, publish, manual=manual if isinstance(self.intercept, Path) else None
+                )
+                if self.offline_manual and isinstance(publish, ScanOutput) and publish.manual:
+
+                    async def offer() -> None:
+                        assert self.offline_manual
+                        assert publish.manual
+                        await self.offline_manual(scan, publish.manual)
+
+                    return await scan.run(self.browser, offer=offer)
+                return await scan.run(self.browser)
             await page.goto(LOGIN[platform], wait_until="domcontentloaded")
             qr = page.locator(
                 ".login-scan__qrcode, .login-scan-box img, .qrcode-img img, .login-scan-box canvas"

@@ -21,6 +21,7 @@ from finintel.runtime.queue import RUNTIME_JOB_NAME
 from finintel.runtime.service import (
     ClaimedAttempt,
     ClaimRejected,
+    ResultPublisher,
     TaskRuntime,
 )
 from finintel.runtime.states import TaskControl, TaskState
@@ -124,6 +125,7 @@ class ExecutionContext:
 class ExecutionOutcome:
     state: TaskState
     result_manifest: dict[str, object]
+    publish: ResultPublisher | None = None
 
 
 class TaskHandler(Protocol):
@@ -320,10 +322,30 @@ class TaskWorker:
                 completed = await self.runtime.complete_attempt(
                     claim,
                     outcome_state=outcome.state,
+                    publish=outcome.publish,
                     result_manifest=outcome.result_manifest,
                 )
             except RuntimeErrorBase:
                 return "stale_result_rejected"
+            except Exception as error:
+                if outcome.publish is None:
+                    raise
+                # 发布事务已经回滚。异常内容可能携带数据库参数，禁止写入任务。
+                try:
+                    await self.runtime.fail_attempt(
+                        claim,
+                        code="PUBLICATION_FAILED",
+                        reason=type(error).__name__,
+                        retryable=False,
+                        side_effect_state=(
+                            "unknown"
+                            if claim.input_manifest.get("external_side_effects")
+                            else "none"
+                        ),
+                    )
+                except RuntimeErrorBase:
+                    return await self._finish_revoked(claim)
+                return "failed:publication_failed"
             return f"completed:{completed.task.state}"
 
     async def _finish_revoked(self, claim: ClaimedAttempt) -> str:

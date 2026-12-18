@@ -1,0 +1,302 @@
+"""单机有限合成 TS 的录制监管。没有网络、任意路径或平台凭证输入。"""
+
+import asyncio
+import csv
+import fcntl
+import os
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager, suppress
+from dataclasses import asdict, dataclass, replace
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from .lease import LeaseConflict, LeaseStore, Ticket, Video
+from .rolling import RollingIndex, RollingPolicy, publish_manifest, sealed_digest
+from .session import Gap, Session
+
+
+@dataclass(frozen=True, slots=True)
+class Segment:
+    path: Path
+    start_ms: int
+    end_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class Capture:
+    run_id: UUID
+    session: Session
+    videos: tuple[Segment, ...]
+    spools: tuple[Segment, ...]
+    gaps: tuple[Gap, ...]
+
+
+@contextmanager
+def _claim(root: Path, creator_id: UUID) -> Iterator[tuple[int, str]]:
+    # 父进程被强制退出后，继承描述符的子进程继续持锁。不能显式 LOCK_UN。
+    fd = os.open(root / f"{creator_id}.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise LeaseConflict("录制进程仍持锁") from exc
+        identity = os.read(fd, 64)
+        if not identity:
+            identity = uuid4().hex.encode()
+            os.write(fd, identity)
+            os.fsync(fd)
+        yield fd, UUID(hex=identity.decode()).hex
+    finally:
+        os.close(fd)
+
+
+def _identity(pid: int, marker: str) -> dict[str, str | int]:
+    info: dict[str, str | int] = {"pid": pid, "pgid": pid, "marker": marker}
+    # 仅作诊断。macOS 无 /proc，接管安全性只依赖继承锁，不凭 PID 或时钟猜测。
+    if Path("/proc/self/ns/pid").exists():
+        info["pid_namespace"] = os.readlink("/proc/self/ns/pid")
+        for current, key in ((1, "pid1_start_ticks"), (pid, "start_ticks")):
+            stat = Path(f"/proc/{current}/stat").read_text()
+            info[key] = int(stat.rsplit(")", 1)[1].split()[19])
+    return info
+
+
+def _output(kind: str, extension: str, seconds: int) -> list[str]:
+    return [
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-c",
+        "copy",
+        "-f",
+        "segment",
+        "-segment_time",
+        str(seconds),
+        "-segment_list",
+        f"{kind}.csv",
+        "-segment_list_type",
+        "csv",
+        f"{kind}-%06d.{extension}",
+    ]
+
+
+def _sealed(folder: Path, kind: str, extension: str, start_ms: int) -> tuple[Segment, ...]:
+    items: list[Segment] = []
+    with (folder / f"{kind}.csv").open(encoding="utf-8") as stream:
+        for i, (name, start, end) in enumerate(csv.reader(stream)):
+            path = folder / f"{kind}-{i:06d}.{extension}"
+            left = start_ms + round(Decimal(start) * 1000)
+            right = start_ms + round(Decimal(end) * 1000)
+            if (
+                name != path.name
+                or not path.stat().st_size
+                or left >= right
+                or left < (items[-1].end_ms if items else start_ms)
+            ):
+                raise ValueError("封存片清单不一致")
+            items.append(Segment(path, left, right))
+    if not items:
+        raise ValueError("没有封存片")
+    return tuple(items)
+
+
+def _finalize(
+    folder: Path, ticket: Ticket, session: Session, start_ms: int, index: RollingIndex
+) -> tuple[Capture, tuple[Video, ...], str]:
+    videos = _sealed(folder, "video", "mkv", start_ms)
+    spools = _sealed(folder, "spool", "ts", start_ms)
+    hashed = []
+    gaps = []
+    for video in videos:
+        digest = sealed_digest(video.path)
+        hashed.append(
+            Video(video.path.name, digest, video.path.stat().st_size, video.start_ms, video.end_ms)
+        )
+        session, gap = session.media(ticket.run_no, video.start_ms, video.end_ms, precision="PTS")
+        if gap:
+            gaps.append(gap)
+    if hashed[: len(index.closed_videos)] != index.closed_videos:
+        raise ValueError("已封存录像前缀发生变化")
+    digests = [sealed_digest(piece.path) for piece in spools]
+    index.verify(
+        [(p.path.name, p.start_ms, p.end_ms, p.path.stat().st_size) for p in spools], digests
+    )
+    # 只有 FFmpeg 成功退出且两个清单均通过检查后，才写入完整性标志。
+    manifest = {
+        "session": str(ticket.session_id),
+        "run": str(ticket.run_id),
+        "fence": ticket.fence,
+        "videos": [asdict(item) for item in hashed],
+        "spool_sha256": digests,
+        "segments": [
+            [s.path.name, s.start_ms, s.end_ms, s.path.stat().st_size] for s in (*videos, *spools)
+        ],
+    }
+    return (
+        Capture(ticket.run_id, session.disconnected(ticket.run_no), videos, spools, tuple(gaps)),
+        tuple(hashed),
+        publish_manifest(folder / "manifest.json", manifest),
+    )
+
+
+class RecorderSupervisor:
+    def __init__(
+        self, root: Path, store: LeaseStore, *, rolling: RollingPolicy | None = None
+    ) -> None:
+        self.policy = rolling or RollingPolicy()
+        self.root = root.resolve(strict=True)
+        self.store = store
+        self.epoch = uuid4()
+
+    async def capture(
+        self,
+        session: Session,
+        creator_id: UUID,
+        source: bytes,
+        *,
+        start_ms: int,
+        resume: bool = False,
+        before_start: Callable[[Ticket], Awaitable[None]] | None = None,
+    ) -> Capture:
+        if (
+            not source
+            or len(source) > 64 * 1024**2
+            or len(source) % 188
+            or source[::188] != b"G" * (len(source) // 188)
+        ):
+            raise ValueError("仅支持受限的合成 TS 管道输入")
+        if start_ms < (session.last_end_ms or 0) or (session.last_end_ms is None and start_ms):
+            raise ValueError("无效会话偏移")
+        starting = session.begin_run(resume=resume)
+        await asyncio.to_thread(self.policy.admit, self.root, len(source))
+        with _claim(self.root, creator_id) as (fd, lock_id):
+            ticket = await self.store.acquire(
+                creator_id,
+                session.session_id,
+                {
+                    "lock_id": lock_id,
+                    "epoch": str(self.epoch),
+                    "synthetic": True,
+                    "start_ms": start_ms,
+                    "previous_end_ms": session.last_end_ms,
+                    "gap_reason": session.gap_reason,
+                },
+            )
+            folder = self.root / ticket.run_id.hex
+            try:
+                if before_start is not None:
+                    # 已取得租约且事务已结束。拒绝时复用失败收尾，避免留下空媒体目录。
+                    await before_start(ticket)
+                folder.mkdir(mode=0o700)
+                index = RollingIndex(folder, ticket, start_ms)
+                await self._record(fd, folder, ticket, source, index)
+                await asyncio.to_thread(self.policy.check, folder)
+                result, videos, manifest_hash = await asyncio.to_thread(
+                    _finalize,
+                    folder,
+                    ticket,
+                    replace(starting, run_no=ticket.run_no),
+                    start_ms,
+                    index,
+                )
+            except BaseException:
+                # 旧代失败不得覆盖已经接管的进程。
+                with suppress(LeaseConflict):
+                    await self.store.update(ticket, {}, terminal="FAILED")
+                raise
+            # 先在旧代租约下确认已封存清单摘要，事务失败时仅凭磁盘文件不得补登。
+            await self.store.update(ticket, {"pending_final_sha256": manifest_hash})
+            await self.store.update(
+                ticket,
+                {
+                    "manifest": "manifest.json",
+                    "manifest_sha256": manifest_hash,
+                    "audio_batches": (len(result.spools) + 4) // 5,
+                    "videos": videos,
+                    "last_end_ms": result.session.last_end_ms,
+                    "gaps": [asdict(gap) for gap in result.gaps],
+                },
+                terminal="RECONNECT_WAIT",
+            )
+            return result
+
+    async def _feed(self, process: asyncio.subprocess.Process, source: bytes) -> None:
+        if not self.policy.readrate:
+            await process.communicate(source)
+            return
+        # 测试回放将合成流切成至多 40 份，按每秒份数供给，不依赖编解码器时钟。
+        chunk = ((len(source) // 188 + 39) // 40) * 188
+        stream = process.stdin
+        assert stream is not None
+        try:
+            for offset in range(0, len(source), chunk):
+                stream.write(source[offset : offset + chunk])
+                await stream.drain()
+                await asyncio.sleep(1 / self.policy.readrate)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            stream.close()
+        await process.wait()
+
+    async def _record(
+        self, fd: int, folder: Path, ticket: Ticket, source: bytes, index: RollingIndex
+    ) -> None:
+        process = await asyncio.create_subprocess_exec(
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-xerror",
+            "-n",
+            "-protocol_whitelist",
+            "pipe",
+            "-f",
+            "mpegts",
+            "-i",
+            "pipe:0",
+            *_output("video", "mkv", 60),
+            *_output("spool", "ts", 6),
+            cwd=folder,
+            pass_fds=(fd,),
+            start_new_session=True,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            async with asyncio.timeout(60):
+                await self.store.update(
+                    ticket, await asyncio.to_thread(_identity, process.pid, folder.name)
+                )
+                worker = asyncio.create_task(self._feed(process, source))
+                try:
+                    clock = asyncio.get_running_loop().time
+                    heartbeat = clock() + 5
+                    while not worker.done():
+                        await asyncio.wait({worker}, timeout=0.1)
+                        if worker.done():
+                            break
+                        await asyncio.to_thread(self.policy.check, folder)
+                        checkpoint = await asyncio.to_thread(index.checkpoint)
+                        if checkpoint or clock() >= heartbeat:
+                            await self.store.update(
+                                ticket,
+                                checkpoint
+                                or {"media_started": (folder / "video-000000.mkv").exists()},
+                            )
+                            heartbeat = clock() + 5
+                    await worker
+                finally:
+                    worker.cancel()
+                    await asyncio.gather(worker, return_exceptions=True)
+                if process.returncode:
+                    raise RuntimeError("FFmpeg 录制失败")
+        finally:
+            # 只操作本次实际创建的直接子进程，不按数据库里的裸 PID 发信号。
+            if process.returncode is None:
+                with suppress(ProcessLookupError):
+                    process.kill()
+                await process.wait()

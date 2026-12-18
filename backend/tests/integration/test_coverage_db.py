@@ -1,0 +1,184 @@
+"""临时 PG17 下的合成结算输入。"""
+
+import asyncio
+import os
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import pytest
+from live_fixture import create_live
+from sqlalchemy import select
+
+from finintel.db.models import (
+    Document,
+    DocumentVersion,
+    LiveSession,
+    MediaArtifact,
+    MediaBlob,
+    MediaSegment,
+    RecordingRun,
+    SourceAnchor,
+    TranscriptSegment,
+    VersionCitation,
+    VersionInput,
+)
+from finintel.db.session import Database, DatabaseSettings
+from finintel.timeline.coverage import read_coverage
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
+]
+
+
+async def seed_ended(database: Database) -> UUID:
+    _, content, session = await create_live(database)
+    end = datetime.now(UTC) - timedelta(minutes=10)
+    start = end - timedelta(seconds=3)
+    async with database.session_factory.begin() as db:
+        live = await db.get(LiveSession, session)
+        assert live
+        live.detected_at = live.clock_origin_at = start
+        live.ended_at = end
+        live.state = "FINALIZING"
+        live.platform_state = "OFFLINE"
+        run = RecordingRun(
+            session_id=session,
+            run_no=1,
+            fence=1,
+            state="STOPPED",
+            started_at=start,
+            ended_at=end + timedelta(seconds=1),
+            process_info={"synthetic": True, "last_end_ms": 3000},
+        )
+        db.add(run)
+        await db.flush()
+        for seq, (left, right) in enumerate(((0, 1000), (1000, 3000))):
+            digest = uuid4().hex + uuid4().hex
+            blob = MediaBlob(
+                sha256=digest,
+                size_bytes=44 + (right - left) * 32,
+                relative_path=f"{digest}.wav",
+                mime_type="audio/wav",
+                state="ready",
+                sealed_at=end,
+            )
+            db.add(blob)
+            await db.flush()
+            artifact = MediaArtifact(
+                content_id=content,
+                blob_id=blob.id,
+                kind="audio",
+                part_no=1,
+                duration_ms=right - left,
+                retention_class="seven_days",
+            )
+            db.add(artifact)
+            await db.flush()
+            segment = MediaSegment(
+                run_id=run.id,
+                artifact_id=artifact.id,
+                track="audio",
+                sequence_no=seq,
+                start_ms=left,
+                end_ms=right,
+                precision="SEGMENT",
+                source_pts={"sample_count": (right - left) * 16, "sample_rate": 16000},
+            )
+            db.add(segment)
+            await db.flush()
+            if seq:
+                continue
+            raw = Document(kind="raw_asr", content_id=content)
+            db.add(raw)
+            await db.flush()
+            version = DocumentVersion(
+                document_id=raw.id,
+                revision=1,
+                origin="source",
+                body="样本原文",
+                schema_version="raw_asr.v1",
+                input_hash=digest,
+            )
+            db.add(version)
+            await db.flush()
+            raw.current_version_id = version.id
+            db.add(
+                SourceAnchor(
+                    source_version_id=version.id,
+                    artifact_id=artifact.id,
+                    media_segment_id=segment.id,
+                    part_no=1,
+                    start_ms=left,
+                    end_ms=right,
+                    precision="SEGMENT",
+                    quote_text="样本原文",
+                )
+            )
+            db.add(
+                TranscriptSegment(
+                    content_id=content,
+                    artifact_id=artifact.id,
+                    raw_document_id=raw.id,
+                    part_no=1,
+                    sequence_no=seq,
+                    start_ms=left,
+                    end_ms=right,
+                    precision="SEGMENT",
+                )
+            )
+    return session
+
+
+def test_ended() -> None:
+    asyncio.run(_verify())
+
+
+async def _verify() -> None:
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        session = await seed_ended(database)
+        async with database.session_factory.begin() as db:
+            first = await read_coverage(db, session, lock=True)
+            assert first.sealed_at - first.ended_at == timedelta(seconds=1)
+            assert (first.audio_ms, first.transcribed_ms, first.corrected_ms) == (3000, 1000, 0)
+            line = first.lines[0]
+            row = await db.scalar(
+                select(TranscriptSegment).where(TranscriptSegment.content_id == first.content_id)
+            )
+            assert row
+            correction = Document(content_id=first.content_id, kind="transcript")
+            db.add(correction)
+            await db.flush()
+            version = DocumentVersion(
+                document_id=correction.id,
+                revision=1,
+                origin="human",
+                body="样本原文。",
+                schema_version="1",
+                input_hash="f" * 64,
+            )
+            db.add(version)
+            await db.flush()
+            row.corrected_document_id = correction.id
+            correction.current_version_id = version.id
+            db.add(VersionCitation(version_id=version.id, anchor_id=line.anchor_id, position=0))
+            db.add(
+                VersionInput(
+                    version_id=version.id, input_version_id=line.raw_version_id, role="raw_asr"
+                )
+            )
+            await db.flush()
+            second = await read_coverage(db, session, lock=True)
+            assert second.corrected_ms == 1000
+            assert second.lines[0].text == "样本原文。"
+            assert second.lines[0].raw_text == "样本原文"
+            assert second.gaps[0].reason == "ASR_MISSING"
+            live = await db.get(LiveSession, session)
+            assert live
+            live.platform_state = "UNKNOWN"
+            await db.flush()
+            with pytest.raises(ValueError, match="下播"):
+                await read_coverage(db, session)
+    finally:
+        await database.dispose()

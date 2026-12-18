@@ -17,9 +17,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from finintel.auth.avatars import Avatars
+from finintel.auth.handoff import Binding, HandoffFrame, Pointer, Rejected
 from finintel.auth.nickname import MASK
 from finintel.auth.platform_credentials import Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
+from finintel.auth.scan_failure import ScanFailure
 from finintel.auth.scan_sessions import ScanSessions
 from finintel.collection.accounts import AccountStore
 from finintel.collection.binding import Bind, Refresh, StaleBinding
@@ -48,6 +50,10 @@ class AuthView(DTO):
     state: Literal["pending", "scanned", "confirmed", "cancelled", "expired", "failed"]
     expires_at: datetime
     qr_url: None = None
+    handoff_required: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    failure_code: ScanFailure | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class Credential(DTO):
@@ -66,7 +72,22 @@ class CredentialPage(DTO):
 
 
 class Command(DTO):
-    action: Literal["ready", "credentials", "start", "status", "qr", "cancel", "revoke"]
+    action: Literal[
+        "ready",
+        "credentials",
+        "start",
+        "status",
+        "qr",
+        "cancel",
+        "revoke",
+        "manual_frame",
+        "manual_pointer",
+    ]
+    binding: Binding | None = Field(default=None, repr=False, exclude_if=lambda v: v is None)
+    pointer: Pointer | None = Field(default=None, repr=False, exclude_if=lambda v: v is None)
+    input_key: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{64}$", repr=False, exclude_if=lambda v: v is None
+    )
     platform: Platform | None = None
     session_id: UUID | None = None
     reauthorize: bool = False
@@ -83,7 +104,10 @@ REQUEST = TypeAdapter(Command | Bind | Refresh | Avatar)
 
 
 class Reply(DTO):
-    status: Literal[200, 404, 409, 412, 503]
+    status: Literal[200, 403, 404, 409, 410, 412, 503]
+    frame: HandoffFrame | None = Field(
+        default=None, repr=False, exclude_if=lambda value: value is None
+    )
     account: AccountView | None = None
     session: AuthView | None = None
     credential: Credential | None = None
@@ -210,15 +234,35 @@ class CollectorAuth:
             return Reply(status=200)
         if cmd.action == "start" and cmd.platform:
             result = await self.scans.start(
-                cmd.platform, reauthorize=cmd.reauthorize, force_check=True
+                cmd.platform, reauthorize=cmd.reauthorize, force_check=True, binding=cmd.binding
             )
             if isinstance(result, SessionLease):
                 return Reply(status=200, credential=await metadata(self.db, cmd.platform))
             scan = result
-        elif cmd.session_id and cmd.action in ("status", "cancel", "qr"):
+        elif cmd.session_id and cmd.action in (
+            "status",
+            "cancel",
+            "qr",
+            "manual_frame",
+            "manual_pointer",
+        ):
             scan = await self.scans.lookup(cmd.session_id)
         else:
             return Reply(status=409)
+        manual = self.scans.manual(scan, cmd.binding)
+        if cmd.action in ("manual_frame", "manual_pointer"):
+            if (
+                not manual
+                or scan.platform != "douyin"
+                or await self.scans.status(scan) != "pending"
+            ):
+                return Reply(status=410)
+            if cmd.action == "manual_frame":
+                return Reply(status=200, frame=manual.frame())
+            if not cmd.pointer or not cmd.input_key:
+                return Reply(status=409)
+            await manual.send(cmd.input_key, cmd.pointer)
+            return Reply(status=200)
         if cmd.action == "cancel":
             cancelled = await self.scans.cancel(scan)
             return Reply(
@@ -229,13 +273,18 @@ class CollectorAuth:
             if not image or len(image) > 512 * 1024:
                 return Reply(status=404)
             return Reply(status=200, png=base64.b64encode(image).decode("ascii"))
+        state, failure = await self.scans.outcome(scan)
         return Reply(
             status=200,
             session=AuthView.model_validate(
                 dict(
                     id=scan.id,
                     platform=scan.platform,
-                    state=await self.scans.status(scan),
+                    state=state,
+                    failure_code=failure,
+                    handoff_required=True
+                    if manual and manual.active and state == "pending"
+                    else None,
                     expires_at=scan.expires_at,
                 )
             ),
@@ -272,6 +321,8 @@ class CollectorAuth:
                 async with asyncio.timeout(25):
                     cmd = REQUEST.validate_json(await reader.readline())
                     reply = await self.confirmed(cmd)
+            except Rejected as exc:
+                reply = Reply.model_validate({"status": exc.status})
             except LookupError:
                 reply = Reply(status=404)
             except (ValueError, SessionBlocked):

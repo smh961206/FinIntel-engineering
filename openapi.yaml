@@ -969,6 +969,10 @@ paths:
       - auth
       summary: 复用有效授权，必要时发起单个短时扫码会话
       parameters:
+      - name: X-Handoff-Lease
+        in: header
+        description: 仅抖音。创建时绑定的随机操作权，后续受保护请求须携带。
+        schema: {type: string, pattern: '^[0-9a-f]{64}$'}
       - name: Idempotency-Key
         in: header
         required: true
@@ -1021,6 +1025,10 @@ paths:
       - auth
       summary: getAuth
       parameters:
+      - name: X-Handoff-Lease
+        in: header
+        description: 仅抖音。创建时绑定的随机操作权，后续受保护请求须携带。
+        schema: {type: string, pattern: '^[0-9a-f]{64}$'}
       - name: session_id
         in: path
         required: true
@@ -1064,6 +1072,10 @@ paths:
       - auth
       summary: cancelAuth
       parameters:
+      - name: X-Handoff-Lease
+        in: header
+        description: 仅抖音。创建时绑定的随机操作权，后续受保护请求须携带。
+        schema: {type: string, pattern: '^[0-9a-f]{64}$'}
       - name: session_id
         in: path
         required: true
@@ -1107,6 +1119,45 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /auth-sessions/{session_id}/handoff:
+    parameters:
+    - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+    - name: X-Handoff-Lease
+      in: header
+      required: true
+      schema: {type: string, pattern: '^[0-9a-f]{64}$'}
+    get:
+      operationId: readHandoff
+      tags: [auth]
+      summary: 仅读取当前本人操作区域，禁止缓存
+      responses:
+        '200':
+          description: 当前受限画面
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HandoffFrame'}
+        '204': {description: 当前无画面，撤图并重新检查扫码会话}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '410': {description: 操作权已失效}
+        default: {$ref: '#/components/responses/HTTP503'}
+    post:
+      operationId: submitHandoffPointer
+      tags: [auth]
+      summary: 仅提交当前代次下一序号的主指针操作，不自动重试
+      parameters:
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string, minLength: 1}}
+      - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HandoffPointer'}
+      responses:
+        '204': {description: 输入已处理，不代表授权成功}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '409': {$ref: '#/components/responses/HTTP409'}
+        '410': {description: 操作权已失效}
+        default: {$ref: '#/components/responses/HTTP503'}
   /auth-sessions/{session_id}/qr:
     get:
       operationId: getQr
@@ -1114,6 +1165,10 @@ paths:
       - auth
       summary: getQr
       parameters:
+      - name: X-Handoff-Lease
+        in: header
+        description: 仅抖音。创建时绑定的随机操作权，后续受保护请求须携带。
+        schema: {type: string, pattern: '^[0-9a-f]{64}$'}
       - name: session_id
         in: path
         required: true
@@ -6847,6 +6902,43 @@ components:
           - douyin
       required:
       - platform
+    HandoffGeneration:
+      type: string
+      pattern: '^[0-9a-f]{32}$'
+    HandoffSequence:
+      type: integer
+      minimum: 1
+      maximum: 512
+    HandoffFrame:
+      type: object
+      additionalProperties: false
+      required: [generation, sequence, expires_at, png]
+      properties:
+        generation: {$ref: '#/components/schemas/HandoffGeneration'}
+        sequence: {$ref: '#/components/schemas/HandoffSequence'}
+        expires_at: {type: string, format: date-time}
+        png:
+          type: string
+          contentEncoding: base64
+          contentMediaType: image/png
+          minLength: 4
+          maxLength: 699052
+          description: 本人操作区原比例 PNG，宽高各不超过 640 像素，同代次可更新。指针按 320×96 归一化。解码后不超过 512 KiB，禁止落盘。
+    HandoffPointer:
+      type: object
+      additionalProperties: false
+      required: [generation, sequence, phase, x, y]
+      properties:
+        generation: {$ref: '#/components/schemas/HandoffGeneration'}
+        sequence: {$ref: '#/components/schemas/HandoffSequence'}
+        phase: {type: string, enum: [down, move, up]}
+        x: {type: integer, minimum: 0, maximum: 319}
+        y: {type: integer, minimum: 0, maximum: 95}
+      examples:
+        - {generation: '00000000000000000000000000000001', sequence: 1, phase: down, x: 24, y: 48}
+        - {generation: '00000000000000000000000000000001', sequence: 2, phase: move, x: 78, y: 48}
+        - {generation: '00000000000000000000000000000001', sequence: 3, phase: up, x: 106, y: 48}
+
     AuthSession:
       type: object
       additionalProperties: false
@@ -6871,6 +6963,13 @@ components:
         expires_at:
           type: string
           format: date-time
+        handoff_required:
+          type: boolean
+          description: 仅 pending 阶段的受限本人操作，缺省为否
+        failure_code:
+          type: string
+          description: 仅抖音扫码失败时可选的脱敏原因。未知框架不能推断为验证页。
+          enum: [SCAN_CHALLENGE, SCAN_FRAME, SCAN_QR_REJECTED]
         qr_url:
           type: 'null'
           description: 仅通过同源授权图片接口读取二维码
@@ -6880,6 +6979,13 @@ components:
       - state
       - expires_at
       - qr_url
+      examples:
+      - id: '00000000-0000-4000-8000-000000000721'
+        platform: douyin
+        state: failed
+        expires_at: '2026-12-17T12:00:00Z'
+        qr_url: null
+        failure_code: SCAN_FRAME
     Publication:
       type: object
       additionalProperties: false

@@ -1,0 +1,179 @@
+"""在单连接临时库中验证合成启动前检查。拒绝时不创建 FFmpeg 进程。"""
+
+import asyncio
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock, patch
+from uuid import uuid4
+
+import pytest
+from live_fixture import create_live
+from sqlalchemy import func, select, update
+from test_live_pipeline import synthetic
+
+from finintel.auth.platform_credentials import ActiveCredential, PlatformCredentialStore
+from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, Verdict
+from finintel.db.models import (
+    LiveSession,
+    PlatformAccount,
+    RecordingLease,
+    RecordingRun,
+)
+from finintel.db.session import Database, DatabaseSettings
+from finintel.recording.bili_capture import capture_bili_fixture
+from finintel.recording.preflight import PreflightBlocked
+from finintel.recording.session import Session
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
+]
+
+
+def test_guarded_start(tmp_path: Path) -> None:
+    asyncio.run(_verify(tmp_path.resolve(), synthetic(8)))
+
+
+async def _verify(root: Path, source: bytes) -> None:
+    database = Database(
+        DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"], pool_size=1, max_overflow=0)
+    )
+    try:
+        creator, _, session_id = await create_live(database)
+        async with database.session() as db:
+            account = (
+                await db.scalars(
+                    select(PlatformAccount).where(PlatformAccount.creator_id == creator)
+                )
+            ).one()
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(
+            return_value=ActiveCredential("bilibili", uuid4(), "fixture", b"fixture", "VALID", None)
+        )
+        store.decrypt.return_value = b"synthetic"
+        store.record_check = AsyncMock(return_value=True)
+        identity = Mock(spec=IdentityAdapter)
+        identity.verify = AsyncMock(return_value=Verdict.VALID)
+        sessions = PlatformSessions(store, identity)
+        session = Session(session_id, datetime.now(UTC))
+
+        class Adapter:
+            calls = 0
+            mode = "live"
+
+            async def get_room_play_info(self, room_id: str, state: bytes) -> dict[str, object]:
+                self.calls += 1
+                assert state == b"synthetic"
+                if self.calls == 2:
+                    async with database.session_factory.begin() as db:
+                        assert await db.scalar(
+                            select(RecordingRun.id).where(
+                                RecordingRun.session_id == session_id,
+                                RecordingRun.state == "STARTING",
+                            )
+                        )
+                        if self.mode == "rebound":
+                            await db.execute(
+                                update(PlatformAccount)
+                                .where(PlatformAccount.id == account.id)
+                                .values(
+                                    room_binding_revision=PlatformAccount.room_binding_revision + 1
+                                )
+                            )
+                        if self.mode == "ended":
+                            await db.execute(
+                                update(LiveSession)
+                                .where(LiveSession.id == session_id)
+                                .values(platform_state="UNKNOWN")
+                            )
+                expires = int(datetime.now(UTC).timestamp()) + 600
+                if self.mode == "initial" or (self.calls == 2 and self.mode == "expired"):
+                    expires -= 900
+                codec = {
+                    "codec_name": "avc",
+                    "drm": False,
+                    "current_qn": 80,
+                    "base_url": "/test.flv",
+                    "url_info": [
+                        {
+                            "host": "https://cdn.example",
+                            "extra": f"?expires={expires}&fixture=private",
+                        }
+                    ],
+                }
+                fmt = {"format_name": "flv", "codec": [codec]}
+                stream = {"protocol_name": "http_stream", "format": [fmt]}
+                return {
+                    "code": 0,
+                    "data": {
+                        "uid": account.external_uid,
+                        "room_id": room_id,
+                        "live_status": 0 if self.calls == 2 and self.mode == "offline" else 1,
+                        "is_hidden": False,
+                        "is_locked": False,
+                        "encrypted": False,
+                        "playurl_info": {"playurl": {"stream": [stream]}},
+                    },
+                }
+
+        adapter = Adapter()
+        with pytest.raises(PreflightBlocked, match="SESSION_UNAVAILABLE"):
+            await capture_bili_fixture(
+                database, sessions, adapter, root, session, uuid4(), source, start_ms=0
+            )
+        assert adapter.calls == 0
+        for mode in ("initial", "expired", "offline", "rebound", "ended"):
+            adapter.mode, adapter.calls = mode, 0
+            with patch("asyncio.create_subprocess_exec") as spawn:
+                with pytest.raises(PreflightBlocked):
+                    await capture_bili_fixture(
+                        database,
+                        sessions,
+                        adapter,
+                        root,
+                        session,
+                        creator,
+                        source,
+                        start_ms=0,
+                    )
+                spawn.assert_not_awaited()
+            assert adapter.calls == (1 if mode == "initial" else 2)
+            async with database.session_factory.begin() as db:
+                runs = (
+                    await db.scalars(
+                        select(RecordingRun).where(RecordingRun.session_id == session_id)
+                    )
+                ).all()
+                if mode == "initial":
+                    assert not runs
+                else:
+                    assert runs
+                    assert all(run.state == "FAILED" and run.ended_at for run in runs)
+                    assert all(not (root / run.id.hex).exists() for run in runs)
+                assert not await db.scalar(
+                    select(RecordingLease.owner_id).where(
+                        RecordingLease.creator_id == creator,
+                        RecordingLease.expires_at > func.clock_timestamp(),
+                    )
+                )
+                if mode == "ended":
+                    await db.execute(
+                        update(LiveSession)
+                        .where(LiveSession.id == session_id)
+                        .values(platform_state="LIVE")
+                    )
+
+        adapter.mode, adapter.calls = "live", 0
+        capture = await capture_bili_fixture(
+            database, sessions, adapter, root, session, creator, source, start_ms=0
+        )
+        assert adapter.calls == 2
+        assert capture.videos[0].path.stat().st_size > 0
+        async with database.session() as db:
+            run = await db.get(RecordingRun, capture.run_id)
+            assert run
+            assert run.state == "RECONNECT_WAIT"
+            assert "private" not in str(run.process_info)
+    finally:
+        await database.dispose()

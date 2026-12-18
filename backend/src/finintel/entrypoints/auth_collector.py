@@ -14,7 +14,7 @@ from finintel.app_runtime import (
     EXPECTED_BUSINESS_TABLES,
     RuntimeContext,
 )
-from finintel.auth.browser import BrowserAdapter, Intercept, browser_collector
+from finintel.auth.browser import BrowserAdapter, Intercept, ManualSource, browser_collector
 from finintel.auth.channel import SOCKET, CollectorAuth
 from finintel.auth.egress import Resolver
 from finintel.config.models import Role
@@ -27,6 +27,7 @@ async def authorization_service(
     resolve: Resolver | None,
     intercept: Intercept,
     socket: Path = SOCKET,
+    offline_manual: ManualSource | None = None,
     channel: Literal["chrome", "chromium"] = "chromium",
 ) -> AsyncIterator[tuple[CollectorAuth, Browser]]:
     runtime = await RuntimeContext.build(Role.COLLECTOR)
@@ -49,7 +50,10 @@ async def authorization_service(
 
             try:
                 server = await browser_collector(
-                    runtime, BrowserAdapter(browser, resolve=resolve, intercept=intercept)
+                    runtime,
+                    BrowserAdapter(
+                        browser, resolve=resolve, intercept=intercept, offline_manual=offline_manual
+                    ),
                 )
                 async with asyncio.TaskGroup() as group:
                     watcher = group.create_task(watch_browser())

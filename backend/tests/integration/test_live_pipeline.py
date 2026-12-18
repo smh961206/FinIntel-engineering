@@ -1,0 +1,396 @@
+"""独立 PG17 上的合成录制、Fake ASR 与 PT-003 输出发布联调。"""
+
+import asyncio
+import os
+import subprocess
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+from uuid import UUID
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from live_fixture import create_live
+from sqlalchemy import func, select
+
+from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
+from finintel.db.models import (
+    DocumentVersion,
+    DomainEvent,
+    MediaHold,
+    MediaSegment,
+    Outbox,
+    RecordingGap,
+    RecordingRun,
+    Task,
+)
+from finintel.db.session import Database, DatabaseSettings
+from finintel.entrypoints.worker import build_application_worker
+from finintel.live_documents import line_query
+from finintel.live_maintenance import live_maintenance
+from finintel.live_read import build_live_router, session_query, sessions
+from finintel.recording.dispatch import dispatch_audio
+from finintel.recording.lease import PgLeaseStore
+from finintel.recording.recovery import recover_page
+from finintel.recording.rolling import RollingPolicy
+from finintel.recording.session import Session
+from finintel.recording.supervisor import RecorderSupervisor
+from finintel.runtime.config import load_runtime_config
+from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
+from finintel.runtime.service import TaskView
+from finintel.timeline import Batch, freeze_inputs, timeline_draft
+from finintel.transcription.correction import Correction, correction_draft
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
+]
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def synthetic(seconds: int) -> bytes:
+    return subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"testsrc2=size=160x90:rate=5:duration={seconds}",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=sample_rate=16000:duration={seconds}",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "1",
+            "-sc_threshold",
+            "0",
+            "-g",
+            "10",
+            "-bf",
+            "0",
+            "-c:a",
+            "aac",
+            "-f",
+            "mpegts",
+            "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=20,
+    ).stdout
+
+
+def test_live_pipeline(tmp_path: Path) -> None:
+    asyncio.run(_pipeline(tmp_path, synthetic(32)))
+
+
+async def _pipeline(root: Path, source: bytes) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator, content, session = await create_live(database)
+        supervisor = RecorderSupervisor(root, PgLeaseStore(database))
+        capture = await supervisor.capture(
+            Session(session, datetime.now(UTC)), creator, source, start_ms=0
+        )
+        app, stack = await build_application_worker(
+            database=database,
+            queue_database_url=os.environ["M004_APP_SYNC_DSN"],
+            config=load_runtime_config(ROOT),
+            config_dir=ROOT / "config",
+            budget_limits=FAKE_BUDGET_LIMITS,
+        )
+
+        async def execute(view: TaskView) -> str:
+            return await app.task_worker.execute(
+                task_id=view.task.id,
+                dispatch_generation=view.task.dispatch_generation,
+                worker_id="local-pipeline",
+            )
+
+        task, tail = await dispatch_audio(app.runtime, stack.providers, root, capture.run_id)
+        replay = await dispatch_audio(app.runtime, stack.providers, root, capture.run_id)
+        assert [item.task.id for item in replay] == [task.task.id, tail.task.id]
+        async with database.session() as db:
+            assert await db.scalar(
+                select(MediaHold.id).where(
+                    MediaHold.task_id == task.task.id, MediaHold.released_at.is_(None)
+                )
+            )
+            assert await db.scalar(
+                select(Outbox.id).where(Outbox.payload["task_id"].astext == str(task.task.id))
+            )
+            fence = await db.scalar(
+                select(RecordingRun.fence).where(RecordingRun.id == capture.run_id)
+            )
+        assert fence is not None
+        assert await execute(tail) == "completed:SUCCESS"
+        dispatcher = OutboxDispatcher(
+            database, ProcrastinateGateway(os.environ["M004_APP_SYNC_DSN"])
+        )
+
+        async def drain(queue: str) -> None:
+            report = await dispatcher.dispatch_once()
+            assert report.published >= 1
+            async with asyncio.timeout(20), app.app.open_async():
+                await app.app.run_worker_async(
+                    queues=[queue],
+                    concurrency=1,
+                    wait=False,
+                    listen_notify=False,
+                    install_signal_handlers=False,
+                    fetch_job_polling_interval=0.1,
+                )
+
+        await drain("realtime_asr")
+        assert (await app.runtime.get_task(task.task.id)).task.state == "SUCCESS"
+        assert (await execute(task)).startswith("noop:")
+        async with database.session() as db:
+            assert await db.scalar(
+                select(MediaHold.released_at).where(MediaHold.task_id == task.task.id)
+            )
+            projected = await sessions(db, session_query())
+            assert next(row for row in projected if row.id == session).recorded_ms > 0
+            line, last = (await db.execute(line_query(content))).mappings().all()
+            assert line["text"] == "确定性转写"
+            assert line["sequence_no"] == 0
+            assert last["sequence_no"] == 1
+            assert 0 < last["end_ms"] - last["start_ms"] < 3000
+            assert line["end_ms"] <= last["start_ms"]
+            anchor = line["anchor_id"]
+        correction = Correction(
+            segment_id=line["id"],
+            raw_version_id=line["raw_version_id"],
+            anchor_id=anchor,
+            task_code="PT-001",
+            output={
+                "segments": [
+                    {
+                        "segment_ref": str(line["id"]),
+                        "corrected_text": "确定性转写。",
+                        "edits": [
+                            {
+                                "start": 4,
+                                "end": 5,
+                                "original": "写",
+                                "replacement": "写。",
+                                "reason": "标点",
+                                "kind": "punctuation",
+                            }
+                        ],
+                        "uncertain_terms": [],
+                    }
+                ]
+            },
+        )
+        corrected = await app.runtime.create_task(correction_draft(content, correction))
+        await drain("realtime_analysis")
+        assert (await app.runtime.get_task(corrected.task.id)).task.state == "SUCCESS"
+        async with database.session() as db:
+            current_line = (await db.execute(line_query(content))).mappings().first()
+            assert current_line
+            assert current_line["text"] == "确定性转写。"
+            assert current_line["raw_version_id"] == line["raw_version_id"]
+        batch = Batch(
+            session_id=session,
+            fence=fence,
+            anchor_ids=(anchor,),
+            delta={
+                "base_version_ref": None,
+                "operations": [
+                    {
+                        "op": "APPEND",
+                        "local_key": "a",
+                        "entry": {
+                            "heading": "主题",
+                            "summary": "摘要",
+                            "state": "open",
+                            "anchor_refs": [str(anchor)],
+                        },
+                    }
+                ],
+                "continuity_notes": [],
+            },
+        )
+        async with database.session() as db:
+            batch = await freeze_inputs(db, content, batch)
+        timeline = await app.runtime.create_task(timeline_draft(content, batch))
+        await drain("realtime_analysis")
+        assert (await app.runtime.get_task(timeline.task.id)).task.state == "SUCCESS"
+        result = (await app.runtime.get_task(timeline.task.id)).task.result_manifest
+        key = UUID(result["result_version_ids"][0])
+        async with database.session() as db:
+            version = await db.get(DocumentVersion, key)
+            assert version is not None
+            assert version.agent_run_id is not None
+            entry_key = next(iter(version.payload["entry_anchors"]))
+            assert list(version.payload["entry_anchors"].values()) == [[str(anchor)]]
+            topics = set(
+                await db.scalars(
+                    select(DomainEvent.topic).where(
+                        DomainEvent.payload["content_id"].astext == str(content)
+                    )
+                )
+            )
+            assert {"transcript.segment.created", "timeline.created"} <= topics
+        extension = Batch(
+            session_id=session,
+            fence=fence,
+            anchor_ids=(last["anchor_id"],),
+            delta={
+                "base_version_ref": str(key),
+                "operations": [
+                    {
+                        "op": "EXTEND",
+                        "entry_ref": entry_key,
+                        "anchor_refs": [str(last["anchor_id"])],
+                    }
+                ],
+                "continuity_notes": [],
+            },
+        )
+        async with database.session() as db:
+            extension = await freeze_inputs(db, content, extension)
+        second = await app.runtime.create_task(timeline_draft(content, extension))
+        assert await execute(second) == "completed:SUCCESS"
+        updated = (await app.runtime.get_task(second.task.id)).task.result_manifest
+        async with database.session() as db:
+            latest = await db.get(DocumentVersion, UUID(updated["result_version_ids"][0]))
+            assert latest is not None
+            assert latest.parent_version_id == key
+            assert latest.payload["entry_anchors"][entry_key] == [
+                str(anchor),
+                str(last["anchor_id"]),
+            ]
+
+        async def offline_session() -> None:
+            return None
+
+        api = FastAPI()
+        api.include_router(build_live_router(database, offline_session))
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=api), base_url="http://fixture"
+        ) as client:
+            current = await client.get(f"/contents/{content}/timeline")
+            assert current.status_code == 200
+            assert current.json()["entries"][0]["anchor_ids"] == [
+                str(anchor),
+                str(last["anchor_id"]),
+            ]
+            historical = await client.get(
+                f"/contents/{content}/timeline", params={"version_id": str(key)}
+            )
+            assert historical.json()["entries"][0]["anchor_ids"] == [str(anchor)]
+        stale = batch.model_copy(update={"delta": {**batch.delta, "continuity_notes": ["旧版本"]}})
+        rejected = await app.runtime.create_task(timeline_draft(content, stale))
+        assert await execute(rejected) == "failed:STALE_TIMELINE_INPUT"
+        assert (await app.runtime.get_task(rejected.task.id)).task.state == "FAILED"
+        previous_end = capture.session.last_end_ms
+        assert previous_end is not None
+        resumed = capture.session.observe(
+            "LIVE", datetime.now(UTC) + timedelta(seconds=1), matched_session=session
+        )
+        later = await supervisor.capture(resumed, creator, source, start_ms=previous_end + 5000)
+        assert later.run_id != capture.run_id
+        async with database.session() as db:
+            gap = (
+                await db.scalars(select(RecordingGap).where(RecordingGap.session_id == session))
+            ).one()
+            assert (gap.start_ms, gap.end_ms) == (previous_end, previous_end + 5000)
+        with capture.spools[0].path.open("r+b") as stream:
+            stream.write(b"X")
+        with pytest.raises(ValueError, match="摘要不符"):
+            await dispatch_audio(app.runtime, stack.providers, root, capture.run_id)
+    finally:
+        await database.dispose()
+
+
+def test_rolling_recovery(tmp_path: Path) -> None:
+    asyncio.run(_rolling(tmp_path, synthetic(50)))
+
+
+async def _rolling(root: Path, source: bytes) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator, content, session = await create_live(database)
+        app, stack = await build_application_worker(
+            database=database,
+            queue_database_url=os.environ["M004_APP_SYNC_DSN"],
+            config=load_runtime_config(ROOT),
+            config_dir=ROOT / "config",
+            budget_limits=FAKE_BUDGET_LIMITS,
+        )
+        supervisor = RecorderSupervisor(
+            root, PgLeaseStore(database), rolling=RollingPolicy(readrate=8)
+        )
+        async with asyncio.TaskGroup() as group:
+            running = group.create_task(
+                supervisor.capture(Session(session, datetime.now(UTC)), creator, source, start_ms=0)
+            )
+            async with asyncio.timeout(30):
+                while not running.done():
+                    async with database.session() as db:
+                        run = await db.scalar(
+                            select(RecordingRun).where(
+                                RecordingRun.session_id == session,
+                                RecordingRun.state == "RECORDING",
+                                RecordingRun.process_info["audio_batches"].as_integer() > 0,
+                            )
+                        )
+                    if run:
+                        break
+                    await asyncio.sleep(0.1)
+            assert not running.done()
+            assert run
+            # 先让 WAV 落盘并提交，再模拟投递前进程中断。
+            with (
+                patch("finintel.recording.dispatch.enqueue_asr", side_effect=OSError("故障注入")),
+                pytest.raises(OSError, match="故障注入"),
+            ):
+                await dispatch_audio(app.runtime, stack.providers, root, run.id)
+            async with database.session() as db:
+                assert await db.scalar(
+                    select(MediaSegment.id).where(
+                        MediaSegment.run_id == run.id, MediaSegment.track == "audio"
+                    )
+                )
+                assert not await db.scalar(select(Task.id).where(Task.content_id == content))
+            await recover_page(app.runtime, stack.providers, root)
+            assert not running.done()
+            async with database.session() as db:
+                initial = (
+                    await db.scalars(select(Task.id).where(Task.content_id == content))
+                ).one()
+        assert (
+            await PgLeaseStore(database).recovery_point(creator, session)
+            == running.result().session.last_end_ms
+        )
+        # 重启维护循环后自动发现尾批。再主动扫一轮，确认不会重复创建任务。
+        async with (
+            live_maintenance(app.runtime, stack.providers, root),
+            asyncio.timeout(10),
+        ):
+            while True:
+                async with database.session() as db:
+                    tail = await db.scalar(
+                        select(Task.id).where(Task.content_id == content, Task.id != initial)
+                    )
+                if tail:
+                    break
+                await asyncio.sleep(0.1)
+        await recover_page(app.runtime, stack.providers, root)
+        async with database.session() as db:
+            assert (
+                await db.scalar(
+                    select(func.count()).select_from(Task).where(Task.content_id == content)
+                )
+                == 2
+            )
+            assert await db.get(Task, initial)
+    finally:
+        await database.dispose()

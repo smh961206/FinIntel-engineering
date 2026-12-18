@@ -10,6 +10,7 @@ from finintel.auth.browser import BrowserAdapter, OfflineRoute, allowed
 from finintel.auth.nickname import VerifiedNickname
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import Verdict
+from finintel.auth.scan_failure import ScanBlocked
 from finintel.collection.rooms import bilibili_room, douyin_reflow, douyin_status
 
 
@@ -66,7 +67,7 @@ async def check_scan_pages(browser: Browser) -> None:
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
-    with pytest.raises(OSError, match="安全验证"):
+    with pytest.raises(ScanBlocked, match=r"^SCAN_CHALLENGE$"):
         await asyncio.wait_for(adapter.scan("douyin", lambda _: pytest.fail("不得展示验证画布")), 5)
     assert not browser.contexts
 

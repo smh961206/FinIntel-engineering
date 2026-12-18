@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, isProblemError } from "../api/client";
 import {
   cancelAuth,
   getAuth,
+  leaseHeader,
   revokeAuth,
   startAuth,
   type Credential,
@@ -11,16 +12,39 @@ import {
 } from "../api/credentials";
 import { queryKeys } from "../api/queryKeys";
 import { useSession } from "../session/SessionProvider";
+import { ManualArea } from "./ManualArea";
 import { Button } from "./ui/button";
 
-type ScanInfo = Pick<AuthSession, "id" | "expires_at" | "platform">;
+type ScanInfo = Pick<AuthSession, "id" | "expires_at" | "platform"> & { lease: string | undefined };
+
+const scanFailures: Record<NonNullable<AuthSession["failure_code"]>, string> = {
+  SCAN_CHALLENGE: "抖音提示需要本人验证，但未能加载可操作的验证区域，扫码已停止。",
+  SCAN_FRAME: "抖音登录页出现未确认的子页面，扫码已停止。",
+  SCAN_QR_REJECTED: "抖音二维码未通过核验，扫码已停止。请勿使用之前的二维码。",
+};
 
 function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string) => void }) {
   const [image, setImage] = useState<string>();
   const [seconds, setSeconds] = useState(0);
   const [scanned, setScanned] = useState(false);
-  const { id, expires_at, platform } = scan;
+  const { id, expires_at, platform, lease } = scan;
+  const { csrfToken } = useSession();
+  const [manual, setManual] = useState(false);
+  const done = useCallback(() => setManual(false), []);
+  const stop = useCallback(() => {
+    void cancelAuth(id, csrfToken, lease).catch(() => {});
+    finish("本人操作已中止，请重新检查授权状态");
+  }, [id, csrfToken, lease, finish]);
   useEffect(() => {
+    if (!manual) return;
+    const tick = window.setInterval(
+      () => setSeconds(Math.max(0, Math.ceil((Date.parse(expires_at) - Date.now()) / 1000))),
+      250,
+    );
+    return () => window.clearInterval(tick);
+  }, [manual, expires_at]);
+  useEffect(() => {
+    if (manual) return;
     const controller = new AbortController();
     const signal = controller.signal;
     const stopped = () => signal.aborted;
@@ -41,7 +65,7 @@ function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string)
       }
       setSeconds(left);
       try {
-        const current = await getAuth(id, signal);
+        const current = await getAuth(id, signal, lease);
         if (signal.aborted) return;
         if (current.state === "confirmed") {
           finish("授权已确认");
@@ -51,13 +75,30 @@ function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string)
           clearImage();
           setScanned(true);
         } else if (current.state !== "pending") {
-          finish(current.state === "expired" ? "二维码已过期" : "授权已结束，请重新检查");
+          if (
+            platform === "douyin" &&
+            current.platform === platform &&
+            current.state === "failed" &&
+            current.failure_code &&
+            Object.hasOwn(scanFailures, current.failure_code)
+          ) {
+            finish(scanFailures[current.failure_code]);
+          } else {
+            finish(current.state === "expired" ? "二维码已过期" : "授权已结束，请重新检查");
+          }
+          return;
+        } else if (current.handoff_required) {
+          clearImage();
+          if (!lease || current.id !== id || current.platform !== "douyin" || platform !== "douyin")
+            return stop();
+          setManual(true);
           return;
         } else if (!url || platform === "douyin") {
           const requested = Date.now();
           const { data } = await api.GET("/auth-sessions/{session_id}/qr", {
             params: { path: { session_id: id } },
             signal,
+            headers: leaseHeader(lease),
             parseAs: "blob",
             cache: "no-store",
           });
@@ -89,16 +130,32 @@ function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string)
       window.clearTimeout(stale);
       if (url) URL.revokeObjectURL(url);
     };
-  }, [id, expires_at, platform, finish]);
+  }, [id, expires_at, platform, finish, manual, lease, stop]);
   return (
-    <div role="status" className="mt-3 text-center text-xs text-secondary">
-      {scanned ? (
+    <AuthorizationScanView seconds={seconds}>
+      {manual && lease ? (
+        <ManualArea id={id} lease={lease} csrf={csrfToken} stop={stop} done={done} />
+      ) : scanned ? (
         "已扫码，正在复验"
       ) : image ? (
         <img className="mx-auto size-40" src={image} alt="平台授权二维码" />
       ) : (
         "正在获取二维码…"
       )}
+    </AuthorizationScanView>
+  );
+}
+
+export function AuthorizationScanView({
+  seconds,
+  children,
+}: {
+  seconds: number;
+  children: ReactNode;
+}) {
+  return (
+    <div role="status" className="mt-3 text-center text-xs text-secondary">
+      {children}
       <p className="mt-1">剩余 {seconds} 秒</p>
     </div>
   );
@@ -108,10 +165,23 @@ export function AuthorizationActions({ credential }: { credential: Credential })
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const [scan, setScan] = useState<ScanInfo>();
+  const creating = useRef<string | undefined>(undefined);
+  const mounted = useRef(false);
+  const active = useRef<ScanInfo | undefined>(undefined);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const old = active.current;
+      if (old?.lease) void cancelAuth(old.id, csrfToken, old.lease).catch(() => {});
+    };
+  }, [csrfToken]);
   const [message, setMessage] = useState("");
   const [confirm, setConfirm] = useState(false);
   const finish = useCallback(
     (value: string) => {
+      active.current = undefined;
+      creating.current = undefined;
       setScan(undefined);
       setMessage(value);
       setConfirm(false);
@@ -123,14 +193,22 @@ export function AuthorizationActions({ credential }: { credential: Credential })
     retry: false,
     mutationFn: async (kind: "check" | "reauthorize" | "revoke" | "cancel") => {
       if (kind === "cancel" && scan) {
-        await cancelAuth(scan.id, csrfToken);
+        active.current = undefined;
+        setScan(undefined);
+        await cancelAuth(scan.id, csrfToken, scan.lease);
         return "已取消";
       }
       if (kind === "revoke") {
         await revokeAuth(credential.platform, csrfToken);
         return "已撤销本地授权";
       }
-      return startAuth(credential.platform, csrfToken, kind === "reauthorize");
+      creating.current =
+        credential.platform === "douyin"
+          ? Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+              b.toString(16).padStart(2, "0"),
+            ).join("")
+          : undefined;
+      return startAuth(credential.platform, csrfToken, kind === "reauthorize", creating.current);
     },
     onSuccess: (result) => {
       if (typeof result === "string") {
@@ -139,7 +217,14 @@ export function AuthorizationActions({ credential }: { credential: Credential })
       }
       if ("id" in result) {
         setMessage("");
-        setScan(result);
+        const pending = { ...result, lease: creating.current };
+        creating.current = undefined;
+        if (!mounted.current) {
+          if (pending.lease) void cancelAuth(result.id, csrfToken, pending.lease).catch(() => {});
+          return;
+        }
+        active.current = pending;
+        setScan(pending);
       } else finish(result.reusable ? "连接已确认" : "请重新检查平台状态");
     },
     onError: () => finish("操作未确认，请检查连接后重试"),

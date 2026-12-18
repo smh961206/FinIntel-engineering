@@ -1,0 +1,84 @@
+"""Fake Worker 的独立维护循环。每条链路单独分页，不在任务间共享事务。"""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from uuid import UUID
+
+from finintel.ai.providers import ProviderRegistry
+from finintel.recording.reconcile import reconcile_page
+from finintel.recording.recovery import recover_page
+from finintel.runtime.service import TaskRuntime
+from finintel.timeline import Batch
+from finintel.timeline.report_index import index_page
+from finintel.timeline.schedule import schedule_page
+from finintel.timeline.trigger import scan_revisions
+from finintel.transcription.entity import EntitySample, scan_entities
+from finintel.transcription.holds import release_terminal_holds
+from finintel.transcription.schedule import CorrectionSample, scan_corrections
+
+logger = logging.getLogger(__name__)
+type Page = Callable[[UUID | None], Awaitable[UUID | None]]
+
+
+async def _poll(name: str, scan: Page, *, interval: float = 1) -> None:
+    cursor = None
+    while True:
+        try:
+            cursor = await scan(cursor)
+        except Exception as exc:
+            # 对外仅记录异常类型，避免 SQL 参数、内容或本地路径进入日志。
+            logger.warning("直播维护失败 stage=%s error=%s", name, type(exc).__name__)
+        await asyncio.sleep(interval)
+
+
+@asynccontextmanager
+async def live_maintenance(
+    runtime: TaskRuntime,
+    providers: ProviderRegistry,
+    root: Path,
+    *,
+    samples: tuple[Batch, ...] = (),
+    corrections: tuple[CorrectionSample, ...] = (),
+    entities: tuple[EntitySample, ...] = (),
+) -> AsyncIterator[None]:
+    """启动和回收独立扫描器。只有显式注入的离线样本可触发校对、实体关联或时间轴修订。"""
+
+    async def holds(after: UUID | None) -> UUID | None:
+        _, cursor = await release_terminal_holds(runtime.database, after=after)
+        return cursor
+
+    async def revisions(_: UUID | None) -> None:
+        await scan_revisions(runtime, samples)
+
+    async def correct(_: UUID | None) -> None:
+        await scan_corrections(runtime, corrections)
+
+    async def classify(_: UUID | None) -> None:
+        await scan_entities(runtime, entities)
+
+    stages: dict[str, Page] = {
+        "recording": lambda after: reconcile_page(runtime.database, root, after=after),
+        "audio": lambda after: recover_page(runtime, providers, root, after=after),
+        "holds": holds,
+        "index": lambda after: index_page(runtime, after=after),
+        "reports": lambda after: schedule_page(runtime, after=after),
+    }
+    if corrections:
+        stages["correction"] = correct
+    if entities:
+        stages["entities"] = classify
+    if samples:
+        stages["timeline"] = revisions
+    async with asyncio.TaskGroup() as group:
+        tasks = [
+            group.create_task(_poll(name, scan), name=f"live-{name}")
+            for name, scan in stages.items()
+        ]
+        try:
+            yield
+        finally:
+            for task in tasks:
+                task.cancel()

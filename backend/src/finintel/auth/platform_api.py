@@ -1,13 +1,15 @@
 """平台授权界面边界。只通过受限通道访问 Collector。"""
 
+import asyncio
 import base64
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.dialects.postgresql import insert
 
 from finintel.auth.channel import (
@@ -20,6 +22,7 @@ from finintel.auth.channel import (
     Reply,
     call_collector,
 )
+from finintel.auth.handoff import Binding, HandoffFrame, Pointer
 from finintel.auth.platform_credentials import Platform
 from finintel.db.models import ApiIdempotency
 from finintel.db.session import Database
@@ -39,6 +42,19 @@ def build_platform_router(
 ) -> APIRouter:
     router = APIRouter(tags=["auth"], dependencies=[Depends(require_session)])
     writes = [Depends(require_csrf)]
+
+    def binding(request: Request, *, required: bool = False) -> Binding | None:
+        values = request.headers.getlist("x-handoff-lease")
+        if not values and not required:
+            return None
+        if (
+            len(values) != 1
+            or not re.fullmatch(r"[a-f0-9]{64}", values[0])
+            or request.headers.get("sec-fetch-site", "same-origin") != "same-origin"
+        ):
+            raise HTTPException(403, "操作权无效")
+        owner = request.state.session_record.id
+        return Binding(owner=owner, proof=digest(b"handoff:" + owner.bytes + values[0].encode()))
 
     async def execute(cmd: Command, key: str | None = None) -> Reply:
         if key is not None:
@@ -113,8 +129,15 @@ def build_platform_router(
         )
 
     @router.post("/auth-sessions", operation_id="startAuth", dependencies=writes)
-    async def start(body: AuthStart, key: WriteKey) -> AuthView | Credential:
-        reply = await execute(Command(action="start", **body.model_dump()), key)
+    async def start(request: Request, body: AuthStart, key: WriteKey) -> AuthView | Credential:
+        reply = await execute(
+            Command(
+                action="start",
+                binding=binding(request) if body.platform == "douyin" else None,
+                **body.model_dump(),
+            ),
+            key,
+        )
         if reply.session:
             return reply.session
         if reply.credential:
@@ -122,15 +145,61 @@ def build_platform_router(
         raise HTTPException(503, "授权结果不可用")
 
     @router.get("/auth-sessions/{session_id}", operation_id="getAuth")
-    async def status(session_id: UUID) -> AuthView:
-        reply = await execute(Command(action="status", session_id=session_id))
+    async def status(request: Request, session_id: UUID) -> AuthView:
+        reply = await execute(
+            Command(action="status", session_id=session_id, binding=binding(request))
+        )
         if not reply.session:
             raise HTTPException(404, "授权会话不存在")
         return reply.session
 
+    async def handoff_call(cmd: Command) -> Reply:
+        try:
+            async with asyncio.timeout(1.5):
+                return await execute(cmd)
+        except TimeoutError:
+            raise HTTPException(503, "本人操作通道超时") from None
+
+    @router.get(
+        "/auth-sessions/{session_id}/handoff",
+        operation_id="readHandoff",
+        response_model=HandoffFrame,
+    )
+    async def frame(request: Request, session_id: UUID) -> HandoffFrame | Response:
+        reply = await handoff_call(
+            Command(
+                action="manual_frame",
+                session_id=session_id,
+                binding=binding(request, required=True),
+            )
+        )
+        if not reply.frame:
+            return Response(status_code=204)
+        return reply.frame
+
+    @router.post(
+        "/auth-sessions/{session_id}/handoff",
+        operation_id="submitHandoffPointer",
+        dependencies=writes,
+        status_code=204,
+    )
+    async def pointer(
+        request: Request, session_id: UUID, event: Pointer, key: WriteKey
+    ) -> Response:
+        await handoff_call(
+            Command(
+                action="manual_pointer",
+                session_id=session_id,
+                binding=binding(request, required=True),
+                pointer=event,
+                input_key=digest(b"input:" + key.encode()),
+            )
+        )
+        return Response(status_code=204)
+
     @router.get("/auth-sessions/{session_id}/qr", operation_id="getQr")
-    async def qr(session_id: UUID) -> Response:
-        reply = await execute(Command(action="qr", session_id=session_id))
+    async def qr(request: Request, session_id: UUID) -> Response:
+        reply = await execute(Command(action="qr", session_id=session_id, binding=binding(request)))
         if not reply.png:
             raise HTTPException(404, "二维码不可用")
         image = base64.b64decode(reply.png, validate=True)
@@ -145,8 +214,10 @@ def build_platform_router(
     @router.post(
         "/auth-sessions/{session_id}/cancel", operation_id="cancelAuth", dependencies=writes
     )
-    async def cancel(session_id: UUID, key: WriteKey) -> Ack:
-        await execute(Command(action="cancel", session_id=session_id), key)
+    async def cancel(request: Request, session_id: UUID, key: WriteKey) -> Ack:
+        await execute(
+            Command(action="cancel", session_id=session_id, binding=binding(request)), key
+        )
         return Ack()
 
     @router.post(

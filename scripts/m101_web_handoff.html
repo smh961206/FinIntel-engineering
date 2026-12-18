@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <title>FinIntel · 网页接管离线演练</title>
+  <style>
+    body {
+      margin: 0;
+      background: #eff4f6;
+      color: #192f39;
+      font: 16px system-ui;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+    }
+    main {
+      width: min(80vw, 400px);
+      padding: 36px;
+      background: white;
+      border-radius: 18px;
+      box-shadow: 0 14px 36px #162d3912;
+    }
+    small {
+      color: #105a54;
+      font-weight: bold;
+    }
+    h1 {
+      font-size: 24px;
+    }
+    p {
+      color: #526774;
+      line-height: 1.6;
+    }
+    button {
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #e7efef;
+      color: #105a54;
+      font: inherit;
+    }
+    img {
+      display: block;
+      max-width: 100%;
+      margin: 24px auto;
+    }
+    img[data-mode="manual"] {
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+    }
+    #point {
+      position: fixed;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #92eadf;
+      border: 2px solid white;
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+    }
+    [hidden] {
+      display: none;
+    }
+  </style>
+  <main>
+    <small>FinIntel　/　离线演练</small>
+    <h1 id="title" aria-live="polite">正在准备</h1>
+    <p>仅使用合成页面，不连接抖音。无需手机、账号或验证码。</p>
+    <img id="frame" hidden draggable="false" alt="模拟验证区域" />
+    <span id="point" hidden></span>
+    <button id="again" hidden>模拟扫码后再次验证</button>
+    <button id="cancel">取消</button>
+  </main>
+  <script>
+    const frame = document.querySelector("#frame"),
+      again = document.querySelector("#again"),
+      cancel = document.querySelector("#cancel"),
+      title = document.querySelector("#title");
+    const point = document.querySelector("#point");
+    let pending = [],
+      ended = false,
+      lastPoll = performance.now();
+    setInterval(() => {
+      if (!ended && performance.now() - lastPoll > 2000) stop();
+    }, 150);
+    function clearPanel() {
+      frame.hidden = true;
+      frame.removeAttribute("src");
+      point.hidden = true;
+      frame.onpointerdown = frame.onpointermove = frame.onpointerup = null;
+      frame.onpointercancel = frame.onlostpointercapture = null;
+      again.hidden = true;
+      if (!ended) title.textContent = "演练已结束，未登录";
+    }
+    function stop() {
+      clearPanel();
+      pending = ["cancel"];
+      ended = true;
+      cancel.hidden = true;
+    }
+    function take() {
+      lastPoll = performance.now();
+      return pending.shift() ?? null;
+    }
+    function render(mode, image, generation, sequence) {
+      if (ended) return;
+      lastPoll = performance.now();
+      clearPanel();
+      title.textContent = {
+        manual: sequence === 1 ? "请完成模拟验证" : "请完成第二次模拟验证",
+        waiting: "正在核验",
+        qr: "测试二维码，请勿扫码",
+        done: "演练完成，未登录",
+      }[mode];
+      if (mode === "done") {
+        ended = true;
+        cancel.hidden = true;
+        return;
+      }
+      if (!image) return;
+      frame.src = image;
+      frame.dataset.mode = mode;
+      frame.hidden = false;
+      frame.alt = mode === "qr" ? "合成二维码" : "完成模拟验证";
+      again.hidden = mode !== "qr";
+      if (mode !== "manual") return;
+      let pointer = null,
+        next = 1,
+        rect;
+      function send(e, phase) {
+        const r = frame.getBoundingClientRect();
+        if (
+          !e.isTrusted ||
+          !e.isPrimary ||
+          e.pointerId !== pointer ||
+          !r.width ||
+          !r.height ||
+          r.width !== rect.width ||
+          r.height !== rect.height ||
+          r.left !== rect.left ||
+          r.top !== rect.top ||
+          e.clientX < r.left ||
+          e.clientX >= r.right ||
+          e.clientY < r.top ||
+          e.clientY >= r.bottom
+        )
+          return stop();
+        const x = Math.floor(((e.clientX - r.left) * 320) / r.width);
+        const y = Math.floor(((e.clientY - r.top) * 96) / r.height);
+        if (phase === "move" && pending.at(-1)?.phase === "move") {
+          pending.pop();
+          next--;
+        }
+        if (next > 512 || pending.length >= 3) return stop();
+        pending.push({ generation, sequence: next++, phase, x, y });
+        point.hidden = false;
+        point.style.left = e.clientX + "px";
+        point.style.top = e.clientY + "px";
+      }
+      frame.onpointerdown = (e) => {
+        if (pointer !== null || e.button !== 0 || !e.isPrimary || !e.isTrusted)
+          return stop();
+        pointer = e.pointerId;
+        rect = frame.getBoundingClientRect();
+        frame.setPointerCapture(pointer);
+        send(e, "down");
+      };
+      frame.onpointermove = (e) => {
+        if (pointer === null) return;
+        if (e.buttons !== 1) return stop();
+        send(e, "move");
+      };
+      frame.onpointerup = (e) => {
+        if (pointer === null) return;
+        if (e.button !== 0) return stop();
+        send(e, "up");
+        pointer = null;
+        if (!ended) {
+          clearPanel();
+          title.textContent = "正在核验";
+        }
+      };
+      frame.onpointercancel = stop;
+      frame.onlostpointercapture = () => {
+        if (pointer !== null) stop();
+      };
+    }
+    again.onclick = () => {
+      clearPanel();
+      pending = ["again"];
+    };
+    cancel.onclick = stop;
+    window.addEventListener("pagehide", stop);
+    window.addEventListener("blur", stop);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stop();
+    });
+  </script>
+</html>

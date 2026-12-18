@@ -11,12 +11,25 @@ from uuid import UUID
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.auth.handoff import Binding, ManualSession, Rejected
 from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease, Verdict
+from finintel.auth.scan_failure import ScanBlocked, ScanFailure, public_failure
 from finintel.db.models import AuthSession
 from finintel.db.session import Database
 
 ACTIVE = ("pending", "scanned")
+
+
+@dataclass(frozen=True, slots=True)
+class ScanOutput:
+    publish: Callable[[bytes | None], None]
+    manual: ManualSession | None
+
+    def __call__(self, image: bytes | None) -> None:
+        if image and self.manual and self.manual.active:
+            raise Rejected(409)
+        self.publish(image)
 
 
 class ScanAdapter(Protocol):
@@ -37,6 +50,7 @@ class ScanSessions:
         self._db = database
         self._sessions = sessions
         self._adapter = adapter
+        self._manual: dict[UUID, ManualSession] = {}
         self._images: dict[UUID, bytes] = {}
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
 
@@ -76,6 +90,7 @@ class ScanSessions:
         reauthorize: bool = False,
         ttl: int = 300,
         force_check: bool = False,
+        binding: Binding | None = None,
     ) -> SessionLease | Scan:
         if not 1 <= ttl <= 300:
             raise ValueError("扫码会话有效期须为 1 到 300 秒")
@@ -104,10 +119,29 @@ class ScanSessions:
             db.add(row)
             await db.flush()
             scan = Scan(row.id, platform, row.expires_at)
+        if binding and platform == "douyin":
+
+            def withdraw() -> None:
+                self._images.pop(scan.id, None)
+
+            self._manual[scan.id] = ManualSession(binding, scan.id, scan.expires_at, withdraw)
         task = asyncio.create_task(self._run(scan, expected))
         self._tasks[scan.id] = task
-        task.add_done_callback(lambda _: self._tasks.pop(scan.id, None))
+
+        def finished(_: asyncio.Task[None]) -> None:
+            self._tasks.pop(scan.id, None)
+            manual = self._manual.pop(scan.id, None)
+            if manual:
+                manual.close()
+
+        task.add_done_callback(finished)
         return scan
+
+    def manual(self, scan: Scan, binding: Binding | None) -> ManualSession | None:
+        manual = self._manual.get(scan.id)
+        if manual:
+            manual.authorize(binding)
+        return manual
 
     async def _transition(self, scan: Scan, state: str, error: str | None = None) -> bool:
         async with self._locked(scan.platform) as db:
@@ -129,6 +163,8 @@ class ScanSessions:
         if not await self._transition(scan, "cancelled"):
             return False
         self._images.pop(scan.id, None)
+        if manual := self._manual.get(scan.id):
+            manual.close()
         task = self._tasks.get(scan.id)
         if task:
             task.cancel()
@@ -152,19 +188,27 @@ class ScanSessions:
             scan = await self.lookup(session_id)
             if scan.platform == platform and await self.status(scan) == "cancelled":
                 self._images.pop(session_id, None)
+                if manual := self._manual.get(session_id):
+                    manual.close()
                 task.cancel()
 
     async def status(self, scan: Scan) -> str:
+        return (await self.outcome(scan))[0]
+
+    async def outcome(self, scan: Scan) -> tuple[str, ScanFailure | None]:
         async with self._locked(scan.platform) as db:
             row = await db.get(AuthSession, scan.id)
             if not row or row.platform != scan.platform:
                 raise LookupError("授权会话不存在")
-            return row.state
+            return row.state, public_failure(row.platform, row.state, row.error_code)
 
     async def image(self, scan: Scan) -> bytes | None:
         async with self._locked(scan.platform) as db:
             row = await db.get(AuthSession, scan.id)
             if row and row.platform == scan.platform and row.state == "pending":
+                manual = self._manual.get(scan.id)
+                if manual and manual.active:
+                    return None
                 return self._images.get(scan.id)
         return None
 
@@ -180,7 +224,9 @@ class ScanSessions:
         stage = "SCAN_PAGE"
         try:
             async with asyncio.timeout((scan.expires_at - datetime.now(UTC)).total_seconds()):
-                state = await self._adapter.scan(scan.platform, publish)
+                state = await self._adapter.scan(
+                    scan.platform, ScanOutput(publish, self._manual.get(scan.id))
+                )
                 self._images.pop(scan.id, None)
                 if not await self._transition(scan, "scanned"):
                     return
@@ -194,6 +240,9 @@ class ScanSessions:
                 scan.platform, expected, scan_id=scan.id, verified_state=state, nickname=nickname
             ):
                 await self._transition(scan, "failed", stage)
+        except ScanBlocked as exc:
+            code = exc.code.value if stage == "SCAN_PAGE" and scan.platform == "douyin" else stage
+            await self._transition(scan, "failed", code)
         except TimeoutError:
             await self._transition(scan, "expired")
         except asyncio.CancelledError:

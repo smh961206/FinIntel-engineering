@@ -1,11 +1,15 @@
 """仅供离线 Chromium 测试使用。所有平台响应均由本地合成。"""
 
+from __future__ import annotations
+
 import base64
 import struct
 import zlib
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from finintel.auth.browser import OfflineRoute
+if TYPE_CHECKING:
+    from finintel.auth.browser import OfflineRoute
 
 
 async def resolve_fixture(host: str) -> tuple[str, ...]:

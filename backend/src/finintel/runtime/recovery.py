@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 
@@ -21,6 +20,7 @@ from finintel.runtime.service import (
     TaskRuntime,
 )
 from finintel.runtime.states import AttemptState, TaskControl, TaskState, ensure_task_transition
+from finintel.transcription.lost import recover_asr_effect
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,23 +75,26 @@ class RecoveryManager:
                     or attempt.state != AttemptState.RUNNING.value
                 ):
                     continue
-                expired = await uow.session.scalar(
-                    select(
-                        TaskAttempt.lease_expires_at.is_not(None)
-                        & (func.clock_timestamp() >= attempt.lease_expires_at)
-                    )
-                )
-                if not expired:
+                # 使用已锁定的尝试和数据库时钟，避免查询到其他任务的租约。
+                now = (await uow.session.execute(select(func.clock_timestamp()))).scalar_one()
+                if attempt.lease_expires_at is None or attempt.lease_expires_at > now:
                     continue
+                side_effect_state = self._side_effect_state(task, attempt)
+                if task.kind == "live_segment.asr":
+                    side_effect_state = await recover_asr_effect(uow.session, task, attempt)
+                    task.result_manifest = {
+                        **task.result_manifest,
+                        "side_effect_state": side_effect_state,
+                    }
                 attempt.state = AttemptState.LOST.value
-                attempt.ended_at = datetime.now(UTC)
+                attempt.ended_at = now
                 attempt.error = {
                     **(attempt.error or {}),
                     "code": "LEASE_EXPIRED",
                     "reason": "worker lease expired during recovery scan",
                 }
                 task.revision += 1
-                task.updated_at = datetime.now(UTC)
+                task.updated_at = now
 
                 if task.control == TaskControl.CANCEL_REQUESTED.value:
                     ensure_task_transition(task.state, TaskState.CANCELLED)
@@ -106,12 +109,11 @@ class RecoveryManager:
                     paused += 1
                     reason = "user_paused"
                 else:
-                    side_effect_state = self._side_effect_state(task, attempt)
                     if side_effect_state in SAFE_SIDE_EFFECT_STATES:
                         ensure_task_transition(task.state, TaskState.RETRY_WAITING)
                         task.state = TaskState.RETRY_WAITING.value
                         task.control_reason = "LEASE_EXPIRED_SAFE_RETRY"
-                        task.available_at = datetime.now(UTC)
+                        task.available_at = now
                         safe_retries += 1
                         reason = "lease_expired_safe_retry"
                     else:
@@ -165,9 +167,10 @@ class RecoveryManager:
                 )
                 if active_attempt is not None:
                     continue
+                now = (await uow.session.execute(select(func.clock_timestamp()))).scalar_one()
                 task.dispatch_generation += 1
-                task.available_at = datetime.now(UTC)
-                task.updated_at = datetime.now(UTC)
+                task.available_at = now
+                task.updated_at = now
                 await task_and_outbox(
                     uow.session,
                     task=task,

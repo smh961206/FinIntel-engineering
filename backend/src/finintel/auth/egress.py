@@ -36,6 +36,13 @@ HOSTS = {
 }
 
 
+def challenge_read(platform: Platform, url: str) -> bool:
+    """只允许原始 HTTPS 端点，拒绝改写路径、用户信息及片段。"""
+    return platform == "douyin" and bool(
+        re.fullmatch(r"https://verify\.snssdk\.com/captcha/get(?:\?[^#\\\x00-\x20\x7f]+)?", url)
+    )
+
+
 def avatar_url(platform: Platform, url: str) -> bool:
     """独立的头像白名单，不授权页面或脚本使用这些来源。"""
     if platform == "bilibili":
@@ -90,7 +97,11 @@ def public(value: str) -> bool:
 
 
 async def pin(platform: Platform, url: str, resolve: Resolver) -> Pin:
-    if not allowed(platform, url, assets=True) and not avatar_url(platform, url):
+    if not (
+        allowed(platform, url, assets=True)
+        or avatar_url(platform, url)
+        or challenge_read(platform, url)
+    ):
         raise OSError("平台来源不符")
     host = urlsplit(url).netloc
     try:

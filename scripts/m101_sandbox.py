@@ -7,7 +7,7 @@ def status(proc: Path) -> dict[str, str]:
     return dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
 
 
-def check(root: Path = Path("/proc")) -> None:
+def check(root: Path = Path("/proc"), *, expected_browsers: int = 1) -> None:
     if not __debug__:
         raise RuntimeError("沙箱验收禁止关闭断言")
     baseline = status(root / "self")
@@ -43,8 +43,9 @@ def check(root: Path = Path("/proc")) -> None:
             renderers += 1
         else:
             browsers += 1
-    assert browsers == 1, browsers
-    assert renderers >= 1, renderers
+    assert expected_browsers in (1, 2)
+    assert browsers == expected_browsers, browsers
+    assert renderers >= expected_browsers, renderers
     print(
         f"通过：浏览器 {browsers}，渲染进程 {renderers}，嵌套 PID、额外过滤器、禁提权及零有效权限"
     )

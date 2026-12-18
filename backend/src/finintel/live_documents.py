@@ -192,6 +192,17 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                     .order_by(TimelineEntry.position)
                 )
             ).all()
+            references = payload.get("entry_anchors")
+            if references is not None and (
+                not isinstance(references, dict)
+                or any(
+                    not isinstance(references.get(str(e.entry_key)), list)
+                    or not references[str(e.entry_key)]
+                    or references[str(e.entry_key)][0] != str(e.anchor_id)
+                    for e in entries
+                )
+            ):
+                raise HTTPException(503, "时间轴引用不完整")
             topics = [
                 Topic(
                     entry_key=e.entry_key,
@@ -202,7 +213,9 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                     part_no=e.part_no,
                     start_ms=e.start_ms,
                     end_ms=e.end_ms,
-                    anchor_ids=[e.anchor_id] if e.anchor_id else [],
+                    anchor_ids=references[str(e.entry_key)]
+                    if references is not None
+                    else ([e.anchor_id] if e.anchor_id else []),
                 )
                 for e in entries
             ]

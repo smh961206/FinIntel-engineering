@@ -2,8 +2,10 @@
 
 import asyncio
 import os
+import re
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 from collections.abc import AsyncIterator
@@ -20,11 +22,14 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from m101_platform_fixture import Fixture, resolve_fixture
+from m101_web_handoff import SOURCE
 from playwright.async_api import async_playwright, expect
 from test_collector_credentials import connect
 
 from finintel.auth.browser import COOKIE, LOGIN, OfflineRoute
 from finintel.auth.channel import Command, Reply, call_collector
+from finintel.auth.douyin_scan import DouyinScan
+from finintel.auth.handoff import ManualSession, Pointer
 from finintel.collection.binding import Bind, Refresh
 from finintel.collection.creator_models import AccountView
 from finintel.entrypoints.auth_api import create_auth_app
@@ -46,8 +51,14 @@ class JointFixture(Fixture):
     def __init__(self) -> None:
         super().__init__()
         self.rooms: list[str] = []
+        self.blocked_pages: list[str] = []
 
     async def intercept(self, route: OfflineRoute) -> None:
+        if route.url == LOGIN["douyin"] and self.blocked_pages:
+            await route.fulfill(
+                content_type="text/html; charset=utf-8", body=self.blocked_pages.pop(0)
+            )
+            return
         url = urlsplit(route.url)
         params = parse_qs(url.query)
         if url.path.endswith("check_user_live_status/"):
@@ -93,16 +104,56 @@ class JointFixture(Fixture):
             await super().intercept(route)
 
 
+async def local_control(scan: DouyinScan, manual: ManualSession) -> None:
+    """仅本测试的固定按钮，不能处理真实验证或确认登录。"""
+    button = scan.page.get_by_role("button", name="点击或拖动后松开", exact=True)
+    if not await button.count():
+        return
+    original = await button.bounding_box()
+    assert original == {"x": 0, "y": 0, "width": 320, "height": 96}
+
+    async def receive(event: Pointer) -> None:
+        await scan.guard()
+        if await button.bounding_box() != original:
+            raise RuntimeError("合成按钮已移动")
+        if not await button.evaluate(
+            "(b,p)=>document.elementFromPoint(p.x,p.y)===b", {"x": event.x, "y": event.y}
+        ):
+            raise RuntimeError("未命中合成按钮")
+        await scan.page.mouse.move(event.x, event.y)
+        if event.phase == "down":
+            await scan.page.mouse.down()
+        elif event.phase == "up":
+            await scan.page.mouse.up()
+
+    await manual.interact(await button.screenshot(), receive)
+    await scan.guard()
+    assert await scan.page.get_by_text("已完成模拟验证", exact=True).is_visible()
+    await scan.page.evaluate("refresh()")
+
+
 async def serve(path: Path, interrupt: bool) -> None:
     fixture = JointFixture()
+    if interrupt or os.environ.get("M101_JOINT_UI") == "1":
+        fixture.blocked_pages = [
+            "<iframe hidden></iframe><p>请完成下列验证</p>",
+            "<iframe hidden></iframe>",
+            '<img aria-label="二维码">' * 2,
+        ]
+    if not interrupt and os.environ.get("M101_JOINT_UI") == "1":
+        fixture.blocked_pages.extend([SOURCE, SOURCE])
     async with authorization_service(
-        resolve=resolve_fixture, intercept=fixture.intercept, socket=path, channel="chrome"
+        resolve=resolve_fixture,
+        intercept=fixture.intercept,
+        socket=path,
+        channel="chrome",
+        offline_manual=local_control,
     ) as (server, browser):
         confirmed = server.confirmed
 
         async def inject(cmd: Command | Bind | Refresh) -> Reply:
             reply = await confirmed(cmd)
-            if reply.png:
+            if reply.png and not (isinstance(cmd, Command) and cmd.binding):
                 platform = "bilibili" if interrupt else "douyin"
                 # 只向登录页注入合成 Cookie，不能把独立重绘上下文当作登录上下文。
                 matches = [
@@ -244,6 +295,71 @@ async def bind_in_browser(app: FastAPI, sock: socket.socket, origin: str) -> Non
                 page = await browser.new_page()
                 page.set_default_timeout(12000)
                 await page.goto(origin + "/creators")
+                if os.environ.get("M101_JOINT_UI") == "1":
+                    await page.get_by_role("button", name=re.compile("^平台授权：")).click()
+                    card = page.get_by_test_id("platform-credential-douyin")
+                    for reason in (
+                        "抖音提示需要本人验证",
+                        "未确认的子页面",
+                        "抖音二维码未通过核验",
+                    ):
+                        await card.get_by_role("button", name="扫码授权").click()
+                        await expect(card.get_by_text(reason)).to_be_visible(timeout=8000)
+                        await expect(card.get_by_alt_text("平台授权二维码")).to_have_count(0)
+                    area = card.get_by_alt_text("本人操作区域")
+                    qr = card.get_by_alt_text("平台授权二维码")
+                    for cancel in (True, False):
+                        async with page.expect_response(
+                            lambda r: r.url.endswith("/auth-sessions")
+                        ) as started:
+                            await card.get_by_role("button", name="扫码授权").click()
+                        session = (await (await started.value).json())["id"]
+                        url = origin + "/api/v1/auth-sessions/" + str(UUID(session))
+                        await expect(area).to_be_visible(timeout=8000)
+                        await expect(qr).to_have_count(0)
+                        for suffix in ("/handoff", "/qr", ""):
+                            unauthorized = await page.request.get(
+                                url + suffix, headers={"X-Handoff-Lease": "0" * 64}
+                            )
+                            assert unauthorized.status == 403
+                        assert (await page.request.get(url + "/handoff")).status == 403
+                        invalid_post = await page.request.post(
+                            url + "/handoff",
+                            headers={
+                                "Origin": origin,
+                                "Idempotency-Key": "denied",
+                                "X-Handoff-Lease": "0" * 64,
+                            },
+                            data={
+                                "phase": "down",
+                                "sequence": 1,
+                                "generation": "0" * 32,
+                                "x": 15,
+                                "y": 20,
+                            },
+                        )
+                        assert invalid_post.status in (403, 422)
+                        if cancel:
+                            async with page.expect_response(
+                                lambda r: r.url.endswith("/cancel")
+                            ) as closing:
+                                await page.keyboard.press("Escape")
+                            assert (await closing.value).status == 200
+                            await page.get_by_role("button", name=re.compile("^平台授权：")).click()
+                            continue
+                        box = await area.bounding_box()
+                        assert box
+                        x, y = box["x"] + 24, box["y"] + 40
+                        await page.mouse.move(x, y)
+                        await page.mouse.down()
+                        await page.mouse.move(x + 80, y)
+                        await page.mouse.up()
+                        await expect(area).to_have_count(0)
+                        await expect(qr).to_be_visible(timeout=8000)
+                        assert await qr.evaluate("i=>i.decode().then(()=>i.naturalWidth===116)")
+                        await card.get_by_role("button", name="取消扫码").click()
+                        await expect(card.get_by_text("已取消", exact=True)).to_be_visible()
+                    await page.keyboard.press("Escape")
                 await page.get_by_role("button", name="添加博主").click()
                 await page.get_by_role("textbox", name="博主名称").fill("联合重启")
                 await page.get_by_role("button", name="创建档案").click()
@@ -380,6 +496,25 @@ async def exercise(path: Path, env: dict[str, str], sock: socket.socket | None) 
         task_id = await waiting(runtime)
         async with collector(path, env, "interrupt") as child:
             await confirm(client, "bilibili", "joint-bilibili")
+            for code in ("SCAN_CHALLENGE", "SCAN_FRAME", "SCAN_QR_REJECTED"):
+                response = await client.post(
+                    "auth-sessions",
+                    json={"platform": "douyin", "reauthorize": True},
+                    headers={"Idempotency-Key": "blocked-" + code},
+                )
+                response.raise_for_status()
+                url = "auth-sessions/" + str(UUID(response.json()["id"]))
+                async with asyncio.timeout(8):
+                    while True:
+                        current = (await client.get(url)).json()
+                        if current["state"] != "pending":
+                            break
+                        assert "failure_code" not in current
+                        await asyncio.sleep(0.1)
+                assert current["state"] == "failed"
+                assert current["failure_code"] == code
+                assert current["qr_url"] is None
+                assert (await client.get(url + "/qr")).status_code == 404
             pending = await scan(client, "douyin", "joint-interrupted")
             body = {"platform": "bilibili"}
             headers = {"Idempotency-Key": "joint-reuse"}
@@ -394,7 +529,10 @@ async def exercise(path: Path, env: dict[str, str], sock: socket.socket | None) 
         assert replay.json()["reusable"] is True
         assert (await runtime.get_task(task_id)).task.state == TaskState.WAITING_AUTH
         async with collector(path, env, "restart"):
-            assert (await client.get(pending)).json()["state"] == "expired"
+            expired = (await client.get(pending)).json()
+            assert expired["state"] == "expired"
+            assert "failure_code" not in expired
+            assert (await client.get(url)).json()["failure_code"] == "SCAN_QR_REJECTED"
             assert (await client.get(pending + "/qr")).status_code == 404
             assert (
                 await client.post("auth-sessions", json=body, headers=headers)
@@ -458,7 +596,21 @@ def test_joint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("FININTEL_" + field, str(key_file))
     with tempfile.TemporaryDirectory(dir="/tmp") as folder:
         path = Path(folder) / "joint.sock"
-        if os.environ.get("M101_BROWSER") == "1":
+        if os.environ.get("M101_JOINT_UI") == "1":
+            dist = tmp_path / "web"
+            subprocess.run(
+                ["node_modules/.bin/vite", "build", "--outDir", str(dist)],
+                cwd=DIST.parent,
+                env={
+                    key: os.environ[key]
+                    for key in ("PATH", "HOME", "TMPDIR", "LANG")
+                    if key in os.environ
+                },
+                check=True,
+            )
+            monkeypatch.setattr(sys.modules[__name__], "DIST", dist)
+            env["M101_JOINT_UI"] = "1"
+        if os.environ.get("M101_BROWSER") == "1" or env.get("M101_JOINT_UI") == "1":
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 origin = f"http://127.0.0.1:{sock.getsockname()[1]}"

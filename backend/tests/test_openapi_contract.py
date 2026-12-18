@@ -10,10 +10,12 @@ from jsonschema import Draft202012Validator, FormatChecker
 from openapi_spec_validator import validate
 
 from finintel.ai.fake_api import build_fake_ai_task_router
+from finintel.auth.channel import AuthView
 from finintel.auth.fake_api import (
     FakeCredentialPage,
     build_fake_platform_auth_router,
 )
+from finintel.auth.scan_failure import ScanFailure, public_failure
 from finintel.db.session import Database, DatabaseSettings
 from finintel.main import Ack, Health, Login, Session, create_app
 from finintel.runtime.api import build_event_router, build_task_router
@@ -237,3 +239,25 @@ def test_fake_credential_page_matches_formal_contract() -> None:
         }
     )
     _validate_formal("CredentialPage", payload.model_dump(mode="json"))
+
+
+def test_auth_failure_allowlist_and_legacy_session() -> None:
+    schema = _formal_openapi()["components"]["schemas"]["AuthSession"]
+    assert set(schema["properties"]["failure_code"]["enum"]) == {code.value for code in ScanFailure}
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    sample = schema["examples"][0]
+    validator.validate(sample)
+    for code in ScanFailure:
+        view = AuthView.model_validate({**sample, "failure_code": code.value})
+        payload = view.model_dump(mode="json")
+        validator.validate(payload)
+        assert payload["failure_code"] == code.value
+        assert public_failure("douyin", "failed", code.value) == code
+        assert public_failure("bilibili", "failed", code.value) is None
+        assert public_failure("douyin", "pending", code.value) is None
+    for private in ("SCAN_PAGE", "SCAN_VERIFY", "unexpected private detail", None):
+        assert public_failure("douyin", "failed", private) is None
+    legacy = {key: value for key, value in sample.items() if key != "failure_code"}
+    payload = AuthView.model_validate(legacy).model_dump(mode="json")
+    assert "failure_code" not in payload
+    validator.validate(payload)
