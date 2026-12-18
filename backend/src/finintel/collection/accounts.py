@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
 from finintel.collection.binding import Bind, Refresh, Replacement, StaleBinding
+from finintel.collection.creator_events import bump_creator as bump_creator
+from finintel.collection.creator_events import notify_creator as notify_creator
 from finintel.collection.live_control import release_monitor
 from finintel.collection.rooms import (
     Observation,
@@ -20,10 +22,8 @@ from finintel.collection.rooms import (
     douyin_reflow,
     douyin_status,
 )
-from finintel.db.models import AuditLog, Creator, LiveSession, PlatformAccount, ResourceRevision
+from finintel.db.models import AuditLog, Creator, LiveSession, PlatformAccount
 from finintel.db.session import Database
-from finintel.runtime.events import DomainEventWriter
-from finintel.runtime.models import EventTopic
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,27 +328,6 @@ class AccountStore:
             if not await db.get(Creator, creator_id, with_for_update=True):
                 raise LookupError("博主不存在")
             await change_live(db, creator_id, account_id)
-
-
-async def notify_creator(db: AsyncSession, creator_id: UUID) -> None:
-    await DomainEventWriter().append(
-        db,
-        topic=EventTopic.CREATOR_UPDATED,
-        object_id=creator_id,
-        payload={"resource_id": creator_id},
-    )
-
-
-async def bump_creator(db: AsyncSession, creator_id: UUID) -> None:
-    # 调用者已经持有博主行锁，旧档案没有版本行时视为版本 0。
-    version = await db.get(ResourceRevision, ("creator", str(creator_id)))
-    if version is None:
-        db.add(ResourceRevision(resource_type="creator", resource_key=str(creator_id), revision=1))
-    else:
-        version.revision += 1
-        version.updated_at = datetime.now(UTC)
-    await db.flush()
-    await notify_creator(db, creator_id)
 
 
 async def check_sealed(db: AsyncSession, creator_id: UUID) -> None:

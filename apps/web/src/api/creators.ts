@@ -150,3 +150,14 @@ export async function replaceAccount(
   });
   return required(data);
 }
+
+export async function setAfterLive(creator: Creator, csrf: string, body: ApiSchemas["AfterLive"]) {
+  const { data } = await api.PUT("/creators/{creator_id}/after-live", {
+    params: {
+      path: { creator_id: creator.id },
+      header: version(csrf, "creator", creator.revision),
+    },
+    body,
+  });
+  return required(data);
+}

@@ -804,3 +804,54 @@ it.each(["STOPPED", "FAILED"])(
     }
   },
 );
+
+it.each([
+  ["关闭直播监控", "本场结束后关闭", "disable", "关闭直播监控"],
+  ["停用博主", "本场结束后停用", "deactivate", "停用博主"],
+  ["选为直播平台", "本场结束后切换", "switch", "切换直播平台至B站"],
+])("从%s安排本场结束后执行，重开页面可撤销", async (trigger, label, action, description) => {
+  const user = userEvent.setup();
+  const sid = "12345678-0000-4000-8000-000000000001";
+  const target = { ...account, id: "12345678-0000-4000-8000-000000000002", platform: "bilibili" };
+  let item: Creator = { ...creator, active_session_id: sid, live_platform: "douyin" };
+  const calls: string[] = [];
+  server.use(
+    http.get(profile, () => HttpResponse.json(item)),
+    http.get(profile + "/accounts", () =>
+      HttpResponse.json({
+        items: [{ ...account, live_enabled: true, recording_session_id: sid }, target],
+        next_cursor: null,
+      }),
+    ),
+    http.put(profile + "/after-live", async ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe(
+        '"creator-revision-' + String(item.revision) + '"',
+      );
+      expect(request.headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
+      const body = (await request.json()) as NonNullable<Creator["after_live"]>;
+      expect(body.session_id).toBe(sid);
+      if (body.action === "switch") expect(body.target_id).toBe(target.id);
+      calls.push(body.action);
+      item = {
+        ...item,
+        revision: item.revision + 1,
+        after_live: body.action === "cancel" ? null : body,
+      };
+      return HttpResponse.json(item);
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  const page = render(<App />);
+  await user.click(await screen.findByRole("button", { name: trigger }));
+  await user.click(screen.getByRole("button", { name: label }));
+  expect(await screen.findByRole("region", { name: "待执行操作" })).toHaveTextContent(description);
+  page.unmount();
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "撤销安排" }));
+  await waitFor(() => expect(screen.queryByRole("region", { name: "待执行操作" })).toBeNull());
+  expect(calls).toEqual([action, "cancel"]);
+  expect(screen.getByRole("button", { name: "关闭直播监控" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});

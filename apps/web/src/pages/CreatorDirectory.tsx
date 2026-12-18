@@ -219,6 +219,7 @@ function CreatorRow({ row, accounts }: { row: Creator; accounts: Account[] | und
       </div>
       <span className="col-start-2 row-start-1 @[740px]:col-auto @[740px]:row-auto">
         <StateBadge active={row.active} />
+        {row.after_live && <span className="mt-1 block text-xs text-accent">下播后待执行</span>}
       </span>
       <ChevronRight
         aria-hidden

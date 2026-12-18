@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.collection.after_live import apply_after_live
 from finintel.collection.bili_next import NextBili
 from finintel.collection.rooms import Observation
 from finintel.db.base import JsonObject
@@ -180,6 +181,8 @@ async def observe_session(
             live.platform_state = "UNKNOWN"
             live.ended_at = now
             await notify_session(db, live, now)
+            if await apply_after_live(db, owner, account, live):
+                return {}
         else:
             observed = state.observe(result.status, now, matched_session=live.id)
             if (live.platform_state, live.state) != (observed.status, observed.state):
@@ -190,6 +193,7 @@ async def observe_session(
                     live.ended_at = now
                 await notify_session(db, live, now)
             if live.state == "CLOSED":
+                await apply_after_live(db, owner, account, live)
                 return {}
             return {
                 "session_id": str(live.id),

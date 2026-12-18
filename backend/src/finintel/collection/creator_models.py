@@ -51,7 +51,21 @@ class LivePlatformWrite(Input):
     account_id: UUID | None
 
 
+class AfterLive(Input):
+    session_id: UUID
+    action: Literal["disable", "deactivate", "switch", "cancel"]
+    target_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_target(self) -> Self:
+        if (self.action == "switch") != (self.target_id is not None):
+            raise ValueError("只有切换平台时必须指定目标账号")
+        return self
+
+
 class CreatorView(BaseModel):
+    active_session_id: UUID | None = None
+    after_live: AfterLive | None = None
     id: UUID
     name: str
     active: bool

@@ -6423,6 +6423,44 @@ paths:
       x-event-schema: schemas/events/event.schema.json
       description: Committed global stream; Last-Event-ID header takes precedence over after on reconnect, epoch unchanged.
         Cursor/epoch invalid => control stream.reset without id then close.
+  /creators/{creator_id}/after-live:
+    put:
+      operationId: setAfterLive
+      tags: [creators]
+      summary: 安排或撤销本场直播结束后的管理操作
+      parameters:
+      - {name: creator_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      - {name: If-Match, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AfterLive'}
+      responses:
+        '200':
+          description: 已保存的博主详情
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Creator'}
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /creators/{creator_id}/live-platform:
     patch:
       operationId: setLivePlatform
@@ -7060,6 +7098,24 @@ components:
       - status
       - components
       - at
+    AfterLive:
+      type: object
+      additionalProperties: false
+      required: [session_id, action]
+      properties:
+        session_id: {type: string, format: uuid}
+        action: {type: string, enum: [disable, deactivate, switch, cancel]}
+        target_id: {type: [string, 'null'], format: uuid}
+      if:
+        properties:
+          action: {const: switch}
+      then:
+        required: [target_id]
+        properties:
+          target_id: {type: string}
+      else:
+        properties:
+          target_id: {type: 'null'}
     Creator:
       type: object
       additionalProperties: false
@@ -7072,6 +7128,12 @@ components:
         active:
           type: boolean
           default: true
+        active_session_id: {type: [string, 'null'], format: uuid, readOnly: true}
+        after_live:
+          readOnly: true
+          anyOf:
+          - {$ref: '#/components/schemas/AfterLive'}
+          - {type: 'null'}
         live_platform:
           anyOf:
           - type: string

@@ -21,12 +21,14 @@ from finintel.collection.accounts import (
     notify_creator,
     profile_id,
 )
+from finintel.collection.after_live import configure, tracked
 from finintel.collection.binding import Bind, Refresh, Replacement
 from finintel.collection.creator_models import (
     AccountPatch,
     AccountReplacement,
     AccountView,
     AccountWrite,
+    AfterLive,
     CreatorPage,
     CreatorPatch,
     CreatorView,
@@ -52,7 +54,10 @@ async def detail(db: AsyncSession, creator_id: UUID) -> CreatorView:
     )
     if row is None:
         raise HTTPException(404, "博主不存在")
-    return CreatorView.model_validate(row)
+    result = CreatorView.model_validate(row)
+    live = await tracked(db, creator_id)
+    result.active_session_id = live.id if live else None
+    return result
 
 
 def check_match(tag: str | None, kind: str, revision: int) -> None:
@@ -353,6 +358,21 @@ def build_creator_router(
                 items=await account_views(db, rows[:limit]),
                 next_cursor=str(rows[limit - 1].id) if len(rows) > limit else None,
             )
+
+    @router.put(
+        "/creators/{creator_id}/after-live", dependencies=writes, operation_id="setAfterLive"
+    )
+    async def set_after_live(
+        creator_id: UUID, body: AfterLive, response: Response, if_match: Match = None
+    ) -> CreatorView:
+        async with database.session() as db, db.begin():
+            creator = await lock_creator(db, creator_id)
+            check_match(if_match, "creator", (await detail(db, creator_id)).revision)
+            try:
+                await configure(db, creator, body)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            return tagged(response, await detail(db, creator_id))
 
     @router.patch("/creators/{creator_id}/live-platform", dependencies=writes)
     async def set_live(

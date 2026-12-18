@@ -1,0 +1,134 @@
+"""ADR-067。所有写操作持有博主行锁，与直播结束和人工修改串行。"""
+
+from uuid import UUID
+
+from sqlalchemy import Text, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.collection.creator_events import bump_creator
+from finintel.collection.creator_models import AfterLive
+from finintel.db.models import (
+    AuditLog,
+    Creator,
+    LiveSession,
+    MonitorCursor,
+    PlatformAccount,
+    Setting,
+)
+
+
+def key(owner: UUID) -> str:
+    return f"creator.after_live.{owner}"
+
+
+async def pending(db: AsyncSession, owner: UUID) -> Setting | None:
+    return await db.scalar(select(Setting).where(Setting.key == key(owner)))
+
+
+async def tracked(db: AsyncSession, owner: UUID) -> LiveSession | None:
+    live = await db.scalar(
+        select(LiveSession)
+        .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
+        .join(MonitorCursor, MonitorCursor.account_id == PlatformAccount.id)
+        .where(
+            LiveSession.creator_id == owner,
+            LiveSession.state.in_(("ACTIVE", "SUSPECT_END")),
+            LiveSession.ended_at.is_(None),
+            PlatformAccount.live_enabled,
+            PlatformAccount.archived_at.is_(None),
+            MonitorCursor.kind == "live",
+            MonitorCursor.cursor_data["session_id"].astext == LiveSession.id.cast(Text),
+        )
+    )
+    return live
+
+
+async def target_account(db: AsyncSession, owner: UUID, target: UUID) -> PlatformAccount | None:
+    return await db.scalar(
+        select(PlatformAccount)
+        .where(
+            PlatformAccount.id == target,
+            PlatformAccount.creator_id == owner,
+            PlatformAccount.archived_at.is_(None),
+            PlatformAccount.live_enabled.is_(False),
+        )
+        .with_for_update()
+    )
+
+
+async def discard(db: AsyncSession, owner: UUID, account_id: UUID | None = None) -> None:
+    """立即操作优先。调用方负责递增博主版本。"""
+    row = await pending(db, owner)
+    if row and (not account_id or row.value.get("target_id") == str(account_id)):
+        db.add(
+            AuditLog(
+                actor="local", operation="after_live.cancelled", object_id=owner, changes=row.value
+            )
+        )
+        await db.delete(row)
+
+
+async def configure(db: AsyncSession, owner: Creator, command: AfterLive) -> None:
+    row = await pending(db, owner.id)
+    if command.action == "cancel":
+        if not row or row.value["session_id"] != str(command.session_id):
+            raise ValueError("待执行操作已变化，请刷新")
+        await discard(db, owner.id)
+    else:
+        live = await tracked(db, owner.id)
+        if not owner.active or not live or live.id != command.session_id:
+            raise ValueError("当前直播场次已变化，请刷新")
+        if row:
+            raise ValueError("已有待执行操作，请先撤销")
+        if command.target_id and not await target_account(db, owner.id, command.target_id):
+            raise ValueError("请选择该博主的其他有效平台账号")
+        value = command.model_dump(mode="json")
+        db.add(Setting(key=key(owner.id), value=value))
+        db.add(
+            AuditLog(
+                actor="local", operation="after_live.scheduled", object_id=owner.id, changes=value
+            )
+        )
+    await bump_creator(db, owner.id)
+
+
+async def apply_after_live(
+    db: AsyncSession, owner: Creator, source: PlatformAccount, live: LiveSession
+) -> bool:
+    """仅由监听事务在确认结束后调用。返回是否应停止原平台的后续建场。"""
+    if live.state != "CLOSED" or live.account_id != source.id or live.creator_id != owner.id:
+        return False
+    row = await pending(db, owner.id)
+    if not row:
+        return False
+    action = AfterLive.model_validate(row.value)
+    target = await target_account(db, owner.id, action.target_id) if action.target_id else None
+    valid = (
+        action.session_id == live.id
+        and owner.active
+        and source.live_enabled
+        and action.action != "cancel"
+        and (action.action != "switch" or target is not None)
+    )
+    if valid:
+        source.room_binding_revision += 1
+        if action.action == "deactivate":
+            owner.active = False
+        else:
+            source.live_enabled = False
+            if target:
+                # 唯一直播平台约束要求先释放原账号。
+                await db.flush()
+                target.live_enabled = True
+                target.room_binding_revision += 1
+    db.add(
+        AuditLog(
+            actor="collector",
+            operation="after_live.applied" if valid else "after_live.expired",
+            object_id=owner.id,
+            changes=row.value,
+        )
+    )
+    await db.delete(row)
+    await bump_creator(db, owner.id)
+    return valid

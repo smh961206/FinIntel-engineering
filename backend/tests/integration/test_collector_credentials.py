@@ -25,7 +25,7 @@ from finintel.auth.platform_sessions import SessionBlocked, SessionLease, Unauth
 from finintel.auth.scan_sessions import Scan, ScanSessions
 from finintel.collection.accounts import AccountStore, ProfileIdentity
 from finintel.collection.binding import Bind, Refresh, StaleBinding, account_view
-from finintel.collection.creator_models import AccountWrite
+from finintel.collection.creator_models import AccountWrite, AfterLive
 from finintel.config.models import Role
 from finintel.db.models import PlatformAccount
 from finintel.main import create_app
@@ -580,8 +580,16 @@ def test_account_binding() -> None:
             assert profiles.reflows == 2
             from sqlalchemy import select
 
+            from finintel.collection.after_live import apply_after_live, configure, pending
             from finintel.collection.live_control import release_monitor
-            from finintel.db.models import AuditLog, Content, DomainEvent, LiveSession, RecordingRun
+            from finintel.db.models import (
+                AuditLog,
+                Content,
+                Creator,
+                DomainEvent,
+                LiveSession,
+                RecordingRun,
+            )
             from finintel.live_read import session_query
             from finintel.live_read import sessions as read_sessions
 
@@ -597,6 +605,8 @@ def test_account_binding() -> None:
                     async with context.database.session() as db:
                         latest = await db.scalar(live_rows.order_by(LiveSession.detected_at.desc()))
                         assert latest
+                        if seconds != 241:
+                            assert await pending(db, creator)
                         if seconds == 120:
                             assert latest.platform_state == "UNKNOWN"
                             assert latest.state == "ACTIVE"
@@ -680,8 +690,27 @@ def test_account_binding() -> None:
             profiles.provider_room_id, profiles.web_rid = 112, "222"
             await poll.poll(updated)
             profiles.live = False
-            await confirm_offline(poll, updated)
-            await accounts.select_live(creator, bili)
+            async with context.database.session_factory.begin() as db:
+                owner = await db.get(Creator, creator, with_for_update=True)
+                assert owner
+                await configure(
+                    db, owner, AfterLive(session_id=history[-1].id, action="switch", target_id=bili)
+                )
+            # 关闭原连接池，重建监听上下文；原会话经历 UNKNOWN 和新的连续下播确认。
+            await context.database.dispose()
+            restarted = await RuntimeContext.build(Role.COLLECTOR)
+            try:
+                restored = await restarted.platform_sessions(FixtureAdapter())
+                await confirm_offline(
+                    LivePoll(restarted.database, restored, profiles, "douyin"), updated
+                )
+            finally:
+                await restarted.close()
+            async with context.database.session() as db:
+                assert not await pending(db, creator)
+                assert await db.scalar(
+                    select(PlatformAccount.live_enabled).where(PlatformAccount.id == bili)
+                )
             await poll.save(target, Observation("LIVE"), None, None)
             await LivePoll(context.database, sessions, profiles, "bilibili").tick()
             async with context.database.session() as db:
@@ -774,6 +803,30 @@ def test_account_binding() -> None:
                 )
                 assert topics.count("live.started") == 3
                 assert topics.count("live.ended") == 2
+            # 在同一场次上回滚两种执行结果，下次仍须能看到原始状态。
+            for operation in ("disable", "deactivate"):
+                async with context.database.session() as db:
+                    owner = await db.get(Creator, creator, with_for_update=True)
+                    source = await db.get(PlatformAccount, bili)
+                    scene = await db.get(LiveSession, current.id)
+                    assert owner
+                    assert source
+                    assert scene
+                    assert owner.active
+                    assert source.live_enabled
+                    command = AfterLive.model_validate(
+                        {"action": operation, "session_id": scene.id}
+                    )
+                    await configure(db, owner, command)
+                    assert not await apply_after_live(db, owner, source, scene)
+                    assert await pending(db, creator)
+                    scene.state = "CLOSED"
+                    scene.ended_at = datetime.now(UTC)
+                    assert await apply_after_live(db, owner, source, scene)
+                    assert not await apply_after_live(db, owner, source, scene)
+                    assert owner.active == (operation == "disable")
+                    assert source.live_enabled == (operation == "deactivate")
+                    await db.rollback()
             assert task_ids() == before
             await sessions.store.commit_auth("douyin", await sessions.store.active("douyin"))
         finally:
@@ -1062,6 +1115,10 @@ def test_creator_management(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
                         account_path, headers=account_headers, json={"publication_enabled": False}
                     )
                     assert updated.status_code == status
+                await verify_after_live(
+                    client, path, headers, str(accounts[1][0]), str(accounts[0][0])
+                )
+                headers["If-Match"] = (await client.get(path)).headers["etag"]
                 off = await client.patch(live, json={"account_id": None}, headers=headers)
                 assert off.json()["live_platform"] is None
                 snapshot = (await client.get("snapshot")).json()
@@ -1118,6 +1175,50 @@ def test_creator_management(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             await api.close()
 
     asyncio.run(exercise())
+
+
+async def verify_after_live(
+    client: httpx.AsyncClient, path: str, headers: dict[str, str], source: str, target: str
+) -> None:
+    creator = path.split("/")[-1]
+    sid = str(uuid4())
+    with connect("app") as db:
+        db.execute(
+            """WITH c AS (INSERT INTO finintel.contents(creator_id,kind,title,state)
+            VALUES (%s,'live','延迟操作','ACTIVE') RETURNING id,creator_id)
+            INSERT INTO finintel.live_sessions(id,content_id,creator_id,account_id,room_id,
+            platform_state,state,detected_at,clock_origin_at)
+            SELECT %s,id,creator_id,%s,'333','LIVE','ACTIVE',now(),now() FROM c""",
+            (creator, sid, source),
+        )
+        db.execute(
+            """INSERT INTO finintel.monitor_cursors(account_id,kind,state,cursor_data)
+               VALUES (%s,'live','LIVE',%s::jsonb)""",
+            (source, json.dumps({"session_id": sid})),
+        )
+    endpoint = path + "/after-live"
+    assert (await client.get(path)).json()["active_session_id"] == sid
+    h = dict(headers)
+    for action in ("disable", "deactivate", "switch"):
+        body = {"session_id": sid, "action": action}
+        if action == "switch":
+            body["target_id"] = target
+        result = await client.put(endpoint, json=body, headers=h)
+        assert result.status_code == 200
+        assert result.json()["after_live"]["action"] == action
+        assert result.json()["live_platform"] == "bilibili"
+        assert result.json()["active"]
+        cancel = {"session_id": sid, "action": "cancel"}
+        assert (await client.put(endpoint, json=cancel, headers=h)).status_code == 412
+        h["If-Match"] = result.headers["etag"]
+        assert (await client.put(endpoint, json=body, headers=h)).status_code == 409
+        cancelled = await client.put(endpoint, json=cancel, headers=h)
+        assert cancelled.json()["after_live"] is None
+        h["If-Match"] = cancelled.headers["etag"]
+    for bad in (source, str(uuid4())):
+        assert (
+            await client.put(endpoint, json={**body, "target_id": bad}, headers=h)
+        ).status_code == 409
 
 
 async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profiles) -> None:

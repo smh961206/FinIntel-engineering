@@ -10,6 +10,7 @@ import {
   creatorDetail,
   editCreator,
   selectLive,
+  setAfterLive,
   setPublications,
   type Account,
   type Creator,
@@ -114,6 +115,7 @@ function Profile({ id }: { id: string }) {
   const detail = useQuery({
     queryKey: [...root, "detail", id],
     queryFn: ({ signal }) => creatorDetail(id, signal),
+    refetchInterval: 30000,
   });
   const { hash } = useLocation();
   const selected = detail.data?.accounts.find((account) => hash === "#account-" + account.id)?.id;
@@ -126,7 +128,7 @@ function Profile({ id }: { id: string }) {
   const [switchTarget, setSwitchTarget] = useState<{
     creator: Creator;
     account: Account;
-    session: string;
+    session: string | null | undefined;
   } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [draft, setDraft] = useState<{ base: Creator; name: string } | null>(null);
@@ -155,6 +157,9 @@ function Profile({ id }: { id: string }) {
     );
   const { creator, accounts } = detail.data;
   const recording = accounts.find((row) => row.recording_session_id)?.recording_session_id;
+  const plan = creator.after_live;
+  const target = accounts.find((account) => account.id === plan?.target_id);
+  const sessionId = creator.active_session_id;
   const canManage = connected && creator.active;
   const name = draft?.name ?? creator.name;
   const locked = change.isPending || detail.isError;
@@ -241,15 +246,32 @@ function Profile({ id }: { id: string }) {
                 <DialogTitle>{creator.active ? "停用" : "启用"}博主？</DialogTitle>
                 <DialogDescription className="break-all">
                   「{creator.name}」
-                  {creator.active && recording && "将先停止本场录制并保存已录内容。"}
+                  {creator.active && recording && "立即停用将先停止本场录制并保存已录内容。"}
+                  {plan && "立即停用会取消已有安排。"}
                   {creator.active
                     ? "停用后会保留账号、监控设置和历史记录，可随时重新启用。"
                     : "启用后可继续绑定和管理平台账号。"}
                 </DialogDescription>
-                <div className="mt-5 flex justify-end gap-2">
+                <div className="mt-5 flex flex-wrap justify-end gap-2">
                   <DialogClose asChild>
                     <Button>取消</Button>
                   </DialogClose>
+                  {creator.active && sessionId && !plan && (
+                    <Button
+                      disabled={disabled}
+                      onClick={() => {
+                        setConfirming(false);
+                        change.mutate(() =>
+                          setAfterLive(creator, csrfToken, {
+                            session_id: sessionId,
+                            action: "deactivate",
+                          }),
+                        );
+                      }}
+                    >
+                      本场结束后停用
+                    </Button>
+                  )}
                   <Button
                     variant={creator.active ? "danger" : "primary"}
                     disabled={disabled}
@@ -289,12 +311,35 @@ function Profile({ id }: { id: string }) {
             {switchTarget?.account.live_enabled ? "关闭直播监控？" : "切换直播平台？"}
           </DialogTitle>
           <DialogDescription>
-            将停止本场录制并保留已录内容。确认停录后再更新监控设置。
+            {switchTarget?.session
+              ? "立即操作会停止录制并保留已录内容。"
+              : "立即操作会中断当前直播跟踪。"}
+            {plan ? "立即操作会取消已有安排。" : "选择本场结束后执行，当前监控保持不变。"}
           </DialogDescription>
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <DialogClose asChild>
               <Button>取消</Button>
             </DialogClose>
+            {switchTarget?.creator.active_session_id && !switchTarget.creator.after_live && (
+              <Button
+                disabled={disabled}
+                onClick={() => {
+                  const { account, creator: owner } = switchTarget;
+                  const scheduledSession = owner.active_session_id;
+                  if (!scheduledSession) return;
+                  setSwitchTarget(null);
+                  change.mutate(() =>
+                    setAfterLive(owner, csrfToken, {
+                      session_id: scheduledSession,
+                      action: account.live_enabled ? "disable" : "switch",
+                      target_id: account.live_enabled ? null : account.id,
+                    }),
+                  );
+                }}
+              >
+                {switchTarget.account.live_enabled ? "本场结束后关闭" : "本场结束后切换"}
+              </Button>
+            )}
             <Button
               variant="danger"
               disabled={disabled}
@@ -303,12 +348,18 @@ function Profile({ id }: { id: string }) {
                 const { session, account, creator: owner } = switchTarget;
                 setSwitchTarget(null);
                 change.mutate(async () => {
-                  await stopRecording(session, csrfToken);
+                  if (session) await stopRecording(session, csrfToken);
                   return selectLive(owner, csrfToken, account.live_enabled ? null : account.id);
                 });
               }}
             >
-              {switchTarget?.account.live_enabled ? "停止录制并关闭" : "停止录制并切换"}
+              {switchTarget?.session
+                ? switchTarget.account.live_enabled
+                  ? "停止录制并关闭"
+                  : "停止录制并切换"
+                : switchTarget?.account.live_enabled
+                  ? "立即关闭"
+                  : "立即切换"}
             </Button>
           </div>
         </DialogContent>
@@ -316,6 +367,37 @@ function Profile({ id }: { id: string }) {
       {change.isPending && recording && <p role="status">正在处理，请等待操作完成。</p>}
       <Failure error={detail.error} reload={reload} />
       <Failure error={change.error} reload={reload} />
+      {plan && (
+        <section
+          aria-label="待执行操作"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-accent-soft px-4 py-3 text-sm"
+        >
+          <div>
+            <p className="font-medium">
+              本场结束后
+              {plan.action === "deactivate"
+                ? "停用博主"
+                : plan.action === "disable"
+                  ? "关闭直播监控"
+                  : "切换直播平台至" + (target ? platform[target.platform] : "原定账号")}
+            </p>
+            <p className="mt-1 text-xs text-secondary">
+              待执行 · 确认下播后自动生效，关闭页面不影响执行。
+            </p>
+          </div>
+          <Button
+            size="compact"
+            disabled={disabled}
+            onClick={() =>
+              change.mutate(() =>
+                setAfterLive(creator, csrfToken, { session_id: plan.session_id, action: "cancel" }),
+              )
+            }
+          >
+            撤销安排
+          </Button>
+        </section>
+      )}
       <section className="space-y-3">
         <PlatformHeading />
         {!accounts.length ? <p className="text-sm text-secondary">尚未绑定平台账号</p> : null}
@@ -385,7 +467,7 @@ function Profile({ id }: { id: string }) {
                   className="inline-flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-md px-2 hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={disabled || (!creator.active && !account.live_enabled)}
                   onClick={() =>
-                    recording
+                    recording || sessionId
                       ? setSwitchTarget({ creator, account, session: recording })
                       : change.mutate(() =>
                           selectLive(creator, csrfToken, account.live_enabled ? null : account.id),

@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.collection.after_live import discard
 from finintel.collection.creator_models import RecordingStop
 from finintel.collection.live_sessions import notify_session
 from finintel.db.models import AuditLog, Creator, LiveSession, RecordingRun
@@ -24,6 +25,8 @@ async def release_monitor(
         query = query.where(LiveSession.account_id == account_id)
     live = await db.scalar(query if preview else query.with_for_update())
     if live is None:
+        if not preview:
+            await discard(db, creator_id, account_id)
         return
     if await db.scalar(
         select(RecordingRun.id).where(
@@ -33,6 +36,7 @@ async def release_monitor(
         raise ValueError("本场正在录制或封存，请刷新并确认停录后重试")
     if preview:
         return
+    await discard(db, creator_id)
     now = datetime.now(UTC)
     live.state = "INTERRUPTED"
     live.platform_state = "UNKNOWN"

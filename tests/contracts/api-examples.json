@@ -1,4 +1,7 @@
 [
+  {"schema":"AfterLive","valid":true,"data":{"session_id":"00000000-0000-4000-8000-000000000001","action":"switch","target_id":"00000000-0000-4000-8000-000000000002"}},
+  {"schema":"AfterLive","valid":false,"data":{"session_id":"00000000-0000-4000-8000-000000000001","action":"switch"}},
+  {"schema":"AfterLive","valid":false,"data":{"session_id":"00000000-0000-4000-8000-000000000001","action":"disable","target_id":"00000000-0000-4000-8000-000000000002"}},
   {"schema":"RecordingStop","valid":true,"data":{"state":"STOPPING"}},
   {"schema":"RecordingStop","valid":true,"data":{"state":"STOPPED"}},
   {"schema":"RecordingStop","valid":false,"data":{"state":"OFFLINE"}},

@@ -1985,6 +1985,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/creators/{creator_id}/after-live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 安排或撤销本场直播结束后的管理操作 */
+        put: operations["setAfterLive"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/creators/{creator_id}/live-platform": {
         parameters: {
             query?: never;
@@ -2189,12 +2206,23 @@ export interface components {
             /** Format: date-time */
             at: string;
         };
+        AfterLive: {
+            /** Format: uuid */
+            session_id: string;
+            /** @enum {string} */
+            action: "disable" | "deactivate" | "switch" | "cancel";
+            /** Format: uuid */
+            target_id?: string | null;
+        };
         Creator: {
             /** Format: uuid */
             id: string;
             name: string;
             /** @default true */
             active: boolean;
+            /** Format: uuid */
+            readonly active_session_id?: string | null;
+            readonly after_live?: components["schemas"]["AfterLive"] | null;
             live_platform: ("bilibili" | "douyin") | null;
             /** Format: date-time */
             created_at: string;
@@ -7861,6 +7889,44 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    setAfterLive: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+                "If-Match": string;
+            };
+            path: {
+                creator_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AfterLive"];
+            };
+        };
+        responses: {
+            /** @description 已保存的博主详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Creator"];
                 };
             };
             400: components["responses"]["HTTP400"];

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.collection.binding import account_view
 from finintel.collection.creator_models import AccountView
 from finintel.collection.rooms import Live
+from finintel.db.base import JsonObject
 from finintel.db.models import (
     AuditLog,
     Creator,
@@ -18,10 +19,11 @@ from finintel.db.models import (
     PlatformAccount,
     RecordingRun,
     ResourceRevision,
+    Setting,
 )
 
 
-def creator_query() -> Select[UUID, str, bool, datetime, str, int]:
+def creator_query() -> Select[UUID, str, bool, datetime, str, int, JsonObject]:
     return (
         select(
             Creator.id,
@@ -30,6 +32,7 @@ def creator_query() -> Select[UUID, str, bool, datetime, str, int]:
             Creator.created_at,
             PlatformAccount.platform.label("live_platform"),
             func.coalesce(ResourceRevision.revision, 0).label("revision"),
+            Setting.value.label("after_live"),
         )
         .outerjoin(
             PlatformAccount,
@@ -42,6 +45,7 @@ def creator_query() -> Select[UUID, str, bool, datetime, str, int]:
                 ResourceRevision.resource_key == cast(Creator.id, Text),
             ),
         )
+        .outerjoin(Setting, Setting.key == "creator.after_live." + cast(Creator.id, Text))
         .where(Creator.archived_at.is_(None))
     )
 

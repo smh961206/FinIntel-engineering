@@ -2080,6 +2080,15 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: passed
+    live_management_p1:
+      status: mock_only
+      scope: ADR-067，本场关场后关闭监控、停用博主或切换平台。每位博主一项，持久化、可查看和撤销。
+      evidence:
+        - bash scripts/test_m101_db.sh 退出 0，临时 PG17 通过 10 项，含重建运行上下文、撤销、过期请求、三种操作及事务回滚。
+        - 前端 pnpm api:check、lint、build 和 pnpm test --maxWorkers=1 退出 0，126 项通过。
+        - validate_runtime_contracts.py、validate_openapi_official.py 及采集模块 Ruff、mypy 退出 0。
+      rollback: 复用现有设置表，无迁移。回退前撤销待执行安排，再恢复原前后端版本。
+      next: 尚未操作真实账号，待授权后验证实际下播与跨重启执行。
     live_management_p0:
       status: mock_only
       scope: M1-01、M1-02，ADR-066。博主停用、归档、直播监控、切换平台、账号归档和换绑按实际录制处理。实时直播会话详情可单独停止本场，保留监控和媒体。无录制的本地跟踪可中断，不生成平台下播事件。
