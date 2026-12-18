@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { ChevronRight, Plus, UsersRound, Search, X, Check, Radio } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { isProblemError } from "../api/client";
 import { PageHeader } from "../components/PageHeader";
 import { createCreator, listCreators, type Account, type Creator } from "../api/creators";
 import { Button } from "../components/ui/button";
@@ -21,6 +22,7 @@ import { cn, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { accountIdentifier, platform, root } from "./creatorConfig";
 import { Avatar, StateBadge, PlatformBadge, Failure } from "./creatorUi";
+import { ReadFailure } from "../components/ReadFailure";
 
 function CreateDialog() {
   const { csrfToken } = useSession();
@@ -356,10 +358,12 @@ export function CreatorDirectory({
         </div>
         {list.isError && !list.isFetchNextPageError && (
           <div className="px-4 pb-4">
-            <Failure
-              error={list.error}
+            <ReadFailure
+              name="博主档案"
+              stale={list.isRefetchError && !(isProblemError(list.error) && list.error.forbidden)}
+              message={isProblemError(list.error) ? list.error.message : undefined}
               retrying={list.isFetching}
-              reload={() => void list.refetch()}
+              retry={() => void list.refetch()}
             />
           </div>
         )}

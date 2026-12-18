@@ -1733,6 +1733,40 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    cross_page_read_feedback:
+      status: mock_only
+      scope: >-
+        2026-12-18，UI-001、UI-030 相关跨页面读取反馈统一。已有缓存的后台刷新异常
+        调整为「待更新 · 上次结果」及轻量重试，首次读取、分页及权限等失败保持明确提示。
+        总览、直播列表/详情、博主列表/详情、任务列表/详情、执行记录和授权面板复用公共读取反馈。
+        授权读取失败不显示缓存为有效授权，主动提交操作错误保持原有上下文。
+      evidence:
+        - apps/web/src/components/ReadFailure.tsx
+        - apps/web/src/components/ReadFailure.test.tsx
+        - apps/web/src/components/states.tsx
+        - apps/web/src/components/PlatformAuthStatus.tsx
+        - apps/web/src/components/DetailNotFound.test.tsx
+        - apps/web/src/pages/OverviewPage.tsx
+        - apps/web/src/pages/LivePage.tsx
+        - apps/web/src/pages/LiveMonitors.tsx
+        - apps/web/src/pages/CreatorDirectory.tsx
+        - apps/web/src/pages/CreatorsPage.tsx
+        - apps/web/src/pages/TaskDetails.tsx
+        - apps/web/src/pages/TasksPage.test.tsx
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/scripts/test_read_feedback.py
+        - docs/design/ui-ux.md
+      checks: >-
+        apps/web 下 pnpm exec prettier --check（变更 TSX）、pnpm lint、
+        pnpm build --outDir /private/tmp/finintel-read-notice.RGnzHH/build、pnpm test --maxWorkers=2 退出 0，
+        18 个文件 201 项通过。最后更新的两处测试单独 ESLint 和 Prettier 通过。
+        backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_read_feedback.py
+        /private/tmp/finintel-read-notice.RGnzHH/build 退出 0，在 390、1440 像素验证任务执行记录、
+        平台授权和博主读取异常及重试，全部业务请求由合成 fixture 拦截。test_read_feedback.py Ruff check/format 通过。
+        同方式运行 test_live_lookup.py 13 个场景、test_overview.py 8 个场景均退出 0。
+      limits: >-
+        未部署本次修订，未做手机真机验收。页面只依据真实读取状态，无新增 API、任务规则或迁移。
+        下一步本机发布后检查持续更新失败的实际表现。构建仍有既有包体积提示。
     interrupted_history_delete:
       status: mock_only
       scope: ADR-070，已停止跟踪与已结束的直播共用删除检查。中断标记仅在本次中断生效，恢复跟踪后可见。实时快照排除中断场次，详情无阻塞时停止轮询。

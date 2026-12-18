@@ -1,6 +1,7 @@
 import { AlertTriangle, Ban, CircleSlash2, Inbox, RefreshCw, Wrench } from "lucide-react";
 
 import { Button } from "./ui/button";
+import { ReadFailure } from "./ReadFailure";
 
 export function EmptyState({
   title,
@@ -63,11 +64,13 @@ export function RefreshWarning({
 }) {
   if (!query.isRefetchError) return null;
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-2 px-4 py-2 text-xs text-warning">
-      刷新失败，当前显示上次读取的{label}
-      <Button size="compact" loading={query.isFetching} onClick={() => void query.refetch()}>
-        重试
-      </Button>
+    <div className="px-4 py-1">
+      <ReadFailure
+        name={label}
+        stale
+        retrying={query.isFetching}
+        retry={() => void query.refetch()}
+      />
     </div>
   );
 }

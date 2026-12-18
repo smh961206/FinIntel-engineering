@@ -160,7 +160,7 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   expect(await screen.findByText("执行记录加载失败")).toBeVisible();
   expect(screen.queryByText("暂无执行记录")).not.toBeInTheDocument();
   failed = false;
-  await user.click(screen.getByRole("button", { name: "重试" }));
+  await user.click(screen.getByRole("button", { name: "重试执行记录" }));
   await user.click(await screen.findByRole("button", { name: "加载更多记录" }));
   await user.click(await screen.findByText(/错误码.*TIMEOUT/));
   expect(screen.getByText("older-id")).toBeVisible();

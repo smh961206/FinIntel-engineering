@@ -35,6 +35,7 @@ import { cn, formatBeijingTime } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { platform, root, roomErrorMessage } from "./creatorConfig";
 import { Avatar, StateBadge, Failure } from "./creatorUi";
+import { ReadFailure } from "../components/ReadFailure";
 import { BindForm, RoomBinding } from "./CreatorBinding";
 import { ManagementAction } from "./CreatorManagement";
 import { CreatorDirectory } from "./CreatorDirectory";
@@ -159,7 +160,12 @@ function Profile({ id }: { id: string }) {
         {detail.isPending ? (
           <DetailSkeleton label="正在读取博主详情" layout="creator" />
         ) : (
-          <Failure error={detail.error} retrying={detail.isFetching} reload={reload} />
+          <ReadFailure
+            name="博主详情"
+            message={isProblemError(detail.error) ? detail.error.message : undefined}
+            retrying={detail.isFetching}
+            retry={reload}
+          />
         )}
       </div>
     );
@@ -378,7 +384,15 @@ function Profile({ id }: { id: string }) {
           </div>
         </DialogContent>
       </Dialog>
-      <Failure error={detail.error} retrying={detail.isFetching} reload={reload} />
+      {detail.isError && (
+        <ReadFailure
+          name="博主详情"
+          stale={!(isProblemError(detail.error) && detail.error.forbidden)}
+          message={isProblemError(detail.error) ? detail.error.message : undefined}
+          retrying={detail.isFetching}
+          retry={reload}
+        />
+      )}
       <Failure error={change.error} retrying={detail.isFetching} reload={reload} />
       {plan && (
         <section

@@ -1,3 +1,4 @@
+import { ReadFailure } from "./ReadFailure";
 import { usePlatformAuthPanel } from "./platformAuthContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, QrCode, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -344,16 +345,11 @@ export function PlatformAuthStatus({
 
             <div className="app-scrollbar min-h-0 flex-1 overflow-y-auto p-5">
               {!serviceReady ? (
-                <div
-                  role="status"
-                  className="flex items-start gap-3 rounded-[8px] border border-border bg-surface-muted p-4 text-sm text-secondary"
-                >
+                <div role="status" className="flex items-start gap-2 py-2 text-xs text-secondary">
                   <Spinner className="mt-0.5 text-accent" />
                   <div>
                     <p className="font-medium text-ink">等待本地服务连接</p>
-                    <p className="mt-1 text-xs">
-                      本地服务恢复健康后才会请求平台授权状态，当前不显示上次缓存作为实时结果。
-                    </p>
+                    <p className="mt-1 text-xs">连接恢复后自动读取授权状态。</p>
                   </div>
                 </div>
               ) : null}
@@ -373,22 +369,12 @@ export function PlatformAuthStatus({
               ) : null}
 
               {failed ? (
-                <div
-                  role="alert"
-                  className="rounded-[8px] border border-danger/30 bg-danger/5 p-4 text-sm text-danger"
-                >
-                  <div>平台授权状态读取失败。</div>
-                  <Button
-                    type="button"
-                    size="compact"
-                    className="mt-3"
-                    loading={credentialsQuery.isFetching}
-                    onClick={() => void credentialsQuery.refetch()}
-                  >
-                    <RefreshCw aria-hidden="true" />
-                    重试
-                  </Button>
-                </div>
+                <ReadFailure
+                  name="平台授权状态"
+                  message="平台授权状态读取失败。"
+                  retrying={credentialsQuery.isFetching}
+                  retry={() => void credentialsQuery.refetch()}
+                />
               ) : null}
 
               {mutation.isError ? (

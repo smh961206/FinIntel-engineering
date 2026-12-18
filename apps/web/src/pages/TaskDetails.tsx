@@ -1,3 +1,4 @@
+import { ReadFailure } from "../components/ReadFailure";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   Bot,
@@ -264,20 +265,16 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
       ) : (
         <>
           {history.isError && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-danger"
-            >
-              {history.isFetchNextPageError ? "更多记录加载失败" : "执行记录加载失败"}
-              <Button
-                size="compact"
-                loading={history.isFetching}
-                onClick={() =>
+            <div className="px-4 py-2">
+              <ReadFailure
+                name={history.isFetchNextPageError ? "更多执行记录" : "执行记录"}
+                stale={history.isRefetchError}
+                message={history.isFetchNextPageError ? "更多记录加载失败" : "执行记录加载失败"}
+                retrying={history.isFetching}
+                retry={() =>
                   void (history.isFetchNextPageError ? history.fetchNextPage() : history.refetch())
                 }
-              >
-                重试
-              </Button>
+              />
             </div>
           )}
           {!history.isError && attempts.length === 0 && (

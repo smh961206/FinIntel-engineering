@@ -7,7 +7,7 @@ import { PageHeader } from "../components/PageHeader";
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { RowSkeletons } from "../components/Loading";
-import { ReadFailure } from "./live/ReadFailure";
+import { ReadFailure } from "../components/ReadFailure";
 import { Avatar, PlatformBadge } from "./creatorUi";
 import { DetailBadge, SessionAvatar } from "./live/SessionInfo";
 import { RecordingNotice } from "./live/RecordingNotice";

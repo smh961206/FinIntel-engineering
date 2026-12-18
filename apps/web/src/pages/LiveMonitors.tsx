@@ -1,4 +1,4 @@
-import { ReadFailure } from "./live/ReadFailure";
+import { ReadFailure } from "../components/ReadFailure";
 import { LiveHint } from "./live/LiveHint";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";

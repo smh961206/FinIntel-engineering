@@ -38,7 +38,7 @@ import { EmptyState } from "../components/states";
 import { Button } from "../components/ui/button";
 
 import { cn } from "../lib/utils";
-import { ReadFailure } from "./live/ReadFailure";
+import { ReadFailure } from "../components/ReadFailure";
 import { CopyValue, ManualCopy } from "../components/CopyValue";
 import { LiveWorkbench } from "./live/LiveWorkbench";
 

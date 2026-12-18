@@ -21,7 +21,7 @@ import { PlaybackGaps } from "./PlaybackGaps";
 import { PlaybackRail } from "./PlaybackRail";
 import { gapDuration, gapLabel, offset as clock } from "./playbackTime";
 import { cn } from "../../lib/utils";
-import { ReadFailure } from "./ReadFailure";
+import { ReadFailure } from "../../components/ReadFailure";
 
 import { recall, remember } from "./preferences";
 
