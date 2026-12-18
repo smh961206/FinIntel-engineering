@@ -260,8 +260,9 @@ class RecorderSupervisor:
         if not self.policy.readrate:
             await process.communicate(source)
             return
-        # 测试回放将合成流切成至多 40 份，按每秒份数供给，不依赖编解码器时钟。
-        chunk = ((len(source) // 188 + 39) // 40) * 188
+        # 测试回放将合成流按 TS 包对齐分块，按每秒份数供给，不依赖编解码器时钟。
+        parts = self.policy.feed_parts
+        chunk = ((len(source) // 188 + parts - 1) // parts) * 188
         stream = process.stdin
         assert stream is not None
         try:
@@ -307,9 +308,14 @@ class RecorderSupervisor:
             stderr=asyncio.subprocess.DEVNULL,
         )
         try:
-            async with asyncio.timeout(
-                None if isinstance(source, TrialStream) and source.continuous else 60
-            ):
+            timeout: float | None = 60
+            if isinstance(source, TrialStream):
+                if source.continuous:
+                    timeout = None
+            elif self.policy.readrate:
+                # 仅按合成供流的最长等待调整超时，保留默认的 60 秒下限。
+                timeout = max(60, 20 + self.policy.feed_parts / self.policy.readrate)
+            async with asyncio.timeout(timeout):
                 await self.store.update(
                     ticket, await asyncio.to_thread(_identity, process.pid, folder.name)
                 )

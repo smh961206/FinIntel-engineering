@@ -23,8 +23,11 @@ class RollingPolicy:
     reserve_bytes: int = 128 * 1024**2
     max_spool_bytes: int = 128 * 1024**2
     readrate: int = 0
+    feed_parts: int = 40
 
     def __post_init__(self) -> None:
+        if type(self.feed_parts) is not int or not 1 <= self.feed_parts <= 3600:
+            raise ValueError("合成流分块数必须在 1 到 3600 之间")
         if self.reserve_bytes < 0 or self.max_spool_bytes <= 0 or not 0 <= self.readrate <= 100:
             raise ValueError("磁盘保护或合成回放参数无效")
 

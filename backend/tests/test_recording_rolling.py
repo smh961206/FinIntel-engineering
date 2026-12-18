@@ -158,3 +158,53 @@ def test_recovery_checks_creator_and_lease() -> None:
             await store.recovery_point(creator, session)
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_exact_free_space_thresholds(tmp_path: Path, delta: int) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    policy = RollingPolicy(reserve_bytes=1024, max_spool_bytes=256)
+    disk = SimpleNamespace(free=1024 + 4 * 256 + delta)
+    with patch("finintel.recording.rolling.shutil.disk_usage", return_value=disk):
+        if delta < 0:
+            with pytest.raises(StoragePressure, match="空间不足"):
+                policy.admit(tmp_path, 256)
+        else:
+            policy.admit(tmp_path, 256)
+        disk.free = 1024 + delta
+        if delta < 0:
+            with pytest.raises(StoragePressure, match="磁盘保护"):
+                policy.check(tmp_path)
+        else:
+            policy.check(tmp_path)
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_spool_limit_is_per_run_and_preserves_files(tmp_path: Path, delta: int) -> None:
+    policy = RollingPolicy(reserve_bytes=0, max_spool_bytes=256)
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "spool-000000.ts").write_bytes(bytes(257))
+    (tmp_path / "video-000000.mkv").write_bytes(bytes(512))
+    (tmp_path / "spool-000000.ts").write_bytes(bytes(128))
+    tail = tmp_path / "spool-000001.ts"
+    tail.write_bytes(bytes(128 + delta))
+    if delta > 0:
+        with pytest.raises(StoragePressure, match="空间不足"):
+            policy.admit(tmp_path, 256 + delta)
+        with pytest.raises(StoragePressure, match="磁盘保护"):
+            policy.check(tmp_path)
+    else:
+        policy.admit(tmp_path, 256 + delta)
+        policy.check(tmp_path)
+    assert tail.read_bytes() == bytes(128 + delta)
+    with pytest.raises(StoragePressure):
+        policy.check(other)
+
+
+@pytest.mark.parametrize("parts", [0, -1, 3601, True])
+def test_synthetic_feed_parts_are_bounded(parts: int) -> None:
+    with pytest.raises(ValueError, match="分块数"):
+        RollingPolicy(feed_parts=parts)
