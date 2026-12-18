@@ -58,6 +58,7 @@ class LivePoll:
         reader: Reader,
         platform: Platform,
         *,
+        background: asyncio.TaskGroup | None = None,
         on_live: Callable[[Account, SessionLease, UUID], Awaitable[None]] | None = None,
     ):
         self.db = db
@@ -65,6 +66,8 @@ class LivePoll:
         self.reader = reader
         self.platform = platform
         self.on_live = on_live
+        self.background = background
+        self.capture: asyncio.Task[None] | None = None
         self.confirmed: dict[UUID, tuple[int, str]] = {}
 
     async def current(self, target: Account) -> None:
@@ -148,10 +151,20 @@ class LivePoll:
             result = Observation()
         session_id = await self.save(a, result, reason, delay, verified=verified, started=started)
         if session_id and self.on_live and verified:
-            try:
-                await self.on_live(a, verified[0], session_id)
-            except Limited as exc:
-                await self.save(a, Observation(), "LIMITED", exc.delay)
+            if self.background:
+                if self.capture is None or self.capture.done():
+                    self.capture = self.background.create_task(
+                        self._capture(a, verified[0], session_id)
+                    )
+            else:
+                await self._capture(a, verified[0], session_id)
+
+    async def _capture(self, a: Account, lease: SessionLease, session_id: UUID) -> None:
+        assert self.on_live
+        try:
+            await self.on_live(a, lease, session_id)
+        except Limited as exc:
+            await self.save(a, Observation(), "LIMITED", exc.delay)
 
     async def save(
         self,

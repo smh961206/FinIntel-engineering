@@ -25,6 +25,7 @@ class MediaPermissionDenied(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class TrialStream:
     chunks: AsyncIterator[bytes]
+    continuous: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +128,11 @@ def _prepare_manifest(
         )
         session, gap = session.media(ticket.run_no, video.start_ms, video.end_ms, precision="PTS")
         if gap:
-            gaps.append(gap)
+            gaps.append(
+                replace(gap, precision="WALL_CLOCK_ESTIMATE")
+                if gap.reason == "CAPTURE_PAUSE"
+                else gap
+            )
     if hashed[: len(index.closed_videos)] != index.closed_videos:
         raise ValueError("已封存录像前缀发生变化")
     digests = [sealed_digest(piece.path) for piece in spools]
@@ -172,7 +177,8 @@ class RecorderSupervisor:
         before_start: Callable[[Ticket], Awaitable[FeedGuard | None]] | None = None,
     ) -> Capture:
         trial = isinstance(source, TrialStream)
-        if trial and (before_start is None or start_ms or resume):
+        continuous = isinstance(source, TrialStream) and source.continuous
+        if trial and (before_start is None or (start_ms and not continuous) or resume):
             raise ValueError("试录必须复核且禁止续录")
         if isinstance(source, bytes) and (
             not source
@@ -303,7 +309,9 @@ class RecorderSupervisor:
             stderr=asyncio.subprocess.DEVNULL,
         )
         try:
-            async with asyncio.timeout(60):
+            async with asyncio.timeout(
+                None if isinstance(source, TrialStream) and source.continuous else 60
+            ):
                 await self.store.update(
                     ticket, await asyncio.to_thread(_identity, process.pid, folder.name)
                 )
@@ -330,7 +338,12 @@ class RecorderSupervisor:
                     clock = asyncio.get_running_loop().time
                     heartbeat = clock() + 5
                     while not worker.done():
-                        await asyncio.wait({worker}, timeout=0.1)
+                        await asyncio.wait(
+                            {worker},
+                            timeout=1
+                            if isinstance(source, TrialStream) and source.continuous
+                            else 0.1,
+                        )
                         if worker.done():
                             break
                         await asyncio.to_thread(self.policy.check, folder)

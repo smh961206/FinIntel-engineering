@@ -21,7 +21,10 @@ from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, V
 from finintel.db.models import (
     Creator,
     LiveSession,
+    MediaSegment,
+    MonitorCursor,
     PlatformAccount,
+    RecordingGap,
     RecordingLease,
     RecordingRun,
 )
@@ -49,7 +52,11 @@ def test_bili_permission_review(tmp_path: Path) -> None:
 
 
 def test_single_bili_trial(tmp_path: Path) -> None:
-    flv = subprocess.run(
+    asyncio.run(_verify(tmp_path.resolve(), _flv(22), trial=True, continuation=_flv(74)))
+
+
+def _flv(seconds: int) -> bytes:
+    return subprocess.run(
         [
             "ffmpeg",
             "-v",
@@ -64,11 +71,10 @@ def test_single_bili_trial(tmp_path: Path) -> None:
             "flv",
             "pipe:1",
         ],
-        input=synthetic(22),
+        input=synthetic(seconds),
         capture_output=True,
         check=True,
     ).stdout
-    asyncio.run(_verify(tmp_path.resolve(), flv, trial=True))
 
 
 def test_guarded_start(tmp_path: Path) -> None:
@@ -95,6 +101,7 @@ async def _verify(
     source: bytes,
     *,
     trial: bool = False,
+    continuation: bytes = b"",
     reviewed: bool = False,
     takeover: bool | None = None,
     pending: str | None = None,
@@ -188,11 +195,18 @@ async def _verify(
         if trial:
 
             async def relay(
-                url: str, _resolver: object, writer: asyncio.StreamWriter, *, room: str
+                url: str,
+                _resolver: object,
+                writer: asyncio.StreamWriter,
+                *,
+                room: str,
+                continuous: bool = False,
             ) -> None:
                 assert url.startswith("https://test.bilivideo.com/test.flv?")
                 assert room == account.room_id
-                writer.write(b"200\n" + source if source else b"403\n")
+                writer.write(
+                    b"200\n" + (continuation if continuous else source) if source else b"403\n"
+                )
                 await writer.drain()
 
             with (
@@ -283,6 +297,71 @@ async def _verify(
                 assert 19000 <= trial_run.process_info["last_end_ms"] <= 20500
                 assert "fixture" not in str(trial_run.process_info)
                 assert (root / trial_run.id.hex / "video-000000.mkv").stat().st_size > 0
+            if continuation:
+                async with database.session_factory.begin() as db:
+                    db.add(
+                        MonitorCursor(
+                            account_id=account.id,
+                            kind="live",
+                            state="LIVE",
+                            cursor_data={"session_id": str(session_id)},
+                            last_success_at=datetime.now(UTC),
+                        )
+                    )
+                    await db.execute(
+                        update(RecordingRun)
+                        .where(RecordingRun.id == trial_run.id)
+                        .values(
+                            ended_at=datetime.now(UTC) - timedelta(seconds=30),
+                            started_at=datetime.now(UTC) - timedelta(seconds=51),
+                        )
+                    )
+                with (
+                    tempfile.TemporaryDirectory() as directory,
+                    patch("finintel.auth.bili_media.relay", side_effect=relay) as more,
+                ):
+                    path = Path(directory) / "c.sock"
+                    async with await serve_media(path, AsyncMock(), session_id, continuous=True):
+                        for _ in range(2):
+                            await BiliTrial(
+                                session_id,
+                                database,
+                                sessions,
+                                adapter.get_room_play_info,
+                                root,
+                                path,
+                                continue_from=trial_run.id,
+                            )(account, trial_lease, session_id)
+                        more.assert_awaited_once()
+                async with database.session() as db:
+                    latest = (
+                        await db.scalars(
+                            select(RecordingRun).where(
+                                RecordingRun.session_id == session_id, RecordingRun.run_no == 3
+                            )
+                        )
+                    ).one()
+                    assert latest.state == "STOPPED"
+                    assert latest.process_info["last_end_ms"] > 120000
+                    assert (
+                        len(
+                            (
+                                await db.scalars(
+                                    select(MediaSegment).where(MediaSegment.run_id == latest.id)
+                                )
+                            ).all()
+                        )
+                        == 2
+                    )
+                    gap = (
+                        await db.scalars(
+                            select(RecordingGap).where(RecordingGap.session_id == session_id)
+                        )
+                    ).first()
+                    assert gap
+                    assert gap.precision == "WALL_CLOCK_ESTIMATE"
+                    assert gap.start_ms == trial_run.process_info["last_end_ms"]
+                    assert gap.end_ms == latest.process_info["start_ms"]
             return
         if during_spawn:
             children: list[asyncio.subprocess.Process] = []

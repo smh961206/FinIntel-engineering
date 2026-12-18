@@ -33,7 +33,14 @@ def media_host(url: str) -> str:
     return parts.netloc
 
 
-async def relay(url: str, resolve: Resolver, client: asyncio.StreamWriter, *, room: str) -> None:
+async def relay(
+    url: str,
+    resolve: Resolver,
+    client: asyncio.StreamWriter,
+    *,
+    room: str,
+    continuous: bool = False,
+) -> None:
     if not decimal_id(room) or len(room) > 32:
         raise ValueError("标准房间号无效")
     host = media_host(url)
@@ -78,7 +85,8 @@ async def relay(url: str, resolve: Resolver, client: asyncio.StreamWriter, *, ro
         while True:
             event = conn.next_event()
             if event is h11.NEED_DATA:
-                chunk = await reader.read(min(65536, LIMIT - size))
+                async with asyncio.timeout(15):
+                    chunk = await reader.read(65536 if continuous else min(65536, LIMIT - size))
                 if not chunk:
                     return
                 size += len(chunk)
@@ -101,24 +109,35 @@ async def relay(url: str, resolve: Resolver, client: asyncio.StreamWriter, *, ro
         writer.close()
 
 
-async def serve_media(path: Path, resolve: Resolver, session: UUID) -> asyncio.Server:
-    used = False
+async def serve_media(
+    path: Path, resolve: Resolver, session: UUID, *, continuous: bool = False
+) -> asyncio.Server:
+    remaining = 4 if continuous else 1
+    busy = False
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        nonlocal used
+        nonlocal remaining, busy
+        claimed = False
         try:
-            async with asyncio.timeout(30):
+            async with asyncio.timeout(5):
                 line = (await reader.readline()).decode("ascii").removesuffix("\n")
                 scope, room, url = line.split(" ", 2)
-                if used or scope != str(session):
+                if busy or not remaining or scope != str(session):
                     return
                 media_host(url)
-                used = True
-                await relay(url, resolve, writer, room=room)
+                claimed = busy = True
+                remaining -= 1
+            if continuous:
+                await relay(url, resolve, writer, room=room, continuous=True)
+            else:
+                async with asyncio.timeout(30):
+                    await relay(url, resolve, writer, room=room)
         except (OSError, ValueError, h11.ProtocolError) as exc:
             logging.getLogger(__name__).warning("B站出口停止 %s", type(exc).__name__)
             return
         finally:
+            if claimed:
+                busy = False
             writer.close()
 
     server = await asyncio.start_unix_server(handle, path=path, limit=9000, start_serving=False)

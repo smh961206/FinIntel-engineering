@@ -417,7 +417,12 @@ async def main() -> None:
         await stack.enter_async_context(await serve_scan(SOCKET.with_name("scan.sock"), resolve))
         if scope := os.getenv("BILI_TRIAL_SESSION"):
             await stack.enter_async_context(
-                await serve_media(SOCKET.with_name("bili.sock"), resolve, UUID(scope))
+                await serve_media(
+                    SOCKET.with_name("bili.sock"),
+                    resolve,
+                    UUID(scope),
+                    continuous=bool(os.getenv("BILI_CONTINUE_FROM")),
+                )
             )
         server = await stack.enter_async_context(await serve())
         await server.serve_forever()

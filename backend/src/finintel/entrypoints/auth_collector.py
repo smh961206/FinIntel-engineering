@@ -85,6 +85,9 @@ async def authorization_service(
                                             adapter.play_status,
                                             runtime.settings.deployment.media_dir,
                                             intercept.with_name("bili.sock"),
+                                            continue_from=UUID(prior)
+                                            if (prior := os.getenv("BILI_CONTINUE_FROM"))
+                                            else None,
                                             reviewed_run=UUID(reviewed)
                                             if (reviewed := os.getenv("BILI_REVIEWED_RUN"))
                                             else None,
@@ -98,6 +101,7 @@ async def authorization_service(
                                         adapter,
                                         platform,
                                         on_live=trial,
+                                        background=group if trial and trial.continue_from else None,
                                     )
                                     workers.append(group.create_task(poller.run()))
                             try:

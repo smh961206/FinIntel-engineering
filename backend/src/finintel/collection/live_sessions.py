@@ -92,6 +92,19 @@ async def observe_session(
     single = result.provider_room_id
     if live:
         if (
+            live.account_id == account.id
+            and prior.get("session_id") == str(live.id)
+            and await db.scalar(
+                select(RecordingRun.id).where(
+                    RecordingRun.session_id == live.id,
+                    RecordingRun.ended_at.is_(None),
+                    RecordingRun.process_info["continued_from"].astext.is_not(None),
+                )
+            )
+        ):
+            # 保留游标归属，录制协程观察到下播后先封存，下一轮再处理会话。
+            return {"session_id": str(live.id)}
+        if (
             live.account_id != account.id
             or prior.get("session_id") != str(live.id)
             or live.state == "FINALIZING"

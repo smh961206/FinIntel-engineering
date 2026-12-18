@@ -3,21 +3,25 @@
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
+from sqlalchemy import select
+
 from finintel.auth.bili_media import MEDIA_DENIED, MEDIA_OK, media_host
-from finintel.auth.platform_sessions import PlatformSessions, SessionLease
+from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
 from finintel.auth.poll_errors import Limited
 from finintel.collection.rooms import Observation
-from finintel.db.models import PlatformAccount
+from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
 
 from .bili import BiliBinding, BiliPoll, _parse
 from .candidates import _entries, _expiry
 from .lease import PgLeaseStore, Ticket
 from .preflight import PreflightBlocked, _require_current, _target
+from .rolling import RollingPolicy
 from .session import Session
 from .supervisor import FeedGuard, MediaPermissionDenied, RecorderSupervisor, TrialStream
 
@@ -45,14 +49,17 @@ def signed_flv(payload: dict[str, object], mid: str, room: str) -> str:
     raise PreflightBlocked("FLV_UNAVAILABLE")
 
 
-async def flv_chunks(reader: asyncio.StreamReader, guard: FeedGuard) -> AsyncIterator[bytes]:
+async def flv_chunks(
+    reader: asyncio.StreamReader, guard: FeedGuard, *, continuous: bool = False
+) -> AsyncIterator[bytes]:
     """只传完整标签，不按字节截断帧。拒绝加密、超大或格式异常的标签。"""
     yield HEADER
     first = None
     loop = asyncio.get_running_loop()
     check = loop.time() + 2
     while True:
-        tag = await reader.readexactly(11)
+        async with asyncio.timeout(18):
+            tag = await reader.readexactly(11)
         size = int.from_bytes(tag[1:4])
         if tag[0] not in (8, 9, 18) or size > 4 * 1024**2 or tag[8:] != bytes(3):
             raise ValueError("FLV 标签无效")
@@ -60,9 +67,10 @@ async def flv_chunks(reader: asyncio.StreamReader, guard: FeedGuard) -> AsyncIte
         if tag[0] != 18:
             if first is None:
                 first = stamp
-            if stamp - first >= 20000:
+            if not continuous and stamp - first >= 20000:
                 return
-        payload = await reader.readexactly(size + 4)
+        async with asyncio.timeout(18):
+            payload = await reader.readexactly(size + 4)
         if int.from_bytes(payload[-4:]) != size + 11:
             raise ValueError("FLV 长度无效")
         if loop.time() >= check:
@@ -81,10 +89,13 @@ class BiliTrial:
         root: Path,
         socket: Path,
         *,
+        continue_from: UUID | None = None,
         reviewed_run: UUID | None = None,
         rejected_preflight: UUID | None = None,
     ):
         self.scope = scope
+        self.continue_from = continue_from
+        self.restarts = 0
         self.reviewed_run = reviewed_run
         self.rejected_preflight = rejected_preflight
         self.db = db
@@ -112,6 +123,8 @@ class BiliTrial:
             binding=BiliBinding(a.id, a.creator_id, a.external_uid, room, a.room_binding_revision),
             lease=lease,
         )
+        continuous = self.continue_from is not None
+        disconnected = False
         writer: asyncio.StreamWriter | None = None
         reader: asyncio.StreamReader
         ticket: Ticket
@@ -121,6 +134,30 @@ class BiliTrial:
             await _target(self.db, ticket, previous, final=True, feeding=True)
             if not self.sessions.current(lease, record):
                 raise PreflightBlocked("LEASE_STALE")
+
+        async def ongoing() -> None:
+            nonlocal previous
+            # 仅续期同一份授权，重新扫码或更换账号均终止。
+            current = await self.sessions.acquire("bilibili")
+            if current.credential_id != lease.credential_id or current.digest != lease.digest:
+                raise PreflightBlocked("LEASE_STALE")
+            previous = replace(previous, lease=current)
+            await _target(self.db, ticket, previous, feeding=True)
+            async with self.db.session() as db:
+                cursor = await db.scalar(
+                    select(MonitorCursor).where(
+                        MonitorCursor.account_id == a.id, MonitorCursor.kind == "live"
+                    )
+                )
+                if (
+                    not cursor
+                    or cursor.cursor_data.get("session_id") != str(session_id)
+                    or cursor.state == "OFFLINE"
+                    or cursor.cursor_data.get("reason") in ("AUTH", "BINDING", "VERIFY", "PAUSED")
+                    or not cursor.last_success_at
+                    or datetime.now(UTC) - cursor.last_success_at > timedelta(seconds=75)
+                ):
+                    raise PreflightBlocked("STATUS_UNAVAILABLE")
 
         async def prepare(active: Ticket) -> FeedGuard:
             nonlocal writer, reader, ticket
@@ -148,24 +185,52 @@ class BiliTrial:
                 return guard
 
         async def chunks() -> AsyncIterator[bytes]:
-            async with asyncio.timeout(25):
-                async for piece in flv_chunks(reader, guard):
-                    yield piece
+            nonlocal disconnected
+            try:
+                async with asyncio.timeout(None if continuous else 25):
+                    async for piece in flv_chunks(
+                        reader, ongoing if continuous else guard, continuous=continuous
+                    ):
+                        yield piece
+            except (asyncio.IncompleteReadError, ConnectionError, TimeoutError):
+                if not continuous:
+                    raise
+                disconnected = True
+            except (SessionBlocked, PreflightBlocked):
+                if not continuous:
+                    raise
+            finally:
+                if writer:
+                    writer.close()
 
         store = PgLeaseStore(
-            self.db, rejected_preflight=self.rejected_preflight, reviewed_run=self.reviewed_run
+            self.db,
+            rejected_preflight=self.rejected_preflight,
+            reviewed_run=self.reviewed_run,
+            continue_from=self.continue_from,
         )
         log = logging.getLogger(__name__)
         try:
-            async with asyncio.timeout(55):
-                result = await RecorderSupervisor(self.root, store).capture(
-                    Session(session_id, now),
+            session = Session(session_id, now)
+            start = 0
+            policy = None
+            if continuous:
+                prior_end, start = await store.continuation(session_id)
+                session = replace(session, last_end_ms=prior_end, gap_reason="CAPTURE_PAUSE")
+                policy = RollingPolicy(reserve_bytes=5 * 1024**3, max_spool_bytes=8 * 1024**3)
+            async with asyncio.timeout(None if continuous else 55):
+                result = await RecorderSupervisor(self.root, store, rolling=policy).capture(
+                    session,
                     a.creator_id,
-                    TrialStream(chunks()),
-                    start_ms=0,
+                    TrialStream(chunks(), continuous=continuous),
+                    start_ms=start,
                     before_start=prepare,
                 )
             log.warning("B站试录已封存 segments=%d", len(result.videos))
+            if continuous and disconnected and self.restarts < 3:
+                self.restarts += 1
+                self.continue_from = result.run_id
+                self.used = False
         except Limited:
             raise
         except PreflightBlocked as exc:

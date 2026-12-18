@@ -1,0 +1,27 @@
+# M1-02 B 站同场持续录制
+
+2026-12-18，用户授权原 B 站房间持续真实录至本场下播，零付费，不延续到下一场。依据 [ADR-065](../../adr/ADR-065.md) 和 ADR-016、026、032、064。
+
+## 403 复核
+
+本地 DouyinLiveRecorder 的 f731dd2 版本采用 MIT 许可，本次仅阅读对照，没有引入代码或依赖。
+
+- main.py 第 900 行附近将配置的 B 站 Cookie 交给房间和播放信息查询。src/stream.py 的 get_bilibili_stream_url 将 Cookie 透传给 src/spider.py 的 get_bilibili_stream_data。后者在有 Cookie 时用于播放 API。
+- main.py 的 get_record_headers 没有 B 站专用 Cookie 配置。FFmpeg 录制路径另设 User-Agent。未读取任何实际 Cookie、配置文件或签名 URL。
+- FinIntel 在 auth/browser.py 的 play_status 恢复授权 BrowserContext 查询播放信息。auth/bili_media.py 直接请求官方签名媒体地址，只使用已核验房间来源、Origin、客户端标识及必要协议头，不转发平台登录凭证。旧请求的 403 发生在 CDN。复核同时更新了播放信息和媒体请求头，无法单独确定哪个因素导致差异。两次成功连接都没有给 CDN 增加 Cookie。
+
+## 运行边界
+
+仅在本机原演示环境的 Collector 和授权出口叠加本场配置。校验指定的已封存运行归属、最后登记偏移、会话、账号、房间和凭证。与上次停录之间的间隔标记为 WALL_CLOCK_ESTIMATE。旧录像和失败记录不覆盖。
+
+单上游，FFmpeg 约 60 秒切 MKV、约 6 秒切 TS，按关键帧和实际 PTS 确定边界。录制协程独立于轮询。每约 2 秒复核授权与目标，约 5 秒续录制租约。已完成媒体后发生断流，仅在后续同场 LIVE 下允许最多 3 次重连。遇 403 停止并提示权限核查。预留 5 GiB 磁盘空间，每次运行的 TS 上限 8 GiB。停止进流后再进行封存。工作台的已登记录像时长和可回放区间不包含当前尚未完成的运行。
+
+无数据库迁移。不要在运行中重建 Collector 或授权出口，避免截断未封存尾片。停止后移除本场覆盖配置并恢复普通监控，保留媒体、清单、时间空档和审计记录。未做平台下播、主动撤权或断网故障注入。
+
+## 验证
+
+- 变更文件包括 auth/bili_media.py、auth/gateway.py、collection/live_poll.py、collection/live_sessions.py、entrypoints/auth_collector.py、recording/bili_trial.py、recording/lease.py、recording/supervisor.py 和 tests/integration/test_bili_start.py。
+- 基于 e78da62 和本轮文件的独立快照。临时 PG17 运行 `bash scripts/test_m1_pipeline.sh` 退出 0，64 项通过。先试录 20 秒后续录 74 秒合成 FLV，验证两段录像、停录时间空档与重复启动拒绝。
+- `UV_OFFLINE=1 npm_config_offline=true VITEST_MAX_WORKERS=3 make check` 首轮后端 374 项通过、111 项跳过，前端 116 项通过。设计检查因 ADR-065 状态行格式退出 1，已修正。
+- 本机原演示环境以 data/releases/bili-continuous/collector.yaml 和 current.yaml 固定后端版本及作用范围。第 4 次运行在 40 秒和 129 秒时均为 RECORDING，数据库受租约保护的进度从 30066 ms 增至 120066 ms。后者已有 3 个 MKV、22 个 TS、4 个进度清单。首个关闭的 MKV 用 ffprobe 检查得 60.066 秒、H.264 1280×720、AAC 48 kHz，ffmpeg -xerror 全部解码退出 0。7 个服务健康，付费开关关闭。未确认本场下播或最终封存。
+- 在 72e6082 加本轮文件的独立快照重跑上述 make check，退出 0。后端 374 项通过、111 项跳过，前端 118 项通过，构建、类型、设计、契约检查均通过。运行第 172 秒时，前两段的 CSV 范围依次为 0～60.066 秒、60.066～120.066 秒。

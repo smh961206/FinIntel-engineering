@@ -166,11 +166,44 @@ class PgLeaseStore:
         *,
         rejected_preflight: UUID | None = None,
         reviewed_run: UUID | None = None,
+        continue_from: UUID | None = None,
     ) -> None:
         self.rejected_preflight = rejected_preflight
+        self.continue_from = continue_from
         self.reviewed_run = reviewed_run
         self.database = database
         self.ttl = timedelta(seconds=30)
+
+    async def _continued_end(self, db: AsyncSession, session_id: UUID) -> tuple[int, datetime]:
+        prior = await db.scalar(
+            select(RecordingRun)
+            .where(RecordingRun.session_id == session_id)
+            .order_by(RecordingRun.run_no.desc())
+            .limit(1)
+        )
+        if (
+            not prior
+            or prior.id != self.continue_from
+            or prior.state != "STOPPED"
+            or not prior.ended_at
+            or prior.process_info.get("synthetic") is not False
+            or prior.process_info.get("manifest") != "manifest.json"
+        ):
+            raise LeaseConflict("必须从本场最近的真实封存运行继续")
+        end = await db.scalar(
+            select(func.max(MediaSegment.end_ms)).where(
+                MediaSegment.run_id == prior.id, MediaSegment.track == "video"
+            )
+        )
+        if not end or end != prior.process_info.get("last_end_ms"):
+            raise LeaseConflict("录像登记终点不一致")
+        return end, prior.ended_at
+
+    async def continuation(self, session_id: UUID) -> tuple[int, int]:
+        async with self.database.session() as db:
+            end, ended = await self._continued_end(db, session_id)
+            now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+            return end, end + max(0, (now - ended) // timedelta(milliseconds=1))
 
     async def recovery_point(self, creator_id: UUID, session_id: UUID) -> int | None:
         """只读合成场次的最后可恢复偏移。接管时仍须重新检查文件锁、租约和起点。"""
@@ -229,7 +262,18 @@ class PgLeaseStore:
                 .limit(1)
             ):
                 raise LeaseConflict("旧录制尚未对账")
-            previous = await _sealed_end(db, session_id)
+            previous: int | None
+            if self.continue_from:
+                if (
+                    self.reviewed_run
+                    or self.rejected_preflight
+                    or info.get("synthetic") is not False
+                ):
+                    raise LeaseConflict("持续录制授权冲突")
+                previous, _ = await self._continued_end(db, session_id)
+                info = {**info, "continued_from": str(self.continue_from)}
+            else:
+                previous = await _sealed_end(db, session_id)
             claimed = info.get("previous_end_ms")
             start = info.get("start_ms")
             if claimed != previous or (claimed is not None and type(claimed) is not int):
@@ -262,7 +306,7 @@ class PgLeaseStore:
                 ):
                     raise LeaseConflict("复核授权不适用或已使用")
                 info = {**info, "reviewed_run": str(denied.id)}
-            elif trial and number:
+            elif trial and number and not self.continue_from:
                 # 仅允许显式核对过、从未交付媒体请求的首次预检失败。禁止自动重试。
                 rejected = (
                     await db.get(RecordingRun, self.rejected_preflight)
