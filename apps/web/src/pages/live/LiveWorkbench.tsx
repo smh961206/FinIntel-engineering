@@ -323,10 +323,19 @@ export function LiveWorkbench({
     !lines.length &&
     !topics.length &&
     current?.missing_ranges.length === 0 &&
+    !playback?.live &&
     playback?.items.length === 0
   ) {
     return (
       <div className="surface-panel">
+        <Playback
+          playback={playback}
+          timeline={timeline}
+          start={null}
+          onReview={pause}
+          onLive={follow}
+          recording={session.recording_state === "RECORDING"}
+        />
         <EmptyState
           title="暂无可回看的内容"
           description="本场还没有已封存的录像、逐字稿或主题时间轴。"
@@ -344,13 +353,16 @@ export function LiveWorkbench({
           </span>
         </div>
       )}
-      {playback && playback.items.length > 0 && (
+      {playback && (
         <div ref={player} className="scroll-my-3">
           <Playback
             key={request.revision}
             playback={playback}
+            timeline={timeline}
             start={request.ms}
             onReview={pause}
+            onLive={follow}
+            recording={session.recording_state === "RECORDING"}
           />
         </div>
       )}
@@ -571,7 +583,7 @@ export function LiveWorkbench({
                 )}
               >
                 <p className="mb-1 text-xs tabular-nums text-secondary">
-                  {playback?.items.length ? (
+                  {playback?.items.length || playback?.live ? (
                     <button
                       type="button"
                       className="inline-flex items-center gap-1.5 text-accent hover:underline"
@@ -690,7 +702,7 @@ export function LiveWorkbench({
             <p className="text-secondary">录像索引不可用，仅支持文字定位。</p>
           ) : !playback.items.some((item) => item.kind !== "VIDEO") ? (
             <p className="text-secondary">
-              {playback.items.length ? "未标记录像缺口" : "暂无已封存录像"}
+              {playback.items.length || playback.live ? "未标记录像缺口" : "暂无已封存录像"}
             </p>
           ) : (
             <div className="max-h-60 space-y-2 overflow-y-auto">

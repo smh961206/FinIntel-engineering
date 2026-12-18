@@ -1610,6 +1610,53 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /live-sessions/{session_id}/hls/{run_id}/index.m3u8:
+    get:
+      operationId: readLivePlaylist
+      tags: [live]
+      summary: 读取当前录制已封存的直播播放资源
+      parameters:
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: run_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: 仅当前会话和有效录制租约可访问
+          content:
+            application/vnd.apple.mpegurl:
+              schema: {type: string, format: binary}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '404': {$ref: '#/components/responses/HTTP404'}
+        '409': {$ref: '#/components/responses/HTTP409'}
+        '412': {$ref: '#/components/responses/HTTP412'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
+  /live-sessions/{session_id}/hls/{run_id}/{sequence}.ts:
+    get:
+      operationId: readLivePart
+      tags: [live]
+      summary: 读取当前录制已封存的直播播放资源
+      parameters:
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: run_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: sequence, in: path, required: true, schema: {type: integer, minimum: 0}}
+      responses:
+        '200':
+          description: 仅当前会话和有效录制租约可访问
+          content:
+            video/mp2t:
+              schema: {type: string, format: binary}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '404': {$ref: '#/components/responses/HTTP404'}
+        '409': {$ref: '#/components/responses/HTTP409'}
+        '412': {$ref: '#/components/responses/HTTP412'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
   /live-sessions/{session_id}/playback/{segment_id}:
     get:
       operationId: readLiveClip
@@ -7733,11 +7780,23 @@ components:
       required:
       - decision
       - reason
+    LiveWindow:
+      type: object
+      additionalProperties: false
+      required: [run_id, start_ms, end_ms]
+      properties:
+        run_id: {type: string, format: uuid}
+        start_ms: {type: integer, minimum: 0}
+        end_ms: {type: integer, minimum: 1}
     LivePlayback:
       type: object
       additionalProperties: false
       required: [session_id, items]
       properties:
+        live:
+          anyOf:
+          - {$ref: '#/components/schemas/LiveWindow'}
+          - {type: 'null'}
         session_id: {type: string, format: uuid}
         items:
           type: array

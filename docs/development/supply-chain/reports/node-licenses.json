@@ -184,6 +184,25 @@
       ]
     },
     {
+      "author": "zheng qian",
+      "description": "HTML5 FLV Player",
+      "homepage": "https://github.com/Bilibili/flv.js#readme",
+      "license": "Apache-2.0",
+      "name": "flv.js",
+      "versions": [
+        "1.6.2"
+      ]
+    },
+    {
+      "description": "JavaScript HLS client using MediaSourceExtension",
+      "homepage": "https://github.com/video-dev/hls.js",
+      "license": "Apache-2.0",
+      "name": "hls.js",
+      "versions": [
+        "1.7.5"
+      ]
+    },
+    {
       "author": "Microsoft Corp.",
       "description": "TypeScript is a language for application scale JavaScript development",
       "homepage": "https://www.typescriptlang.org/",
@@ -1982,6 +2001,16 @@
       ]
     },
     {
+      "author": "Yehuda Katz, Tom Dale, Stefan Penner and contributors",
+      "description": "A lightweight library that provides tools for organizing asynchronous code",
+      "homepage": "https://github.com/stefanpenner/es6-promise",
+      "license": "MIT",
+      "name": "es6-promise",
+      "versions": [
+        "4.2.8"
+      ]
+    },
+    {
       "author": "Luke Edwards",
       "description": "A tiny (183B to 210B) and fast utility to ascend parent directories",
       "homepage": "https://github.com/lukeed/escalade#readme",
@@ -3209,6 +3238,16 @@
       "name": "w3c-xmlserializer",
       "versions": [
         "6.0.0"
+      ]
+    },
+    {
+      "author": "Boris Sirota",
+      "description": "launch a web worker at runtime that can require() in the browser with webpack",
+      "homepage": "https://github.com/borisirota/webworkify-webpack",
+      "license": "MIT",
+      "name": "webworkify-webpack",
+      "versions": [
+        "2.1.5"
       ]
     },
     {

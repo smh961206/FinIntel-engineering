@@ -32,3 +32,8 @@ FinIntel downloads these weights only for isolated POC-06 CPU evaluation. The we
 not committed to Git and no upstream source code is copied. Exact runs pin the revision
 and verify the file hashes recorded in
 `docs/development/poc/POC-06/evidence/poc-v1/environment.json`.
+
+## 直播详情播放器
+
+- [Bilibili flv.js 1.6.2](https://github.com/bilibili/flv.js/tree/42343088f22619cf014a057b3878fe3d320016a6)，提交 `42343088f22619cf014a057b3878fe3d320016a6`，Copyright (C) 2016 Bilibili。使用 npm 发行文件 `dist/flv.js` 的 NativePlayer 播放 MP4，保留原实现。[Apache-2.0 许可证](licenses/flv.js-Apache-2.0.txt)。
+- [hls.js 1.7.5](https://github.com/video-dev/hls.js/tree/b6ecd9bc340d1f16d86aa284918e1509f4e69e58)，提交 `b6ecd9bc340d1f16d86aa284918e1509f4e69e58`，Copyright (c) 2017 Dailymotion。使用 npm 发行文件 `dist/hls.mjs` 播放本地 HLS，保留原实现。[Apache-2.0 许可证](licenses/hls.js-Apache-2.0.txt)。

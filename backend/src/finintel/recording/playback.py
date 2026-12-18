@@ -31,6 +31,7 @@ from finintel.db.models import (
 from finintel.db.session import Database
 
 from .diagnostics import _folder
+from .live_hls import LiveWindow, mount_hls, snapshot
 
 LIMIT = 64 * 1024**2
 MAX_SPANS = 8192
@@ -48,6 +49,7 @@ class PlaybackSpan(BaseModel):
 class LivePlayback(BaseModel):
     session_id: UUID
     items: list[PlaybackSpan]
+    live: LiveWindow | None = None
 
 
 def _videos(
@@ -149,12 +151,28 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
             )
             for g in gaps
         )
+        active = await snapshot(db, session_id)
     spans.sort(key=lambda span: span.start_ms)
     if len(spans) > MAX_SPANS or any(
         a.end_ms is None or a.end_ms > b.start_ms for a, b in pairwise(spans)
     ):
         raise HTTPException(409, "录像范围冲突或超过回放上限")
-    return LivePlayback(session_id=session_id, items=spans)
+    window = active.window if active else None
+    if window and spans:
+        end = spans[-1].end_ms
+        if end is None or end > window.start_ms:
+            window = None
+        elif end < window.start_ms:
+            spans.append(
+                PlaybackSpan(
+                    kind="GAP",
+                    segment_id=None,
+                    start_ms=end,
+                    end_ms=window.start_ms,
+                    gap_cause="UNKNOWN",
+                )
+            )
+    return LivePlayback(session_id=session_id, items=spans, live=window)
 
 
 def _derive(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> None:
@@ -216,6 +234,7 @@ def build_playback_router(
     database: Database, require_session: Callable[..., Awaitable[Any]], root: Path
 ) -> APIRouter:
     router = APIRouter(tags=["live"], dependencies=[Depends(require_session)])
+    mount_hls(router, database, root)
     slots = asyncio.Semaphore(2)
 
     @router.get("/live-sessions/{session_id}/playback", operation_id="getLivePlayback")

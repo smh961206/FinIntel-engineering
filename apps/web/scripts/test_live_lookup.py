@@ -195,7 +195,6 @@ def verify(
     context.route("**/*", intercept)
     page.goto(f"{ORIGIN}/live/{key(1)}")
     if clip:
-        activate(page.get_by_role("button", name="媒体回放", exact=False))
         video = page.get_by_label("录像播放器")
         video.evaluate("v => v.play()")
         page.wait_for_function(

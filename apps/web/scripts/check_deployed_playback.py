@@ -125,7 +125,6 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> int:
         lambda res: statuses.append(res.status) if res.url == clip_url else None,
     )
     page.goto(f"{ORIGIN}/live/{sid}", wait_until="domcontentloaded")
-    page.get_by_role("button", name="媒体回放", exact=False).click()
     player = page.get_by_label("录像播放器")
     if spans[0] != hits[0]:
         page.get_by_role("slider").fill(str(video["start_ms"]))

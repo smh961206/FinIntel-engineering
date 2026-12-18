@@ -1,0 +1,174 @@
+"""只读当前租约发布的滚动快照。播放器不能访问目录、未完成尾片或平台地址。"""
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import stat
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import Text, cast, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.db.models import LiveSession, RecordingLease, RecordingRun
+from finintel.db.session import Database
+from finintel.history import visible
+
+from .diagnostics import _folder
+
+_HEADERS = {"Cache-Control": "private, no-store"}
+_PART_LIMIT = 32 * 1024**2
+
+
+class LiveWindow(BaseModel):
+    run_id: UUID
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    window: LiveWindow
+    session_id: UUID
+    fence: int
+    filename: str
+    digest: str
+
+
+async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
+    run = await db.scalar(
+        select(RecordingRun)
+        .join(LiveSession, LiveSession.id == RecordingRun.session_id)
+        .join(RecordingLease, RecordingLease.session_id == RecordingRun.session_id)
+        .where(
+            LiveSession.id == session_id,
+            visible("live", LiveSession.id),
+            LiveSession.state == "ACTIVE",
+            LiveSession.platform_state == "LIVE",
+            RecordingRun.state == "RECORDING",
+            RecordingRun.ended_at.is_(None),
+            RecordingLease.owner_id == cast(RecordingRun.id, Text),
+            RecordingLease.fence == RecordingRun.fence,
+            RecordingLease.expires_at > func.clock_timestamp(),
+            RecordingLease.heartbeat_at > func.clock_timestamp() - timedelta(seconds=15),
+        )
+    )
+    if not run:
+        return None
+    info = run.process_info
+    origin, end = info.get("start_ms"), info.get("last_end_ms")
+    name, digest = info.get("manifest"), info.get("manifest_sha256")
+    if (
+        type(origin) is not int
+        or type(end) is not int
+        or not 0 <= origin < end
+        or not isinstance(name, str)
+        or not re.fullmatch(r"rolling-[0-9]{6}\.json", name)
+        or not isinstance(digest, str)
+        or not re.fullmatch(r"[0-9a-f]{64}", digest)
+    ):
+        return None
+    return Snapshot(
+        LiveWindow(run_id=run.id, start_ms=origin, end_ms=end), session_id, run.fence, name, digest
+    )
+
+
+def _read(directory: int, name: str, limit: int, digest: str) -> bytes:
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(fd, "rb") as stream:
+        meta = os.fstat(fd)
+        if not stat.S_ISREG(meta.st_mode) or not 0 < meta.st_size <= limit:
+            raise ValueError("无效分片")
+        data = stream.read(meta.st_size)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("摘要不符")
+    return data
+
+
+def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
+    window = snap.window
+    with _folder(root / window.run_id.hex) as directory:
+        data = json.loads(_read(directory, snap.filename, 4 * 1024**2, snap.digest))
+        if (data["session"], data["run"], data["fence"]) != (
+            str(snap.session_id),
+            str(window.run_id),
+            snap.fence,
+        ):
+            raise ValueError("清单归属错误")
+        rows, digests = data["segments"], data["spool_sha256"]
+        if not rows or len(rows) != len(digests) or len(rows) != int(snap.filename[8:14]) * 5:
+            raise ValueError("清单不完整")
+        previous = window.start_ms
+        lines = []
+        for index, (name, left, right, size) in enumerate(rows):
+            if (
+                name != f"spool-{index:06d}.ts"
+                or type(left) is not int
+                or type(right) is not int
+                or left != previous
+                or not 0 < right - left <= 12000
+                or type(size) is not int
+                or not 0 < size <= _PART_LIMIT
+            ):
+                raise ValueError("分片位置异常")
+            lines.append(f"#EXTINF:{(right - left) / 1000:.3f},\n{index}.ts\n")
+            previous = right
+        if previous != window.end_ms:
+            raise ValueError("清单范围不符")
+        if sequence is not None:
+            if not 0 <= sequence < len(rows):
+                raise HTTPException(404, "该片尚不可用")
+            name, _, _, size = rows[sequence]
+            part = _read(directory, name, size, digests[sequence])
+            if len(part) != size:
+                raise ValueError("分片长度异常")
+            return part
+    # EVENT 保留当前运行全部时间映射。固定目标时长避免刷新时改变播放时基。
+    return (
+        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:12\n"
+        "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n" + "".join(lines)
+    ).encode()
+
+
+def mount_hls(router: APIRouter, database: Database, root: Path) -> None:
+    slots = asyncio.Semaphore(4)
+
+    async def serve(session_id: UUID, run_id: UUID, sequence: int | None) -> Response:
+        async with database.session() as db:
+            snap = await snapshot(db, session_id)
+        if not snap or snap.window.run_id != run_id:
+            raise HTTPException(404, "本次直播源已结束或尚未就绪")
+        if slots.locked():
+            raise HTTPException(429, "直播播放繁忙")
+        try:
+            async with slots:
+                body = await asyncio.to_thread(render, root, snap, sequence)
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            raise HTTPException(503, "直播分片尚不可用或校验失败") from None
+        return Response(
+            body,
+            media_type="video/mp2t" if sequence is not None else "application/vnd.apple.mpegurl",
+            headers=_HEADERS,
+        )
+
+    @router.get(
+        "/live-sessions/{session_id}/hls/{run_id}/index.m3u8",
+        operation_id="readLivePlaylist",
+        response_class=Response,
+    )
+    async def playlist(session_id: UUID, run_id: UUID) -> Response:
+        return await serve(session_id, run_id, None)
+
+    @router.get(
+        "/live-sessions/{session_id}/hls/{run_id}/{sequence}.ts",
+        operation_id="readLivePart",
+        response_class=Response,
+    )
+    async def part(session_id: UUID, run_id: UUID, sequence: int) -> Response:
+        return await serve(session_id, run_id, sequence)

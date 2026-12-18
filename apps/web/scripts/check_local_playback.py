@@ -162,7 +162,6 @@ async def verify(
 
     await context.route("**/*", intercept)
     await page.goto(f"{ORIGIN}/live/{session}")
-    await page.get_by_role("button", name="媒体回放", exact=False).click()
     video = page.get_by_label("录像播放器")
 
     async def playing(segment: UUID | None) -> None:

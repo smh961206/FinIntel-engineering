@@ -3969,6 +3969,15 @@ tasks:
       deployment: 本机 8080 已部署 f5903c3。隔离快照 pnpm build、pnpm test 退出 0，136 项通过。API 仅切换至 data/releases/f5903c3/backend/src 只读挂载，容器源码哈希一致，session 返回 200，七服务健康，采集容器启动时间未变。/live、index-xbf6tn-t.js、index-DiVMq5qr.css 与快照构建逐字节一致。node /private/tmp/finintel-avatar.tpi0X2/deployed.cjs 退出 0，使用已部署静态资源和模拟 API 验证五种宽度。
       rollback: 无数据库迁移。前端恢复 /private/tmp/finintel-avatar.tpi0X2/previous.html 至 apps/web/dist/index.html。API 沿用原配置，去掉 data/releases/f5903c3/api.yaml 覆盖后仅重建 api，恢复 169c577 只读挂载。
       next: 可继续离线检查多场次分页期间博主改名的刷新行为。真实平台头像和直播回看待授权验收。
+    live_player:
+      status: mock_only
+      scope: ADR-073，本地直播跟随、拖动回看、录像缺口停止及时间轴缺口分轨展示。
+      checks:
+        - PYTEST_ADDOPTS="-k playback" bash scripts/test_m1_pipeline.sh 退出 0，临时 PG17、合成媒体 2 项通过。
+        - pytest tests/test_openapi_contract.py 退出 0，6 项通过。许可策略检查通过。
+        - pnpm build、api:check、lint、test --maxWorkers=1 退出 0，合并 8c2db05 后离线 Web 测试 151 项通过。
+        - Chrome 沙箱合成 HLS 和 MP4，1440 与 390 宽度下切换、回拖、断流停住并返回直播，横向溢出均为零。
+      remaining: 真机 Safari、长时间直播与弱网连续性未验收，不改变采集和平台访问权限。
     live_navigation_playback:
       status: mock_only
       scope: 实时直播双栏、监控折叠、按博主和平台筛选场次、分页去重与重试、返回原行、独立回放和缺口标识、逐字稿键盘定位。UI-005、UI-030 离线回归。未改变采集、授权或停录语义。

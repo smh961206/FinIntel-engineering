@@ -128,7 +128,11 @@ function Documents({ session }: { session: Session }) {
   const playback = useQuery({
     queryKey: ["live", session.id, "playback"],
     queryFn: ({ signal }) => getPlayback(session.id, signal),
-    refetchInterval: session.ended_at ? false : 30000,
+    refetchInterval: session.ended_at
+      ? false
+      : session.recording_state === "RECORDING"
+        ? 5000
+        : 30000,
   });
   const transcript = useInfiniteQuery({
     queryKey: ["documents", id, "transcript"],

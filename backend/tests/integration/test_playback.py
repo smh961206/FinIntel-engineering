@@ -115,3 +115,84 @@ async def _play(root: Path, source: bytes, tail: bytes) -> None:
                 )
     finally:
         await database.dispose()
+
+
+def test_live_window(tmp_path: Path) -> None:
+    asyncio.run(_window(tmp_path.resolve()))
+
+
+async def _window(root: Path) -> None:
+    import json
+    from datetime import timedelta
+
+    from finintel.db.models import RecordingLease
+    from finintel.recording.rolling import publish_manifest
+
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator, _, sid = await create_live(database)
+        recorder = RecorderSupervisor(root, PgLeaseStore(database))
+        capture = await recorder.capture(
+            Session(sid, datetime.now(UTC)), creator, synthetic(36), start_ms=0
+        )
+        rid = capture.run_id
+        folder = root / rid.hex
+        final = json.loads((folder / "manifest.json").read_bytes())
+        pieces = final["segments"][len(final["videos"]) :][:5]
+        filename = "rolling-000001.json"
+        data = {key: final[key] for key in ("run", "session", "fence")}
+        data.update(segments=pieces, spool_sha256=final["spool_sha256"][:5])
+        other, _, target = await create_live(database)
+        ticket = await PgLeaseStore(database).acquire(
+            other, target, {"synthetic": True, "start_ms": 0}
+        )
+        active = root / ticket.run_id.hex
+        active.mkdir()
+        for piece in pieces:
+            (active / piece[0]).write_bytes((folder / piece[0]).read_bytes())
+        data.update(run=str(ticket.run_id), session=str(target), fence=ticket.fence)
+        digest = publish_manifest(active / filename, data)
+        async with database.session_factory.begin() as db:
+            run = await db.get(RecordingRun, ticket.run_id)
+            assert run
+            run.state = "RECORDING"
+            run.process_info = {
+                **run.process_info,
+                "manifest": filename,
+                "manifest_sha256": digest,
+                "last_end_ms": pieces[-1][2],
+            }
+        allowed = False
+
+        async def guard() -> None:
+            if not allowed:
+                raise HTTPException(401)
+
+        app = FastAPI()
+        app.include_router(build_playback_router(database, guard, root))
+        url = f"/live-sessions/{target}/hls/{ticket.run_id}"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            assert (await client.get(url + "/index.m3u8")).status_code == 401
+            assert (await client.get(url + "/1.ts")).status_code == 401
+            allowed = True
+            response = await client.get(f"/live-sessions/{target}/playback")
+            assert response.json()["live"]["end_ms"] == pieces[-1][2]
+            playlist = await client.get(url + "/index.m3u8")
+            assert playlist.text.count("#EXTINF:") == 5
+            assert "spool" not in playlist.text
+            assert (await client.get(url + "/0.ts")).content == (active / pieces[0][0]).read_bytes()
+            assert (await client.get(url + "/5.ts")).status_code == 404
+            assert (
+                await client.get(url.replace(str(target), str(sid)) + "/0.ts")
+            ).status_code == 404
+            (active / pieces[0][0]).write_bytes(b"bad")
+            assert (await client.get(url + "/0.ts")).status_code == 503
+            async with database.session_factory.begin() as db:
+                lease = await db.scalar(
+                    select(RecordingLease).where(RecordingLease.session_id == target)
+                )
+                assert lease
+                lease.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            assert (await client.get(url + "/index.m3u8")).status_code == 404
+    finally:
+        await database.dispose()

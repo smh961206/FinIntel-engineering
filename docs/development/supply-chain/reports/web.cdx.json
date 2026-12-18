@@ -3702,6 +3702,26 @@
       "version": "2.3.2"
     },
     {
+      "bom-ref": "pkg:npm/es6-promise@4.2.8",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1c90c6c7975ac5e22fc5d071bc6d9c6fd838b44bf0224de2f3e9e15f4c86ad89995336e4760f106c37af85e0c1f20774fffb8f8f8735110b9af10f8c5624f4ff"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "es6-promise",
+      "purl": "pkg:npm/es6-promise@4.2.8",
+      "type": "library",
+      "version": "4.2.8"
+    },
+    {
       "bom-ref": "pkg:npm/escalade@3.2.0",
       "hashes": [
         {
@@ -4222,6 +4242,26 @@
       "version": "3.6.1"
     },
     {
+      "bom-ref": "pkg:npm/flv.js@1.6.2",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "c6b7b88146d7d4c3ed81044a8f6a71244369fd19da1dac58bf2dd84e85550ab4a601652ef396fd9ae83aa535c5eb36a452334fda5156675ae4497ee0c6107fd8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "flv.js",
+      "purl": "pkg:npm/flv.js@1.6.2",
+      "type": "library",
+      "version": "1.6.2"
+    },
+    {
       "bom-ref": "pkg:npm/fsevents@2.3.3",
       "hashes": [
         {
@@ -4460,6 +4500,26 @@
       "purl": "pkg:npm/hermes-parser@0.25.1",
       "type": "library",
       "version": "0.25.1"
+    },
+    {
+      "bom-ref": "pkg:npm/hls.js@1.7.5",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "41e13bf9e0b87d0e4ba1e51b7e0f3ab5fe8ce4dafd2cc3ccb51091378d92b0a33b0002868cd50b1459567ca94d643b416c5066c10f1533fa4a21cc7b4ef344e6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0"
+          }
+        }
+      ],
+      "name": "hls.js",
+      "purl": "pkg:npm/hls.js@1.7.5",
+      "type": "library",
+      "version": "1.7.5"
     },
     {
       "bom-ref": "pkg:npm/hookified@1.15.1",
@@ -7202,6 +7262,26 @@
       "version": "8.0.1"
     },
     {
+      "bom-ref": "pkg:npm/webworkify-webpack@2.1.5",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "d9a905f0523252f6e2041743f91a07a684db1cc405d87c237317c3be0ced017e58c1b64dcabb5f50c82f7e0155b200e10cf5539646dbe6fc9ab2a0c77c80cf43"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "name": "webworkify-webpack",
+      "purl": "pkg:npm/webworkify-webpack@2.1.5",
+      "type": "library",
+      "version": "2.1.5"
+    },
+    {
       "bom-ref": "pkg:npm/whatwg-mimetype@5.0.0",
       "hashes": [
         {
@@ -8738,6 +8818,10 @@
     },
     {
       "dependsOn": [],
+      "ref": "pkg:npm/es6-promise@4.2.8"
+    },
+    {
+      "dependsOn": [],
       "ref": "pkg:npm/escalade@3.2.0"
     },
     {
@@ -8908,6 +8992,13 @@
       "ref": "pkg:npm/flatted@3.6.1"
     },
     {
+      "dependsOn": [
+        "pkg:npm/es6-promise@4.2.8",
+        "pkg:npm/webworkify-webpack@2.1.5"
+      ],
+      "ref": "pkg:npm/flv.js@1.6.2"
+    },
+    {
       "dependsOn": [],
       "ref": "pkg:npm/fsevents@2.3.3"
     },
@@ -8963,6 +9054,10 @@
         "pkg:npm/hermes-estree@0.25.1"
       ],
       "ref": "pkg:npm/hermes-parser@0.25.1"
+    },
+    {
+      "dependsOn": [],
+      "ref": "pkg:npm/hls.js@1.7.5"
     },
     {
       "dependsOn": [],
@@ -9766,6 +9861,10 @@
     },
     {
       "dependsOn": [],
+      "ref": "pkg:npm/webworkify-webpack@2.1.5"
+    },
+    {
+      "dependsOn": [],
       "ref": "pkg:npm/whatwg-mimetype@5.0.0"
     },
     {
@@ -9879,7 +9978,9 @@
         "pkg:npm/eslint-plugin-react-hooks@7.1.1",
         "pkg:npm/eslint-plugin-react-refresh@0.5.8",
         "pkg:npm/eslint@10.17.0",
+        "pkg:npm/flv.js@1.6.2",
         "pkg:npm/globals@17.15.0",
+        "pkg:npm/hls.js@1.7.5",
         "pkg:npm/jsdom@31.3.0",
         "pkg:npm/lucide-react@1.91.0",
         "pkg:npm/msw@3.0.10",
@@ -9915,7 +10016,7 @@
       }
     ]
   },
-  "serialNumber": "urn:uuid:15acd144-a441-53e0-9904-d18487a1a04d",
+  "serialNumber": "urn:uuid:7b5f4fb0-dbdd-510b-8c13-6321a6083d95",
   "specVersion": "1.5",
   "version": 1
 }

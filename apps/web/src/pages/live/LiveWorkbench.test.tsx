@@ -296,7 +296,6 @@ it("按会话偏移跨片，断流不加载后片，显式恢复并可从文字�
       playback={playback}
     />,
   );
-  await user.click(screen.getByRole("button", { name: /媒体回放/ }));
   const video = () => screen.getByLabelText("录像播放器");
   expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/a");
   fireEvent.ended(video());
@@ -328,7 +327,6 @@ it("断流保留毫秒边界，越过可解码尾部不误放片头", async () =
   render(
     <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
   );
-  await user.click(screen.getByRole("button", { name: /媒体回放/ }));
   fireEvent.change(screen.getByRole("slider"), { target: { value: "60135" } });
   const video = screen.getByLabelText("录像播放器");
   Object.defineProperty(video, "duration", { value: 59.999 });
@@ -460,7 +458,7 @@ it("切换面板保留同一播放器，键盘按秒定位，缺口停止后仍�
     <LiveWorkbench session={session} segments={[first]} timeline={timeline} playback={playback} />,
   );
   const button = screen.getByRole("button", { name: /媒体回放/ });
-  await user.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
   const video = screen.getByLabelText("录像播放器");
   for (const name of ["时间轴", "缺口与回放", "逐字稿"]) {
     await user.click(screen.getByRole("button", { name }));
@@ -481,4 +479,41 @@ it("切换面板保留同一播放器，键盘按秒定位，缺口停止后仍�
   await user.click(button);
   await user.click(button);
   expect(screen.getByRole("slider")).toHaveValue("4000");
+});
+
+it("默认跟随直播，拖动回看时保留两类缺口，录像断流处停住并可返回直播", () => {
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  try {
+    render(
+      <LiveWorkbench
+        session={session}
+        segments={[]}
+        timeline={timeline}
+        playback={{
+          session_id: session.id,
+          items: [
+            { kind: "GAP", segment_id: null, start_ms: 0, end_ms: 8000, gap_cause: "DISCONNECT" },
+          ],
+          live: { run_id: "run", start_ms: 8000, end_ms: 80000 },
+        }}
+      />,
+    );
+    const live = screen.getByRole("button", { name: "实时直播" });
+    expect(live).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("录像播放器")).toHaveAttribute(
+      "src",
+      "/api/v1/live-sessions/session/hls/run/index.m3u8",
+    );
+    expect(screen.getByText("时间轴缺口 1")).toBeVisible();
+    expect(screen.getByText("录像缺口 1")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "时间轴回放" }));
+    expect(live).toHaveAttribute("aria-pressed", "false");
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "5000" } });
+    expect(screen.getByText("此处断流，已停止回放")).toBeVisible();
+    expect(screen.queryByLabelText("录像播放器")).toBeNull();
+    fireEvent.click(live);
+    expect(screen.getByLabelText("录像播放器")).toBeVisible();
+  } finally {
+    support.mockRestore();
+  }
 });

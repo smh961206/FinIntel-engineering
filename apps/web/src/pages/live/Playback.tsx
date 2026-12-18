@@ -1,3 +1,4 @@
+import { MediaVideo } from "./MediaVideo";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { useState } from "react";
 import { gapLabel, offset as clock } from "./playbackTime";
@@ -17,16 +18,30 @@ export function Playback({
   playback,
   start,
   onReview,
+  onLive,
+  recording,
+  timeline,
 }: {
   playback: ApiSchemas["LivePlayback"];
   start: number | null;
   onReview: () => void;
+  onLive: () => void;
+  recording: boolean;
+  timeline: ApiSchemas["Timeline"] | null | undefined;
 }) {
-  const { items, session_id } = playback;
+  const { live, session_id } = playback;
+  const items: Span[] = live
+    ? [
+        ...playback.items,
+        { kind: "VIDEO", segment_id: live.run_id, start_ms: live.start_ms, end_ms: live.end_ms },
+      ]
+    : playback.items;
+  const [mode, setMode] = useState(start === null ? "live" : "review");
+  const following = !!live && mode === "live";
   const last = items.at(-1);
   const end = last?.end_ms ?? last?.start_ms ?? 0;
   const [seek, setSeek] = useState({
-    ms: start ?? items[0]?.start_ms ?? 0,
+    ms: start ?? items.find((item) => item.kind === "VIDEO")?.start_ms ?? 0,
     play: false,
     revision: 0,
   });
@@ -34,10 +49,13 @@ export function Playback({
   const [buffering, setBuffering] = useState(false);
   const [outside, setOutside] = useState(false);
   const [message, setMessage] = useState("");
-  const [open, setOpen] = useState(start !== null);
-  const index = at(items, seek.ms);
+  const [open, setOpen] = useState(true);
+  const index = following ? items.length - 1 : at(items, seek.ms);
   const current = items[index];
-  const next = items.find((item) => item.kind === "VIDEO" && item.start_ms > seek.ms);
+  const stream = !!live && index === items.length - 1;
+  const next = items.find(
+    (item) => item.kind === "VIDEO" && item.start_ms > (current?.start_ms ?? seek.ms),
+  );
   const previous = [...items]
     .reverse()
     .find((item) => item.kind === "VIDEO" && item.start_ms < (current?.start_ms ?? seek.ms));
@@ -57,17 +75,32 @@ export function Playback({
     : next;
   function jump(ms: number, play = false) {
     onReview();
+    setMode("review");
     setPosition(ms);
     setBuffering(false);
     setOutside(false);
     setMessage("");
     setSeek((old) => ({ ms, play, revision: old.revision + 1 }));
   }
-  if (!last) return null;
+  if (!last)
+    return (
+      <div className="surface-panel overflow-hidden">
+        <div className="grid min-h-44 place-items-center bg-zinc-950 px-4 text-center text-sm text-zinc-300">
+          <div>
+            <Film aria-hidden className="mx-auto mb-2 size-7" />
+            {recording ? "正在等待首批可播放的直播片段" : "暂无可播放的本地视频"}
+          </div>
+        </div>
+      </div>
+    );
   const unavailable = items.filter((item) => item.kind !== "VIDEO");
   const limit = Math.max(0, end - (last.end_ms === null ? 0 : 1));
   const percent = (ms: number) => String((100 * Math.min(ms, end)) / Math.max(end, 1)) + "%";
-  const videoCount = items.length - unavailable.length;
+  const videoCount = playback.items.filter((item) => item.kind === "VIDEO").length;
+  const goLive = () => {
+    if (!live) return;
+    onLive();
+  };
   return (
     <div className="@container surface-panel overflow-hidden text-sm">
       <button
@@ -106,6 +139,37 @@ export function Playback({
       </button>
       {open && (
         <div className="grid min-w-0 items-center gap-4 border-t border-border p-3 @[43rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @[43rem]:gap-6 @[43rem]:p-4">
+          <div className="col-span-full flex flex-wrap items-center gap-2">
+            <Button
+              size="compact"
+              variant={following ? "primary" : "secondary"}
+              disabled={!live}
+              aria-pressed={following}
+              onClick={goLive}
+            >
+              实时直播
+            </Button>
+            <Button
+              size="compact"
+              variant={following ? "secondary" : "primary"}
+              aria-pressed={!following}
+              onClick={() => {
+                if (following)
+                  jump(Math.max(live.start_ms, Math.min(position || end, end - 1) - 30000), true);
+              }}
+            >
+              时间轴回放
+            </Button>
+            <span className="text-xs text-secondary">
+              {!live
+                ? recording
+                  ? "等待直播片段，可先回看已录内容"
+                  : "暂无实时源，可回看已录内容"
+                : following
+                  ? "跟随最新封存片段 · 存在延迟"
+                  : "拖动进度条回看，点击实时直播返回"}
+            </span>
+          </div>
           {current?.kind === "VIDEO" && current.segment_id && currentEnd != null && !outside ? (
             <div className="relative">
               {buffering && (
@@ -114,25 +178,39 @@ export function Playback({
                   className="fi-refresh pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-surface/95 px-2 py-1 text-xs"
                 />
               )}
-              <video
+              <MediaVideo
                 onWaiting={() => setBuffering(true)}
                 onSeeking={() => setBuffering(true)}
                 onSeeked={() => setBuffering(false)}
                 onPlaying={() => setBuffering(false)}
                 onCanPlay={() => setBuffering(false)}
                 onPause={() => setBuffering(false)}
-                key={seek.revision}
+                key={`${current.segment_id}:${seek.revision}`}
+                stream={stream}
+                follow={following}
+                report={setMessage}
+                startSeconds={following ? 0 : Math.max(0, (seek.ms - current.start_ms) / 1000)}
+                muted={following}
+                autoPlay={following}
                 aria-label="录像播放器"
                 className="aspect-video max-h-[35vh] w-full rounded-md bg-black"
                 controls
                 playsInline
                 preload="metadata"
-                src={`/api/v1/live-sessions/${encodeURIComponent(session_id)}/playback/${encodeURIComponent(current.segment_id)}`}
-                onPlay={onReview}
+                url={
+                  stream
+                    ? `/api/v1/live-sessions/${encodeURIComponent(session_id)}/hls/${encodeURIComponent(current.segment_id)}/index.m3u8`
+                    : `/api/v1/live-sessions/${encodeURIComponent(session_id)}/playback/${encodeURIComponent(current.segment_id)}`
+                }
+                onPlay={following ? undefined : onReview}
                 onLoadedMetadata={(event) => {
                   const video = event.currentTarget;
+                  if (following) {
+                    video.currentTime = Math.max(0, (currentEnd - current.start_ms) / 1000 - 36);
+                    return;
+                  }
                   const offset = (seek.ms - current.start_ms) / 1000;
-                  if (!Number.isFinite(video.duration) || offset >= video.duration) {
+                  if (!stream && (!Number.isFinite(video.duration) || offset >= video.duration)) {
                     setOutside(true);
                     return;
                   }
@@ -207,13 +285,49 @@ export function Playback({
           )}
           <div className="min-w-0 space-y-2">
             {message && (
-              <p role="status" className="text-secondary">
-                {message}
-              </p>
+              <div role="status" className="text-secondary">
+                {message}{" "}
+                <Button
+                  size="compact"
+                  onClick={() => (following ? goLive() : jump(position, true))}
+                >
+                  重新加载
+                </Button>
+              </div>
             )}
             <div className="flex justify-between text-xs tabular-nums text-secondary">
               <span>会话位置 {clock(preview ?? position)}</span>
               <span>{clock(end)}</span>
+            </div>
+            <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-xs text-secondary">
+              <span>时间轴缺口 {timeline ? timeline.missing_ranges.length : "—"}</span>
+              <div className="relative h-2 overflow-hidden rounded bg-surface-muted">
+                {timeline?.missing_ranges.map((gap, i) => (
+                  <span
+                    key={i}
+                    title={clock(gap.start_ms) + " – " + clock(gap.end_ms) + " " + gap.reason}
+                    className="absolute inset-y-0 min-w-px bg-danger"
+                    style={{
+                      left: percent(gap.start_ms),
+                      width: percent(gap.end_ms - gap.start_ms),
+                    }}
+                  />
+                ))}
+              </div>
+              <span>录像缺口 {unavailable.length}</span>
+              <div className="relative h-2 overflow-hidden rounded bg-surface-muted">
+                {unavailable.map((span) => (
+                  <span
+                    key={span.start_ms}
+                    title={gapLabel(span)}
+                    className="absolute inset-y-0 min-w-px bg-warning"
+                    style={{
+                      left: span.end_ms === null ? "calc(100% - 2px)" : percent(span.start_ms),
+                      width: span.end_ms === null ? "2px" : percent(span.end_ms - span.start_ms),
+                    }}
+                  />
+                ))}
+              </div>
             </div>
             <div className="relative flex h-7 items-center">
               <div
@@ -253,11 +367,14 @@ export function Playback({
                     ),
                   );
                 }}
-                onPointerDown={() => setPreview(position)}
+                onPointerDown={(event) => {
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  setPreview(position);
+                }}
                 onPointerCancel={() => setPreview(null)}
                 onPointerUp={(event) => {
                   setPreview(null);
-                  jump(event.currentTarget.valueAsNumber);
+                  jump(event.currentTarget.valueAsNumber, true);
                 }}
                 onChange={(event) =>
                   preview === null
@@ -267,6 +384,12 @@ export function Playback({
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-1">
+              <Button size="compact" onClick={() => jump(Math.max(0, position - 10000), true)}>
+                后退 10 秒
+              </Button>
+              <Button size="compact" onClick={() => jump(Math.min(limit, position + 10000), true)}>
+                前进 10 秒
+              </Button>
               <Button
                 size="compact"
                 disabled={!previous}

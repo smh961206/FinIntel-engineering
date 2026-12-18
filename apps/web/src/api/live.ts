@@ -78,5 +78,16 @@ export async function getPlayback(session_id: string, signal: AbortSignal) {
     }
     end = span.end_ms ?? Infinity;
   }
+  const live = playback.live;
+  if (
+    live &&
+    (!live.run_id ||
+      !Number.isSafeInteger(live.start_ms) ||
+      live.start_ms < end ||
+      !Number.isSafeInteger(live.end_ms) ||
+      live.end_ms <= live.start_ms)
+  ) {
+    throw new Error("直播时间范围无效");
+  }
   return playback;
 }
