@@ -244,8 +244,10 @@ async def _commit(
             )
             # 无媒体的末次取流预检保留原失败证据，不把它当作已登记的断流右端。
             later = current[pos + 1 :]
+            skipped: list[UUID] = []
             while later and later[0].state == "FAILED":
                 failed, later = later[0], later[1:]
+                skipped.append(failed.id)
                 prior = failed.process_info
                 if (
                     failed.fence <= r.fence
@@ -263,6 +265,19 @@ async def _commit(
                 nxt = later[0]
                 meta = dict(nxt.process_info)
                 start = meta.get("start_ms")
+                # 人工复核只匹配正好一次无媒体预检，保留 CAPTURE_PAUSE 的原始原因。
+                cause = "DISCONNECT"
+                if meta.get("retry_precheck_run") or meta.get("gap_reason") == "CAPTURE_PAUSE":
+                    if (
+                        len(skipped) != 1
+                        or meta.get("retry_precheck_run") != str(skipped[0])
+                        or meta.get("gap_reason") != "CAPTURE_PAUSE"
+                        or meta.get("gap_precision") != "WALL_CLOCK_ESTIMATE"
+                        or nxt.run_no != r.run_no + 2
+                        or nxt.fence <= current[pos + 1].fence
+                    ):
+                        raise LeaseConflict("人工续录复核依据不符")
+                    cause = "CAPTURE_PAUSE"
                 if (
                     nxt.fence <= r.fence
                     or meta.get("continued_from") != str(r.id)
@@ -272,12 +287,12 @@ async def _commit(
                     or len(hits) != 1
                     or hits[0].start_ms != old
                     or hits[0].end_ms != start
-                    or hits[0].reason != "DISCONNECT"
+                    or hits[0].reason != cause
                     or hits[0].precision != "WALL_CLOCK_ESTIMATE"
                 ):
                     raise LeaseConflict("后继代次或断流区间不匹配")
                 original = dict(
-                    start_ms=old, end_ms=start, reason="DISCONNECT", precision="WALL_CLOCK_ESTIMATE"
+                    start_ms=old, end_ms=start, reason=cause, precision="WALL_CLOCK_ESTIMATE"
                 )
                 if meta.get("gaps", []).count(original) != 1:
                     raise LeaseConflict("后继运行缺口记录不一致")

@@ -6,7 +6,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from live_fixture import create_live
@@ -174,12 +174,12 @@ async def _restart(
     assert await leases.recovery_point(creator, session) == later.session.last_end_ms
 
 
-@pytest.mark.parametrize("failed", [False, True])
-def test_closed_verified_video_backfill(tmp_path: Path, failed: bool) -> None:
-    asyncio.run(_backfill(tmp_path.resolve(), failed))
+@pytest.mark.parametrize("successor", ["disconnected", "failed", "reviewed"])
+def test_closed_verified_video_backfill(tmp_path: Path, successor: str) -> None:
+    asyncio.run(_backfill(tmp_path.resolve(), successor))
 
 
-async def _backfill(root: Path, failed: bool) -> None:
+async def _backfill(root: Path, successor: str) -> None:
     import csv
     from dataclasses import replace
 
@@ -189,6 +189,10 @@ async def _backfill(root: Path, failed: bool) -> None:
     from finintel.recording.rolling import sealed_digest
     from finintel.recording.tail import verify_tail
 
+    failed = successor == "failed"
+    reviewed = successor == "reviewed"
+    cause = "CAPTURE_PAUSE" if reviewed else "DISCONNECT"
+    precheck = uuid4()
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
         creator, _, sid = await create_live(database)
@@ -211,8 +215,6 @@ async def _backfill(root: Path, failed: bool) -> None:
         assert end
         start = end + 30000
         if failed:
-            from uuid import uuid4
-
             second = uuid4()
             async with database.session_factory.begin() as db:
                 lease = (
@@ -245,7 +247,7 @@ async def _backfill(root: Path, failed: bool) -> None:
                     sid,
                     datetime.now(UTC),
                     last_end_ms=end,
-                    gap_reason="DISCONNECT",
+                    gap_reason=cause,
                     gap_precision="WALL_CLOCK_ESTIMATE",
                 ),
                 creator,
@@ -278,6 +280,33 @@ async def _backfill(root: Path, failed: bool) -> None:
                     "synthetic": False,
                     "continued_from": str(first),
                 }
+            if reviewed:
+                lease = (
+                    await db.scalars(
+                        select(RecordingLease).where(RecordingLease.creator_id == creator)
+                    )
+                ).one()
+                lease.fence += 1
+                new.run_no += 1
+                new.fence += 1
+                await db.flush()
+                db.add(
+                    RecordingRun(
+                        id=precheck,
+                        session_id=sid,
+                        run_no=2,
+                        fence=new.fence - 1,
+                        state="FAILED",
+                        started_at=new.started_at,
+                        ended_at=new.started_at,
+                        process_info=dict(
+                            synthetic=False,
+                            stop_reason="PRECHECK",
+                            previous_end_ms=end,
+                            continued_from=str(first),
+                        ),
+                    )
+                )
         with pytest.raises(LeaseConflict, match="下播"):
             await backfill(database, root, sid, {first: copies}, apply=True)
         async with database.session_factory.begin() as db:
@@ -297,6 +326,14 @@ async def _backfill(root: Path, failed: bool) -> None:
         assert await backfill(database, root, sid, {first: copies}) == 1
         before = await playback_index(database, sid)
         assert len(before.items) == (1 if failed else 3)
+        if reviewed:
+            with pytest.raises(LeaseConflict, match="人工续录"):
+                await backfill(database, root, sid, {first: copies}, apply=True)
+            assert await playback_index(database, sid) == before
+            async with database.session_factory.begin() as db:
+                new = await db.get(RecordingRun, second)
+                assert new
+                new.process_info = {**new.process_info, "retry_precheck_run": str(precheck)}
         assert await backfill(database, root, sid, {first: copies}, apply=True) == 1
         assert await backfill(database, root, sid, {first: copies}, apply=True) == 0
         after = await playback_index(database, sid)
@@ -308,6 +345,7 @@ async def _backfill(root: Path, failed: bool) -> None:
             assert after.items[-1] == before.items[-1]
             assert after.items[2].start_ms == after.items[1].end_ms
             assert after.items[2].end_ms == start
+            assert after.items[2].gap_cause == cause
         async with database.session() as db:
             saved = await db.get(RecordingRun, first)
             assert saved
