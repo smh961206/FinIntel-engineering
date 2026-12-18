@@ -7,6 +7,45 @@ import { App } from "../App";
 import { credentialPageFixture, healthFixture } from "../test/fixtures";
 import { server } from "../test/server";
 
+it("常驻页面能发现后台登录失效，不自动发起扫码", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  let expired = false;
+  const start = vi.fn();
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth,capture:off,paid:off,remote:off" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () =>
+      HttpResponse.json({
+        ...credentialPageFixture,
+        items: credentialPageFixture.items.map((item) =>
+          expired && item.platform === "bilibili"
+            ? { ...credentialPageFixture.items[1], platform: "bilibili", display_name: null }
+            : item,
+        ),
+      }),
+    ),
+    http.post("*/api/v1/auth-sessions", () => {
+      start();
+      return HttpResponse.json({}, { status: 409 });
+    }),
+  );
+  render(<App />);
+  await screen.findByRole("button", { name: "平台授权：B站已授权，抖音已过期" });
+  expired = true;
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(
+    await screen.findByRole("button", { name: "平台授权：B站已过期，抖音已过期" }),
+  ).toBeVisible();
+  expect(start).not.toHaveBeenCalled();
+});
+
 it("抖音二维码轮换时释放旧图，撤图后不保留最后一帧", async () => {
   const user = userEvent.setup();
   const session = {

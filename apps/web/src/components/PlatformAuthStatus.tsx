@@ -213,6 +213,8 @@ export function PlatformAuthStatus({
     // Local service health is the gate: never request platform authorization metadata before it is ready.
     enabled: serviceReady,
     staleTime: 15_000,
+    // 常驻页面也要感知后台检测到的失效。这里只读本地状态，不向平台发起复验。
+    refetchInterval: fakeMode ? false : 15_000,
   });
   const mutation = useMutation({
     mutationFn: ({ platform, state }: { platform: CredentialPlatform; state: CredentialState }) =>

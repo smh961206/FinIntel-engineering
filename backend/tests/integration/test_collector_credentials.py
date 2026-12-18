@@ -471,6 +471,8 @@ class Profiles:
         return await self.bilibili_room(room_id, state)
 
     owner = "sec-person"
+    provider_room_id = 111
+    web_rid = "222"
     live = True
     failures = False
     reflows = 0
@@ -490,7 +492,11 @@ class Profiles:
     async def douyin_status(self, uid: str, state: bytes) -> dict[str, object]:
         if self.failures:
             raise TimeoutError
-        entries = [{"user_id": uid, "live_status": 1, "room_id": 111}] if self.live else []
+        entries = (
+            [{"user_id": uid, "live_status": 1, "room_id": self.provider_room_id}]
+            if self.live
+            else []
+        )
         return {"status_code": 0, "data": [{"user_live": entries}]}
 
     async def douyin_reflow(self, room_id: str, sec_uid: str, state: bytes) -> dict[str, object]:
@@ -502,7 +508,7 @@ class Profiles:
                 "room": {
                     "id": room_id,
                     "status": 2,
-                    "owner": {"sec_uid": self.owner, "web_rid": "222"},
+                    "owner": {"sec_uid": self.owner, "web_rid": self.web_rid},
                 }
             },
         }
@@ -517,13 +523,20 @@ class Profiles:
 
 @pytest.mark.usefixtures("collector_env")
 def test_account_binding() -> None:
+    def task_ids() -> set[object]:
+        with connect("app") as db:
+            return {row[0] for row in db.execute("SELECT id FROM finintel.tasks")}
+
     async def exercise() -> None:
         context = await RuntimeContext.build(Role.COLLECTOR)
         sessions = await context.platform_sessions(FixtureAdapter())
         profiles = Profiles()
         accounts = AccountStore(context.database, sessions, profiles)
         try:
+            before = task_ids()
             creator = await accounts.create("测试博主")
+            assert task_ids() == before
+            profiles.web_rid = "220"
             url = "https://www.douyin.com/user/sec-person"
             with pytest.raises(SessionBlocked, match="MISSING"):
                 await accounts.attach(creator, "douyin", url, live=True, publications=True)
@@ -533,9 +546,11 @@ def test_account_binding() -> None:
                     platform, b"verified-fixture", expected=old
                 )
             dy = await accounts.attach(creator, "douyin", url, live=True, publications=True)
+            assert task_ids() == before
             bili = await accounts.attach(
                 creator, "bilibili", "https://space.bilibili.com/77", live=False, publications=True
             )
+            assert task_ids() == before
             with pytest.raises(ValueError, match="版本冲突"):
                 await accounts.refresh(dy, 0)
             profiles.live = False
@@ -577,6 +592,22 @@ def test_account_binding() -> None:
                 assert len(changes) == 1
                 assert changes[0].changes["previous"] == "OFFLINE"
                 assert changes[0].changes["status"] == "LIVE"
+                bound = await db.get(PlatformAccount, dy)
+                assert bound
+                assert bound.web_rid == "220"
+            # AT-042 新场次必须重新核对主播和长期地址，旧场次的响应不能写回。
+            profiles.provider_room_id = 112
+            profiles.web_rid = "222"
+            await poll.poll(bound)
+            assert profiles.reflows == 3
+            await poll.save(bound, Observation("LIVE", "111", "220"), None, None)
+            async with context.database.session() as db:
+                updated = await db.get(PlatformAccount, dy)
+                assert updated
+                assert updated.web_rid == "222"
+                assert updated.room_id is None
+                assert updated.room_binding_revision == bound.room_binding_revision + 1
+                assert updated.room_id_source == "DOUYIN_PROFILE"
             await accounts.select_live(creator, bili)
             await poll.save(target, Observation("LIVE"), None, None)
             await LivePoll(context.database, sessions, profiles, "bilibili").tick()

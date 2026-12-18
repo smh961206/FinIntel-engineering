@@ -2067,6 +2067,10 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: in_progress
+    acceptance_20261218:
+      status: in_progress
+      evidence: docs/development/M1-01/acceptance-20261218.md
+      scope: 真实审计补足抖音手填后核验及同账号开播与下播。ADR-062 明确 AT-029 首次添加范围。临时 PG17 验证无新增任务、跨场次长期地址替换及旧响应保护。前端每 15 秒只读本机授权状态。
     auth_recovery_20261218:
       status: mock_only
       scope: AT-018、UI-035、ADR-057。B站明确返回 -101 时按原凭证及复核版本写回过期，失效期间直播显示未知。业务 401 触发身份复核，仍有效时停止该请求。抖音交接后复核租约及目标，重试页再次要求验证时停止。
@@ -2191,7 +2195,7 @@ tasks:
     verification_requirements_draft:
       file: docs/product/douyin-verification.md
       scope: 2026-12-18 AT-018 本人验证与监控恢复需求草案，关联 M1-02、M2-01。个人微信和 AI 诊断待评审，未新增运行或验收证据。
-    current_summary: 2026-12-18 双平台真实授权、重启免扫码复验和主页绑定已有证据。B站房间直查已部署。抖音不同账号已分别观测到 LIVE 与 OFFLINE。手填重查、同账号状态变化、业务途中本人验证和过期重登仍待验。持续监听属 M1-02。
+    current_summary: 2026-12-18 双平台真实授权、重启免扫码复验和主页绑定已有证据。B站房间直查已部署。抖音同账号手填后开播核验、OFFLINE → LIVE → OFFLINE 已有真实记录。真实过期重登和业务途中本人验证仍待验。
     mobile_status_bar:
       scope: 2026-12-18 UI-001/UI-035 登录后底栏使用动态视口和底部安全区。未验证真机浏览器工具栏，不代表平台授权验收。
       files: [apps/web/src/components/AppShell.tsx, apps/web/src/styles.css, apps/web/scripts/test_live_lookup.py]
@@ -2200,6 +2204,8 @@ tasks:
         - {command: 'cd apps/web && pnpm exec prettier --check src/components/AppShell.tsx src/styles.css && pnpm exec eslint src/components/AppShell.tsx && pnpm build --emptyOutDir=false', exit_code: 0}
         - {command: 'curl 检查 192.168.100.151:8080 首页和构建样式', exit_code: 0, result: '已加载含动态视口规则的新版 CSS'}
     evidence:
+      - docs/adr/ADR-062.md
+      - docs/development/M1-01/acceptance-20261218.md
       - docs/development/M1-01/controlled-deployment.md
       - docs/development/M1-01/compose-web.md
       - docs/development/M1-01/compose-auth.md
@@ -3656,9 +3662,9 @@ tasks:
         checks:
           - {command: "docker exec finintel-demo-db-1 psql（只读查询 account.room_checked、account.room_manual 及绑定来源）", exit_code: 0, result: "抖音一个账号 3 次 LIVE + VERIFIED，另一个账号 1 次 OFFLINE，手填后尚无重查记录"}
       remaining:
-        - AT-039、AT-040 的 B站直查已验证，待有真实未解析账号时确认手填重查；抖音另有一条手填待核验。不修改已核验绑定来制造样本。
-        - 待核对同账号开播变化、AT-042 长期地址变更及抖音业务中途触发本人验证后恢复原操作；后台定时轮询与自动录制归 M1-02。
-        - AT-029 新增不自动回溯已有覆盖，手动回溯与 M2-01 共用验收，未见正式通过证据。
+        - AT-039、AT-040 的 B站直查已验证，手填重查已在临时 PG17 验证，待真实未解析样本。不修改已核验绑定来制造样本。
+        - AT-042 已在临时 PG17 验证长期地址变更。真实地址变化与抖音业务中途触发本人验证后恢复原操作待观察。后台定时轮询与自动录制归 M1-02。
+        - 按 ADR-062，AT-029 新增不自动回溯已验证。完整手动回溯留在 M2-01。
         - AT-018 已有独立测试身份，待隔离演练真实失效、单次扫码、失败回滚及重登复用，不撤销主账号。
   M1-02:
     status: in_progress
