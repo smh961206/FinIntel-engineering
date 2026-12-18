@@ -1,4 +1,4 @@
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "../lib/utils";
 
@@ -7,11 +7,17 @@ export function CopyValue({
   value,
   compact,
   className,
+  icon: Icon = Copy,
+  showLabel,
+  onBlocked,
 }: {
   label: string;
   value: string | (() => string);
   compact?: boolean;
   className?: string;
+  icon?: LucideIcon;
+  showLabel?: boolean;
+  onBlocked?: (text: string) => void;
 }) {
   const [result, setResult] = useState("");
   useEffect(() => {
@@ -20,11 +26,15 @@ export function CopyValue({
     return () => window.clearTimeout(timeout);
   }, [compact, result]);
   async function copy() {
+    const text = typeof value === "string" ? value : value();
     try {
-      await navigator.clipboard.writeText(typeof value === "string" ? value : value());
+      await navigator.clipboard.writeText(text);
       setResult("已复制");
     } catch {
-      setResult("请手动复制");
+      if (onBlocked) {
+        setResult("");
+        onBlocked(text);
+      } else setResult("请手动复制");
     }
   }
   return (
@@ -43,8 +53,9 @@ export function CopyValue({
       {result === "已复制" ? (
         <Check className="size-3.5 text-success" aria-hidden />
       ) : (
-        <Copy className="size-3.5" aria-hidden />
+        <Icon className="size-3.5" aria-hidden />
       )}
+      {showLabel && <span>{"复制" + label}</span>}
       <span
         role="status"
         className={cn(

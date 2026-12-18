@@ -63,6 +63,10 @@ def verify(
         assert size[1] <= width, size
         assert max(size[2:]) <= 1, size
 
+    # 只验证拒绝写入时的手动复制，不接触本机剪贴板。
+    context.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
+        value: {writeText: () => Promise.reject(new Error('denied'))}
+    })""")
     page = context.new_page()
     page.set_default_timeout(5000)
     errors: list[str] = []
@@ -163,7 +167,7 @@ def verify(
         route.fulfill(
             json={
                 "items": items,
-                "next_cursor": str(n + 25),
+                "next_cursor": None if clip and n >= 50 else str(n + 25),
             }
         )
 
@@ -208,7 +212,7 @@ def verify(
         elif path == content + "/transcript":
             n = int(parse_qs(parsed.query).get("cursor", ["0"])[0])
             calls.append(n)
-            if stop and n == 50:
+            if stop and not clip and n == 50:
                 pending.append(route)
             else:
                 respond(route, n)
@@ -265,8 +269,14 @@ def verify(
             print(width, "空文稿、键盘切换、缺口展开及定位通过")
             return
         transcript = page.get_by_label("逐字稿分片")
-        transcript.evaluate("node => node.scrollTop = 1050")
-        search = page.get_by_role("searchbox", name="搜索已加载逐字稿")
+        # 连续短段落共用段头。按内容实际高度选取离底部 80 像素的回看位置。
+        transcript.evaluate(
+            "node => node.scrollTop = node.scrollHeight - node.clientHeight - 80"
+        )
+        assert transcript.evaluate(
+            "node => node.scrollTop > 0 && node.scrollHeight - node.scrollTop - node.clientHeight > 24"
+        )
+        search = page.get_by_role("searchbox", name="搜索整场逐字稿")
         expect(search).to_be_visible()
         expect(page.get_by_text("正在回看", exact=True)).to_have_count(0)
         expect(page.get_by_role("button", name="跳到当前页末尾")).to_have_count(0)
@@ -326,8 +336,39 @@ def verify(
             "离线分片 7"
         )
         activate(page.get_by_role("button", name="关闭引用定位"))
+        search.fill("离线分片 51")
+        expect(transcript.locator("mark")).to_have_text("离线分片 51")
+        assert calls == [0, 25, 50], calls
+        expect(transcript.get_by_role("article")).to_have_count(1)
+        if mobile:
+            activate(transcript.get_by_role("button", name="本段逐字稿复制选项"))
+            activate(page.get_by_role("button", name="复制带时间戳的原文"))
+        else:
+            transcript.get_by_role("article").hover()
+            activate(
+                transcript.get_by_role("button", name="复制本段逐字稿（带时间戳）")
+            )
+        area = page.get_by_role("textbox", name="待复制的逐字稿")
+        expect(area).to_have_value("[00:00:51] 离线分片 51")
+        expect(area).to_be_focused()
+        assert area.evaluate(
+            "n => n.selectionStart === 0 && n.selectionEnd === n.value.length"
+        )
+        activate(page.get_by_role("dialog").get_by_role("button", name="关闭"))
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        check_width()
+        search.press("Escape")
+        expect(search).to_be_focused()
+        expect(transcript.get_by_role("article")).to_have_count(75)
+        assert page.get_by_text("离线分片 51", exact=True).evaluate(
+            """node => {
+                const panel = node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect()
+                const rect = node.getBoundingClientRect()
+                return rect.top >= panel.top && rect.bottom <= panel.bottom
+            }"""
+        ), "清空后应显示命中段落的上下文"
         search.fill("离线分片")
-        expect(transcript.locator("mark")).to_have_count(25)
+        expect(transcript.locator("mark")).to_have_count(75)
         assert transcript.locator("mark").first.evaluate(
             "node => node.getClientRects().length === 1"
         )
@@ -339,7 +380,7 @@ def verify(
         check_width()
         assert not errors, errors
         context.close()
-        print(width, "跨片、断流、恢复、时间跳转、高亮、引用与搜索空状态通过")
+        print(width, "跨片、断流、时间跳转、高亮、引用、整场搜索、复制与空状态通过")
         return
     switch = page.get_by_role("group", name="切换工作区")
     expect(switch).to_be_visible()

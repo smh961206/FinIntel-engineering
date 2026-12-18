@@ -9,7 +9,7 @@ import {
   DialogTrigger,
   DialogClose,
 } from "../components/ui/dialog";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { useSseCoordinator } from "../sse/SseCoordinator";
@@ -148,16 +148,26 @@ function Documents({ session }: { session: Session }) {
     queryFn: ({ signal }) => getTimeline(id, signal),
     refetchInterval: ({ state }) => (state.data === null && !session.ended_at ? 30000 : false),
   });
-  const rows = transcript.data?.pages.flatMap((p) => p.items) ?? [];
+  const rows = useMemo(
+    () => transcript.data?.pages.flatMap((p) => p.items) ?? [],
+    [transcript.data],
+  );
+  const cursor = transcript.data?.pages.at(-1)?.next_cursor ?? null;
+  const repeated = cursor !== null && transcript.data?.pageParams.includes(cursor);
+  const transcriptFailed = transcript.isError || !!repeated;
   return (
     <LiveWorkbench
       failures={{
-        transcript: transcript.isError && (
+        transcript: transcriptFailed && (
           <ReadFailure
             name="逐字稿"
             retrying={transcript.isFetching}
             stale={transcript.isRefetchError}
-            {...(transcript.isFetchNextPageError ? { message: "后续分片加载失败" } : {})}
+            {...(repeated
+              ? { message: "逐字稿分页重复，请重新读取" }
+              : transcript.isFetchNextPageError
+                ? { message: "后续分片加载失败" }
+                : {})}
             retry={() =>
               void (transcript.isFetchNextPageError
                 ? transcript.fetchNextPage()
@@ -182,7 +192,7 @@ function Documents({ session }: { session: Session }) {
           />
         ),
       }}
-      nextPageFailed={transcript.isFetchNextPageError}
+      nextPageFailed={transcript.isFetchNextPageError || !!repeated}
       key={session.id}
       session={session}
       playback={playback.data}
@@ -195,11 +205,11 @@ function Documents({ session }: { session: Session }) {
         playback: playback.isPending,
       }}
       pagination={{
-        cursor: transcript.data?.pages.at(-1)?.next_cursor ?? null,
+        cursor,
         count: transcript.data?.pages.length ?? 0,
         busy: transcript.isFetching,
         loadingMore: transcript.isFetchingNextPage,
-        failed: transcript.isError,
+        failed: transcriptFailed,
         load: () => void transcript.fetchNextPage({ cancelRefetch: false }),
       }}
     />

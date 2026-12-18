@@ -3997,6 +3997,37 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    transcript_search_and_copy:
+      status: mock_only
+      scope: >-
+        2026-12-18，UI-005、UI-030 局部交互。按用户要求补齐整场逐字稿搜索、连续短段共用段头和带时间戳复制。
+        搜索复用已有分页，支持暂停、继续、失败重试和重复游标保护。修订插入更早命中时保留当前选择，
+        清空后回到原文上下文。仅按时间和分片信息分组，不识别说话人。复制支持当前原文或附上每段起点，
+        触屏从更多入口选择，剪贴板拒绝时可手动复制。
+      evidence:
+        - apps/web/src/pages/LivePage.tsx
+        - apps/web/src/pages/live/LiveWorkbench.tsx
+        - apps/web/src/pages/live/TranscriptSearch.tsx
+        - apps/web/src/pages/live/transcriptGroups.ts
+        - apps/web/src/pages/live/ReadingItems.tsx
+        - apps/web/src/components/CopyValue.tsx
+        - apps/web/src/pages/LivePage.test.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - apps/web/scripts/test_live_lookup.py
+        - docs/design/ui-ux.md
+      checks: >-
+        apps/web 下 pnpm test LivePage.test.tsx LiveWorkbench.test.tsx --maxWorkers=2 通过 64 项，
+        pnpm test --maxWorkers=2 全部 190 项通过。pnpm exec prettier --check（上述 TS 和 TSX）、
+        pnpm lint、pnpm build --outDir /private/tmp/finintel-fulltext.BOOFKB/build 以及脚本的 Ruff check、
+        format --check 均退出 0。jsdom 不实现媒体 load，构建仍提示部分包超过 500 kB。
+        backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+        退出 0。沙箱 Chrome 拦截全部业务请求，使用合成录像，13 个场景覆盖跨页搜索、返回原文、手动复制、
+        播放跟随、空状态与断线恢复。同一 uv 命令执行 /private/tmp/finintel-fulltext.BOOFKB/preview.py
+        退出 0，已检查 320、390、1440 像素下的连续段排版、搜索和触屏复制选项。
+      limits: >-
+        搜索按现有逐字稿分片匹配，长场次首次查全需逐页读取，未加载完时批量复制仅覆盖已加载内容。
+        未部署、未连接真实平台或测试移动真机。无接口、采集或数据库变更，可独立回退前端。
+        下一步可离线压测超长场次搜索完成后清空筛选的渲染耗时。
     workbench_release_7532b04:
       deployment: >-
         2026-12-18 本机 8080 更新静态前端，含 f95ea5b 录制提醒、01f7008 播放器精简、f11701b 阅读区精简和

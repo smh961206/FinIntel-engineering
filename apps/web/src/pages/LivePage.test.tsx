@@ -874,3 +874,93 @@ it("已停止跟踪且无待处理事项时停止轮询，封存或任务未完�
   expect(liveDetailInterval(stopped)).toBe(30000);
   expect(liveDetailInterval({ ...session, recording_state: "RECORDING" })).toBe(5000);
 });
+
+it("整场搜索查到游标末尾，遇到已有命中仍查后页，不受引用查找五页限制", async () => {
+  const user = userEvent.setup();
+  const cursors: (string | null)[] = [];
+  server.use(
+    detail,
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(content + "/transcript", ({ request }) => {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      cursors.push(cursor);
+      const i = Number(cursor ?? "0");
+      const line = {
+        ...first,
+        id: "seg" + String(i),
+        sequence_no: i,
+        start_ms: i * 1000,
+        end_ms: (i + 1) * 1000,
+        text: i === 0 || i === 6 ? "关键词" + String(i) : "其余内容",
+      };
+      return HttpResponse.json({ items: [line], next_cursor: i < 6 ? String(i + 1) : null });
+    }),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  const search = await screen.findByRole("searchbox", { name: "搜索整场逐字稿" });
+  expect(screen.getByRole("button", { name: "复制已加载逐字稿" })).toBeVisible();
+  await user.type(search, "关键词");
+  expect(screen.getByText("1 / 1")).toBeVisible();
+  expect(await screen.findByText("1 / 2", {}, { timeout: 3000 })).toBeVisible();
+  expect(cursors).toEqual([null, "1", "2", "3", "4", "5", "6"]);
+  await user.keyboard("{Enter}");
+  const active = screen.getAllByRole("article")[1];
+  expect(active).toHaveAttribute("aria-current", "true");
+  expect(active).toHaveTextContent("关键词6");
+  await user.keyboard("{Escape}");
+  expect(screen.getAllByRole("article")).toHaveLength(7);
+  expect(screen.getByRole("button", { name: "复制整场逐字稿（带时间戳）" })).toBeVisible();
+});
+
+it("搜索未完成时不误报无结果，重试同一游标后继续，保留第一次找到的分片", async () => {
+  const user = userEvent.setup();
+  const cursors: (string | null)[] = [];
+  server.use(
+    detail,
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(content + "/transcript", ({ request }) => {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      cursors.push(cursor);
+      if (!cursor) return HttpResponse.json({ items: [first], next_cursor: "b" });
+      if (cursors.length === 2) return missing();
+      if (cursor === "b")
+        return HttpResponse.json({
+          items: [{ ...first, id: "found", start_ms: 35000, end_ms: 44000, text: "末尾命中" }],
+          next_cursor: "c",
+        });
+      return HttpResponse.json({ items: [{ ...first, text: "更早命中" }], next_cursor: null });
+    }),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  await user.type(await screen.findByRole("searchbox"), "命中");
+  expect(screen.queryByText("没有找到匹配的内容")).toBeNull();
+  const retry = await screen.findByRole("button", { name: "重试逐字稿" });
+  expect(screen.getByText("整场搜索未完成")).toBeVisible();
+  expect(screen.queryByText("没有找到匹配的内容")).toBeNull();
+  await user.click(retry);
+  expect(await screen.findByText("2 / 2", {}, { timeout: 3000 })).toBeVisible();
+  expect(screen.getAllByRole("article")[1]).toHaveAttribute("aria-current", "true");
+  expect(cursors).toEqual([null, "b", "b", "c"]);
+});
+
+it("重复游标时截断整场搜索并提示重读，避免重复请求", async () => {
+  const user = userEvent.setup();
+  let calls = 0;
+  server.use(
+    detail,
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(content + "/transcript", () => {
+      calls++;
+      return HttpResponse.json({ items: [first], next_cursor: "same" });
+    }),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  await user.type(await screen.findByRole("searchbox"), "不在当前页");
+  expect(await screen.findByText(/逐字稿分页重复/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "重试逐字稿" })).toBeVisible();
+  expect(screen.queryByText("没有找到匹配的内容")).toBeNull();
+  expect(calls).toBe(2);
+});

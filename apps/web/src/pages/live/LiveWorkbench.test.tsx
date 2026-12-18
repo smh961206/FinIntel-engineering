@@ -642,7 +642,7 @@ it("刷新只重建本地直播流，加载中防重复，失败可重试，回�
     const refresh = screen.getByRole("button", { name: "重新加载直播流" });
     expect(screen.queryByRole("button", { name: /处录像缺口/ })).toBeNull();
     const original = video();
-    const search = screen.getByLabelText("搜索已加载逐字稿");
+    const search = screen.getByLabelText("搜索整场逐字稿");
     fireEvent.change(search, { target: { value: "目标" } });
     fireEvent.click(refresh);
     expect(video()).not.toBe(original);
@@ -911,7 +911,7 @@ it("时间未知或对应录像不可用时只展示时间，选择无对应媒�
 it("复制按时间排序的已加载稿、单段原文和主题摘要，拒绝剪贴板时提供反馈", async () => {
   const user = userEvent.setup();
   render(<LiveWorkbench session={session} segments={[last, first, first]} timeline={timeline} />);
-  await user.click(screen.getByRole("button", { name: "复制已加载逐字稿" }));
+  await user.click(screen.getByRole("button", { name: "复制整场逐字稿" }));
   expect(await navigator.clipboard.readText()).toBe(first.text + "\n\n" + last.text);
   await user.type(screen.getByRole("searchbox"), "目标");
   await user.click(screen.getByRole("button", { name: "复制本段逐字稿" }));
@@ -949,4 +949,130 @@ it("无稿时能从空状态进入时间轴，搜索无结果可直接清空并�
   expect(input).toHaveFocus();
   expect(input).toHaveValue("");
   expect(screen.getByText(first.text)).toBeVisible();
+});
+
+it("连续段共用段头，各自保留原文、时间、锚点和带毫秒的复制入口", async () => {
+  const user = userEvent.setup();
+  const second = { ...last, sequence_no: 1, start_ms: first.end_ms, end_ms: 49000 };
+  render(
+    <LiveWorkbench
+      session={session}
+      timeline={null}
+      segments={[second, first, first]}
+      playback={{
+        session_id: session.id,
+        items: [{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 50000 }],
+      }}
+    />,
+  );
+  expect(screen.getAllByText("说话人")).toHaveLength(1);
+  const articles = screen.getAllByRole("article");
+  expect(articles).toHaveLength(2);
+  if (!articles[1]) throw new Error("连续分片未保留");
+  const row = within(articles[1]);
+  await user.click(row.getByRole("button", { name: "定位录像 00:00:31" }));
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("31250");
+  await user.click(row.getByRole("button", { name: "复制本段逐字稿（带时间戳）" }));
+  expect(await navigator.clipboard.readText()).toBe("[00:00:31.250] 回顾");
+  await user.click(screen.getByRole("button", { name: "复制整场逐字稿（带时间戳）" }));
+  expect(await navigator.clipboard.readText()).toBe(
+    "[00:00:01.100] 目标 A+B\n\n[00:00:31.250] 回顾",
+  );
+  await user.type(screen.getByRole("searchbox"), "回顾");
+  expect(screen.getAllByText("说话人")).toHaveLength(1);
+  expect(screen.getByRole("article")).toHaveAttribute("data-segment-id", second.id);
+});
+
+it("不跨分P、跳号、停顿、时间重叠或缺口折叠段头，长段落重新分组", () => {
+  const next = { ...last, sequence_no: 1, start_ms: first.end_ms + 100, end_ms: 47000 };
+  const view = (line: typeof first, gaps: ApiSchemas["Timeline"]["missing_ranges"] = []) => (
+    <LiveWorkbench
+      session={session}
+      timeline={{ ...timeline, missing_ranges: gaps }}
+      segments={[first, line]}
+    />
+  );
+  const { rerender } = render(view(next));
+  expect(screen.getAllByText("说话人")).toHaveLength(1);
+  for (const patch of [
+    { part_no: 2 },
+    { sequence_no: 3 },
+    { start_ms: 37000 },
+    { start_ms: 31000 },
+    { end_ms: 120000 },
+    { text: "长".repeat(241) },
+  ]) {
+    rerender(view({ ...next, ...patch }));
+    expect(screen.getAllByText("说话人")).toHaveLength(2);
+  }
+  rerender(view(next, [{ start_ms: 31250, end_ms: 31350, reason: "ASR_MISSING" }]));
+  expect(screen.getAllByText("说话人")).toHaveLength(2);
+  expect(within(screen.getByLabelText("逐字稿分片")).getByText("转写缺失")).toBeVisible();
+});
+
+it("整场搜索等待输入法结束，暂停、切页和清空期间不继续补载，迟到内容不顶替搜索词", async () => {
+  const load = vi.fn();
+  const user = userEvent.setup();
+  const view = (more: boolean) => (
+    <LiveWorkbench
+      session={session}
+      timeline={null}
+      segments={more ? [first, last] : [first]}
+      hasMore
+      pagination={{
+        load,
+        cursor: more ? "next" : "first",
+        count: more ? 2 : 1,
+        busy: false,
+        failed: false,
+      }}
+    />
+  );
+  const { rerender } = render(view(false));
+  const search = screen.getByRole("searchbox");
+  fireEvent.compositionStart(search);
+  fireEvent.change(search, { target: { value: "回顾" } });
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  expect(load).not.toHaveBeenCalled();
+  fireEvent.compositionEnd(search);
+  await user.click(screen.getByRole("button", { name: "暂停搜索" }));
+  expect(screen.queryByText("没有找到匹配的内容")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "继续搜索" }));
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+  await user.click(screen.getByRole("button", { name: "时间轴" }));
+  rerender(view(true));
+  expect(search).toHaveValue("回顾");
+  expect(load).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "逐字稿" }));
+  await user.click(screen.getByRole("button", { name: "清空逐字稿搜索" }));
+  expect(search).toHaveValue("");
+  expect(screen.getAllByRole("article")).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: "暂停搜索" })).toBeNull();
+});
+
+it("触屏复制带时间戳时遇到剪贴板拒绝，可手动复制同一份文稿", async () => {
+  const user = userEvent.setup();
+  render(
+    <LiveWorkbench
+      session={session}
+      timeline={null}
+      segments={[{ ...first, start_ms: 3601000, end_ms: 3610000 }]}
+    />,
+  );
+  const write = vi
+    .spyOn(navigator.clipboard, "writeText")
+    .mockRejectedValueOnce(new Error("无权限"));
+  try {
+    await user.click(screen.getByRole("button", { name: "本段逐字稿复制选项" }));
+    await user.click(screen.getByRole("button", { name: "复制带时间戳的原文" }));
+    const area = await screen.findByRole("textbox", { name: "待复制的逐字稿" });
+    expect(area).toHaveValue("[01:00:01] 目标 A+B");
+    expect(area).toHaveFocus();
+    expect(area).toHaveProperty("selectionStart", 0);
+    expect(area).toHaveProperty("selectionEnd", "[01:00:01] 目标 A+B".length);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } finally {
+    write.mockRestore();
+  }
 });
