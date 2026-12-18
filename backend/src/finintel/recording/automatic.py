@@ -23,6 +23,7 @@ class AutoRecorder:
         root: Path,
         socket: Path,
         platform: Platform,
+        restart_failed_run: UUID | None = None,
     ):
         self.db = db
         self.sessions = sessions
@@ -30,6 +31,7 @@ class AutoRecorder:
         self.root = root
         self.socket = socket
         self.platform = platform
+        self.restart_failed_run = restart_failed_run
         self.current: dict[UUID, BiliTrial] = {}
 
     async def __call__(
@@ -59,9 +61,18 @@ class AutoRecorder:
             ):
                 return
             if not active or active.scope != session_id:
-                if await db.scalar(
-                    select(RecordingRun.id).where(RecordingRun.session_id == session_id).limit(1)
-                ):
+                prior = await db.scalar(
+                    select(RecordingRun.id)
+                    .where(RecordingRun.session_id == session_id)
+                    .order_by(RecordingRun.run_no.desc())
+                    .limit(1)
+                )
+                restart = (
+                    prior
+                    if self.platform == "bilibili" and prior == self.restart_failed_run
+                    else None
+                )
+                if prior and not restart:
                     return
                 active = BiliTrial(
                     session_id,
@@ -73,6 +84,7 @@ class AutoRecorder:
                     direct=True,
                     platform=self.platform,
                     provider_room_id=live.external_session_key,
+                    restart_failed_run=restart,
                 )
                 self.current[account.id] = active
         await active(row, lease, session_id)

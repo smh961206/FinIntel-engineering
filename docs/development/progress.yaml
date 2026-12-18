@@ -3854,7 +3854,7 @@ tasks:
   M1-02:
     status: in_progress
     next_live_joint_check:
-      status: in_progress
+      status: blocked
       scope: 本轮真实验收仅跟踪用户许可的一个 B 站房间的下一场，其他路为合成流。不人为断流，不转写，零付费。
       evidence:
         - 2026-12-18 在已确认上场 CLOSED、房间 OFFLINE、绑定有效、无在录和有效租约后启用一次性预留。ADR-074 并行部署后复核 auto_record 保留相同预留、上场与绑定版本，付费关闭。验收编号不限制共享实例的日常录制。
@@ -3863,7 +3863,8 @@ tasks:
         - 合成 FLV 覆盖授权暂不可核验、过期状态、连接重置、三次重连、离线 119 秒后 UNKNOWN 重新累计 120 秒、唯一下播事件及逐片音视频解码。四段实录合计 96256 ms，不含三个断流区间。
         - pytest -q tests/test_bili_timing.py tests/test_archive_check.py 通过 28 项。四个 Python 文件 Ruff 与 mypy 检查退出 0。
         - 2540ad6 的 bash scripts/test_m1_pipeline.sh --soak-check 退出 0。五路各 30 分钟合成输入以 6 倍速运行，重叠 303.164 秒，150 轮采样，每路至少 60 个心跳时间点，150 个录像分片全部核验并解码，启动预算释放。未验证真实多平台并发或数小时墙钟运行。
-      next: 自然下播后分别核对两个任务退出码及日志。计时 3 表示缺少连续窗口，封存 3 表示封存通过但无断流样本。任一为 1 需排查。超长稳定性按实际媒体长度报告。
+        - 16:17～16:18 原两项验收以退出码 1 终止，房间绑定版本变更使预留失效。本场后续独立验收见 one_time_reviewed_restart。
+      next: 原预留已失效。由本场重新建立的观察任务核验自然下播、封存和实际媒体长度。
       rollback: 无迁移。可单独撤下两个只读任务，不重启采集端。Docker 重启或共享实例再次发布后复核验收进程和预留，不将验收转给后续场次。
     auto_record:
       priority: P0
@@ -3871,7 +3872,22 @@ tasks:
       scope: ADR-074，B 站和抖音按监控开关每场自动录制，零付费，不开启转写。
       evidence: docs/development/M1-02/auto-record.md
       checks: 165 项单测、25 项临时 PG17 测试、离线 Chrome、Ruff、mypy 和 8080 部署核验退出 0。
-      next: 等待真实开播核验自动首录、自然下播、跨场和有界重连。抖音当前无启用监控的账号。
+      latest_attempt:
+        status: in_progress
+        scope: 2026-12-18 19:18:26 B 站真实 LIVE 自动建场并触发首录；19:18:57 FAILED，零封存录像。原媒体保留。
+        evidence: docs/development/M1-02/auto-record.md
+        offline_fix: 同一 FFmpeg TS 序列的相邻边界容许 1 毫秒精度差异，滚动与最终清单使用同一计算，较大偏差仍拒绝。
+        checks: 172 项单测、13 项临时 PG17 集成测试通过，Ruff、格式检查、mypy 退出 0。
+        remaining: 首次录制失败，未完成自然下播及封存验收。无已封存前缀时不自动重开本场。
+      one_time_reviewed_restart:
+        status: in_progress
+        scope: ADR-075 用户批准本场一次重录，保留首录失败记录和未封存原文件。
+        evidence: docs/development/M1-02/auto-record.md
+        checks: 172 项单测、14 项临时 PG17 集成测试通过，Ruff、格式及七个文件 mypy 退出 0。Collector 单独部署完成。
+        latest: 19:28:15 第二代录制启动，19:31:27 仍 RECORDING；30 个 TS 与 3 个已关闭 MKV 摘要匹配，实际进度 180001 毫秒，旧 MKV 留存。
+        observers: 两个独立只读验收容器已观察 ACTIVE/RECORDING，等待自然下播后的计时与封存证据。
+        remaining: 待自然下播、最终录像封存、缺口登记和回放验证。此次人工复核重录不计作跨场自动录制或自然断流重连通过。
+      next: 核对修复后真实开录、自然下播、跨场和有界重连。抖音仍待开启监控后的真实样本。
     recording_reconnect:
       status: mock_only
       scope: ADR-072，同场暂时核验异常和过期观测恢复，停录原因、重连次数及页面提醒。

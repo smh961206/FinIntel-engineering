@@ -72,6 +72,19 @@ def sealed_digest(path: Path) -> str:
     return digest
 
 
+def spool_bounds(start: str, end: str, offset: int, previous: int | None) -> tuple[int, int]:
+    """统一同一 FFmpeg TS 序列的毫秒边界，保留原始 CSV 和结束 PTS。"""
+    left = offset + round(Decimal(start) * 1000)
+    right = offset + round(Decimal(end) * 1000)
+    # 分段器的结束时间包含包时长，下一片起点可能相差一个毫秒。
+    # 只容纳同一运行内的这一精度差异，较大缺口或重叠仍拒绝封存。
+    expected = offset if previous is None else previous
+    tolerance = 0 if previous is None else 1
+    if abs(left - expected) > tolerance or right <= max(left, expected):
+        raise ValueError("滚动清单不连续")
+    return expected, right
+
+
 class RollingIndex:
     """FFmpeg CSV 记录与后继片同时存在，才认定前一片已经关闭。"""
 
@@ -123,10 +136,10 @@ class RollingIndex:
             return None
         for i in range(count, target):
             name, start, end = rows[i]
-            left = self.start_ms + round(Decimal(start) * 1000)
-            right = self.start_ms + round(Decimal(end) * 1000)
-            if name != f"spool-{i:06d}.ts" or left >= right or (i and self.pieces[-1][2] != left):
+            if name != f"spool-{i:06d}.ts":
                 raise ValueError("滚动清单不连续")
+            previous = self.pieces[-1][2] if i else None
+            left, right = spool_bounds(start, end, self.start_ms, previous)
             path = self.folder / name
             self.digests.append(sealed_digest(path))
             self.pieces.append((name, left, right, path.stat().st_size))

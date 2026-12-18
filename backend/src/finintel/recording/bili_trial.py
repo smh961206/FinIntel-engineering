@@ -119,6 +119,7 @@ class BiliTrial:
         continue_from: UUID | None = None,
         reviewed_run: UUID | None = None,
         rejected_preflight: UUID | None = None,
+        restart_failed_run: UUID | None = None,
     ):
         if direct and (continue_from or rejected_preflight):
             raise ValueError("持续首录不能复用旧运行")
@@ -126,6 +127,14 @@ class BiliTrial:
         self.provider_room_id = provider_room_id
         if platform == "douyin" and (not direct or not provider_room_id):
             raise ValueError("抖音持续录制需绑定本场标识")
+        if restart_failed_run and (
+            platform != "bilibili"
+            or not direct
+            or continue_from
+            or reviewed_run
+            or rejected_preflight
+        ):
+            raise ValueError("首次失败重录范围冲突")
         self.continuous = direct or continue_from is not None
         self.disconnected_at: datetime | None = None
         self.original: tuple[BiliBinding, UUID, bytes] | None = None
@@ -134,6 +143,7 @@ class BiliTrial:
         self.restarts = 0
         self.reviewed_run = reviewed_run
         self.rejected_preflight = rejected_preflight
+        self.restart_failed_run = restart_failed_run
         self.db = db
         self.sessions = sessions
         self.read = read
@@ -308,6 +318,7 @@ class BiliTrial:
             rejected_preflight=self.rejected_preflight,
             reviewed_run=self.reviewed_run,
             continue_from=self.continue_from,
+            restart_failed_run=self.restart_failed_run,
         )
         log = logging.getLogger(__name__)
         try:
@@ -327,7 +338,15 @@ class BiliTrial:
             session = Session(session_id, now)
             start = 0
             policy = None
-            if self.continue_from:
+            if self.restart_failed_run:
+                start = await store.failed_restart_offset(session_id)
+                session = replace(
+                    session,
+                    last_end_ms=0,
+                    gap_reason="CAPTURE_PAUSE",
+                    gap_precision="WALL_CLOCK_ESTIMATE",
+                )
+            elif self.continue_from:
                 prior_end, start = await store.continuation(session_id)
                 session = replace(
                     session,
@@ -349,6 +368,7 @@ class BiliTrial:
             if continuous and disconnected and self.restarts < MAX_RECONNECTS:
                 self.restarts += 1
                 self.reviewed_run = None
+                self.restart_failed_run = None
                 self.continue_from = result.run_id
                 self.used = False
         except (Limited, VerificationStopped):

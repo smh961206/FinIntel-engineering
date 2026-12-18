@@ -9,6 +9,7 @@ from finintel.db.models import RecordingRun
 from finintel.recording.lease import Ticket
 from finintel.recording.reconcile import verify_prefix
 from finintel.recording.rolling import RollingIndex
+from finintel.recording.supervisor import _sealed
 
 
 def test_no_checkpoint(tmp_path: Path) -> None:
@@ -50,3 +51,41 @@ def test_bind_checkpoint(tmp_path: Path) -> None:
     (folder / "rolling-000001.json").write_bytes(b"{}")
     with pytest.raises(ValueError, match="清单摘要"):
         verify_prefix(tmp_path, run)
+
+
+@pytest.mark.parametrize(
+    ("second_start", "accepted"), [("6.001", True), ("6.002", False), ("5.998", False)]
+)
+def test_spool_millisecond_boundaries(tmp_path: Path, second_start: str, accepted: bool) -> None:
+    ticket = Ticket(uuid4(), uuid4(), uuid4(), 1, 8)
+    for i in range(6):
+        (tmp_path / f"spool-{i:06d}.ts").write_bytes(b"test")
+    raw = (
+        f"spool-000000.ts,0,6\nspool-000001.ts,{second_start},12.001\n"
+        "spool-000002.ts,12,18.001\nspool-000003.ts,18,24\nspool-000004.ts,24,30\n"
+    )
+    csv_path = tmp_path / "spool.csv"
+    csv_path.write_text(raw)
+    index = RollingIndex(tmp_path, ticket, 100)
+    if not accepted:
+        with pytest.raises(ValueError, match="不连续"):
+            index.checkpoint()
+        with pytest.raises(ValueError, match="不连续"):
+            _sealed(tmp_path, "spool", "ts", 100)
+        return
+    checkpoint = index.checkpoint()
+    assert checkpoint is not None
+    assert checkpoint["last_end_ms"] == 30100
+    final = _sealed(tmp_path, "spool", "ts", 100)
+    assert [(part.start_ms, part.end_ms) for part in final] == [
+        (100, 6100),
+        (6100, 12101),
+        (12101, 18101),
+        (18101, 24100),
+        (24100, 30100),
+    ]
+    index.verify(
+        [(part.path.name, part.start_ms, part.end_ms, part.path.stat().st_size) for part in final],
+        index.digests,
+    )
+    assert csv_path.read_text() == raw

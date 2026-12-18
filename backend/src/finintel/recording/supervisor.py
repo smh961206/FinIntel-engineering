@@ -13,7 +13,14 @@ from uuid import UUID, uuid4
 
 from .capacity import reserve_capacity
 from .lease import LeaseConflict, LeaseStore, Ticket, Video
-from .rolling import RollingIndex, RollingPolicy, StoragePressure, publish_manifest, sealed_digest
+from .rolling import (
+    RollingIndex,
+    RollingPolicy,
+    StoragePressure,
+    publish_manifest,
+    sealed_digest,
+    spool_bounds,
+)
 from .session import Gap, Session
 
 FeedGuard = Callable[[], Awaitable[None]]
@@ -100,14 +107,13 @@ def _sealed(folder: Path, kind: str, extension: str, start_ms: int) -> tuple[Seg
     with (folder / f"{kind}.csv").open(encoding="utf-8") as stream:
         for i, (name, start, end) in enumerate(csv.reader(stream)):
             path = folder / f"{kind}-{i:06d}.{extension}"
-            left = start_ms + round(Decimal(start) * 1000)
-            right = start_ms + round(Decimal(end) * 1000)
-            if (
-                name != path.name
-                or not path.stat().st_size
-                or left >= right
-                or left < (items[-1].end_ms if items else start_ms)
-            ):
+            previous = items[-1].end_ms if items else start_ms
+            if kind == "spool":
+                left, right = spool_bounds(start, end, start_ms, previous if i else None)
+            else:
+                left = start_ms + round(Decimal(start) * 1000)
+                right = start_ms + round(Decimal(end) * 1000)
+            if name != path.name or not path.stat().st_size or left >= right or left < previous:
                 raise ValueError("封存片清单不一致")
             items.append(Segment(path, left, right))
     if not items:

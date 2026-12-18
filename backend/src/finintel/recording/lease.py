@@ -15,6 +15,7 @@ from finintel.db.models import (
     MediaArtifact,
     MediaBlob,
     MediaSegment,
+    PlatformAccount,
     RecordingGap,
     RecordingLease,
     RecordingRun,
@@ -167,10 +168,12 @@ class PgLeaseStore:
         rejected_preflight: UUID | None = None,
         reviewed_run: UUID | None = None,
         continue_from: UUID | None = None,
+        restart_failed_run: UUID | None = None,
     ) -> None:
         self.rejected_preflight = rejected_preflight
         self.continue_from = continue_from
         self.reviewed_run = reviewed_run
+        self.restart_failed_run = restart_failed_run
         self.database = database
         self.ttl = timedelta(seconds=30)
 
@@ -204,6 +207,47 @@ class PgLeaseStore:
             end, ended = await self._continued_end(db, session_id)
             now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
             return end, end + max(0, (now - ended) // timedelta(milliseconds=1))
+
+    async def _failed_restart_origin(self, db: AsyncSession, live: LiveSession) -> datetime:
+        prior = await db.get(RecordingRun, self.restart_failed_run)
+        if (
+            not prior
+            or prior.session_id != live.id
+            or prior.run_no != 1
+            or prior.state != "FAILED"
+            or not prior.ended_at
+            or prior.process_info.get("synthetic") is not False
+            or prior.process_info.get("continuous") is not True
+            or prior.process_info.get("media_started") is not True
+            or prior.process_info.get("stop_reason") != "FAILURE"
+            or any(
+                key in prior.process_info
+                for key in ("manifest", "pending_final_sha256", "audio_batches", "manual_stop")
+            )
+            or await db.scalar(
+                select(RecordingRun.id)
+                .where(RecordingRun.session_id == live.id, RecordingRun.run_no > 1)
+                .limit(1)
+            )
+            or await db.scalar(
+                select(MediaSegment.id).where(MediaSegment.run_id == prior.id).limit(1)
+            )
+            or await db.scalar(
+                select(PlatformAccount.platform).where(PlatformAccount.id == live.account_id)
+            )
+            != "bilibili"
+        ):
+            raise LeaseConflict("本场首次失败重录授权不适用或已消费")
+        return live.clock_origin_at
+
+    async def failed_restart_offset(self, session_id: UUID) -> int:
+        async with self.database.session() as db:
+            live = await db.get(LiveSession, session_id)
+            if not live:
+                raise LeaseConflict("缺少本场会话")
+            origin = await self._failed_restart_origin(db, live)
+            now: datetime = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+            return max(0, (now - origin) // timedelta(milliseconds=1))
 
     async def recovery_point(self, creator_id: UUID, session_id: UUID) -> int | None:
         """只读合成场次的最后可恢复偏移。接管时仍须重新检查文件锁、租约和起点。"""
@@ -270,7 +314,26 @@ class PgLeaseStore:
             ):
                 raise LeaseConflict("旧录制尚未对账")
             previous: int | None
-            if self.continue_from:
+            if self.restart_failed_run:
+                if (
+                    self.continue_from
+                    or self.reviewed_run
+                    or self.rejected_preflight
+                    or info.get("synthetic") is not False
+                    or info.get("continuous") is not True
+                    or info.get("gap_reason") != "CAPTURE_PAUSE"
+                    or info.get("gap_precision") != "WALL_CLOCK_ESTIMATE"
+                ):
+                    raise LeaseConflict("失败重录授权冲突")
+                origin = await self._failed_restart_origin(db, live)
+                start = info.get("start_ms")
+                if type(start) is not int or not 0 < start <= (now - origin) // timedelta(
+                    milliseconds=1
+                ):
+                    raise LeaseConflict("重录时间偏移无效")
+                previous = 0
+                info = {**info, "restart_failed_run": str(self.restart_failed_run)}
+            elif self.continue_from:
                 if (
                     self.reviewed_run
                     or self.rejected_preflight
@@ -317,7 +380,7 @@ class PgLeaseStore:
                 ):
                     raise LeaseConflict("复核授权不适用或已使用")
                 info = {**info, "reviewed_run": str(denied.id)}
-            elif trial and number and not self.continue_from:
+            elif trial and number and not self.continue_from and not self.restart_failed_run:
                 # 仅允许显式核对过、从未交付媒体请求的首次预检失败。禁止自动重试。
                 rejected = (
                     await db.get(RecordingRun, self.rejected_preflight)

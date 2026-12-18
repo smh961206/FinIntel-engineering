@@ -131,6 +131,14 @@ async def authorization_service(
                                             runtime.settings.deployment.media_dir,
                                             intercept.with_name(platform + ".sock"),
                                             platform,
+                                            restart_failed_run=UUID(failed)
+                                            if platform == "bilibili"
+                                            and (
+                                                failed := os.getenv(
+                                                    "AUTO_RECORD_RESTART_FAILED_RUN"
+                                                )
+                                            )
+                                            else None,
                                         )
                                         if automatic
                                         else None
