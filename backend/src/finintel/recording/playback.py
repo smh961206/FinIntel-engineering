@@ -144,7 +144,7 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
     return LivePlayback(session_id=session_id, items=spans)
 
 
-def _derive(root: Path, blob: MediaBlob, output: Path) -> None:
+def _derive(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> None:
     if not re.fullmatch(r"[a-f0-9]{32}/video-[0-9]{6}\.mkv", blob.relative_path):
         raise HTTPException(409, "录像位置无效")
     path = root / blob.relative_path
@@ -165,6 +165,10 @@ def _derive(root: Path, blob: MediaBlob, output: Path) -> None:
             "error",
             "-xerror",
             "-n",
+            # MKV 保留运行内 PTS。按登记的分片起点平移，不能把最早音轨当成零点。
+            "-copyts",
+            "-itsoffset",
+            f"-{run_start_ms}ms",
             "-protocol_whitelist",
             "pipe",
             "-f",
@@ -249,7 +253,9 @@ def build_playback_router(
             hold = MediaHold(artifact_id=art.id, reason="playback")
             db.add(hold)
         try:
-            await asyncio.to_thread(_derive, root, blob, output)
+            await asyncio.to_thread(
+                _derive, root, blob, output, seg.start_ms - run.process_info["start_ms"]
+            )
         except FileNotFoundError as exc:
             raise HTTPException(
                 503 if exc.filename == "ffmpeg" else 404, "回放资源不可用"

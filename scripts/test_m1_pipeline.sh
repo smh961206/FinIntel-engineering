@@ -36,6 +36,13 @@ unset POSTGRES_PASSWORD FININTEL_MAINTENANCE_DSN
 export M004_APP_ASYNC_DSN="postgresql+psycopg://finintel_app@127.0.0.1:$port/finintel"
 export M004_APP_SYNC_DSN="postgresql://finintel_app@127.0.0.1:$port/finintel"
 export FININTEL_DATABASE_URL="$M004_APP_ASYNC_DSN" FININTEL_CONFIG_ROOT="$PWD/.."
+# 显式选择本地授权录像，复用一次性数据库。默认回归不读取用户文件。
+if [[ "${1:-}" == "--local-playback" ]]; then
+  test "$#" -eq 3
+  uv run --offline --frozen --isolated --extra browser python \
+    ../apps/web/scripts/check_local_playback.py "$2" "$3"
+  exit 0
+fi
 python -m pytest -q --tb=short -m integration \
   tests/integration/test_live_pipeline.py \
   tests/integration/test_asr_persistence.py \

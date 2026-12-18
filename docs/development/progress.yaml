@@ -3691,6 +3691,10 @@ tasks:
       status: in_progress
       scope: ADR-063 已部署 faed99c，确认 B 站 1 场及抖音 2 场真实 LIVE 自动建场，多轮无重复。换场与下播计时仅临时 PG17 验证。
       evidence: docs/development/M1-02/live-monitor.md
+    real_file_playback:
+      status: in_progress
+      evidence: docs/development/M1-02/playback.md
+      scope: 两份已保存的 B 站直播回放经临时 PG17、回放 API 和沙箱 Chrome 实播。1440 与 390 像素验证跨片、注入缺口暂停和定位。首片浏览器片长与登记相差 137 毫秒。自然断流和本机真实采集全链路未验收。
     local_playback:
       status: mock_only
       evidence: docs/development/M1-02/playback.md

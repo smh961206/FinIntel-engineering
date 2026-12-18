@@ -314,3 +314,32 @@ it("按会话偏移跨片，断流不加载后片，显式恢复并可从文字�
   fireEvent.change(screen.getByRole("slider"), { target: { value: "7000" } });
   expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/c");
 });
+
+it("断流保留毫秒边界，越过可解码尾部不误放片头", async () => {
+  const user = userEvent.setup();
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [
+      { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 60136 },
+      { kind: "GAP", segment_id: null, start_ms: 60136, end_ms: 60456 },
+      { kind: "VIDEO", segment_id: "b", start_ms: 60456, end_ms: 70000 },
+    ],
+  };
+  render(
+    <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
+  );
+  await user.click(screen.getByRole("button", { name: /媒体回放/ }));
+  fireEvent.change(screen.getByRole("slider"), { target: { value: "60135" } });
+  const video = screen.getByLabelText("录像播放器");
+  Object.defineProperty(video, "duration", { value: 59.999 });
+  fireEvent.loadedMetadata(video);
+  expect(screen.queryByLabelText("录像播放器")).toBeNull();
+  await user.click(screen.getByText("返回本片开头"));
+  expect(screen.getByLabelText("录像播放器")).toHaveAttribute(
+    "src",
+    "/api/v1/live-sessions/session/playback/a",
+  );
+  await user.click(screen.getByText("断流 · 00:01:00.136 – 00:01:00.456"));
+  expect(screen.getByRole("slider")).toHaveValue("60136");
+  expect(screen.getByText("从 00:01:00.456 继续播放")).toBeVisible();
+});

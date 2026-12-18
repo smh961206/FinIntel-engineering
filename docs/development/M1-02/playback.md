@@ -25,3 +25,17 @@
 - 提交 `35db749`。保留运行实例原有 FININTEL_DATA_DIR、FININTEL_SECRET_DIR 目录引用及 compose.yaml、deploy/auth.compose.yaml、deploy/auth-local.compose.yaml、deploy/lan.compose.yaml 组合。首次仅使用示例环境时密钥挂载路径不符，退出 1，原 API 保持健康。核对原挂载后执行 `docker compose … up -d --no-deps --no-build --pull never --wait --wait-timeout 90 api` 和 `docker exec finintel-demo-web-1 nginx -s reload`，均退出 0。未重建采集器、数据库或执行迁移。
 - 保留旧静态文件，复制新资源后原子切换入口。旧入口备份在 `/private/tmp/m102-replay.SUDVMT/previous.html`。本机 8080 的入口、index-BStHl1_I.js、index-KxPH7ggx.css 经 curl 与 cmp 比对一致。API 使用 finintel-playback-api:linux-arm64，FFmpeg 6.1.1。健康接口 200，回放索引及分片未登录均 401，不存在的地址 404。最后七个服务健康。API 仍按本机既有配置挂载工作区源码，可能加载并行改动。未用真实登录会话读取用户录像。
 - backend 下 `.venv/bin/python ../scripts/validate_openapi_official.py` 退出 0。工作区 `validate_final_design.py` 因已有本地 secrets 目录退出 1，未改动该目录。以 `git archive 35db749` 导出的独立快照执行同一设计检查退出 0。
+
+## 2026-12-18 · 真实直播回放文件验收
+
+M1-02、UI-006、CAP-06、AT-003。使用两份本机已保存、来源标为直播回放的 B 站 H.264/AAC 文件，各取前约 100 秒。原始文件仅作读取，派生片在临时目录生成，不写用户库，不提交录像、标题或账号。FinIntel 本机试录仍受 [CDN 403](bili-trial.md) 阻塞，本轮没有访问平台。样本中没有已确认的自然断流。
+
+### 复现
+
+在仓库根目录执行 `bash scripts/test_m1_pipeline.sh --local-playback "$LOCAL_MP4" "$WEB_DIST"`。显式传入授权 MP4 和构建目录的绝对路径。样本需覆盖约 100 秒，前段跨越一次 60 秒分片，关键帧可供切分，测试 TS 不超过 64 MiB。普通回归不读取本地录像。
+
+- scripts/test_m1_pipeline.sh 创建一次性本机 PG17，apps/web/scripts/check_local_playback.py 不重编码地按关键帧切分，取第一、三段送入 RecorderSupervisor，以舍弃的中段实际时长注入 DISCONNECT。复用测试录制入口，媒体本身来自真实直播回放。浏览器请求通过进程内 HTTP 访问真实会话、回放索引及 MP4 接口。登录、健康、监控及事件等外围依赖用测试环境替代。浏览器仅允许测试来源，不保存画面和声音。
+- 两份样本分别在沙箱 Chrome 1440 和 390 像素下验证，均退出 0。检查解码帧数和播放进度，快进到片尾前 0.9 秒观察自动衔接。跨片点 60.136 秒。注入的断流为 [80.136, 90.136) 秒。验证缺口暂停且没有预取后片、手动继续并解码、返回缺口、恢复前 1 毫秒仍无画面、恢复点命中后片及回查第二片 1.25 秒。未做整场连续播放、手机真机或真实断网重连验收。
+- backend/src/finintel/recording/playback.py 以片段在本轮运行中的起点平移原始时间戳，避免 FFmpeg 按最早音轨归零。修复前第二片画面起点 128 毫秒，修复后 ffprobe 为 0。第二片登记 20000 毫秒，Chrome 片长由 20127 变为 19999 毫秒。首片登记 60136 毫秒，Chrome 片长仍为 59999 毫秒，不推测末尾缺失的画面。apps/web/src/pages/live 下 playbackTime.ts、Playback.tsx、LiveWorkbench.tsx 和 LiveWorkbench.test.tsx 将断流时间显示到毫秒。无法定位的片尾明确提示，避免回到片头误播。
+- 本机部署镜像的断网临时容器复测同一来源前 78 秒。仅探测元数据时管道提前关闭，退出 1。改用 ffprobe -count_frames 全片解码，退出 0，第二片 H.264 399 帧、AAC 776 帧，起点均为 0。
+- 独立快照执行 `bash scripts/test_m1_pipeline.sh` 退出 0，62 项通过。apps/web 执行 `pnpm build` 及 `node_modules/.bin/vitest run LiveWorkbench LivePage` 退出 0，20 项通过，主包约 895 kB。变更文件 Ruff、mypy、ESLint 及格式检查通过。无数据库迁移，回滚前后端回放文件并恢复旧网页入口，保留原媒体。下一步用确有自然断流记录的本地场次复核，不自动重试 CDN。

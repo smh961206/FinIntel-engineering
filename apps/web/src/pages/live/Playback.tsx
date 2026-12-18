@@ -1,16 +1,10 @@
 import { useState } from "react";
+import { offset as clock } from "./playbackTime";
 import { Film } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 
 type Span = ApiSchemas["PlaybackSpan"];
-
-function clock(ms: number) {
-  const seconds = Math.floor(ms / 1000);
-  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-    .map((value) => String(value).padStart(2, "0"))
-    .join(":");
-}
 
 function at(items: Span[], ms: number) {
   return items.findIndex(
@@ -36,6 +30,7 @@ export function Playback({
     revision: 0,
   });
   const [position, setPosition] = useState(seek.ms);
+  const [outside, setOutside] = useState(false);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(start !== null);
   const index = at(items, seek.ms);
@@ -50,6 +45,7 @@ export function Playback({
   function jump(ms: number, play = false) {
     onReview();
     setPosition(ms);
+    setOutside(false);
     setMessage("");
     setSeek((old) => ({ ms, play, revision: old.revision + 1 }));
   }
@@ -61,7 +57,7 @@ export function Playback({
         className="flex w-full items-center gap-2 font-semibold"
         aria-expanded={open}
         onClick={() => {
-          if (open) setSeek((old) => ({ ...old, ms: position, play: false }));
+          if (open && !outside) setSeek((old) => ({ ...old, ms: position, play: false }));
           setOpen(!open);
         }}
       >
@@ -73,7 +69,7 @@ export function Playback({
       </button>
       {open && (
         <div className="mt-3 space-y-2">
-          {current?.kind === "VIDEO" && current.segment_id && currentEnd != null ? (
+          {current?.kind === "VIDEO" && current.segment_id && currentEnd != null && !outside ? (
             <video
               key={seek.revision}
               aria-label="录像播放器"
@@ -87,7 +83,7 @@ export function Playback({
                 const video = event.currentTarget;
                 const offset = (seek.ms - current.start_ms) / 1000;
                 if (!Number.isFinite(video.duration) || offset >= video.duration) {
-                  setMessage("片内时间超出可播放范围。");
+                  setOutside(true);
                   return;
                 }
                 video.currentTime = offset;
@@ -116,21 +112,28 @@ export function Playback({
           ) : (
             <div className="rounded-md bg-surface-muted p-3" role="status">
               <p className="font-medium">
-                {current?.kind === "GAP"
-                  ? "此处断流，已停止回放"
-                  : current
-                    ? "此段录像不可用"
-                    : "此处没有已登记录像"}
+                {outside
+                  ? "此位置超出片内可播放范围"
+                  : current?.kind === "GAP"
+                    ? "此处断流，已停止回放"
+                    : current
+                      ? "此段录像不可用"
+                      : "此处没有已登记录像"}
               </p>
-              {current && (
+              {outside && current && (
+                <Button size="compact" onClick={() => jump(current.start_ms)}>
+                  返回本片开头
+                </Button>
+              )}
+              {current && !outside && (
                 <p className="mt-1 tabular-nums">
-                  {clock(current.start_ms)} –{" "}
-                  {current.end_ms === null ? "尚未恢复" : clock(current.end_ms)}
+                  {clock(current.start_ms, true)} –{" "}
+                  {current.end_ms === null ? "尚未恢复" : clock(current.end_ms, true)}
                 </p>
               )}
               {next && (
                 <Button className="mt-2" size="compact" onClick={() => jump(next.start_ms, true)}>
-                  从 {clock(next.start_ms)} 继续播放
+                  从 {clock(next.start_ms, true)} 继续播放
                 </Button>
               )}
             </div>

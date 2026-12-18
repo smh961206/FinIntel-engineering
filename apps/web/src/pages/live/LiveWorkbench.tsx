@@ -1,6 +1,7 @@
 import { Component, useLayoutEffect, useRef, useState } from "react";
 import { ArrowDown, ListTree, TextSearch } from "lucide-react";
 
+import { offset } from "./playbackTime";
 import { Playback } from "./Playback";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
@@ -56,14 +57,6 @@ interface Props {
     failed: boolean;
     load: () => void;
   };
-}
-
-function offset(ms: number) {
-  if (!Number.isFinite(ms) || ms < 0) return "时间未知";
-  const seconds = Math.floor(ms / 1000);
-  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-    .map((value) => String(value).padStart(2, "0"))
-    .join(":");
 }
 
 function highlight(text: string, keyword: string) {
@@ -525,8 +518,8 @@ export function LiveWorkbench({
                       setPanelName("逐字稿");
                     }}
                   >
-                    {span.kind === "GAP" ? "断流" : "录像不可用"} · {offset(span.start_ms)} –{" "}
-                    {span.end_ms === null ? "尚未恢复" : offset(span.end_ms)}
+                    {span.kind === "GAP" ? "断流" : "录像不可用"} · {offset(span.start_ms, true)} –{" "}
+                    {span.end_ms === null ? "尚未恢复" : offset(span.end_ms, true)}
                   </button>
                 ))}
             </div>
