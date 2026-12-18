@@ -53,6 +53,10 @@ describe("application shell", () => {
     expect(within(running).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "35");
     const success = list.getByRole("link", { name: /AI 模拟任务/ });
     expect(success).toHaveTextContent("#abcdefgh");
+    expect(within(success).getByText("2026/12/14 08:00:00")).toHaveAttribute(
+      "datetime",
+      taskFixture.updated_at,
+    );
     expect(success).not.toHaveTextContent(/100%|尝试/);
     expect(within(success).queryByRole("progressbar")).toBeNull();
     const unknown = list.getByRole("link", { name: /运行时模拟任务/ });

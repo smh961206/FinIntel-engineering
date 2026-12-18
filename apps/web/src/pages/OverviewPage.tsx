@@ -256,8 +256,8 @@ function TaskList({ items, empty }: { items: Task[]; empty: string }) {
                     <span title={task.id} className="font-mono">
                       #{task.id.slice(0, 8)}
                     </span>
-                    <time dateTime={task.updated_at} title={time}>
-                      {time.slice(5, 16)}
+                    <time dateTime={task.updated_at} className="tabular-nums">
+                      {time}
                     </time>
                     {task.attempt_no > 1 && <span>第 {task.attempt_no} 次尝试</span>}
                   </span>

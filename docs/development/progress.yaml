@@ -1770,6 +1770,12 @@ tasks:
       tests:
         - {command: cd apps/web && pnpm build && pnpm test && pnpm lint, exit_code: 0, passed: 62}
         - {command: 本机 8080 沙箱 Chrome 只读验证 320、390、768、1024、1440 像素宽度、搜索、筛选恢复、终态展示和详情跳转，平台任务图标由合成数据验证, exit_code: 0}
+    overview_task_time:
+      status: mock_only
+      scope: M0-05 总览任务动态与直播监控统一显示北京时间，保留年份和秒。涉及 OverviewPage.tsx 和 App.test.tsx。无迁移，回退前端即可。
+      checks: apps/web 下 pnpm exec vite build --outDir /private/tmp/overview-time.3UZJpU/build、pnpm test src/App.test.tsx（21/21）、pnpm typecheck、pnpm exec eslint src/App.test.tsx src/pages/OverviewPage.tsx 均退出 0。
+      browser: node /private/tmp/overview-time.3UZJpU/check.cjs 退出 0。Chrome 模拟接口下 320、390、768、1440 像素均显示完整时间，无横向溢出。
+      deployment: 本机 8080 已更新至 index-DdcS1sN2.js。隔离目录 pnpm build、pnpm test src/App.test.tsx（21/21）、清空构建输出后 pnpm exec vite build 均退出 0。curl 校验健康及脚本内容一致，node /private/tmp/time-release.dKQ5hD/check.cjs 在部署页面以模拟数据复测上述四种宽度通过。保留旧入口 /private/tmp/time-release.dKQ5hD/previous.html。
     overview_task_rows:
       status: passed
       scope: 总览复用任务图标，运行中显示迷你进度条，精简成功和首次尝试信息。离线组件验证，未做浏览器实测，无迁移
