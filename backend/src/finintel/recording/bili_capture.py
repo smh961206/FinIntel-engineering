@@ -14,9 +14,9 @@ from finintel.db.session import Database
 from .bili import BiliAdapter
 from .lease import PgLeaseStore, Ticket
 from .monitor import observe_bili_account
-from .preflight import PreflightBlocked, preflight_bili
+from .preflight import PreflightBlocked, preflight_bili, recheck_bili
 from .session import Session
-from .supervisor import Capture, RecorderSupervisor
+from .supervisor import Capture, FeedGuard, RecorderSupervisor
 
 
 async def capture_bili_fixture(
@@ -60,13 +60,18 @@ async def capture_bili_fixture(
     ):
         raise PreflightBlocked("INITIAL_CHECK_FAILED")
 
-    async def verify(ticket: Ticket) -> None:
+    async def verify(ticket: Ticket) -> FeedGuard:
         try:
             # 录制租约为 30 秒，预留失败收尾时间。最终仍核对数据库时钟。
             async with asyncio.timeout(25):
-                await preflight_bili(database, sessions, adapter, ticket, previous)
+                current = await preflight_bili(database, sessions, adapter, ticket, previous)
         except TimeoutError:
             raise PreflightBlocked("START_CHECK_TIMEOUT") from None
+
+        async def before_feed() -> None:
+            await recheck_bili(database, sessions, ticket, previous, current)
+
+        return before_feed
 
     supervisor = RecorderSupervisor(root, PgLeaseStore(database))
     return await supervisor.capture(

@@ -38,3 +38,13 @@ B 站合成启动的最后一次查询以 `FOR SHARE SKIP LOCKED` 检查博主�
 - 修复前在仓库根目录执行 `PYTEST_ADDOPTS="-k pending_target_change" bash scripts/test_m1_pipeline.sh`，退出 1，三例均未抛出预期异常。
 - backend 下对上述两个 Python 文件执行 `.venv/bin/ruff check`、`.venv/bin/ruff format --check` 和 `MYPYPATH=tests/integration .venv/bin/mypy`，均退出 0。
 - 修复后仓库根目录 `bash scripts/test_m1_pipeline.sh` 退出 0，临时 PG17 通过 56 项。backend 下 `.venv/bin/pytest -q tests/test_recording_preflight.py --tb=short` 退出 0，10 项通过。
+
+## 2026-12-18 M1-02 · AT-053、AT-056 首次写入前复核
+
+`backend/src/finintel/recording/` 下的 `bili_capture.py`、`preflight.py` 和 `supervisor.py` 保留启动前的两次合成观测。FFmpeg 仅从标准输入读取合成 TS。创建子进程并登记其身份后，写入协程再次检查本地凭证、授权租约、目标、录制代次和两次观测的媒体有效期。不增加平台请求，不在事务中启动进程。失败时回收本次子进程，保留空运行目录。
+
+`backend/tests/integration/test_bili_start.py` 在进程创建入口模拟监控关闭或凭证撤销，检查未调用媒体写入、子进程退出、目录为空、运行失败及平台适配器调用次数。首字节前复核无法阻止空进程创建，也无法将数据库检查与管道写入合为原子操作。未覆盖真实平台、写入中途撤销或部署。无迁移，停止合成调用并等待子进程结束后同步回退上述文件及测试。
+
+- 修复前 `PYTEST_ADDOPTS="-k change_during_spawn" bash scripts/test_m1_pipeline.sh` 退出 1，两例均未拒绝写入。
+- backend 下对上述文件和 `tests/integration/test_recording_tail.py` 执行 `.venv/bin/ruff check`、`.venv/bin/ruff format --check`、`MYPYPATH=tests/integration .venv/bin/mypy`。首次检查分别发现导入、断言格式和变量类型问题，修正后均退出 0。`.venv/bin/pytest -q tests/test_recording_preflight.py tests/test_recording_supervisor.py` 退出 0，16 项通过。
+- 修复后根目录 `bash scripts/test_m1_pipeline.sh` 退出 0，临时 PG17 共 59 项通过，包含[未登记短录制](tail.md)。

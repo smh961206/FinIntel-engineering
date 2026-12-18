@@ -3671,6 +3671,14 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    feed_guard:
+      status: mock_only
+      scope: AT-053、AT-056 B站合成管道首次写入前复核，创建进程时关闭监控或撤销凭证均不写入媒体并回收子进程。数据库检查与管道写入仍非原子操作。
+      evidence: docs/development/M1-02/preflight.md
+    unregistered_short_tail:
+      status: mock_only
+      scope: AT-003、AT-012 无检查点短录制在最终清单落盘后、摘要登记前中断，重复对账保留文件且不推进恢复位置。与首次写入复核共用临时 PG17 管线，59 项通过。
+      evidence: docs/development/M1-02/tail.md
     pending_target_change:
       status: mock_only
       scope: AT-053 B站合成开录前拒绝未提交的关闭监控、停用博主和场次转为未知，回滚后可再次复核。临时 PG17 管线 56 项及复核单测 10 项通过。释放锁至启动进程间仍有竞态。

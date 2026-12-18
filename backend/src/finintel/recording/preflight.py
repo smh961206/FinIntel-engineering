@@ -97,7 +97,7 @@ async def preflight_bili(
     adapter: BiliAdapter,
     ticket: Ticket,
     previous: BiliPoll,
-) -> None:
+) -> BiliPoll:
     """前后独立短查询，校验期间不持有数据库事务。成功只对本次即时启动有效。"""
     _check(previous, datetime.now(UTC))
     account = await _target(database, ticket, previous)
@@ -107,6 +107,18 @@ async def preflight_bili(
     )
     if current.lease is not previous.lease:
         raise PreflightBlocked("LEASE_STALE")
+    await recheck_bili(database, sessions, ticket, previous, current)
+    return current
+
+
+async def recheck_bili(
+    database: Database,
+    sessions: PlatformSessions,
+    ticket: Ticket,
+    previous: BiliPoll,
+    current: BiliPoll,
+) -> None:
+    """只复核本地授权、录制目标与两次观测的有效期，不再请求平台。"""
     record = await _require_current(sessions, previous)
     # 授权查询期间可能已经接管。最后一次异步操作必须复核录制代次。
     await _target(database, ticket, previous, final=True)

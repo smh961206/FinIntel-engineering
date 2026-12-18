@@ -4,6 +4,7 @@ import asyncio
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
@@ -27,6 +28,7 @@ from finintel.recording.lease import PgLeaseStore
 from finintel.recording.monitor import observe_bili_account
 from finintel.recording.preflight import PreflightBlocked, preflight_bili
 from finintel.recording.session import Session
+from finintel.recording.supervisor import RecorderSupervisor
 
 pytestmark = [
     pytest.mark.integration,
@@ -48,8 +50,18 @@ def test_pending_target_change(tmp_path: Path, pending: str) -> None:
     asyncio.run(_verify(tmp_path.resolve(), b"", pending=pending))
 
 
+@pytest.mark.parametrize("change", ["disable", "revoke"])
+def test_change_during_spawn(tmp_path: Path, change: str) -> None:
+    asyncio.run(_verify(tmp_path.resolve(), synthetic(2), during_spawn=change))
+
+
 async def _verify(
-    root: Path, source: bytes, *, takeover: bool | None = None, pending: str | None = None
+    root: Path,
+    source: bytes,
+    *,
+    takeover: bool | None = None,
+    pending: str | None = None,
+    during_spawn: str | None = None,
 ) -> None:
     database = Database(
         DatabaseSettings(
@@ -134,6 +146,50 @@ async def _verify(
                 }
 
         adapter = Adapter()
+        if during_spawn:
+            children: list[asyncio.subprocess.Process] = []
+            spawn = asyncio.create_subprocess_exec
+
+            async def track_child(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
+                if during_spawn == "disable":
+                    async with database.session_factory.begin() as db:
+                        await db.execute(
+                            update(PlatformAccount)
+                            .where(PlatformAccount.id == account.id)
+                            .values(live_enabled=False)
+                        )
+                else:
+                    store.active.return_value = None
+                child = await spawn(*args, **kwargs)
+                children.append(child)
+                return child
+
+            error = "TARGET_STALE" if during_spawn == "disable" else "LEASE_STALE"
+            with (
+                patch("asyncio.create_subprocess_exec", track_child),
+                patch.object(
+                    RecorderSupervisor, "_feed", autospec=True, side_effect=RecorderSupervisor._feed
+                ) as feed,
+                pytest.raises(PreflightBlocked, match=error),
+            ):
+                await capture_bili_fixture(
+                    database, sessions, adapter, root, session, creator, source, start_ms=0
+                )
+            feed.assert_not_awaited()
+            assert len(children) == 1
+            assert children[0].returncode is not None
+            assert adapter.calls == 2
+            async with database.session() as db:
+                failed = (
+                    await db.scalars(
+                        select(RecordingRun).where(RecordingRun.session_id == session_id)
+                    )
+                ).one()
+                assert failed.state == "FAILED"
+                assert failed.ended_at
+                assert not list((root / failed.id.hex).iterdir())
+            return
+
         if pending:
             previous = await observe_bili_account(
                 database, sessions, adapter, account.id, datetime.now(UTC)

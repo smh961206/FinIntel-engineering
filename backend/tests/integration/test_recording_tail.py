@@ -1,4 +1,4 @@
-"""真实 FFmpeg 完整清单已锚定，模拟写入终态前中断。"""
+"""真实 FFmpeg 清单落盘后，模拟摘要登记或写入终态前中断。"""
 
 import asyncio
 import os
@@ -36,19 +36,23 @@ class InterruptedStore(PgLeaseStore):
         await super().update(ticket, info, terminal=terminal)
 
 
+def test_short_unregistered_manifest(tmp_path: Path) -> None:
+    asyncio.run(_verify(tmp_path, synthetic(8), prefix_only=True, short=True))
+
+
 @pytest.mark.parametrize("prefix_only", [True, False])
 def test_tail(tmp_path: Path, prefix_only: bool) -> None:
     asyncio.run(_verify(tmp_path, synthetic(80 if prefix_only else 8), prefix_only))
 
 
-async def _verify(root: Path, source: bytes, prefix_only: bool) -> None:
+async def _verify(root: Path, source: bytes, prefix_only: bool, *, short: bool = False) -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
         creator, _, session = await create_live(database)
         store = InterruptedStore(database)
         store.prefix_only = prefix_only
         supervisor = RecorderSupervisor(
-            root, store, rolling=RollingPolicy(readrate=16 if prefix_only else 0)
+            root, store, rolling=RollingPolicy(readrate=16 if prefix_only and not short else 0)
         )
         with pytest.raises(OSError, match="终态写入"):
             await supervisor.capture(
@@ -63,13 +67,35 @@ async def _verify(root: Path, source: bytes, prefix_only: bool) -> None:
                 await db.scalars(select(RecordingRun).where(RecordingRun.session_id == session))
             ).one()
             assert ("pending_final_sha256" in run.process_info) != prefix_only
-            if prefix_only:
+            if prefix_only and not short:
                 assert len(run.process_info["sealed_videos"]) == 1
-        video = root / run.id.hex / "video-000000.mkv"
+        folder = root / run.id.hex
+        video = folder / "video-000000.mkv"
+        query = select(MediaSegment).where(MediaSegment.run_id == run.id)
+        if short:
+            manifest = folder / "manifest.json"
+            original_manifest = manifest.read_bytes()
+            original_video = video.read_bytes()
+            assert original_manifest
+            assert original_video
+            await reconcile_page(database, root)
+            await reconcile_page(database, root)
+            async with database.session() as db:
+                assert not await db.scalar(query)
+                saved = await db.get(RecordingRun, run.id)
+                assert saved
+                assert saved.state == "FAILED"
+                assert saved.ended_at
+                assert saved.process_info["tail_unverified"] is True
+                assert saved.process_info["recovered_videos"] == 0
+                assert "last_end_ms" not in saved.process_info
+                assert "manifest_sha256" not in saved.process_info
+            assert manifest.read_bytes() == original_manifest
+            assert video.read_bytes() == original_video
+            return
         original = video.read_bytes()
         video.write_bytes(b"X" + original[1:])
         await reconcile_page(database, root)
-        query = select(MediaSegment).where(MediaSegment.run_id == run.id)
         async with database.session() as db:
             assert not await db.scalar(query)
         video.write_bytes(original)

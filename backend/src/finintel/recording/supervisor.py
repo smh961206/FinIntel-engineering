@@ -15,6 +15,8 @@ from .lease import LeaseConflict, LeaseStore, Ticket, Video
 from .rolling import RollingIndex, RollingPolicy, publish_manifest, sealed_digest
 from .session import Gap, Session
 
+FeedGuard = Callable[[], Awaitable[None]]
+
 
 @dataclass(frozen=True, slots=True)
 class Segment:
@@ -158,7 +160,7 @@ class RecorderSupervisor:
         *,
         start_ms: int,
         resume: bool = False,
-        before_start: Callable[[Ticket], Awaitable[None]] | None = None,
+        before_start: Callable[[Ticket], Awaitable[FeedGuard | None]] | None = None,
     ) -> Capture:
         if (
             not source
@@ -186,12 +188,13 @@ class RecorderSupervisor:
             )
             folder = self.root / ticket.run_id.hex
             try:
+                before_feed = None
                 if before_start is not None:
                     # 已取得租约且事务已结束。拒绝时复用失败收尾，避免留下空媒体目录。
-                    await before_start(ticket)
+                    before_feed = await before_start(ticket)
                 folder.mkdir(mode=0o700)
                 index = RollingIndex(folder, ticket, start_ms)
-                await self._record(fd, folder, ticket, source, index)
+                await self._record(fd, folder, ticket, source, index, before_feed)
                 await asyncio.to_thread(self.policy.check, folder)
                 # 短片可能在首次周期心跳前结束，写最终清单前先复核并续租。
                 await self.store.update(ticket, {})
@@ -249,7 +252,13 @@ class RecorderSupervisor:
         await process.wait()
 
     async def _record(
-        self, fd: int, folder: Path, ticket: Ticket, source: bytes, index: RollingIndex
+        self,
+        fd: int,
+        folder: Path,
+        ticket: Ticket,
+        source: bytes,
+        index: RollingIndex,
+        before_feed: FeedGuard | None,
     ) -> None:
         process = await asyncio.create_subprocess_exec(
             "ffmpeg",
@@ -278,7 +287,14 @@ class RecorderSupervisor:
                 await self.store.update(
                     ticket, await asyncio.to_thread(_identity, process.pid, folder.name)
                 )
-                worker = asyncio.create_task(self._feed(process, source))
+
+                async def feed() -> None:
+                    # FFmpeg 仅从管道读入。复核与首次写入在同一协程中连续执行。
+                    if before_feed is not None:
+                        await before_feed()
+                    await self._feed(process, source)
+
+                worker = asyncio.create_task(feed())
                 try:
                     clock = asyncio.get_running_loop().time
                     heartbeat = clock() + 5
