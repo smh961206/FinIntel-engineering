@@ -3859,7 +3859,8 @@ tasks:
       evidence: docs/development/M1-02/playback.md
       checks: 282 项后端单测、96 项临时 PG17 集成测试、84 项 Web 测试通过。Ruff、mypy、ESLint、TypeScript 和构建通过。
       live: 2026-12-18 Web 和 API 已发布。本机 Chrome 90 秒内跨批次播放、顶部计时不倒退、回看开场第 30 秒及返回直播通过。本场沿用原采集进程。
-      next: 空闲后切换采集端，核查本场封存范围和独立副本，下一场实测逐片发布。
+      recovery: 21:24:50 与 21:29:59 两次因 TS 反向重叠 3 和 2 毫秒中断，均自动续录。前两次运行的 45 段独立副本逐片解码通过，系统只登记 8 段。重新打开页头时长偏短，跨运行回看未通过。
+      next: 空闲后切换采集端，下一场实测逐片发布。更改 1 毫秒边界及补登记待用户确认。
     bili_cdn_recovery:
       status: in_progress
       scope: ADR-079、080，B 站常态取流、备用接口、串行换线和真实 MKV 封存。
