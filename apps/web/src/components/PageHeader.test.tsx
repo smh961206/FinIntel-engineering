@@ -17,11 +17,9 @@ it.each([...navigationItems, { path: "/notifications", title: "通知中心" }])
     if (path === "/creators")
       expect(header).toContainElement(main.getByRole("button", { name: "添加博主" }));
     if (path === "/") {
-      const tasks = within(main.getByRole("region", { name: "任务动态" }));
-      const link = tasks.getByRole("link", { name: "任务中心" });
-      expect(link).toHaveAttribute("href", "/tasks");
-      expect(header).not.toContainElement(link);
-      expect(tasks.getByRole("group", { name: "筛选任务" })).toBeVisible();
+      const feed = within(main.getByRole("region", { name: "时间流" }));
+      expect(feed.getByRole("link", { name: "查看全部" })).toHaveAttribute("href", "/live");
+      expect(main.getByRole("searchbox", { name: "搜索总览" })).toBeVisible();
     }
   },
 );

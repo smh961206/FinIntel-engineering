@@ -1,325 +1,340 @@
-import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
-import { useLiveMonitors } from "./useLiveMonitors";
-import { useQuery } from "@tanstack/react-query";
-import {
-  Activity,
-  CircleAlert,
-  ChevronRight,
-  Clock3,
-  ListChecks,
-  Radio,
-  CircleHelp,
-  type LucideIcon,
-} from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, ChevronRight, Radio, Search, X } from "lucide-react";
 import { Link } from "react-router-dom";
-
-import { TaskIcon } from "./TaskRow";
-import { taskTitle } from "./taskPresentation";
-import { PanelHeader } from "../components/PanelHeader";
+import { useLiveMonitors } from "./useLiveMonitors";
+import { liveSessionRows, useLiveSessions } from "./useLiveSessions";
 import { PageHeader } from "../components/PageHeader";
-import { isProblemError } from "../api/client";
-import { queryKeys } from "../api/queryKeys";
-import { getHealth, getSnapshot, runtimeMode } from "../api/session";
-import { listTasks, type Task } from "../api/tasks";
-import { RowSkeletons } from "../components/Loading";
-import { RefreshLine, Skeleton } from "../components/ui/skeleton";
-import { ErrorState, RefreshWarning } from "../components/states";
-import { TaskStatusBadge } from "../components/taskStatus";
-import { Badge } from "../components/ui/badge";
+import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
+import { RowSkeletons } from "../components/Loading";
+import { ReadFailure } from "./live/ReadFailure";
+import { Avatar, PlatformBadge } from "./creatorUi";
+import { DetailBadge, SessionAvatar } from "./live/SessionInfo";
+import { RecordingNotice } from "./live/RecordingNotice";
+import { platform } from "./creatorConfig";
+import { formatBeijingTime } from "../lib/utils";
+import { offset } from "./live/playbackTime";
+import type { ApiSchemas } from "../api/client";
 
-import { cn, formatBeijingClock, formatBeijingTime } from "../lib/utils";
+type Session = ApiSchemas["LiveSession"];
+type Monitor = ApiSchemas["LiveMonitor"];
+
+function sourceKey(row: Pick<Session, "creator_id" | "platform">) {
+  return row.creator_id + "/" + row.platform;
+}
+
+function matches(query: string, values: (string | null | undefined)[]) {
+  return !query || values.some((value) => value?.toLocaleLowerCase("zh-CN").includes(query));
+}
+
+function AllLiveLink() {
+  return (
+    <Link
+      to="/live"
+      className="inline-flex shrink-0 items-center gap-1 text-xs text-accent hover:underline"
+    >
+      查看全部 <ArrowRight className="size-3.5" aria-hidden />
+    </Link>
+  );
+}
+
+function LiveCard({ monitor, session }: { monitor: Monitor; session: Session | undefined }) {
+  return (
+    <Link
+      to={session ? "/live/" + session.id : "/live"}
+      className="surface-panel group flex w-[min(15rem,80%)] shrink-0 snap-start flex-col gap-3 p-4 hover:border-accent/40 hover:bg-surface-muted"
+    >
+      <div className="flex items-center gap-2.5">
+        <Avatar
+          creator={{ id: monitor.creator_id, name: monitor.name, active: true }}
+          accounts={[
+            { id: monitor.account_id, creator_id: monitor.creator_id, platform: monitor.platform },
+          ]}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate font-semibold group-hover:text-accent">{monitor.name}</span>
+            <span className="shrink-0">
+              <PlatformBadge kind={monitor.platform} />
+            </span>
+          </div>
+          <span className="flex items-center gap-1.5 text-xs text-success">
+            <span className="size-1.5 rounded-full bg-red-500" aria-hidden /> 直播中
+          </span>
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 text-xs text-secondary">
+        {session && session.recording_state !== "UNKNOWN" ? (
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+            <RecordingNotice session={session} />
+            {session.recorded_ms > 0 && (
+              <span className="tabular-nums">{offset(session.recorded_ms)}</span>
+            )}
+          </span>
+        ) : session?.started_at ? (
+          <time dateTime={session.started_at}>
+            {formatBeijingTime(session.started_at).slice(11, 16)} 开播
+          </time>
+        ) : (
+          <span>{session ? "查看场次" : "查看直播监控"}</span>
+        )}
+        <ChevronRight className="size-4 shrink-0 text-muted" aria-hidden />
+      </div>
+    </Link>
+  );
+}
 
 export function OverviewPage() {
   const monitors = useLiveMonitors();
-  const [monitorFilter, setMonitorFilter] = useState<MonitorFilter>("all");
-  const healthQuery = useQuery({
-    queryKey: queryKeys.health,
-    queryFn: ({ signal }) => getHealth(signal),
-  });
-  const snapshotQuery = useQuery({
-    queryKey: queryKeys.snapshot,
-    queryFn: ({ signal }) => getSnapshot(signal),
-  });
-  const tasksQuery = useQuery({
-    queryKey: [...queryKeys.tasks, "overview"],
-    queryFn: ({ signal }) => listTasks({ limit: 100, signal }),
-  });
+  const sessions = useLiveSessions();
+  const [search, setSearch] = useState("");
+  const [site, setSite] = useState<"all" | Session["platform"]>("all");
+  const query = search.trim().toLocaleLowerCase("zh-CN");
+  const rows = useMemo(() => liveSessionRows(sessions.data?.pages ?? []), [sessions.data]);
+  const names = new Map(monitors.data?.map((monitor) => [sourceKey(monitor), monitor.name]));
+  const nameFor = (row: Session) => row.creator_name ?? names.get(sourceKey(row)) ?? "直播场次";
+  // 当前账号的确认开播状态决定直播区，只有实际存在的有效场次才链接到详情。
+  const active = new Map<string, Session>();
+  for (const row of rows) {
+    const key = sourceKey(row);
+    if (
+      !active.has(key) &&
+      row.session_state === "ACTIVE" &&
+      !row.ended_at &&
+      row.platform_state === "LIVE"
+    )
+      active.set(key, row);
+  }
+  const liveMonitors = (monitors.data ?? []).filter((monitor) => monitor.state === "LIVE");
+  const featuredIds = new Set(liveMonitors.map((monitor) => active.get(sourceKey(monitor))?.id));
+  const live = liveMonitors.filter(
+    (monitor) =>
+      (site === "all" || monitor.platform === site) &&
+      matches(query, [
+        monitor.name,
+        platform[monitor.platform],
+        monitor.platform,
+        active.get(sourceKey(monitor))?.id,
+        active.get(sourceKey(monitor))?.creator_name,
+        "#" + (active.get(sourceKey(monitor))?.id ?? ""),
+      ]),
+  );
+  const groups = new Map<string, Session[]>();
+  for (const row of rows) {
+    if (
+      featuredIds.has(row.id) ||
+      (site !== "all" && row.platform !== site) ||
+      !matches(query, [nameFor(row), platform[row.platform], row.platform, row.id, "#" + row.id])
+    )
+      continue;
+    const date = formatBeijingTime(row.detected_at).slice(0, 10);
+    const group = groups.get(date) ?? [];
+    group.push(row);
+    groups.set(date, group);
+  }
 
-  const health = healthQuery.data;
-  const snapshot = snapshotQuery.data;
-  const tasks = tasksQuery.data?.items
-    .slice()
-    .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  const failed = tasks?.filter((t) => t.state === "FAILED" || t.state === "PARTIAL_SUCCESS");
-  const [filter, setFilter] = useState<"recent" | "active" | "failed">("recent");
-  const source = filter === "active" ? snapshotQuery : tasksQuery;
+  const sentinel = useRef<HTMLDivElement>(null);
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = sessions;
+  useEffect(() => {
+    if (
+      !sentinel.current ||
+      !hasNextPage ||
+      isFetching ||
+      isFetchNextPageError ||
+      query ||
+      site !== "all" ||
+      typeof IntersectionObserver === "undefined"
+    )
+      return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting))
+          void fetchNextPage({ cancelRefetch: false });
+      },
+      { rootMargin: "240px" },
+    );
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage, query, site]);
 
   return (
-    <div className="@container space-y-5" data-testid="overview-page">
-      <PageHeader
-        description="查看直播监控、任务进度和近期异常"
-        badge={
-          health && runtimeMode(health) === "fake" ? (
-            <Badge className="border-warning/35 text-warning">Fake 环境</Badge>
-          ) : null
-        }
-      />
-      <section aria-label="关键指标" className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
-        <Metric
-          icon={Radio}
-          label="正在直播"
-          loading={monitors.isPending}
-          value={monitors.isSuccess ? monitors.data.filter((m) => m.state === "LIVE").length : "—"}
-          tone="success"
-          selected={monitorFilter === "LIVE"}
-          onClick={() => setMonitorFilter(monitorFilter === "LIVE" ? "all" : "LIVE")}
+    <div className="@container mx-auto max-w-6xl space-y-6" data-testid="overview-page">
+      <PageHeader description="浏览直播与近期记录" />
+      <div className="relative">
+        <Search
+          className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+          aria-hidden
         />
-        <Metric
-          icon={CircleHelp}
-          label="状态未知"
-          loading={monitors.isPending}
-          value={
-            monitors.isSuccess ? monitors.data.filter((m) => m.state === "UNKNOWN").length : "—"
-          }
-          tone={monitors.data?.some((m) => m.state === "UNKNOWN") ? "warning" : "neutral"}
-          selected={monitorFilter === "UNKNOWN"}
-          onClick={() => setMonitorFilter(monitorFilter === "UNKNOWN" ? "all" : "UNKNOWN")}
+        <Input
+          type="search"
+          aria-label="搜索总览"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="搜索博主、平台或场次"
+          className="h-11 pl-10 pr-10"
         />
-        <Metric
-          icon={Activity}
-          label="活动任务"
-          loading={snapshotQuery.isPending}
-          value={snapshotQuery.isSuccess ? snapshotQuery.data.active_tasks.length : "—"}
-          selected={filter === "active"}
-          onClick={() => setFilter(filter === "active" ? "recent" : "active")}
-        />
-        <Metric
-          icon={CircleAlert}
-          label="近期异常"
-          loading={tasksQuery.isPending}
-          value={tasksQuery.isSuccess ? (failed?.length ?? "—") : "—"}
-          tone={failed?.length ? "warning" : "neutral"}
-          selected={filter === "failed"}
-          onClick={() => setFilter(filter === "failed" ? "recent" : "failed")}
-        />
-      </section>
-      <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1.28fr)]">
-        <LiveMonitors
-          overview
-          query={monitors}
-          filter={monitorFilter}
-          setFilter={setMonitorFilter}
-        />
-        <section aria-label="任务动态" className="surface-panel relative min-w-0 overflow-hidden">
-          <RefreshLine active={source.isRefetching} />
-          <PanelHeader
-            icon={ListChecks}
-            title="任务动态"
-            link={{ to: "/tasks", label: "任务中心" }}
-            filterLabel="筛选任务"
-            options={
-              [
-                ["recent", "最近"],
-                ["active", "活动"],
-                ["failed", "异常"],
-              ] as const
-            }
-            value={filter}
-            onChange={setFilter}
-          />
-          {source.isError && !source.data ? (
-            <ErrorState
-              description={
-                isProblemError(source.error)
-                  ? source.error.problem.title
-                  : "暂时无法读取任务，请重试。"
-              }
-              onRetry={() => void source.refetch()}
-              retrying={source.isFetching}
+        {search && (
+          <button
+            type="button"
+            aria-label="清空搜索"
+            onClick={() => setSearch("")}
+            className="absolute right-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-muted hover:bg-surface-muted"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        )}
+      </div>
+
+      {(live.length > 0 || monitors.isPending || monitors.isError) && (
+        <section aria-label="正在直播" className="min-w-0 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              正在直播
+              {live.length > 0 && (
+                <span className="text-xs font-normal tabular-nums text-muted">{live.length}</span>
+              )}
+            </h2>
+            <AllLiveLink />
+          </div>
+          {monitors.isError && (
+            <ReadFailure
+              name="直播监控"
+              stale={monitors.isRefetchError}
+              message={monitors.data ? "刷新失败，以下为上次监控结果" : "暂时无法读取直播监控"}
+              retry={() => void monitors.refetch()}
+              retrying={monitors.isFetching}
             />
-          ) : !source.data ? (
-            <RowSkeletons label="正在读取任务" rows={4} />
-          ) : (
-            <>
-              <RefreshWarning query={source} label="任务" />
-              <TaskList
-                key={filter}
-                items={
-                  filter === "recent"
-                    ? (tasks ?? [])
-                    : filter === "active"
-                      ? (snapshot?.active_tasks ?? [])
-                      : (failed ?? [])
-                }
-                empty={
-                  {
-                    recent: "暂无任务记录",
-                    active: "当前没有活动任务",
-                    failed: "近期没有异常任务",
-                  }[filter]
-                }
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted">
-                <span>
-                  {filter === "active"
-                    ? "当前活动队列"
-                    : filter === "failed"
-                      ? `最近 ${tasks?.length} 项中的失败及部分完成任务`
-                      : `最近 ${tasks?.length} 项任务 · 按更新时间排序`}
-                </span>
-                <span className="flex items-center gap-1">
-                  <Clock3 aria-hidden className="size-3.5" />
-                  {formatBeijingClock(new Date(source.dataUpdatedAt))} 更新
-                </span>
-              </div>
-            </>
+          )}
+          {monitors.isPending && <RowSkeletons label="正在读取直播监控" rows={2} />}
+          {live.length > 0 && (
+            <div className="app-scrollbar flex snap-x gap-3 overflow-x-auto pb-2">
+              {live.map((monitor) => (
+                <LiveCard
+                  key={monitor.account_id}
+                  monitor={monitor}
+                  session={active.get(sourceKey(monitor))}
+                />
+              ))}
+            </div>
           )}
         </section>
-      </div>
-    </div>
-  );
-}
-
-function Metric({
-  icon: Icon,
-  label,
-  value,
-  loading,
-  tone = "accent",
-  selected,
-  onClick,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string | number;
-  loading: boolean;
-  tone?: "success" | "warning" | "neutral" | "accent";
-  selected: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={onClick}
-      className={cn(
-        "surface-panel group flex min-w-0 items-center justify-between gap-1 p-3 text-left @lg:p-4",
-        "cursor-pointer hover:border-accent/50 hover:bg-accent/5 aria-pressed:border-accent/60 aria-pressed:bg-accent-soft",
       )}
-    >
-      <span className="grid gap-1">
-        <span className="flex items-center gap-1 text-xs text-secondary">
-          {label}
-          <ChevronRight className="size-3 text-muted group-hover:text-accent" aria-hidden />
-        </span>
-        <span
-          aria-busy={loading}
-          className="flex h-7 items-center text-lg font-semibold tabular-nums @lg:h-8 @lg:text-2xl"
-        >
-          {loading ? <Skeleton className="h-5 w-9" /> : value}
-        </span>
-      </span>
-      <span
-        className={cn(
-          "grid size-7 shrink-0 place-items-center rounded-lg @lg:size-10",
-          {
-            accent: "bg-accent-soft text-accent",
-            success: "bg-success/10 text-success",
-            warning: "bg-warning/10 text-warning",
-            neutral: "bg-surface-muted text-secondary",
-          }[tone],
+
+      <section aria-label="时间流" className="min-w-0 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">时间流</h2>
+          <AllLiveLink />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted">直播</span>
+          {(["all", "bilibili", "douyin"] as const).map((value) => (
+            <Button
+              key={value}
+              size="compact"
+              variant="ghost"
+              aria-pressed={site === value}
+              onClick={() => setSite(value)}
+              className="aria-pressed:bg-accent-soft aria-pressed:text-accent"
+            >
+              {value === "all" ? "全部平台" : platform[value]}
+            </Button>
+          ))}
+          {query && <span className="ml-auto text-xs text-muted">已加载直播记录</span>}
+        </div>
+        {sessions.isError && !sessions.isFetchNextPageError && (
+          <ReadFailure
+            name="直播记录"
+            stale={!!sessions.data}
+            retry={() => void sessions.refetch()}
+            retrying={sessions.isFetching}
+          />
         )}
-      >
-        <Icon className="size-4 @lg:size-5" aria-hidden />
-      </span>
-    </button>
-  );
-}
-
-function TaskList({ items, empty }: { items: Task[]; empty: string }) {
-  const [limit, setLimit] = useState(7);
-  if (!items.length)
-    return (
-      <div role="status" className="grid justify-items-center gap-3 py-12 text-sm text-secondary">
-        <ListChecks className="size-7 text-muted" aria-hidden />
-        {empty}
-      </div>
-    );
-  return (
-    <>
-      <ul className="@container divide-y divide-border">
-        {items.slice(0, limit).map((task) => {
-          const time = formatBeijingTime(task.updated_at);
-          const running = task.state === "RUNNING";
-          const percent = task.progress === null ? null : Math.round(task.progress * 100);
-          return (
-            <li key={task.id}>
-              <Link
-                to={"/tasks/" + task.id}
-                className="group flex flex-wrap items-center gap-2 px-3 py-3 transition-colors hover:bg-surface-muted focus-visible:outline-offset-[-2px] @sm:px-4"
-              >
-                <TaskIcon kind={task.kind} />
-                <span className="grid min-w-0 flex-1 gap-1 @sm:ml-1">
-                  <span
-                    title={task.kind}
-                    className="truncate text-sm font-medium group-hover:text-accent"
+        {sessions.isPending ? (
+          <RowSkeletons label="正在读取直播记录" rows={4} />
+        ) : (
+          sessions.data &&
+          groups.size === 0 && (
+            <div className="surface-panel grid justify-items-center gap-2 p-8 text-center text-sm text-secondary">
+              <Radio className="size-6 text-muted" aria-hidden />
+              {query || site !== "all"
+                ? "已加载记录中没有匹配的直播"
+                : rows.length
+                  ? "暂无其他直播记录"
+                  : "暂无直播记录"}
+              {!query && site === "all" && !rows.length && (
+                <Link to="/creators" className="text-xs text-accent hover:underline">
+                  管理关注的博主
+                </Link>
+              )}
+            </div>
+          )
+        )}
+        {[...groups].map(([date, items]) => (
+          <div key={date} className="space-y-2">
+            <h3 className="text-xs font-medium tabular-nums text-muted">{date}</h3>
+            <ul className="surface-panel divide-y divide-border overflow-hidden">
+              {items.map((row) => (
+                <li key={row.id}>
+                  <Link
+                    to={"/live/" + row.id}
+                    className="group flex items-center gap-3 px-3 py-3 hover:bg-surface-muted @sm:px-4"
                   >
-                    {taskTitle(task.kind)}
-                  </span>
-                  <span className="flex flex-wrap gap-x-2 text-xs text-muted">
-                    <span title={task.id} className="font-mono">
-                      #{task.id.slice(0, 8)}
-                    </span>
-                    <time dateTime={task.updated_at} className="tabular-nums">
-                      {time}
-                    </time>
-                    {task.attempt_no > 1 && <span>第 {task.attempt_no} 次尝试</span>}
-                  </span>
-                </span>
-                {running ? (
-                  <span className="order-last flex w-full items-center gap-2 pl-11 text-xs tabular-nums text-secondary @lg:order-none @lg:w-28 @lg:pl-0">
-                    <span
-                      role="progressbar"
-                      aria-label="任务进度"
-                      aria-valuenow={percent ?? undefined}
-                      className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-muted"
+                    <time
+                      dateTime={row.detected_at}
+                      title={formatBeijingTime(row.detected_at)}
+                      className="shrink-0 text-xs tabular-nums text-muted"
                     >
-                      {percent === null ? (
-                        <span className="fi-track h-full" />
-                      ) : (
-                        <span
-                          className="block h-full rounded-full bg-accent"
-                          style={{ width: `${percent}%` }}
-                        />
-                      )}
-                    </span>
-                    {percent === null ? "进度未知" : `${percent}%`}
-                  </span>
-                ) : task.state !== "SUCCESS" && percent !== null ? (
-                  <span className="text-xs tabular-nums text-secondary">{percent}%</span>
-                ) : null}
-                <TaskStatusBadge state={task.state} />
-                <ChevronRight
-                  aria-hidden
-                  className="size-4 shrink-0 text-muted group-hover:text-accent"
-                />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-      {items.length > limit && (
-        <Button
-          className="w-full"
-          size="compact"
-          variant="ghost"
-          onClick={() => setLimit(limit + 10)}
-        >
-          显示更多（剩余 {items.length - limit} 项）
-        </Button>
-      )}
-    </>
+                      {formatBeijingTime(row.detected_at).slice(11, 16)}
+                    </time>
+                    <SessionAvatar session={row} name={nameFor(row)} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-semibold group-hover:text-accent">
+                          {nameFor(row)}
+                        </span>
+                        <span className="shrink-0">
+                          <PlatformBadge kind={row.platform} />
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                        <span>直播记录</span>
+                        {row.recorded_ms > 0 && (
+                          <span className="tabular-nums">已录 {offset(row.recorded_ms)}</span>
+                        )}
+                      </div>
+                    </div>
+                    <DetailBadge session={row} />
+                    <ChevronRight
+                      className="hidden size-4 shrink-0 text-muted @sm:block"
+                      aria-hidden
+                    />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+        {sessions.isFetchNextPageError && (
+          <ReadFailure
+            name="更多直播记录"
+            retry={() => void sessions.fetchNextPage()}
+            retrying={sessions.isFetchingNextPage}
+          />
+        )}
+        {hasNextPage && !sessions.isFetchNextPageError && (
+          <div ref={sentinel} className="flex justify-center">
+            <Button
+              variant="ghost"
+              size="compact"
+              disabled={isFetching}
+              onClick={() => void fetchNextPage({ cancelRefetch: false })}
+            >
+              {" "}
+              {sessions.isFetchingNextPage ? "正在加载…" : "加载更多直播记录"}
+            </Button>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

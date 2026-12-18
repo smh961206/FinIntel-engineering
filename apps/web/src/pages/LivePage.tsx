@@ -13,17 +13,11 @@ import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
+import { liveSessionRows, useLiveSessions } from "./useLiveSessions";
 import { useSseCoordinator } from "../sse/SseCoordinator";
 import { Link, useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
-import {
-  getLive,
-  getPlayback,
-  getTimeline,
-  getTranscript,
-  listLive,
-  liveDetailInterval,
-} from "../api/live";
+import { getLive, getPlayback, getTimeline, getTranscript, liveDetailInterval } from "../api/live";
 import { isProblemError } from "../api/client";
 import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
@@ -371,28 +365,10 @@ const initial: Filters = {
 function Directory({ value, update }: { value: Filters; update: (value: Filters) => void }) {
   const monitors = useLiveMonitors();
 
-  const list = useInfiniteQuery({
-    queryKey: ["live", "list"],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => listLive(pageParam, signal),
-    getNextPageParam: (page) => page.next_cursor,
-    refetchInterval: ({ state }) =>
-      state.data?.pages.some((page) =>
-        page.items.some((item) => item.recording_state === "RECORDING"),
-      )
-        ? 10000
-        : 30000,
-  });
+  const list = useLiveSessions();
   const names = new Map(monitors.data?.map((m) => [m.creator_id + m.platform, m.name]));
   const nameFor = (s: Session) => s.creator_name ?? names.get(s.creator_id + s.platform);
-  const byId = new Map<string, Session>();
-  for (const page of list.data?.pages ?? []) {
-    for (const row of page.items) {
-      const existing = byId.get(row.id);
-      if (!existing || existing.revision < row.revision) byId.set(row.id, row);
-    }
-  }
-  const rows = [...byId.values()];
+  const rows = liveSessionRows(list.data?.pages ?? []);
   const records = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const reset = () => update({ ...value, scope: null, state: "all", search: "" });

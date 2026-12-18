@@ -23,6 +23,7 @@ export const handlers = [
     HttpResponse.json({ session_id: params.session, items: [] }),
   ),
   http.get("*/api/v1/auth-sessions/verification", () => HttpResponse.json(null)),
+  http.get("*/api/v1/live-sessions", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/live-monitors", () => HttpResponse.json({ items: [] })),
   http.get("*/api/v1/session", () => HttpResponse.json(sessionFixture)),
   http.get("*/api/v1/health", () => HttpResponse.json(healthFixture)),

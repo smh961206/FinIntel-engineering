@@ -4,7 +4,8 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
-import { credentialPageFixture, healthFixture, sessionFixture, taskFixture } from "./test/fixtures";
+import { credentialPageFixture, healthFixture, sessionFixture } from "./test/fixtures";
+import type { ApiSchemas } from "./api/client";
 import { server } from "./test/server";
 import { useLayoutStore } from "./stores/layoutStore";
 
@@ -15,8 +16,12 @@ describe("application shell", () => {
     expect(await screen.findByRole("heading", { name: "总览" })).toBeVisible();
     expect(screen.getByRole("navigation", { name: "主导航" })).toBeInTheDocument();
     expect(screen.getAllByText("任务中心").length).toBeGreaterThan(0);
-    expect((await screen.findAllByText("活动任务")).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Fake 环境").length).toBeGreaterThan(0);
+    expect(await screen.findByRole("region", { name: "时间流" })).toBeVisible();
+    expect(await screen.findByText("暂无直播记录")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "任务动态" })).toBeNull();
+    for (const label of ["今日简报", "每日播报", "智能推荐", "正在直播", "关键指标"]) {
+      expect(screen.queryByRole("region", { name: label })).toBeNull();
+    }
     const overviewTab = screen.getByRole("tab", { name: "总览" });
     expect(overviewTab).toHaveAttribute("data-pinned", "true");
     expect(overviewTab.parentElement).toHaveClass("sticky", "left-0");
@@ -31,40 +36,37 @@ describe("application shell", () => {
     expect(dialog).toHaveTextContent("内容与知识库搜索 API 尚未接入");
   });
 
-  it("总览保留平台标识和重试信息，区分已知、未知进度和成功任务", async () => {
-    const items = [
-      { ...taskFixture, kind: "bilibili.live", state: "RUNNING", progress: 0.35, attempt_no: 2 },
-      {
-        ...taskFixture,
-        id: "abcdefgh-102",
-        kind: "ai.fake",
-        state: "SUCCESS",
-        progress: 1,
-        attempt_no: 1,
-      },
-      { ...taskFixture, id: "ijklmnop-103", state: "RUNNING" },
-    ];
-    server.use(http.get("*/api/v1/tasks", () => HttpResponse.json({ items, next_cursor: null })));
-    render(<App />);
-    const list = within(await screen.findByRole("region", { name: "任务动态" }));
-    const running = await list.findByRole("link", { name: /bilibili.live/ });
-    expect(running.querySelector("svg rect[fill='#FB7299']")).toBeInTheDocument();
-    expect(running).toHaveTextContent("第 2 次尝试");
-    expect(within(running).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "35");
-    const success = list.getByRole("link", { name: /AI 模拟任务/ });
-    expect(success).toHaveTextContent("#abcdefgh");
-    expect(within(success).getByText("2026/12/14 08:00:00")).toHaveAttribute(
-      "datetime",
-      taskFixture.updated_at,
-    );
-    expect(success).not.toHaveTextContent(/100%|尝试/);
-    expect(within(success).queryByRole("progressbar")).toBeNull();
-    const unknown = list.getByRole("link", { name: /运行时模拟任务/ });
-    expect(unknown).toHaveTextContent("进度未知");
-    expect(within(unknown).getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
-  });
+  const active: ApiSchemas["LiveSession"] = {
+    id: "active-session",
+    creator_id: "1",
+    creator_name: "开播账号",
+    content_id: "live-content",
+    platform: "douyin",
+    platform_state: "LIVE",
+    session_state: "ACTIVE",
+    recording_state: "RECORDING",
+    ai_state: "UNKNOWN",
+    started_at: "2026-12-17T23:58:00Z",
+    ended_at: null,
+    recorded_ms: 360000,
+    lag_ms: null,
+    revision: 1,
+    detected_at: "2026-12-18T00:00:00Z",
+  };
+  const archived: ApiSchemas["LiveSession"] = {
+    ...active,
+    id: "archived-session",
+    creator_id: "2",
+    creator_name: "历史博主",
+    platform: "bilibili",
+    platform_state: "OFFLINE",
+    session_state: "CLOSED",
+    recording_state: "STOPPED",
+    detected_at: "2026-12-17T15:59:00Z",
+    ended_at: "2026-12-17T16:01:00Z",
+  };
 
-  it("总览按监控状态筛选，重复点击恢复全部，系统信息按需展开", async () => {
+  it("总览只展示确认开播的账号，场次存在时直接打开详情，历史记录按北京时间分组", async () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/api/v1/live-monitors", () =>
@@ -86,51 +88,106 @@ describe("application shell", () => {
               state: "OFFLINE",
               reason: null,
             },
+            {
+              account_id: "c",
+              creator_id: "3",
+              platform: "douyin",
+              name: "等待场次",
+              state: "LIVE",
+              reason: null,
+            },
+            {
+              account_id: "d",
+              creator_id: "4",
+              platform: "douyin",
+              name: "未知账号",
+              state: "UNKNOWN",
+              reason: "AUTH",
+            },
           ],
         }),
       ),
-      http.get("*/api/v1/creators", () => HttpResponse.json({ items: [], next_cursor: null })),
+      http.get("*/api/v1/live-sessions", () =>
+        HttpResponse.json({ items: [active, archived], next_cursor: null }),
+      ),
     );
     render(<App />);
-    const metric = await screen.findByRole("button", { name: /正在直播.*1/ });
-    await user.click(metric);
-    expect(screen.queryByText("离线账号")).toBeNull();
-    expect(screen.getByText("开播账号")).toBeVisible();
-    await user.click(metric);
-    expect(screen.getByText("离线账号")).toBeVisible();
-    expect(screen.queryByText("系统运行")).toBeNull();
+    const live = within(await screen.findByRole("region", { name: "正在直播" }));
+    await waitFor(() =>
+      expect(live.getByRole("link", { name: /开播账号/ })).toHaveAttribute(
+        "href",
+        "/live/active-session",
+      ),
+    );
+    expect(live.getByRole("link", { name: /等待场次/ })).toHaveAttribute("href", "/live");
+    expect(live.queryByText("离线账号")).toBeNull();
+    expect(live.queryByText("未知账号")).toBeNull();
+    const feed = within(screen.getByRole("region", { name: "时间流" }));
+    expect(await feed.findByRole("link", { name: /历史博主/ })).toHaveAttribute(
+      "href",
+      "/live/archived-session",
+    );
+    expect(feed.getByText("2026/12/17")).toBeVisible();
+    expect(feed.getByText("23:59")).toBeVisible();
+    expect(feed.queryByText("开播账号")).toBeNull();
     await user.click(await screen.findByRole("button", { name: "本地服务正常" }));
     expect(screen.getByText("系统组件")).toBeVisible();
   });
 
-  it("监控接口失败时保留任务并允许单独重试", async () => {
+  it("监控接口失败时保留时间流并允许单独重试，恢复无开播时收起直播区", async () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/api/v1/live-monitors", () => new HttpResponse(null, { status: 503 }), {
         once: true,
       }),
+      http.get("*/api/v1/live-sessions", () =>
+        HttpResponse.json({ items: [archived], next_cursor: null }),
+      ),
     );
     render(<App />);
-    const monitors = within(await screen.findByRole("region", { name: "直播监控" }));
-    expect(await monitors.findByRole("alert")).toHaveTextContent("暂时无法读取直播监控");
-    expect(await screen.findByRole("link", { name: /运行时模拟任务/ })).toBeVisible();
-    await user.click(monitors.getByRole("button", { name: "重试直播监控" }));
-    expect(await monitors.findByRole("link", { name: "博主管理" })).toBeVisible();
+    const live = within(await screen.findByRole("region", { name: "正在直播" }));
+    expect(await live.findByRole("alert")).toHaveTextContent("暂时无法读取直播监控");
+    expect(await screen.findByRole("link", { name: /历史博主/ })).toBeVisible();
+    await user.click(live.getByRole("button", { name: "重试直播监控" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "正在直播" })).toBeNull());
   });
 
-  it("总览指标可筛选任务，保留详情入口且无常驻刷新按钮", async () => {
+  it("总览搜索和平台筛选作用于可用直播记录，支持继续加载历史", async () => {
     const user = userEvent.setup();
+    server.use(
+      http.get("*/api/v1/live-sessions", ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get("cursor");
+        return HttpResponse.json(
+          cursor
+            ? {
+                items: [
+                  {
+                    ...active,
+                    creator_name: "旧记录",
+                    creator_id: "3",
+                    detected_at: "2026-12-16T00:00:00Z",
+                    session_state: "CLOSED",
+                    ended_at: "2026-12-16T01:00:00Z",
+                  },
+                ],
+                next_cursor: null,
+              }
+            : { items: [archived], next_cursor: "next" },
+        );
+      }),
+    );
     render(<App />);
     const overview = within(await screen.findByTestId("overview-page"));
-    await user.click(await overview.findByRole("button", { name: /近期异常/ }));
-    expect(overview.getByText("近期没有异常任务")).toBeVisible();
-    await user.click(overview.getByRole("button", { name: /活动任务/ }));
-    expect(overview.getByRole("button", { name: "活动" })).toHaveAttribute("aria-pressed", "true");
-    expect(overview.getByRole("link", { name: /运行时模拟任务/ })).toHaveAttribute(
-      "href",
-      "/tasks/00000000-0000-4000-8000-000000000101",
-    );
-    expect(overview.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
+    expect(await overview.findByRole("link", { name: /历史博主/ })).toBeVisible();
+    await user.type(overview.getByRole("searchbox", { name: "搜索总览" }), "旧记录");
+    expect(overview.getByText("已加载记录中没有匹配的直播")).toBeVisible();
+    await user.click(overview.getByRole("button", { name: "加载更多直播记录" }));
+    expect(await overview.findByRole("link", { name: /旧记录/ })).toBeVisible();
+    await user.click(overview.getByRole("button", { name: "清空搜索" }));
+    await user.click(overview.getByRole("button", { name: "B站" }));
+    expect(overview.queryByRole("link", { name: /旧记录/ })).toBeNull();
+    expect(overview.getByRole("link", { name: /历史博主/ })).toBeVisible();
+    expect(overview.queryByRole("button", { name: /刷新/ })).toBeNull();
   });
 
   it.each([
