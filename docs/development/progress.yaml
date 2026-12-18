@@ -3997,6 +3997,24 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    workbench_release_7532b04:
+      deployment: >-
+        2026-12-18 本机 8080 更新静态前端，含 f95ea5b 录制提醒、01f7008 播放器精简、f11701b 阅读区精简和
+        7532b04 逐字稿与时间轴交互。保留旧资源，先验证新资源再原子替换 apps/web/dist/index.html。
+        发布前后七个服务均健康，容器标识、启动时间和重启次数不变。无服务重启、接口变动或数据库迁移。
+      checks: >-
+        从提交 7532b04 独立导出 apps/web、scripts/m101_handoff_client.ts 和 docs/development/M1-01/handoff.generated.d.ts。
+        复用本地依赖，在导出的 apps/web 下执行 pnpm build、pnpm lint、pnpm test --maxWorkers=2 均退出 0，183 项测试通过。
+        发布目录 /private/tmp/finintel-7532b04-release.TGSkdt 下 check_release.py initial、staged、after 均退出 0。
+        /healthz、/live、直播详情入口、index-BTpVTjlB.js、index-Du6Nxrrg.css 与 hls-CYX9ichZ.js 均返回 200，
+        页面和资源与发布构建逐字节一致，旧入口引用的 JS 和 CSS 仍可访问。
+      deployed_checks: >-
+        backend 下 uv run --offline --frozen --extra browser --isolated python -u
+        /private/tmp/finintel-7532b04-release.TGSkdt/apps/web/scripts/check_release_ui.py 退出 0。
+        沙箱 Chrome 从 8080 读取已发布页面和资源，拦截业务请求并使用合成录像。13 个场景通过，
+        覆盖 320、390、768、1120、1440 像素空状态、切换、播放跟随、时间跳转、缺口、跨页引用和快照恢复。
+      rollback: 将 /private/tmp/finintel-7532b04-release.TGSkdt/previous-index.html 原子恢复到 apps/web/dist/index.html。
+      limits: 业务验证仍为 mock_only，未连接真实平台或测试移动真机。下一步可离线验证跨页搜索和迟到修订。
     reading_tabs_and_playback:
       status: mock_only
       scope: >-
@@ -4026,7 +4044,7 @@ tasks:
         引用、缺口和快照恢复。同一 uv 命令运行 /private/tmp/finintel-reader.aKLtuZ/preview.py 退出 0，
         检查 320、390、1440 像素下的长文、搜索和空状态，未见横向溢出。
       limits: >-
-        仅搜索及复制已加载文字。未识别说话人，未提供编辑和删除。未部署、未连接真实平台或移动真机，
+        仅搜索及复制已加载文字。未识别说话人，未提供编辑和删除。已随 7532b04 发布，未连接真实平台或移动真机，
         无接口或数据库迁移，前端可独立回退。下一步可离线验证跨页搜索及迟到修订下的阅读位置。
     compact_reading_header:
       status: mock_only
@@ -4048,7 +4066,7 @@ tasks:
         python -u ../apps/web/scripts/test_live_lookup.py 退出 0。沙箱 Chrome 使用拦截响应和合成录像验证切换页签、
         阅读位置、断线恢复、跨页查找和缺口回放。相同 uv 命令执行 /private/tmp/finintel-reading.Ylp944/check.py
         退出 0，320、390、1440 三种宽度下页签与搜索框间距均为 12 像素。
-      limits: 未部署，未连接真实平台或移动真机。无接口或数据库变更，可独立回退前端。下一步可离线验证多页搜索期间的迟到修订。
+      limits: 已随 7532b04 发布，未连接真实平台或移动真机。无接口或数据库变更，可独立回退前端。下一步可离线验证多页搜索期间的迟到修订。
     compact_playback_controls:
       status: mock_only
       scope: >-
@@ -4067,7 +4085,7 @@ tasks:
         backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
         退出 0。沙箱 Chrome 拦截请求，以合成 MP4 在 320、390、768、1120、1440 宽度检查无摘要空行、
         缺口开合及定位，另回归跨片、断流恢复、跨页查找、快照恢复和迟到响应。
-      limits: 未部署、未接入真实平台或移动真机。无接口、录制或数据库变更，可回退前端提交。下一步可离线验证后台补登缺口时已打开的明细更新。
+      limits: 已随 7532b04 发布，未接入真实平台或移动真机。无接口、录制或数据库变更，可回退前端提交。下一步可离线验证后台补登缺口时已打开的明细更新。
     live_recording_hints:
       status: mock_only
       scope: >-
@@ -4089,7 +4107,7 @@ tasks:
         退出 0。沙箱 Chrome 拦截请求，模拟 7 种状态，在 320、390、560、768、1040、1440 宽度检查提示完整可见、
         指标不换行、卡片高度不随展开变化、整行跳转和监控提示，含深色、键盘及模拟触控。临时脚本与截图仅本机留存。
         同一 uv 命令执行 ../apps/web/scripts/test_live_lookup.py 退出 0，合成媒体回归跨片、缺口定位、阅读位置与快照恢复。
-      limits: 未部署、未接入真实平台、未测移动真机。无接口、采集或数据库变更，可独立回退前端。下一步可离线验证 SSE 断线后录制状态和提示的恢复。
+      limits: 已随 7532b04 发布，未接入真实平台、未测移动真机。无接口、采集或数据库变更，可独立回退前端。下一步可离线验证 SSE 断线后录制状态和提示的恢复。
     reading_and_playback_summary:
       status: mock_only
       scope: 2026-12-18，UI-005、UI-030 局部交互。阅读区页签键盘切换、居中空状态、清空搜索后保留焦点、收紧问答占位、回放时长分列和录像缺口明细定位。
