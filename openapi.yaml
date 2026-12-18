@@ -7663,6 +7663,15 @@ components:
         creator_id:
           type: string
           format: uuid
+        creator_name:
+          type: string
+          description: 本场所属博主的本地档案名，不依赖当前监控列表。
+        avatar_account_id:
+          description: 仅在博主启用且本场原账号仍有效时提供。头像仍需对应平台授权，不得改用换绑后的账号。
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
         content_id:
           type: string
           format: uuid

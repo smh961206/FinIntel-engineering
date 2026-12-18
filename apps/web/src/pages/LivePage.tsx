@@ -164,9 +164,11 @@ function Detail({ id }: { id: string }) {
   if (isProblemError(detail.error) && detail.error.status === 404)
     return <DetailNotFound backTo="/live" />;
   const session = detail.data;
-  const name = monitors.data?.find(
-    (m) => m.creator_id === session?.creator_id && m.platform === session.platform,
-  )?.name;
+  const name =
+    session?.creator_name ??
+    monitors.data?.find(
+      (m) => m.creator_id === session?.creator_id && m.platform === session.platform,
+    )?.name;
   return (
     <>
       <DetailPageHeader
@@ -239,6 +241,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
     getNextPageParam: (page) => page.next_cursor,
   });
   const names = new Map(monitors.data?.map((m) => [m.creator_id + m.platform, m.name]));
+  const nameFor = (s: Session) => s.creator_name ?? names.get(s.creator_id + s.platform);
   const byId = new Map<string, Session>();
   for (const page of list.data?.pages ?? []) {
     for (const row of page.items) {
@@ -267,8 +270,8 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
       return false;
     return (
       !query ||
-      [names.get(s.creator_id + s.platform), platform[s.platform], s.platform, "#" + s.id].some(
-        (text) => text?.toLowerCase().includes(query),
+      [nameFor(s), platform[s.platform], s.platform, "#" + s.id].some((text) =>
+        text?.toLowerCase().includes(query),
       )
     );
   });
@@ -392,7 +395,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                     id={"live-row-" + s.id}
                     className="group block px-4 py-3.5 text-sm transition-colors hover:bg-surface-muted/60 focus-visible:bg-accent-soft focus-visible:-outline-offset-2"
                   >
-                    <SessionInfo session={s} name={names.get(s.creator_id + s.platform)} />
+                    <SessionInfo session={s} name={nameFor(s)} />
                   </Link>
                 ))}
               </div>

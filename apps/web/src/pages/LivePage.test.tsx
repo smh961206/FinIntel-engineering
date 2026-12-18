@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -567,4 +567,74 @@ it("录像、时间轴、逐字稿都确认为空时只显示一处提示", asyn
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(screen.queryByRole("button", { name: /媒体回放/ })).toBeNull();
   expect(screen.getByRole("button", { name: "停止本场录制" })).toBeVisible();
+});
+
+it("直播记录与详情显示本场原账号头像、名称和小平台标识，换绑后不借用新头像", async () => {
+  const user = userEvent.setup();
+  const live = {
+    ...session,
+    creator_name: "海风档案",
+    avatar_account_id: "original",
+    recording_state: "NOT_RECORDED",
+    recorded_ms: 0,
+  };
+  const archived = { ...live, id: "e42c62bb-7360-4619-9c25-6cb25dd355f2", avatar_account_id: null };
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () =>
+      HttpResponse.json({
+        ...credentialPageFixture,
+        items: credentialPageFixture.items.map((c) => ({ ...c, state: "valid", reusable: true })),
+      }),
+    ),
+    http.get("*/api/v1/live-monitors", () =>
+      HttpResponse.json({
+        items: [
+          {
+            account_id: "replacement",
+            creator_id: live.creator_id,
+            name: "当前监控",
+            platform: live.platform,
+            state: "LIVE",
+            reason: null,
+            checked_at: live.detected_at,
+          },
+        ],
+      }),
+    ),
+    http.get("*/api/v1/creators", () =>
+      HttpResponse.json({ items: [], accounts: [], next_cursor: null }),
+    ),
+    http.get(directory, () => HttpResponse.json({ items: [live, archived], next_cursor: null })),
+    http.get(directory + "/" + live.id, () => HttpResponse.json(live)),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const link = await screen.findByRole("link", { name: /abdcbabc/ });
+  await user.type(screen.getByLabelText("搜索直播记录"), "海风档案");
+  expect(link).toBeVisible();
+  await waitFor(() =>
+    expect(link.querySelector("img")).toHaveAttribute("src", "/api/v1/accounts/original/avatar"),
+  );
+  expect(within(link).getByRole("img", { name: "B站" })).toBeVisible();
+  const older = screen.getByRole("link", { name: /e42c62bb/ });
+  expect(older.querySelector("img")).toBeNull();
+  expect(within(older).getByText("海")).toBeVisible();
+  expect(within(older).getByRole("img", { name: "B站" })).toBeVisible();
+  await user.click(link);
+  await screen.findByText("本场未录制");
+  const main = screen.getByRole("main");
+  expect(within(main).getByText("海风档案")).toBeVisible();
+  expect(main.querySelector("img")).toHaveAttribute("src", "/api/v1/accounts/original/avatar");
+  const image = main.querySelector("img");
+  if (!image) throw new Error("缺少直播头像");
+  fireEvent.error(image);
+  expect(main.querySelector("img")).toBeNull();
+  expect(within(main).getByText("海")).toBeVisible();
+  expect(within(main).getByRole("img", { name: "B站" })).toBeVisible();
 });

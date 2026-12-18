@@ -2,7 +2,7 @@ import { ChevronRight, Timer, Radio, Cpu, Activity, Video } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Badge } from "../../components/ui/badge";
 import { cn, formatBeijingTime } from "../../lib/utils";
-import { PlatformBadge } from "../creatorUi";
+import { Avatar, PlatformBadge } from "../creatorUi";
 import { offset } from "./playbackTime";
 
 type Session = ApiSchemas["LiveSession"];
@@ -71,19 +71,31 @@ function Identity({
   detail: boolean;
 }) {
   const time = s.started_at ?? s.detected_at;
+  // 不能用当前监控账号补齐旧场次头像，同平台可能已经换绑。
+  const account = s.avatar_account_id
+    ? { id: s.avatar_account_id, creator_id: s.creator_id, platform: s.platform }
+    : null;
   return (
     <div className="flex min-w-0 items-center gap-2.5">
-      <PlatformBadge kind={s.platform} compact={false} />
+      <Avatar
+        creator={{ id: s.creator_id, name: name ?? "直播场次", active: account !== null }}
+        accounts={account ? [account] : undefined}
+      />
       <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <span
-            className={cn(
-              "font-semibold text-ink group-hover:text-accent",
-              detail ? "break-all" : "truncate",
-            )}
-            title={name}
-          >
-            {name ?? "直播场次"}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+            <span
+              className={cn(
+                "font-semibold text-ink group-hover:text-accent",
+                detail ? "break-all" : "truncate",
+              )}
+              title={name}
+            >
+              {name ?? "直播场次"}
+            </span>
+            <span className="inline-flex shrink-0 [&_svg]:size-4">
+              <PlatformBadge kind={s.platform} />
+            </span>
           </span>
           <span className="text-xs font-normal tabular-nums text-muted" title={s.id}>
             #{s.id.slice(0, 8)}

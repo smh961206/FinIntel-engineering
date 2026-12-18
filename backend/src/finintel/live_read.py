@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, Field
-from sqlalchemy import Select, Text, and_, cast, func, select, tuple_
+from sqlalchemy import Select, Text, and_, case, cast, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.live_sessions import NOT_RECORDED
@@ -89,6 +89,8 @@ async def monitor_page(db: AsyncSession) -> LiveMonitorPage:
 class SessionView(BaseModel):
     id: UUID
     creator_id: UUID
+    creator_name: str
+    avatar_account_id: UUID | None
     content_id: UUID
     platform: Literal["bilibili", "douyin"]
     platform_state: Literal["LIVE", "OFFLINE", "UNKNOWN"]
@@ -127,6 +129,18 @@ def session_query() -> Select[*tuple[Any, ...]]:
         select(
             LiveSession.id,
             LiveSession.creator_id,
+            Creator.name.label("creator_name"),
+            # 历史场次只认原绑定，关闭监控本身不解除绑定。
+            case(
+                (
+                    and_(
+                        Creator.active,
+                        Creator.archived_at.is_(None),
+                        PlatformAccount.archived_at.is_(None),
+                    ),
+                    LiveSession.account_id,
+                )
+            ).label("avatar_account_id"),
             LiveSession.content_id,
             PlatformAccount.platform,
             LiveSession.platform_state,
@@ -139,6 +153,7 @@ def session_query() -> Select[*tuple[Any, ...]]:
             LiveSession.detected_at,
         )
         .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
+        .join(Creator, Creator.id == LiveSession.creator_id)
         .outerjoin(
             ResourceRevision,
             and_(

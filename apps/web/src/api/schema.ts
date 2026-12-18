@@ -2504,6 +2504,10 @@ export interface components {
             id: string;
             /** Format: uuid */
             creator_id: string;
+            /** @description 本场所属博主的本地档案名，不依赖当前监控列表。 */
+            creator_name?: string;
+            /** @description 仅在博主启用且本场原账号仍有效时提供。头像仍需对应平台授权，不得改用换绑后的账号。 */
+            avatar_account_id?: string | null;
             /** Format: uuid */
             content_id: string;
             /** @enum {string} */

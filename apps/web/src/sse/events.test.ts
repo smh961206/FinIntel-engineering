@@ -128,3 +128,22 @@ it("直播与逐字稿事件触发重新读取，保留当前已读内容", () =
   }
   bridge.dispose();
 });
+
+it("博主更新后重读场次身份，保留录像索引缓存", () => {
+  const client = new QueryClient();
+  const bridge = new QueryEventBridge(client);
+  const detail = ["live", "detail", taskFixture.id];
+  const list = ["live", "list"];
+  const playback = ["live", taskFixture.id, "playback"];
+  for (const key of [detail, list, playback]) client.setQueryData(key, "已读");
+  bridge.apply({
+    ...taskUpdated,
+    topic: "creator.updated",
+    payload: { resource_id: taskFixture.id, revision: 2, version_id: null },
+  });
+  bridge.flushNow();
+  expect(client.getQueryState(detail)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(list)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(playback)?.isInvalidated).toBe(false);
+  bridge.dispose();
+});

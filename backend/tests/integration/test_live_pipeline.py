@@ -16,11 +16,14 @@ from sqlalchemy import func, select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
 from finintel.db.models import (
+    Creator,
     DocumentVersion,
     DomainEvent,
+    LiveSession,
     MediaHold,
     MediaSegment,
     Outbox,
+    PlatformAccount,
     RecordingGap,
     RecordingRun,
     Task,
@@ -47,6 +50,52 @@ pytestmark = [
     pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
 ]
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_session_avatar_follows_original_binding() -> None:
+    asyncio.run(_session_avatar())
+
+
+async def _session_avatar() -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator_id, _, session_id = await create_live(database)
+        async with database.session() as db, db.begin():
+            live = await db.get(LiveSession, session_id)
+            creator = await db.get(Creator, creator_id)
+            assert live is not None
+            assert creator is not None
+            original = await db.get(PlatformAccount, live.account_id)
+            assert original is not None
+            live.state = "CLOSED"
+            live.ended_at = datetime.now(UTC)
+            original.live_enabled = False
+            query = session_query().where(LiveSession.id == session_id)
+            await db.flush()
+            (row,) = await sessions(db, query)
+            assert row.creator_name == creator.name
+            assert row.avatar_account_id == original.id
+            creator.active = False
+            await db.flush()
+            (row,) = await sessions(db, query)
+            assert row.avatar_account_id is None
+            creator.active = True
+            original.archived_at = datetime.now(UTC)
+            original.publication_enabled = False
+            await db.flush()
+            db.add(
+                PlatformAccount(
+                    creator_id=creator_id,
+                    platform=original.platform,
+                    external_uid=str(session_id.int),
+                )
+            )
+            await db.flush()
+            (row,) = await sessions(db, query)
+            assert row.creator_name == creator.name
+            assert row.avatar_account_id is None
+    finally:
+        await database.dispose()
 
 
 def test_live_pipeline(tmp_path: Path) -> None:
