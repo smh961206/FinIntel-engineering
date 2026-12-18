@@ -3997,6 +3997,33 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    live_stream_reload:
+      status: mock_only
+      evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx]
+      checks: >-
+        pnpm test LiveWorkbench.test.tsx 通过 28 项，pnpm build 与变更组件 ESLint 退出 0。
+        沙箱 Chrome 合成 HLS 在 1280、390、320 宽度验证点击刷新后重新请求清单、恢复播放、
+        拖动回看后点击刷新重新请求清单并返回直播，退出 0。未连接平台，未改变采集或数据库。
+    result_layout:
+      status: mock_only
+      scope: ADR-073，左栏逐字稿与时间轴切换，右上保留播放器，右下空白预留 AI 问答。窄屏播放器优先。
+      evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/scripts/test_live_lookup.py]
+      checks: >-
+        apps/web 下 pnpm test --maxWorkers=1 通过 167 项，pnpm build（临时输出目录）、
+        LiveWorkbench.tsx 的 ESLint 和 Prettier、浏览器脚本 Ruff 检查均退出 0。
+        python apps/web/scripts/test_live_lookup.py 退出 0，沙箱 Chrome 离线验证 390 和 1440 宽度的布局顺序、
+        播放器节点复用、阅读位置保持、跨片和缺口恢复，另含 320 宽度跨页定位及迟到响应检查。
+        仅使用拦截响应和合成媒体，未接真实平台或问答服务。无接口与数据库变更，可回滚前端布局。
+    continuous_playback:
+      status: mock_only
+      scope: ADR-073，单窗口整场时钟、相邻片预载续播、缺口悬停与画面内恢复、拖动回看及末端返回直播。
+      evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/PlaybackRail.tsx, apps/web/src/pages/live/MediaVideo.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/scripts/check_local_playback.py]
+      checks: >-
+        pnpm test --maxWorkers=1 通过 166 项。pnpm build、播放器 ESLint、Prettier 和浏览器脚本 Ruff 退出 0。
+        隔离后端 bash scripts/test_m1_pipeline.sh --local-playback 使用 98 秒合成 MP4 与本地构建，
+        临时 PG17 和沙箱 Chrome 在 1440、390 像素下跨过 60023 ms，75023 ms 停止，85023 ms 恢复，退出 0。
+        本地模拟 HLS EVENT 在 1280、390、320 像素下拖回、缺口悬停和跳过、End 与返回直播按钮验证通过。
+      limits: 未接入真实平台直播，未验收真机或网络抖动下的跨片延迟。前端变更无需迁移，可回退静态入口。
     playback_duration_summary:
       status: passed
       real_playback: >-
@@ -4013,6 +4040,10 @@ tasks:
         模拟两处缺口合计 00:08:21，有效录像 01:15:09，时间轴总长 01:23:30。无迁移，回退前端即可。
       deployment: 本机 8080 已提供并行播放器构建 index-CIoyuE0p.js，HTML、JS、CSS 与 dist 逐字节相同。通过本地源映射核对 RecordingClock 和 PlaybackSummary 与独立提交内容一致，保留现有播放器。
     live_detail_header:
+      ai_icon: 「AI 处理」改用 Sparkles 星光图标。SessionInfo.tsx ESLint 与 LivePage.test.tsx 已结束场次省略延迟定向测试退出 0（1 项通过，20 项未运行）。
+      title_check: >-
+        博主名、平台标识和场次短 ID 替换固定标题，时间留在下方。pnpm exec vitest run src/pages/LivePage.test.tsx
+        19 项通过，改动文件 ESLint、pnpm build 和 Chrome 离线布局检查均退出 0，1360、390、320px 无横向溢出。
       status: mock_only
       scope: 直播详情复用博主档案页头，合并头像、平台、场次和时间，独立展示五项指标。保留停录与删除确认。
       evidence: [apps/web/src/components/DetailPageHeader.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/LivePage.test.tsx]

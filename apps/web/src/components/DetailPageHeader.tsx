@@ -29,7 +29,7 @@ export function DetailPageHeader({
   children,
 }: {
   backTo: string;
-  title: string;
+  title: ReactNode;
   avatar?: ReactNode;
   compact?: boolean;
   edit?: ReactNode;
@@ -66,7 +66,7 @@ export function DetailPageHeader({
             >
               <div className="flex min-w-0 items-center gap-1">
                 <h1
-                  title={title}
+                  title={typeof title === "string" ? title : undefined}
                   className="truncate text-xl leading-[1.3] font-semibold @sm:text-2xl"
                 >
                   {title}

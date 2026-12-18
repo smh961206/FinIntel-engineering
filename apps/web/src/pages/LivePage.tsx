@@ -35,6 +35,7 @@ import { platform } from "./creatorConfig";
 import {
   SessionAvatar,
   SessionIdentity,
+  SessionTimes,
   SessionInfo,
   SessionBadge,
   SessionColumns,
@@ -234,7 +235,7 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
     <>
       <DetailPageHeader
         backTo="/live"
-        title="直播详情"
+        title={session ? <SessionIdentity session={session} name={name} detail /> : "直播详情"}
         compact
         avatar={session && <SessionAvatar session={session} name={name} large />}
         status={session && <SessionBadge state={session.session_state} />}
@@ -259,7 +260,7 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
           )
         }
       >
-        {session && <SessionIdentity session={session} name={name} detail />}
+        {session && <SessionTimes session={session} detail />}
       </DetailPageHeader>
       {detail.isPending && <DetailSkeleton layout="live" label="正在读取直播详情" />}
       {(detail.data || detail.isError) && (

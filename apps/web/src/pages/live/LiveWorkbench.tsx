@@ -144,7 +144,7 @@ class TranscriptPanel extends Component<TranscriptProps> {
         onScroll={this.props.onScroll}
         tabIndex={0}
         aria-label="逐字稿分片"
-        className="max-h-[55vh] overflow-y-auto p-3 text-sm empty:hidden"
+        className="min-h-36 flex-1 overflow-y-auto px-2 pb-2 text-sm empty:hidden"
       >
         {this.props.children}
       </div>
@@ -293,6 +293,9 @@ export function LiveWorkbench({
 
   function follow() {
     seek(null);
+    resetReview();
+  }
+  function resetReview() {
     setMissingRow(null);
     stopLookup();
     setSelected(null);
@@ -323,7 +326,7 @@ export function LiveWorkbench({
   }, [keyword, resultId]);
 
   // 回看中的空快照仍需展示原分片消失提示和返回操作。
-  if (
+  const empty =
     ready &&
     !read &&
     !hasMore &&
@@ -331,390 +334,413 @@ export function LiveWorkbench({
     !topics.length &&
     current?.missing_ranges.length === 0 &&
     !playback?.live &&
-    playback?.items.length === 0
-  ) {
-    return (
-      <div className="surface-panel">
-        <Playback
-          playback={playback}
-          start={null}
-          onReview={pause}
-          onLive={follow}
-          recording={session.recording_state === "RECORDING"}
-        />
-        <EmptyState
-          title="暂无可回看的内容"
-          description="本场还没有已封存的录像、逐字稿或主题时间轴。"
-        />
-      </div>
-    );
-  }
+    playback?.items.length === 0;
   return (
-    <div className="space-y-3">
-      {loading?.playback && (
-        <div className="surface-panel flex items-center px-4 py-3">
-          <span role="status" className="inline-flex items-center gap-2 text-sm text-secondary">
-            <Skeleton className="size-4" />
-            正在读取录像索引
-          </span>
-        </div>
-      )}
-      {!playback && failures?.playback && (
-        <section aria-label="录像索引" className="surface-panel p-4">
-          <h2 className="mb-3 font-semibold">媒体回放</h2>
-          {failures.playback}
-        </section>
-      )}
-      {playback && (
-        <div ref={player} className="scroll-my-3">
-          <Playback
-            indexFailure={failures?.playback}
-            key={request.revision}
-            playback={playback}
-            start={request.ms}
-            onReview={pause}
-            onLive={follow}
-            recording={session.recording_state === "RECORDING"}
-          />
-        </div>
-      )}
-      <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-sm empty:hidden">
-        {loading?.transcript ? (
-          <InlineLoading className="text-xs" label="正在读取逐字稿" />
-        ) : !lines.length ? null : (
-          <span className="inline-flex items-center gap-2 text-xs text-secondary" role="status">
-            <span
-              aria-hidden
-              className={cn("size-2 rounded-full", read ? "bg-warning" : "bg-accent")}
-            />
-            {read
-              ? unseen > 0
-                ? `有 ${unseen} 段新内容`
-                : "正在回看"
-              : hasMore
-                ? "跟随已加载内容"
-                : session.ended_at
-                  ? "已到本场末尾"
-                  : "跟随最新内容"}
-          </span>
-        )}
-        {read && (lines.length > 0 || missingRow) && (
-          <Button variant="primary" size="compact" onClick={follow}>
-            <ArrowDown aria-hidden />
-            {!lines.length
-              ? "退出回看"
-              : hasMore
-                ? "跳到当前页末尾"
-                : session.ended_at
-                  ? "跳到最后一段"
-                  : "回到直播"}
-          </Button>
-        )}
-      </div>
-      <div
-        role="group"
-        aria-label="切换工作区"
-        className="grid grid-cols-2 gap-1 rounded-lg bg-surface-muted p-1 lg:hidden"
-      >
-        {["逐字稿", "时间轴"].map((name) => (
-          <Button
-            key={name}
-            size="compact"
-            variant="ghost"
-            className="px-1 aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-sm"
-            aria-pressed={panelName === name}
-            onClick={() => {
-              stopLookup();
-              setPanelName(name);
-            }}
-          >
-            {name}
-            {((name === "逐字稿" && failures?.transcript) ||
-              (name === "时间轴" && failures?.timeline)) && (
-              <span className="size-1.5 rounded-full bg-warning">
-                <span className="sr-only">加载异常</span>
+    <div className="@container">
+      <div className="grid min-w-0 gap-3 @[48rem]:min-h-[clamp(36rem,72dvh,58rem)] @[48rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @[48rem]:grid-rows-[auto_minmax(12rem,1fr)]">
+        <div className="min-w-0 @[48rem]:col-start-2">
+          {loading?.playback && (
+            <div className="surface-panel flex items-center px-4 py-3">
+              <span role="status" className="inline-flex items-center gap-2 text-sm text-secondary">
+                <Skeleton className="size-4" />
+                正在读取录像索引
               </span>
-            )}
-          </Button>
-        ))}
-      </div>
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
-        <section
-          className={cn("surface-panel min-w-0", panelName !== "逐字稿" && "max-lg:hidden")}
-          aria-label="逐字稿"
-        >
-          <div className="space-y-3 border-b border-border p-4">
-            <h2 className="flex flex-wrap items-center gap-2 font-semibold">
-              <TextSearch className="size-4 text-accent" aria-hidden />
-              逐字稿{" "}
-              {lines.length > 0 && (
-                <span className="text-xs font-normal text-secondary">
-                  {keyword && <>{visible.length} / </>}
-                  {lines.length} 段
-                </span>
-              )}
-              {lines.length > 0 && !keyword && gaps.transcript.length > 0 && (
-                <GapJump
-                  panel={transcript}
-                  count={gaps.transcript.length}
-                  name="逐字稿"
-                  pause={pause}
-                />
-              )}
-            </h2>
-            {lines.length > 0 && (
-              <div className="relative">
-                <Search aria-hidden className="absolute left-3 top-2.5 size-4 text-muted" />
-                <Input
-                  type="search"
-                  aria-label="搜索已加载逐字稿"
-                  placeholder="搜索已加载逐字稿"
-                  className="pl-9"
-                  value={search}
-                  onChange={(event) => changeSearch(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.nativeEvent.isComposing || !keyword) return;
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      changeSearch("");
-                    }
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      moveResult(event.shiftKey ? -1 : 1);
-                    }
-                  }}
-                />
-              </div>
-            )}
-            {keyword && result && (
-              <div className="flex items-center gap-1">
-                <span role="status" className="mr-auto text-xs tabular-nums text-secondary">
-                  匹配 {resultIndex + 1} / {visible.length} 段
-                </span>
-                <Button
-                  size="iconCompact"
-                  variant="ghost"
-                  aria-label="上一处匹配"
-                  title="上一处匹配（Shift + Enter）"
-                  disabled={visible.length < 2}
-                  onClick={() => moveResult(-1)}
-                >
-                  <ChevronUp aria-hidden />
-                </Button>
-                <Button
-                  size="iconCompact"
-                  variant="ghost"
-                  aria-label="下一处匹配"
-                  title="下一处匹配（Enter）"
-                  disabled={visible.length < 2}
-                  onClick={() => moveResult(1)}
-                >
-                  <ChevronDown aria-hidden />
-                </Button>
-              </div>
-            )}
-            {selected && (
-              <div className="space-y-2 text-sm text-secondary">
-                <p role="status" className="min-h-10 max-sm:min-h-15">
-                  {loading?.transcript
-                    ? "正在读取引用分片…"
-                    : !active
-                      ? "当前时间轴中找不到所选主题，请重新选择。"
-                      : !total
-                        ? "该主题没有文字引用。"
-                        : !available.length
-                          ? `已加载分片中没有对应的文字锚点，或引用不唯一。${hasMore ? "可加载更多逐字稿后重试。" : ""}`
-                          : !match
-                            ? "引用已更新，请重新定位。"
-                            : `已定位第 ${index + 1} / ${available.length} 条可用引用`}
-                </p>
-                {lookup ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <InlineLoading className="text-xs" label="正在跨页查找" />
-                    <Button size="compact" onClick={() => stopLookup("已停止查找。")}>
-                      停止查找
-                    </Button>
-                  </div>
-                ) : active && current && total > available.length && pagination?.cursor ? (
-                  <Button
-                    size="compact"
-                    disabled={pagination.busy || pagination.failed}
-                    onClick={() => {
-                      setNotice("");
-                      setLookup({
-                        sessionId: session.id,
-                        timelineVersion: current.version_id,
-                        topic: active,
-                        loaded: new Set(available.map((line) => line.anchor_id)),
-                        firstPageCount: pagination.count,
-                        cursors: new Set(),
-                      });
-                    }}
-                  >
-                    跨页查找引用
-                  </Button>
-                ) : null}
-                {notice && <p role="status">{notice}</p>}
-                {active && available.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {match && available.length > 1 && (
-                      <Button
-                        size="compact"
-                        disabled={index === 0}
-                        onClick={() => locate(active, available[index - 1])}
-                      >
-                        上一条引用
-                      </Button>
-                    )}
-                    <Button size="compact" onClick={() => locate(active, match ?? available[0])}>
-                      重新定位
-                    </Button>
-                    {match && available.length > 1 && (
-                      <Button
-                        size="compact"
-                        disabled={index === available.length - 1}
-                        onClick={() => locate(active, available[index + 1])}
-                      >
-                        下一条引用
-                      </Button>
-                    )}
-                    {total > available.length && (
-                      <span>另有 {total - available.length} 条引用暂不可定位</span>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-          {failures?.transcript && !nextPageFailed && (
-            <div className="p-4">{failures.transcript}</div>
-          )}
-          {read && missingRow && (
-            <p role="status" className="px-4 pt-3 text-sm text-secondary">
-              原回看分片不在当前逐字稿中。请重新选择阅读位置，或使用上方的返回按钮。
-            </p>
-          )}
-          <TranscriptPanel
-            panel={transcript}
-            onMissing={setMissingRow}
-            onScroll={reviewScroll}
-            reviewFilter={read ? keyword : null}
-          >
-            {loading?.transcript ? (
-              <TextSkeleton label="正在加载分片" />
-            ) : pagination?.failed && !lines.length ? null : (
-              !visible.length && (
-                <p className="p-3 text-secondary">
-                  {keyword ? "没有匹配的分片" : "尚无可显示的逐字稿"}
-                </p>
-              )
-            )}
-            {withGaps(
-              visible,
-              keyword || loading?.transcript || !lines.length ? [] : gaps.transcript,
-              (line) => (
-                <article
-                  key={line.id}
-                  data-segment-id={line.id}
-                  ref={line === (result ?? match) ? target : null}
-                  aria-current={line === (result ?? match)}
-                  className={cn(
-                    "rounded-md p-3",
-                    line === (result ?? match) && "bg-accent-soft ring-1 ring-inset ring-accent/20",
-                  )}
-                >
-                  <p className="mb-1 text-xs tabular-nums text-secondary">
-                    {playback?.items.length || playback?.live ? (
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1.5 text-accent hover:underline"
-                        onClick={() => showPlayback(line.start_ms)}
-                        aria-label={`定位录像 ${offset(line.start_ms)}`}
-                      >
-                        <CirclePlay aria-hidden className="size-3.5" />
-                        {offset(line.start_ms)} – {offset(line.end_ms)}
-                      </button>
-                    ) : (
-                      <>
-                        {offset(line.start_ms)} – {offset(line.end_ms)}
-                      </>
-                    )}
-                  </p>
-                  <p className="whitespace-pre-wrap break-words leading-6">
-                    {highlight(line.text, keyword)}
-                  </p>
-                </article>
-              ),
-            )}
-          </TranscriptPanel>
-          {nextPageFailed && failures?.transcript && (
-            <div className="border-t border-border p-3">{failures.transcript}</div>
-          )}
-          {hasMore && pagination && !pagination.failed && (
-            <div className="border-t border-border p-2">
-              <Button
-                className="w-full"
-                variant="ghost"
-                disabled={pagination.busy || !!lookup}
-                loading={pagination.loadingMore ?? pagination.busy}
-                loadingLabel="加载中"
-                onClick={pagination.load}
-              >
-                加载更多逐字稿
-              </Button>
             </div>
           )}
-        </section>
-        <section
-          className={cn("surface-panel min-w-0", panelName !== "时间轴" && "max-lg:hidden")}
-          aria-label="主题时间轴"
-        >
-          <h2 className="flex flex-wrap items-center gap-2 border-b border-border p-4 font-semibold">
-            <ListTree className="size-4 text-accent" aria-hidden />
-            主题时间轴
-            {topics.length > 0 && (
-              <span className="text-xs font-normal text-secondary">{topics.length} 个主题</span>
-            )}
-            {gaps.topics.length > 0 && (
-              <GapJump panel={chronology} count={gaps.topics.length} name="时间轴" pause={pause} />
-            )}
-          </h2>
-          {failures?.timeline && <div className="p-4">{failures.timeline}</div>}
-          <div
-            ref={chronology}
-            onScroll={reviewScroll}
-            tabIndex={0}
-            className="max-h-[60vh] space-y-2 overflow-y-auto p-4 empty:hidden"
-          >
-            {loading?.timeline ? (
-              <TextSkeleton label="正在读取时间轴" />
+          {!playback && failures?.playback && (
+            <section aria-label="录像索引" className="surface-panel p-4">
+              <h2 className="mb-3 font-semibold">媒体回放</h2>
+              {failures.playback}
+            </section>
+          )}
+          {playback && (
+            <div ref={player} className="scroll-my-3">
+              <Playback
+                indexFailure={failures?.playback}
+                key={request.revision}
+                playback={playback}
+                start={request.ms}
+                onReview={pause}
+                onLive={resetReview}
+                recording={session.recording_state === "RECORDING"}
+              />
+            </div>
+          )}
+        </div>
+        <div className="surface-panel relative min-w-0 rounded-2xl @[48rem]:col-start-1 @[48rem]:row-span-2 @[48rem]:row-start-1">
+          <div className="flex h-[clamp(30rem,70dvh,48rem)] flex-col overflow-hidden rounded-2xl @[48rem]:absolute @[48rem]:inset-0 @[48rem]:h-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
+              <div role="group" aria-label="切换工作区" className="flex gap-1">
+                {["逐字稿", "时间轴"].map((name) => (
+                  <Button
+                    key={name}
+                    size="compact"
+                    variant="ghost"
+                    className="rounded-lg px-3 aria-pressed:bg-accent-soft aria-pressed:text-accent"
+                    aria-pressed={panelName === name}
+                    onClick={() => {
+                      stopLookup();
+                      setPanelName(name);
+                    }}
+                  >
+                    {name === "逐字稿" ? <TextSearch aria-hidden /> : <ListTree aria-hidden />}
+                    {name}
+                    {((name === "逐字稿" && failures?.transcript) ||
+                      (name === "时间轴" && failures?.timeline)) && (
+                      <span className="size-1.5 rounded-full bg-warning">
+                        <span className="sr-only">加载异常</span>
+                      </span>
+                    )}
+                  </Button>
+                ))}
+              </div>
+              <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-sm empty:hidden">
+                {loading?.transcript ? (
+                  <InlineLoading className="text-xs" label="正在读取逐字稿" />
+                ) : !lines.length ? null : (
+                  <span
+                    className="inline-flex items-center gap-2 text-xs text-secondary"
+                    role="status"
+                  >
+                    <span
+                      aria-hidden
+                      className={cn("size-2 rounded-full", read ? "bg-warning" : "bg-accent")}
+                    />
+                    {read
+                      ? unseen > 0
+                        ? `有 ${unseen} 段新内容`
+                        : "正在回看"
+                      : hasMore
+                        ? "跟随已加载内容"
+                        : session.ended_at
+                          ? "已到本场末尾"
+                          : "跟随最新内容"}
+                  </span>
+                )}
+                {read && (lines.length > 0 || missingRow) && (
+                  <Button variant="primary" size="compact" onClick={follow}>
+                    <ArrowDown aria-hidden />
+                    {!lines.length
+                      ? "退出回看"
+                      : hasMore
+                        ? "跳到当前页末尾"
+                        : session.ended_at
+                          ? "跳到最后一段"
+                          : "回到直播"}
+                  </Button>
+                )}
+              </div>
+            </div>
+            {empty ? (
+              <EmptyState
+                title="暂无可回看的内容"
+                description="本场还没有已封存的录像、逐字稿或主题时间轴。"
+              />
             ) : (
-              !failures?.timeline &&
-              !gaps.topics.length &&
-              !topics.length && (
-                <p className="text-sm text-secondary">
-                  {current ? "暂无主题" : timeline === null ? "时间轴尚未生成" : "时间轴数据不可用"}
-                </p>
-              )
+              <>
+                <section
+                  className={
+                    panelName === "逐字稿"
+                      ? "flex min-h-0 flex-1 flex-col overflow-y-auto"
+                      : "hidden"
+                  }
+                  aria-label="逐字稿"
+                >
+                  <div className="space-y-2 px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2 empty:hidden">
+                      {lines.length > 0 && (
+                        <span className="text-xs font-normal text-secondary">
+                          {keyword && <>{visible.length} / </>}
+                          {lines.length} 段
+                        </span>
+                      )}
+                      {lines.length > 0 && !keyword && gaps.transcript.length > 0 && (
+                        <GapJump
+                          panel={transcript}
+                          count={gaps.transcript.length}
+                          name="逐字稿"
+                          pause={pause}
+                        />
+                      )}
+                    </div>
+                    {lines.length > 0 && (
+                      <div className="relative">
+                        <Search aria-hidden className="absolute left-3 top-2.5 size-4 text-muted" />
+                        <Input
+                          type="search"
+                          aria-label="搜索已加载逐字稿"
+                          placeholder="搜索已加载逐字稿"
+                          className="pl-9"
+                          value={search}
+                          onChange={(event) => changeSearch(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.nativeEvent.isComposing || !keyword) return;
+                            if (event.key === "Escape") {
+                              event.preventDefault();
+                              changeSearch("");
+                            }
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              moveResult(event.shiftKey ? -1 : 1);
+                            }
+                          }}
+                        />
+                      </div>
+                    )}
+                    {keyword && result && (
+                      <div className="flex items-center gap-1">
+                        <span role="status" className="mr-auto text-xs tabular-nums text-secondary">
+                          匹配 {resultIndex + 1} / {visible.length} 段
+                        </span>
+                        <Button
+                          size="iconCompact"
+                          variant="ghost"
+                          aria-label="上一处匹配"
+                          title="上一处匹配（Shift + Enter）"
+                          disabled={visible.length < 2}
+                          onClick={() => moveResult(-1)}
+                        >
+                          <ChevronUp aria-hidden />
+                        </Button>
+                        <Button
+                          size="iconCompact"
+                          variant="ghost"
+                          aria-label="下一处匹配"
+                          title="下一处匹配（Enter）"
+                          disabled={visible.length < 2}
+                          onClick={() => moveResult(1)}
+                        >
+                          <ChevronDown aria-hidden />
+                        </Button>
+                      </div>
+                    )}
+                    {selected && (
+                      <div className="space-y-2 text-sm text-secondary">
+                        <p role="status" className="min-h-10 max-sm:min-h-15">
+                          {loading?.transcript
+                            ? "正在读取引用分片…"
+                            : !active
+                              ? "当前时间轴中找不到所选主题，请重新选择。"
+                              : !total
+                                ? "该主题没有文字引用。"
+                                : !available.length
+                                  ? `已加载分片中没有对应的文字锚点，或引用不唯一。${hasMore ? "可加载更多逐字稿后重试。" : ""}`
+                                  : !match
+                                    ? "引用已更新，请重新定位。"
+                                    : `已定位第 ${index + 1} / ${available.length} 条可用引用`}
+                        </p>
+                        {lookup ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <InlineLoading className="text-xs" label="正在跨页查找" />
+                            <Button size="compact" onClick={() => stopLookup("已停止查找。")}>
+                              停止查找
+                            </Button>
+                          </div>
+                        ) : active && current && total > available.length && pagination?.cursor ? (
+                          <Button
+                            size="compact"
+                            disabled={pagination.busy || pagination.failed}
+                            onClick={() => {
+                              setNotice("");
+                              setLookup({
+                                sessionId: session.id,
+                                timelineVersion: current.version_id,
+                                topic: active,
+                                loaded: new Set(available.map((line) => line.anchor_id)),
+                                firstPageCount: pagination.count,
+                                cursors: new Set(),
+                              });
+                            }}
+                          >
+                            跨页查找引用
+                          </Button>
+                        ) : null}
+                        {notice && <p role="status">{notice}</p>}
+                        {active && available.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {match && available.length > 1 && (
+                              <Button
+                                size="compact"
+                                disabled={index === 0}
+                                onClick={() => locate(active, available[index - 1])}
+                              >
+                                上一条引用
+                              </Button>
+                            )}
+                            <Button
+                              size="compact"
+                              onClick={() => locate(active, match ?? available[0])}
+                            >
+                              重新定位
+                            </Button>
+                            {match && available.length > 1 && (
+                              <Button
+                                size="compact"
+                                disabled={index === available.length - 1}
+                                onClick={() => locate(active, available[index + 1])}
+                              >
+                                下一条引用
+                              </Button>
+                            )}
+                            {total > available.length && (
+                              <span>另有 {total - available.length} 条引用暂不可定位</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {failures?.transcript && !nextPageFailed && (
+                    <div className="p-4">{failures.transcript}</div>
+                  )}
+                  {read && missingRow && (
+                    <p role="status" className="px-4 pt-3 text-sm text-secondary">
+                      原回看分片不在当前逐字稿中。请重新选择阅读位置，或使用上方的返回按钮。
+                    </p>
+                  )}
+                  <TranscriptPanel
+                    panel={transcript}
+                    onMissing={setMissingRow}
+                    onScroll={reviewScroll}
+                    reviewFilter={read ? keyword : null}
+                  >
+                    {loading?.transcript ? (
+                      <TextSkeleton label="正在加载分片" />
+                    ) : pagination?.failed && !lines.length ? null : (
+                      !visible.length && (
+                        <p className="p-3 text-secondary">
+                          {keyword ? "没有匹配的分片" : "尚无可显示的逐字稿"}
+                        </p>
+                      )
+                    )}
+                    {withGaps(
+                      visible,
+                      keyword || loading?.transcript || !lines.length ? [] : gaps.transcript,
+                      (line) => (
+                        <article
+                          key={line.id}
+                          data-segment-id={line.id}
+                          ref={line === (result ?? match) ? target : null}
+                          aria-current={line === (result ?? match)}
+                          className={cn(
+                            "rounded-md p-3",
+                            line === (result ?? match) &&
+                              "bg-accent-soft ring-1 ring-inset ring-accent/20",
+                          )}
+                        >
+                          <p className="mb-1 text-xs tabular-nums text-secondary">
+                            {playback?.items.length || playback?.live ? (
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1.5 text-accent hover:underline"
+                                onClick={() => showPlayback(line.start_ms)}
+                                aria-label={`定位录像 ${offset(line.start_ms)}`}
+                              >
+                                <CirclePlay aria-hidden className="size-3.5" />
+                                {offset(line.start_ms)} – {offset(line.end_ms)}
+                              </button>
+                            ) : (
+                              <>
+                                {offset(line.start_ms)} – {offset(line.end_ms)}
+                              </>
+                            )}
+                          </p>
+                          <p className="whitespace-pre-wrap break-words leading-6">
+                            {highlight(line.text, keyword)}
+                          </p>
+                        </article>
+                      ),
+                    )}
+                  </TranscriptPanel>
+                  {nextPageFailed && failures?.transcript && (
+                    <div className="border-t border-border p-3">{failures.transcript}</div>
+                  )}
+                  {hasMore && pagination && !pagination.failed && (
+                    <div className="border-t border-border p-2">
+                      <Button
+                        className="w-full"
+                        variant="ghost"
+                        disabled={pagination.busy || !!lookup}
+                        loading={pagination.loadingMore ?? pagination.busy}
+                        loadingLabel="加载中"
+                        onClick={pagination.load}
+                      >
+                        加载更多逐字稿
+                      </Button>
+                    </div>
+                  )}
+                </section>
+                <section
+                  className={
+                    panelName === "时间轴"
+                      ? "flex min-h-0 flex-1 flex-col overflow-y-auto"
+                      : "hidden"
+                  }
+                  aria-label="主题时间轴"
+                >
+                  <div className="flex flex-wrap items-center gap-2 px-4 pt-3 empty:hidden">
+                    {topics.length > 0 && (
+                      <span className="text-xs font-normal text-secondary">
+                        {topics.length} 个主题
+                      </span>
+                    )}
+                    {gaps.topics.length > 0 && (
+                      <GapJump
+                        panel={chronology}
+                        count={gaps.topics.length}
+                        name="时间轴"
+                        pause={pause}
+                      />
+                    )}
+                  </div>
+                  {failures?.timeline && <div className="p-4">{failures.timeline}</div>}
+                  <div
+                    ref={chronology}
+                    onScroll={reviewScroll}
+                    tabIndex={0}
+                    className="min-h-36 flex-1 space-y-2 overflow-y-auto p-2 empty:hidden"
+                  >
+                    {loading?.timeline ? (
+                      <TextSkeleton label="正在读取时间轴" />
+                    ) : (
+                      !failures?.timeline &&
+                      !gaps.topics.length &&
+                      !topics.length && (
+                        <p className="text-sm text-secondary">
+                          {current
+                            ? "暂无主题"
+                            : timeline === null
+                              ? "时间轴尚未生成"
+                              : "时间轴数据不可用"}
+                        </p>
+                      )
+                    )}
+                    {withGaps(topics, gaps.topics, (topic) => (
+                      <button
+                        key={topic.entry_key}
+                        type="button"
+                        aria-pressed={topic === active}
+                        className="relative block w-full break-words rounded-md p-3 pl-7 text-left before:absolute before:left-2 before:top-[1.2rem] before:size-2 before:rounded-full before:bg-accent/40 hover:bg-surface-muted aria-pressed:bg-accent-soft aria-pressed:before:bg-accent"
+                        onClick={() => locate(topic, references(topic, lines).available[0])}
+                      >
+                        <span className="text-xs tabular-nums text-secondary">
+                          {topic.start_ms === null ? "时间未知" : offset(topic.start_ms)}
+                          {topic.end_ms !== null && ` – ${offset(topic.end_ms)}`}
+                        </span>
+                        <strong className="my-1 block font-semibold">{topic.heading}</strong>
+                        <span className="text-sm leading-6 text-secondary">{topic.summary}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              </>
             )}
-            {withGaps(topics, gaps.topics, (topic) => (
-              <button
-                key={topic.entry_key}
-                type="button"
-                aria-pressed={topic === active}
-                className="relative block w-full break-words rounded-md p-3 pl-7 text-left before:absolute before:left-2 before:top-[1.2rem] before:size-2 before:rounded-full before:bg-accent/40 hover:bg-surface-muted aria-pressed:bg-accent-soft aria-pressed:before:bg-accent"
-                onClick={() => locate(topic, references(topic, lines).available[0])}
-              >
-                <span className="text-xs tabular-nums text-secondary">
-                  {topic.start_ms === null ? "时间未知" : offset(topic.start_ms)}
-                  {topic.end_ms !== null && ` – ${offset(topic.end_ms)}`}
-                </span>
-                <strong className="my-1 block font-semibold">{topic.heading}</strong>
-                <span className="text-sm leading-6 text-secondary">{topic.summary}</span>
-              </button>
-            ))}
           </div>
-        </section>
+        </div>
+        <section
+          aria-label="AI 问答"
+          className="surface-panel min-h-44 rounded-2xl @[48rem]:col-start-2"
+        />
       </div>
     </div>
   );

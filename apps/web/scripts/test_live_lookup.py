@@ -18,18 +18,18 @@ def key(index: int) -> str:
 
 
 def line(index: int) -> dict[str, object]:
-    return dict(
-        id=key(100 + index),
-        anchor_id=key(200 + index),
-        raw_version_id=key(300 + index),
-        corrected_version_id=None,
-        part_no=1,
-        sequence_no=index,
-        start_ms=index * 1000,
-        end_ms=index * 1000 + 1000,
-        precision="SEGMENT",
-        text=f"离线分片 {index}",
-    )
+    return {
+        "id": key(100 + index),
+        "anchor_id": key(200 + index),
+        "raw_version_id": key(300 + index),
+        "corrected_version_id": None,
+        "part_no": 1,
+        "sequence_no": index,
+        "start_ms": index * 1000,
+        "end_ms": index * 1000 + 1000,
+        "precision": "SEGMENT",
+        "text": f"离线分片 {index}",
+    }
 
 
 def verify(
@@ -77,33 +77,33 @@ def verify(
             cwd=WEB,
         )
     )
-    session = dict(
-        id=key(1),
-        content_id=key(2),
-        creator_id=key(3),
-        platform="bilibili",
-        platform_state="LIVE",
-        session_state="ACTIVE",
-        recording_state="RECORDING",
-        ai_state="RUNNING",
-        started_at=None,
-        ended_at=None,
-        recorded_ms=90000,
-        lag_ms=None,
-        revision=1,
-        detected_at="2026-12-17T00:00:00Z",
-    )
-    entry = dict(
-        entry_key=key(4),
-        position=0,
-        heading="跨页主题",
-        summary="合成测试",
-        state="OPEN",
-        part_no=1,
-        start_ms=51000,
-        end_ms=52000,
-        anchor_ids=[key(251)],
-    )
+    session = {
+        "id": key(1),
+        "content_id": key(2),
+        "creator_id": key(3),
+        "platform": "bilibili",
+        "platform_state": "LIVE",
+        "session_state": "ACTIVE",
+        "recording_state": "RECORDING",
+        "ai_state": "RUNNING",
+        "started_at": None,
+        "ended_at": None,
+        "recorded_ms": 90000,
+        "lag_ms": None,
+        "revision": 1,
+        "detected_at": "2026-12-17T00:00:00Z",
+    }
+    entry = {
+        "entry_key": key(4),
+        "position": 0,
+        "heading": "跨页主题",
+        "summary": "合成测试",
+        "state": "OPEN",
+        "part_no": 1,
+        "start_ms": 51000,
+        "end_ms": 52000,
+        "anchor_ids": [key(251)],
+    }
     content = f"/api/v1/contents/{key(2)}"
     api = {
         "/api/v1/live-monitors": {"items": []},
@@ -112,24 +112,41 @@ def verify(
         "/api/v1/snapshot": fixtures["snapshotFixture"],
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         f"/api/v1/live-sessions/{key(1)}": session,
-        f"/api/v1/live-sessions/{key(1)}/playback": dict(session_id=key(1), items=[]),
-        content + "/timeline": dict(
-            content_id=key(2), version_id=key(5), entries=[entry], missing_ranges=[]
-        ),
+        f"/api/v1/live-sessions/{key(1)}/playback": {"session_id": key(1), "items": []},
+        content + "/timeline": {
+            "content_id": key(2),
+            "version_id": key(5),
+            "entries": [entry],
+            "missing_ranges": [],
+        },
     }
     playback = f"/api/v1/live-sessions/{key(1)}/playback"
     if clip:
-        api[playback] = dict(
-            session_id=key(1),
-            items=[
-                dict(kind="VIDEO", segment_id=key(10), start_ms=0, end_ms=2000),
-                dict(kind="VIDEO", segment_id=key(11), start_ms=2000, end_ms=4000),
-                dict(
-                    kind="GAP", gap_cause="DISCONNECT", segment_id=None, start_ms=4000, end_ms=7000
-                ),
-                dict(kind="VIDEO", segment_id=key(12), start_ms=7000, end_ms=9000),
+        api[playback] = {
+            "session_id": key(1),
+            "items": [
+                {"kind": "VIDEO", "segment_id": key(10), "start_ms": 0, "end_ms": 2000},
+                {
+                    "kind": "VIDEO",
+                    "segment_id": key(11),
+                    "start_ms": 2000,
+                    "end_ms": 4000,
+                },
+                {
+                    "kind": "GAP",
+                    "gap_cause": "DISCONNECT",
+                    "segment_id": None,
+                    "start_ms": 4000,
+                    "end_ms": 7000,
+                },
+                {
+                    "kind": "VIDEO",
+                    "segment_id": key(12),
+                    "start_ms": 7000,
+                    "end_ms": 9000,
+                },
             ],
-        )
+        }
     calls: list[int] = []
     pending: list[Route] = []
     streams: list[Route] = []
@@ -157,7 +174,9 @@ def verify(
             route.abort()
         elif path == f"/live/{key(1)}":
             route.fulfill(path=bundle / "index.html")
-        elif path.startswith("/assets/") and (bundle / path[1:]).resolve().is_relative_to(bundle):
+        elif path.startswith("/assets/") and (
+            bundle / path[1:]
+        ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
         elif clip and path in {playback + "/" + key(n) for n in (10, 11, 12)}:
             data = clip.read_bytes()
@@ -196,6 +215,30 @@ def verify(
     page.goto(f"{ORIGIN}/live/{key(1)}")
     if clip:
         video = page.get_by_label("录像播放器")
+        media = page.get_by_role("region", name="媒体回放")
+        tabs = page.get_by_role("group", name="切换工作区")
+        blank = page.get_by_role("region", name="AI 问答")
+        expect(blank).to_be_empty()
+        expect(video).to_be_visible()
+        left, player, chat = (node.bounding_box() for node in (tabs, media, blank))
+        assert left and player and chat
+        if mobile:
+            assert player["y"] + player["height"] <= left["y"] < chat["y"]
+        else:
+            assert left["x"] + left["width"] < player["x"]
+            assert abs(chat["x"] - player["x"]) < 1
+        assert player["y"] + player["height"] <= chat["y"]
+        transcript = page.get_by_label("逐字稿分片")
+        transcript.evaluate("node => node.scrollTop = 130")
+        expect(page.get_by_text("正在回看", exact=True)).to_be_visible()
+        position = transcript.evaluate("node => node.scrollTop")
+        original = video.element_handle()
+        for name in ("时间轴", "逐字稿"):
+            activate(tabs.get_by_role("button", name=name, exact=True))
+            assert original and original.evaluate("node => node.isConnected")
+        assert (
+            position > 0 and transcript.evaluate("node => node.scrollTop") == position
+        )
         video.evaluate("v => v.play()")
         page.wait_for_function(
             "id => document.querySelector('video')?.src.endsWith(id)", arg=key(11)
@@ -219,9 +262,10 @@ def verify(
         context.close()
         print(width, "跨片、断流、恢复、文字定位通过")
         return
+    switch = page.get_by_role("group", name="切换工作区")
+    expect(switch).to_be_visible()
+    expect(page.get_by_role("region", name="AI 问答")).to_be_empty()
     if mobile:
-        switch = page.get_by_role("group", name="切换工作区")
-        expect(switch).to_be_visible()
         footer = page.get_by_role("contentinfo")
         trigger = footer.get_by_test_id("platform-auth-trigger")
         for visible_height in (height - 96, height):
@@ -235,10 +279,10 @@ def verify(
             }""")
             trigger.tap(trial=True)
         check_width()
-        activate(switch.get_by_role("button", name="时间轴", exact=True))
-        expect(page.get_by_label("逐字稿分片")).to_be_hidden()
-        expect(page.get_by_text("跨页主题", exact=True)).to_be_visible()
-        check_width()
+    activate(switch.get_by_role("button", name="时间轴", exact=True))
+    expect(page.get_by_label("逐字稿分片")).to_be_hidden()
+    expect(page.get_by_text("跨页主题", exact=True)).to_be_visible()
+    check_width()
     activate(page.get_by_text("跨页主题", exact=True))
     pane = page.get_by_label("逐字稿分片", exact=True)
     expect(pane).to_be_visible()
@@ -312,7 +356,9 @@ def verify(
     context.close()
     print(
         f"{width}×{height}",
-        "通过：停止后迟到响应不抢位置" if stop else "通过：跨页定位、快照恢复、分片缺失提示与返回",
+        "通过：停止后迟到响应不抢位置"
+        if stop
+        else "通过：跨页定位、快照恢复、分片缺失提示与返回",
     )
 
 
@@ -331,7 +377,9 @@ if __name__ == "__main__":
             cwd=WEB,
             check=True,
         )
-        browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
+        browser = playwright.chromium.launch(
+            channel="chrome", chromium_sandbox=True, headless=True
+        )
         try:
             clip = root / "sample.mp4"
             subprocess.run(

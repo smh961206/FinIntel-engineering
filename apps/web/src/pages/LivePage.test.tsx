@@ -481,7 +481,7 @@ it("筛选已加载的直播记录，进入直播详情再返回时保留筛选�
   expect(screen.getByText("已加载的记录中没有匹配结果")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "已结束" }));
   await user.click(screen.getByRole("link", { name: /e42c62bb/ }));
-  expect(await screen.findByRole("heading", { name: "直播详情" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: /#e42c62bb/ })).toBeVisible();
   expect(screen.getByRole("tab", { name: "直播详情 · e42c62bb…" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -668,10 +668,13 @@ it("直播记录与详情显示本场原账号头像、名称和小平台标识�
   await user.click(link);
   await screen.findByText("本场未录制");
   const main = screen.getByRole("main");
-  const header = within(main).getByRole("heading", { name: "直播详情" }).closest("header");
+  const heading = within(main).getByRole("heading", { name: /海风档案.*#abdcbabc/ });
+  expect(heading).not.toHaveTextContent("直播详情");
+  expect(heading.querySelector("time")).toBeNull();
+  const header = heading.closest("header");
   if (!header) throw new Error("缺少直播详情页头");
   expect(within(header).getByText("海风档案")).toBeVisible();
-  expect(within(header).getByRole("img", { name: "B站" })).toBeVisible();
+  expect(within(heading).getByRole("img", { name: "B站" })).toBeVisible();
   expect(within(header).getByText("#abdcbabc")).toBeVisible();
   expect(header.querySelector("img")).toHaveAttribute("src", "/api/v1/accounts/original/avatar");
   expect(within(header).queryByText("已录时长")).toBeNull();

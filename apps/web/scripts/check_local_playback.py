@@ -14,16 +14,15 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
-from live_fixture import create_live
-from playwright.async_api import Browser, Route, async_playwright, expect
-
 from finintel.db.session import Database, DatabaseSettings
 from finintel.live_read import build_live_router
 from finintel.recording.lease import PgLeaseStore
 from finintel.recording.playback import LivePlayback, build_playback_router
 from finintel.recording.session import Session
 from finintel.recording.supervisor import RecorderSupervisor
+from httpx import ASGITransport, AsyncClient
+from live_fixture import create_live
+from playwright.async_api import Browser, Route, async_playwright, expect
 
 WEB = Path(__file__).resolve().parents[1]
 ORIGIN = "https://replay.invalid"
@@ -71,6 +70,7 @@ def split(source: Path, root: Path) -> tuple[bytes, int, bytes]:
             "csv",
             "part-%d.ts",
         ],
+        check=False,
         cwd=root,
         timeout=40,
         stderr=subprocess.DEVNULL,
@@ -148,7 +148,7 @@ async def verify(
             await route.fulfill(json=mocks[path])
         elif path == "/api/v1/stream":
             await route.fulfill(status=204)
-        elif path.startswith(api) or path.startswith("/api/v1/contents/"):
+        elif path.startswith((api, "/api/v1/contents/")):
             headers = {k: v for k, v in req.headers.items() if k == "range"}
             res = await client.get(path, headers=headers)
             if path.startswith(playback + "/"):
@@ -203,9 +203,18 @@ async def verify(
         start = Decimal(output.strip().decode())
         assert abs(start) <= Decimal("0.001"), start
         print("第二片视频起点(秒)", start, flush=True)
-    await video.evaluate("v => v.play()")
+    await expect(video).not_to_have_attribute("controls", "")
+    await page.get_by_role("button", name="播放视频", exact=True).click()
     for span in [*prefix, b]:
         await playing(span.segment_id)
+        await page.wait_for_function(
+            """start => {
+                const v=document.querySelector('video');
+                const rail=document.querySelector('input[type=range]');
+                return Math.abs(rail.valueAsNumber-start-v.currentTime*1000)<350
+            }""",
+            arg=span.start_ms,
+        )
         duration = await video.evaluate("v => v.duration")
         print(
             "片长(ms)",
@@ -228,12 +237,18 @@ async def verify(
     assert str(c.segment_id) not in requested
     await page.get_by_role("button", name="跳过缺口", exact=False).click()
     await playing(c.segment_id)
-    await page.get_by_role("button", name="处录像缺口", exact=False).click()
-    await page.get_by_role("button", name="断流 ·", exact=False).click()
+    slider = page.get_by_role("slider", name="会话回放位置")
+    box = await slider.bounding_box()
+    assert box
+    assert gap.end_ms
+    assert c.end_ms
+    fraction = (gap.start_ms + gap.end_ms) / (2 * c.end_ms)
+    await page.mouse.move(box["x"] + 7 + fraction * (box["width"] - 14), box["y"] + 12)
+    await expect(page.get_by_role("tooltip")).to_contain_text("断流 ·")
+    await page.get_by_role("button", name="断流 ·", exact=False).press("Enter")
     await expect(video).to_have_count(0)
-    await expect(page.get_by_role("slider")).to_have_value(str(gap.start_ms))
+    await expect(slider).to_have_value(str(gap.start_ms))
     # 断流区间是左闭右开，恢复点前一毫秒仍不应显示视频。
-    slider = page.get_by_role("slider")
     await slider.fill(str(c.start_ms - 1))
     await expect(video).to_have_count(0)
     await slider.fill(str(c.start_ms))

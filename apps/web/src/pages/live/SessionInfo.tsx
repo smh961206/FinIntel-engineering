@@ -1,6 +1,6 @@
 import { RecordingNotice } from "./RecordingNotice";
 import { useEffect, useState } from "react";
-import { ChevronRight, Timer, Radio, Cpu, Activity, Video } from "lucide-react";
+import { ChevronRight, Timer, Radio, Sparkles, Activity, Video } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Badge } from "../../components/ui/badge";
 import { cn, formatBeijingTime } from "../../lib/utils";
@@ -84,39 +84,41 @@ export function SessionIdentity({
   name,
   detail = false,
 }: IdentityProps & { detail?: boolean }) {
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+      <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+        <span className="truncate font-semibold text-ink group-hover:text-accent" title={name}>
+          {name ?? "直播场次"}
+        </span>
+        <span className={cn("inline-flex shrink-0 [&_svg]:size-4", detail && "@sm:[&_svg]:size-5")}>
+          <PlatformBadge kind={s.platform} />
+        </span>
+      </span>
+      <span className="text-xs font-normal tabular-nums text-muted" title={s.id}>
+        #{s.id.slice(0, 8)}
+      </span>
+    </span>
+  );
+}
+
+export function SessionTimes({
+  session: s,
+  detail = false,
+}: {
+  session: Session;
+  detail?: boolean;
+}) {
   const time = s.started_at ?? s.detected_at;
   return (
-    <div className={detail ? "flex flex-wrap items-center gap-x-3 gap-y-1" : "min-w-0 space-y-1"}>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-        <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-          <span
-            className={cn(
-              "truncate font-semibold text-ink group-hover:text-accent",
-              detail && "text-sm",
-            )}
-            title={name}
-          >
-            {name ?? "直播场次"}
-          </span>
-          <span className="inline-flex shrink-0 [&_svg]:size-4">
-            <PlatformBadge kind={s.platform} />
-          </span>
-        </span>
-        <span className="text-xs font-normal tabular-nums text-muted" title={s.id}>
-          #{s.id.slice(0, 8)}
-        </span>
-      </div>
-      <div className="flex flex-wrap gap-x-3 text-xs tabular-nums text-secondary">
-        <time dateTime={time}>
-          {s.started_at ? "开播" : "发现"} {formatBeijingTime(time)}
+    <div className="flex flex-wrap gap-x-3 text-xs tabular-nums text-secondary">
+      <time dateTime={time}>
+        {s.started_at ? "开播" : "发现"} {formatBeijingTime(time)}
+      </time>
+      {detail && s.ended_at && (
+        <time dateTime={s.ended_at}>
+          {s.session_state === "INTERRUPTED" ? "停止跟踪" : "结束"} {formatBeijingTime(s.ended_at)}
         </time>
-        {detail && s.ended_at && (
-          <time dateTime={s.ended_at}>
-            {s.session_state === "INTERRUPTED" ? "停止跟踪" : "结束"}{" "}
-            {formatBeijingTime(s.ended_at)}
-          </time>
-        )}
-      </div>
+      )}
     </div>
   );
 }
@@ -179,7 +181,7 @@ export function SessionInfo({
       {
         label: "AI 处理",
         value: s.ai_state === "UNKNOWN" ? "—" : (labels[s.ai_state] ?? s.ai_state),
-        icon: Cpu,
+        icon: Sparkles,
       },
       ...(ended ? [] : [{ label: "延迟", value: lag, icon: Activity }]),
     ];
@@ -219,7 +221,10 @@ export function SessionInfo({
     >
       <div className="flex min-w-0 items-center gap-2.5 @max-[40rem]:col-span-full @max-[40rem]:pr-5">
         <SessionAvatar session={s} name={name} />
-        <SessionIdentity session={s} name={name} />
+        <div className="min-w-0 space-y-1">
+          <SessionIdentity session={s} name={name} />
+          <SessionTimes session={s} />
+        </div>
       </div>
       <div className="flex flex-col items-start gap-1 text-xs text-secondary">
         <SessionBadge state={s.session_state} />

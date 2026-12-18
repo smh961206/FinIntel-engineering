@@ -1,7 +1,9 @@
-import { useEffect, useRef, type VideoHTMLAttributes } from "react";
+import { useEffect, useEffectEvent, useRef, type VideoHTMLAttributes } from "react";
 import flvjs from "flv.js";
 
 type Props = VideoHTMLAttributes<HTMLVideoElement> & {
+  active: boolean;
+  prepare: (video: HTMLVideoElement) => void;
   url: string;
   stream: boolean;
   follow: boolean;
@@ -9,7 +11,16 @@ type Props = VideoHTMLAttributes<HTMLVideoElement> & {
   report: (message: string) => void;
 };
 
-export function MediaVideo({ url, stream, follow, startSeconds, report, ...props }: Props) {
+export function MediaVideo({
+  active,
+  prepare,
+  url,
+  stream,
+  follow,
+  startSeconds,
+  report,
+  ...props
+}: Props) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const element = ref.current;
@@ -59,5 +70,21 @@ export function MediaVideo({ url, stream, follow, startSeconds, report, ...props
       detach();
     };
   }, [url, stream, follow, startSeconds, report]);
-  return <video {...props} ref={ref} />;
+  // 预载片段升为当前片时，元数据可能早已就绪。
+  const activate = useEffectEvent(prepare);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video || !active) return;
+    if (video.error) report("录像加载失败，请重试。");
+    else if (video.readyState >= 1) activate(video);
+  }, [active, report]);
+  return (
+    <video
+      {...props}
+      ref={ref}
+      onLoadedMetadata={(event) => {
+        if (active) prepare(event.currentTarget);
+      }}
+    />
+  );
 }

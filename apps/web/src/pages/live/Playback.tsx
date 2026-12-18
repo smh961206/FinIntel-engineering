@@ -1,19 +1,30 @@
-import { ReadFailure } from "./ReadFailure";
-import { MediaVideo } from "./MediaVideo";
-import { InlineLoading } from "../../components/ui/skeleton";
-import { memo, useState } from "react";
-import { gapDescription, gapDuration, gapLabel, offset as clock } from "./playbackTime";
-import { ChevronDown, ChevronUp, Film, SkipBack, SkipForward } from "lucide-react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Film,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Volume2,
+  VolumeX,
+  Radio,
+} from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
+import { InlineLoading } from "../../components/ui/skeleton";
+import { MediaVideo } from "./MediaVideo";
+import { PlaybackRail } from "./PlaybackRail";
+import { gapDuration, gapLabel, offset as clock } from "./playbackTime";
+import { cn } from "../../lib/utils";
+import { ReadFailure } from "./ReadFailure";
 
 type Span = ApiSchemas["PlaybackSpan"];
 
-function at(items: Span[], ms: number) {
-  return items.findIndex(
-    (item) => item.start_ms <= ms && (item.end_ms === null || ms < item.end_ms),
-  );
-}
+const iconButton =
+  "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/20 disabled:opacity-40 [&_svg]:size-[19px]";
 
 const PlaybackSummary = memo(function PlaybackSummary({
   playback,
@@ -87,36 +98,62 @@ export function Playback({
         { kind: "VIDEO", segment_id: live.run_id, start_ms: live.start_ms, end_ms: live.end_ms },
       ]
     : playback.items;
-  const [mode, setMode] = useState(start === null ? "live" : "review");
-  const following = !!live && mode === "live";
   const last = items.at(-1);
   const end = last?.end_ms ?? last?.start_ms ?? 0;
   const [seek, setSeek] = useState({
-    ms: start ?? items.find((item) => item.kind === "VIDEO")?.start_ms ?? 0,
+    ms: start ?? items.find((s) => s.kind === "VIDEO")?.start_ms ?? 0,
     play: false,
     revision: 0,
+    follow: start === null,
   });
   const [position, setPosition] = useState(seek.ms);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(!!live && start === null);
+  const [volume, setVolume] = useState(1);
+  const [rate, setRate] = useState(1);
   const [buffering, setBuffering] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [outside, setOutside] = useState(false);
   const [error, setError] = useState("");
+  const reportError = useCallback((message: string) => {
+    setPlaying(false);
+    setBuffering(false);
+    setReloading(false);
+    setError(message);
+  }, []);
   const [hint, setHint] = useState("");
-  const [showGaps, setShowGaps] = useState(false);
-  const [hover, setHover] = useState<Span | null>(null);
-  const [open, setOpen] = useState(true);
-  const index = following ? items.length - 1 : at(items, seek.ms);
+  const [finished, setFinished] = useState(false);
+  const [overControls, setOverControls] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [delayed, setDelayed] = useState(false);
+  const frame = useRef<HTMLDivElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  // HLS 退场后用最后播放的会话时间落到归档，避免退回首片或之前的拖动起点。
+  const [run, setRun] = useState(live?.run_id);
+  if (run !== live?.run_id) {
+    setRun(live?.run_id);
+    setReloading(false);
+    if (run && (!live || !seek.follow || delayed)) {
+      setSeek({ ...seek, ms: position, follow: false, play: playing, revision: seek.revision + 1 });
+      setError("");
+      setBuffering(false);
+      setPlaying(false);
+    } else if (live && seek.follow) {
+      setMuted(true);
+      setFinished(false);
+      setError("");
+    }
+  }
+  const followSource = !!live && seek.follow;
+  const following = followSource && !delayed;
+  const index = followSource
+    ? items.length - 1
+    : items.findIndex((s) => s.start_ms <= seek.ms && (s.end_ms === null || seek.ms < s.end_ms));
   const current = items[index];
   const stream = !!live && index === items.length - 1;
-  const next = items.find(
-    (item) => item.kind === "VIDEO" && item.start_ms > (current?.start_ms ?? seek.ms),
-  );
-  const previous = [...items]
-    .reverse()
-    .find((item) => item.kind === "VIDEO" && item.start_ms < (current?.start_ms ?? seek.ms));
-  const [preview, setPreview] = useState<number | null>(null);
-  const currentEnd = current?.end_ms;
-  const right = items[index + 1];
   const left = items[index - 1];
+  const right = items[index + 1];
   const gap = current?.kind === "GAP" ? current : null;
   const beforeGap =
     gap && left?.kind === "VIDEO" && left.end_ms === gap.start_ms
@@ -126,25 +163,91 @@ export function Playback({
     ? right?.kind === "VIDEO" && right.start_ms === gap.end_ms
       ? right
       : null
-    : next;
-  function jump(ms: number, play = false) {
-    onReview();
-    setMode("review");
-    setPosition(ms);
+    : items.find((s) => s.kind === "VIDEO" && s.start_ms > (current?.start_ms ?? seek.ms));
+  const playable =
+    current?.kind === "VIDEO" && current.segment_id && current.end_ms !== null && !outside;
+  const base = "/api/v1/live-sessions/" + encodeURIComponent(session_id);
+  const cursor = following ? end : position;
+  function wake() {
+    setIdle(false);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setIdle(true), 2600);
+  }
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === frame.current);
+    document.addEventListener("fullscreenchange", sync);
+    return () => {
+      window.clearTimeout(timer.current);
+      document.removeEventListener("fullscreenchange", sync);
+    };
+  }, []);
+  // 回放时刷新等同于返回直播，已跟随时仅重建播放器，保留文字阅读状态。
+  function reloadLive() {
+    if (following) {
+      setError("");
+      setHint("");
+      setPlaying(false);
+      setBuffering(false);
+      setSeek((old) => ({ ...old, revision: old.revision + 1 }));
+    } else {
+      jump(end, true);
+    }
+    setReloading(true);
+    wake();
+  }
+  useEffect(() => {
+    if (!reloading) return;
+    // 网络挂起时也允许用户再次刷新。
+    const timeout = window.setTimeout(() => setReloading(false), 10000);
+    return () => window.clearTimeout(timeout);
+  }, [reloading]);
+  function jump(ms: number, play = playing, advance = false) {
+    const edge = !!live && ms >= end;
+    const target = Math.max(0, Math.min(ms, last?.end_ms === null ? end : end - 1));
+    if (edge) onLive();
+    else onReview();
+    setDelayed(false);
+    setReloading(false);
+    setPosition(target);
     setBuffering(false);
+    setPlaying(false);
     setOutside(false);
+    setFinished(false);
     setError("");
     setHint("");
-    setSeek((old) => ({ ms, play, revision: old.revision + 1 }));
+    setSeek((old) => ({
+      ms: target,
+      play: edge || play,
+      follow: edge,
+      revision: old.revision + (advance ? 0 : 1),
+    }));
   }
-  const notice = indexFailure && (
-    <div className="border-b border-border px-4 py-3">{indexFailure}</div>
-  );
+  function playVideo(video: HTMLVideoElement) {
+    void Promise.resolve(video.play()).catch(() => {
+      if (video.isConnected) setHint("请点击播放继续。");
+    });
+  }
+  function toggle() {
+    const video = frame.current?.querySelector("video:not([hidden])");
+    if (!(video instanceof HTMLVideoElement)) return;
+    if (finished) jump(items.find((item) => item.kind === "VIDEO")?.start_ms ?? 0, true);
+    else if (video.paused) playVideo(video);
+    else video.pause();
+  }
+  function expand() {
+    const box = frame.current;
+    if (!box) return;
+    if (document.fullscreenElement) void document.exitFullscreen();
+    else if (document.fullscreenEnabled)
+      void box.requestFullscreen().catch(() => setHint("当前浏览器无法全屏播放。"));
+    else setFullscreen(!fullscreen);
+  }
+  const notice = indexFailure && <div className="surface-panel px-4 py-3">{indexFailure}</div>;
   if (!last)
     return (
-      <div className="surface-panel overflow-hidden">
+      <div>
         {notice}
-        <div className="grid min-h-44 place-items-center bg-zinc-950 px-4 text-center text-sm text-zinc-300">
+        <div className="grid min-h-44 place-items-center rounded-xl bg-zinc-950 px-4 text-center text-sm text-zinc-300">
           <div>
             <Film aria-hidden className="mx-auto mb-2 size-7" />
             {recording ? "正在等待首批可播放的直播片段" : "暂无可播放的本地视频"}
@@ -152,356 +255,360 @@ export function Playback({
         </div>
       </div>
     );
-  const unavailable = items.filter((item) => item.kind !== "VIDEO");
-  const limit = Math.max(0, end - (last.end_ms === null ? 0 : 1));
-  const percent = (ms: number) => String((100 * Math.min(ms, end)) / Math.max(end, 1)) + "%";
-  const goLive = () => {
-    if (!live) return;
-    onLive();
-  };
+  // 只预载紧邻且连续的归档。沿用相同的 React key 提升预载视频，不跨缺口取片。
+  const warm =
+    playing &&
+    right?.kind === "VIDEO" &&
+    right.start_ms === current?.end_ms &&
+    (!live || right !== last) &&
+    !stream;
+  const sources = warm ? [current, right] : [current];
+  const action = finished ? "重新播放" : playing ? "暂停" : "播放";
   return (
-    <div className="@container surface-panel overflow-hidden text-sm">
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2">
-        <PlaybackSummary playback={playback} end={end} />
-        {unavailable.length > 0 && (
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 rounded-md bg-warning/10 px-2 py-1 text-xs font-medium text-warning hover:bg-warning/20"
-            aria-expanded={showGaps}
-            onClick={() => setShowGaps(!showGaps)}
-          >
-            {unavailable.length} 处录像缺口{" "}
-            {showGaps ? (
-              <ChevronUp aria-hidden className="size-3.5" />
-            ) : (
-              <ChevronDown aria-hidden className="size-3.5" />
-            )}
-          </button>
-        )}
-        <button
-          type="button"
-          aria-label={open ? "收起媒体回放" : "展开媒体回放"}
-          className="ml-auto flex items-center rounded-md p-2 hover:bg-surface-muted"
-          aria-expanded={open}
-          onClick={() => {
-            if (open && !outside) {
-              // 分片终点为开区间。收起再展开不能把整场末尾误判为未登记位置。
-              const ms = currentEnd != null && position >= currentEnd ? currentEnd - 1 : position;
-              setSeek((old) => ({ ...old, ms, play: false }));
-            }
-            setBuffering(false);
-            setOpen(!open);
-          }}
-        >
-          <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-accent">
-            {open ? (
-              <>
-                收起
-                <ChevronUp aria-hidden className="size-4" />
-              </>
-            ) : (
-              <>
-                展开
-                <ChevronDown aria-hidden className="size-4" />
-              </>
-            )}
-          </span>
-        </button>
-      </div>
-      {showGaps && unavailable.length > 0 && (
-        <div className="max-h-48 overflow-y-auto border-t border-border p-2">
-          {unavailable.map((span) => (
-            <button
-              type="button"
-              key={span.start_ms}
-              className="block w-full rounded-md px-3 py-2 text-left text-xs tabular-nums text-secondary hover:bg-surface-muted hover:text-accent"
-              onClick={() => {
-                setOpen(true);
-                setShowGaps(false);
-                jump(span.start_ms);
-              }}
-            >
-              {gapDescription(span)}
-            </button>
-          ))}
-        </div>
-      )}
+    <section aria-label="媒体回放" className="space-y-2">
       {notice}
-      {open && (
-        <div className="grid min-w-0 items-center gap-4 border-t border-border p-3 @[43rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] @[43rem]:gap-6 @[43rem]:p-4">
-          <div className="col-span-full flex flex-wrap items-center gap-2">
-            <Button
-              size="compact"
-              variant={following ? "primary" : "secondary"}
-              disabled={!live}
-              aria-pressed={following}
-              onClick={goLive}
-            >
-              实时直播
-            </Button>
-            <Button
-              size="compact"
-              variant={following ? "secondary" : "primary"}
-              aria-pressed={!following}
-              onClick={() => {
-                if (following)
-                  jump(Math.max(live.start_ms, Math.min(position || end, end - 1) - 30000), true);
-              }}
-            >
-              时间轴回放
-            </Button>
-            <span className="text-xs text-secondary">
-              {!live
-                ? recording
-                  ? "等待直播片段，可先回看已录内容"
-                  : "暂无实时源，可回看已录内容"
-                : following
-                  ? "跟随最新封存片段 · 存在延迟"
-                  : "拖动进度条回看，点击实时直播返回"}
-            </span>
-          </div>
-          {current?.kind === "VIDEO" && current.segment_id && currentEnd != null && !outside ? (
-            <div className="relative">
-              {buffering && (
-                <InlineLoading
-                  label="正在缓冲"
-                  className="fi-refresh pointer-events-none absolute top-3 left-3 z-10 rounded-md bg-surface/95 px-2 py-1 text-xs"
-                />
-              )}
+      <div
+        ref={frame}
+        onPointerMove={wake}
+        onPointerDown={wake}
+        onFocus={wake}
+        className={
+          "@container isolate flex items-center justify-center overflow-hidden bg-black text-white " +
+          (fullscreen
+            ? "fixed inset-0 z-50 h-dvh w-screen"
+            : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-xl")
+        }
+      >
+        {playable &&
+          sources.map((span, n) => {
+            if (!span?.segment_id || span.end_ms === null) return null;
+            const active = n === 0;
+            const id = encodeURIComponent(span.segment_id);
+            const stop = span.end_ms;
+            const local = followSource ? 0 : Math.max(0, (seek.ms - span.start_ms) / 1000);
+            return (
               <MediaVideo
-                onWaiting={() => setBuffering(true)}
-                onSeeking={() => setBuffering(true)}
-                onSeeked={() => setBuffering(false)}
-                onPlaying={() => {
-                  setBuffering(false);
-                  setHint("");
-                }}
-                onCanPlay={() => setBuffering(false)}
-                onPause={() => setBuffering(false)}
-                key={`${current.segment_id}:${seek.revision}`}
+                key={span.segment_id + ":" + String(seek.revision)}
+                active={active}
                 stream={stream}
-                follow={following}
-                report={setError}
-                startSeconds={following ? 0 : Math.max(0, (seek.ms - current.start_ms) / 1000)}
-                muted={following}
-                autoPlay={following}
-                aria-label="录像播放器"
-                className="aspect-video max-h-[35vh] w-full rounded-md bg-black"
-                controls
+                follow={followSource}
+                startSeconds={local}
+                report={reportError}
+                url={stream ? base + "/hls/" + id + "/index.m3u8" : base + "/playback/" + id}
+                hidden={!active}
+                aria-hidden={!active}
+                aria-label={active ? "录像播放器" : undefined}
+                className="absolute inset-0 size-full object-contain"
                 playsInline
-                preload="metadata"
-                url={
-                  stream
-                    ? `/api/v1/live-sessions/${encodeURIComponent(session_id)}/hls/${encodeURIComponent(current.segment_id)}/index.m3u8`
-                    : `/api/v1/live-sessions/${encodeURIComponent(session_id)}/playback/${encodeURIComponent(current.segment_id)}`
-                }
-                onPlay={following ? undefined : onReview}
-                onLoadedMetadata={(event) => {
-                  const video = event.currentTarget;
-                  if (following) {
-                    video.currentTime = Math.max(0, (currentEnd - current.start_ms) / 1000 - 36);
-                    return;
-                  }
-                  const offset = (seek.ms - current.start_ms) / 1000;
-                  if (!stream && (!Number.isFinite(video.duration) || offset >= video.duration)) {
+                preload={active ? "metadata" : "auto"}
+                muted={!active || muted}
+                prepare={(video) => {
+                  video.muted = muted;
+                  video.volume = volume;
+                  video.playbackRate = following ? 1 : rate;
+                  if (!stream && (!Number.isFinite(video.duration) || local >= video.duration)) {
                     setOutside(true);
                     return;
                   }
-                  video.currentTime = offset;
-                  if (seek.play)
-                    void video.play().catch(() => {
-                      if (video.isConnected) setHint("请点击播放继续。");
-                    });
+                  video.currentTime = followSource
+                    ? Math.max(0, (stop - span.start_ms) / 1000 - 36)
+                    : local;
+                  if (seek.play || followSource) playVideo(video);
                 }}
-                onTimeUpdate={(event) =>
-                  setPosition(
-                    Math.min(
-                      currentEnd,
-                      current.start_ms + Math.round(event.currentTarget.currentTime * 1000),
-                    ),
-                  )
-                }
-                onError={() => {
+                onPlay={() => {
+                  if (active && !following) onReview();
+                }}
+                onWaiting={() => {
+                  if (active) setBuffering(true);
+                }}
+                onSeeking={() => {
+                  if (active) setBuffering(true);
+                }}
+                onSeeked={() => {
+                  if (active) {
+                    setBuffering(false);
+                    setReloading(false);
+                  }
+                }}
+                onPlaying={() => {
+                  if (active) {
+                    setReloading(false);
+                    setPlaying(true);
+                    setBuffering(false);
+                    setHint("");
+                    wake();
+                  }
+                }}
+                onCanPlay={() => {
+                  if (active) {
+                    setBuffering(false);
+                    setReloading(false);
+                  }
+                }}
+                onPause={(event) => {
+                  if (!active || event.currentTarget.ended) return;
+                  setPlaying(false);
                   setBuffering(false);
-                  setError("录像加载失败，请检查登录状态或文件是否可用。");
+                  if (following) {
+                    setDelayed(true);
+                    onReview();
+                  }
+                }}
+                onTimeUpdate={(event) => {
+                  if (!active) return;
+                  const ms = span.start_ms + Math.round(event.currentTarget.currentTime * 1000);
+                  setPosition(Math.min(stop, ms));
+                }}
+                onError={() => {
+                  if (active) reportError("视频加载失败，请检查登录状态或文件是否可用。");
                 }}
                 onEnded={() => {
-                  if (!right) {
-                    setHint("已到录像末尾。");
+                  if (!active) return;
+                  if (right) {
+                    jump(stop, right.kind === "VIDEO" && right.start_ms === stop, true);
                     return;
                   }
-                  jump(currentEnd, right.kind === "VIDEO" && right.start_ms === current.end_ms);
+                  if (stream) {
+                    jump(end, true);
+                    return;
+                  }
+                  setPosition(stop);
+                  setPlaying(false);
+                  setFinished(true);
                 }}
               />
-            </div>
-          ) : (
-            <div className="rounded-md bg-surface-muted p-3" role="status">
-              <p className="font-medium">
-                {outside
-                  ? "此位置超出片内可播放范围"
-                  : current?.kind === "GAP"
-                    ? `此处${gapLabel(current)}，已停止回放`
-                    : current
-                      ? "此段录像不可用"
-                      : "此处没有已登记录像"}
+            );
+          })}
+        {error ? (
+          <div className="z-10 mx-4 mb-14 rounded-lg bg-surface p-4">
+            <ReadFailure
+              name={following ? "直播播放" : "录像播放"}
+              message={error}
+              retry={following ? reloadLive : () => jump(cursor, true)}
+            />
+          </div>
+        ) : playable ? (
+          <button
+            type="button"
+            className="absolute inset-0 grid place-items-center"
+            aria-label={action + "视频"}
+            onClick={toggle}
+            onDoubleClick={expand}
+          >
+            {reloading || buffering ? (
+              <InlineLoading
+                className="rounded-full bg-black/70 px-3 py-1 text-white"
+                label={reloading ? "正在重新加载直播流" : "正在缓冲"}
+              />
+            ) : (
+              !playing && (
+                <span className="grid size-12 place-items-center rounded-full bg-white/95 text-zinc-700 shadow-lg transition-transform hover:scale-105 @lg:size-16">
+                  {finished ? (
+                    <RotateCcw className="size-6" />
+                  ) : (
+                    <Play className="ml-1 size-6 fill-current @lg:size-8" />
+                  )}
+                </span>
+              )
+            )}
+          </button>
+        ) : (
+          <div
+            role="status"
+            className="absolute inset-x-0 top-0 bottom-16 flex flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-2 text-center text-xs tabular-nums @md:gap-2 @md:text-sm"
+          >
+            <p className="text-sm font-semibold @md:text-lg">
+              {outside
+                ? "此位置超出片内可播放范围"
+                : gap
+                  ? "此处" + gapLabel(gap) + "，已停止回放"
+                  : current
+                    ? "此段录像不可用"
+                    : "此处没有已登记录像"}
+            </p>
+            {current && !outside && (
+              <p>
+                {clock(current.start_ms, true)} –{" "}
+                {current.end_ms === null ? "尚未恢复" : clock(current.end_ms, true)}
               </p>
+            )}
+            {gap && gap.end_ms !== null && (
+              <p className="text-zinc-300">
+                {gap.gap_precision === "WALL_CLOCK_ESTIMATE" ? "按本机时钟估算，缺失约" : "缺失"}{" "}
+                {gapDuration(gap)}
+                {!resume && " · 恢复点暂无可播放录像"}
+              </p>
+            )}
+            <div className="mt-1 flex flex-wrap justify-center gap-1.5">
               {outside && current && (
-                <Button size="compact" onClick={() => jump(current.start_ms)}>
+                <Button size="compact" onClick={() => jump(current.start_ms, false)}>
                   返回本片开头
                 </Button>
               )}
-              {current && !outside && (
-                <p className="mt-1 tabular-nums">
-                  {clock(current.start_ms, true)} –{" "}
-                  {current.end_ms === null ? "尚未恢复" : clock(current.end_ms, true)}
-                </p>
+              {beforeGap !== null && (
+                <Button size="compact" onClick={() => jump(beforeGap, true)}>
+                  {gap?.gap_cause === "DISCONNECT" ? "回看断流前" : "回看缺口前"}
+                </Button>
               )}
-              {gap && gap.end_ms !== null && (
-                <p className="mt-1 text-secondary">
-                  {gap.gap_precision === "WALL_CLOCK_ESTIMATE" ? "按本机时钟估算，缺失约" : "缺失"}{" "}
-                  {gapDuration(gap)}
-                  {!resume && " · 恢复点暂无可播放录像"}
-                </p>
-              )}
-              <div className="mt-2 flex flex-wrap gap-2">
-                {beforeGap !== null && (
-                  <Button size="compact" onClick={() => jump(beforeGap, true)}>
-                    {gap?.gap_cause === "DISCONNECT" ? "回看断流前" : "回看缺口前"}
-                  </Button>
-                )}
-                {resume && (
-                  <Button
-                    variant="primary"
-                    size="compact"
-                    onClick={() => jump(resume.start_ms, true)}
-                  >
-                    {gap ? "跳过缺口" : "下一可播放片段"} · {clock(resume.start_ms, true)}
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-          <div className="min-w-0 space-y-2">
-            {error ? (
-              <ReadFailure
-                name={following ? "直播播放" : "录像播放"}
-                message={error}
-                retry={() => (following ? goLive() : jump(position, true))}
-              />
-            ) : (
-              hint && (
-                <p role="status" className="text-secondary">
-                  {hint}
-                </p>
-              )
-            )}
-            <div className="flex justify-between text-xs tabular-nums text-secondary">
-              <span>会话位置 {clock(preview ?? position)}</span>
-              <span>{clock(end)}</span>
-            </div>
-            <div
-              className="relative flex h-7 items-center"
-              onPointerLeave={() => setHover(null)}
-              onPointerMove={(event) => {
-                const bounds = event.currentTarget.getBoundingClientRect();
-                const ms = Math.max(
-                  0,
-                  Math.min(
-                    limit,
-                    ((event.clientX - bounds.left - 8) / Math.max(1, bounds.width - 16)) * limit,
-                  ),
-                );
-                setHover(
-                  unavailable.find(
-                    (span) => ms >= span.start_ms && (span.end_ms === null || ms < span.end_ms),
-                  ) ?? null,
-                );
-              }}
-            >
-              {hover && unavailable.includes(hover) && (
-                <span
-                  role="tooltip"
-                  className="pointer-events-none absolute inset-x-0 bottom-full z-10 mx-auto w-fit max-w-full rounded-md bg-ink px-3 py-2 text-xs tabular-nums text-surface shadow-md"
+              {resume && (
+                <Button
+                  variant="primary"
+                  size="compact"
+                  onClick={() => jump(resume.start_ms, true)}
                 >
-                  {gapDescription(hover)}
-                </span>
+                  {gap ? "跳过缺口" : "下一可播放片段"} · {clock(resume.start_ms, true)}
+                </Button>
               )}
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-x-2 h-1.5 overflow-hidden rounded-full bg-border"
-              >
-                <div className="h-full bg-accent" style={{ width: percent(preview ?? position) }} />
-                {unavailable.map((span) => (
-                  <span
-                    key={span.start_ms}
-                    className="absolute inset-y-0 min-w-[2px] bg-orange-500"
-                    style={{
-                      left: span.end_ms === null ? "calc(100% - 2px)" : percent(span.start_ms),
-                      width: span.end_ms === null ? "2px" : percent(span.end_ms - span.start_ms),
-                    }}
-                  />
-                ))}
-              </div>
-              <input
-                className="relative h-7 w-full cursor-pointer appearance-none bg-transparent accent-accent [&::-webkit-slider-thumb]:size-4 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-accent [&::-moz-range-thumb]:bg-accent"
-                aria-label="会话回放位置"
-                title="左右方向键移动 5 秒，按住 Shift 移动 1 秒"
-                type="range"
-                min={0}
-                max={limit}
-                step={1}
-                value={Math.min(limit, preview ?? position)}
-                aria-valuetext={clock(preview ?? position, true)}
-                onKeyDown={(event) => {
-                  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-                  event.preventDefault();
-                  const delta = event.shiftKey ? 1000 : 5000;
-                  jump(
-                    Math.max(
-                      0,
-                      Math.min(limit, position + (event.key === "ArrowLeft" ? -delta : delta)),
-                    ),
-                  );
-                }}
-                onPointerDown={(event) => {
-                  event.currentTarget.setPointerCapture(event.pointerId);
-                  setPreview(position);
-                }}
-                onPointerCancel={() => setPreview(null)}
-                onPointerUp={(event) => {
-                  setPreview(null);
-                  jump(event.currentTarget.valueAsNumber, true);
-                }}
-                onChange={(event) =>
-                  preview === null
-                    ? jump(event.currentTarget.valueAsNumber)
-                    : setPreview(event.currentTarget.valueAsNumber)
-                }
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-2 @[24rem]:flex @[24rem]:flex-wrap @[24rem]:justify-between">
-              <Button size="compact" onClick={() => jump(Math.max(0, position - 10000), true)}>
-                后退 10 秒
-              </Button>
-              <Button size="compact" onClick={() => jump(Math.min(limit, position + 10000), true)}>
-                前进 10 秒
-              </Button>
-              <Button
-                size="compact"
-                disabled={!previous}
-                onClick={() => previous && jump(previous.start_ms)}
-              >
-                <SkipBack aria-hidden />
-                上一片
-              </Button>
-              <Button size="compact" disabled={!next} onClick={() => next && jump(next.start_ms)}>
-                下一片
-                <SkipForward aria-hidden />
-              </Button>
             </div>
           </div>
+        )}
+        {hint && (
+          <span role="status" className="absolute top-3 rounded-md bg-black/80 px-3 py-1 text-xs">
+            {hint}
+          </span>
+        )}
+        <div
+          onPointerEnter={(event) => setOverControls(event.pointerType === "mouse")}
+          onPointerLeave={() => setOverControls(false)}
+          className={
+            "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-1 text-white transition-opacity has-[:focus-visible]:opacity-100 @md:px-4 @md:pb-2 " +
+            (idle && playing && !buffering && !overControls ? "pointer-events-none opacity-0" : "")
+          }
+        >
+          <PlaybackRail items={items} end={end} position={cursor} live={!!live} seek={jump} />
+          <div className="flex items-center gap-0.5 text-xs tabular-nums @md:gap-2 @md:text-sm">
+            <button
+              className={iconButton}
+              aria-label={action}
+              disabled={!playable || !!error}
+              onClick={toggle}
+            >
+              {playing ? (
+                <Pause className="fill-current" />
+              ) : finished ? (
+                <RotateCcw />
+              ) : (
+                <Play className="fill-current" />
+              )}
+            </button>
+            {live && (
+              <button
+                type="button"
+                className={iconButton}
+                aria-label="重新加载直播流"
+                title={following ? "重新加载直播流" : "刷新并返回直播"}
+                disabled={reloading}
+                aria-busy={reloading}
+                onClick={reloadLive}
+              >
+                <RefreshCw
+                  aria-hidden
+                  className={reloading ? "motion-safe:animate-spin" : undefined}
+                />
+              </button>
+            )}
+            <button
+              className={cn(iconButton, "hidden @[35rem]:inline-flex")}
+              title="后退 10 秒"
+              aria-label="后退 10 秒"
+              onClick={() => jump(Math.max(0, cursor - 10000), true)}
+            >
+              <RotateCcw />
+            </button>
+            <button
+              className={cn(iconButton, "hidden @[35rem]:inline-flex")}
+              title="前进 10 秒"
+              aria-label="前进 10 秒"
+              onClick={() => jump(Math.min(end, cursor + 10000), true)}
+            >
+              <RotateCw />
+            </button>
+            <div className="group/volume flex shrink-0 items-center">
+              <button
+                className={iconButton}
+                aria-label={muted ? "取消静音" : "静音"}
+                onClick={() => setMuted(!muted)}
+              >
+                {muted ? <VolumeX /> : <Volume2 />}
+              </button>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                aria-label="音量"
+                className="mr-1 hidden h-1 w-16 cursor-pointer accent-sky-400 @[40rem]:group-focus-within/volume:block @[40rem]:group-hover/volume:block"
+                value={muted ? 0 : volume}
+                onChange={(event) => {
+                  const value = event.currentTarget.valueAsNumber;
+                  setMuted(value === 0);
+                  if (value > 0) {
+                    setVolume(value);
+                    const video = frame.current?.querySelector("video");
+                    if (video) video.volume = value;
+                  }
+                }}
+              />
+            </div>
+            <span className="min-w-0 flex-1 whitespace-nowrap @max-[24rem]:text-[11px]">
+              {following ? (
+                <span
+                  className="inline-flex items-center gap-1.5"
+                  title="跟随本地可用直播片段，存在延迟"
+                >
+                  <span className="size-2 rounded-full bg-red-500" />
+                  直播中<span className="hidden text-xs text-white/70 @md:inline"> · 本地延迟</span>
+                </span>
+              ) : (
+                <>
+                  <span className="sr-only">会话位置 </span>
+                  {clock(position)}
+                  <span className={cn("text-white/65", live && "@max-[21rem]:hidden")}>
+                    {" "}
+                    / {clock(end)}
+                  </span>
+                </>
+              )}
+            </span>
+            {live && !following && (
+              <button
+                className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-white/15 px-2 hover:bg-white/25"
+                onClick={() => jump(end, true)}
+              >
+                <Radio className="hidden size-4 @md:block" />
+                返回直播
+              </button>
+            )}
+            {!following && (
+              <select
+                className="cursor-pointer appearance-none rounded bg-transparent p-1 text-center hover:bg-white/15 @max-[23rem]:hidden"
+                aria-label="播放速度"
+                value={rate}
+                onChange={(e) => {
+                  const speed = Number(e.target.value);
+                  setRate(speed);
+                  const video = frame.current?.querySelector("video");
+                  if (video) video.playbackRate = speed;
+                }}
+              >
+                {[0.5, 0.75, 1, 1.25, 1.5, 2].map((speed) => (
+                  <option className="bg-zinc-900" key={speed} value={speed}>
+                    {speed === 1 ? "倍速" : String(speed) + "×"}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              className={iconButton}
+              aria-label={fullscreen ? "退出全屏" : "全屏"}
+              onClick={expand}
+            >
+              {fullscreen ? <Minimize /> : <Maximize />}
+            </button>
+          </div>
         </div>
-      )}
-    </div>
+      </div>
+      <PlaybackSummary playback={playback} end={end} />
+    </section>
   );
 }
