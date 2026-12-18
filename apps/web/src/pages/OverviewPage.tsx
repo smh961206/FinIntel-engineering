@@ -52,9 +52,9 @@ function LiveCard({ monitor, session }: { monitor: Monitor; session: Session | u
           ]}
         />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <span className="truncate font-semibold group-hover:text-accent">{monitor.name}</span>
-            <span className="shrink-0">
+            <span className="inline-flex shrink-0 [&_svg]:size-4 [&_svg]:rounded-[4px]">
               <PlatformBadge kind={monitor.platform} />
             </span>
           </div>
@@ -290,11 +290,11 @@ export function OverviewPage() {
                     </time>
                     <SessionAvatar session={row} name={nameFor(row)} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1">
                         <span className="truncate text-sm font-semibold group-hover:text-accent">
                           {nameFor(row)}
                         </span>
-                        <span className="shrink-0">
+                        <span className="inline-flex shrink-0 [&_svg]:size-4 [&_svg]:rounded-[4px]">
                           <PlatformBadge kind={row.platform} />
                         </span>
                       </div>

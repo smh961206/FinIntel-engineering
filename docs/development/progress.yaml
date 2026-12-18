@@ -4013,6 +4013,22 @@ tasks:
       limits: >-
         本次业务回归为 mock_only，未验证真实平台、移动真机或发布后浏览器交互。已有相同 HLS JS 的旧调试映射保留。
         下一步可离线验证总览窄屏、场次更新及断线恢复。
+    overview_platform_marks:
+      status: mock_only
+      scope: 2026-12-18，总览正在直播卡片与时间流的 B站、抖音标识调整为 16 像素和 4 像素圆角，与博主名保持紧凑间距。
+      evidence:
+        - apps/web/src/pages/OverviewPage.tsx
+        - apps/web/scripts/test_overview.py
+        - docs/design/ui-ux.md
+      checks: >-
+        apps/web 下 pnpm exec prettier --write src/pages/OverviewPage.tsx、
+        pnpm exec eslint src/pages/OverviewPage.tsx --max-warnings 0、
+        pnpm build --outDir /private/tmp/finintel-overview-logo.VN5Tma/build 和 pnpm test --maxWorkers=2 退出 0，
+        198 项通过。Ruff check 与 format --check 通过。
+        backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_overview.py
+        /private/tmp/finintel-overview-logo.VN5Tma/build 退出 0，8 个沙箱 Chrome 场景覆盖 320 至 1440 像素，
+        并断言两个区域的平台图标宽高为 16 像素。
+      limits: 未部署此修订，未做真机验收。无 API 或迁移变更，回退前端即可。下一步发布后确认用户实际视觉体验。
     overview_mobile_aligned:
       status: mock_only
       scope: >-

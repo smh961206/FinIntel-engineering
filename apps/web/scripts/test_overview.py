@@ -141,6 +141,11 @@ def verify(
         expect(
             feed.get_by_role("link", name="市场研判", exact=False)
         ).to_have_attribute("href", "/live/" + key(5))
+        # 平台标识只作辅助身份信息，两处均与名称字号相称。
+        for region in (live, feed):
+            for logo in region.get_by_role("img").all():
+                expect(logo.locator("svg")).to_have_css("width", "16px")
+                expect(logo.locator("svg")).to_have_css("height", "16px")
         expect(feed.get_by_text("2026/12/18")).to_be_visible()
         expect(page.get_by_text("未开播账号")).to_have_count(0)
         expect(feed.get_by_text("海风说财经")).to_have_count(0)
