@@ -3997,6 +3997,27 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    compact_reading_header:
+      status: mock_only
+      scope: >-
+        2026-12-18，UI-005、UI-030 局部交互。阅读区去掉回看和跟随提示、返回按钮、段数、主题数与缺口计数，
+        删除 GapJump.tsx。保留正文缺口、搜索匹配、读屏新增段数及播放器返回直播。普通阅读滚到底部恢复文字跟随。
+      evidence:
+        - apps/web/src/pages/live/LiveWorkbench.tsx
+        - apps/web/src/pages/live/InlineGaps.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - apps/web/src/pages/LivePage.test.tsx
+        - apps/web/scripts/test_live_lookup.py
+        - docs/design/ui-ux.md
+      checks: >-
+        apps/web 下 pnpm test LivePage.test.tsx LiveWorkbench.test.tsx --maxWorkers=2 通过 53 项，
+        pnpm test --maxWorkers=2 全部 179 项通过。pnpm lint、pnpm exec prettier --check（上述 TSX）、
+        pnpm build --outDir /private/tmp/finintel-reading.Ylp944/build 及浏览器脚本的 Ruff check、format --check 退出 0。
+        jsdom 不实现媒体 load，构建仍有包体积提示。backend 下 uv run --offline --frozen --extra browser --isolated
+        python -u ../apps/web/scripts/test_live_lookup.py 退出 0。沙箱 Chrome 使用拦截响应和合成录像验证切换页签、
+        阅读位置、断线恢复、跨页查找和缺口回放。相同 uv 命令执行 /private/tmp/finintel-reading.Ylp944/check.py
+        退出 0，320、390、1440 三种宽度下页签与搜索框间距均为 12 像素。
+      limits: 未部署，未连接真实平台或移动真机。无接口或数据库变更，可独立回退前端。下一步可离线验证多页搜索期间的迟到修订。
     compact_playback_controls:
       status: mock_only
       scope: >-

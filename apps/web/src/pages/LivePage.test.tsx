@@ -269,7 +269,7 @@ it("断线续接后遇到事件缺口，重建快照时保留回看分片及其�
   send("13");
   await screen.findByText(text);
   await waitFor(() => expect(latest().url).toContain("after=14"));
-  expect(screen.getByText("正在回看")).toBeVisible();
+  expect(screen.queryByText("正在回看")).toBeNull();
   expect(reading).toBeInTheDocument();
   expect(reading.getBoundingClientRect().top).toBe(-12);
 });

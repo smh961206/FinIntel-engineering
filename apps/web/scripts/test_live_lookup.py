@@ -266,7 +266,15 @@ def verify(
             return
         transcript = page.get_by_label("逐字稿分片")
         transcript.evaluate("node => node.scrollTop = 130")
-        expect(page.get_by_text("正在回看", exact=True)).to_be_visible()
+        search = page.get_by_role("searchbox", name="搜索已加载逐字稿")
+        expect(search).to_be_visible()
+        expect(page.get_by_text("正在回看", exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name="跳到当前页末尾")).to_have_count(0)
+        expect(page.get_by_text("25 段", exact=True)).to_have_count(0)
+        expect(page.get_by_text("1 处缺口", exact=True)).to_have_count(0)
+        tab_box, search_box = tabs.bounding_box(), search.bounding_box()
+        assert tab_box and search_box
+        assert 0 <= search_box["y"] - tab_box["y"] - tab_box["height"] <= 16
         position = transcript.evaluate("node => node.scrollTop")
         original = video.element_handle()
         for name in ("时间轴", "逐字稿"):
@@ -370,7 +378,9 @@ def verify(
         assert abs(target.evaluate(offset) - before) <= 1
         assert calls == [0, 25, 50] * 2, calls
         # 首次暂停时只有 25 段，跨页后补载 50 段。从补载部分移除当前行。
-        expect(page.get_by_text("有 50 段新内容")).to_be_visible()
+        updates = page.get_by_role("status", name="逐字稿更新")
+        expect(updates).to_have_text("有 50 段新内容")
+        assert updates.evaluate("node => node.offsetHeight <= 1")
         removed = pane.evaluate("""node => Array.from(node.querySelectorAll('article'))
             .find(row => row.getBoundingClientRect().bottom > node.getBoundingClientRect().top)
             ?.dataset.segmentId""")
@@ -383,10 +393,10 @@ def verify(
             )
         warning = page.get_by_text("原回看分片不在当前逐字稿中", exact=False)
         expect(warning).to_be_visible()
-        expect(page.get_by_text("有 49 段新内容")).to_be_visible()
+        expect(updates).to_have_text("有 49 段新内容")
         assert calls == [0, 25, 50] * 3, calls
         check_width()
-        activate(page.get_by_role("button", name="跳到当前页末尾"))
+        activate(page.get_by_role("button", name="关闭分片提示"))
         expect(warning).to_have_count(0)
     assert not errors, errors
     context.close()

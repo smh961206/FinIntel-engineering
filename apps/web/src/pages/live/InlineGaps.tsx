@@ -53,9 +53,7 @@ export function withGaps<T extends { start_ms: number | null }>(
       node: (
         <div
           key={["gap", gap.start_ms, gap.end_ms].join("/")}
-          data-gap
-          tabIndex={-1}
-          className="my-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning focus:ring-2 focus:ring-warning/40"
+          className="my-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning"
         >
           <ClockAlert aria-hidden className="size-3.5 shrink-0" />
           <span

@@ -1,6 +1,5 @@
 import { Component, useLayoutEffect, useRef, useState } from "react";
 import {
-  ArrowDown,
   ListTree,
   TextSearch,
   CirclePlay,
@@ -13,7 +12,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { GapJump } from "./GapJump";
 import { documentGaps, withGaps } from "./InlineGaps";
 import { offset } from "./playbackTime";
 import { Playback } from "./Playback";
@@ -335,10 +333,6 @@ export function LiveWorkbench({
 
   const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
 
-  function follow() {
-    seek(null);
-    resetReview();
-  }
   function resetReview() {
     setMissingRow(null);
     stopLookup();
@@ -347,7 +341,17 @@ export function LiveWorkbench({
     setRead(null);
   }
   function reviewScroll({ currentTarget: panel }: React.UIEvent<HTMLDivElement>) {
-    if (panel.scrollHeight - panel.scrollTop - panel.clientHeight > 24) pause();
+    const distance = panel.scrollHeight - panel.scrollTop - panel.clientHeight;
+    if (distance > 24) pause();
+    // 阅读区滚到底只恢复文字跟随，不改变视频位置，也不打断搜索或引用定位。
+    else if (
+      distance <= 1 &&
+      panel.scrollHeight > panel.clientHeight &&
+      !keyword &&
+      !selected &&
+      !missingRow
+    )
+      setRead(null);
   }
 
   useLayoutEffect(() => {
@@ -369,7 +373,7 @@ export function LiveWorkbench({
     if (keyword) target.current?.scrollIntoView({ block: "nearest" });
   }, [keyword, resultId]);
 
-  // 回看中的空快照仍需展示原分片消失提示和返回操作。
+  // 回看中的空快照仍需展示原分片消失提示。
   const empty =
     ready &&
     !read &&
@@ -423,78 +427,43 @@ export function LiveWorkbench({
           )}
         >
           <div className="absolute inset-0 flex flex-col overflow-hidden rounded-xl">
-            <div className="flex flex-wrap items-center justify-between gap-x-2 border-b border-border px-3">
-              <div
-                role="group"
-                aria-label="切换工作区"
-                className="flex gap-1"
-                onKeyDown={(event) => {
-                  if (event.key === "Home") switchPanel("逐字稿");
-                  else if (event.key === "End") switchPanel("时间轴");
-                  else if (event.key === "ArrowLeft" || event.key === "ArrowRight")
-                    switchPanel(panelName === "逐字稿" ? "时间轴" : "逐字稿");
-                  else return;
-                  event.preventDefault();
-                }}
-              >
-                {(["逐字稿", "时间轴"] as const).map((name) => (
-                  <Button
-                    key={name}
-                    ref={name === "逐字稿" ? transcriptTab : timelineTab}
-                    variant="ghost"
-                    className="relative h-12 gap-1.5 rounded-none px-2.5 font-semibold after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full focus-visible:-outline-offset-2 aria-pressed:text-accent aria-pressed:after:bg-accent"
-                    aria-pressed={panelName === name}
-                    tabIndex={panelName === name ? 0 : -1}
-                    onClick={() => switchPanel(name)}
-                  >
-                    {name === "逐字稿" ? <TextSearch aria-hidden /> : <ListTree aria-hidden />}
-                    {name}
-                    {((name === "逐字稿" && failures?.transcript) ||
-                      (name === "时间轴" && failures?.timeline)) && (
-                      <span className="size-1.5 rounded-full bg-warning">
-                        <span className="sr-only">加载异常</span>
-                      </span>
-                    )}
-                  </Button>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm empty:hidden">
-                {loading?.transcript ? (
-                  <InlineLoading className="text-xs" label="正在读取逐字稿" />
-                ) : !lines.length ? null : (
-                  <span
-                    className="inline-flex items-center gap-2 text-xs text-secondary"
-                    role="status"
-                  >
-                    <span
-                      aria-hidden
-                      className={cn("size-2 rounded-full", read ? "bg-warning" : "bg-accent")}
-                    />
-                    {read
-                      ? unseen > 0
-                        ? `有 ${unseen} 段新内容`
-                        : "正在回看"
-                      : hasMore
-                        ? "跟随已加载内容"
-                        : session.ended_at
-                          ? "已到本场末尾"
-                          : "跟随最新内容"}
-                  </span>
-                )}
-                {read && (lines.length > 0 || missingRow) && (
-                  <Button variant="primary" size="compact" onClick={follow}>
-                    <ArrowDown aria-hidden />
-                    {!lines.length
-                      ? "退出回看"
-                      : hasMore
-                        ? "跳到当前页末尾"
-                        : session.ended_at
-                          ? "跳到最后一段"
-                          : "回到直播"}
-                  </Button>
-                )}
-              </div>
+            <div
+              role="group"
+              aria-label="切换工作区"
+              className="flex gap-1 border-b border-border px-3"
+              onKeyDown={(event) => {
+                if (event.key === "Home") switchPanel("逐字稿");
+                else if (event.key === "End") switchPanel("时间轴");
+                else if (event.key === "ArrowLeft" || event.key === "ArrowRight")
+                  switchPanel(panelName === "逐字稿" ? "时间轴" : "逐字稿");
+                else return;
+                event.preventDefault();
+              }}
+            >
+              {(["逐字稿", "时间轴"] as const).map((name) => (
+                <Button
+                  key={name}
+                  ref={name === "逐字稿" ? transcriptTab : timelineTab}
+                  variant="ghost"
+                  className="relative h-12 gap-1.5 rounded-none px-2.5 font-semibold after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full focus-visible:-outline-offset-2 aria-pressed:text-accent aria-pressed:after:bg-accent"
+                  aria-pressed={panelName === name}
+                  tabIndex={panelName === name ? 0 : -1}
+                  onClick={() => switchPanel(name)}
+                >
+                  {name === "逐字稿" ? <TextSearch aria-hidden /> : <ListTree aria-hidden />}
+                  {name}
+                  {((name === "逐字稿" && failures?.transcript) ||
+                    (name === "时间轴" && failures?.timeline)) && (
+                    <span className="size-1.5 rounded-full bg-warning">
+                      <span className="sr-only">加载异常</span>
+                    </span>
+                  )}
+                </Button>
+              ))}
             </div>
+            <span role="status" aria-label="逐字稿更新" className="sr-only">
+              {unseen > 0 && `有 ${unseen} 段新内容`}
+            </span>
             {empty ? (
               <EmptyState
                 title="暂无可回看的内容"
@@ -511,22 +480,6 @@ export function LiveWorkbench({
                   aria-label="逐字稿"
                 >
                   <div className="space-y-2 border-b border-border px-4 py-3 empty:hidden">
-                    {lines.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 empty:hidden">
-                        <span className="text-xs font-normal text-secondary">
-                          {keyword && <>{visible.length} / </>}
-                          {lines.length} 段
-                        </span>
-                        {!keyword && gaps.transcript.length > 0 && (
-                          <GapJump
-                            panel={transcript}
-                            count={gaps.transcript.length}
-                            name="逐字稿"
-                            pause={pause}
-                          />
-                        )}
-                      </div>
-                    )}
                     {lines.length > 0 && (
                       <div className="relative">
                         <Search aria-hidden className="absolute left-3 top-2.5 size-4 text-muted" />
@@ -673,9 +626,18 @@ export function LiveWorkbench({
                     <div className="p-4">{failures.transcript}</div>
                   )}
                   {read && missingRow && (
-                    <p role="status" className="px-4 pt-3 text-sm text-secondary">
-                      原回看分片不在当前逐字稿中。请重新选择阅读位置，或使用上方的返回按钮。
-                    </p>
+                    <div className="flex items-center gap-2 px-4 pt-3 text-sm text-secondary">
+                      <p role="status">原回看分片不在当前逐字稿中。请重新选择阅读位置。</p>
+                      <Button
+                        variant="ghost"
+                        size="iconCompact"
+                        className="ml-auto shrink-0"
+                        aria-label="关闭分片提示"
+                        onClick={() => (lines.length ? setMissingRow(null) : resetReview())}
+                      >
+                        <X aria-hidden />
+                      </Button>
+                    </div>
                   )}
                   <TranscriptPanel
                     panel={transcript}
@@ -776,21 +738,6 @@ export function LiveWorkbench({
                   }
                   aria-label="主题时间轴"
                 >
-                  <div className="flex flex-wrap items-center gap-2 px-4 pt-3 empty:hidden">
-                    {topics.length > 0 && (
-                      <span className="text-xs font-normal text-secondary">
-                        {topics.length} 个主题
-                      </span>
-                    )}
-                    {gaps.topics.length > 0 && (
-                      <GapJump
-                        panel={chronology}
-                        count={gaps.topics.length}
-                        name="时间轴"
-                        pause={pause}
-                      />
-                    )}
-                  </div>
                   {failures?.timeline && <div className="p-4">{failures.timeline}</div>}
                   <div
                     ref={chronology}

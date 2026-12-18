@@ -80,7 +80,7 @@ it.each([
   [true, session.detected_at, "跳到当前页末尾"],
   [false, session.detected_at, "跳到最后一段"],
   [false, null, "回到直播"],
-] as const)("还有分页 %s、结束时间 %s 时显示%s", (hasMore, ended_at, label) => {
+] as const)("分页 %s、结束时间 %s 时回看不显示%s和统计栏", (hasMore, ended_at, label) => {
   render(
     <LiveWorkbench
       session={{ ...session, ended_at }}
@@ -92,11 +92,13 @@ it.each([
   const panel = screen.getByLabelText("逐字稿分片");
   Object.defineProperty(panel, "scrollHeight", { value: 600 });
   fireEvent.scroll(panel, { target: { scrollTop: 90 } });
-  expect(screen.getByText("正在回看")).toBeVisible();
-  expect(screen.getByRole("button", { name: label })).toBeVisible();
+  expect(screen.queryByText(/正在回看|跟随最新内容|跟随已加载内容|已到本场末尾/)).toBeNull();
+  expect(screen.queryByRole("button", { name: label })).toBeNull();
+  expect(screen.queryByText(/^(?:1 段|1 个主题|1 处缺口)$/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /处逐字稿缺口|处时间轴缺口/ })).toBeNull();
+  expect(screen.getByRole("searchbox")).toBeVisible();
 });
-it("向上回看暂停跟随，重复事件和修订不重复计数，返回后跟随末尾", async () => {
-  const user = userEvent.setup();
+it("向上回看暂停跟随，重复事件和修订不重复计数，滚到底恢复跟随", () => {
   const view = (segments: ApiSchemas["TranscriptSegment"][]) => (
     <LiveWorkbench session={session} segments={segments} timeline={timeline} />
   );
@@ -105,14 +107,16 @@ it("向上回看暂停跟随，重复事件和修订不重复计数，返回后�
   Object.defineProperties(panel, { scrollHeight: { value: 600 }, clientHeight: { value: 100 } });
   fireEvent.scroll(panel, { target: { scrollTop: 90 } });
   rerender(view([first, { ...first, text: "已修订" }, last, last]));
-  expect(screen.getByText("有 1 段新内容")).toBeVisible();
+  expect(screen.getByText("有 1 段新内容")).toHaveClass("sr-only");
   expect(screen.getByText("已修订")).toBeVisible();
   expect(screen.getAllByRole("article")).toHaveLength(2);
   expect(panel.scrollTop).toBe(90);
-  await user.click(screen.getByRole("button", { name: "回到直播" }));
+  fireEvent.scroll(panel, { target: { scrollTop: 500 } });
+  expect(screen.queryByText(/段新内容/)).toBeNull();
+  rerender(view([first, last, { ...last, id: "new" }]));
   expect(panel.scrollTop).toBe(600);
 });
-it("快照缺少回看分片时提示，不按时间猜测替代位置，原片恢复或返回实时后清除", async () => {
+it("快照缺少回看分片时提示，不按时间猜测替代位置，原片恢复或手动关闭后清除", async () => {
   const user = userEvent.setup();
   const view = (segments: ApiSchemas["TranscriptSegment"][]) => (
     <LiveWorkbench session={session} segments={segments} timeline={timeline} />
@@ -131,7 +135,7 @@ it("快照缺少回看分片时提示，不按时间猜测替代位置，原片�
   const warning = /原回看分片不在当前逐字稿中/;
   rerender(view([replacement, last]));
   expect(screen.getByText(warning)).toBeVisible();
-  expect(screen.getByText("有 1 段新内容")).toBeVisible();
+  expect(screen.getByText("有 1 段新内容")).toHaveClass("sr-only");
   expect(panel.scrollTop).toBe(10);
   rerender(view([first, last]));
   expect(screen.queryByText(warning)).toBeNull();
@@ -144,7 +148,7 @@ it("快照缺少回看分片时提示，不按时间猜测替代位置，原片�
   expect(screen.queryByText(warning)).toBeNull();
   rerender(view([]));
   expect(screen.getByText(warning)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "退出回看" }));
+  await user.click(screen.getByRole("button", { name: "关闭分片提示" }));
   expect(screen.queryByText(warning)).toBeNull();
   expect(panel.scrollTop).toBe(600);
 });
@@ -557,7 +561,7 @@ it("逐字稿匹配可按段前后循环，输入法确认不跳段，清空后�
   await user.keyboard("{Escape}");
   expect(input).toHaveValue("");
   expect(screen.queryByRole("button", { name: "下一处匹配" })).toBeNull();
-  expect(screen.getByText("正在回看")).toBeVisible();
+  expect(screen.queryByText("正在回看")).toBeNull();
 });
 
 it("键盘切换与空状态返回保留搜索，清空后焦点回到输入框", async () => {
@@ -580,7 +584,7 @@ it("键盘切换与空状态返回保留搜索，清空后焦点回到输入框"
   expect(input).toHaveFocus();
   expect(input).toHaveValue("");
   expect(screen.getByText(first.text)).toBeVisible();
-  expect(screen.getByText("正在回看")).toBeVisible();
+  expect(screen.queryByText("正在回看")).toBeNull();
 });
 
 it("切换面板保留同一播放器，键盘按秒定位，缺口停止后仍能回查", async () => {
@@ -694,7 +698,9 @@ it("默认跟随直播，拖动回看时保留两类缺口，录像断流处停�
       "src",
       "/api/v1/live-sessions/session/hls/run/index.m3u8",
     );
-    expect(screen.getByRole("button", { name: "1 处时间轴缺口" })).toBeVisible();
+    expect(
+      within(screen.getByRole("region", { name: "主题时间轴" })).getByText("转写缺失"),
+    ).toBeVisible();
     fireEvent.change(rail, { target: { value: "42000" } });
     expect(screen.getByRole("button", { name: "返回直播" })).toBeVisible();
     fireEvent.change(rail, { target: { value: "80000" } });
@@ -740,7 +746,7 @@ it("双栏按时间插入缺口，合并同段原因，不将分析缺失当作�
   expect(within(text).queryByText("分析缺失")).toBeNull();
   const topics = screen.getByRole("region", { name: "主题时间轴" });
   expect(topics.textContent).toMatch(/板块观察.*转写缺失.*分析缺失.*新主题/);
-  expect(within(topics).getByRole("button", { name: "2 处时间轴缺口" })).toBeVisible();
+  expect(within(topics).queryByRole("button", { name: /处时间轴缺口/ })).toBeNull();
   await user.type(screen.getByRole("searchbox"), "回顾");
   expect(within(text).queryByText("转写缺失")).toBeNull();
 });
