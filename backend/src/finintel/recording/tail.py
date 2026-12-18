@@ -9,7 +9,7 @@ from typing import Any
 from finintel.db.models import RecordingRun
 
 from .lease import Video
-from .rolling import sealed_digest
+from .rolling import sealed_digest, spool_gaps
 from .session import Session
 
 
@@ -46,18 +46,17 @@ def _final(folder: Path, run: RecordingRun, digest: str) -> tuple[tuple[Video, .
     ]:
         raise ValueError("最终录像清单不一致")
     pieces = records[len(videos) :]
-    previous = run.process_info["start_ms"]
+    if spool_gaps(pieces, run.process_info["start_ms"]) != data.get("spool_gaps", []):
+        raise ValueError("最终 TS 缺口不匹配")
     for i, (piece, sha) in enumerate(zip(pieces, data["spool_sha256"], strict=True)):
         name, start, end, size = piece
         if (
             name != f"spool-{i:06d}.ts"
-            or start != previous
             or end <= start
             or sealed_digest(folder / name) != sha
             or (folder / name).stat().st_size != size
         ):
             raise ValueError("最终音频源不完整")
-        previous = end
     if not pieces or len(pieces) < 5 * run.process_info.get("audio_batches", 0):
         raise ValueError("最终清单缺少已提交的音频批次")
     return videos, (len(pieces) + 4) // 5

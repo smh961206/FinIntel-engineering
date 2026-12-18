@@ -38,5 +38,15 @@ AT-001、053、054 的真实双平台跨场自动触发、自然下播封存、�
 - 19:31:27 运行仍 RECORDING，6 个已登记滚动批次共 30 个 TS 与 3 个已关闭 MKV 摘要全部匹配，实际录制进度 180001 毫秒，旧文件大小保持不变。独立 API 容器 `finintel-bili-restart-watch-b42ff631` 和 `finintel-bili-restart-timing-b42ff631` 已进入 ACTIVE/RECORDING，媒体挂载只读。自然下播后分别执行封存解码和连续下播计时核验，保留容器退出码与日志。尚未发生自然下播。
 - 19:34:24 只读复查发现第二代运行已于 19:32:14 进入 INTERRUPTED，平台仍为 LIVE，无有效录制租约。两只读验收任务仍运行，均观察到 ACTIVE/INTERRUPTED。七个滚动批次共 35 个 TS、三个已关闭 MKV 摘要复核通过，滚动进度 210001 毫秒，三片录像实录合计 180001 毫秒。数据库 MediaSegment 尚无该运行已登记录像。
 - Collector 只记录 ValueError，出口同期存在 ConnectionResetError。实际 `spool.csv` 中第 36 片（从零编号 35）结束于 213041 ms，下一片开始于 216002 ms，相差 2961 ms，远大于此前修复的 1 ms 容差。该输入确定会被当前连续性检查拒绝；不能从 CSV 单独判定间隔是源媒体丢失还是分段器时间边界异常。未改写清单或推断缺失画面。保留两次运行的所有原文件，用户批准的一次性重录机会已消费。
+
+## 2026-12-18 用户批准间隔修复与本场异常恢复
+
+- 按 [ADR-076](../../adr/ADR-076.md)，真实 TS 正向间隔保留原始起止并登记 `spool_gaps`，直播 HLS 暴露最新连续窗口；MKV 仍按独立 PTS 封存。异常录制在原文件锁、租约代次及摘要均匹配后登记可信录像，可信录像终点与更长的 TS 前缀分别记录。已登记前缀允许回放，异常尾片不登记。
+- 用户批准的第二代运行恢复时，35 个 TS 及 3 个 MKV 的已提交摘要通过校验。恢复事务已经成功登记三片，共 180001 ms；回放索引为 0～588799 ms CAPTURE_PAUSE、588799～768800 ms 三片连续视频。部署新 API 后三片逐一派生 MP4 并完整解码音视频双轨，实际退出 0。原首录 MKV 仍为 15990784 字节；第二代未提交尾片及原 CSV 留存。
+- 19:43 在全局无在途录制的前提下发布 `data/releases/recover076-pa2fgc6m/collector.yaml`，当前指定异常运行登记后于 19:43:51 创建第三代运行。B 站媒体出口拒绝 HTTP 302 非法目标，Collector 收到 IncompleteReadError，未启动 FFmpeg。19:47 发布 `data/releases/retry076-88wul6nl/collector.yaml`，仅针对这次启动失败复核原官方媒体描述；19:47:59 第四代运行仍收到非法 302，未启动 FFmpeg。保留原授权出口与其四次顺序连接上限，禁止重启出口重置计数。
+- API 单独发布 `data/releases/recover076-pa2fgc6m/api.yaml`，保留原媒体只读挂载。前端使用临时目录构建，原子更新入口 index-CKlbnMJc.js，保留旧入口 /private/tmp/finintel-gap-index-w5ry849c/previous.html 和原有资产；已有同名 sourcemap 保留。19:51 七项常驻服务健康，网页返回已发布资源。两原有观察器仍运行，显示 ACTIVE/FAILED。
+- 后端 `.venv/bin/pytest -q tests/test_recording*.py tests/test_tail*.py tests/test_bili_trial.py tests/test_auto_capture.py tests/test_archive_check.py` 198 项通过，Ruff、格式检查和 mypy 通过。临时 PG17 命令 `PYTEST_ADDOPTS="-k 'auto_record or recording_reconcile or recording_tail or live_pipeline or live_playback or live_window'" bash scripts/test_m1_pipeline.sh` 18 项通过、68 未选，含异常 FFmpeg 子进程回收前缀后同场新观测触发自动续录。前端 TypeScript、ESLint、构建、43 项直播工作台组件测试通过。新增真实 2961 ms 间隔 fixture，验证清单保留真实范围、最新 HLS 连续窗口和恢复幂等；实际新取流未通过，未把离线结果计为真实间隔验收。
+- 最终 HLS 窗口修正和恢复事件的 31 项定向单测、临时库 7 项集成测试（79 未选）及独立文档快照设计校验均退出 0。19:53 在无在途录制时发布 `data/releases/final076-ualynujw` 的 Collector 和 API 两个只读源码叠加文件，清除三个已消费的一次性编号，常态录制仍启用。重建和 nginx reload 均退出 0，七项服务健康、授权出口未重启。19:53:54 本场仍 LIVE、只有四个既有运行、无有效租约，复查网页入口及 API 180001 ms 的已恢复可播放录像通过。
+- 当前本场取流受出口守卫与连接上限阻塞。未改变白名单，未绕过跳转拒绝，未执行付费或平台额外请求。无迁移；回退只能在无在途录制时恢复旧采集/API 快照，保留已经登记及原始媒体。新 API 的 recovered 状态支持是已登记异常录像回放的依赖。
 - 工作区设计检查中，已有本机 secrets 目录触发静态检查断言，退出 1。将 Git 基线和本轮文档变更拷入独立快照重跑 `python scripts/validate_final_design.py`，退出 0。
 - 回退无数据库迁移。保留失败文件、重录文件和数据库登记；仅待本场结束且无在途录制后移除一次性配置。首次失败不作为自动断流重连验收样本。

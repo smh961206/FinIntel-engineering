@@ -86,8 +86,14 @@ def _status(
     synthetic = run.process_info.get("synthetic")
     sealed = (synthetic is True and run.state in ("RECONNECT_WAIT", "INTERRUPTED")) or (
         synthetic is False
-        and run.state == "STOPPED"
-        and run.process_info.get("manifest") == "manifest.json"
+        and (
+            (run.state == "STOPPED" and run.process_info.get("manifest") == "manifest.json")
+            or (
+                run.state == "INTERRUPTED"
+                and type(run.process_info.get("recovered_video_end_ms")) is int
+                and run.process_info["recovered_video_end_ms"] >= seg.end_ms
+            )
+        )
         and re.fullmatch(r"[0-9a-f]{64}", str(run.process_info.get("manifest_sha256"))) is not None
     )
     if (

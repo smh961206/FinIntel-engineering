@@ -18,6 +18,10 @@ class StoragePressure(RuntimeError):
     """保留所有在写和已封存媒体，拒绝继续占用存储。"""
 
 
+class SpoolTimelineError(ValueError):
+    """TS 时间轴重叠或非法顺序，不能把该批次作为连续内容发布。"""
+
+
 @dataclass(frozen=True, slots=True)
 class RollingPolicy:
     reserve_bytes: int = 128 * 1024**2
@@ -72,17 +76,40 @@ def sealed_digest(path: Path) -> str:
     return digest
 
 
-def spool_bounds(start: str, end: str, offset: int, previous: int | None) -> tuple[int, int]:
+def spool_bounds(
+    start: str, end: str, offset: int, previous: int | None, *, allow_gap: bool = False
+) -> tuple[int, int]:
     """统一同一 FFmpeg TS 序列的毫秒边界，保留原始 CSV 和结束 PTS。"""
     left = offset + round(Decimal(start) * 1000)
     right = offset + round(Decimal(end) * 1000)
     # 分段器的结束时间包含包时长，下一片起点可能相差一个毫秒。
-    # 只容纳同一运行内的这一精度差异，较大缺口或重叠仍拒绝封存。
+    # 真实录制保留较大正向间隔；合成批次与反向重叠仍要求连续。
     expected = offset if previous is None else previous
     tolerance = 0 if previous is None else 1
-    if abs(left - expected) > tolerance or right <= max(left, expected):
-        raise ValueError("滚动清单不连续")
-    return expected, right
+    if (
+        left < expected - tolerance
+        or (left > expected + tolerance and (previous is None or not allow_gap))
+        or right <= max(left, expected)
+    ):
+        raise SpoolTimelineError("滚动清单不连续")
+    return (left if left > expected + tolerance else expected), right
+
+
+def spool_gaps(records: list[Any], origin: int) -> list[list[int]]:
+    gaps = []
+    previous = origin
+    for i, (_, left, right, _) in enumerate(records):
+        if (
+            type(left) is not int
+            or type(right) is not int
+            or not previous <= left < right
+            or (i == 0 and left != origin)
+        ):
+            raise ValueError("TS 清单偏移异常")
+        if left > previous:
+            gaps.append([previous, left])
+        previous = right
+    return gaps
 
 
 class RollingIndex:
@@ -111,7 +138,8 @@ class RollingIndex:
                     successor = self.folder / f"video-{i + 1:06d}.mkv"
                     if (
                         name != f"video-{i:06d}.mkv"
-                        or left != previous
+                        or left < previous
+                        or (not i and left != previous)
                         or not left < right <= end_ms
                         or not successor.is_file()
                         or successor.is_symlink()
@@ -139,11 +167,14 @@ class RollingIndex:
             if name != f"spool-{i:06d}.ts":
                 raise ValueError("滚动清单不连续")
             previous = self.pieces[-1][2] if i else None
-            left, right = spool_bounds(start, end, self.start_ms, previous)
+            left, right = spool_bounds(
+                start, end, self.start_ms, previous, allow_gap=self.ticket.trial
+            )
             path = self.folder / name
             self.digests.append(sealed_digest(path))
             self.pieces.append((name, left, right, path.stat().st_size))
         filename = f"rolling-{target // 5:06d}.json"
+        gaps = spool_gaps(list(self.pieces), self.start_ms)
         digest = publish_manifest(
             self.folder / filename,
             {
@@ -152,6 +183,7 @@ class RollingIndex:
                 "fence": self.ticket.fence,
                 "segments": self.pieces,
                 "spool_sha256": self.digests,
+                "spool_gaps": gaps,
             },
         )
         return {
@@ -161,6 +193,12 @@ class RollingIndex:
             "last_end_ms": self.pieces[-1][2],
             "media_started": True,
             "sealed_videos": self._closed_videos(self.pieces[-1][2]),
+            "live_start_ms": gaps[-1][1] if gaps else self.start_ms,
+            "live_first_sequence": (
+                next(i for i, piece in enumerate(self.pieces) if piece[1] == gaps[-1][1])
+                if gaps
+                else 0
+            ),
         }
 
     def verify(self, segments: list[tuple[str, int, int, int]], digests: list[str]) -> None:

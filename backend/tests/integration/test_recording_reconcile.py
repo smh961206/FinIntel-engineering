@@ -9,11 +9,12 @@ import pytest
 from live_fixture import create_live
 from sqlalchemy import func, select
 
-from finintel.db.models import RecordingLease, RecordingRun
+from finintel.db.models import DomainEvent, MediaSegment, RecordingLease, RecordingRun
 from finintel.db.session import Database, DatabaseSettings
 from finintel.recording.dispatch import dispatchable
 from finintel.recording.lease import LeaseConflict, PgLeaseStore
-from finintel.recording.reconcile import reconcile_page
+from finintel.recording.playback import playback_index
+from finintel.recording.reconcile import reconcile_page, recover_real_prefix
 from finintel.recording.rolling import RollingIndex
 from finintel.recording.supervisor import _claim
 
@@ -25,6 +26,88 @@ pytestmark = [
 
 def test_expired_recording(tmp_path: Path) -> None:
     asyncio.run(_scenario(tmp_path))
+
+
+def test_real_interrupted_prefix(tmp_path: Path) -> None:
+    asyncio.run(_real_interrupted_prefix(tmp_path))
+
+
+async def _real_interrupted_prefix(root: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator, _, session = await create_live(database)
+        store = PgLeaseStore(database)
+        with _claim(root, creator) as (_, lock_id):
+            info = {"synthetic": False, "continuous": True, "lock_id": lock_id, "start_ms": 0}
+            ticket = await store.acquire(creator, session, info)
+            folder = root / ticket.run_id.hex
+            folder.mkdir()
+            for i in range(6):
+                (folder / f"spool-{i:06d}.ts").write_bytes(b"ts")
+            (folder / "spool.csv").write_text(
+                "".join(f"spool-{i:06d}.ts,{i * 6},{(i + 1) * 6}\n" for i in range(5))
+            )
+            video = folder / "video-000000.mkv"
+            video.write_bytes(str(ticket.run_id).encode())
+            tail = folder / "video-000001.mkv"
+            tail.write_bytes(b"unverified")
+            (folder / "video.csv").write_text("video-000000.mkv,0,20\n")
+            prefix = RollingIndex(folder, ticket, 0).checkpoint()
+            assert prefix
+            await store.update(ticket, prefix)
+            await store.update(ticket, {"stop_reason": "FAILURE"}, terminal="FAILED")
+            with pytest.raises(LeaseConflict):
+                await recover_real_prefix(database, root, session, ticket.run_id)
+        raw = video.read_bytes()
+        video.write_bytes(b"corrupt")
+        with pytest.raises(ValueError, match="摘要"):
+            await recover_real_prefix(database, root, session, ticket.run_id)
+        video.write_bytes(raw)
+        await recover_real_prefix(database, root, session, ticket.run_id)
+        await recover_real_prefix(database, root, session, ticket.run_id)
+        async with database.session() as db:
+            assert (
+                await db.scalar(
+                    select(func.count())
+                    .select_from(MediaSegment)
+                    .where(MediaSegment.run_id == ticket.run_id)
+                )
+                == 1
+            )
+            events = (
+                await db.scalars(select(DomainEvent).where(DomainEvent.object_id == session))
+            ).all()
+            assert sum(event.payload.get("recorded_ms") == 20000 for event in events) == 1
+        assert tail.read_bytes() == b"unverified"
+        index = await playback_index(database, session)
+        assert [(s.kind, s.start_ms, s.end_ms) for s in index.items] == [("VIDEO", 0, 20000)]
+        continued = PgLeaseStore(database, continue_from=ticket.run_id)
+        previous, start = await continued.continuation(session)
+        assert previous == 20000
+        with _claim(root, creator):
+            resumed = await continued.acquire(
+                creator, session, {**info, "previous_end_ms": previous, "start_ms": start}
+            )
+            assert resumed.fence == ticket.fence + 1
+            await continued.update(
+                resumed, {"stop_reason": "PRECHECK", "media_requested": True}, terminal="FAILED"
+            )
+        retry = PgLeaseStore(
+            database, continue_from=ticket.run_id, retry_precheck_run=resumed.run_id
+        )
+        previous, start = await retry.continuation(session)
+        with _claim(root, creator):
+            reviewed = await retry.acquire(
+                creator, session, {**info, "previous_end_ms": previous, "start_ms": start}
+            )
+            assert reviewed.fence == resumed.fence + 1
+            await retry.update(reviewed, {}, terminal="FAILED")
+        with pytest.raises(LeaseConflict):
+            await retry.continuation(session)
+        with pytest.raises(LeaseConflict):
+            await recover_real_prefix(database, root, session, ticket.run_id)
+    finally:
+        await database.dispose()
 
 
 async def _scenario(root: Path) -> None:

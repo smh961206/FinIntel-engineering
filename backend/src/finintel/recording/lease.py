@@ -169,11 +169,13 @@ class PgLeaseStore:
         reviewed_run: UUID | None = None,
         continue_from: UUID | None = None,
         restart_failed_run: UUID | None = None,
+        retry_precheck_run: UUID | None = None,
     ) -> None:
         self.rejected_preflight = rejected_preflight
         self.continue_from = continue_from
         self.reviewed_run = reviewed_run
         self.restart_failed_run = restart_failed_run
+        self.retry_precheck_run = retry_precheck_run
         self.database = database
         self.ttl = timedelta(seconds=30)
 
@@ -184,13 +186,51 @@ class PgLeaseStore:
             .order_by(RecordingRun.run_no.desc())
             .limit(1)
         )
+        if self.retry_precheck_run:
+            if (
+                not prior
+                or prior.id != self.retry_precheck_run
+                or prior.state != "FAILED"
+                or not prior.ended_at
+                or prior.process_info.get("synthetic") is not False
+                or prior.process_info.get("continuous") is not True
+                or prior.process_info.get("stop_reason") != "PRECHECK"
+                or prior.process_info.get("media_requested") is not True
+                or prior.process_info.get("continued_from") != str(self.continue_from)
+                or any(
+                    key in prior.process_info
+                    for key in (
+                        "pid",
+                        "media_started",
+                        "manifest",
+                        "pending_final_sha256",
+                        "manual_stop",
+                        "retry_precheck_run",
+                        "error_code",
+                    )
+                )
+            ):
+                raise LeaseConflict("复核启动失败的授权不适用或已使用")
+            previous_run = await db.get(RecordingRun, self.continue_from)
+            if (
+                not previous_run
+                or previous_run.session_id != session_id
+                or previous_run.run_no + 1 != prior.run_no
+            ):
+                raise LeaseConflict("复核前的可信录像不匹配")
+            prior = previous_run
         if (
             not prior
             or prior.id != self.continue_from
-            or prior.state != "STOPPED"
             or not prior.ended_at
             or prior.process_info.get("synthetic") is not False
-            or prior.process_info.get("manifest") != "manifest.json"
+        ):
+            raise LeaseConflict("必须从本场最近的真实封存运行继续")
+        recovered = prior.state == "INTERRUPTED" and prior.process_info.get(
+            "recovered_video_end_ms"
+        )
+        if not recovered and (
+            prior.state != "STOPPED" or prior.process_info.get("manifest") != "manifest.json"
         ):
             raise LeaseConflict("必须从本场最近的真实封存运行继续")
         end = await db.scalar(
@@ -198,8 +238,14 @@ class PgLeaseStore:
                 MediaSegment.run_id == prior.id, MediaSegment.track == "video"
             )
         )
-        if not end or end != prior.process_info.get("last_end_ms"):
+        if not end or end != (recovered or prior.process_info.get("last_end_ms")):
             raise LeaseConflict("录像登记终点不一致")
+        if recovered:
+            live = await db.get(LiveSession, session_id)
+            if not live:
+                raise LeaseConflict("缺少恢复场次")
+            # 恢复前缀可能早于停录时间，按会话原点估算缺失区间。
+            return end, live.clock_origin_at + timedelta(milliseconds=end)
         return end, prior.ended_at
 
     async def continuation(self, session_id: UUID) -> tuple[int, int]:
@@ -342,6 +388,8 @@ class PgLeaseStore:
                     raise LeaseConflict("持续录制授权冲突")
                 previous, _ = await self._continued_end(db, session_id)
                 info = {**info, "continued_from": str(self.continue_from)}
+                if self.retry_precheck_run:
+                    info = {**info, "retry_precheck_run": str(self.retry_precheck_run)}
             else:
                 previous = await _sealed_end(db, session_id)
             claimed = info.get("previous_end_ms")

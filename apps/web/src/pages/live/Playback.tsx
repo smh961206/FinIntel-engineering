@@ -336,7 +336,12 @@ export function Playback({
             const local = followSource ? 0 : Math.max(0, (seek.ms - span.start_ms) / 1000);
             return (
               <MediaVideo
-                key={span.segment_id + ":" + String(seek.revision)}
+                key={
+                  span.segment_id +
+                  ":" +
+                  String(seek.revision) +
+                  (stream ? ":" + String(span.start_ms) : "")
+                }
                 active={active}
                 stream={stream}
                 follow={followSource}

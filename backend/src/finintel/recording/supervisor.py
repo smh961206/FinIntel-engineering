@@ -16,10 +16,12 @@ from .lease import LeaseConflict, LeaseStore, Ticket, Video
 from .rolling import (
     RollingIndex,
     RollingPolicy,
+    SpoolTimelineError,
     StoragePressure,
     publish_manifest,
     sealed_digest,
     spool_bounds,
+    spool_gaps,
 )
 from .session import Gap, Session
 
@@ -28,6 +30,10 @@ FeedGuard = Callable[[], Awaitable[None]]
 
 class MediaPermissionDenied(RuntimeError):
     """媒体服务器明确拒绝，保留平台登录和开播状态。"""
+
+
+class RecorderProcessFailed(RuntimeError):
+    """直接录制子进程异常退出。"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,14 +108,18 @@ def _output(kind: str, extension: str, seconds: int) -> list[str]:
     ]
 
 
-def _sealed(folder: Path, kind: str, extension: str, start_ms: int) -> tuple[Segment, ...]:
+def _sealed(
+    folder: Path, kind: str, extension: str, start_ms: int, *, allow_gap: bool = False
+) -> tuple[Segment, ...]:
     items: list[Segment] = []
     with (folder / f"{kind}.csv").open(encoding="utf-8") as stream:
         for i, (name, start, end) in enumerate(csv.reader(stream)):
             path = folder / f"{kind}-{i:06d}.{extension}"
             previous = items[-1].end_ms if items else start_ms
             if kind == "spool":
-                left, right = spool_bounds(start, end, start_ms, previous if i else None)
+                left, right = spool_bounds(
+                    start, end, start_ms, previous if i else None, allow_gap=allow_gap
+                )
             else:
                 left = start_ms + round(Decimal(start) * 1000)
                 right = start_ms + round(Decimal(end) * 1000)
@@ -125,7 +135,7 @@ def _prepare_manifest(
     folder: Path, ticket: Ticket, session: Session, start_ms: int, index: RollingIndex
 ) -> tuple[Capture, tuple[Video, ...], dict[str, object]]:
     videos = _sealed(folder, "video", "mkv", start_ms)
-    spools = _sealed(folder, "spool", "ts", start_ms)
+    spools = _sealed(folder, "spool", "ts", start_ms, allow_gap=ticket.trial)
     hashed = []
     gaps = []
     for video in videos:
@@ -149,6 +159,10 @@ def _prepare_manifest(
         "fence": ticket.fence,
         "videos": [asdict(item) for item in hashed],
         "spool_sha256": digests,
+        "spool_gaps": spool_gaps(
+            [(p.path.name, p.start_ms, p.end_ms, p.path.stat().st_size) for p in spools],
+            start_ms,
+        ),
         "segments": [
             [s.path.name, s.start_ms, s.end_ms, s.path.stat().st_size] for s in (*videos, *spools)
         ],
@@ -253,9 +267,10 @@ class RecorderSupervisor:
                         if isinstance(exc, StoragePressure)
                         else ("PRECHECK" if not folder.exists() else "FAILURE")
                     )
-                    await self.store.update(
-                        ticket, {"stop_reason": reason} if trial else {}, terminal="FAILED"
-                    )
+                    info: dict[str, object] = {"stop_reason": reason} if trial else {}
+                    if trial and isinstance(exc, (RecorderProcessFailed, SpoolTimelineError)):
+                        info["recoverable_failure"] = type(exc).__name__
+                    await self.store.update(ticket, info, terminal="FAILED")
                 raise
             # 先在旧代租约下确认已封存清单摘要，事务失败时仅凭磁盘文件不得补登。
             await self.store.update(ticket, {"pending_final_sha256": manifest_hash})
@@ -381,7 +396,7 @@ class RecorderSupervisor:
                     worker.cancel()
                     await asyncio.gather(worker, return_exceptions=True)
                 if process.returncode:
-                    raise RuntimeError("FFmpeg 录制失败")
+                    raise RecorderProcessFailed("FFmpeg 录制失败")
         finally:
             # 只操作本次实际创建的直接子进程，不按数据库里的裸 PID 发信号。
             if process.returncode is None:

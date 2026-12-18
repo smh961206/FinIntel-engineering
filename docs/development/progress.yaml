@@ -3887,6 +3887,17 @@ tasks:
         latest: 19:28:15 第二代录制启动，19:32:14 INTERRUPTED；19:34:24 平台仍 LIVE，无有效租约。35 个 TS 与 3 个已关闭 MKV 摘要匹配，滚动进度 210001 毫秒，可信录像前缀 180001 毫秒，尚无 MediaSegment 登记。
         observers: 两个独立只读验收容器已观察 ACTIVE/INTERRUPTED，等待自然下播。
         remaining: 新样本存在 2961 毫秒的 TS 清单跨片时差，当前守卫拒绝。需进一步区分时间映射异常和真实缺口，设计并验收真实录像可信前缀的故障恢复。一次性人工复核授权已消费，最终封存与回放尚未通过。
+    real_interrupted_recovery:
+      status: in_progress
+      scope: ADR-076，真实 TS 正向时间间隔及可核验的异常录像前缀恢复。
+      evidence: docs/development/M1-02/auto-record.md
+      recovered_media: 第二代三片真实 MKV 已登记，实录 180001 毫秒，全部双轨解码通过；原始未封存媒体保留。
+      deployment: final076-ualynujw 的 Collector、API 与前端已发布，七项常驻服务健康，清除已消费的一次性编号；19:53:54 复查本场仅四次运行、无有效租约，已恢复录像仍可播放。
+      checks: 后端 198 项单测、18 项临时 PG17 集成测试，以及最终 HLS 31 项定向单测和 7 项临时 PG17 集成测试通过，Ruff、格式检查、mypy、设计校验退出 0。前端 TypeScript、ESLint、构建及 43 项组件测试通过。
+      live_resume:
+        status: blocked
+        reason: 两次合规媒体申请均返回出口拒绝的非法 HTTP 302 目标，第三及第四代均未启动 FFmpeg。本场四次顺序连接额度已用完，保留授权出口和限制。
+      remaining: 等待合规新场次复验真实 TS 间隔与自动重连，当前场次正常下播时保存观察器结果。跨容器崩溃后的未结束运行接管和未核验尾片处置待后续验收。
       next: 核对修复后真实开录、自然下播、跨场和有界重连。抖音仍待开启监控后的真实样本。
     recording_reconnect:
       status: mock_only

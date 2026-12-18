@@ -25,7 +25,8 @@ from finintel.db.models import (
 from finintel.db.session import Database
 from finintel.recording.lease import Video
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
-from finintel.recording.tail import _final
+from finintel.recording.reconcile import verify_prefix
+from finintel.recording.tail import _final, verify_tail
 from finintel.runtime.models import EventTopic, LivePayload
 
 
@@ -60,13 +61,14 @@ def check_reconnections(
     found: list[tuple[int, int]] = []
     for position, (prior, current) in enumerate(pairwise(sealed)):
         info = current.process_info
-        left = prior.process_info["last_end_ms"]
+        recovered = prior.process_info.get("recovered_video_end_ms")
+        left = recovered or prior.process_info["last_end_ms"]
         right = info["start_ms"]
         cause = info.get("gap_reason")
         if (
             prior.session_id != index.session_id
             or current.session_id != index.session_id
-            or current.run_no != prior.run_no + 1
+            or current.run_no != prior.run_no + (2 if info.get("retry_precheck_run") else 1)
             or current.fence <= prior.fence
             or info.get("continued_from") != str(prior.id)
             or info.get("previous_end_ms") != left
@@ -75,7 +77,10 @@ def check_reconnections(
             or right < left
             or cause not in ("CAPTURE_PAUSE", "DISCONNECT")
             # 停录到续录的估算在取得新租约之前完成，不能超过两次运行间隔。
-            or timedelta(milliseconds=right - left) > current.started_at - prior.ended_at
+            or (
+                not recovered
+                and timedelta(milliseconds=right - left) > current.started_at - prior.ended_at
+            )
             or (
                 position == 0
                 and cause == "DISCONNECT"
@@ -100,7 +105,7 @@ def check_reconnections(
             if any(
                 r.process_info.get("synthetic") is not False
                 or r.process_info.get("media_requested") is not True
-                or r.state != "STOPPED"
+                or (r.state != "STOPPED" and not r.process_info.get("recovered_video_end_ms"))
                 for r in (prior, current)
             ):
                 raise ValueError("缺少真实取流封存证据")
@@ -115,8 +120,21 @@ def check_reconnections(
                     or attempt != previous + 1
                     or attempt > MAX_RECONNECTS
                     or prior.process_info.get("manual_stop")
-                    or reason
-                    not in ("AUTH_UNKNOWN", "STATUS_STALE", "TIMEOUT", "STREAM_ENDED", "NETWORK")
+                    or (
+                        reason
+                        not in (
+                            "AUTH_UNKNOWN",
+                            "STATUS_STALE",
+                            "TIMEOUT",
+                            "STREAM_ENDED",
+                            "NETWORK",
+                        )
+                        and not (
+                            recovered
+                            and prior.process_info.get("recoverable_failure")
+                            in ("RecorderProcessFailed", "SpoolTimelineError")
+                        )
+                    )
                     or current.started_at - prior.ended_at > timedelta(minutes=5)
                 ):
                     raise ValueError("缺少新版自动续录证据")
@@ -128,6 +146,18 @@ def check_reconnections(
 
 def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]) -> None:
     info = run.process_info
+    if run.state == "INTERRUPTED" and info.get("recovered_video_end_ms"):
+        verify_prefix(root, run)
+        tail = verify_tail(root, run)
+        if (
+            not tail.videos
+            or tail.videos != tuple(v for v, _ in rows)
+            or tail.videos[-1].end_ms != info["recovered_video_end_ms"]
+        ):
+            raise ValueError("恢复录像前缀登记不一致")
+        for video, blob in rows:
+            check_clip(root, blob, video.start_ms - info["start_ms"])
+        return
     if info.get("manifest") != "manifest.json" or not rows:
         raise ValueError("未登记封存录像")
     # 恢复器的 audio_batches 仅计算完整滚动批次。最终登记还包含不足五片的尾批。
@@ -216,14 +246,34 @@ async def audit(db: Database, root: Path, sid: UUID, *, require_disconnect: bool
             or any(not r.ended_at or r.ended_at > live.ended_at for r in runs)
         ):
             raise ValueError("未正常下播或录制未结束")
-        sealed = [r for r in runs if r.state == "STOPPED"]
+        sealed = [
+            r
+            for r in runs
+            if r.state == "STOPPED"
+            or (r.state == "INTERRUPTED" and r.process_info.get("recovered_video_end_ms"))
+        ]
         if (
             not sealed
             or (len(sealed) == 1 and sealed[0].process_info.get("continuous") is not True)
-            or runs[-len(sealed) :] != sealed
-            or any(r.state != "FAILED" for r in runs[: -len(sealed)])
+            or runs[-1] != sealed[-1]
+            or any(r not in sealed and r.state != "FAILED" for r in runs)
         ):
             raise ValueError("持续录制链不完整")
+        for failed in (r for r in runs if r.state == "FAILED" and r.run_no > sealed[0].run_no):
+            if (
+                failed.process_info.get("stop_reason") != "PRECHECK"
+                or failed.process_info.get("media_requested") is not True
+                or any(
+                    key in failed.process_info
+                    for key in ("pid", "media_started", "manifest", "error_code")
+                )
+                or not any(
+                    r.run_no == failed.run_no + 1
+                    and r.process_info.get("retry_precheck_run") == str(failed.id)
+                    for r in sealed
+                )
+            ):
+                raise ValueError("中间失败运行没有明确复核关系")
         payloads = await tx.scalars(
             select(DomainEvent.payload).where(
                 DomainEvent.topic == EventTopic.LIVE_ENDED.value, DomainEvent.object_id == sid

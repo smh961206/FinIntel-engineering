@@ -21,6 +21,7 @@ from finintel.db.session import Database
 from finintel.history import visible
 
 from .diagnostics import _folder
+from .rolling import spool_gaps
 
 _HEADERS = {"Cache-Control": "private, no-store"}
 _PART_LIMIT = 32 * 1024**2
@@ -39,6 +40,7 @@ class Snapshot:
     fence: int
     filename: str
     digest: str
+    first_sequence: int = 0
 
 
 async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
@@ -62,12 +64,16 @@ async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
     if not run:
         return None
     info = run.process_info
-    origin, end = info.get("start_ms"), info.get("last_end_ms")
+    origin = info.get("live_start_ms", info.get("start_ms"))
+    end = info.get("last_end_ms")
+    first_sequence = info.get("live_first_sequence", 0)
     name, digest = info.get("manifest"), info.get("manifest_sha256")
     if (
         type(origin) is not int
         or type(end) is not int
         or not 0 <= origin < end
+        or type(first_sequence) is not int
+        or first_sequence < 0
         or not isinstance(name, str)
         or not re.fullmatch(r"rolling-[0-9]{6}\.json", name)
         or not isinstance(digest, str)
@@ -75,7 +81,12 @@ async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
     ):
         return None
     return Snapshot(
-        LiveWindow(run_id=run.id, start_ms=origin, end_ms=end), session_id, run.fence, name, digest
+        LiveWindow(run_id=run.id, start_ms=origin, end_ms=end),
+        session_id,
+        run.fence,
+        name,
+        digest,
+        first_sequence,
     )
 
 
@@ -104,22 +115,30 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
         rows, digests = data["segments"], data["spool_sha256"]
         if not rows or len(rows) != len(digests) or len(rows) != int(snap.filename[8:14]) * 5:
             raise ValueError("清单不完整")
-        previous = window.start_ms
+        gaps = spool_gaps(rows, rows[0][1])
+        if gaps != data.get("spool_gaps", []):
+            raise ValueError("直播缺口清单不符")
+        first = snap.first_sequence
+        if (
+            not 0 <= first < len(rows)
+            or rows[first][1] != window.start_ms
+            or window.start_ms != (gaps[-1][1] if gaps else rows[0][1])
+        ):
+            raise ValueError("直播连续窗口不匹配")
         lines = []
         for index, (name, left, right, size) in enumerate(rows):
             if (
                 name != f"spool-{index:06d}.ts"
                 or type(left) is not int
                 or type(right) is not int
-                or left != previous
                 or not 0 < right - left <= 12000
                 or type(size) is not int
                 or not 0 < size <= _PART_LIMIT
             ):
                 raise ValueError("分片位置异常")
-            lines.append(f"#EXTINF:{(right - left) / 1000:.3f},\n{index}.ts\n")
-            previous = right
-        if previous != window.end_ms:
+            if index >= first:
+                lines.append(f"#EXTINF:{(right - left) / 1000:.3f},\n{index}.ts\n")
+        if rows[-1][2] != window.end_ms:
             raise ValueError("清单范围不符")
         if sequence is not None:
             if not 0 <= sequence < len(rows):
@@ -129,10 +148,11 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
             if len(part) != size:
                 raise ValueError("分片长度异常")
             return part
-    # EVENT 保留当前运行全部时间映射。固定目标时长避免刷新时改变播放时基。
+    # 仅播放最后一段连续的 TS 时间区间；跨缺口后用新的窗口时基。
     return (
         "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:12\n"
-        "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:EVENT\n" + "".join(lines)
+        f"#EXT-X-MEDIA-SEQUENCE:{snap.first_sequence}\n"
+        f"#EXT-X-DISCONTINUITY-SEQUENCE:{len(gaps)}\n" + "".join(lines)
     ).encode()
 
 

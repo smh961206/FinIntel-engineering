@@ -7,6 +7,7 @@ import pytest
 
 from finintel.db.models import RecordingRun
 from finintel.recording.lease import Ticket
+from finintel.recording.live_hls import LiveWindow, Snapshot, render
 from finintel.recording.reconcile import verify_prefix
 from finintel.recording.rolling import RollingIndex
 from finintel.recording.supervisor import _sealed
@@ -89,3 +90,44 @@ def test_spool_millisecond_boundaries(tmp_path: Path, second_start: str, accepte
         index.digests,
     )
     assert csv_path.read_text() == raw
+
+
+def test_real_spool_gap_keeps_pts_and_live_suffix(tmp_path: Path) -> None:
+    ticket = Ticket(uuid4(), uuid4(), uuid4(), 1, 8, True)
+    folder = tmp_path / ticket.run_id.hex
+    folder.mkdir()
+    for i in range(6):
+        (folder / f"spool-{i:06d}.ts").write_bytes(str(i).encode())
+    (folder / "spool.csv").write_text(
+        "spool-000000.ts,0,3.04\nspool-000001.ts,6.001,12.001\n"
+        "spool-000002.ts,12,18.001\nspool-000003.ts,18.002,24\nspool-000004.ts,24,30\n"
+    )
+    index = RollingIndex(folder, ticket, 100)
+    prefix = index.checkpoint()
+    assert prefix
+    assert prefix["last_end_ms"] == 30100
+    assert prefix["live_start_ms"] == 6101
+    assert prefix["live_first_sequence"] == 1
+    final = _sealed(folder, "spool", "ts", 100, allow_gap=True)
+    assert final[1].start_ms - final[0].end_ms == 2961
+    run = RecordingRun(
+        id=ticket.run_id,
+        session_id=ticket.session_id,
+        fence=ticket.fence,
+        state="INTERRUPTED",
+        process_info={**prefix, "start_ms": 100, "synthetic": False},
+    )
+    assert verify_prefix(tmp_path, run) == "INTERRUPTED"
+    snap = Snapshot(
+        LiveWindow(run_id=ticket.run_id, start_ms=6101, end_ms=30100),
+        ticket.session_id,
+        ticket.fence,
+        prefix["manifest"],
+        prefix["manifest_sha256"],
+        1,
+    )
+    playlist = render(tmp_path, snap, None)
+    assert b"#EXT-X-MEDIA-SEQUENCE:1" in playlist
+    assert b"#EXT-X-DISCONTINUITY-SEQUENCE:1" in playlist
+    assert playlist.count(b"#EXTINF:") == 4
+    assert index.pieces[0][2] == 3140

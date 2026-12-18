@@ -12,6 +12,7 @@ from finintel.db.models import LiveSession, PlatformAccount, RecordingRun
 from finintel.db.session import Database
 
 from .bili_trial import BiliTrial
+from .reconcile import recover_real_prefix
 
 
 class AutoRecorder:
@@ -24,6 +25,8 @@ class AutoRecorder:
         socket: Path,
         platform: Platform,
         restart_failed_run: UUID | None = None,
+        recover_interrupted_run: UUID | None = None,
+        retry_precheck_run: UUID | None = None,
     ):
         self.db = db
         self.sessions = sessions
@@ -32,6 +35,8 @@ class AutoRecorder:
         self.socket = socket
         self.platform = platform
         self.restart_failed_run = restart_failed_run
+        self.recover_interrupted_run = recover_interrupted_run
+        self.retry_precheck_run = retry_precheck_run
         self.current: dict[UUID, BiliTrial] = {}
 
     async def __call__(
@@ -60,6 +65,7 @@ class AutoRecorder:
                 or live.room_id != (row.web_rid if self.platform == "douyin" else row.room_id)
             ):
                 return
+            restart = recovery = retry = None
             if not active or active.scope != session_id:
                 prior = await db.scalar(
                     select(RecordingRun.id)
@@ -72,19 +78,37 @@ class AutoRecorder:
                     if self.platform == "bilibili" and prior == self.restart_failed_run
                     else None
                 )
-                if prior and not restart:
-                    return
-                active = BiliTrial(
-                    session_id,
-                    self.db,
-                    self.sessions,
-                    self.read,
-                    self.root,
-                    self.socket,
-                    direct=True,
-                    platform=self.platform,
-                    provider_room_id=live.external_session_key,
-                    restart_failed_run=restart,
+                recovery = (
+                    prior
+                    if self.platform == "bilibili" and prior == self.recover_interrupted_run
+                    else None
                 )
-                self.current[account.id] = active
+                if (
+                    prior
+                    and self.platform == "bilibili"
+                    and prior == self.retry_precheck_run
+                    and self.recover_interrupted_run
+                ):
+                    retry = prior
+                    recovery = self.recover_interrupted_run
+                if prior and not restart and not recovery:
+                    return
+        if not active or active.scope != session_id:
+            if recovery and not retry:
+                await recover_real_prefix(self.db, self.root, session_id, recovery)
+            active = BiliTrial(
+                session_id,
+                self.db,
+                self.sessions,
+                self.read,
+                self.root,
+                self.socket,
+                direct=recovery is None,
+                platform=self.platform,
+                provider_room_id=live.external_session_key,
+                restart_failed_run=restart,
+                continue_from=recovery,
+                retry_precheck_run=retry,
+            )
+            self.current[account.id] = active
         await active(row, lease, session_id)

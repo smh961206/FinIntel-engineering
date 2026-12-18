@@ -9,11 +9,20 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 
-from finintel.db.models import LiveSession, RecordingLease, RecordingRun
+from finintel.db.models import (
+    Creator,
+    LiveSession,
+    MediaSegment,
+    RecordingLease,
+    RecordingRun,
+    ResourceRevision,
+)
 from finintel.db.session import Database
+from finintel.runtime.events import DomainEventWriter
+from finintel.runtime.models import EventTopic
 
 from .lease import LeaseConflict, Ticket, register_capture
-from .rolling import sealed_digest
+from .rolling import sealed_digest, spool_gaps
 from .supervisor import _claim
 from .tail import Tail, verify_tail
 
@@ -28,7 +37,7 @@ def verify_prefix(root: Path, run: RecordingRun) -> str:
         if any(key in info for key in ("manifest", "manifest_sha256", "last_end_ms")):
             raise ValueError("封存元数据不全")
         return "FAILED"
-    if type(batches) is not int or batches <= 0 or run.state != "RECORDING":
+    if type(batches) is not int or batches <= 0 or run.state not in ("RECORDING", "INTERRUPTED"):
         raise ValueError("封存批次不符")
     folder = root / run.id.hex
     filename = f"rolling-{batches:06d}.json"
@@ -54,7 +63,8 @@ def verify_prefix(root: Path, run: RecordingRun) -> str:
     records = data["segments"]
     if len(records) != 5 * batches:
         raise ValueError("封存片数不符")
-    previous = info["start_ms"]
+    if spool_gaps(records, info["start_ms"]) != data.get("spool_gaps", []):
+        raise ValueError("滚动 TS 缺口不匹配")
     for i, (piece, digest) in enumerate(zip(records, data["spool_sha256"], strict=True)):
         name, start, end, size = piece
         if (
@@ -62,14 +72,12 @@ def verify_prefix(root: Path, run: RecordingRun) -> str:
             or type(start) is not int
             or type(end) is not int
             or start < 0
-            or start != previous
             or end <= start
         ):
             raise ValueError("封存片偏移不符")
         if sealed_digest(folder / name) != digest or (folder / name).stat().st_size != size:
             raise ValueError("封存片摘要或长度不符")
-        previous = end
-    if previous != info["last_end_ms"]:
+    if records[-1][2] != info["last_end_ms"]:
         raise ValueError("封存终点不符")
     return "INTERRUPTED"
 
@@ -163,3 +171,94 @@ async def reconcile_page(
         except (LeaseConflict, OSError, ValueError, TypeError, KeyError) as exc:
             logger.warning("录制待对账 run=%s error=%s", run.id, type(exc).__name__)
     return page[-1][0].id if len(page) == limit else None
+
+
+async def recover_real_prefix(
+    database: Database, root: Path, session_id: UUID, run_id: UUID
+) -> None:
+    """对已结束的真实运行，持原博主锁将可信滚动录像前缀登记为可回放媒体。"""
+    async with database.session() as db:
+        live = await db.get(LiveSession, session_id)
+        snapshot = await db.get(RecordingRun, run_id)
+        if not live or not snapshot or snapshot.session_id != session_id:
+            raise LeaseConflict("恢复场次与运行不匹配")
+        creator_id = live.creator_id
+    lock = root / f"{creator_id}.lock"
+    if not lock.is_file() or lock.is_symlink() or lock.stat().st_size != 32:
+        raise LeaseConflict("缺少原录制锁")
+    with _claim(root, creator_id) as (_, lock_id):
+        if (
+            snapshot.state != "INTERRUPTED"
+            or not snapshot.ended_at
+            or snapshot.process_info.get("synthetic") is not False
+            or snapshot.process_info.get("continuous") is not True
+            or snapshot.process_info.get("manual_stop")
+            or snapshot.process_info.get("lock_id") != lock_id
+        ):
+            raise LeaseConflict("真实录制恢复条件不符")
+        await asyncio.to_thread(verify_prefix, root, snapshot)
+        tail = await asyncio.to_thread(verify_tail, root, snapshot)
+        if not tail.videos or tail.final:
+            raise LeaseConflict("缺少已核验滚动录像前缀")
+        async with database.session() as db, db.begin():
+            await db.get(Creator, creator_id, with_for_update=True)
+            current = await db.get(LiveSession, session_id, with_for_update=True)
+            lease = await db.scalar(
+                select(RecordingLease)
+                .where(RecordingLease.creator_id == creator_id)
+                .with_for_update()
+            )
+            run = await db.get(RecordingRun, run_id, with_for_update=True)
+            now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+            if (
+                not current
+                or not run
+                or not lease
+                or lease.expires_at > now
+                or lease.session_id != session_id
+                or lease.fence != snapshot.fence
+                or lease.owner_id != str(run_id)
+                or run.state != snapshot.state
+                or run.ended_at != snapshot.ended_at
+                or run.process_info != snapshot.process_info
+                or await db.scalar(
+                    select(RecordingRun.id)
+                    .where(
+                        RecordingRun.session_id == session_id, RecordingRun.run_no > snapshot.run_no
+                    )
+                    .limit(1)
+                )
+            ):
+                raise LeaseConflict("恢复期间运行或租约发生变化")
+            if run.process_info.get("recovered_video_end_ms") == tail.videos[-1].end_ms:
+                return
+            if await db.scalar(
+                select(MediaSegment.id).where(MediaSegment.run_id == run_id).limit(1)
+            ):
+                raise LeaseConflict("已有未对账的录像登记")
+            ticket = Ticket(creator_id, session_id, run_id, run.run_no, run.fence, True)
+            await register_capture(db, ticket, tail.videos, tail.gaps, now)
+            run.process_info = {
+                **run.process_info,
+                "recovered_video_end_ms": tail.videos[-1].end_ms,
+                "recovered_videos": len(tail.videos),
+                "tail_unverified": True,
+                "gaps": tail.gaps,
+            }
+            version = await db.get(
+                ResourceRevision, ("live_session", str(session_id)), with_for_update=True
+            )
+            if version:
+                version.revision += 1
+                version.updated_at = now
+            await DomainEventWriter().append(
+                db,
+                topic=EventTopic.LIVE_RECORDING_UPDATED,
+                object_id=session_id,
+                payload={
+                    "session_id": session_id,
+                    "recording_state": run.state,
+                    "session_state": current.state,
+                    "recorded_ms": sum(v.end_ms - v.start_ms for v in tail.videos),
+                },
+            )

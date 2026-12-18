@@ -21,11 +21,18 @@ from finintel.db.session import Database
 from .bili import BiliBinding, BiliPoll, _parse
 from .candidates import _entries, _expiry
 from .douyin import douyin_flv
-from .lease import PgLeaseStore, Ticket
+from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
-from .rolling import RollingPolicy
+from .reconcile import recover_real_prefix
+from .rolling import RollingPolicy, SpoolTimelineError
 from .session import Session
-from .supervisor import FeedGuard, MediaPermissionDenied, RecorderSupervisor, TrialStream
+from .supervisor import (
+    FeedGuard,
+    MediaPermissionDenied,
+    RecorderProcessFailed,
+    RecorderSupervisor,
+    TrialStream,
+)
 
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
 
@@ -120,6 +127,7 @@ class BiliTrial:
         reviewed_run: UUID | None = None,
         rejected_preflight: UUID | None = None,
         restart_failed_run: UUID | None = None,
+        retry_precheck_run: UUID | None = None,
     ):
         if direct and (continue_from or rejected_preflight):
             raise ValueError("持续首录不能复用旧运行")
@@ -144,6 +152,11 @@ class BiliTrial:
         self.reviewed_run = reviewed_run
         self.rejected_preflight = rejected_preflight
         self.restart_failed_run = restart_failed_run
+        self.retry_precheck_run = retry_precheck_run
+        if retry_precheck_run and (
+            not continue_from or restart_failed_run or reviewed_run or rejected_preflight
+        ):
+            raise ValueError("复核启动失败授权冲突")
         self.db = db
         self.sessions = sessions
         self.read = read
@@ -208,6 +221,7 @@ class BiliTrial:
         writer: asyncio.StreamWriter | None = None
         reader: asyncio.StreamReader
         ticket: Ticket
+        attempted_ticket: Ticket | None = None
 
         async def guard() -> None:
             record = await _require_current(self.sessions, previous)
@@ -250,8 +264,9 @@ class BiliTrial:
                     raise PreflightBlocked("STATUS_STALE")
 
         async def prepare(active: Ticket) -> FeedGuard:
-            nonlocal writer, reader, ticket
+            nonlocal writer, reader, ticket, attempted_ticket
             ticket = active
+            attempted_ticket = active
             await store.update(ticket, {"reconnect_attempt": self.restarts})
             async with asyncio.timeout(23):
 
@@ -319,6 +334,7 @@ class BiliTrial:
             reviewed_run=self.reviewed_run,
             continue_from=self.continue_from,
             restart_failed_run=self.restart_failed_run,
+            retry_precheck_run=self.retry_precheck_run,
         )
         log = logging.getLogger(__name__)
         try:
@@ -369,6 +385,7 @@ class BiliTrial:
                 self.restarts += 1
                 self.reviewed_run = None
                 self.restart_failed_run = None
+                self.retry_precheck_run = None
                 self.continue_from = result.run_id
                 self.used = False
         except (Limited, VerificationStopped):
@@ -377,6 +394,25 @@ class BiliTrial:
             log.warning("录制拒绝 %s", exc.args[0])
         except Exception as exc:
             log.warning("录制停止 %s", type(exc).__name__)
+            if continuous and attempted_ticket:
+                try:
+                    await recover_real_prefix(
+                        self.db, self.root, session_id, attempted_ticket.run_id
+                    )
+                except (LeaseConflict, OSError, ValueError, TypeError, KeyError) as recovery_error:
+                    log.warning("录制前缀待复核 %s", type(recovery_error).__name__)
+                else:
+                    if (
+                        isinstance(exc, (RecorderProcessFailed, SpoolTimelineError))
+                        and self.restarts < MAX_RECONNECTS
+                    ):
+                        self.disconnected_at = datetime.now(UTC)
+                        self.restarts += 1
+                        self.reviewed_run = None
+                        self.restart_failed_run = None
+                        self.retry_precheck_run = None
+                        self.continue_from = attempted_ticket.run_id
+                        self.used = False
         finally:
             if writer:
                 writer.close()

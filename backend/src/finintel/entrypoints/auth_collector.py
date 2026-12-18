@@ -139,6 +139,20 @@ async def authorization_service(
                                                 )
                                             )
                                             else None,
+                                            recover_interrupted_run=UUID(interrupted)
+                                            if platform == "bilibili"
+                                            and (
+                                                interrupted := os.getenv(
+                                                    "AUTO_RECORD_RECOVER_INTERRUPTED_RUN"
+                                                )
+                                            )
+                                            else None,
+                                            retry_precheck_run=UUID(retry)
+                                            if platform == "bilibili"
+                                            and (
+                                                retry := os.getenv("AUTO_RECORD_RETRY_PRECHECK_RUN")
+                                            )
+                                            else None,
                                         )
                                         if automatic
                                         else None

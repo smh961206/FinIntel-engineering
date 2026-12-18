@@ -29,6 +29,14 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.recording.automatic import AutoRecorder
+from finintel.recording.lease import Ticket
+from finintel.recording.rolling import RollingIndex
+from finintel.recording.supervisor import (
+    FeedGuard,
+    RecorderProcessFailed,
+    RecorderSupervisor,
+    TrialStream,
+)
 
 pytestmark = [
     pytest.mark.integration,
@@ -37,13 +45,44 @@ pytestmark = [
 
 
 @pytest.mark.parametrize(
-    ("platform", "restart"), [("bilibili", False), ("douyin", False), ("bilibili", True)]
+    ("platform", "restart", "process_failure"),
+    [
+        ("bilibili", False, False),
+        ("douyin", False, False),
+        ("bilibili", True, False),
+        ("bilibili", False, True),
+    ],
 )
-def test_auto_record(tmp_path: Path, platform: Platform, restart: bool) -> None:
-    asyncio.run(verify(tmp_path.resolve(), platform, restart))
+def test_auto_record(
+    tmp_path: Path, platform: Platform, restart: bool, process_failure: bool
+) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, restart, process_failure))
 
 
-async def verify(root: Path, platform: Platform, restart: bool) -> None:
+async def fail_after_prefix(
+    supervisor: RecorderSupervisor,
+    _fds: tuple[int, ...],
+    folder: Path,
+    ticket: Ticket,
+    _source: bytes | TrialStream,
+    index: RollingIndex,
+    _before_feed: FeedGuard | None,
+) -> None:
+    for i in range(6):
+        (folder / f"spool-{i:06d}.ts").write_bytes(b"fixture")
+    (folder / "spool.csv").write_text(
+        "".join(f"spool-{i:06d}.ts,{i * 6},{(i + 1) * 6}\n" for i in range(5))
+    )
+    (folder / "video-000000.mkv").write_bytes(str(ticket.run_id).encode())
+    (folder / "video-000001.mkv").write_bytes(b"unverified")
+    (folder / "video.csv").write_text("video-000000.mkv,0,20\n")
+    prefix = index.checkpoint()
+    assert prefix
+    await supervisor.store.update(ticket, prefix)
+    raise RecorderProcessFailed("合成子进程退出")
+
+
+async def verify(root: Path, platform: Platform, restart: bool, process_failure: bool) -> None:
     database = Database(
         DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"], pool_size=1, max_overflow=0)
     )
@@ -191,12 +230,21 @@ async def verify(root: Path, platform: Platform, restart: bool) -> None:
                                 "playurl_info": {"playurl": {"stream": [stream]}},
                             },
                         }
+                    if process_failure and n == 1:
+                        with patch.object(RecorderSupervisor, "_record", new=fail_after_prefix):
+                            await recorder(account, lease, session_id)
+                        await recorder(account, lease, session_id)
+                        assert relay.await_count == 1
+                        async with database.session_factory.begin() as db:
+                            current = await db.get(MonitorCursor, cursor.id)
+                            assert current
+                            current.last_success_at = datetime.now(UTC)
                     await recorder(account, lease, session_id)
                     await recorder(account, lease, session_id)
                     await AutoRecorder(database, sessions, read, root, path, platform, failed_id)(
                         account, lease, session_id
                     )
-                    assert relay.await_count == read.await_count == n
+                    assert relay.await_count == read.await_count == n + int(process_failure)
                     async with database.session_factory.begin() as db:
                         runs = (
                             await db.scalars(
@@ -222,6 +270,12 @@ async def verify(root: Path, platform: Platform, restart: bool) -> None:
                             assert (
                                 root / failed_id.hex / "video-000000.mkv"
                             ).read_bytes() == b"unsealed"
+                        elif process_failure and n == 1:
+                            assert len(runs) == 2
+                            assert runs[0].state == "INTERRUPTED"
+                            assert runs[0].process_info["recovered_video_end_ms"] == 20000
+                            assert run.process_info["continued_from"] == str(runs[0].id)
+                            assert run.process_info["reconnect_attempt"] == 1
                         else:
                             assert len(runs) == 1
                         assert run.state == "STOPPED", run.process_info.get("stop_reason")
