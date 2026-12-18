@@ -3854,11 +3854,12 @@ tasks:
   M1-02:
     status: in_progress
     bili_cdn_recovery:
-      status: blocked
-      scope: ADR-079 候选修复，B 站常态录制逐跳核验 CDN，按连续故障重连。原 ADR-078 场次约束未变更。
+      status: in_progress
+      scope: ADR-079、080，B 站常态取流、备用接口、串行换线和真实 MKV 封存。
       evidence: docs/development/M1-02/auto-record.md
-      checks: 232 项录制单测、46 项临时 PG17 集成测试、8 文件 Ruff 和 mypy、Compose 配置通过。
-      next: 待用户复核本场限制，尚未发布，未发起第五次取流。20:35:26 本场仍 LIVE，实录 0 秒。
+      checks: 281 项单测、96 项临时 PG17 集成测试、12 文件 Ruff 与 mypy、两接口离线桩、两个容器离线导入及 Compose 配置通过。
+      live: 2026-12-18 20:40 发布 f353801，上一场 404 未录到。20:44:41 下一场新 LIVE 自动启动，首次音视频解码通过。真实换线及备用接口仍待验证。
+      next: 确认下播后再切换双接口快照，核查现有录像和未登记尾片。
     next_live_joint_check:
       status: blocked
       scope: 本轮真实验收仅跟踪用户许可的一个 B 站房间的下一场，其他路为合成流。不人为断流，不转写，零付费。
@@ -4022,7 +4023,10 @@ tasks:
       scope: 按平台账号匹配头像与昵称，异常原因提示，总览监控及任务筛选，系统组件折叠。已更新本机 Web 静态资源，未运行真实平台测试。
     evidence:
       - docs/adr/ADR-078.md
+      - docs/adr/ADR-080.md
       - docs/adr/ADR-079.md
+      - backend/src/finintel/recording/bili_sources.py
+      - backend/tests/test_bili_sources.py
       - docs/adr/ADR-077.md
       - backend/src/finintel/recording/retry.py
       - docs/development/M1-02/live-monitor.md

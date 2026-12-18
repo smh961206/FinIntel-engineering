@@ -131,3 +131,34 @@ def test_real_spool_gap_keeps_pts_and_live_suffix(tmp_path: Path) -> None:
     assert b"#EXT-X-DISCONTINUITY-SEQUENCE:1" in playlist
     assert playlist.count(b"#EXTINF:") == 4
     assert index.pieces[0][2] == 3140
+
+
+@pytest.mark.parametrize("overlap", [1, 2])
+def test_bili_video_rounding_and_real_gap(tmp_path: Path, overlap: int) -> None:
+    """复现第四片止于 243000、第 5 片始于 242999 的原始时间轴。"""
+    ticket = Ticket(uuid4(), uuid4(), uuid4(), 1, 8, True)
+    for i in range(7):
+        (tmp_path / f"video-{i:06d}.mkv").write_bytes(b"test")
+    raw = (
+        "video-000000.mkv,0,62.999\nvideo-000001.mkv,63,122.999\n"
+        "video-000002.mkv,122.999,182.999\nvideo-000003.mkv,182.999,243\n"
+        f"video-000004.mkv,242.{1000 - overlap},301.440\n"
+        "video-000005.mkv,302.999,363\n"
+    )
+    path = tmp_path / "video.csv"
+    path.write_text(raw)
+    index = RollingIndex(tmp_path, ticket, 100)
+    prefix = index._closed_videos(363100)
+    if overlap == 2:
+        assert len(prefix) == 4
+        with pytest.raises(ValueError, match="不连续"):
+            _sealed(tmp_path, "video", "mkv", 100, allow_gap=True)
+    else:
+        final = _sealed(tmp_path, "video", "mkv", 100, allow_gap=True)
+        assert len(prefix) == len(final) == 6
+        assert [(s["start_ms"], s["end_ms"]) for s in prefix] == [
+            (s.start_ms, s.end_ms) for s in final
+        ]
+        assert final[4].start_ms == final[3].end_ms == 243100
+        assert final[5].start_ms - final[4].end_ms == 1559
+    assert path.read_text() == raw

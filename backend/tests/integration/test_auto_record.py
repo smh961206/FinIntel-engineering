@@ -87,7 +87,19 @@ async def fail_after_prefix(
 
 
 @pytest.mark.parametrize(
-    "fault", ["review", "network", "redirect", "orphan", "orphan_network", "denied", "limit"]
+    "fault",
+    [
+        "cdn",
+        "backup",
+        "not_found",
+        "review",
+        "network",
+        "redirect",
+        "orphan",
+        "orphan_network",
+        "denied",
+        "limit",
+    ],
 )
 def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
     asyncio.run(verify(tmp_path.resolve(), "bilibili", False, fault.startswith("orphan"), fault))
@@ -150,6 +162,10 @@ async def verify(
                     or fault == "limit"
                 ):
                     writer.write(b"503\n")
+                elif fault in ("not_found", "cdn", "backup") and relay.await_count == 1:
+                    writer.write(b"404\n")
+                elif fault == "backup" and relay.await_count == 2:
+                    writer.write(b"503\n")
                 elif fault == "review" and relay.await_count == 1:
                     writer.write(b"302\n")
                 elif fault in ("redirect", "denied"):
@@ -160,8 +176,28 @@ async def verify(
 
             relay.side_effect = send
             read = AsyncMock()
+            backup = AsyncMock(
+                return_value={
+                    "code": 0,
+                    "data": {
+                        "durl": [
+                            {"url": "https://test.media.example/test.flv?fixture=1"},
+                            {"url": "https://spare.example/test.flv?fixture=3"},
+                        ]
+                    },
+                }
+            )
             failed_id = uuid4() if restart else None
-            recorder = AutoRecorder(database, sessions, read, root, path, platform, failed_id)
+            recorder = AutoRecorder(
+                database,
+                sessions,
+                read,
+                root,
+                path,
+                platform,
+                failed_id,
+                backup=backup if fault in ("cdn", "backup", "denied", "redirect") else None,
+            )
             async with await serve_media(
                 path, AsyncMock(), None, platform=platform, continuous=True
             ):
@@ -243,6 +279,11 @@ async def verify(
                                 {"host": "https://test.media.example", "extra": "fixture=1"}
                             ],
                         }
+                        if fault in ("cdn", "backup", "denied", "redirect"):
+                            codec["url_info"] = [
+                                {"host": "https://test.media.example", "extra": "fixture=1"},
+                                {"host": "https://edge.example", "extra": "fixture=2"},
+                            ]
                         stream = {
                             "protocol_name": "http_stream",
                             "format": [{"format_name": "flv", "codec": [codec]}],
@@ -314,6 +355,31 @@ async def verify(
                         else:
                             await recorder(account, lease, session_id)
                         await recorder(account, lease, session_id)
+                        if fault in ("cdn", "backup"):
+                            expected_attempts = 2 if fault == "cdn" else 3
+                            assert read.await_count == 1
+                            assert backup.await_count == int(fault == "backup")
+                            assert relay.await_count == expected_attempts
+                            async with database.session() as db:
+                                sealed = (
+                                    await db.scalars(
+                                        select(RecordingRun).where(
+                                            RecordingRun.session_id == session_id
+                                        )
+                                    )
+                                ).one()
+                                assert sealed.state == "STOPPED"
+                                assert sealed.process_info["media_attempts"] == expected_attempts
+                                assert sealed.process_info["media_source"] == (
+                                    "PLAY_URL" if fault == "backup" else "PLAY_INFO"
+                                )
+                                assert "fixture=" not in str(sealed.process_info)
+                                assert "media_failure" not in sealed.process_info
+                                assert await db.scalar(
+                                    select(MediaSegment.id).where(MediaSegment.run_id == sealed.id)
+                                )
+                            return
+                        backup.assert_not_awaited()
                         assert relay.await_count == 1
                         for _ in range(
                             5
@@ -399,6 +465,11 @@ async def verify(
                                 assert history[-1].fence > 4
                                 assert "retry_since" not in history[-1].process_info
                                 assert history[-1].process_info["start_ms"] >= 720_000
+                            if fault == "not_found":
+                                assert history[0].process_info["media_failure"] == "NETWORK"
+                                assert (
+                                    history[0].process_info["media_failure_detail"] == "NOT_FOUND"
+                                )
                             if fault == "redirect":
                                 assert (
                                     history[0].process_info["media_failure"] == "REDIRECT_REJECTED"

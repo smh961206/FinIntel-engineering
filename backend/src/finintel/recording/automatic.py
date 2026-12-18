@@ -1,7 +1,6 @@
 """每次新 LIVE 从数据库重建同场重连状态。跨进程排重由 PgLeaseStore 在事务内完成。"""
 
 import os
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
@@ -13,6 +12,7 @@ from finintel.auth.platform_sessions import PlatformSessions, SessionLease
 from finintel.db.models import LiveSession, PlatformAccount, RecordingRun
 from finintel.db.session import Database
 
+from .bili_sources import PlayReader
 from .bili_trial import BiliTrial
 from .reconcile import recover_real_prefix
 from .retry import automatic_retry, capture_identity
@@ -23,17 +23,20 @@ class AutoRecorder:
         self,
         db: Database,
         sessions: PlatformSessions,
-        read: Callable[[str, bytes], Awaitable[dict[str, object]]],
+        read: PlayReader,
         root: Path,
         socket: Path,
         platform: Platform,
         restart_failed_run: UUID | None = None,
         recover_interrupted_run: UUID | None = None,
         retry_precheck_run: UUID | None = None,
+        *,
+        backup: PlayReader | None = None,
     ):
         self.db = db
         self.sessions = sessions
         self.read = read
+        self.backup = backup
         self.root = root
         self.socket = socket
         self.platform = platform
@@ -105,6 +108,7 @@ class AutoRecorder:
             self.read,
             self.root,
             self.socket,
+            backup=self.backup,
             direct=recovery is None,
             platform=self.platform,
             provider_room_id=live.external_session_key,

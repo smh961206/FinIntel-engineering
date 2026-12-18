@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,10 +13,11 @@ from sqlalchemy import select
 from finintel.auth.bili_media import (
     MAX_RECONNECTS,
     MEDIA_DENIED,
+    MEDIA_LIMITED,
+    MEDIA_NOT_FOUND,
     MEDIA_OK,
     MEDIA_REDIRECT_REJECTED,
     MEDIA_TEMPORARY,
-    media_host,
 )
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
@@ -25,8 +26,8 @@ from finintel.collection.rooms import Observation
 from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
 
-from .bili import BiliBinding, BiliPoll, _parse
-from .candidates import _entries, _expiry
+from .bili import BiliBinding, BiliPoll
+from .bili_sources import PlayReader, bili_routes
 from .douyin import douyin_flv
 from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
@@ -43,29 +44,6 @@ from .supervisor import (
 )
 
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
-
-
-def signed_flv(
-    payload: dict[str, object], mid: str, room: str, *, trusted_bili: bool = False
-) -> str:
-    if _parse(payload, mid, room).status != "LIVE":
-        raise PreflightBlocked("ROOM_UNAVAILABLE")
-    data = payload["data"]
-    info = data.get("playurl_info") if isinstance(data, dict) else None
-    urls = info.get("playurl") if isinstance(info, dict) else None
-    if isinstance(urls, dict):
-        for protocol, _, url in _entries(urls):
-            if protocol != "FLV":
-                continue
-            try:
-                media_host(url, trusted_bili=trusted_bili)
-            except ValueError:
-                continue
-            expiry = _expiry(url)
-            if expiry and expiry <= datetime.now(UTC):
-                continue
-            return url
-    raise PreflightBlocked("FLV_UNAVAILABLE")
 
 
 async def flv_chunks(
@@ -126,10 +104,11 @@ class BiliTrial:
         scope: UUID,
         db: Database,
         sessions: PlatformSessions,
-        read: Callable[[str, bytes], Awaitable[dict[str, object]]],
+        read: PlayReader,
         root: Path,
         socket: Path,
         *,
+        backup: PlayReader | None = None,
         direct: bool = False,
         platform: Platform = "bilibili",
         provider_room_id: str | None = None,
@@ -176,6 +155,7 @@ class BiliTrial:
         self.db = db
         self.sessions = sessions
         self.read = read
+        self.backup = backup
         self.root = root
         self.socket = socket
         self.used = False
@@ -280,44 +260,87 @@ class BiliTrial:
                 ) - cursor.last_success_at > timedelta(seconds=75):
                     raise PreflightBlocked("STATUS_STALE")
 
+        async def routes() -> AsyncIterator[tuple[str, str]]:
+            async def fetch(read: PlayReader) -> dict[str, object]:
+                async def refresh(state: bytes) -> dict[str, object]:
+                    return await read(room, state)
+
+                return await self.sessions.request(self.platform, lease, refresh, guard=guard)
+
+            payload = await fetch(self.read)
+            if self.platform == "douyin":
+                assert self.provider_room_id
+                yield "DOUYIN", douyin_flv(payload, a.external_uid, self.provider_room_id, room)
+                return
+
+            async def alternate() -> dict[str, object]:
+                assert self.backup
+                return await fetch(self.backup)
+
+            async for item in bili_routes(
+                payload,
+                a.external_uid,
+                room,
+                automatic=self.auto_identity is not None,
+                backup=alternate if self.backup else None,
+            ):
+                yield item
+
         async def prepare(active: Ticket) -> FeedGuard:
             nonlocal writer, reader, ticket, attempted_ticket
             ticket = active
             attempted_ticket = active
             await store.update(ticket, {"reconnect_attempt": self.restarts})
-            async with asyncio.timeout(23):
-
-                async def refresh(state: bytes) -> dict[str, object]:
-                    return await self.read(room, state)
-
-                payload = await self.sessions.request(self.platform, lease, refresh, guard=guard)
-                if self.platform == "douyin":
-                    assert self.provider_room_id
-                    url = douyin_flv(payload, a.external_uid, self.provider_room_id, room)
-                else:
-                    if payload.get("code") in (-412, -509):
-                        raise Limited()
-                    url = signed_flv(
-                        payload, a.external_uid, room, trusted_bili=self.auto_identity is not None
-                    )
-                await guard()
-                await store.update(ticket, {"media_requested": True})
-                await guard()
-                reader, writer = await asyncio.open_unix_connection(self.socket)
-                writer.write(f"{self.scope} {room} {url}\n".encode())
-                await writer.drain()
-                status = await reader.readexactly(4)
-                if status in (MEDIA_TEMPORARY, MEDIA_REDIRECT_REJECTED):
-                    failure = "NETWORK" if status == MEDIA_TEMPORARY else "REDIRECT_REJECTED"
-                    await store.update(ticket, {"media_failure": failure})
-                    raise PreflightBlocked(failure)
-                if status == MEDIA_DENIED:
-                    raise MediaPermissionDenied("PERMISSION_DENIED")
-                if status != MEDIA_OK or await reader.readexactly(len(HEADER)) != HEADER:
-                    raise PreflightBlocked("FLV_HEADER")
-                await guard()
-                await store.update(ticket, {})
-                return guard
+            switch = self.platform == "bilibili" and self.auto_identity is not None
+            failure = "FLV_UNAVAILABLE"
+            count = 0
+            try:
+                async with asyncio.timeout(23):
+                    async for source, url in routes():
+                        await guard()
+                        count += 1
+                        await store.update(
+                            ticket,
+                            {
+                                "media_requested": True,
+                                "media_source": source,
+                                "media_attempts": count,
+                            },
+                        )
+                        await guard()
+                        reader, writer = await asyncio.open_unix_connection(self.socket)
+                        writer.write(f"{self.scope} {room} {url}\n".encode())
+                        await writer.drain()
+                        status = await reader.readexactly(4)
+                        if status == MEDIA_DENIED:
+                            raise MediaPermissionDenied("PERMISSION_DENIED")
+                        if status == MEDIA_LIMITED:
+                            await store.update(ticket, {"media_failure": "LIMITED"})
+                            raise Limited()
+                        if status == MEDIA_REDIRECT_REJECTED:
+                            failure = "REDIRECT_REJECTED"
+                            break
+                        if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
+                            failure = "NETWORK" if status == MEDIA_TEMPORARY else "NOT_FOUND"
+                            writer.close()
+                            await writer.wait_closed()
+                            writer = None
+                            if switch:
+                                continue
+                            break
+                        if status != MEDIA_OK or await reader.readexactly(len(HEADER)) != HEADER:
+                            raise PreflightBlocked("FLV_HEADER")
+                        await guard()
+                        await store.update(ticket, {})
+                        return guard
+            except (ConnectionError, TimeoutError):
+                if not switch or not count:
+                    raise
+                failure = "NETWORK"
+            # 保持已部署的停录和重连协议。细分原因只用于诊断，不存放播放地址。
+            category = "NETWORK" if failure == "NOT_FOUND" else failure
+            await store.update(ticket, {"media_failure": category, "media_failure_detail": failure})
+            raise PreflightBlocked(failure)
 
         async def chunks() -> AsyncIterator[bytes]:
             nonlocal disconnected

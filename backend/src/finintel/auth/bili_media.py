@@ -17,6 +17,8 @@ from finintel.auth.egress import Resolver, public
 from finintel.auth.platform_credentials import Platform
 from finintel.collection.rooms import decimal_id
 
+MEDIA_NOT_FOUND = b"404\n"
+MEDIA_LIMITED = b"429\n"
 MEDIA_TEMPORARY = b"503\n"
 MEDIA_REDIRECT_REJECTED = b"302\n"
 MEDIA_OK = b"200\n"
@@ -218,7 +220,7 @@ async def _request(
                 ssl=ssl.create_default_context(),
                 server_hostname=host,
             )
-    except (TimeoutError, ConnectionError):
+    except (TimeoutError, ConnectionError, socket.gaierror):
         client.write(MEDIA_TEMPORARY)
         await client.drain()
         return None
@@ -275,7 +277,25 @@ async def _request(
                         client.write(MEDIA_REDIRECT_REJECTED)
                         await client.drain()
                         return None
-                if event.status_code in (401, 403):
+                if trusted_bili and event.status_code in (
+                    404,
+                    410,
+                    408,
+                    500,
+                    502,
+                    503,
+                    504,
+                    412,
+                    429,
+                ):
+                    if event.status_code in (412, 429):
+                        client.write(MEDIA_LIMITED)
+                    elif event.status_code in (404, 410):
+                        client.write(MEDIA_NOT_FOUND)
+                    else:
+                        client.write(MEDIA_TEMPORARY)
+                    await client.drain()
+                elif event.status_code in (401, 403):
                     client.write(MEDIA_DENIED)
                     await client.drain()
                 if event.status_code != 200:

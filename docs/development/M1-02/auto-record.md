@@ -91,3 +91,14 @@ AT-001、053、054 的真实双平台跨场自动触发、自然下播封存、�
 - 合成集成测试从四条无媒体预检失败开始，最后一次已超过五分钟。错误复核编号无效，匹配后新代次以新 LIVE 重新取流，原记录保留。连续网络错误仍在三次重连后停止。扩展回归首次退出 1，旧试录桩不接受常态参数，已分离调用。
 - 最终复测在 backend 下执行 `.venv/bin/pytest -q tests/test_bili_trial.py tests/test_auto_capture.py tests/test_recording*.py tests/test_tail*.py tests/test_archive_check.py --tb=short`，232 项通过，一条 Starlette 弃用警告。根目录执行 `PYTEST_ADDOPTS="-k 'auto_record or recording_reconcile or recording_tail or live_pipeline or bili or manual_stop' --tb=short" bash scripts/test_m1_pipeline.sh`，隔离 PG17 通过 46 项，47 项未选。8 个改动 Python 文件的 Ruff 格式、检查及 mypy 通过，退出码均为 0。
 - 本机候选快照 `data/releases/auto079-nm5_1ucj`，Compose config --quiet 退出 0，无复核编号，未启用。待批准后再按本场状态确认是否仍可复核，禁止将本场授权转给其他直播。无迁移，回退只切换代码快照。
+
+## 2026-12-18 申明辉 B 站双接口与换线
+
+- 用户确认 [ADR-079](../../adr/ADR-079.md) 后，在 20:39:47 核对原场次 LIVE、无在录或有效租约，部署 f353801 和一次性复核编号。两服务健康，20:40:01 重新预检，出口 HTTP 404，未启动 FFmpeg。20:42:36 原场次 CLOSED，五条失败历史和原有文件全部保留。没有伪造补录。
+- 20:44:41 新场次自动开录，20:45:24 实录分片 32999 ms。20:49:50 核验 45 个 TS 的清单、大小及摘要，四个已关闭 MKV 摘要匹配，首段 62999 ms 音视频双轨解码通过。此时仍为 f353801，本场没有用到新版备用接口。
+- TS 264719～266999 ms 有间隔。对应已关闭 MKV 中 ffprobe 确认相邻视频 PTS 从 264679 跳至 266999 ms，音频包间隔最多 22 ms。TS 间隔不能直接算成录像漏录时长。旧版的第四个 MKV 止于 243000 ms，第五个始于 242999 ms，旧滚动清单的已确认 MKV 数停在四段。原 CSV 不变，新版对同一批已关闭文件只读验证，滚动和最终解析前 10 段一致，保留 301440～302999 ms 正向间隔。
+- [ADR-080](../../adr/ADR-080.md) 实现按需使用备用播放接口、同场串行换线、失败分类与 MKV 边界处理。主接口始终负责房间身份及权限复核。备用接口实际可用性待平台自然触发，不主动断流。通过相同的 NETWORK 恢复类别兼容现有手停操作，404/410 细分为 NOT_FOUND。
+- `cd backend && .venv/bin/pytest -q tests/test_bili*.py tests/test_config.py tests/test_auto_capture.py tests/test_recording*.py tests/test_tail*.py tests/test_archive_check.py --tb=short` 退出 0，281 项通过，一条 Starlette 弃用警告。`bash scripts/test_m1_pipeline.sh` 退出 0，隔离 PG17、假平台和真实 FFmpeg 的 96 项集成测试全部通过。含线路 404、次线路网络失败后备用接口成功、重复回调单次录制、重新取址、拒绝访问与中断恢复。真实断流和 AT-001、053、054 全量验收仍待证据。
+- 本机基础环境缺少 Playwright，使用锁定的 `uv run --offline --isolated --frozen --extra browser mypy`，修正两处测试协程的类型后，12 个文件通过。Ruff check 与 format --check 退出 0。模拟 BrowserContext 校验两接口固定路径、房间号、重定向禁用、16 次正常和异常响应及会话关闭，退出 0。
+- 新候选快照 `data/releases/auto080-a_fje52c` 以 f353801 挂载版本为基线，Collector 更新 9 个模块，auth-egress 只更新媒体出口。Compose config --quiet、10 份挂载文件摘要、断网只读容器导入和配置检查均退出 0。新配置去除复核编号。无数据库迁移。回退时移除 release.yaml，保留 auto079 的 resume.yaml，不再载入已使用的 review.yaml。
+- 新场次的原始文件保持原状。单独在 `data/recovery/b1e24df1-goVRLe` 保存已关闭 MKV 的 MP4 播放副本、摘要及列表，目录 0700，未加入 Git。FFmpeg 用 -c copy 保留音视频，逐段 -xerror 解码。独立副本不更改工作台时长或数据库封存状态。

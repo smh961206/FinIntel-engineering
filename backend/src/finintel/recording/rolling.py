@@ -79,7 +79,7 @@ def sealed_digest(path: Path) -> str:
 def spool_bounds(
     start: str, end: str, offset: int, previous: int | None, *, allow_gap: bool = False
 ) -> tuple[int, int]:
-    """统一同一 FFmpeg TS 序列的毫秒边界，保留原始 CSV 和结束 PTS。"""
+    """统一同一 FFmpeg 分片序列的毫秒边界，保留原始 CSV 和结束 PTS。"""
     left = offset + round(Decimal(start) * 1000)
     right = offset + round(Decimal(end) * 1000)
     # 分段器的结束时间包含包时长，下一片起点可能相差一个毫秒。
@@ -132,9 +132,17 @@ class RollingIndex:
                 for i, (name, start, end) in enumerate(rows):
                     if i < len(self.closed_videos):
                         continue
-                    left = self.start_ms + round(Decimal(start) * 1000)
-                    right = self.start_ms + round(Decimal(end) * 1000)
                     previous = self.closed_videos[-1].end_ms if i else self.start_ms
+                    if self.ticket.trial:
+                        try:
+                            left, right = spool_bounds(
+                                start, end, self.start_ms, previous if i else None, allow_gap=True
+                            )
+                        except SpoolTimelineError:
+                            break
+                    else:
+                        left = self.start_ms + round(Decimal(start) * 1000)
+                        right = self.start_ms + round(Decimal(end) * 1000)
                     successor = self.folder / f"video-{i + 1:06d}.mkv"
                     if (
                         name != f"video-{i:06d}.mkv"

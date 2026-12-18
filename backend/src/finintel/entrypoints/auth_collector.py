@@ -141,6 +141,9 @@ async def authorization_service(
                                             runtime.settings.deployment.media_dir,
                                             intercept.with_name(platform + ".sock"),
                                             platform,
+                                            backup=adapter.play_backup
+                                            if platform == "bilibili"
+                                            else None,
                                             restart_failed_run=UUID(failed)
                                             if platform == "bilibili"
                                             and (

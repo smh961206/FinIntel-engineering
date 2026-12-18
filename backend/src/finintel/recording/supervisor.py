@@ -116,7 +116,7 @@ def _sealed(
         for i, (name, start, end) in enumerate(csv.reader(stream)):
             path = folder / f"{kind}-{i:06d}.{extension}"
             previous = items[-1].end_ms if items else start_ms
-            if kind == "spool":
+            if kind == "spool" or allow_gap:
                 left, right = spool_bounds(
                     start, end, start_ms, previous if i else None, allow_gap=allow_gap
                 )
@@ -134,7 +134,7 @@ def _sealed(
 def _prepare_manifest(
     folder: Path, ticket: Ticket, session: Session, start_ms: int, index: RollingIndex
 ) -> tuple[Capture, tuple[Video, ...], dict[str, object]]:
-    videos = _sealed(folder, "video", "mkv", start_ms)
+    videos = _sealed(folder, "video", "mkv", start_ms, allow_gap=ticket.trial)
     spools = _sealed(folder, "spool", "ts", start_ms, allow_gap=ticket.trial)
     hashed = []
     gaps = []

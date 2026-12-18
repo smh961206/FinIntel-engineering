@@ -617,6 +617,21 @@ class BrowserAdapter:
             "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo"
             f"?room_id={room_id}&protocol=0%2C1&format=0%2C1%2C2&codec=0%2C1&qn=150&platform=web&ptype=8"
         )
+        return await self._play_api(room_id, state, url)
+
+    async def play_backup(self, room_id: str, state: bytes) -> Document:
+        """常态录制专用。仅在主接口已确认房间和权限后按需调用。"""
+        if not decimal_id(room_id) or not isinstance(self.intercept, Path):
+            raise ValueError("无效直播间或出口")
+        url = (
+            "https://api.live.bilibili.com/room/v1/Room/playUrl"
+            f"?cid={room_id}&qn=150&platform=web&https_url_req=1"
+        )
+        return await self._play_api(room_id, state, url)
+
+    async def _play_api(self, room_id: str, state: bytes, url: str) -> Document:
+        if not isinstance(self.intercept, Path):
+            raise ValueError("无效直播出口")
         try:
             async with browser_proxy(
                 self.intercept.with_name("scan.sock"), only_host=b"api.live.bilibili.com"
@@ -639,8 +654,12 @@ class BrowserAdapter:
                     )
                     if response.status == 401:
                         raise Unauthorized
+                    if response.status == 403:
+                        raise SessionBlocked("PERMISSION_DENIED", platform="bilibili")
                     if response.status in (412, 429):
                         raise Limited(response.headers.get("retry-after"))
+                    if response.status in (404, 410, 408, 500, 502, 503, 504):
+                        raise ConnectionError("播放接口暂不可用")
                     if response.status != 200:
                         raise OSError("直播状态请求失败")
                     data = await response.json()

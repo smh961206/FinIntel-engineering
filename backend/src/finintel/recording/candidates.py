@@ -46,7 +46,7 @@ def _rows(value: object) -> Iterator[dict[str, object]]:
                 yield row
 
 
-def _entries(playurl: dict[str, object]) -> Iterator[tuple[ProtocolName, int, str]]:
+def _avc_tracks(playurl: dict[str, object]) -> Iterator[tuple[ProtocolName, int, str, object]]:
     for stream in _rows(playurl.get("stream")):
         name = stream.get("protocol_name")
         for fmt in _rows(stream.get("format")):
@@ -70,30 +70,35 @@ def _entries(playurl: dict[str, object]) -> Iterator[tuple[ProtocolName, int, st
                     or len(base) < 2
                 ):
                     continue
-                for info in _rows(codec.get("url_info")):
-                    host, extra = info.get("host"), info.get("extra")
-                    if (
-                        not isinstance(host, str)
-                        or not re.fullmatch(
-                            r"https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}/?",
-                            host,
-                        )
-                        or not isinstance(extra, str)
-                        or (
-                            extra
-                            and not extra.startswith(("?", "&"))
-                            and not (
-                                "?" in base
-                                and base.endswith(("?", "&"))
-                                and re.match(r"[a-zA-Z0-9_-]+=", extra)
-                            )
-                        )
-                    ):
-                        continue
-                    url = host.removesuffix("/") + base + extra
-                    if re.search(r"[\x00-\x20\x7f#\\]", url) or url.count("?") > 1:
-                        continue
-                    yield protocol, quality, url
+                yield protocol, quality, base, codec.get("url_info")
+
+
+def _entries(playurl: dict[str, object]) -> Iterator[tuple[ProtocolName, int, str]]:
+    for protocol, quality, base, urls in _avc_tracks(playurl):
+        for info in _rows(urls):
+            host, extra = info.get("host"), info.get("extra")
+            if (
+                not isinstance(host, str)
+                or not re.fullmatch(
+                    r"https://(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}/?",
+                    host,
+                )
+                or not isinstance(extra, str)
+                or (
+                    extra
+                    and not extra.startswith(("?", "&"))
+                    and not (
+                        "?" in base
+                        and base.endswith(("?", "&"))
+                        and re.match(r"[a-zA-Z0-9_-]+=", extra)
+                    )
+                )
+            ):
+                continue
+            url = host.removesuffix("/") + base + extra
+            if re.search(r"[\x00-\x20\x7f#\\]", url) or url.count("?") > 1:
+                continue
+            yield protocol, quality, url
 
 
 def _expiry(url: str) -> datetime | None:
