@@ -11,7 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.collection.binding import account_view
 from finintel.collection.creator_models import AccountView
 from finintel.collection.rooms import Live
-from finintel.db.models import AuditLog, Creator, PlatformAccount, ResourceRevision
+from finintel.db.models import (
+    AuditLog,
+    Creator,
+    LiveSession,
+    PlatformAccount,
+    RecordingRun,
+    ResourceRevision,
+)
 
 
 def creator_query() -> Select[UUID, str, bool, datetime, str, int]:
@@ -60,4 +67,16 @@ async def account_views(db: AsyncSession, rows: Sequence[PlatformAccount]) -> li
                     statuses[key] = "LIVE"
                 elif status == "OFFLINE":
                     statuses[key] = "OFFLINE"
-    return [account_view(row, statuses.get(row.id, "UNKNOWN")) for row in rows]
+    pairs = await db.execute(
+        select(LiveSession.account_id, LiveSession.id)
+        .join(RecordingRun, RecordingRun.session_id == LiveSession.id)
+        .where(
+            LiveSession.account_id.in_([row.id for row in rows]),
+            RecordingRun.ended_at.is_(None),
+        )
+    )
+    active = {key: session_id for key, session_id in pairs}
+    views = [account_view(row, statuses.get(row.id, "UNKNOWN")) for row in rows]
+    for view in views:
+        view.recording_session_id = active.get(view.id)
+    return views

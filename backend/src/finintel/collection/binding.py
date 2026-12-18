@@ -115,6 +115,7 @@ def account_view(row: PlatformAccount, status: Live = "UNKNOWN") -> AccountView:
                 if field
                 not in {
                     "platform_nickname",
+                    "recording_session_id",
                     "douyin_handle",
                     "profile_url",
                     "external_id",

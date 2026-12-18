@@ -20,7 +20,7 @@ from finintel.db.session import Database
 from .bili import BiliBinding, BiliPoll, _parse
 from .candidates import _entries, _expiry
 from .lease import PgLeaseStore, Ticket
-from .preflight import PreflightBlocked, _require_current, _target
+from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .rolling import RollingPolicy
 from .session import Session
 from .supervisor import FeedGuard, MediaPermissionDenied, RecorderSupervisor, TrialStream
@@ -74,7 +74,10 @@ async def flv_chunks(
         if int.from_bytes(payload[-4:]) != size + 11:
             raise ValueError("FLV 长度无效")
         if loop.time() >= check:
-            await guard()
+            try:
+                await guard()
+            except ManualStop:
+                return
             check = loop.time() + 2
         yield tag + payload
 

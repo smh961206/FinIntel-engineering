@@ -761,3 +761,46 @@ it.each([
   expect(screen.queryByText(new RegExp(code))).toBeNull();
   expect(screen.queryByText("未开播")).toBeNull();
 });
+
+it.each(["STOPPED", "FAILED"])(
+  "关闭监控先确认停录，按封存结果 %s 决定是否写配置",
+  async (state) => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    const row = {
+      ...account,
+      live_enabled: true,
+      recording_session_id: "00000000-0000-4000-8000-000000000088",
+    };
+    server.use(
+      http.get(profile, () => HttpResponse.json({ ...creator, live_platform: "douyin" })),
+      http.get(profile + "/accounts", () => HttpResponse.json({ items: [row], next_cursor: null })),
+      http.put(
+        "*/api/v1/live-sessions/" + row.recording_session_id + "/recording-stop",
+        ({ request }) => {
+          expect(request.headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
+          calls.push("stop");
+          return HttpResponse.json({ state });
+        },
+      ),
+      http.patch(profile + "/live-platform", async ({ request }) => {
+        calls.push("switch");
+        expect(await request.json()).toEqual({ account_id: null });
+        return HttpResponse.json(creator);
+      }),
+    );
+    window.history.replaceState({}, "", "/creators/" + creator.id);
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: "关闭直播监控" }));
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(calls).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "关闭直播监控" }));
+    await user.click(screen.getByRole("button", { name: "停止录制并关闭" }));
+    if (state === "FAILED") {
+      expect(await screen.findByRole("alert")).toHaveTextContent("未确认录像封存成功");
+      expect(calls).toEqual(["stop"]);
+    } else {
+      await waitFor(() => expect(calls).toEqual(["stop", "switch"]));
+    }
+  },
+);

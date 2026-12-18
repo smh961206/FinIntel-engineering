@@ -528,6 +528,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live-sessions/{session_id}/recording-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 停止本场录制，保留监控和已录媒体。重复请求返回当前收尾进度。 */
+        put: operations["stopLiveRecording"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/live-sessions/{session_id}/reconnect": {
         parameters: {
             query?: never;
@@ -2206,6 +2223,11 @@ export interface components {
             readonly platform_user_id: string | null;
             /** @description 绑定账号的公开昵称 */
             readonly platform_nickname?: string | null;
+            /**
+             * Format: uuid
+             * @description 需要先停录的当前场次
+             */
+            readonly recording_session_id?: string | null;
             /** @description 公开抖音号，仅用于展示与搜索 */
             readonly douyin_handle?: string | null;
             readonly web_rid: string | null;
@@ -2444,6 +2466,10 @@ export interface components {
             segment_id: string | null;
             start_ms: number;
             end_ms: number | null;
+        };
+        RecordingStop: {
+            /** @enum {string} */
+            state: "STOPPING" | "STOPPED" | "FAILED";
         };
         LiveSession: {
             /** Format: uuid */
@@ -4523,6 +4549,38 @@ export interface operations {
                 };
                 content?: never;
             };
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    stopLiveRecording: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 仅 STOPPED 表示已完成停录 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingStop"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
             503: components["responses"]["HTTP503"];

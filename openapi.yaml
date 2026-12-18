@@ -1644,6 +1644,37 @@ paths:
             Content-Range:
               schema:
                 type: string
+  /live-sessions/{session_id}/recording-stop:
+    put:
+      operationId: stopLiveRecording
+      tags: [live]
+      summary: 停止本场录制，保留监控和已录媒体。重复请求返回当前收尾进度。
+      parameters:
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: 仅 STOPPED 表示已完成停录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordingStop'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /live-sessions/{session_id}/reconnect:
     post:
       operationId: reconnectLive
@@ -7108,6 +7139,7 @@ components:
           - type: 'null'
         platform_user_id: {type: [string, 'null'], readOnly: true}
         platform_nickname: {type: [string, 'null'], maxLength: 120, readOnly: true, description: 绑定账号的公开昵称}
+        recording_session_id: {type: [string, 'null'], format: uuid, readOnly: true, description: 需要先停录的当前场次}
         douyin_handle: {type: [string, 'null'], readOnly: true, description: 公开抖音号，仅用于展示与搜索}
         web_rid: {type: [string, 'null'], readOnly: true}
         room_binding_state:
@@ -7553,6 +7585,12 @@ components:
         segment_id: {type: [string, 'null'], format: uuid}
         start_ms: {type: integer, minimum: 0}
         end_ms: {type: [integer, 'null'], minimum: 1}
+    RecordingStop:
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state: {type: string, enum: [STOPPING, STOPPED, FAILED]}
     LiveSession:
       type: object
       additionalProperties: false

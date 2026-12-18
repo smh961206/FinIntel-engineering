@@ -60,7 +60,12 @@ class CreatorView(BaseModel):
     revision: int
 
 
+class RecordingStop(BaseModel):
+    state: Literal["STOPPING", "STOPPED", "FAILED"]
+
+
 class AccountView(BaseModel):
+    recording_session_id: UUID | None = None
     id: UUID
     creator_id: UUID
     platform: Platform

@@ -14,9 +14,9 @@ from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
 from finintel.auth.poll_errors import Limited, VerificationStopped
 from finintel.collection.accounts import bump_creator
-from finintel.collection.live_sessions import observe_session
+from finintel.collection.live_sessions import observe_session, reject_old_session
 from finintel.collection.rooms import Observation, bilibili_room, douyin_reflow, douyin_status
-from finintel.db.models import AuditLog, Creator, LiveSession, MonitorCursor, PlatformCredential
+from finintel.db.models import AuditLog, Creator, MonitorCursor, PlatformCredential
 from finintel.db.models import PlatformAccount as Account
 from finintel.db.session import Database
 
@@ -242,13 +242,7 @@ class LivePoll:
                     and self.confirmed.get(a.id) != (row.room_binding_revision, single)
                 ):
                     result, reason = Observation(), "BINDING"
-                elif await db.scalar(
-                    select(LiveSession.id).where(
-                        LiveSession.account_id == row.id,
-                        LiveSession.external_session_key == single,
-                        LiveSession.state.in_(("CLOSED", "INTERRUPTED")),
-                    )
-                ):
+                elif await reject_old_session(db, row, single):
                     # 迟到的旧场不能改写当前 web_rid 或让已结束场次复活。
                     result, reason = Observation(), "ERROR"
             if (

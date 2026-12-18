@@ -1,3 +1,14 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSession } from "../session/SessionProvider";
+import { stopRecording } from "../api/recordingStop";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogTrigger,
+  DialogClose,
+} from "../components/ui/dialog";
 import { useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
@@ -27,6 +38,7 @@ const labels: Record<string, string> = {
   STARTING: "启动中",
   RECORDING: "录制中",
   RECONNECT_WAIT: "等待重连",
+  STOPPING: "封存中",
   STOPPED: "已停止",
   FAILED: "失败",
   PERMISSION_REVIEW: "需核查权限",
@@ -75,6 +87,53 @@ function Failure({ name, retry }: { name: string; retry: () => void }) {
         重试{name}
       </Button>
     </div>
+  );
+}
+
+function StopRecording({ session }: { session: Session }) {
+  const { csrfToken } = useSession();
+  const client = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const stop = useMutation({
+    mutationFn: () => stopRecording(session.id, csrfToken),
+    onSuccess: () => setOpen(false),
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: ["live"] });
+      void client.invalidateQueries({ queryKey: ["creators"] });
+    },
+  });
+  if (
+    session.ended_at ||
+    !["STARTING", "RECORDING", "RECONNECT_WAIT", "STOPPING"].includes(session.recording_state)
+  )
+    return null;
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button className="mt-3" size="compact" disabled={stop.isPending}>
+          {stop.isPending ? "正在封存…" : "停止本场录制"}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-md">
+        <DialogTitle>停止本场录制？</DialogTitle>
+        <DialogDescription>
+          保留已录内容，本场不会自动重新录制。直播监控和作品监控设置不变。
+        </DialogDescription>
+        {stop.isError && (
+          <p role="alert" className="text-sm text-danger">
+            {stop.error.message}
+          </p>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
+          <DialogClose asChild>
+            <Button disabled={stop.isPending}>取消</Button>
+          </DialogClose>
+          <Button variant="danger" disabled={stop.isPending} onClick={() => stop.mutate()}>
+            {stop.isPending ? "正在封存…" : "确认停录"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -154,6 +213,7 @@ function Detail({ id }: { id: string }) {
         <>
           <div className="surface-panel p-4">
             <SessionInfo session={detail.data} monitors={monitors.data} />
+            <StopRecording key={detail.data.id} session={detail.data} />
           </div>
           {detail.data.recording_state === "PERMISSION_REVIEW" && detail.data.recorded_ms === 0 ? (
             <EmptyState

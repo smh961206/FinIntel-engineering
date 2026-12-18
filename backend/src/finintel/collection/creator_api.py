@@ -18,7 +18,6 @@ from finintel.collection.accounts import (
     bump_creator,
     can_edit_room,
     change_live,
-    check_sealed,
     notify_creator,
     profile_id,
 )
@@ -34,8 +33,10 @@ from finintel.collection.creator_models import (
     CreatorWrite,
     LivePlatformWrite,
     Page,
+    RecordingStop,
 )
 from finintel.collection.creator_query import account_views, creator_query
+from finintel.collection.live_control import release_monitor, request_stop
 from finintel.db.models import ApiIdempotency, AuditLog, Creator, PlatformAccount
 from finintel.db.session import Database
 from finintel.runtime.api import Dependency
@@ -84,9 +85,11 @@ async def lock_account(
     return creator, row
 
 
-async def require_sealed(db: AsyncSession, creator_id: UUID) -> None:
+async def release_for_management(
+    db: AsyncSession, creator_id: UUID, account_id: UUID | None = None
+) -> None:
     try:
-        await check_sealed(db, creator_id)
+        await release_monitor(db, creator_id, account_id)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -150,6 +153,20 @@ def build_creator_router(
 ) -> APIRouter:
     router = APIRouter(tags=["creators"], dependencies=[Depends(require_session)])
     writes = [Depends(require_csrf)]
+
+    @router.put(
+        "/live-sessions/{session_id}/recording-stop",
+        dependencies=writes,
+        operation_id="stopLiveRecording",
+    )
+    async def stop_recording(session_id: UUID) -> RecordingStop:
+        async with database.session() as db, db.begin():
+            try:
+                return await request_stop(db, session_id)
+            except LookupError as exc:
+                raise HTTPException(404, str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
 
     async def execute(cmd: Bind | Refresh) -> AccountView:
         if isinstance(cmd, Bind):
@@ -292,7 +309,14 @@ def build_creator_router(
             creator = await lock_creator(db, creator_id)
             check_match(if_match, "creator", (await detail(db, creator_id)).revision)
             if body.active is False and creator.active:
-                await require_sealed(db, creator_id)
+                await release_for_management(db, creator_id)
+                # 重新启用后也不能接纳停用前发出的旧轮询。
+                for account in await db.scalars(
+                    select(PlatformAccount)
+                    .where(PlatformAccount.creator_id == creator_id, PlatformAccount.live_enabled)
+                    .with_for_update()
+                ):
+                    account.room_binding_revision += 1
             if body.active is not None:
                 creator.active = body.active
             if body.name is not None:
@@ -392,7 +416,7 @@ def build_creator_router(
         async with database.session() as db, db.begin():
             creator = await lock_creator(db, creator_id)
             check_match(if_match, "creator", (await detail(db, creator_id)).revision)
-            await require_sealed(db, creator_id)
+            await release_for_management(db, creator_id)
             rows = await db.scalars(
                 select(PlatformAccount)
                 .where(
@@ -412,7 +436,7 @@ def build_creator_router(
     async def unlink_account(account_id: UUID, if_match: Match = None) -> Response:
         async with database.session() as db, db.begin():
             creator, row = await lock_account(db, account_id, if_match)
-            await require_sealed(db, creator.id)
+            await release_for_management(db, creator.id, row.id)
             archive_account(db, row)
             await bump_creator(db, creator.id)
         return Response(status_code=204)

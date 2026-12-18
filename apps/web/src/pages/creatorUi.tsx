@@ -1,3 +1,4 @@
+import { RecordingStopError } from "../api/recordingStop";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { queryKeys } from "../api/queryKeys";
@@ -13,7 +14,10 @@ import { cn } from "../lib/utils";
 
 export function Failure({ error, reload }: { error: unknown; reload?: () => void }) {
   if (!error) return null;
-  const message = isProblemError(error) ? error.message : "暂时无法连接博主服务，请检查连接。";
+  const message =
+    isProblemError(error) || error instanceof RecordingStopError
+      ? error.message
+      : "暂时无法连接博主服务，请检查连接。";
   return (
     <div role="alert" className="flex items-center gap-3 text-sm text-danger">
       {message}

@@ -17,6 +17,10 @@ class PreflightBlocked(RuntimeError):
     """仅包含固定失败码，调用方须放弃本次启动。"""
 
 
+class ManualStop(PreflightBlocked):
+    """停录时只结束进流，完整标签仍交给原进程收尾。"""
+
+
 async def _target(
     database: Database,
     ticket: Ticket,
@@ -47,7 +51,12 @@ async def _target(
             PlatformAccount.platform == "bilibili",
             PlatformAccount.live_enabled.is_(True),
             PlatformAccount.room_binding_state == "VERIFIED",
-            PlatformAccount.room_binding_revision == binding.revision,
+            # 持续进流时作品开关也会递增版本。归属、房间、会话和租约仍逐项校验。
+            *(
+                ()
+                if feeding and ticket.trial and not final
+                else (PlatformAccount.room_binding_revision == binding.revision,)
+            ),
             PlatformAccount.room_id == binding.room_id,
             LiveSession.id == ticket.session_id,
             LiveSession.room_id == binding.room_id,
@@ -75,6 +84,21 @@ async def _target(
         query = query.with_for_update(read=True, skip_locked=True)
     async with database.session() as db:
         account = await db.scalar(query)
+        if (
+            not account
+            and feeding
+            and ticket.trial
+            and await db.scalar(
+                select(RecordingRun.id).where(
+                    RecordingRun.id == ticket.run_id,
+                    RecordingRun.fence == ticket.fence,
+                    RecordingRun.state == "STOPPING",
+                    RecordingRun.ended_at.is_(None),
+                    RecordingRun.process_info.contains({"manual_stop": True}),
+                )
+            )
+        ):
+            raise ManualStop("MANUAL_STOP")
     if not account:
         raise PreflightBlocked("TARGET_STALE")
     return account

@@ -1,4 +1,7 @@
 [
+  {"schema":"RecordingStop","valid":true,"data":{"state":"STOPPING"}},
+  {"schema":"RecordingStop","valid":true,"data":{"state":"STOPPED"}},
+  {"schema":"RecordingStop","valid":false,"data":{"state":"OFFLINE"}},
   {"schema":"AccountReplacement","valid":true,"data":{"platform":"bilibili","profile_url":"https://space.bilibili.com/123"}},
   {"schema":"AccountReplacement","valid":true,"data":{"platform":"douyin","profile_url":"https://www.douyin.com/user/sec-example"}},
   {"schema":"AccountReplacement","valid":false,"data":{"platform":"douyin","profile_url":"https://space.bilibili.com/123"}},

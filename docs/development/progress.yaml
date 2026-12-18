@@ -2073,6 +2073,16 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: passed
+    live_management_p0:
+      status: mock_only
+      scope: M1-01、M1-02，ADR-066。博主停用、归档、直播监控、切换平台、账号归档和换绑按实际录制处理。实时直播会话详情可单独停止本场，保留监控和媒体。无录制的本地跟踪可中断，不生成平台下播事件。
+      evidence: 本机只读核对 11:31:09 首次未开播、11:32:17 仍待确认、11:33:23 自动结束，录制运行数为零。新规则替代原两分钟拦截提示。
+      checks:
+        - bash scripts/test_m101_db.sh 临时 PG17 10 项通过。bash scripts/test_m1_pipeline.sh 首轮负载下滚动恢复时序断言失败，当前基线单独复跑 65 项通过，含合成 FLV、FFmpeg、停录封存与同场重录保护。
+        - apps/web 下 pnpm test --maxWorkers=1 共 121 项通过（并发首轮多项超时）。pnpm build、pnpm api:check、pnpm lint 和改动文件 Prettier 检查通过。
+        - Python 变更范围 Ruff、mypy、scripts/validate_runtime_contracts.py、scripts/validate_openapi_official.py 退出 0。
+      boundaries: 无迁移，回退前核对停录请求和未结束运行。未对真实账号执行停录、删除或换绑。停录确认超时不继续配置写入。下播后延迟执行及撤销为 P1。
+      next: 下一次明确授权的实录中验证人工停止与回放。
     douyin_uid_display_20261218:
       status: mock_only
       scope: UI 7.9、ADR-040。creatorConfig 统一 CreatorDirectory、CreatorPlatform、CreatorManagement 的抖音号与数字 UID 展示顺序。CreatorsPage.test 覆盖列表回退、卡片复制和公开抖音号优先。

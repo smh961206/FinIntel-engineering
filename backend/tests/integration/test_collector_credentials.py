@@ -580,6 +580,7 @@ def test_account_binding() -> None:
             assert profiles.reflows == 2
             from sqlalchemy import select
 
+            from finintel.collection.live_control import release_monitor
             from finintel.db.models import AuditLog, Content, DomainEvent, LiveSession, RecordingRun
             from finintel.live_read import session_query
             from finintel.live_read import sessions as read_sessions
@@ -603,6 +604,10 @@ def test_account_binding() -> None:
                             assert latest.state == "CLOSED"
                         else:
                             assert latest.state == "SUSPECT_END"
+                            if seconds == 119:
+                                await release_monitor(db, creator)
+                                assert latest.state == "INTERRUPTED"
+                                await db.rollback()
 
             async with context.database.session() as db:
                 assert (await monitor_page(db)).items[0].state == "LIVE"
@@ -632,13 +637,24 @@ def test_account_binding() -> None:
                 )
                 assert views[0].recording_state == "NOT_RECORDED"
                 assert views[0].revision == 1
-            with pytest.raises(ValueError, match="封存"):
-                await accounts.select_live(creator, bili)
+            async with context.database.session() as db:
+                await release_monitor(db, creator, bili)
+                assert (await db.scalars(live_rows)).one().state == "ACTIVE"
+            await accounts.select_live(creator, None)
+            async with context.database.session() as db:
+                assert (await db.scalars(live_rows)).one().state == "INTERRUPTED"
+            await accounts.select_live(creator, dy)
+            async with context.database.session() as db:
+                bound = await db.get(PlatformAccount, dy)
+                assert bound
+            await poll.poll(bound)
+            async with context.database.session() as db:
+                assert (await db.scalars(live_rows)).one().state == "ACTIVE"
             # AT-042 新场次必须重新核对主播和长期地址，旧场次的响应不能写回。
             profiles.provider_room_id = 112
             profiles.web_rid = "222"
             await poll.poll(bound)
-            assert profiles.reflows == 3
+            assert profiles.reflows == 4
             await poll.save(bound, Observation("LIVE", "111", "220"), None, None)
             async with context.database.session() as db:
                 updated = await db.get(PlatformAccount, dy)
@@ -1234,9 +1250,26 @@ async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profile
         VALUES (%s,'live','测试','ACTIVE') RETURNING id,creator_id)
         INSERT INTO finintel.live_sessions(content_id,creator_id,account_id,room_id,
             platform_state,state,detected_at,clock_origin_at)
-        SELECT id,creator_id,%s,'222','LIVE','FINALIZING',now(),now() FROM c""",
+        SELECT id,creator_id,%s,'222','LIVE','ACTIVE',now(),now() FROM c""",
             (row["creator_id"], row["id"]),
         )
+        session_row = db.execute(
+            "SELECT id FROM finintel.live_sessions WHERE account_id=%s", (row["id"],)
+        ).fetchone()
+        assert session_row
+        sid = str(session_row[0])
+        db.execute(
+            """INSERT INTO finintel.recording_runs(session_id,run_no,fence,state,started_at)
+                   VALUES (%s,1,1,'RECORDING',now())""",
+            (sid,),
+        )
+    assert (await client.get(url)).json()["items"][0]["recording_session_id"] == str(sid)
+    stop = f"live-sessions/{sid}/recording-stop"
+    assert (await client.put(stop)).status_code == 422
+    assert (await client.put(stop, headers={"X-CSRF-Token": "wrong"})).status_code == 403
+    for _ in range(2):
+        stopped = await client.put(stop, headers=headers)
+        assert stopped.json() == {"state": "STOPPING"}
     assert (await client.post(replace, headers=headers, json=new)).status_code == 409
     assert (await client.delete(target, headers=headers)).status_code == 409
     parent = "creators/" + row["creator_id"]
@@ -1244,8 +1277,10 @@ async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profile
     assert (await client.delete(parent, headers={**headers, "If-Match": tag})).status_code == 409
     with connect("app") as db:
         db.execute(
-            "UPDATE finintel.live_sessions SET state='CLOSED' WHERE account_id=%s", (row["id"],)
+            "UPDATE finintel.recording_runs SET state='STOPPED',ended_at=now() WHERE session_id=%s",
+            (sid,),
         )
+    assert (await client.put(stop, headers=headers)).json() == {"state": "STOPPED"}
     changed = await client.post(replace, headers=headers, json=new)
     assert changed.status_code == 200
     assert changed.json()["id"] != row["id"]

@@ -247,6 +247,13 @@ class PgLeaseStore:
                 or live.platform_state != "LIVE"
             ):
                 raise LeaseConflict("博主或直播场次不可录制")
+            if await db.scalar(
+                select(RecordingRun.id).where(
+                    RecordingRun.session_id == session_id,
+                    RecordingRun.process_info.contains({"manual_stop": True}),
+                )
+            ):
+                raise LeaseConflict("用户已停止本场录制")
             lease = await db.scalar(
                 select(RecordingLease)
                 .where(RecordingLease.creator_id == creator_id)
@@ -378,7 +385,14 @@ class PgLeaseStore:
             info = dict(info)
             videos = info.pop("videos", ())
             run.process_info = {**run.process_info, **info}
-            if terminal == "RECONNECT_WAIT" or (ticket.trial and terminal == "STOPPED"):
+            if (
+                terminal == "FAILED"
+                and run.process_info.get("manual_stop")
+                and not run.process_info.get("pid")
+            ):
+                # 用户取消尚未启动 FFmpeg 的录制，没有媒体需要封存。
+                terminal = "STOPPED"
+            elif terminal == "RECONNECT_WAIT" or (ticket.trial and terminal == "STOPPED"):
                 await register_capture(db, ticket, videos, info.get("gaps", []), now)
                 run.process_info = {
                     k: v
@@ -412,5 +426,5 @@ class PgLeaseStore:
                             "recorded_ms": sum(v.end_ms - v.start_ms for v in videos),
                         },
                     )
-            elif info.get("media_started"):
+            elif info.get("media_started") and not run.process_info.get("manual_stop"):
                 run.state = "RECORDING"

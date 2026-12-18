@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
 from finintel.collection.binding import Bind, Refresh, Replacement, StaleBinding
+from finintel.collection.live_control import release_monitor
 from finintel.collection.rooms import (
     Observation,
     bilibili_room,
@@ -91,7 +92,7 @@ async def replacement_source(
         raise StaleBinding("账号版本冲突")
     if row.external_uid == external:
         raise ValueError("新主页与原账号相同")
-    await check_sealed(db, creator_id)
+    await release_monitor(db, creator_id, row.id, preview=not lock)
     return row
 
 
@@ -351,18 +352,18 @@ async def bump_creator(db: AsyncSession, creator_id: UUID) -> None:
 
 
 async def check_sealed(db: AsyncSession, creator_id: UUID) -> None:
-    if await db.scalar(
-        select(LiveSession.id).where(
+    state = await db.scalar(
+        select(LiveSession.state).where(
             LiveSession.creator_id == creator_id,
             LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
         )
-    ):
+    )
+    if state:
         raise ValueError("请先完成当前直播封存")
 
 
 async def change_live(db: AsyncSession, creator_id: UUID, account_id: UUID | None) -> None:
     """持有博主行锁时执行，账号归属校验先于旧平台停用。"""
-    await check_sealed(db, creator_id)
     row = None
     if account_id is not None:
         row = await db.scalar(
@@ -378,6 +379,7 @@ async def change_live(db: AsyncSession, creator_id: UUID, account_id: UUID | Non
             raise LookupError("账号不属于当前博主")
         if row.live_enabled:
             return
+    await release_monitor(db, creator_id)
     await db.execute(
         update(PlatformAccount)
         .where(PlatformAccount.creator_id == creator_id, PlatformAccount.live_enabled)

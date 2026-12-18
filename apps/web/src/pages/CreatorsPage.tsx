@@ -1,3 +1,4 @@
+import { stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Power, Layers3, CircleHelp } from "lucide-react";
 import { useEffect, useId, useState } from "react";
@@ -120,6 +121,11 @@ function Profile({ id }: { id: string }) {
     card?.focus({ preventScroll: true });
     card?.scrollIntoView({ block: "nearest" });
   }, [selected]);
+  const [switchTarget, setSwitchTarget] = useState<{
+    creator: Creator;
+    account: Account;
+    session: string;
+  } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [draft, setDraft] = useState<{ base: Creator; name: string } | null>(null);
   const change = useMutation({
@@ -127,6 +133,7 @@ function Profile({ id }: { id: string }) {
     onSuccess: async () => {
       setDraft(null);
       await client.invalidateQueries({ queryKey: root });
+      void client.invalidateQueries({ queryKey: ["live"] });
     },
   });
   const reload = () => {
@@ -142,6 +149,7 @@ function Profile({ id }: { id: string }) {
       </div>
     );
   const { creator, accounts } = detail.data;
+  const recording = accounts.find((row) => row.recording_session_id)?.recording_session_id;
   const canManage = connected && creator.active;
   const name = draft?.name ?? creator.name;
   const locked = change.isPending || detail.isError;
@@ -228,6 +236,7 @@ function Profile({ id }: { id: string }) {
                 <DialogTitle>{creator.active ? "停用" : "启用"}博主？</DialogTitle>
                 <DialogDescription className="break-all">
                   「{creator.name}」
+                  {creator.active && recording && "将先停止本场录制并保存已录内容。"}
                   {creator.active
                     ? "停用后会保留账号、监控设置和历史记录，可随时重新启用。"
                     : "启用后可继续绑定和管理平台账号。"}
@@ -241,17 +250,18 @@ function Profile({ id }: { id: string }) {
                     disabled={disabled}
                     onClick={() => {
                       setConfirming(false);
-                      change.mutate(() =>
-                        editCreator(creator, csrfToken, { active: !creator.active }),
-                      );
+                      change.mutate(async () => {
+                        if (creator.active && recording) await stopRecording(recording, csrfToken);
+                        return editCreator(creator, csrfToken, { active: !creator.active });
+                      });
                     }}
                   >
-                    {creator.active ? "确认停用" : "确认启用"}
+                    {creator.active ? (recording ? "停止录制并停用" : "确认停用") : "确认启用"}
                   </Button>
                 </div>
               </DialogContent>
             </Dialog>
-            <ManagementAction creator={creator} disabled={disabled} />
+            <ManagementAction creator={creator} recording={recording} disabled={disabled} />
           </>
         }
       >
@@ -263,6 +273,42 @@ function Profile({ id }: { id: string }) {
         </span>
         {accounts.length} 个平台账号
       </DetailPageHeader>
+      <Dialog
+        open={!!switchTarget}
+        onOpenChange={(open) => {
+          if (!open) setSwitchTarget(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogTitle>
+            {switchTarget?.account.live_enabled ? "关闭直播监控？" : "切换直播平台？"}
+          </DialogTitle>
+          <DialogDescription>
+            将停止本场录制并保留已录内容。确认停录后再更新监控设置。
+          </DialogDescription>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <DialogClose asChild>
+              <Button>取消</Button>
+            </DialogClose>
+            <Button
+              variant="danger"
+              disabled={disabled}
+              onClick={() => {
+                if (!switchTarget) return;
+                const { session, account, creator: owner } = switchTarget;
+                setSwitchTarget(null);
+                change.mutate(async () => {
+                  await stopRecording(session, csrfToken);
+                  return selectLive(owner, csrfToken, account.live_enabled ? null : account.id);
+                });
+              }}
+            >
+              {switchTarget?.account.live_enabled ? "停止录制并关闭" : "停止录制并切换"}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      {change.isPending && recording && <p role="status">正在处理，请等待操作完成。</p>}
       <Failure error={detail.error} reload={reload} />
       <Failure error={change.error} reload={reload} />
       <section className="space-y-3">
@@ -334,9 +380,11 @@ function Profile({ id }: { id: string }) {
                   className="inline-flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-md px-2 hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50"
                   disabled={disabled || (!creator.active && !account.live_enabled)}
                   onClick={() =>
-                    change.mutate(() =>
-                      selectLive(creator, csrfToken, account.live_enabled ? null : account.id),
-                    )
+                    recording
+                      ? setSwitchTarget({ creator, account, session: recording })
+                      : change.mutate(() =>
+                          selectLive(creator, csrfToken, account.live_enabled ? null : account.id),
+                        )
                   }
                 >
                   <SwitchTrack checked={account.live_enabled} />

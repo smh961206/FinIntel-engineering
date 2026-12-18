@@ -388,3 +388,29 @@ it("未生成录制会话时也显示已启用账号的直播状态", async () =
   expect(screen.queryByRole("tooltip")).toBeNull();
   expect(screen.queryByText("未开播")).not.toBeInTheDocument();
 });
+
+it("停止本场录制只针对确认的会话，保留监控设置", async () => {
+  const user = userEvent.setup();
+  let calls = 0;
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({ ...session, recording_state: calls ? "STOPPED" : "RECORDING" }),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(content + "/transcript", () =>
+      HttpResponse.json({ items: [first], next_cursor: null }),
+    ),
+    http.put(directory + "/" + session.id + "/recording-stop", () => {
+      calls++;
+      return HttpResponse.json({ state: "STOPPED" });
+    }),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "停止本场录制" }));
+  expect(calls).toBe(0);
+  await user.click(screen.getByRole("button", { name: "确认停录" }));
+  expect(await screen.findByText(/录制 已停止/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "停止本场录制" })).toBeNull();
+  expect(calls).toBe(1);
+});

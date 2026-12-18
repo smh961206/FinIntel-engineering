@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.collection.rooms import Observation
 from finintel.db.base import JsonObject
 from finintel.db.models import (
+    AuditLog,
     Content,
     Creator,
     LiveSession,
@@ -25,7 +26,9 @@ from finintel.runtime.models import EventTopic
 NOT_RECORDED = "NOT_RECORDED"
 
 
-async def _transition(db: AsyncSession, live: LiveSession, at: datetime) -> None:
+async def notify_session(
+    db: AsyncSession, live: LiveSession, at: datetime, *, control: bool = False
+) -> None:
     key = str(live.id)
     version = await db.get(ResourceRevision, ("live_session", key))
     if version is None:
@@ -33,7 +36,9 @@ async def _transition(db: AsyncSession, live: LiveSession, at: datetime) -> None
     else:
         version.revision += 1
         version.updated_at = at
-    if live.state == "CLOSED":
+    if control:
+        topic = EventTopic.LIVE_RECORDING_UPDATED
+    elif live.state == "CLOSED":
         topic = EventTopic.LIVE_ENDED
     elif version is None:
         topic = EventTopic.LIVE_STARTED
@@ -67,6 +72,35 @@ async def _transition(db: AsyncSession, live: LiveSession, at: datetime) -> None
             "session_state": live.state,
             "recorded_ms": duration or 0,
         },
+    )
+
+
+async def reject_old_session(db: AsyncSession, account: PlatformAccount, key: str) -> bool:
+    """仅允许恢复最后一次由用户中断的同一抖音场次。调用方持有博主锁。"""
+    prior = await db.scalar(
+        select(LiveSession).where(
+            LiveSession.account_id == account.id, LiveSession.external_session_key == key
+        )
+    )
+    if not prior or prior.state not in ("CLOSED", "INTERRUPTED"):
+        return False
+    if prior.state == "CLOSED":
+        return True
+    newer = await db.scalar(
+        select(LiveSession.id).where(
+            LiveSession.creator_id == account.creator_id,
+            LiveSession.id != prior.id,
+            (LiveSession.detected_at >= prior.detected_at)
+            | LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
+        )
+    )
+    return bool(
+        newer
+        or not await db.scalar(
+            select(AuditLog.id).where(
+                AuditLog.operation == "live.monitor_interrupted", AuditLog.object_id == prior.id
+            )
+        )
     )
 
 
@@ -141,7 +175,7 @@ async def observe_session(
             live.state = "CLOSED"
             live.platform_state = "UNKNOWN"
             live.ended_at = now
-            await _transition(db, live, now)
+            await notify_session(db, live, now)
         else:
             observed = state.observe(result.status, now, matched_session=live.id)
             if (live.platform_state, live.state) != (observed.status, observed.state):
@@ -150,7 +184,7 @@ async def observe_session(
                 if observed.state == "FINALIZING":
                     live.state = "CLOSED"
                     live.ended_at = now
-                await _transition(db, live, now)
+                await notify_session(db, live, now)
             if live.state == "CLOSED":
                 return {}
             return {
@@ -162,6 +196,29 @@ async def observe_session(
 
     if result.status != "LIVE" or not room or account.room_binding_state != "VERIFIED":
         return {}
+    if single:
+        # 写入前已在同一博主锁下通过 reject_old_session，不能新建相同平台场次。
+        previous_live = await db.scalar(
+            select(LiveSession)
+            .where(
+                LiveSession.account_id == account.id,
+                LiveSession.external_session_key == single,
+                LiveSession.state == "INTERRUPTED",
+            )
+            .with_for_update()
+        )
+        if previous_live:
+            previous_live.state = "ACTIVE"
+            previous_live.platform_state = "LIVE"
+            previous_live.ended_at = None
+            previous_live.room_id = room
+            db.add(
+                AuditLog(
+                    actor="collector", operation="live.monitor_resumed", object_id=previous_live.id
+                )
+            )
+            await notify_session(db, previous_live, now, control=True)
+            return {"session_id": str(previous_live.id)}
     content = Content(
         id=uuid4(), creator_id=owner.id, kind="live", state="active", title=f"{owner.name}的直播"
     )
@@ -180,5 +237,5 @@ async def observe_session(
         clock_origin_at=now,
     )
     db.add(live)
-    await _transition(db, live, now)
+    await notify_session(db, live, now)
     return {"session_id": str(live.id)}

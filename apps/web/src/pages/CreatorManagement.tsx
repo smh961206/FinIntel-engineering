@@ -1,3 +1,4 @@
+import { stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -26,10 +27,20 @@ import { useSession } from "../session/SessionProvider";
 import { accountIdentifier, platform, root, validProfileUrl } from "./creatorConfig";
 import { Failure } from "./creatorUi";
 
-type Target = { creator: Creator; account?: Account | undefined };
+type Target = {
+  recording?: string | null | undefined;
+  creator: Creator;
+  account?: Account | undefined;
+};
 type Props = Target & { disabled: boolean; replace?: boolean };
 
-export function ManagementAction({ creator, account, disabled, replace = false }: Props) {
+export function ManagementAction({
+  creator,
+  account,
+  disabled,
+  recording = account?.recording_session_id,
+  replace = false,
+}: Props) {
   const [target, setTarget] = useState<Target | null>(null);
   const [url, setUrl] = useState("");
   const [key, setKey] = useState(newIdempotencyKey);
@@ -54,6 +65,7 @@ export function ManagementAction({ creator, account, disabled, replace = false }
     url.trim().replace(/\/$/, "") !== old.profile_url.replace(/\/$/, "");
   const change = useMutation({
     mutationFn: async (snapshot: Target) => {
+      if (snapshot.recording) await stopRecording(snapshot.recording, csrfToken);
       if (!snapshot.account) await archiveCreator(snapshot.creator, csrfToken);
       else if (replace) await replaceAccount(snapshot.account, csrfToken, key, url.trim());
       else await unlinkAccount(snapshot.account, csrfToken);
@@ -64,7 +76,7 @@ export function ManagementAction({ creator, account, disabled, replace = false }
         void navigate("/creators", { replace: true });
         client.removeQueries({ queryKey: [...root, "detail", snapshot.creator.id] });
       }
-      void client.invalidateQueries({ queryKey: ["live", "monitors"] });
+      void client.invalidateQueries({ queryKey: ["live"] });
       void client.invalidateQueries({ queryKey: queryKeys.snapshot });
       void client.invalidateQueries({ queryKey: root });
     },
@@ -77,7 +89,7 @@ export function ManagementAction({ creator, account, disabled, replace = false }
       onOpenChange={(open) => {
         if (pending) return;
         change.reset();
-        setTarget(open ? { creator, account } : null);
+        setTarget(open ? { creator, account, recording } : null);
         setUrl("");
         setKey(newIdempotencyKey());
       }}
@@ -121,7 +133,10 @@ export function ManagementAction({ creator, account, disabled, replace = false }
             : old
               ? "仅解除该平台的绑定并停止对应监控，保留历史记录和其他平台账号。"
               : "将归档博主及全部平台账号，停止所有相关监控并保留历史记录。"}
-          未封存的直播会阻止此操作。
+          {target?.recording &&
+            (replace
+              ? "将先停止并保存本场录制，再核验新主页。核验失败也不会自动恢复录制。"
+              : "将先停止本场录制并保存已录内容。")}
         </DialogDescription>
         {replace &&
           old &&
@@ -179,7 +194,19 @@ export function ManagementAction({ creator, account, disabled, replace = false }
               if (target) change.mutate(target);
             }}
           >
-            {pending ? (replace ? "核验中…" : "删除中…") : replace ? "核验并更换" : "确认删除"}
+            {target?.recording
+              ? pending
+                ? "处理中…"
+                : replace
+                  ? "停录并核验换绑"
+                  : "停止录制并删除"
+              : pending
+                ? replace
+                  ? "核验中…"
+                  : "删除中…"
+                : replace
+                  ? "核验并更换"
+                  : "确认删除"}
           </Button>
         </div>
       </DialogContent>
