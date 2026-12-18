@@ -1733,6 +1733,18 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    interrupted_history_delete:
+      status: mock_only
+      scope: ADR-070，已停止跟踪与已结束的直播共用删除检查。中断标记仅在本次中断生效，恢复跟踪后可见。实时快照排除中断场次，详情无阻塞时停止轮询。
+      evidence: [backend/src/finintel/history.py, backend/src/finintel/runtime/snapshot.py, backend/tests/integration/test_live_pipeline.py, apps/web/src/api/live.ts, apps/web/src/pages/LivePage.test.tsx]
+      checks: >-
+        隔离快照 PYTEST_ADDOPTS='-k test_delete_history' bash scripts/test_m1_pipeline.sh 临时 PG17 通过 2 项，另 78 项未选，模拟接回和再次中断。
+        apps/web 下 pnpm exec vitest run src/pages/LivePage.test.tsx src/components/DeleteRecord.test.tsx src/sse/events.test.ts --maxWorkers=1 通过 33 项。
+        pnpm build、专项 Ruff、mypy、ESLint 退出 0。
+      deployment: >-
+        本机 live-history-YGcaAs。首次 Compose 缺少目录参数退出 1，原 API 健康，复核原配置哈希后仅更新 API 和静态资源成功。
+        API 两个文件、/live 和入口 JS 与发布快照一致，session 200，API、Web、采集健康。期间采集容器启动时间有变化，本次只重建 API。
+      limits: 未删除真实记录，未做真实平台接回验证。无需迁移。回滚入口 data/releases/live-history-YGcaAs/previous.html，上一 API 为 c689df6，旧版将接回后的删除标记视为永久隐藏，回退前需核查。
     history_delete_checks:
       status: mock_only
       scope: ADR-070，详情和删除共用前置检查。任务核对执行尝试、下游依赖、重跑、待重试与未结费用。直播核对活动录制、未过期租约和关联处理任务。禁用时支持悬停、聚焦和点按查看原因。

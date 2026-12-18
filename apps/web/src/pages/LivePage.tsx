@@ -15,7 +15,14 @@ import { useLiveMonitors } from "./useLiveMonitors";
 import { useSseCoordinator } from "../sse/SseCoordinator";
 import { Link, useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
-import { getLive, getPlayback, getTimeline, getTranscript, listLive } from "../api/live";
+import {
+  getLive,
+  getPlayback,
+  getTimeline,
+  getTranscript,
+  listLive,
+  liveDetailInterval,
+} from "../api/live";
 import { isProblemError } from "../api/client";
 import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
@@ -211,12 +218,9 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
     queryKey: ["live", "detail", id],
     queryFn: ({ signal }) => getLive(id, signal),
     refetchInterval: ({ state }) =>
-      state.data?.session_state === "CLOSED" ||
-      (isProblemError(state.error) && state.error.status === 404)
+      isProblemError(state.error) && state.error.status === 404
         ? false
-        : state.data?.recording_state === "RECORDING"
-          ? 5000
-          : 30000,
+        : liveDetailInterval(state.data),
   });
   if (isProblemError(detail.error) && detail.error.status === 404)
     return <DetailNotFound backTo="/live" />;
@@ -245,7 +249,7 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
                 revision={session.revision}
                 disabled={detail.isError}
                 blocker={
-                  session.session_state !== "CLOSED"
+                  session.session_state !== "CLOSED" && session.session_state !== "INTERRUPTED"
                     ? "本场直播尚未结束，请在直播结束后再删除。"
                     : session.delete_blocker
                 }

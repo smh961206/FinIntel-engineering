@@ -410,11 +410,12 @@ async def _rolling(root: Path, source: bytes) -> None:
         await database.dispose()
 
 
-def test_delete_history() -> None:
-    asyncio.run(_delete_history())
+@pytest.mark.parametrize("session_state", ["CLOSED", "INTERRUPTED"])
+def test_delete_history(session_state: str) -> None:
+    asyncio.run(_delete_history(session_state))
 
 
-async def _delete_history() -> None:
+async def _delete_history(session_state: str) -> None:
     from finintel.runtime.api import build_task_router
     from finintel.runtime.service import TaskRuntime
 
@@ -447,7 +448,7 @@ async def _delete_history() -> None:
                     else:
                         live = await db.get(LiveSession, sid)
                         assert live
-                        live.state = "CLOSED"
+                        live.state = session_state
                         live.ended_at = datetime.now(UTC)
                 assert (await client.delete(url, headers={"If-Match": "stale"})).status_code == 412
                 assert (await client.get(url)).json()["delete_blocker"] is None
@@ -533,11 +534,37 @@ async def _delete_history() -> None:
                         assert asr
                         asr.state = "SUCCESS"
                 assert (await client.get(url)).json()["delete_blocker"] is None
+                if kind == "live":
+                    from finintel.runtime.snapshot import SnapshotService
+
+                    snapshots = SnapshotService(database)
+                    assert str(sid) not in [
+                        s["id"] for s in (await snapshots.build()).live_sessions
+                    ]
                 for _ in range(2):
                     assert (await client.delete(url, headers=headers)).status_code == 204
                 assert str(sid) not in [r["id"] for r in (await client.get(path)).json()["items"]]
                 if kind == "live":
                     assert (await client.get(url)).status_code == 404
+                    if session_state == "INTERRUPTED":
+                        async with database.session_factory.begin() as db:
+                            resumed = await db.get(LiveSession, sid)
+                            assert resumed
+                            resumed.state = "ACTIVE"
+                            resumed.ended_at = None
+                        assert str(sid) in [
+                            s["id"] for s in (await snapshots.build()).live_sessions
+                        ]
+                        assert (await client.get(url)).status_code == 200
+                        assert (await client.delete(url, headers=headers)).status_code == 409
+                        async with database.session_factory.begin() as db:
+                            resumed = await db.get(LiveSession, sid)
+                            assert resumed
+                            resumed.state = "INTERRUPTED"
+                            resumed.ended_at = datetime.now(UTC)
+                        assert (await client.get(url)).status_code == 200
+                        assert (await client.delete(url, headers=headers)).status_code == 204
+                        assert (await client.get(url)).status_code == 404
                 else:
                     from finintel.runtime.errors import TaskNotFound
 

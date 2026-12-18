@@ -1,4 +1,4 @@
-import { api } from "./client";
+import { api, type ApiSchemas } from "./client";
 
 function required<T>(data: T | undefined) {
   if (data == null) throw new Error("直播接口未返回数据");
@@ -90,4 +90,10 @@ export async function getPlayback(session_id: string, signal: AbortSignal) {
     throw new Error("直播时间范围无效");
   }
   return playback;
+}
+
+export function liveDetailInterval(session?: ApiSchemas["LiveSession"]) {
+  if (session?.session_state === "CLOSED") return false;
+  if (session?.session_state === "INTERRUPTED" && session.delete_blocker === null) return false;
+  return session?.recording_state === "RECORDING" ? 5000 : 30000;
 }

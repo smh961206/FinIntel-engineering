@@ -17,7 +17,7 @@ const labels: Record<string, string> = {
   SUSPECT_END: "等待下播确认",
   CLOSED: "已结束",
   FINALIZING: "收尾中",
-  INTERRUPTED: "中断",
+  INTERRUPTED: "已停止跟踪",
   STARTING: "启动中",
   RECORDING: "录制中",
   RECONNECT_WAIT: "等待重连",
@@ -111,7 +111,10 @@ export function SessionIdentity({
           {s.started_at ? "开播" : "发现"} {formatBeijingTime(time)}
         </time>
         {detail && s.ended_at && (
-          <time dateTime={s.ended_at}>结束 {formatBeijingTime(s.ended_at)}</time>
+          <time dateTime={s.ended_at}>
+            {s.session_state === "INTERRUPTED" ? "停止跟踪" : "结束"}{" "}
+            {formatBeijingTime(s.ended_at)}
+          </time>
         )}
       </div>
     </div>

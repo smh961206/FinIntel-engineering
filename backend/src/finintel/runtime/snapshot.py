@@ -94,7 +94,8 @@ class SnapshotService:
                 live_sessions=[
                     item.model_dump(mode="json")
                     for item in await sessions(
-                        session, session_query().where(LiveSession.state != "CLOSED")
+                        session,
+                        session_query().where(LiveSession.state.not_in(("CLOSED", "INTERRUPTED"))),
                     )
                 ],
                 active_tasks=[

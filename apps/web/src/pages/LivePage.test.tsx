@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 
+import { liveDetailInterval } from "../api/live";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import { BrowserEventSource } from "../test/setup";
@@ -786,4 +787,47 @@ it("已结束场次省略延迟，未知 AI 状态显示占位符", async () => 
   const summary = within(await screen.findByRole("region", { name: "直播会话" }));
   expect(summary.queryByText("延迟")).toBeNull();
   expect(summary.getByText("AI 处理").nextElementSibling).toHaveTextContent("—");
+});
+
+it.each([null, "录制租约仍有效"])(
+  "已停止跟踪的场次按服务端限制决定是否允许删除（%s）",
+  async (blocker) => {
+    server.use(
+      http.get(directory + "/" + session.id, () =>
+        HttpResponse.json({
+          ...session,
+          session_state: "INTERRUPTED",
+          ended_at: session.detected_at,
+          recording_state: "STOPPED",
+          delete_blocker: blocker,
+        }),
+      ),
+    );
+    window.history.replaceState({}, "", "/live/" + session.id);
+    render(<App />);
+    expect(await screen.findByText("已停止跟踪")).toBeVisible();
+    expect(screen.getByText(/^停止跟踪 /)).toBeVisible();
+    const button = screen.getByRole("button", { name: "删除直播记录" });
+    if (blocker) {
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      fireEvent.mouseEnter(button);
+      expect(screen.getByRole("tooltip")).toHaveTextContent(blocker);
+    } else {
+      await userEvent.click(button);
+      expect(await screen.findByRole("dialog")).toHaveTextContent("确认删除");
+    }
+  },
+);
+
+it("已停止跟踪且无待处理事项时停止轮询，封存或任务未完成时继续刷新", () => {
+  const stopped = {
+    ...session,
+    session_state: "INTERRUPTED",
+    recording_state: "STOPPED",
+    ai_state: "UNKNOWN",
+  };
+  expect(liveDetailInterval({ ...stopped, delete_blocker: null })).toBe(false);
+  expect(liveDetailInterval({ ...stopped, delete_blocker: "转写未完成" })).toBe(30000);
+  expect(liveDetailInterval(stopped)).toBe(30000);
+  expect(liveDetailInterval({ ...session, recording_state: "RECORDING" })).toBe(5000);
 });

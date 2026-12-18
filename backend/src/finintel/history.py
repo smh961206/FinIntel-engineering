@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import Select, Text, cast, func, literal, select, union_all
+from sqlalchemy import DateTime, Select, Text, cast, func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
@@ -36,7 +36,18 @@ def _prefix(kind: Kind) -> str:
 
 def visible(kind: Kind, identifier: InstrumentedAttribute[UUID]) -> ColumnElement[bool]:
     key = literal(_prefix(kind)) + cast(identifier, Text)
-    return ~select(Setting.id).where(Setting.key == key).exists()
+    marker = select(Setting.id).where(Setting.key == key)
+    if kind == "live":
+        # 中断场次可被接回。只隐藏同一次中断，不影响旧版永久删除标记。
+        stamp = Setting.value["interrupted_at"].astext
+        marker = marker.where(
+            stamp.is_(None)
+            | (
+                (LiveSession.state == "INTERRUPTED")
+                & (LiveSession.ended_at == cast(stamp, DateTime(timezone=True)))
+            )
+        )
+    return ~marker.exists()
 
 
 def task_tree(roots: Select[UUID]) -> CTE:
@@ -98,7 +109,7 @@ async def task_delete_blocker(db: AsyncSession, task: Task) -> str | None:
 async def live_delete_blocker(
     db: AsyncSession, session_id: UUID, content_id: UUID, state: str
 ) -> str | None:
-    if state != "CLOSED":
+    if state not in ("CLOSED", "INTERRUPTED"):
         return "本场直播尚未结束，请在直播结束后再删除。"
     if await db.scalar(
         select(RecordingRun.id)
@@ -143,7 +154,15 @@ async def delete_record(database: Database, kind: Kind, identifier: UUID, match:
             )
             revision = version.revision if version else 0
             record = live
-        if await db.scalar(select(Setting.id).where(Setting.key == key)):
+        marker = await db.scalar(select(Setting).where(Setting.key == key))
+        if marker is not None and (
+            kind == "task"
+            or not await db.scalar(
+                select(LiveSession.id).where(
+                    LiveSession.id == identifier, visible("live", LiveSession.id)
+                )
+            )
+        ):
             return
         if match != f'"{kind}-revision-{revision}"':
             raise HTTPException(412, "记录已变化，请重新查看后确认")
@@ -154,7 +173,16 @@ async def delete_record(database: Database, kind: Kind, identifier: UUID, match:
         )
         if blocker:
             raise HTTPException(409, blocker)
-        db.add(Setting(key=key, value={"revision": revision}))
+        value: dict[str, str | int] = {"revision": revision}
+        if isinstance(record, LiveSession) and record.state == "INTERRUPTED":
+            if record.ended_at is None:
+                raise HTTPException(409, "缺少停止跟踪时间，请核查场次状态。")
+            value["interrupted_at"] = record.ended_at.isoformat()
+        if marker is None:
+            db.add(Setting(key=key, value=value))
+        else:
+            marker.value = value
+            marker.updated_at = func.clock_timestamp()
         db.add(
             AuditLog(
                 actor="local",
