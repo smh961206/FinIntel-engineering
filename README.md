@@ -34,8 +34,22 @@ make security-gate   # 使用当前完整扫描结果与策略
 make release-check   # 构建、冒烟、完整扫描和最终门禁
 ```
 `make check` 运行 Ruff、mypy strict、pytest、ESLint、Prettier、TypeScript、Vitest、
-Python 构建、Vite 构建和三组离线契约检查。`make test-db` 另行执行真实 PostgreSQL 17
+Python 构建、Vite 构建、OpenAPI、AI、运行时契约和设计检查。`make test-db` 另行执行真实 PostgreSQL 17
 迁移、权限和数据库专项测试；两者不可互相替代。
+
+若本机部署目录含 `secrets/` 或 `.env`，设计检查会拒绝该目录。保留本机文件，在独立目录检查 Git 已跟踪文件的工作区版本，避免 Vite 构建覆盖运行中的页面。以下命令使用已安装的前端依赖和本地 uv 缓存，不包含未跟踪的新文件。
+
+```bash
+(
+  set -euo pipefail
+  test -z "$(git ls-files -- .env secrets)"
+  snapshot=$(mktemp -d)
+  git ls-files -z | tar -cf - --null -T - | tar -xf - -C "$snapshot"
+  ln -s "$PWD/apps/web/node_modules" "$snapshot/apps/web/node_modules"
+  cd "$snapshot"
+  UV_OFFLINE=1 npm_config_offline=true make check
+)
+```
 
 另见 [契约批准状态](docs/development/contract-status.md) 与 [安全部署验收](docs/development/security-deployment-acceptance.md)。
 

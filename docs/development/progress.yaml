@@ -2067,6 +2067,13 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: in_progress
+    offline_regression_20261218:
+      status: mock_only
+      scope: AT-018 授权界面回归。MSW 区分具体扫码会话和全局 verification 空闲响应，修复 4 项弹窗失败。补齐 ADR-060、061 状态与索引。保留设计检查的密钥目录限制。
+      checks:
+        - README 独立源码快照内 UV_OFFLINE=1 npm_config_offline=true make check 退出 0。前端 109 项、后端 360 项通过，98 项集成跳过。类型、格式、构建、契约、61 份 ADR 与 55 项任务依赖检查通过。
+        - apps/web 下 node_modules/.bin/vitest run AuthorizationActions --sequence.shuffle.tests --sequence.seed=20261218 退出 0，11 项通过。node build-handoff.mjs 退出 0。
+      remaining: 未运行临时 PG17 集成、真实扫码或平台验收。无数据库迁移或部署，回滚仅涉及测试、构建检查配置及文档。下一步可离线验证业务验证与扫码并发时的弹窗互斥。
     account_duplicate_hint:
       status: mock_only
       scope: M1-01 ADR-061。collection/creator_api.py 绑定和换绑时检查当前归属，409 指出同一博主或已有归属，跳过归档，保留幂等重放及并发唯一约束。测试见 tests/integration/test_collector_credentials.py。

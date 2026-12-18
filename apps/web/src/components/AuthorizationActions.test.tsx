@@ -37,7 +37,7 @@ it("抖音二维码轮换时释放旧图，撤图后不保留最后一帧", asyn
       cancel(request.headers.get("X-Handoff-Lease"));
       return HttpResponse.json({ ok: true });
     }),
-    http.get("*/api/v1/auth-sessions/:id", () => HttpResponse.json(session)),
+    http.get(`*/api/v1/auth-sessions/${session.id}`, () => HttpResponse.json(session)),
     http.get("*/api/v1/auth-sessions/:id/qr", () => {
       requests++;
       if (requests >= 3) return HttpResponse.json({ code: "NOT_FOUND" }, { status: 404 });
@@ -99,7 +99,7 @@ it.each([
       starts++;
       return HttpResponse.json(session);
     }),
-    http.get("*/api/v1/auth-sessions/:id", () =>
+    http.get(`*/api/v1/auth-sessions/${session.id}`, () =>
       HttpResponse.json({ ...session, state: "failed", failure_code: code }),
     ),
     http.get("*/api/v1/auth-sessions/:id/qr", () => {
@@ -150,7 +150,7 @@ it.each(["失焦", "Escape", "取消扫码", "等待验证结果"])(
         lease = request.headers.get("x-handoff-lease");
         return HttpResponse.json(session);
       }),
-      http.get("*/api/v1/auth-sessions/:id", ({ request }) => {
+      http.get(`*/api/v1/auth-sessions/${session.id}`, ({ request }) => {
         verify(request);
         return HttpResponse.json(session);
       }),

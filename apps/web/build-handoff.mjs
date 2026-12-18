@@ -1,4 +1,5 @@
 // 仅供回环演练，构建产物通过管道交给临时服务。
+import process from "node:process";
 import { build } from "vite";
 const result = await build({
   logLevel: "silent",

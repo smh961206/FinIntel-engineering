@@ -14,11 +14,11 @@ lint:
 	pnpm --dir apps/web run format:check
 
 typecheck:
-	cd backend && uv run --frozen mypy src tests
+	cd backend && uv run --frozen --extra browser mypy src tests
 	pnpm --dir apps/web run typecheck
 
 test:
-	cd backend && uv run --frozen pytest
+	cd backend && uv run --frozen --extra browser pytest
 	pnpm --dir apps/web run test
 
 test-db:
