@@ -4014,7 +4014,17 @@ tasks:
         uv run --project backend --offline --isolated --frozen --extra browser python -u apps/web/scripts/test_live_lookup.py
         及脚本 Ruff 检查与格式检查均退出 0。沙箱 Chrome 使用拦截响应及合成 MP4，320、390、768、1120、1440 宽度下
         验证空稿、键盘切换、时长不折行、展开明细保留视频节点、选择缺口后准确停播及聚焦进度条。另回归跨片续播、手动恢复、跨页定位和快照重建。
-      limits: 未部署，不连接线上或本机录制服务，未验收真实直播或真机。未改接口、数据库和录制逻辑，回滚只需回退前端。后续可继续离线验证 SSE 断线时新增缺口的展示。
+      deployment: >-
+        2026-12-18 本机 8080 发布 16cf6d9。独立导出暂存树 9bd9869b95458e47011d7254cc0d6cbf87e1b2ed，与提交树一致。
+        在快照 apps/web 下 pnpm build、pnpm lint、pnpm test --maxWorkers=1 均退出 0，169 项通过。
+        保留旧资源并原子切换入口，/live、index-DkH4drJB.js、index-vuJxJUy8.css、hls-CYX9ichZ.js 均返回 200 且与快照构建逐字节一致。
+        /healthz 返回 200，发布前后七个容器均健康，容器 ID、启动时间及重启次数不变。
+      deployed_checks: >-
+        临时目录 /private/tmp/finintel-m104-deploy.ybi5IW 下 check_release.py after、apps/web/scripts/check_release_ui.py 退出 0。
+        Chrome 从 8080 加载已部署页面和静态资源，业务响应由本地拦截，使用合成录像复验五档宽度的空稿、页签、时长与缺口定位，
+        另验证跨片、断流恢复、文字定位、跨页查找、快照重建和迟到响应。
+      rollback: 保留旧资源，可将 /private/tmp/finintel-m104-deploy.ybi5IW/previous-index.html 原子恢复到 apps/web/dist/index.html。无数据库迁移。
+      limits: 未连接真实平台，未验收真实直播或真机。未改接口和录制逻辑。后续可继续离线验证 SSE 断线时新增缺口的展示。
     workbench_release_2d84a86:
       deployment: 2026-12-18 本机 8080 仅原子替换前端入口。/live、index-BcTVLLmY.js、hls-CYX9ichZ.js 和 index-BrmaOH7M.css 均返回 200 且与构建逐字节一致。七个主服务健康。
       checks: >-
