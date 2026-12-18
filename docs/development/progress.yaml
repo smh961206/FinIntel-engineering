@@ -2082,6 +2082,9 @@ tasks:
         - apps/web 下 pnpm test --maxWorkers=1 共 121 项通过（并发首轮多项超时）。pnpm build、pnpm api:check、pnpm lint 和改动文件 Prettier 检查通过。
         - Python 变更范围 Ruff、mypy、scripts/validate_runtime_contracts.py、scripts/validate_openapi_official.py 退出 0。
       boundaries: 无迁移，回退前核对停录请求和未结束运行。未对真实账号执行停录、删除或换绑。停录确认超时不继续配置写入。下播后延迟执行及撤销为 P1。
+      deployment: 本机 finintel-demo 的 API、Collector 挂载 data/releases/af3429d/backend/src，8080 加载 index-Co3lfp2w.js。更新前无录制运行，更新后七服务健康。curl 核对脚本与构建一致，健康接口 200。
+      smoke: node /private/tmp/manage-p0.lyqsvS/check.cjs 退出 0。Chrome 加载已部署页面，模拟 API，320、390、768、1440 宽度无横向溢出。先返回 STOPPING，后返回 STOPPED，最后才提交关闭监控。未操作真实账号。
+      rollback: 保留原静态入口 /private/tmp/manage-p0.lyqsvS/previous.html 和上版 243758e。回退前确认无活动录制及停录请求。
       next: 下一次明确授权的实录中验证人工停止与回放。
     douyin_uid_display_20261218:
       status: mock_only
