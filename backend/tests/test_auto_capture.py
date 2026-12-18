@@ -143,6 +143,80 @@ def test_enter_diagnostics(change: dict[str, object], failure: str) -> None:
         douyin_flv(payload, "fixture", "789", "123")
 
 
+def test_enter_https_upgrade_preserves_signed_bytes_and_deduplicates() -> None:
+    raw = "http://pull-flv-x.douyincdn.com/live/a.flv?b=%2F&a=http://x/&b=2"
+    secure = "https://" + raw[7:]
+    other = "https://pull-flv-y.douyinliving.com/live/b.flv?q=1"
+    main = {"flv": raw}
+    urls = {"SD1": raw, "SD2": secure, "HD1": other}
+    stream = {
+        "flv_pull_url": urls,
+        "live_core_sdk_data": {"pull_data": {"stream_data": {"data": {"sd": {"main": main}}}}},
+    }
+    room = {"status": 2, "id_str": "789", "stream_url": stream}
+    payload: dict[str, object] = {
+        "status_code": 0,
+        "data": {"user": {"sec_uid": "fixture"}, "data": [room]},
+    }
+    assert douyin_flv(payload, "fixture", "789", "123") == secure
+    assert douyin_flv(payload, "fixture", "789", "123", attempt=1) == other
+    urls.clear()
+    assert douyin_flv(payload, "fixture", "789", "123") == secure
+    for bad in (
+        "http://127.0.0.1/live/a.flv?q=1",
+        raw.replace(".com/", ".com.invalid/"),
+        raw.replace(".com/", ".com:80/"),
+        raw.replace("/live/", "/../"),
+        raw.replace("http://pull", "http://user@pull"),
+        raw + "#bad",
+    ):
+        main["flv"] = bad
+        with pytest.raises(PreflightBlocked):
+            douyin_flv(payload, "fixture", "789", "123")
+    with pytest.raises(ValueError, match=r"官方 FLV|媒体地址"):
+        media_host(raw, "douyin")
+
+
+def test_douyin_review_is_bound_to_first_unstarted_run() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from finintel.db.models import RecordingRun
+    from finintel.recording.retry import automatic_retry
+
+    now = datetime.now(UTC)
+    run = RecordingRun(id=uuid4(), run_no=1, state="FAILED", ended_at=now - timedelta(minutes=10))
+    base = {
+        "auto_identity": "fixture",
+        "continuous": True,
+        "synthetic": False,
+        "retry_policy": "douyin_enter_v1",
+        "stop_reason": "PRECHECK",
+        "reconnect_attempt": 0,
+        "douyin_enter_failure": "FLV_UNAVAILABLE",
+    }
+    run.process_info = base
+    assert automatic_retry(run, "fixture", now) is None
+    assert automatic_retry(run, "fixture", now, reviewed_douyin=uuid4()) is None
+    assert automatic_retry(run, "other", now, reviewed_douyin=run.id) is None
+    retry = automatic_retry(run, "fixture", now, reviewed_douyin=run.id)
+    assert retry
+    assert retry.attempt == 1
+    assert retry.reviewed_douyin == run.id
+    for change in (
+        {"manual_stop": True},
+        {"media_requested": True},
+        {"pid": 1},
+        {"retry_policy": "bili_incident_v1"},
+        {"reconnect_attempt": 1},
+        {"douyin_enter_failure": "ENTER_ANCHOR_MISMATCH"},
+    ):
+        run.process_info = {**base, **change}
+        assert automatic_retry(run, "fixture", now, reviewed_douyin=run.id) is None
+    run.process_info = base
+    run.run_no = 2
+    assert automatic_retry(run, "fixture", now, reviewed_douyin=run.id) is None
+
+
 def test_enter_interrupted_header_excludes_malformed_media() -> None:
     from finintel.recording.bili_trial import HEADER, _douyin_header
 

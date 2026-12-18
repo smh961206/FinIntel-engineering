@@ -139,6 +139,9 @@ def douyin_flv(
     for url, hevc in _urls(stream):
         if not isinstance(url, str):
             continue
+        # 仅升级首部协议。路径、编码、查询串及其中可能出现的 http:// 均原样保留。
+        if url.startswith("http://"):
+            url = "https://" + url[7:]
         try:
             media_host(url, "douyin")
             params = parse_qsl(urlsplit(url).query, max_num_fields=128)

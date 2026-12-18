@@ -154,7 +154,9 @@ class BiliTrial:
         self.auto_identity = auto_identity
         self.resume = resume
         self.disconnected_at: datetime | None = (
-            resume.since if resume and not resume.reviewed_redirect else None
+            resume.since
+            if resume and not resume.reviewed_redirect and not resume.reviewed_douyin
+            else None
         )
         self.original: tuple[BiliBinding, UUID, bytes] | None = None
         self.scope = scope

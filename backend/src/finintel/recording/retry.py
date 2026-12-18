@@ -36,6 +36,7 @@ class AutoRetry:
     since: datetime
     observed_after: datetime
     reviewed_redirect: UUID | None = None
+    reviewed_douyin: UUID | None = None
 
 
 def stable_bili_run(run: RecordingRun) -> bool:
@@ -70,16 +71,12 @@ def stable_bili_run(run: RecordingRun) -> bool:
     return end - start >= 300_000
 
 
-def retryable_enter(run: RecordingRun) -> bool:
-    """只有新版抖音授权页的明确临时故障可以在没有媒体请求时重试。"""
+def _enter_precheck(run: RecordingRun) -> bool:
     info = run.process_info
-    failure = info.get("douyin_enter_failure")
     return (
         run.state == "FAILED"
         and info.get("retry_policy") == "douyin_enter_v1"
         and info.get("stop_reason") == "PRECHECK"
-        and isinstance(failure, str)
-        and failure in ENTER_RETRY
         and not any(
             k in info
             for k in (
@@ -100,8 +97,19 @@ def retryable_enter(run: RecordingRun) -> bool:
     )
 
 
+def retryable_enter(run: RecordingRun) -> bool:
+    """只有新版抖音授权页的明确临时故障可以在没有媒体请求时自动重试。"""
+    failure = run.process_info.get("douyin_enter_failure")
+    return _enter_precheck(run) and isinstance(failure, str) and failure in ENTER_RETRY
+
+
 def automatic_retry(
-    run: RecordingRun, identity: str, now: datetime, *, reviewed_redirect: UUID | None = None
+    run: RecordingRun,
+    identity: str,
+    now: datetime,
+    *,
+    reviewed_redirect: UUID | None = None,
+    reviewed_douyin: UUID | None = None,
 ) -> AutoRetry | None:
     info = run.process_info
     enter = retryable_enter(run)
@@ -111,13 +119,26 @@ def automatic_retry(
         or info.get("auto_identity") != identity
         or info.get("synthetic") is not False
         or info.get("continuous") is not True
-        or (not enter and info.get("media_requested") is not True)
-        or ("douyin_enter_failure" in info and not enter)
         or info.get("manual_stop")
         or info.get("error_code")
         or type(attempt) is not int
         or not 0 <= attempt <= MAX_RECONNECTS
     ):
+        return None
+    if reviewed_douyin is not None:
+        if (
+            reviewed_redirect is not None
+            or reviewed_douyin != run.id
+            or run.run_no != 1
+            or attempt != 0
+            or run.ended_at > now
+            or not _enter_precheck(run)
+            or info.get("douyin_enter_failure") != "FLV_UNAVAILABLE"
+            or any(k in info for k in ("continued_from", "retry_since", "restart_failed_run"))
+        ):
+            return None
+        return AutoRetry(run.id, None, 1, run.ended_at, run.ended_at, reviewed_douyin=run.id)
+    if not enter and (info.get("media_requested") is not True or "douyin_enter_failure" in info):
         return None
     if reviewed_redirect is not None:
         if (

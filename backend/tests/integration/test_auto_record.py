@@ -116,6 +116,7 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
         "enter_limit",
         "enter_rejected",
         "enter_conflict",
+        "enter_review",
         "partial_header",
         "orphan_enter",
         "network",
@@ -182,6 +183,8 @@ async def verify(
                 assert kwargs["room"] == "123"
                 assert kwargs["continuous"]
                 assert kwargs.get("platform", "bilibili") == platform
+                if fault == "enter_review":
+                    assert url == "https://pull-flv-x.douyincdn.com/live/test.flv?fixture=1"
                 if fault == "partial_header":
                     assert url.endswith(f"fixture={relay.await_count}")
                 if fault == "partial_header" and relay.await_count == 1:
@@ -345,6 +348,9 @@ async def verify(
                             },
                         }
                     if fault and n == 1:
+                        if fault == "enter_review":
+                            entry_room = read.return_value["data"]["data"][0]
+                            entry_room["stream_url"] = {}
                         if fault in ("enter", "enter_rejected", "enter_limit", "orphan_enter"):
                             temporary = EnterUnavailable("ENTER_NOT_SENT")
                             if fault == "enter_limit":
@@ -441,7 +447,34 @@ async def verify(
                             in ("limit", "redirect", "denied", "enter_limit", "enter_rejected")
                             else (2 if fault in ("orphan_network", "orphan_enter") else 1)
                         ):
-                            if fault == "review":
+                            if fault == "enter_review":
+                                async with database.session_factory.begin() as db:
+                                    first = (
+                                        await db.scalars(
+                                            select(RecordingRun).where(
+                                                RecordingRun.session_id == session_id
+                                            )
+                                        )
+                                    ).one()
+                                    old = datetime.now(UTC) - timedelta(minutes=10)
+                                    live = await db.get(LiveSession, session_id)
+                                    assert live
+                                    live.clock_origin_at = old
+                                    first.started_at = first.ended_at = old
+                                    review_id = str(first.id)
+                                entry_room["stream_url"] = {
+                                    "flv_pull_url": {
+                                        "SD1": "http://pull-flv-x.douyincdn.com/live/test.flv?fixture=1"
+                                    }
+                                }
+                                await observe_again()
+                                assert read.await_count == 1
+                                with patch.dict(
+                                    os.environ, {"AUTO_RECORD_REVIEW_DOUYIN_RUN": review_id}
+                                ):
+                                    await observe_again()
+                                    await recorder(account, lease, session_id)
+                            elif fault == "review":
                                 # 用旧版的四次无媒体预检失败复现现场，保留原始历史和代次。
                                 async with database.session_factory.begin() as db:
                                     original = (
@@ -514,15 +547,18 @@ async def verify(
                             }.get(fault, 2)
                             assert read.await_count == expected
                             if fault.startswith("enter") or fault == "orphan_enter":
-                                assert relay.await_count == {"enter": 1, "orphan_enter": 2}.get(
-                                    fault, 0
-                                )
+                                assert relay.await_count == {
+                                    "enter": 1,
+                                    "orphan_enter": 2,
+                                    "enter_review": 1,
+                                }.get(fault, 0)
                                 for failed in history:
                                     if failed.state == "FAILED":
                                         assert "media_requested" not in failed.process_info
                                         assert failed.process_info["douyin_enter_failure"] == {
                                             "enter_rejected": "ENTER_MISMATCH",
                                             "enter_conflict": "ENTER_ANCHOR_MISMATCH",
+                                            "enter_review": "FLV_UNAVAILABLE",
                                         }.get(fault, "ENTER_NOT_SENT")
                                         assert "different" not in str(failed.process_info)
                             else:
@@ -538,6 +574,11 @@ async def verify(
                                 assert history[-1].fence > 4
                                 assert "retry_since" not in history[-1].process_info
                                 assert history[-1].process_info["start_ms"] >= 720_000
+                            if fault == "enter_review":
+                                assert history[1].process_info["restart_failed_run"] == str(
+                                    history[0].id
+                                )
+                                assert history[1].process_info["start_ms"] >= 600_000
                             if fault == "partial_header":
                                 assert history[0].process_info["media_failure"] == "NETWORK"
                                 assert (

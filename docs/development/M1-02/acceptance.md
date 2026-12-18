@@ -92,3 +92,17 @@
 - 根目录 `bash scripts/test_m1_pipeline.sh` 退出 0，临时 PG17、假平台及真实 FFmpeg 共 113 项通过。覆盖仅 data.user 的录制与预检恢复、双身份冲突不发媒体请求、媒体 200 后截断首包等下一轮同场 LIVE 换至第二条 FLV、异常封存与 B 站回归。未以真实直播注入故障。
 - 本机 finintel-demo 使用 [持久化配置](../M0-03/persistent-deployment.md)，在 stack.yaml 后叠加 `-f data/releases/douyin086-nxElpd/collector.yaml`。原采集器 187 个文件仅变更 recording/douyin.py 和 recording/bili_trial.py，逐文件核对 SHA-256。原镜像一次性预检验证 m101_0004 和合成样本通过。切换前活动直播、录制、租约、扫码均为零。01:17:39 执行 `up -d --no-deps --no-build --pull never --wait --wait-timeout 95 collector`，01:17:48 健康。七项服务健康，其他六项容器编号不变。授权通道 ready，持久化挂载核验退出 0。未改变数据库、媒体、凭据和监控选择。回退时先确认空闲，再移除新增覆盖参数，仅按同一持久化 stack.yaml 切回 douyin085-dDrWCj。
 - 自动录制开启、付费关闭。两平台授权有效，启用监控仍为申明辉抖音，01:17:50 和 01:18:21 成功轮询 OFFLINE。独立只读关场验收沿用上版 audit-src，`docker logs --tail 4 finintel-m102-douyin-086` 返回 WAITING。尚无新版实录结果，M1-02 继续进行中。
+
+### 2026-12-19 01:20 申明辉抖音实录与恢复
+
+- 01:20:38 自动建场。01:20:57 主播、场次校验通过，取流前报 FLV_UNAVAILABLE。用户批准一次本场脱敏诊断。首次凭证复核与轮询并发，STALE 在请求直播页前终止。随后经受控会话完成唯一一次直播页检查，未拉取媒体。3 条直链与 3 个播放器候选均仅因 HTTP 协议被拒，升级 HTTPS 后均符合原校验。本次不保留地址和响应。
+- 用户批准本场仅更新采集器并按原次数上限人工续录。ADR-087 回归 Ruff、mypy、578 项非集成、114 项 PG17 集成通过。01:26:41 再次核对本场为唯一直播、无有效录制或租约后，仅更新采集器到 douyin087-ykV53b，01:27:04 就绪。01:27:08 同场新 LIVE 触发一次人工复核，首次媒体连接成功。申明辉抖音详情显示录制中，直播跟随和后退回看播放位置前进。启动阶段看到顶部 0 后跳至 60 秒，之后可展开已确认时长，不计作计时完全通过。
+- 01:28:43 第一次 SpoolTimelineError。登记 60007 毫秒视频，开头 389564 毫秒未录区间保留。01:29:18 新鲜 LIVE 自动续录，已重新收到媒体。01:30:30 第二次 SpoolTimelineError，未满一个闭合 MKV，无可信录像前缀可继续。01:33:39 关场。独立验收 finintel-m102-douyin-086 退出 1，CLOSED、CHECK_FAILED，最后一次运行无封存录像。WebUI 显示已结束、录制中断、已录 1 分钟。中断前的回看位置一度超过最终索引终点，退回已登记区间后点击播放，位置从 06:29 前进至 06:35。未把这场计为完整通过。
+- 保留失败记录、清单和所有原片。仅用 CSV 列出的 13 和 9 个 TS 分段，按每个输入的起始时间分别用 FFmpeg concat 解复用器无转码导出两份独立 MP4。直接拼接 TS 字节的初次尝试报错，未采用。按 1/90000 视频时间基、passthrough 和 -xerror 全量解码双轨，退出 0 且无错误，包 DTS 严格递增、各轨 PTS 不重复。视频 1440 帧、79.862556 秒与 972 帧、54.010044 秒。第一份覆盖已登记的 1 分钟，不重复累计。两份本机临时副本不写入正式索引。
+
+### ADR-088 真实分片重放与空闲部署
+
+- 两组 TS 的 CSV 边界各为 73.979 → 73.976 秒和 48.126556 → 48.125 秒。FFprobe 均为 H.264、has_b_frames=2，DTS 严格递增，音频连续，第二组视频包未提供时长。原检查拒绝 B 帧正常的展示重排序。按新规则在本机与生产镜像内只读执行 aligned 和 _sealed，均通过，两组反向片序均拒绝，保留 55、54、54 毫秒正向间隔。原始时间戳未修改。
+- backend 下 Ruff 检查 9 个文件、mypy 检查 13 个文件。锁定环境执行 `uv run --offline --frozen --isolated --extra browser python -B -m pytest -q tests --ignore=tests/integration --tb=short`，596 项通过，1 条测试客户端弃用告警。仓库根目录 `bash scripts/test_m1_pipeline.sh`，临时 PG17、合成平台与真实 FFmpeg 共 114 项通过。以上退出码均为 0。
+- 关场后复核直播、运行、有效租约、扫码均为零。持久化 stack.yaml 后仅叠加 `-f data/releases/douyin088-87PHGk/collector.yaml`，不再加载人工复核参数。01:34:53 执行 `up -d --no-deps --no-build --pull never --wait --wait-timeout 95 collector`，01:35:11 就绪。七个服务健康，其余六个实例编号不变，持久挂载复核通过，双平台授权有效，监控选择不变。回退时空闲后仅把源码挂载切回 douyin087-ykV53b/collector-src，不复用其一次性环境参数。无迁移。新独立只读验收 finintel-m102-douyin-088 等待下一场，待复验 AT-054、实际连续录制、回看和正常关场。
+- 追加离线验证。把两份已恢复 MP4 分别循环封装为 FLV 管道输入，在不同临时目录使用录制器的 FFmpeg 分段参数。首次测试驱动遗漏 begin_run，被会话代次校验正确拒绝。修正驱动后两组均通过 RollingIndex.checkpoint、_sealed 和 _prepare_manifest，退出 0。各生成 27 个 TS 和 3 个 MKV，末端分别为 159941 和 162143 毫秒。仅检验媒体边界与封存逻辑，未写入业务库或延长本场时长。

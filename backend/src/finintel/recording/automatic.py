@@ -97,6 +97,10 @@ class AutoRecorder:
                     reviewed_redirect=last.id
                     if self.platform == "bilibili" and review == str(last.id)
                     else None,
+                    reviewed_douyin=last.id
+                    if self.platform == "douyin"
+                    and os.getenv("AUTO_RECORD_REVIEW_DOUYIN_RUN") == str(last.id)
+                    else None,
                 )
                 if not resume:
                     return

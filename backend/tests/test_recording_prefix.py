@@ -241,3 +241,74 @@ def test_verified_packet_overlap(
     with pytest.raises(SpoolTimelineError):
         _sealed(tmp_path, "spool", "ts", 100)
     assert csv_path.read_text() == raw
+
+
+@pytest.mark.parametrize("duration", [True, False])
+@pytest.mark.parametrize(
+    "case", ["ok", "replay", "dts", "audio", "wrong_start", "corrupt", "no_key", "jump", "unstable"]
+)
+def test_ts_b_frame_boundaries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, duration: bool, case: str
+) -> None:
+    import json
+    import subprocess
+    from typing import Any
+
+    from finintel.recording.packet_edges import aligned
+
+    previous = tmp_path / "prior.ts"
+    current = tmp_path / "current.ts"
+    for path in (previous, current):
+        path.write_bytes(b"fixture")
+
+    def probe(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        second = cmd[-1] == str(current)
+        start = 2197 if second else 1400
+        packets: list[dict[str, Any]] = []
+        for i in range(20):
+            # 先解码参考帧，然后解码前置的 B 帧。
+            j = {1: 3, 2: 1, 3: 2}.get(i, i)
+            p = dict(
+                codec_type="video",
+                stream_index=0,
+                flags="K" if not i else "_",
+                pts_time=str((start + 40 * j) / 1000),
+                dts_time=str((start + 40 * i - 80) / 1000),
+            )
+            if duration:
+                p["duration_time"] = "0.040"
+            packets.append(p)
+        if second:
+            if case == "replay":
+                packets[2]["pts_time"] = packets[1]["pts_time"]
+            if case == "dts":
+                packets[2]["dts_time"] = packets[1]["dts_time"]
+            if case == "wrong_start":
+                packets[0]["pts_time"] = "2.250"
+            if case == "corrupt":
+                packets[0]["flags"] = "KC"
+            if case == "no_key":
+                packets[0]["flags"] = "_"
+            if case == "jump":
+                packets[0]["dts_time"] = "2.090"
+            if case == "unstable":
+                for i, packet in enumerate(packets):
+                    packet.pop("duration_time", None)
+                    packet["dts_time"] = str((start + 20 * i - 80) / 1000)
+        for i in range(40):
+            stamp = str(((2200 if second else 1400) + 20 * i) / 1000)
+            packets.append(
+                dict(
+                    codec_type="audio",
+                    stream_index=1,
+                    flags="K",
+                    duration_time="0.020",
+                    pts_time=stamp,
+                    dts_time="0.0" if case == "audio" else stamp,
+                )
+            )
+        body = dict(packets=packets, streams=[dict(index=0, codec_name="h264", has_b_frames=2)])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(body).encode(), b"")
+
+    monkeypatch.setattr(subprocess, "run", probe)
+    assert aligned(previous, current, 797, 800) is (case == "ok")
