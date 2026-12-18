@@ -19,3 +19,9 @@
 - `docker build --network=none --pull=false -t finintel-playback-api:linux-arm64 -f deploy/docker/playback.Dockerfile deploy/docker` 退出 0。断网只读临时容器执行合成 MKV 派生，输出 48925 字节 MP4，退出 0。
 
 无数据库迁移。回退时恢复上版网页入口、撤回本轮 API 路由和本地镜像配置，只重建 API。保留媒体与原有采集进程。真实录像、长播性能、真机及浏览器编码兼容性尚未验收。下一步可离线压测长场次索引和重复 Range 读取。
+
+## 本机部署记录
+
+- 提交 `35db749`。保留运行实例原有 FININTEL_DATA_DIR、FININTEL_SECRET_DIR 目录引用及 compose.yaml、deploy/auth.compose.yaml、deploy/auth-local.compose.yaml、deploy/lan.compose.yaml 组合。首次仅使用示例环境时密钥挂载路径不符，退出 1，原 API 保持健康。核对原挂载后执行 `docker compose … up -d --no-deps --no-build --pull never --wait --wait-timeout 90 api` 和 `docker exec finintel-demo-web-1 nginx -s reload`，均退出 0。未重建采集器、数据库或执行迁移。
+- 保留旧静态文件，复制新资源后原子切换入口。旧入口备份在 `/private/tmp/m102-replay.SUDVMT/previous.html`。本机 8080 的入口、index-BStHl1_I.js、index-KxPH7ggx.css 经 curl 与 cmp 比对一致。API 使用 finintel-playback-api:linux-arm64，FFmpeg 6.1.1。健康接口 200，回放索引及分片未登录均 401，不存在的地址 404。最后七个服务健康。API 仍按本机既有配置挂载工作区源码，可能加载并行改动。未用真实登录会话读取用户录像。
+- backend 下 `.venv/bin/python ../scripts/validate_openapi_official.py` 退出 0。工作区 `validate_final_design.py` 因已有本地 secrets 目录退出 1，未改动该目录。以 `git archive 35db749` 导出的独立快照执行同一设计检查退出 0。
