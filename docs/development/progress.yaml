@@ -3997,6 +3997,22 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    overview_release_42545eb:
+      scope: >-
+        2026-12-18，本机 8080 前端静态发布。总览展示确认开播的账号、按北京时间分组的直播记录、搜索及平台筛选，
+        与直播目录共用场次查询。包含此前尚未发布的直播详情阅读、播放及页头调整。
+      checks: >-
+        独立快照执行 pnpm build、pnpm lint、pnpm test --maxWorkers=2，均退出 0，16 个测试文件、198 项通过。
+        首次快照中 6 项旧总览断言失败，重新纳入工作区同步更新的测试后通过，Git 提交树与验证快照一致。
+      deployment: >-
+        先复制新资源，再原子替换 apps/web/dist/index.html。发布目录 /private/tmp/finintel-workspace-release.AcIHKG
+        下 check_release.py initial、staged、after 均退出 0。/、/live、/tasks、/creators、直播详情入口、
+        index-CH6iH1gu.js、index-A9r0ffFQ.css、hls-CYX9ichZ.js 返回 200，内容与构建一致；旧入口资源仍可访问。
+        七项服务均健康，容器标识、启动时间和重启次数一致。无服务重启、接口变更或数据库迁移。
+      rollback: 原子恢复 /private/tmp/finintel-workspace-release.AcIHKG/previous-index.html 到 apps/web/dist/index.html。
+      limits: >-
+        本次业务回归为 mock_only，未验证真实平台、移动真机或发布后浏览器交互。已有相同 HLS JS 的旧调试映射保留。
+        下一步可离线验证总览窄屏、场次更新及断线恢复。
     live_header:
       status: mock_only
       scope: >-
