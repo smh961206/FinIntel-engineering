@@ -20,6 +20,7 @@ from finintel.db.models import (
     RecordingLease,
     RecordingRun,
     ResourceRevision,
+    Task,
 )
 from finintel.db.session import Database
 from finintel.history import live_delete_blocker, visible
@@ -254,10 +255,53 @@ def session_query() -> Select[*tuple[Any, ...]]:
     )
 
 
+def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
+    # 只在详情按内容索引读取任务状态，避免列表和快照逐场扫描所有分片。
+    states = (
+        select(func.array_agg(Task.state.distinct()))
+        .where(
+            Task.content_id == LiveSession.content_id,
+            Task.kind.in_(("live_segment.asr", "live_segment.correct", "timeline.delta")),
+        )
+        .correlate(LiveSession)
+        .scalar_subquery()
+    )
+    return (
+        session_query()
+        .add_columns(states.label("document_states"))
+        .where(LiveSession.id == session_id)
+    )
+
+
+def document_state(states: list[str]) -> str:
+    """汇总已登记的任务。某段失败不代表整份文稿失败。"""
+    observed = set(states) - {"CANCELLED"}
+    if "RUNNING" in observed:
+        return "RUNNING"
+    if observed & {
+        "PENDING",
+        "QUEUED",
+        "WAITING_DEPENDENCY",
+        "WAITING_BUDGET",
+        "WAITING_AUTH",
+        "RETRY_WAITING",
+    }:
+        return "PENDING"
+    if "PARTIAL_SUCCESS" in observed or {"SUCCESS", "FAILED"} <= observed:
+        return "PARTIAL_SUCCESS"
+    if observed == {"FAILED"}:
+        return "FAILED"
+    if observed == {"SUCCESS"}:
+        return "SUCCESS"
+    return "UNKNOWN"
+
+
 async def sessions(db: AsyncSession, query: Select[*tuple[Any, ...]]) -> list[SessionView]:
     result = []
     for row in (await db.execute(query)).mappings():
         view = SessionView.model_validate(row)
+        if row.get("document_states"):
+            view.ai_state = document_state(row["document_states"])
         if (
             view.recording_state in ("RECORDING", "STOPPING")
             and row["run_ended"] is None
@@ -356,7 +400,7 @@ def build_live_router(
     @router.get("/live-sessions/{session_id}", operation_id="getLive")
     async def get_live(session_id: UUID) -> SessionDetail:
         async with database.session() as db:
-            rows = await sessions(db, session_query().where(LiveSession.id == session_id))
+            rows = await sessions(db, detail_query(session_id))
             if not rows:
                 raise HTTPException(404, "未找到直播会话")
             view = rows[0]

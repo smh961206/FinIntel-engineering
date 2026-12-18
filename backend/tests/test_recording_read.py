@@ -213,3 +213,26 @@ def test_timeline_requires_known_version_and_explicit_gaps() -> None:
     assert response.status_code == 200
     assert response.json()["missing_ranges"] == missing
     assert key.hex in sql(db).replace("-", "")
+
+
+@pytest.mark.parametrize(
+    ("states", "expected"),
+    [
+        (None, "UNKNOWN"),
+        (["CANCELLED"], "UNKNOWN"),
+        (["QUEUED", "SUCCESS"], "PENDING"),
+        (["WAITING_BUDGET"], "PENDING"),
+        (["FAILED", "RUNNING"], "RUNNING"),
+        (["FAILED"], "FAILED"),
+        (["FAILED", "SUCCESS"], "PARTIAL_SUCCESS"),
+        (["SUCCESS"], "SUCCESS"),
+    ],
+)
+def test_detail_document_state(states: list[str] | None, expected: str) -> None:
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [dict(row(1), document_states=states)]
+    assert client.get(f"/live-sessions/{UUID(int=1)}").json()["ai_state"] == expected
+    query = sql(db)
+    assert "tasks.content_id = finintel.live_sessions.content_id" in query
+    assert "array_agg(DISTINCT" in query
+    assert "'live_segment.asr', 'live_segment.correct', 'timeline.delta'" in query

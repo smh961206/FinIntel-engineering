@@ -10,7 +10,7 @@
 
 ## 只读接口及边界
 
-沿用已有 OpenAPI 与生成类型。登录依赖在路由组执行。列表按发现时间倒序，时间筛选左闭右开。SSE 重建快照只取未关闭会话。录像时长为已登记视频段时长之和，未写入的 AI 状态和延迟分别保持 UNKNOWN 和 null。列表、详情与快照共用 [查询](../../backend/src/finintel/live_read.py)。
+沿用已有 OpenAPI 与生成类型。登录依赖在路由组执行。列表按发现时间倒序，时间筛选左闭右开。SSE 重建快照只取未关闭会话。录像时长为已登记视频段时长之和，未写入的 AI 状态和延迟分别保持 UNKNOWN 和 null。列表、详情与快照共用 [基础查询](../../backend/src/finintel/live_read.py)。详情额外按 content_id 汇总已登记的 live_segment.asr、live_segment.correct、timeline.delta 任务。忽略已取消任务，运行优先于等待，其次区分部分完成、失败和成功，无有效任务时保持 UNKNOWN。列表与快照不额外扫描任务。
 
 [文档查询](../../backend/src/finintel/live_documents.py)按内容分页，逐字稿取当前校对稿或原始稿，锚点必须匹配原始版本、分 P 和区间，缺失返回 503。历史逐字稿清单未接入，传 version_id 返回 501。时间轴按内容和版本检索，取每条记录的主锚点，缺少 missing_ranges 明示清单时返回 503。未写入时间轴时返回 404。当前不生成模型主题，不注入演示会话。
 
