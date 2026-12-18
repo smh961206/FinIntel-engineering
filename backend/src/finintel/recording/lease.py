@@ -160,8 +160,15 @@ async def _sealed_end(db: AsyncSession, session_id: UUID) -> int | None:
 class PgLeaseStore:
     """每博主保留租约行，释放只缩短到期时间，接管递增 fence。"""
 
-    def __init__(self, database: Database, *, rejected_preflight: UUID | None = None) -> None:
+    def __init__(
+        self,
+        database: Database,
+        *,
+        rejected_preflight: UUID | None = None,
+        reviewed_run: UUID | None = None,
+    ) -> None:
         self.rejected_preflight = rejected_preflight
+        self.reviewed_run = reviewed_run
         self.database = database
         self.ttl = timedelta(seconds=30)
 
@@ -235,7 +242,27 @@ class PgLeaseStore:
                 select(func.max(RecordingRun.run_no)).where(RecordingRun.session_id == session_id)
             )
             trial = info.get("synthetic") is False
-            if trial and number:
+            if trial and self.reviewed_run:
+                # 一次人工复核仅适用于指定场次最后一条已结束、从未启动媒体进程的旧失败。
+                denied = await db.get(RecordingRun, self.reviewed_run, with_for_update=True)
+                if (
+                    self.rejected_preflight
+                    or not denied
+                    or denied.session_id != session_id
+                    or denied.run_no != number
+                    or denied.state != "FAILED"
+                    or not denied.ended_at
+                    or denied.process_info.get("synthetic") is not False
+                    or denied.process_info.get("media_requested") is not True
+                    or any(
+                        k in denied.process_info
+                        for k in ("reviewed_run", "pid", "media_started", "manifest")
+                    )
+                    or previous is not None
+                ):
+                    raise LeaseConflict("复核授权不适用或已使用")
+                info = {**info, "reviewed_run": str(denied.id)}
+            elif trial and number:
                 # 仅允许显式核对过、从未交付媒体请求的首次预检失败。禁止自动重试。
                 rejected = (
                     await db.get(RecordingRun, self.rejected_preflight)

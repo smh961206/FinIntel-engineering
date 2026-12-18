@@ -85,6 +85,9 @@ async def authorization_service(
                                             adapter.play_status,
                                             runtime.settings.deployment.media_dir,
                                             intercept.with_name("bili.sock"),
+                                            reviewed_run=UUID(reviewed)
+                                            if (reviewed := os.getenv("BILI_REVIEWED_RUN"))
+                                            else None,
                                             rejected_preflight=UUID(rejected)
                                             if (rejected := os.getenv("BILI_REJECTED_PREFLIGHT"))
                                             else None,

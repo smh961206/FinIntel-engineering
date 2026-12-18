@@ -29,6 +29,7 @@ const labels: Record<string, string> = {
   RECONNECT_WAIT: "等待重连",
   STOPPED: "已停止",
   FAILED: "失败",
+  PERMISSION_REVIEW: "需核查权限",
   RUNNING: "处理中",
   SUCCESS: "已完成",
 };
@@ -154,7 +155,12 @@ function Detail({ id }: { id: string }) {
           <div className="surface-panel p-4">
             <SessionInfo session={detail.data} monitors={monitors.data} />
           </div>
-          {detail.data.recording_state === "NOT_RECORDED" ? (
+          {detail.data.recording_state === "PERMISSION_REVIEW" && detail.data.recorded_ms === 0 ? (
+            <EmptyState
+              title="媒体服务器拒绝访问"
+              description="本场未录制。请核查直播间的公开播放与录制权限。系统不会自动重试。"
+            />
+          ) : detail.data.recording_state === "NOT_RECORDED" ? (
             <EmptyState
               title="本场未录制"
               description="仅记录了直播状态，暂无录像、逐字稿或时间轴。"

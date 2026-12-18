@@ -261,12 +261,15 @@ it("显式跨页查找跳过无关分片，命中后不再请求下一页", asyn
   expect(cursors).toEqual([null, "2", "3"]);
 });
 
-it("发现直播但未录制时展示独立会话，不读取不存在的逐字稿和时间轴", async () => {
+it.each([
+  ["NOT_RECORDED", "未录制", "本场未录制"],
+  ["PERMISSION_REVIEW", "需核查权限", "媒体服务器拒绝访问"],
+])("直播会话 %s 不读取不存在的逐字稿和时间轴", async (state, label, title) => {
   const user = userEvent.setup();
   const live = {
     ...session,
     platform_state: "LIVE",
-    recording_state: "NOT_RECORDED",
+    recording_state: state,
     recorded_ms: 0,
     ai_state: "UNKNOWN",
   };
@@ -283,10 +286,10 @@ it("发现直播但未录制时展示独立会话，不读取不存在的逐字�
   render(<App />);
   const link = await screen.findByRole("link", { name: /abdcbabc/ });
   expect(link).toHaveTextContent("平台 直播中");
-  expect(link).toHaveTextContent("未录制");
+  expect(link).toHaveTextContent(label);
   expect(link).toHaveTextContent("发现");
   await user.click(link);
-  expect(await screen.findByText("本场未录制")).toBeVisible();
+  expect(await screen.findByText(title)).toBeVisible();
   expect(reads).toBe(0);
 });
 

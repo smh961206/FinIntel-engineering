@@ -40,6 +40,14 @@ pytestmark = [
 ]
 
 
+def test_reviewed_run_once(tmp_path: Path) -> None:
+    asyncio.run(_verify(tmp_path.resolve(), b"", trial=True, reviewed=True))
+
+
+def test_bili_permission_review(tmp_path: Path) -> None:
+    asyncio.run(_verify(tmp_path.resolve(), b"", trial=True))
+
+
 def test_single_bili_trial(tmp_path: Path) -> None:
     flv = subprocess.run(
         [
@@ -87,6 +95,7 @@ async def _verify(
     source: bytes,
     *,
     trial: bool = False,
+    reviewed: bool = False,
     takeover: bool | None = None,
     pending: str | None = None,
     during_spawn: str | None = None,
@@ -178,9 +187,12 @@ async def _verify(
         adapter = Adapter()
         if trial:
 
-            async def relay(url: str, _resolver: object, writer: asyncio.StreamWriter) -> None:
+            async def relay(
+                url: str, _resolver: object, writer: asyncio.StreamWriter, *, room: str
+            ) -> None:
                 assert url.startswith("https://test.bilivideo.com/test.flv?")
-                writer.write(source)
+                assert room == account.room_id
+                writer.write(b"200\n" + source if source else b"403\n")
                 await writer.drain()
 
             with (
@@ -201,9 +213,23 @@ async def _verify(
                                 fence=1,
                                 started_at=datetime.now(UTC),
                                 ended_at=datetime.now(UTC),
-                                process_info={"synthetic": False},
+                                process_info={
+                                    "synthetic": False,
+                                    **({"media_requested": True} if reviewed else {}),
+                                },
                             )
                         )
+                    if reviewed:
+                        await BiliTrial(
+                            session_id,
+                            database,
+                            sessions,
+                            adapter.get_room_play_info,
+                            root,
+                            path,
+                            reviewed_run=uuid4(),
+                        )(account, trial_lease, session_id)
+                        assert adapter.calls == 0
                     action = BiliTrial(
                         session_id,
                         database,
@@ -211,14 +237,21 @@ async def _verify(
                         adapter.get_room_play_info,
                         root,
                         path,
-                        rejected_preflight=rejected,
+                        rejected_preflight=None if reviewed else rejected,
+                        reviewed_run=rejected if reviewed else None,
                     )
                     await action(account, trial_lease, uuid4())
                     assert not action.used
                     await action(account, trial_lease, session_id)
                     await action(account, trial_lease, session_id)
                     await BiliTrial(
-                        session_id, database, sessions, adapter.get_room_play_info, root, path
+                        session_id,
+                        database,
+                        sessions,
+                        adapter.get_room_play_info,
+                        root,
+                        path,
+                        reviewed_run=rejected if reviewed else None,
                     )(account, trial_lease, session_id)
                     upstream.assert_awaited_once()
             assert adapter.calls == 1
@@ -226,10 +259,24 @@ async def _verify(
                 trial_run = (
                     await db.scalars(
                         select(RecordingRun).where(
-                            RecordingRun.session_id == session_id, RecordingRun.run_no == 2
+                            RecordingRun.session_id == session_id,
+                            RecordingRun.run_no == 2,
                         )
                     )
                 ).one()
+                if reviewed:
+                    assert trial_run.process_info["reviewed_run"] == str(rejected)
+                if not source:
+                    assert trial_run.state == "PERMISSION_REVIEW"
+                    assert trial_run.process_info["error_code"] == "PERMISSION_DENIED"
+                    assert trial_run.ended_at
+                    assert "pid" not in trial_run.process_info
+                    live_after = await db.get(LiveSession, session_id)
+                    assert live_after
+                    assert live_after.platform_state == "LIVE"
+                    assert live_after.state == "ACTIVE"
+                    assert not (root / trial_run.id.hex).exists()
+                    return
                 assert trial_run.state == "STOPPED"
                 assert trial_run.process_info["media_requested"] is True
                 assert trial_run.process_info["synthetic"] is False

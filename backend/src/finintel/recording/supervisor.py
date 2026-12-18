@@ -18,6 +18,10 @@ from .session import Gap, Session
 FeedGuard = Callable[[], Awaitable[None]]
 
 
+class MediaPermissionDenied(RuntimeError):
+    """媒体服务器明确拒绝，保留平台登录和开播状态。"""
+
+
 @dataclass(frozen=True, slots=True)
 class TrialStream:
     chunks: AsyncIterator[bytes]
@@ -221,6 +225,12 @@ class RecorderSupervisor:
                 manifest_hash = await asyncio.to_thread(
                     publish_manifest, folder / "manifest.json", manifest
                 )
+            except MediaPermissionDenied:
+                with suppress(LeaseConflict):
+                    await self.store.update(
+                        ticket, {"error_code": "PERMISSION_DENIED"}, terminal="PERMISSION_REVIEW"
+                    )
+                raise
             except BaseException:
                 # 旧代失败不得覆盖已经接管的进程。
                 with suppress(LeaseConflict):

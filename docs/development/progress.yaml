@@ -3684,8 +3684,9 @@ tasks:
   M1-02:
     status: in_progress
     bili_trial:
-      status: blocked
-      scope: ADR-064 单场限时联调，自动触发成功，唯一一次媒体请求被 CDN 以 HTTP 403 拒绝。无真实录像，已关闭试录。合成 FLV 封存通过。
+      status: passed
+      scope: ADR-064 仅限当前场次一次授权试录。首轮 CDN 403 后经用户复核重新授权，真实 LIVE 触发录制并封存 20.066 秒，MKV 与回放 MP4 完整解码通过。试录及付费关闭，取消下一场。长期录制、真实下播和 AT-001 整体验收未完成。
+      permission_review: ADR-032 拒绝分类、权限提示、错误复核和重启不重复取流均离线验证通过。原 403 具体原因未确定。
       evidence: docs/development/M1-02/bili-trial.md
     auto_session:
       status: in_progress

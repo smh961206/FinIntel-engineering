@@ -13,7 +13,10 @@ from uuid import UUID
 import h11
 
 from finintel.auth.egress import Resolver, public
+from finintel.collection.rooms import decimal_id
 
+MEDIA_OK = b"200\n"
+MEDIA_DENIED = b"403\n"
 LIMIT = 32 * 1024**2
 
 
@@ -30,7 +33,9 @@ def media_host(url: str) -> str:
     return parts.netloc
 
 
-async def relay(url: str, resolve: Resolver, client: asyncio.StreamWriter) -> None:
+async def relay(url: str, resolve: Resolver, client: asyncio.StreamWriter, *, room: str) -> None:
+    if not decimal_id(room) or len(room) > 32:
+        raise ValueError("标准房间号无效")
     host = media_host(url)
     async with asyncio.timeout(6):
         addresses = await resolve(host)
@@ -57,7 +62,10 @@ async def relay(url: str, resolve: Resolver, client: asyncio.StreamWriter) -> No
                     target=(parts.path + "?" + parts.query).encode(),
                     headers=[
                         ("Host", host),
-                        ("Referer", "https://live.bilibili.com/"),
+                        ("Referer", "https://live.bilibili.com/" + room),
+                        ("Origin", "https://live.bilibili.com"),
+                        ("User-Agent", "FinIntel-Collector/1.0"),
+                        ("Accept", "*/*"),
                         ("Connection", "close"),
                     ],
                 )
@@ -76,9 +84,14 @@ async def relay(url: str, resolve: Resolver, client: asyncio.StreamWriter) -> No
                 size += len(chunk)
                 conn.receive_data(chunk)
             elif isinstance(event, h11.Response):
+                if event.status_code == 403:
+                    client.write(MEDIA_DENIED)
+                    await client.drain()
                 if event.status_code != 200:
                     logging.getLogger(__name__).warning("B站出口拒绝 HTTP %d", event.status_code)
                     return
+                client.write(MEDIA_OK)
+                await client.drain()
             elif isinstance(event, h11.Data):
                 client.write(event.data)
                 await client.drain()
@@ -96,12 +109,12 @@ async def serve_media(path: Path, resolve: Resolver, session: UUID) -> asyncio.S
         try:
             async with asyncio.timeout(30):
                 line = (await reader.readline()).decode("ascii").removesuffix("\n")
-                scope, url = line.split(" ", 1)
+                scope, room, url = line.split(" ", 2)
                 if used or scope != str(session):
                     return
                 media_host(url)
                 used = True
-                await relay(url, resolve, writer)
+                await relay(url, resolve, writer, room=room)
         except (OSError, ValueError, h11.ProtocolError) as exc:
             logging.getLogger(__name__).warning("B站出口停止 %s", type(exc).__name__)
             return

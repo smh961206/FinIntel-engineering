@@ -33,6 +33,7 @@ def test_mixed_addresses() -> None:
                 "https://cdn.bilivideo.com/live.flv?key=fixture",
                 AsyncMock(return_value=("8.8.8.8", "127.0.0.1")),
                 AsyncMock(),
+                room="123",
             )
         )
     connect.assert_not_called()
@@ -58,8 +59,8 @@ def test_trial_mode() -> None:
         RuntimeConfig(mode="bili_trial", capture_enabled=True, paid_calls_enabled=True)
 
 
-@pytest.mark.parametrize("status", [403, 302])
-def test_media_denial(status: int, caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize("status", [403, 302, 200])
+def test_media_response(status: int, caplog: pytest.LogCaptureFixture) -> None:
     """只输出固定状态码。不能把拒绝页当成视频，也不能跟随跳转。"""
     from unittest.mock import Mock
 
@@ -79,11 +80,23 @@ def test_media_denial(status: int, caplog: pytest.LogCaptureFixture) -> None:
                 "https://cdn.bilivideo.com/live.flv?key=private_fixture",
                 AsyncMock(return_value=("8.8.8.8",)),
                 client,
+                room="123",
             )
             connect.assert_awaited_once()
-        client.write.assert_not_called()
+        sent = b"".join(c.args[0] for c in writer.write.call_args_list)
+        assert b"Referer: https://live.bilibili.com/123\r\n" in sent
+        assert b"Origin: https://live.bilibili.com\r\n" in sent
+        assert b"Cookie:" not in sent
+        assert b"Authorization:" not in sent
+        if status == 200:
+            assert b"".join(c.args[0] for c in client.write.call_args_list) == b"200\ndenied"
+        elif status == 403:
+            client.write.assert_called_once_with(b"403\n")
+        else:
+            client.write.assert_not_called()
         writer.close.assert_called_once()
-        assert f"HTTP {status}" in caplog.text
+        if status != 200:
+            assert f"HTTP {status}" in caplog.text
         assert "private_fixture" not in caplog.text
         assert "invalid.example" not in caplog.text
 

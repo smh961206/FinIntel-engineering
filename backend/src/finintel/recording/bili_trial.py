@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
-from finintel.auth.bili_media import media_host
+from finintel.auth.bili_media import MEDIA_DENIED, MEDIA_OK, media_host
 from finintel.auth.platform_sessions import PlatformSessions, SessionLease
 from finintel.auth.poll_errors import Limited
 from finintel.collection.rooms import Observation
@@ -19,7 +19,7 @@ from .candidates import _entries, _expiry
 from .lease import PgLeaseStore, Ticket
 from .preflight import PreflightBlocked, _require_current, _target
 from .session import Session
-from .supervisor import FeedGuard, RecorderSupervisor, TrialStream
+from .supervisor import FeedGuard, MediaPermissionDenied, RecorderSupervisor, TrialStream
 
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
 
@@ -81,9 +81,11 @@ class BiliTrial:
         root: Path,
         socket: Path,
         *,
+        reviewed_run: UUID | None = None,
         rejected_preflight: UUID | None = None,
     ):
         self.scope = scope
+        self.reviewed_run = reviewed_run
         self.rejected_preflight = rejected_preflight
         self.db = db
         self.sessions = sessions
@@ -95,10 +97,10 @@ class BiliTrial:
     async def __call__(self, a: PlatformAccount, lease: SessionLease, session_id: UUID) -> None:
         if (
             self.used
-            or session_id != self.scope
             or a.platform != "bilibili"
             or not a.room_id
             or lease.platform != "bilibili"
+            or session_id != self.scope
         ):
             return
         self.used = True
@@ -134,9 +136,12 @@ class BiliTrial:
                 await store.update(ticket, {"media_requested": True})
                 await guard()
                 reader, writer = await asyncio.open_unix_connection(self.socket)
-                writer.write(f"{session_id} {url}\n".encode())
+                writer.write(f"{self.scope} {room} {url}\n".encode())
                 await writer.drain()
-                if await reader.readexactly(len(HEADER)) != HEADER:
+                status = await reader.readexactly(4)
+                if status == MEDIA_DENIED:
+                    raise MediaPermissionDenied("PERMISSION_DENIED")
+                if status != MEDIA_OK or await reader.readexactly(len(HEADER)) != HEADER:
                     raise PreflightBlocked("FLV_HEADER")
                 await guard()
                 await store.update(ticket, {})
@@ -147,7 +152,9 @@ class BiliTrial:
                 async for piece in flv_chunks(reader, guard):
                     yield piece
 
-        store = PgLeaseStore(self.db, rejected_preflight=self.rejected_preflight)
+        store = PgLeaseStore(
+            self.db, rejected_preflight=self.rejected_preflight, reviewed_run=self.reviewed_run
+        )
         log = logging.getLogger(__name__)
         try:
             async with asyncio.timeout(55):
