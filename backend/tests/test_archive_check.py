@@ -166,3 +166,46 @@ def test_clock_bound_and_first_continuous_run() -> None:
     runs[1].process_info["gap_reason"] = "DISCONNECT"
     runs[1].process_info["gaps"][0]["reason"] = "DISCONNECT"
     assert check_reconnections(index, runs[:2]) == [(20066, 60000)]
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "manual", "denied", "missing", "jump", "late", "over", "bool"]
+)
+def test_strict_automatic_evidence(fault: str) -> None:
+    index, runs = chain()
+    index.items.extend(
+        [
+            PlaybackSpan(
+                kind="GAP",
+                start_ms=120000,
+                end_ms=124000,
+                segment_id=None,
+                gap_cause="DISCONNECT",
+                gap_precision="WALL_CLOCK_ESTIMATE",
+            ),
+            PlaybackSpan(kind="VIDEO", start_ms=124000, end_ms=150000, segment_id=uuid4()),
+        ]
+    )
+    prior, last = runs[-2:]
+    prior.process_info.update(stop_reason="NETWORK", reconnect_attempt=0)
+    last.process_info.update(reconnect_attempt=1)
+    if fault == "none":
+        assert check_reconnections(index, runs, require_automatic=True) == [(120000, 124000)]
+        return
+    if fault == "manual":
+        prior.process_info["manual_stop"] = True
+    elif fault == "denied":
+        prior.process_info["stop_reason"] = "AUTH_BLOCKED"
+    elif fault == "missing":
+        del prior.process_info["stop_reason"]
+    elif fault == "jump":
+        last.process_info["reconnect_attempt"] = 2
+    elif fault == "late":
+        last.started_at += timedelta(minutes=5)
+    elif fault == "over":
+        prior.process_info["reconnect_attempt"] = 3
+        last.process_info["reconnect_attempt"] = 4
+    elif fault == "bool":
+        last.process_info["reconnect_attempt"] = True
+    with pytest.raises(ValueError, match="自动续录"):
+        check_reconnections(index, runs, require_automatic=True)

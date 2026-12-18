@@ -404,7 +404,10 @@ async def _verify(
                         assert "pid" not in records[-1].process_info
                 if direct == "limit":
                     timeline = await playback_index(database, session_id)
-                    assert len(check_reconnections(timeline, list(records))) == 3
+                    assert (
+                        len(check_reconnections(timeline, list(records), require_automatic=True))
+                        == 3
+                    )
                     async with database.session_factory.begin() as db:
                         owner = await db.get(Creator, creator)
                         cursor = await db.scalar(

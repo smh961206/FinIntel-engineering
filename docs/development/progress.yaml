@@ -3771,6 +3771,7 @@ tasks:
         - 临时 PG17 上 scripts/test_m1_pipeline.sh 选择 bili、manual_stop、live_progress，23 项通过，54 项未选，退出 0。合成流以 UNKNOWN 和 STATUS_STALE 触发同场续录并验证上限。
         - pytest -q tests/test_bili_trial.py tests/test_recording_read.py 通过 41 项，test_openapi_contract.py 通过 6 项。Ruff、mypy 与 OpenAPI 校验通过。
         - pnpm api:check、lint、build、test --maxWorkers=1 退出 0，149 项通过。
+        - ADR-072 严格验收额外核对可重试原因、非人工停止、递增序号和五分钟内恢复。archive_check.py、test_archive_check.py、integration/test_bili_start.py 的 Ruff、mypy 退出 0。pytest -q tests/test_archive_check.py 25 项通过，临时 PG17 上 test_bili_monitor.py 与 test_bili_start.py 20 项通过，均退出 0。仅离线证据，普通历史回放核验不变。
       next: 已在两次录制之间切换 02229e4。此前两次中断未自动恢复，均为人工续录。新版仍待另有授权的真实断流样本。
       rollback: 无迁移。保留已登记录像和缺口，仅无在途录制时回退采集端。
     bili_next_once:

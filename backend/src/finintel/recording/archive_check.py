@@ -12,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 
 from finintel.app_runtime import RuntimeContext
+from finintel.auth.bili_media import MAX_RECONNECTS
 from finintel.config.models import Role
 from finintel.db.models import (
     DomainEvent,
@@ -51,7 +52,9 @@ def check_timeline(index: LivePlayback, events: list[LivePayload]) -> int:
     return duration
 
 
-def check_reconnections(index: LivePlayback, sealed: list[RecordingRun]) -> list[tuple[int, int]]:
+def check_reconnections(
+    index: LivePlayback, sealed: list[RecordingRun], *, require_automatic: bool = False
+) -> list[tuple[int, int]]:
     """对照录制代次和回放边界。只能核验已登记的断流，不能由缺口推断断流来自平台。"""
     gaps = {(s.start_ms, s.end_ms): s for s in index.items if s.kind == "GAP"}
     found: list[tuple[int, int]] = []
@@ -101,6 +104,22 @@ def check_reconnections(index: LivePlayback, sealed: list[RecordingRun]) -> list
                 for r in (prior, current)
             ):
                 raise ValueError("缺少真实取流封存证据")
+            if require_automatic:
+                previous = prior.process_info.get("reconnect_attempt")
+                attempt = info.get("reconnect_attempt")
+                reason = prior.process_info.get("stop_reason")
+                if (
+                    type(previous) is not int
+                    or type(attempt) is not int
+                    or previous < 0
+                    or attempt != previous + 1
+                    or attempt > MAX_RECONNECTS
+                    or prior.process_info.get("manual_stop")
+                    or reason
+                    not in ("AUTH_UNKNOWN", "STATUS_STALE", "TIMEOUT", "STREAM_ENDED", "NETWORK")
+                    or current.started_at - prior.ended_at > timedelta(minutes=5)
+                ):
+                    raise ValueError("缺少新版自动续录证据")
             found.append((left, right))
     if any(g.gap_cause == "DISCONNECT" for g in gaps.values()):
         raise ValueError("断流缺少对应的续录运行")
@@ -223,7 +242,7 @@ async def audit(db: Database, root: Path, sid: UUID, *, require_disconnect: bool
             )
     index = await playback_index(db, sid)
     duration = check_timeline(index, events)
-    recovered = check_reconnections(index, sealed)
+    recovered = check_reconnections(index, sealed, require_automatic=require_disconnect)
     registered = [(v.start_ms, v.end_ms) for r in sealed for v, _ in groups[r.id]]
     if registered != [(s.start_ms, s.end_ms) for s in index.items if s.kind == "VIDEO"]:
         raise ValueError("封存片段与回放时间轴不一致")
