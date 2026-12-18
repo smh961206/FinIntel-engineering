@@ -1,4 +1,4 @@
-"""ADR-064 仅对明确指定的一场 B 站直播触发一次有界录制。"""
+"""ADR-064、065 指定场次的短试录、持续录制与有界重连。"""
 
 import asyncio
 import logging
@@ -10,7 +10,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from finintel.auth.bili_media import MEDIA_DENIED, MEDIA_OK, media_host
+from finintel.auth.bili_media import MAX_RECONNECTS, MEDIA_DENIED, MEDIA_OK, media_host
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
 from finintel.auth.poll_errors import Limited
 from finintel.collection.rooms import Observation
@@ -92,10 +92,16 @@ class BiliTrial:
         root: Path,
         socket: Path,
         *,
+        direct: bool = False,
         continue_from: UUID | None = None,
         reviewed_run: UUID | None = None,
         rejected_preflight: UUID | None = None,
     ):
+        if direct and (continue_from or reviewed_run or rejected_preflight):
+            raise ValueError("持续首录不能复用旧运行")
+        self.continuous = direct or continue_from is not None
+        self.disconnected_at: datetime | None = None
+        self.original: tuple[BiliBinding, UUID, bytes] | None = None
         self.scope = scope
         self.continue_from = continue_from
         self.restarts = 0
@@ -107,6 +113,30 @@ class BiliTrial:
         self.root = root
         self.socket = socket
         self.used = False
+
+    async def _live(self, binding: BiliBinding) -> bool:
+        async with self.db.session() as db:
+            cursor = await db.scalar(
+                select(MonitorCursor).where(
+                    MonitorCursor.account_id == binding.account_id, MonitorCursor.kind == "live"
+                )
+            )
+            now = datetime.now(UTC)
+            return bool(
+                cursor
+                and cursor.state == "LIVE"
+                and cursor.cursor_data.get("session_id") == str(self.scope)
+                and cursor.cursor_data.get("revision") == binding.revision
+                and cursor.last_success_at
+                and timedelta(0) <= now - cursor.last_success_at <= timedelta(seconds=75)
+                and (
+                    self.disconnected_at is None
+                    or (
+                        cursor.last_success_at > self.disconnected_at
+                        and now - self.disconnected_at <= timedelta(minutes=5)
+                    )
+                )
+            )
 
     async def __call__(self, a: PlatformAccount, lease: SessionLease, session_id: UUID) -> None:
         if (
@@ -120,13 +150,14 @@ class BiliTrial:
         self.used = True
         room = a.room_id
         now = datetime.now(UTC)
+        binding = BiliBinding(a.id, a.creator_id, a.external_uid, room, a.room_binding_revision)
         previous = BiliPoll(
             now,
             Observation("LIVE", binding=room),
-            binding=BiliBinding(a.id, a.creator_id, a.external_uid, room, a.room_binding_revision),
+            binding=binding,
             lease=lease,
         )
-        continuous = self.continue_from is not None
+        continuous = self.continuous
         disconnected = False
         writer: asyncio.StreamWriter | None = None
         reader: asyncio.StreamReader
@@ -134,6 +165,8 @@ class BiliTrial:
 
         async def guard() -> None:
             record = await _require_current(self.sessions, previous)
+            if continuous and not await self._live(binding):
+                raise PreflightBlocked("STATUS_UNAVAILABLE")
             await _target(self.db, ticket, previous, final=True, feeding=True)
             if not self.sessions.current(lease, record):
                 raise PreflightBlocked("LEASE_STALE")
@@ -198,6 +231,7 @@ class BiliTrial:
             except (asyncio.IncompleteReadError, ConnectionError, TimeoutError):
                 if not continuous:
                     raise
+                self.disconnected_at = datetime.now(UTC)
                 disconnected = True
             except (SessionBlocked, PreflightBlocked):
                 if not continuous:
@@ -214,10 +248,21 @@ class BiliTrial:
         )
         log = logging.getLogger(__name__)
         try:
+            identity = (binding, lease.credential_id, lease.digest)
+            if self.continuous:
+                if self.original is not None and identity != self.original:
+                    return
+                if self.disconnected_at and now - self.disconnected_at > timedelta(minutes=5):
+                    return
+                if not await self._live(binding):
+                    # 旧回调或尚无断流后的新观测。不消耗录制机会，也不发起取流。
+                    self.used = False
+                    return
+                self.original = identity
             session = Session(session_id, now)
             start = 0
             policy = None
-            if continuous:
+            if self.continue_from:
                 prior_end, start = await store.continuation(session_id)
                 session = replace(
                     session,
@@ -225,6 +270,7 @@ class BiliTrial:
                     gap_reason="DISCONNECT" if self.restarts else "CAPTURE_PAUSE",
                     gap_precision="WALL_CLOCK_ESTIMATE",
                 )
+            if continuous:
                 policy = RollingPolicy(reserve_bytes=5 * 1024**3, max_spool_bytes=8 * 1024**3)
             async with asyncio.timeout(None if continuous else 55):
                 result = await RecorderSupervisor(self.root, store, rolling=policy).capture(
@@ -235,7 +281,7 @@ class BiliTrial:
                     before_start=prepare,
                 )
             log.warning("B站试录已封存 segments=%d", len(result.videos))
-            if continuous and disconnected and self.restarts < 3:
+            if continuous and disconnected and self.restarts < MAX_RECONNECTS:
                 self.restarts += 1
                 self.continue_from = result.run_id
                 self.used = False

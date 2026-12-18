@@ -132,7 +132,8 @@ async def observe_session(
                 select(RecordingRun.id).where(
                     RecordingRun.session_id == live.id,
                     RecordingRun.ended_at.is_(None),
-                    RecordingRun.process_info["continued_from"].astext.is_not(None),
+                    RecordingRun.process_info["continued_from"].astext.is_not(None)
+                    | RecordingRun.process_info.contains({"continuous": True, "synthetic": False}),
                 )
             )
         ):

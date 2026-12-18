@@ -14,7 +14,7 @@ from uuid import UUID
 import h11
 from pydantic import BaseModel, ConfigDict, Field
 
-from finintel.auth.bili_media import serve_media
+from finintel.auth.bili_media import direct_capture, serve_media
 from finintel.auth.challenge_images import ImagePermissions, digest, image_candidate
 from finintel.auth.egress import (
     ASSETS,
@@ -421,7 +421,8 @@ async def main() -> None:
                     SOCKET.with_name("bili.sock"),
                     resolve,
                     UUID(scope),
-                    continuous=bool(os.getenv("BILI_CONTINUE_FROM")),
+                    continuous=direct_capture(UUID(scope), os.environ)
+                    or bool(os.getenv("BILI_CONTINUE_FROM")),
                 )
             )
         server = await stack.enter_async_context(await serve())

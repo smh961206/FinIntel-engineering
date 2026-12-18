@@ -101,3 +101,19 @@ def test_media_response(status: int, caplog: pytest.LogCaptureFixture) -> None:
         assert "invalid.example" not in caplog.text
 
     asyncio.run(check())
+
+
+def test_direct_capture_is_explicit_and_single_session() -> None:
+    from uuid import uuid4
+
+    from finintel.auth.bili_media import direct_capture
+
+    scope = uuid4()
+    env = {"BILI_CONTINUOUS_SESSION": str(scope)}
+    assert not direct_capture(scope, {})
+    assert direct_capture(scope, env)
+    with pytest.raises(ValueError, match="范围冲突"):
+        direct_capture(uuid4(), env)
+    for key in ("BILI_CONTINUE_FROM", "BILI_REVIEWED_RUN", "BILI_REJECTED_PREFLIGHT"):
+        with pytest.raises(ValueError, match="范围冲突"):
+            direct_capture(scope, {**env, key: str(uuid4())})

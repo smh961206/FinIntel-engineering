@@ -43,3 +43,14 @@
 `cd backend && .venv/bin/python -m pytest -q tests/test_archive_check.py` 退出 0，5 项通过，覆盖空档计时、缺失或重复事件、错误时长、范围重叠、缺片和未关闭范围。无迁移。回退可撤销核验工具和测试，保留已封存媒体及记录，不恢复本场授权。下一步用离线故障注入验证重连上限及下播竞态，真实断流重连仍待有授权的场次验证。
 
 在 919945f 加本轮工具和测试的独立快照中运行 `UV_OFFLINE=1 npm_config_offline=true VITEST_MAX_WORKERS=3 make check` 退出 0。后端 379 通过、111 跳过，前端 118 通过，类型、构建、契约及设计检查通过。合入本场进度后又单独运行 `cd backend && .venv/bin/python ../scripts/validate_final_design.py` 通过。
+
+## 指定场次直接持续录制及断流恢复
+
+2026-12-18，M1-02 P0，覆盖 AT-001 和 AT-003 的单场离线路径，保留 243758e 的断流与停录空档分类。上文所述实际录制仅验证了先试录后续录。新能力默认关闭，未给新的房间或场次开录。
+
+- 在已有单场授权和录制开关的前提下，按 ADR-065 为 Collector 和授权出口同时指定与 BILI_TRIAL_SESSION 同值的 BILI_CONTINUOUS_SESSION，允许已建立且尚无录制的会话在下一次核验 LIVE 后直接持续录制。无此配置时保留原短试录。已封存试录的续录仍走 BILI_CONTINUE_FROM。服务重启不能重复消费首录机会。
+- 录制独立于状态轮询。首录和重连均保留游标归属。断流停止进流，等待 FFmpeg 正常退出和封存完成。后续同场新 LIVE 观测才能触发下一次取流，并在取流前后核对账号、绑定、授权和租约。五分钟内最多重连三次，等待期间仍遵守共享轮询频率与冷却。录制时间不包含断流缺口。跨场、授权变更、拒绝访问、明确下播和人工停录均不自动续录。
+- 变更涉及 auth/bili_media.py、auth/gateway.py、entrypoints/auth_collector.py、collection/live_sessions.py、recording/bili_trial.py、recording/supervisor.py、test_bili_trial.py 和 integration/test_bili_start.py。无数据库迁移，按 ADR-065 回退。
+- 临时 PG17、受控本地套接字、合成 FLV 及 FFmpeg。用 `bash scripts/test_m1_pipeline.sh` 验证 70 项通过。叠加 b08ce75 后在同样的临时库脚本中单独运行 `python -m pytest -q --tb=short -m integration tests/integration/test_bili_start.py`，16 项通过，均退出 0。覆盖首录超过 20 秒、并发触发、过时观测、凭证更换、超时、下播竞态、403 停止。连续四次进流仅生成四次封存，回放核验识别三个 DISCONNECT，随后连续 OFFLINE 120 秒只产生一次下播事件。
+- 尚未验收新方式对真实平台的首次持续录制和实际网络断流恢复。已有真实录像中的 CAPTURE_PAUSE 不作为断流证据。后续在另有单场授权且实际发生断流时复核恢复链和播放器跨片效果。
+- `UV_OFFLINE=1 npm_config_offline=true VITEST_MAX_WORKERS=3 make check` 首轮因 ADR-066 缺少标准索引行和状态退出 2。在 b08ce75、本轮变更和 3e3590f 中的 ADR-066 格式修正组成的独立快照重跑，退出 0。后端 392 通过、117 跳过，前端 121 通过，类型、构建、契约和设计检查通过。临时 PG17 套件第二轮同样 70 项通过。

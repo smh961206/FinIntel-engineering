@@ -1,10 +1,11 @@
-"""ADR-064 单次、限时、无凭证的 B 站 FLV 出口。"""
+"""ADR-064、065 单场、无凭证的 B 站 FLV 出口。"""
 
 import asyncio
 import logging
 import re
 import socket
 import ssl
+from collections.abc import Mapping
 from ipaddress import ip_address
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -18,6 +19,22 @@ from finintel.collection.rooms import decimal_id
 MEDIA_OK = b"200\n"
 MEDIA_DENIED = b"403\n"
 LIMIT = 32 * 1024**2
+
+
+MAX_RECONNECTS = 3
+
+
+def direct_capture(scope: UUID, env: Mapping[str, str]) -> bool:
+    """持续首录需单独指定与试录范围一致的会话，禁止混用旧运行授权。"""
+    value = env.get("BILI_CONTINUOUS_SESSION")
+    if not value:
+        return False
+    if value != str(scope) or any(
+        env.get(key)
+        for key in ("BILI_CONTINUE_FROM", "BILI_REVIEWED_RUN", "BILI_REJECTED_PREFLIGHT")
+    ):
+        raise ValueError("单场持续录制范围冲突")
+    return True
 
 
 def media_host(url: str) -> str:
@@ -112,7 +129,7 @@ async def relay(
 async def serve_media(
     path: Path, resolve: Resolver, session: UUID, *, continuous: bool = False
 ) -> asyncio.Server:
-    remaining = 4 if continuous else 1
+    remaining = 1 + MAX_RECONNECTS if continuous else 1
     busy = False
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

@@ -18,8 +18,11 @@ from test_live_pipeline import synthetic
 from finintel.auth.bili_media import serve_media
 from finintel.auth.platform_credentials import ActiveCredential, PlatformCredentialStore
 from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, Verdict
+from finintel.collection.live_sessions import observe_session
+from finintel.collection.rooms import Observation
 from finintel.db.models import (
     Creator,
+    DomainEvent,
     LiveSession,
     MediaSegment,
     MonitorCursor,
@@ -27,8 +30,10 @@ from finintel.db.models import (
     RecordingGap,
     RecordingLease,
     RecordingRun,
+    ResourceRevision,
 )
 from finintel.db.session import Database, DatabaseSettings
+from finintel.recording.archive_check import check_reconnections
 from finintel.recording.bili_capture import capture_bili_fixture
 from finintel.recording.bili_trial import BiliTrial
 from finintel.recording.lease import PgLeaseStore
@@ -55,6 +60,11 @@ def test_bili_permission_review(tmp_path: Path) -> None:
 
 def test_single_bili_trial(tmp_path: Path) -> None:
     asyncio.run(_verify(tmp_path.resolve(), _flv(22), trial=True, continuation=_flv(74)))
+
+
+@pytest.mark.parametrize("scenario", ["limit", "offline", "denied", "expired", "credential"])
+def test_direct_continuous(tmp_path: Path, scenario: str) -> None:
+    asyncio.run(_verify(tmp_path.resolve(), _flv(24), trial=True, direct=scenario))
 
 
 def _flv(seconds: int) -> bytes:
@@ -103,6 +113,7 @@ async def _verify(
     source: bytes,
     *,
     trial: bool = False,
+    direct: str | None = None,
     continuation: bytes = b"",
     reviewed: bool = False,
     takeover: bool | None = None,
@@ -161,6 +172,13 @@ async def _verify(
                                 .where(LiveSession.id == session_id)
                                 .values(platform_state="UNKNOWN")
                             )
+                if direct == "offline" and self.calls == 2:
+                    async with database.session_factory.begin() as db:
+                        await db.execute(
+                            update(MonitorCursor)
+                            .where(MonitorCursor.account_id == account.id)
+                            .values(state="OFFLINE")
+                        )
                 expires = int(datetime.now(UTC).timestamp()) + 600
                 if self.mode == "initial" or (self.calls == 2 and self.mode == "expired"):
                     expires -= 900
@@ -206,10 +224,168 @@ async def _verify(
             ) -> None:
                 assert url.startswith("https://test.bilivideo.com/test.flv?")
                 assert room == account.room_id
+                if direct:
+                    assert continuous
+                    if adapter.calls == 1:
+                        # 首次持续录制没有 continued_from。轮询仍需保留本场游标以供进流复核。
+                        async with database.session_factory.begin() as db:
+                            owner = await db.get(Creator, creator)
+                            cursor = await db.scalar(
+                                select(MonitorCursor).where(MonitorCursor.account_id == account.id)
+                            )
+                            assert owner
+                            assert cursor
+                            assert await observe_session(
+                                db, owner, account, cursor, Observation("LIVE"), datetime.now(UTC)
+                            ) == {"session_id": str(session_id)}
+                    writer.write(
+                        b"403\n" if direct == "denied" and adapter.calls == 2 else b"200\n" + source
+                    )
+                    await writer.drain()
+                    return
                 writer.write(
                     b"200\n" + (continuation if continuous else source) if source else b"403\n"
                 )
                 await writer.drain()
+
+            if direct:
+                from dataclasses import replace
+
+                async with database.session_factory.begin() as db:
+                    db.add(
+                        MonitorCursor(
+                            account_id=account.id,
+                            kind="live",
+                            state="LIVE",
+                            cursor_data={
+                                "session_id": str(session_id),
+                                "revision": account.room_binding_revision,
+                            },
+                            last_success_at=datetime.now(UTC),
+                        )
+                    )
+                with (
+                    tempfile.TemporaryDirectory() as directory,
+                    patch("finintel.auth.bili_media.relay", side_effect=relay) as direct_upstream,
+                ):
+                    path = Path(directory) / "d.sock"
+                    async with await serve_media(path, AsyncMock(), session_id, continuous=True):
+                        direct_lease = await sessions.acquire("bilibili")
+                        capture_live = BiliTrial(
+                            session_id,
+                            database,
+                            sessions,
+                            adapter.get_room_play_info,
+                            root,
+                            path,
+                            direct=True,
+                        )
+                        await capture_live(account, direct_lease, uuid4())
+                        direct_upstream.assert_not_awaited()
+                        await asyncio.gather(
+                            *(capture_live(account, direct_lease, session_id) for _ in range(2))
+                        )
+                        direct_upstream.assert_awaited_once()
+                        assert capture_live.disconnected_at
+                        assert capture_live.restarts == 1
+                        # 重放断流前的 LIVE 回调，不能调用播放接口。
+                        await capture_live(account, direct_lease, session_id)
+                        assert adapter.calls == 1
+                        if direct == "expired":
+                            capture_live.disconnected_at -= timedelta(minutes=6)
+                        if direct == "credential":
+                            direct_lease = replace(direct_lease, credential_id=uuid4())
+                        for _ in range(4):
+                            async with database.session_factory.begin() as db:
+                                await db.execute(
+                                    update(MonitorCursor)
+                                    .where(MonitorCursor.account_id == account.id)
+                                    .values(last_success_at=datetime.now(UTC))
+                                )
+                            await capture_live(account, direct_lease, session_id)
+                        assert capture_live.used
+                        assert direct_upstream.await_count == {"limit": 4, "denied": 2}.get(
+                            direct, 1
+                        )
+                        assert adapter.calls == {"limit": 4, "offline": 2, "denied": 2}.get(
+                            direct, 1
+                        )
+                async with database.session() as db:
+                    records = (
+                        await db.scalars(
+                            select(RecordingRun)
+                            .where(RecordingRun.session_id == session_id)
+                            .order_by(RecordingRun.run_no)
+                        )
+                    ).all()
+                    assert len(records) == {"limit": 4, "offline": 2, "denied": 2}.get(direct, 1)
+                    assert all(r.ended_at for r in records)
+                    assert records[0].process_info["last_end_ms"] > 22000
+                    assert records[0].process_info["continuous"] is True
+                    assert records[0].state == "STOPPED"
+                    if direct == "limit":
+                        assert capture_live.restarts == 3
+                        assert all(r.state == "STOPPED" for r in records)
+                        gaps = (
+                            await db.scalars(
+                                select(RecordingGap).where(RecordingGap.session_id == session_id)
+                            )
+                        ).all()
+                        assert len(gaps) == 3
+                        assert all(g.reason == "DISCONNECT" for g in gaps)
+
+                    elif direct == "denied":
+                        assert records[-1].state == "PERMISSION_REVIEW"
+                    elif direct == "offline":
+                        assert records[-1].state == "FAILED"
+                        assert "pid" not in records[-1].process_info
+                if direct == "limit":
+                    timeline = await playback_index(database, session_id)
+                    assert len(check_reconnections(timeline, list(records))) == 3
+                    async with database.session_factory.begin() as db:
+                        owner = await db.get(Creator, creator)
+                        cursor = await db.scalar(
+                            select(MonitorCursor).where(MonitorCursor.account_id == account.id)
+                        )
+                        assert owner
+                        assert cursor
+                        if not await db.get(ResourceRevision, ("live_session", str(session_id))):
+                            db.add(
+                                ResourceRevision(
+                                    resource_type="live_session",
+                                    resource_key=str(session_id),
+                                    revision=1,
+                                )
+                            )
+                            await db.flush()
+                        now = datetime.now(UTC)
+                        for delay in (0, 60, 120):
+                            at = now + timedelta(seconds=delay)
+                            cursor.cursor_data = {
+                                **cursor.cursor_data,
+                                "checked": (at - timedelta(seconds=60)).isoformat(),
+                            }
+                            result = await observe_session(
+                                db, owner, account, cursor, Observation("OFFLINE"), at
+                            )
+                            cursor.cursor_data = {**cursor.cursor_data, **result}
+                            live = await db.get(LiveSession, session_id)
+                            assert live
+                            assert live.state == ("CLOSED" if delay == 120 else "SUSPECT_END")
+                        events = (
+                            await db.scalars(
+                                select(DomainEvent).where(
+                                    DomainEvent.object_id == session_id,
+                                    DomainEvent.topic == "live.ended",
+                                )
+                            )
+                        ).all()
+                        assert len(events) == 1
+                        assert events[0].payload["recorded_ms"] == sum(
+                            r.process_info["last_end_ms"] - r.process_info["start_ms"]
+                            for r in records
+                        )
+                return
 
             with (
                 tempfile.TemporaryDirectory() as directory,
@@ -306,7 +482,10 @@ async def _verify(
                             account_id=account.id,
                             kind="live",
                             state="LIVE",
-                            cursor_data={"session_id": str(session_id)},
+                            cursor_data={
+                                "session_id": str(session_id),
+                                "revision": account.room_binding_revision,
+                            },
                             last_success_at=datetime.now(UTC),
                         )
                     )

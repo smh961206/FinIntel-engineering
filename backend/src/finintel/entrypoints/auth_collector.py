@@ -16,6 +16,7 @@ from finintel.app_runtime import (
     EXPECTED_BUSINESS_TABLES,
     RuntimeContext,
 )
+from finintel.auth.bili_media import direct_capture
 from finintel.auth.browser import BrowserAdapter, Intercept, ManualSource, browser_collector
 from finintel.auth.channel import SOCKET, CollectorAuth
 from finintel.auth.egress import Resolver
@@ -85,6 +86,7 @@ async def authorization_service(
                                             adapter.play_status,
                                             runtime.settings.deployment.media_dir,
                                             intercept.with_name("bili.sock"),
+                                            direct=direct_capture(UUID(scope), os.environ),
                                             continue_from=UUID(prior)
                                             if (prior := os.getenv("BILI_CONTINUE_FROM"))
                                             else None,
@@ -101,7 +103,7 @@ async def authorization_service(
                                         adapter,
                                         platform,
                                         on_live=trial,
-                                        background=group if trial and trial.continue_from else None,
+                                        background=group if trial and trial.continuous else None,
                                     )
                                     workers.append(group.create_task(poller.run()))
                             try:

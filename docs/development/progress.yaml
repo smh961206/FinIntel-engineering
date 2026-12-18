@@ -3696,6 +3696,10 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    bili_direct_continuous:
+      status: mock_only
+      scope: ADR-065 指定场次首次 LIVE 直接持续录制，断流后同场新观测、五分钟窗口、三次重连上限与下播竞态。临时 PG17、合成 FLV 和本地 FFmpeg 验证。新场次未授权，真实断流未验收。
+      evidence: docs/development/M1-02/bili-continuous.md
     bili_continuous:
       status: passed
       scope: ADR-065 指定 B 站本场持续录制至自然下播并自动封存。11 片共 584132 毫秒，停录空档单列，唯一下播事件、清单摘要及逐片回放解码通过。未发生真实断流，未验收跨场自动录制或 AT-001 整体，不延续下一场。

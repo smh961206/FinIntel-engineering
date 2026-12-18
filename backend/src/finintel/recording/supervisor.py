@@ -197,6 +197,7 @@ class RecorderSupervisor:
                     "lock_id": lock_id,
                     "epoch": str(self.epoch),
                     "synthetic": not trial,
+                    **({"continuous": True} if continuous else {}),
                     "start_ms": start_ms,
                     "previous_end_ms": session.last_end_ms,
                     "gap_reason": session.gap_reason,
