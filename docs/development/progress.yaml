@@ -3889,7 +3889,9 @@ tasks:
       scope: 界面规范 7.2。直播记录和直播详情与监控列表统一使用 36 像素圆头像和名称旁的 16 像素平台 Logo。场次读取博主档案名和原账号，关闭监控后仍可搜索。停用、解绑、无授权或图片加载失败显示首字。博主变更后刷新列表和详情。
       evidence: [openapi.yaml, tests/contracts/api-examples.json, backend/src/finintel/live_read.py, backend/tests/integration/test_live_pipeline.py, apps/web/src/api/schema.ts, apps/web/src/pages/LivePage.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/sse/queryBridge.ts, apps/web/src/sse/events.test.ts, docs/design/ui-ux.md]
       checks: backend/.venv/bin/python scripts/validate_runtime_contracts.py 校验 47 项，pytest -q tests/test_openapi_contract.py 通过 6 项，bash scripts/test_m1_pipeline.sh 临时 PG17 通过 75 项。apps/web 下 pnpm test 通过 136 项，pnpm api:check、pnpm build、变更文件 ESLint、Prettier、Ruff 和 mypy 均退出 0。主包有体积警告。node /private/tmp/finintel-avatar.tpi0X2/check.cjs 退出 0，Chrome 模拟 API 和头像，320、390、820、1280、1440 像素检查图标位置、长名、换绑回退和列表进入详情。
-      next: 无数据库迁移。真实平台头像和直播回看待授权验收。
+      deployment: 本机 8080 已部署 f5903c3。隔离快照 pnpm build、pnpm test 退出 0，136 项通过。API 仅切换至 data/releases/f5903c3/backend/src 只读挂载，容器源码哈希一致，session 返回 200，七服务健康，采集容器启动时间未变。/live、index-xbf6tn-t.js、index-DiVMq5qr.css 与快照构建逐字节一致。node /private/tmp/finintel-avatar.tpi0X2/deployed.cjs 退出 0，使用已部署静态资源和模拟 API 验证五种宽度。
+      rollback: 无数据库迁移。前端恢复 /private/tmp/finintel-avatar.tpi0X2/previous.html 至 apps/web/dist/index.html。API 沿用原配置，去掉 data/releases/f5903c3/api.yaml 覆盖后仅重建 api，恢复 169c577 只读挂载。
+      next: 可继续离线检查多场次分页期间博主改名的刷新行为。真实平台头像和直播回看待授权验收。
     live_navigation_playback:
       status: mock_only
       scope: 实时直播双栏、监控折叠、按博主和平台筛选场次、分页去重与重试、返回原行、独立回放和缺口标识、逐字稿键盘定位。UI-005、UI-030 离线回归。未改变采集、授权或停录语义。
