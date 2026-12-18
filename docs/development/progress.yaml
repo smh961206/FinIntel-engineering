@@ -3889,7 +3889,8 @@ tasks:
       scope: 实时直播双栏、监控折叠、按博主和平台筛选场次、分页去重与重试、返回原行、独立回放和缺口标识、逐字稿键盘定位。UI-005、UI-030 离线回归。未改变采集、授权或停录语义。
       evidence: [apps/web/src/components/PanelHeader.tsx, apps/web/src/pages/LiveMonitors.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, docs/design/ui-ux.md]
       checks: apps/web 下 pnpm test 134 项通过，pnpm build、变更文件 ESLint 和 Prettier 退出 0。主包有体积警告。backend 下 uv run --offline --isolated --frozen --extra browser python ../apps/web/scripts/test_live_lookup.py 退出 0，合成录像、触屏、跨页定位及断线恢复等 8 个场景通过。node /private/tmp/finintel-next-live.n7C7sA/check.cjs 退出 0，模拟 API，Chrome 320、390、820、1280、1440 像素检查场次筛选、焦点恢复、逐字稿搜索、键盘定位和面板切换。
-      next: 真实直播回看仍待授权验收。无数据库迁移，仅需回退前端。
+      deployment: 本机 8080 已部署 ece0c24。隔离快照 pnpm build、pnpm test 退出 0，134 项通过。/live、index-Cke4uBUq.js、index-DqQl12dT.css 与测试产物逐字节一致。node /private/tmp/finintel-next-live.n7C7sA/deployed.cjs 退出 0，使用实际静态资源和模拟 API，五种宽度均通过。
+      next: 真实直播回看仍待授权验收。无数据库迁移。保留旧资源，回退时恢复 /private/tmp/finintel-next-live.n7C7sA/previous.html 至 apps/web/dist/index.html。
     live_detail_ui:
       status: mock_only
       scope: 实时直播监控展开、直播记录筛选及搜索、直播详情标题与标签、返回保留条件、失效链接及窄屏工作区切换。无 API 或数据库变更。
