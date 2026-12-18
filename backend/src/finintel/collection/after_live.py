@@ -83,7 +83,11 @@ async def discard(db: AsyncSession, owner: UUID, account_id: UUID | None = None)
     if row and (not account_id or row.value.get("target_id") == str(account_id)):
         db.add(
             AuditLog(
-                actor="local", operation="after_live.cancelled", object_id=owner, changes=row.value
+                created_at=datetime.now(UTC),
+                actor="local",
+                operation="after_live.expired" if account_id else "after_live.cancelled",
+                object_id=owner,
+                changes={**row.value, "reason": "target_unavailable"} if account_id else row.value,
             )
         )
         await db.delete(row)
@@ -107,7 +111,11 @@ async def configure(db: AsyncSession, owner: Creator, command: AfterLive) -> Non
         db.add(Setting(key=key(owner.id), value=value))
         db.add(
             AuditLog(
-                actor="local", operation="after_live.scheduled", object_id=owner.id, changes=value
+                created_at=datetime.now(UTC),
+                actor="local",
+                operation="after_live.scheduled",
+                object_id=owner.id,
+                changes=value,
             )
         )
     await bump_creator(db, owner.id)
@@ -144,10 +152,18 @@ async def apply_after_live(
                 target.room_binding_revision += 1
     db.add(
         AuditLog(
+            created_at=datetime.now(UTC),
             actor="collector",
             operation="after_live.applied" if valid else "after_live.expired",
             object_id=owner.id,
-            changes=row.value,
+            changes=row.value
+            if valid
+            else {
+                **row.value,
+                "reason": "target_unavailable"
+                if action.target_id and not target
+                else "state_changed",
+            },
         )
     )
     await db.delete(row)

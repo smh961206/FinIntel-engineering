@@ -2080,6 +2080,16 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: passed
+    creator_operations:
+      status: mock_only
+      scope: ADR-069，延迟管理记录、未执行提醒、批量停用和关闭直播监控。
+      evidence:
+        - bash scripts/test_m101_db.sh 退出 0，临时 PG17 通过 10 项，含目标失效、应用记录、撤销、列表与重连快照一致性。
+        - pnpm api:check、lint、build、test --maxWorkers=1 退出 0，139 项通过，覆盖批量部分失败和跳过录制。
+        - Chrome 沙箱模拟接口在 320、390、1440 像素宽度验证预览、提交、未执行提醒跳转和北京时间，退出 0。
+        - 采集模块和快照 Ruff、mypy 及 OpenAPI 校验通过。
+      rollback: 无迁移。等待批量请求完成后恢复旧前端、API 和采集服务。
+      next: 保留真实账号设置，尚未实场验收。
     offline_management:
       status: mock_only
       scope: ADR-068，未开播时立即管理，原录制进程后台收尾，正常下播确认保持 120 秒。

@@ -1,3 +1,4 @@
+import { OperationHistory } from "./CreatorOperations";
 import { isProblemError } from "../api/client";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { stopRecording } from "../api/recordingStop";
@@ -402,6 +403,7 @@ function Profile({ id }: { id: string }) {
           </Button>
         </section>
       )}
+      <OperationHistory creator={creator} accounts={accounts} />
       <section className="space-y-3">
         <PlatformHeading />
         {!accounts.length ? <p className="text-sm text-secondary">尚未绑定平台账号</p> : null}

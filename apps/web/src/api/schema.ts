@@ -2206,6 +2206,22 @@ export interface components {
             /** Format: date-time */
             at: string;
         };
+        AfterLiveEvent: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            action: "disable" | "deactivate" | "switch";
+            /** @enum {string} */
+            status: "scheduled" | "applied" | "cancelled" | "expired";
+            /** Format: uuid */
+            session_id: string;
+            /** Format: uuid */
+            target_id: string | null;
+            /** @enum {string|null} */
+            reason: "target_unavailable" | "state_changed" | null;
+        };
         AfterLive: {
             /** Format: uuid */
             session_id: string;
@@ -2222,6 +2238,8 @@ export interface components {
             active: boolean;
             /** Format: uuid */
             readonly active_session_id?: string | null;
+            /** @description 下播安排最新记录，列表最多一条，详情最多二十条 */
+            readonly after_live_history?: components["schemas"]["AfterLiveEvent"][];
             readonly after_live?: components["schemas"]["AfterLive"] | null;
             live_platform: ("bilibili" | "douyin") | null;
             /** Format: date-time */

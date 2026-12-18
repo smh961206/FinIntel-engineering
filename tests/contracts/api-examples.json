@@ -1,4 +1,5 @@
 [
+  {"schema":"AfterLiveEvent","valid":true,"data":{"id":"00000000-0000-4000-8000-000000000003","session_id":"00000000-0000-4000-8000-000000000001","at":"2026-12-18T03:00:00Z","action":"switch","target_id":"00000000-0000-4000-8000-000000000002","status":"expired","reason":"target_unavailable"}},
   {"schema":"AfterLive","valid":true,"data":{"session_id":"00000000-0000-4000-8000-000000000001","action":"switch","target_id":"00000000-0000-4000-8000-000000000002"}},
   {"schema":"AfterLive","valid":false,"data":{"session_id":"00000000-0000-4000-8000-000000000001","action":"switch"}},
   {"schema":"AfterLive","valid":false,"data":{"session_id":"00000000-0000-4000-8000-000000000001","action":"disable","target_id":"00000000-0000-4000-8000-000000000002"}},

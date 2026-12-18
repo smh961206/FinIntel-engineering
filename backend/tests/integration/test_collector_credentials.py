@@ -803,6 +803,23 @@ def test_account_binding() -> None:
                 )
                 assert topics.count("live.started") == 3
                 assert topics.count("live.ended") == 2
+            from finintel.collection.creator_api import detail
+
+            async with context.database.session() as db:
+                owner = await db.get(Creator, creator, with_for_update=True)
+                assert owner
+                assert (await detail(db, creator)).after_live_history[0].status == "applied"
+                await configure(
+                    db, owner, AfterLive(session_id=current.id, action="switch", target_id=dy)
+                )
+                await release_monitor(db, creator, dy)
+                await db.flush()
+                view = await detail(db, creator)
+                assert not view.after_live
+                assert view.live_platform == "bilibili"
+                assert view.after_live_history[0].status == "expired"
+                assert view.after_live_history[0].reason == "target_unavailable"
+                await db.rollback()
             # 在同一场次上回滚两种执行结果，下次仍须能看到原始状态。
             for operation in ("disable", "deactivate"):
                 async with context.database.session() as db:
@@ -1214,6 +1231,15 @@ async def verify_after_live(
         assert (await client.put(endpoint, json=body, headers=h)).status_code == 409
         cancelled = await client.put(endpoint, json=cancel, headers=h)
         assert cancelled.json()["after_live"] is None
+        events = (await client.get(path)).json()["after_live_history"]
+        assert [event["status"] for event in events[:2]] == ["cancelled", "scheduled"]
+        assert events[0]["action"] == action
+        assert events[0]["session_id"] == sid
+        assert events[0]["reason"] is None
+        assert events[0]["at"] >= events[1]["at"]
+        listing = (await client.get("creators")).json()["items"]
+        item = next(item for item in listing if item["id"] == creator)
+        assert item["after_live_history"] == events[:1]
         h["If-Match"] = cancelled.headers["etag"]
     for bad in (source, str(uuid4())):
         assert (

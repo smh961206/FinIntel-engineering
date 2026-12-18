@@ -63,7 +63,18 @@ class AfterLive(Input):
         return self
 
 
+class AfterLiveEvent(BaseModel):
+    id: UUID
+    at: datetime
+    session_id: UUID
+    action: Literal["disable", "deactivate", "switch"]
+    status: Literal["scheduled", "applied", "cancelled", "expired"]
+    target_id: UUID | None
+    reason: Literal["target_unavailable", "state_changed"] | None
+
+
 class CreatorView(BaseModel):
+    after_live_history: list[AfterLiveEvent] = Field(default_factory=list)
     active_session_id: UUID | None = None
     after_live: AfterLive | None = None
     id: UUID

@@ -7098,6 +7098,18 @@ components:
       - status
       - components
       - at
+    AfterLiveEvent:
+      type: object
+      additionalProperties: false
+      required: [id, at, action, status, target_id, session_id, reason]
+      properties:
+        id: {type: string, format: uuid}
+        at: {type: string, format: date-time}
+        action: {type: string, enum: [disable, deactivate, switch]}
+        status: {type: string, enum: [scheduled, applied, cancelled, expired]}
+        session_id: {type: string, format: uuid}
+        target_id: {type: [string, 'null'], format: uuid}
+        reason: {type: [string, 'null'], enum: [target_unavailable, state_changed, null]}
     AfterLive:
       type: object
       additionalProperties: false
@@ -7129,6 +7141,12 @@ components:
           type: boolean
           default: true
         active_session_id: {type: [string, 'null'], format: uuid, readOnly: true}
+        after_live_history:
+          type: array
+          description: 下播安排最新记录，列表最多一条，详情最多二十条
+          maxItems: 20
+          readOnly: true
+          items: {$ref: '#/components/schemas/AfterLiveEvent'}
         after_live:
           readOnly: true
           anyOf:

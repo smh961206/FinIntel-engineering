@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finintel.collection.creator_models import CreatorView
-from finintel.collection.creator_query import creator_query
+from finintel.collection.creator_query import creator_query, load_history
 from finintel.db.models import (
     BudgetPeriod,
     EventCursor,
@@ -82,13 +82,15 @@ class SnapshotService:
             unread = await session.scalar(
                 select(func.count()).select_from(Notification).where(Notification.read_at.is_(None))
             )
+            creators = [
+                CreatorView.model_validate(row)
+                for row in (await session.execute(creator_query().order_by("id"))).mappings()
+            ]
+            await load_history(session, {creator.id: creator for creator in creators})
             return SnapshotDTO(
                 epoch=cursor.epoch,
                 cursor=str(cursor.last_id),
-                creators=[
-                    CreatorView.model_validate(row).model_dump(mode="json")
-                    for row in (await session.execute(creator_query().order_by("id"))).mappings()
-                ],
+                creators=[creator.model_dump(mode="json") for creator in creators],
                 live_sessions=[
                     item.model_dump(mode="json")
                     for item in await sessions(

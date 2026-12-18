@@ -1,6 +1,6 @@
 """列表、详情和 SSE 快照共用同一条投影查询。"""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.after_live import monitor_offline
 from finintel.collection.binding import account_view
-from finintel.collection.creator_models import AccountView
+from finintel.collection.creator_models import AccountView, AfterLiveEvent, CreatorView
 from finintel.collection.live_control import OPEN
 from finintel.collection.rooms import Live
 from finintel.db.base import JsonObject
@@ -88,3 +88,45 @@ async def account_views(db: AsyncSession, rows: Sequence[PlatformAccount]) -> li
     for view in views:
         view.recording_session_id = active.get(view.id)
     return views
+
+
+async def load_history(
+    db: AsyncSession, creators: Mapping[UUID, CreatorView], *, detail: bool = False
+) -> None:
+    """仅投影下播操作的白名单字段。列表按博主批量取最新一条。"""
+    if not creators:
+        return
+    query = (
+        select(AuditLog)
+        .where(
+            AuditLog.object_id.in_(creators.keys()),
+            AuditLog.operation.in_(
+                (
+                    "after_live.scheduled",
+                    "after_live.cancelled",
+                    "after_live.applied",
+                    "after_live.expired",
+                )
+            ),
+        )
+        .order_by(AuditLog.object_id, AuditLog.created_at.desc(), AuditLog.id.desc())
+    )
+    query = query.limit(20) if detail else query.ext(distinct_on(AuditLog.object_id))
+    for entry in await db.scalars(query):
+        assert entry.object_id
+        status = entry.operation.split(".")[1]
+        creators[entry.object_id].after_live_history.append(
+            AfterLiveEvent.model_validate(
+                {
+                    "id": entry.id,
+                    "at": entry.created_at,
+                    "status": status,
+                    "session_id": entry.changes["session_id"],
+                    "action": entry.changes["action"],
+                    "target_id": entry.changes.get("target_id"),
+                    "reason": entry.changes.get("reason", "state_changed")
+                    if status == "expired"
+                    else None,
+                }
+            )
+        )

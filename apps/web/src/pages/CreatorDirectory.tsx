@@ -1,3 +1,4 @@
+import { BatchManagement } from "./CreatorOperations";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Plus, UsersRound, Search, X, Check, Radio } from "lucide-react";
 import { useState } from "react";
@@ -242,6 +243,7 @@ export function CreatorDirectory({
 }) {
   const list = useInfiniteQuery({
     queryKey: [...root, "list"],
+    refetchInterval: 30000,
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => listCreators(pageParam, signal),
     getNextPageParam: (page) => page.next_cursor,
@@ -274,9 +276,29 @@ export function CreatorDirectory({
   return (
     <div className="@container space-y-5">
       <PageHeader description="管理博主档案、平台账号与监控设置">
+        <BatchManagement items={matches} />
         <CreateDialog />
       </PageHeader>
       <Failure error={list.error} reload={() => void list.refetch()} />
+      {rows.some(({ row }) => row.after_live_history?.[0]?.status === "expired") && (
+        <div
+          role="alert"
+          className="flex flex-wrap gap-2 rounded-md bg-danger/5 px-4 py-3 text-sm text-danger"
+        >
+          下播操作未执行，请查看原因
+          {rows
+            .filter(({ row }) => row.after_live_history?.[0]?.status === "expired")
+            .map(({ row }) => (
+              <Link
+                key={row.id}
+                className="break-all font-medium underline"
+                to={"/creators/" + row.id}
+              >
+                {row.name}
+              </Link>
+            ))}
+        </div>
+      )}
       <section className="surface-panel overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5">
           <span className="sr-only" aria-live="polite">

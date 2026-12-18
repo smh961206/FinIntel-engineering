@@ -37,7 +37,7 @@ from finintel.collection.creator_models import (
     Page,
     RecordingStop,
 )
-from finintel.collection.creator_query import account_views, creator_query
+from finintel.collection.creator_query import account_views, creator_query, load_history
 from finintel.collection.live_control import release_monitor, request_stop
 from finintel.db.models import ApiIdempotency, AuditLog, Creator, PlatformAccount
 from finintel.db.session import Database
@@ -48,7 +48,7 @@ Match = Annotated[str | None, Header(alias="If-Match")]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 
 
-async def detail(db: AsyncSession, creator_id: UUID) -> CreatorView:
+async def detail(db: AsyncSession, creator_id: UUID, *, history: bool = False) -> CreatorView:
     row = (
         (await db.execute(creator_query().where(Creator.id == creator_id))).mappings().one_or_none()
     )
@@ -57,6 +57,7 @@ async def detail(db: AsyncSession, creator_id: UUID) -> CreatorView:
     result = CreatorView.model_validate(row)
     live = await tracked(db, creator_id)
     result.active_session_id = live.id if live else None
+    await load_history(db, {creator_id: result}, detail=history)
     return result
 
 
@@ -261,6 +262,7 @@ def build_creator_router(
                     items[row["id"]] = CreatorView.model_validate(row)
                 if row[PlatformAccount] is not None:
                     accounts.append(row[PlatformAccount])
+            await load_history(db, items)
             return CreatorPage(
                 items=list(items.values()),
                 accounts=await account_views(db, accounts),
@@ -270,7 +272,7 @@ def build_creator_router(
     @router.get("/creators/{creator_id}")
     async def get_creator(creator_id: UUID, response: Response) -> CreatorView:
         async with database.session() as db:
-            return tagged(response, await detail(db, creator_id))
+            return tagged(response, await detail(db, creator_id, history=True))
 
     @router.post("/creators", dependencies=writes)
     async def create_creator(body: CreatorWrite, key: Key, response: Response) -> CreatorView:

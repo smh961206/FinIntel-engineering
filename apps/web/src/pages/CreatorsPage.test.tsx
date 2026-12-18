@@ -884,3 +884,76 @@ it.each([
     "true",
   );
 });
+
+it.each(["关闭直播监控", "停用博主"])("批量%s先预览，跳过录制并独立报告失败", async (label) => {
+  const user = userEvent.setup();
+  const items = ["甲", "乙", "丙"].map((name, i) => ({
+    ...creator,
+    name,
+    id: creator.id.slice(0, -1) + String(i),
+    live_platform: "douyin",
+    revision: i,
+  }));
+  const accounts = items.map((row, i) => ({
+    ...account,
+    id: account.id.slice(0, -1) + String(i),
+    creator_id: row.id,
+    live_enabled: true,
+    recording_session_id: i === 2 ? creator.id : null,
+  }));
+  const calls: string[] = [];
+  const suffix = label === "停用博主" ? "" : "/live-platform";
+  server.use(
+    http.get(base, () => HttpResponse.json({ items, accounts, next_cursor: null })),
+    http.patch(base + "/:id" + suffix, async ({ params, request }) => {
+      const row = items.find((r) => r.id === params.id);
+      if (!row) throw new Error("未选中该博主");
+      calls.push(row.name);
+      expect(request.headers.get("If-Match")).toBe(
+        '"creator-revision-' + String(row.revision) + '"',
+      );
+      expect(await request.json()).toEqual(suffix ? { account_id: null } : { active: false });
+      return row.name === "甲" ? HttpResponse.error() : HttpResponse.json(row);
+    }),
+  );
+  window.history.replaceState({}, "", "/creators");
+  render(<App />);
+  await screen.findByRole("article", { name: "甲" });
+  await user.click(screen.getByRole("button", { name: "批量管理" }));
+  await user.click(screen.getByRole("button", { name: label }));
+  expect(screen.getByRole("checkbox", { name: "选择丙" })).toBeDisabled();
+  await user.click(screen.getByRole("checkbox", { name: /全选可操作/ }));
+  await user.click(screen.getByRole("button", { name: "下一步（2）" }));
+  expect(calls).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "确认" + label + "（2）" }));
+  expect(await screen.findByText("成功 1 项，未完成 1 项。")).toBeVisible();
+  expect(calls).toEqual(["甲", "乙"]);
+});
+
+it("未执行提醒跳转详情并按北京时间显示下播操作记录", async () => {
+  const user = userEvent.setup();
+  const entry = {
+    id: account.id,
+    session_id: creator.id,
+    action: "switch",
+    status: "expired",
+    reason: "target_unavailable",
+    at: "2026-12-18T03:20:21Z",
+    target_id: account.id,
+  };
+  const item = { ...creator, after_live_history: [entry] };
+  server.use(
+    http.get(base, () => HttpResponse.json({ items: [item], accounts: [], next_cursor: null })),
+    http.get(profile, () => HttpResponse.json(item)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/creators");
+  render(<App />);
+  await user.click(
+    within(await screen.findByRole("alert")).getByRole("link", { name: creator.name }),
+  );
+  const history = within(await screen.findByRole("region", { name: "下播操作记录" }));
+  expect(history.getByRole("alert")).toHaveTextContent("目标账号已失效");
+  await user.click(history.getByText(/下播操作记录 ·/));
+  expect(history.getByText("2026/12/18 11:20:21")).toBeVisible();
+});
