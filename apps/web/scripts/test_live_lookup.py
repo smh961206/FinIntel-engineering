@@ -234,20 +234,22 @@ def verify(
             assert abs(chat["x"] - player["x"]) < 1
         assert player["y"] + player["height"] <= chat["y"]
         if empty_documents:
-            durations = media.locator("dl dd")
-            expect(durations).to_have_count(3)
-            assert durations.evaluate_all("""nodes => nodes.every(node =>
-                node.clientHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight))
-                && node.getBoundingClientRect().top === nodes[0].getBoundingClientRect().top
-            )"""), "时长或估算标识换行"
+            expect(media.locator("dl, h2")).to_have_count(0)
+            assert media.evaluate(
+                "node => node.clientHeight === node.firstElementChild.offsetHeight"
+            ), "播放器下方不应保留统计区"
             expect(page.get_by_text("尚无可显示的逐字稿")).to_be_visible()
             tabs.get_by_role("button", name="逐字稿").press("ArrowRight")
             expect(tabs.get_by_role("button", name="时间轴")).to_be_focused()
             expect(page.get_by_text("时间轴尚未生成")).to_be_visible()
             original = video.element_handle()
             gaps = media.get_by_role("button", name="1 处录像缺口")
+            # 窄屏切换阅读页签时浏览器可能已滚动，按打开明细前的位置比较。
+            before_gaps = media.bounding_box()
             activate(gaps)
             expect(gaps).to_have_attribute("aria-expanded", "true")
+            expect(media.get_by_role("list", name="录像缺口明细")).to_be_in_viewport()
+            assert media.bounding_box() == before_gaps, "展开缺口时播放器布局发生变化"
             assert original and original.evaluate("node => node.isConnected")
             check_width()
             activate(media.get_by_role("button", name="定位至断流", exact=False))
@@ -256,7 +258,6 @@ def verify(
             expect(rail).to_have_value("4000")
             expect(rail).to_be_focused()
             expect(video).to_have_count(0)
-            activate(gaps)
             expect(gaps).to_have_attribute("aria-expanded", "false")
             check_width()
             assert not errors, errors

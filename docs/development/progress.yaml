@@ -3997,6 +3997,25 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    compact_playback_controls:
+      status: mock_only
+      scope: >-
+        2026-12-18，界面规范 7.2、ADR-073。按用户要求移除播放器下方的标题和统计区，删除 PlaybackSummary.tsx。
+        录像缺口明细移入控制栏，保留精确定位、手动恢复与键盘焦点。正常播放不在画面下方预留空行。
+      evidence:
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/pages/live/PlaybackGaps.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - apps/web/scripts/test_live_lookup.py
+        - docs/design/ui-ux.md
+      checks: >-
+        apps/web 下 pnpm test LiveWorkbench.test.tsx 29 项、pnpm test --maxWorkers=2 全部 179 项通过。
+        pnpm lint、pnpm exec prettier --check（上述 TSX）、pnpm build --outDir /private/tmp/finintel-player.LGyOKr/build
+        和浏览器脚本的 Ruff check、format --check 均退出 0。jsdom 不实现媒体 load，构建有包体积提示。
+        backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py
+        退出 0。沙箱 Chrome 拦截请求，以合成 MP4 在 320、390、768、1120、1440 宽度检查无摘要空行、
+        缺口开合及定位，另回归跨片、断流恢复、跨页查找、快照恢复和迟到响应。
+      limits: 未部署、未接入真实平台或移动真机。无接口、录制或数据库变更，可回退前端提交。下一步可离线验证后台补登缺口时已打开的明细更新。
     live_recording_hints:
       status: mock_only
       scope: >-

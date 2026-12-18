@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Film,
   Maximize,
@@ -16,7 +16,7 @@ import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { MediaVideo } from "./MediaVideo";
-import { PlaybackSummary } from "./PlaybackSummary";
+import { PlaybackGaps } from "./PlaybackGaps";
 import { PlaybackRail } from "./PlaybackRail";
 import { gapDuration, gapLabel, offset as clock } from "./playbackTime";
 import { cn } from "../../lib/utils";
@@ -43,6 +43,10 @@ export function Playback({
   recording: boolean;
 }) {
   const { live, session_id } = playback;
+  const gaps = useMemo(
+    () => playback.items.filter((item) => item.kind === "GAP"),
+    [playback.items],
+  );
   const items: Span[] = live
     ? [
         ...playback.items,
@@ -228,7 +232,7 @@ export function Playback({
           "@container isolate flex items-center justify-center overflow-hidden bg-black text-white " +
           (fullscreen
             ? "fixed inset-0 z-50 h-dvh w-screen"
-            : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-t-[11px]")
+            : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-[11px]")
         }
       >
         {playable &&
@@ -423,7 +427,7 @@ export function Playback({
           onPointerEnter={(event) => setOverControls(event.pointerType === "mouse")}
           onPointerLeave={() => setOverControls(false)}
           className={
-            "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-1 text-white transition-opacity has-[:focus-visible]:opacity-100 @md:px-4 @md:pb-2 " +
+            "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/60 to-transparent px-2 pb-1 text-white transition-opacity has-[:focus-visible]:opacity-100 has-aria-expanded:pointer-events-auto has-aria-expanded:opacity-100 @md:px-4 @md:pb-2 " +
             (idle && playing && !buffering && !overControls ? "pointer-events-none opacity-0" : "")
           }
         >
@@ -435,7 +439,7 @@ export function Playback({
             live={!!live}
             seek={jump}
           />
-          <div className="flex items-center gap-0.5 text-xs tabular-nums @md:gap-2 @md:text-sm">
+          <div className="flex items-center gap-0.5 text-xs tabular-nums @md:gap-2 @md:text-sm @max-[20rem]:[&_.size-8]:w-7">
             <button
               className={iconButton}
               aria-label={action}
@@ -557,6 +561,15 @@ export function Playback({
                 ))}
               </select>
             )}
+            {gaps.length > 0 && (
+              <PlaybackGaps
+                gaps={gaps}
+                onGap={(ms) => {
+                  jump(ms, false);
+                  rail.current?.focus({ preventScroll: true });
+                }}
+              />
+            )}
             <button
               className={iconButton}
               aria-label={fullscreen ? "退出全屏" : "全屏"}
@@ -567,15 +580,6 @@ export function Playback({
           </div>
         </div>
       </div>
-      <PlaybackSummary
-        playback={playback}
-        end={end}
-        onGap={(ms) => {
-          jump(ms, false);
-          frame.current?.scrollIntoView({ block: "nearest" });
-          rail.current?.focus({ preventScroll: true });
-        }}
-      />
     </section>
   );
 }
