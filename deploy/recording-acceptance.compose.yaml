@@ -1,0 +1,52 @@
+# 独立项目的一次性验收。只挂载已验证源码、只读媒体和数据库凭据引用。
+name: finintel-acceptance
+services:
+  audit:
+    image: ${FININTEL_AUDIT_IMAGE:?}
+    pull_policy: never
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    cpus: 0.75
+    mem_limit: 640m
+    pids_limit: 96
+    tmpfs:
+      - /tmp:rw,nosuid,noexec,nodev,size=160m,mode=1777
+    healthcheck:
+      disable: true
+    networks: [database]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: /app/src
+      FININTEL_DB_HOST: db
+      FININTEL_DB_NAME: finintel
+      FININTEL_DB_USER: finintel_app
+      FININTEL_DB_PASSWORD_FILE: /run/secrets/db_app
+      FININTEL_CAPTURE_ENABLED: "false"
+      FININTEL_PAID_CALLS_ENABLED: "false"
+      FININTEL_REMOTE_ENABLED: "false"
+      FININTEL_MEDIA_DIR: /data/media
+    volumes:
+      - type: bind
+        source: ${FININTEL_AUDIT_SRC:?}
+        target: /app/src
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${FININTEL_AUDIT_MEDIA:?}
+        target: /data/media
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${FININTEL_AUDIT_DB_FILE:?}
+        target: /run/secrets/db_app
+        read_only: true
+        bind: {create_host_path: false}
+    entrypoint: [python, -u, -m, finintel.recording.acceptance]
+    command: ["--since", "${FININTEL_AUDIT_SINCE:?}"]
+networks:
+  database:
+    external: true
+    name: ${FININTEL_AUDIT_NETWORK:?}

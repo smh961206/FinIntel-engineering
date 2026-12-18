@@ -15,7 +15,7 @@ from test_bili_start import _flv
 from finintel.auth.bili_media import serve_media
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, Verdict
-from finintel.collection.live_sessions import observe_session
+from finintel.collection.live_sessions import notify_session, observe_session
 from finintel.collection.rooms import Observation
 from finintel.db.models import (
     Creator,
@@ -28,9 +28,11 @@ from finintel.db.models import (
     RecordingRun,
 )
 from finintel.db.session import Database, DatabaseSettings
+from finintel.recording.acceptance import inspect_session, next_session, watch
 from finintel.recording.archive_check import check_reconnections
 from finintel.recording.automatic import AutoRecorder
 from finintel.recording.lease import PgLeaseStore, Ticket
+from finintel.recording.observation import sample
 from finintel.recording.playback import playback_index
 from finintel.recording.reconcile import reconcile_expired
 from finintel.recording.rolling import RollingIndex
@@ -53,6 +55,7 @@ pytestmark = [
     [
         ("bilibili", False, False),
         ("douyin", False, False),
+        ("douyin", False, True),
         ("bilibili", True, False),
         ("bilibili", False, True),
     ],
@@ -103,6 +106,13 @@ async def fail_after_prefix(
 )
 def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
     asyncio.run(verify(tmp_path.resolve(), "bilibili", False, fault.startswith("orphan"), fault))
+
+
+@pytest.mark.parametrize(
+    "fault", ["network", "not_found", "redirect", "denied", "limit", "orphan", "orphan_network"]
+)
+def test_douyin_record_recovery(tmp_path: Path, fault: str) -> None:
+    asyncio.run(verify(tmp_path.resolve(), "douyin", False, fault.startswith("orphan"), fault))
 
 
 async def verify(
@@ -519,6 +529,11 @@ async def verify(
                         account, lease, session_id
                     )
                     assert relay.await_count == read.await_count == n + int(process_failure)
+                    if not restart and not process_failure:
+                        assert await watch(database, root, session_id, None) == 2
+                        counts = await sample(database, root)
+                        assert counts["enabled"] >= 1
+                        assert counts["free_mib"] > 0
                     async with database.session_factory.begin() as db:
                         runs = (
                             await db.scalars(
@@ -561,5 +576,20 @@ async def verify(
                         live.ended_at = datetime.now(UTC)
                         live.platform_state = "OFFLINE"
                         live.state = "CLOSED"
+                        if not restart and not process_failure:
+                            await notify_session(db, live, live.ended_at)
+                    if not restart and not process_failure:
+                        assert await next_session(database, live.created_at) == session_id
+                        summary = await inspect_session(database, root, session_id)
+                        assert summary["result"] == "ARCHIVE_DECODED", summary
+                        assert summary["platform"] == platform
+                        assert summary["videos"]
+                        assert summary["indexed_coverage_pct"] == 100
+                        assert await watch(database, root, None, live.created_at) == 0
+                        if n == 2:
+                            # 仅在测试的独立临时目录模拟媒体损坏。
+                            clip = root / run.id.hex / "video-000000.mkv"
+                            clip.write_bytes(b"bad")
+                            assert await watch(database, root, session_id, None) == 1
     finally:
         await database.dispose()

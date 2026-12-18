@@ -13,6 +13,7 @@ from sqlalchemy import func, select, text
 
 from finintel.app_runtime import RuntimeContext
 from finintel.auth.bili_media import MAX_RECONNECTS
+from finintel.auth.platform_credentials import Platform
 from finintel.config.models import Role
 from finintel.db.models import (
     AuditLog,
@@ -265,14 +266,21 @@ def check_clip(root: Path, blob: MediaBlob, offset_ms: int) -> None:
         )
 
 
-async def audit(db: Database, root: Path, sid: UUID, *, require_disconnect: bool = False) -> int:
+async def audit(
+    db: Database,
+    root: Path,
+    sid: UUID,
+    *,
+    require_disconnect: bool = False,
+    platform: Platform = "bilibili",
+) -> int:
     async with db.session_factory.begin() as tx:
         await tx.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         live = (
             await tx.scalars(
                 select(LiveSession)
                 .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
-                .where(LiveSession.id == sid, PlatformAccount.platform == "bilibili")
+                .where(LiveSession.id == sid, PlatformAccount.platform == platform)
             )
         ).one()
         runs = (

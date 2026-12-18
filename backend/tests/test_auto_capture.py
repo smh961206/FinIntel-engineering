@@ -6,9 +6,10 @@ from typing import Any
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+import h11
 import pytest
 
-from finintel.auth.bili_media import media_host
+from finintel.auth.bili_media import RedirectRejected, _redirect, media_host
 from finintel.auth.platform_sessions import SessionLease
 from finintel.collection.live_poll import LivePoll
 from finintel.collection.rooms import Observation
@@ -81,6 +82,54 @@ def test_douyin_guard(change: dict[str, Any]) -> None:
     with pytest.raises(ValueError, match="官方 FLV"):
         media_host(url)
     room.update(change)
+    with pytest.raises(PreflightBlocked):
+        douyin_flv(payload, "fixture", "789", "123")
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    ["/live/", "//pull-flv-x.douyincdn.com/live/", "https://pull-flv-y.douyinliving.com/live/"],
+)
+def test_douyin_redirect_keeps_only_new_signature(prefix: str) -> None:
+    location = prefix + "next.flv?fixture=2"
+    reply = h11.Response(status_code=302, headers=[(b"location", location.encode())])
+    url = _redirect(reply, "pull-flv-x.douyincdn.com", "douyin", path="/live/prev.flv")
+    assert media_host(url, "douyin") in {"pull-flv-x.douyincdn.com", "pull-flv-y.douyinliving.com"}
+    assert url.endswith("/live/next.flv?fixture=2")
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://example.invalid/live/test.flv?q=1",
+        "https://edge.bilivideo.com/test.flv?q=1",
+        "http://pull-flv-x.douyincdn.com/live/a.flv?q=1",
+        "/live/test.flv",
+        "/live/../a.flv?q=1",
+        "/live/a.m3u8?q=1",
+    ],
+)
+def test_douyin_redirect_refuses_invalid_targets(location: str) -> None:
+    reply = h11.Response(status_code=302, headers=[(b"location", location.encode())])
+    with pytest.raises(RedirectRejected):
+        _redirect(reply, "pull-flv-x.douyincdn.com", "douyin")
+
+
+def test_douyin_skips_expired_and_rejected_candidates() -> None:
+    host = "https://pull-flv-x.douyincdn.com/live/"
+    urls = {
+        "SD1": host + "old.flv?expires=1000000000",
+        "SD2": "https://other.invalid/live/test.flv?q=1",
+        "HD1": host + "ok.flv?fixture=1",
+    }
+    room = {
+        "id_str": "789",
+        "status": 2,
+        "owner": {"sec_uid": "fixture", "web_rid": "123"},
+        "stream_url": {"flv_pull_url": urls},
+    }
+    payload: dict[str, object] = {"status_code": 0, "data": {"data": [room]}}
+    assert douyin_flv(payload, "fixture", "789", "123") == urls.pop("HD1")
     with pytest.raises(PreflightBlocked):
         douyin_flv(payload, "fixture", "789", "123")
 
