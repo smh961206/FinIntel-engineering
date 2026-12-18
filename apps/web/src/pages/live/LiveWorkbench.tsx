@@ -17,6 +17,7 @@ import { TranscriptSearchProgress, type TranscriptPagination } from "./Transcrip
 import { useReading } from "./useReading";
 import { ReadingTools } from "./ReadingTools";
 import { Playback } from "./Playback";
+import { playbackView, type PlaybackView } from "./playbackTime";
 import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { TextSkeleton } from "../../components/Loading";
@@ -115,8 +116,9 @@ function covers(row: Pick<Topic, "start_ms" | "end_ms">, ms: number | null) {
 }
 
 // 播放器索引按会话时间排列。长场次逐行定位时避免反复从头扫描录像。
-function hasVideoAt(playback: Props["playback"], ms: number | null) {
+function hasVideoAt(playback: PlaybackView | undefined, ms: number | null) {
   if (!playback || ms === null) return false;
+  ms = playback.resolve(ms);
   if (playback.live && covers(playback.live, ms)) return true;
   let left = 0;
   let right = playback.items.length;
@@ -194,7 +196,7 @@ class TranscriptPanel extends Component<TranscriptProps> {
 }
 
 export function LiveWorkbench({
-  playback,
+  playback: source,
   session,
   segments,
   timeline,
@@ -204,6 +206,7 @@ export function LiveWorkbench({
   nextPageFailed,
   pagination,
 }: Props) {
+  const playback = useMemo(() => source && playbackView(source), [source]);
   const lines = useMemo(
     () =>
       [...new Map(segments.map((line) => [line.id, line])).values()].sort(

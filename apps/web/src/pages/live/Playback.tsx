@@ -19,7 +19,7 @@ import { InlineLoading } from "../../components/ui/skeleton";
 import { MediaVideo } from "./MediaVideo";
 import { PlaybackGaps } from "./PlaybackGaps";
 import { PlaybackRail } from "./PlaybackRail";
-import { gapDuration, gapLabel, offset as clock } from "./playbackTime";
+import { gapDuration, gapLabel, offset as clock, type PlaybackView } from "./playbackTime";
 import { cn } from "../../lib/utils";
 import { ReadFailure } from "../../components/ReadFailure";
 
@@ -41,7 +41,7 @@ export function Playback({
   recording,
 }: {
   topics?: ApiSchemas["TimelineEntry"][];
-  playback: ApiSchemas["LivePlayback"];
+  playback: PlaybackView;
   start: number | null;
   indexFailure?: React.ReactNode;
   onReview: (reason?: "seek") => void;
@@ -49,7 +49,7 @@ export function Playback({
   onPosition: (ms: number | null, replaying: boolean) => void;
   recording: boolean;
 }) {
-  const { live, session_id } = playback;
+  const { live, session_id, resolve } = playback;
   const gaps = useMemo(
     () => playback.items.filter((item) => item.kind === "GAP"),
     [playback.items],
@@ -64,7 +64,7 @@ export function Playback({
   const end = last?.end_ms ?? last?.start_ms ?? 0;
   const progressKey = "position." + session_id;
   const [seek, setSeek] = useState(() => {
-    const saved = recall(progressKey, -1);
+    const saved = resolve(recall(progressKey, -1));
     const resume =
       !live &&
       !recording &&
@@ -77,11 +77,12 @@ export function Playback({
           saved < s.end_ms,
       );
     return {
-      ms:
+      ms: resolve(
         start ??
-        (resume ? saved : undefined) ??
-        items.find((s) => s.kind === "VIDEO")?.start_ms ??
-        0,
+          (resume ? saved : undefined) ??
+          items.find((s) => s.kind === "VIDEO")?.start_ms ??
+          0,
+      ),
       play: false,
       revision: 0,
       follow: start === null,
@@ -117,7 +118,13 @@ export function Playback({
     setRun(live?.run_id);
     setReloading(false);
     if (run && (!live || !seek.follow || delayed)) {
-      setSeek({ ...seek, ms: position, follow: false, play: playing, revision: seek.revision + 1 });
+      setSeek({
+        ...seek,
+        ms: resolve(position),
+        follow: false,
+        play: playing,
+        revision: seek.revision + 1,
+      });
       setError("");
       setBuffering(false);
       setPlaying(false);
@@ -197,7 +204,7 @@ export function Playback({
   }, [reloading]);
   function jump(ms: number, play = playing, advance = false) {
     const edge = !!live && ms >= end;
-    const target = Math.max(0, Math.min(ms, last?.end_ms === null ? end : end - 1));
+    const target = resolve(Math.max(0, Math.min(ms, last?.end_ms === null ? end : end - 1)));
     if (edge) onLive();
     else onReview(advance ? undefined : "seek");
     setDelayed(false);
@@ -303,13 +310,12 @@ export function Playback({
         </div>
       </div>
     );
-  // 只预载紧邻且连续的归档。沿用相同的 React key 提升预载视频，不跨缺口取片。
-  const warm =
-    playing &&
+  // 预载与续播共用片界判定，沿用相同的 React key 提升预载视频。
+  const continuous =
     right?.kind === "VIDEO" &&
-    right.start_ms === current?.end_ms &&
-    (!live || right !== last) &&
-    !stream;
+    current?.end_ms != null &&
+    right.start_ms === resolve(current.end_ms);
+  const warm = playing && continuous && (!live || right !== last) && !stream;
   const sources = warm ? [current, right] : [current];
   const action = finished ? "重新播放" : playing ? "暂停" : "播放";
   return (
@@ -418,7 +424,7 @@ export function Playback({
                 onEnded={() => {
                   if (!active) return;
                   if (right) {
-                    jump(stop, right.kind === "VIDEO" && right.start_ms === stop, true);
+                    jump(stop, continuous, true);
                     return;
                   }
                   if (stream) {

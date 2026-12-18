@@ -25,6 +25,48 @@ export function gapLabel(span: ApiSchemas["PlaybackSpan"]) {
 
 type Span = ApiSchemas["PlaybackSpan"];
 
+const MAX_JOIN_MS = 5;
+
+function isArchive(span: Span | undefined) {
+  return (
+    span?.kind === "VIDEO" &&
+    !!span.segment_id &&
+    span.end_ms !== null &&
+    span.end_ms > span.start_ms
+  );
+}
+
+// 仅在回放视图中衔接两段归档。保留真实片界，定位到间隔内时从后片零点播放。
+export function playbackView(source: ApiSchemas["LivePlayback"]) {
+  const joins = new Map<number, number>();
+  const items = source.items.filter((span, i, spans) => {
+    const before = spans[i - 1];
+    const after = spans[i + 1];
+    const { start_ms: start, end_ms: end } = span;
+    if (
+      span.kind !== "GAP" ||
+      span.gap_cause !== "UNKNOWN" ||
+      span.gap_precision !== "PTS" ||
+      end === null ||
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      end <= start ||
+      end - start > MAX_JOIN_MS ||
+      before?.end_ms !== start ||
+      after?.start_ms !== end ||
+      !isArchive(before) ||
+      !isArchive(after)
+    )
+      return true;
+    // 会话位置为整数毫秒，每处最多五个键，预载、续播和手动定位共用同一映射。
+    for (let ms = start; ms < end; ms++) joins.set(ms, end);
+    return false;
+  });
+  return { ...source, items, resolve: (ms: number) => joins.get(ms) ?? ms };
+}
+
+export type PlaybackView = ReturnType<typeof playbackView>;
+
 export function gapDuration(span: Span) {
   if (span.end_ms === null) return "尚未恢复";
   const ms = span.end_ms - span.start_ms;

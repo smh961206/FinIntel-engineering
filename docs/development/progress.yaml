@@ -3853,6 +3853,13 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    archive_playback_084:
+      status: passed
+      evidence: docs/development/M1-02/playback.md
+      scope: 2026-12-18 本机已发布 Web，已关场 B 站录像的毫秒片界衔接、定位和缺口恢复。
+      checks: Web 215 项、ESLint、Prettier、TypeScript、构建、验收脚本 Ruff 和 mypy 通过。
+      result: Chrome 逐处验证全部 38 个间隔。28 处自动续播，2 处断流、1 处录制暂停及 7 处较长录像缺口均提示并可恢复。窄屏模拟定位和末片自然结束通过。72 段原片和副本摘要一致。
+      next: 下一场自然录制结束后复核新生成的片界及缺口，移动真机另验。
     live_playback_081:
       status: in_progress
       scope: ADR-081，录制详情估算与确认时长、已关闭分片发布、当前运行的历史回看。

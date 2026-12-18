@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { LiveWorkbench } from "./LiveWorkbench";
+import { playbackView } from "./playbackTime";
 
 const session: ApiSchemas["LiveSession"] = {
   id: "session",
@@ -359,6 +360,90 @@ it("按会话偏移跨片，断流不加载后片，显式恢复并可从文字�
     target: { value: "7000" },
   });
   expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/c");
+});
+
+function splitPlayback(
+  ms: number,
+  overrides: Partial<ApiSchemas["PlaybackSpan"]> = {},
+): ApiSchemas["LivePlayback"] {
+  return {
+    session_id: session.id,
+    items: [
+      { kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 62999 },
+      {
+        kind: "GAP",
+        segment_id: null,
+        gap_cause: "UNKNOWN",
+        gap_precision: "PTS",
+        start_ms: 62999,
+        end_ms: 62999 + ms,
+        ...overrides,
+      },
+      { kind: "VIDEO", segment_id: "b", start_ms: 62999 + ms, end_ms: 122999 },
+    ],
+  };
+}
+
+it.each([1, 2, 3, 4, 5])("相邻归档间 %i 毫秒 PTS 间隔预载续播，拖入间隔落到后片真实起点", (ms) => {
+  const playback = splitPlayback(ms);
+  render(
+    <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
+  );
+  const video = () => screen.getByLabelText("录像播放器");
+  const rail = screen.getByLabelText("会话回放位置");
+  expect(rail).toHaveAttribute("max", "122999");
+  expect(screen.queryByRole("button", { name: /处录像缺口|录像缺口 ·/ })).toBeNull();
+  fireEvent.playing(video());
+  const warm = document.querySelector("video[hidden]");
+  expect(warm).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/b");
+  fireEvent.ended(video());
+  expect(video()).toBe(warm);
+  expect(rail).toHaveValue(String(62999 + ms));
+  fireEvent.change(rail, { target: { value: String(62999 + ms - 1) } });
+  expect(rail).toHaveValue(String(62999 + ms));
+  expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/b");
+  expect(playback).toEqual(splitPlayback(ms));
+});
+
+it.each([
+  [6, "UNKNOWN", "PTS", "录像缺口"],
+  [1, "DISCONNECT", "PTS", "断流"],
+  [1, "CAPTURE_PAUSE", "PTS", "录制暂停"],
+  [1, "MANUAL_STOP", "PTS", "手动停录"],
+  [1, "UNKNOWN", "WALL_CLOCK_ESTIMATE", "录像缺口"],
+  [1, "UNKNOWN", null, "录像缺口"],
+  [1, null, "PTS", "录像缺口"],
+] as const)("保留 %i 毫秒 %s %s 提示，停止且不预载", (ms, gap_cause, gap_precision, label) => {
+  const playback = splitPlayback(ms, { gap_cause, gap_precision });
+  render(
+    <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
+  );
+  const video = screen.getByLabelText("录像播放器");
+  fireEvent.playing(video);
+  expect(document.querySelector("video[hidden]")).toBeNull();
+  fireEvent.ended(video);
+  expect(screen.getByText("此处" + label + "，已停止回放")).toBeVisible();
+  expect(screen.getByRole("button", { name: "1 处录像缺口" })).toBeVisible();
+});
+
+it("毫秒间隔只有在两侧都有紧邻的可播放归档时才衔接", () => {
+  const source = splitPlayback(1);
+  const [a, gap, b] = source.items;
+  if (!a || !gap || !b) throw new Error("缺少测试片段");
+  for (const items of [
+    [gap, b],
+    [a, gap],
+    [a, gap, { ...b, start_ms: 63001 }],
+    [{ ...a, end_ms: 62998 }, gap, b],
+    [a, gap, { ...b, kind: "UNAVAILABLE" as const, segment_id: null }],
+    [a, gap, { ...b, segment_id: null }],
+    [a, { ...gap, end_ms: null }],
+    [a, b],
+  ]) {
+    const view = playbackView({ ...source, items });
+    expect(view.items).toEqual(items);
+    expect(view.resolve(62999)).toBe(62999);
+  }
 });
 
 it("断流保留毫秒边界，越过可解码尾部不误放片头", async () => {

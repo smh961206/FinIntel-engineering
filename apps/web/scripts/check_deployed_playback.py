@@ -44,7 +44,7 @@ def authenticate(context: BrowserContext, password_file: Path) -> str:
 
 
 def verify_gaps(page: Page, spans: list[dict[str, Any]], index_url: str) -> None:
-    slider = page.get_by_role("slider")
+    slider = page.get_by_role("slider", name="会话回放位置")
     player = page.get_by_label("录像播放器")
     for left, right in pairwise(spans):
         check(left["end_ms"] == right["start_ms"], "时间线存在未标注空档或重叠")
@@ -56,11 +56,34 @@ def verify_gaps(page: Page, spans: list[dict[str, Any]], index_url: str) -> None
         check(before["kind"] == after["kind"] == "VIDEO", "缺口两侧不可播")
         start, end = gap["start_ms"], gap["end_ms"]
         check(end > start, "无效缺口")
-        label = {"CAPTURE_PAUSE": "录制暂停", "DISCONNECT": "断流"}[gap["gap_cause"]]
         prefix = index_url.removeprefix(ORIGIN) + "/"
-        slider.fill(str(max(before["start_ms"], start - 1500)))
+        slider.fill(str(max(before["start_ms"], start - 1200)))
         expect(player).to_have_attribute("src", prefix + str(UUID(before["segment_id"])))
+        page.wait_for_function("""() => {const v=document.querySelector('video');
+            return v && v.readyState>=2 && !v.seeking}""")
         player.evaluate("v => {v.muted=true;return v.play()}")
+        if gap["gap_cause"] == "UNKNOWN" and gap["gap_precision"] == "PTS" and end - start <= 5:
+            expected = prefix + str(UUID(after["segment_id"]))
+            expect(player).to_have_attribute("src", expected, timeout=15000)
+            page.wait_for_function(
+                """ms => {
+                    const v=document.querySelector('video[aria-label="录像播放器"]');
+                    const rail=document.querySelector('input[aria-label="会话回放位置"]');
+                    return v && !v.error && !v.paused && v.currentTime>0.25 &&
+                        v.getVideoPlaybackQuality().totalVideoFrames>2 &&
+                        rail && rail.valueAsNumber>ms &&
+                        Math.abs(rail.valueAsNumber-ms-v.currentTime*1000)<300
+                }""",
+                arg=end,
+            )
+            player.evaluate("v=>v.pause()")
+            print("自动衔接", start, end, "视频解码和时钟通过", flush=True)
+            continue
+        label = {
+            "CAPTURE_PAUSE": "录制暂停",
+            "DISCONNECT": "断流",
+            "MANUAL_STOP": "手动停录",
+        }.get(gap["gap_cause"], "录像缺口")
         expect(page.get_by_text(f"此处{label}，已停止回放")).to_be_visible(timeout=15000)
         expect(slider).to_have_value(str(start))
         expect(player).to_have_count(0)
@@ -127,7 +150,7 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> int:
     page.goto(f"{ORIGIN}/live/{sid}", wait_until="domcontentloaded")
     player = page.get_by_label("录像播放器")
     if spans[0] != hits[0]:
-        page.get_by_role("slider").fill(str(video["start_ms"]))
+        page.get_by_role("slider", name="会话回放位置").fill(str(video["start_ms"]))
     expect(player).to_have_attribute("src", clip_url.removeprefix(ORIGIN))
     player.evaluate("v => {v.muted=true;return v.play()}")
     page.wait_for_function("""() => {const v=document.querySelector('video');
@@ -144,7 +167,7 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> int:
         print(width, "首片自然播完，视频帧数", frames, flush=True)
     target = (video["end_ms"] - video["start_ms"]) // 2
     player.evaluate("v=>v.pause()")
-    page.get_by_role("slider").fill(str(video["start_ms"] + target))
+    page.get_by_role("slider", name="会话回放位置").fill(str(video["start_ms"] + target))
     page.wait_for_function(
         """ms => {const v=document.querySelector('video');
        return v && !v.seeking && v.readyState>=2 && Math.abs(v.currentTime*1000-ms)<25}""",
@@ -173,7 +196,7 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> int:
         boundary = right["start_ms"]
         if boundary - left["start_ms"] < 2000:
             continue
-        slider = page.get_by_role("slider")
+        slider = page.get_by_role("slider", name="会话回放位置")
         slider.fill(str(boundary - 1500))
         prefix = index_url.removeprefix(ORIGIN) + "/"
         expect(player).to_have_attribute("src", prefix + str(UUID(left["segment_id"])))
