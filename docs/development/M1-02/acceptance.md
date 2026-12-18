@@ -1,0 +1,45 @@
+# M1-02 录制稳定性、抖音链路与关场自动验收
+
+2026-12-18。范围为 AT-001～003、AT-012、AT-018、AT-044～045、AT-053～054、CAP-02～04、CAP-06、UI-006 的部分证据。沿用 ADR-029、030、057、074、076、077、080、082、084。无新平台请求，无付费、迁移、监控开关或自动录制策略变化。
+
+## 隔离稳定性测试
+
+在仓库根目录执行下列命令。使用本机已有镜像、随机回环端口、一次性 PG17、独立内存盘和合成媒体。故障仅注入新建测试容器。所有命令退出 0。
+
+| 命令 | 结果 |
+|---|---|
+| `bash scripts/test_m1_pipeline.sh --soak-check` | 五路各 1800 秒加速供流，实际并发重叠 302.806 秒，150 次采样，至少 60 次不同心跳。150 个独立 MKV 全部核验，五路 FFmpeg 采样 RSS 合计峰值 312078336 字节，盘占用 291110912 字节，录完释放预留。 |
+| `bash scripts/test_m1_pipeline.sh --auto-restart` | 有已关闭片后强制终止测试容器，重启后按租约接管，保留旧尾片，缺口 60064～113190 毫秒，恢复后解码通过。 |
+| `bash scripts/test_m1_pipeline.sh --storage-check` | 限容盘压力中断、拒绝新增、损坏与无摘要尾片复核、释放后开录通过。另跑 30 分钟加速媒体，300 个 TS、30 个 MKV，终点 1800064 毫秒。 |
+| `bash scripts/test_m1_pipeline.sh --volume-check` | 五进程跨目录抢占同卷余量，两路准入封存、三路拒绝，数据库仅两条运行记录，另一文件系统独立准入。 |
+| `bash scripts/test_m1_pipeline.sh` | 最终 107 项临时 PG17 集成测试通过。 |
+
+## 抖音复查
+
+- 按数字 UID 检查直播，只有确认 LIVE 后才使用本场标识解析和核验绑定。授权页面 web/enter 响应需匹配长期房间、主播与本次场次。取流前重新核验新鲜状态和租约。专用套接字沿用官方 HTTPS FLV 约束，不改变登录、本人验证或访问权限。
+- 新增离线用例验证失效候选和错误域名跳过、合法同站绝对路径及官方跨域跳转、不带旧签名、降级和非 FLV 拒绝。抖音继续拒绝仅替换查询串、同目录裸文件名等未获批准的跳转。B 站特有的备用接口和放宽后的路径规则不延用至抖音。
+- 临时库使用模拟授权、合成 FLV、真实套接字及 FFmpeg。覆盖两场自动开录、分片、封存、下播事件和派生回放，以及 503、404、拒绝跳转、权限拒绝、重试封顶、进程异常、孤儿接管及其后网络故障。第二场在独立临时目录损坏一个样本，确认验收失败。未修改任何历史媒体。抖音实播、真实 CDN 与自然触发本人验证仍待验收。
+- 在 backend 运行 `.venv/bin/pytest -q tests/test_{bili*,config,auto_capture,recording*,tail*,archive_check,live_maintenance,room_binding}.py --tb=short`，首次沙箱禁止 Unix 套接字，按权限重跑最终 330 项通过，退出 0。Starlette TestClient 存在既有弃用警告。对本轮六个 Python 文件执行 `.venv/bin/ruff check`、`.venv/bin/ruff format --check` 和 `PYTHONPATH=tests/integration MYPYPATH=tests/integration .venv/bin/mypy`，均退出 0。
+
+## 一次性关场验收
+
+独立的 `deploy/recording-acceptance.compose.yaml` 使用只读源码快照、媒体目录和应用数据库凭据引用，只连接内部数据库网络。无开放端口、平台凭据、采集套接字或模型配置。查询事务只读，每个容器最多 1 个数据库连接、0.75 核和 640 MiB，派生文件在独立 tmpfs。部署前核验镜像、源文件和 Compose 摘要、网络 internal 及挂载模式。
+
+- `python -m finintel.recording.acceptance --since <带时区起点>` 每 30 秒读一次数据库，选择起点后第一场，以创建时间及场次 ID 确定顺序，同场等待关场。任一有效录制租约存在时等待。只在状态改变时输出。不会启动、暂停或重试录制。首次终局后退出，保留任务日志。也可用 `--session <UUID>` 复核指定场次。
+- 统计运行次数、允许公开的异常原因、人工介入标记、录像数、自动衔接次数与时长、保留的各处缺口。覆盖率按已登记可播放片段毫秒之和除以回放轴末端计算，包含缺口的分母从会话偏移零开始。无法推断主播实际开播前后的缺失。空轴、片段不可用、未闭合或范围冲突时不报有效覆盖率。无录像、下播异常、清单不符、摘要不符、解码失败或复核前后索引变化均不算通过。
+- 复用 archive_check 核验下播及补登事件、运行衔接、清单、时间轴、摘要，逐片派生 MP4 并用 FFmpeg 完整解码音视频。退出 0 的 ARCHIVE_DECODED 仅说明归档及解码通过，仍须看人工介入与缺口，不能作为全自动、全程无中断、WebUI 或移动真机验收结论。退出 1 表示未通过，指定场次仍在录制或资源忙时退出 2。
+- `--observe` 在另一只读容器内每分钟记录一次监控成功时间超过 75 秒或无成功记录的账号数、在录数、有效租约、缺租约及重复运行、媒体盘余量。72 小时后汇总异常、恢复和采样中断。时钟模拟覆盖 4321 次采样和数据库短暂异常。真实观察须待完整窗口结束后核对日志。休眠或重启影响样本连续性。观察到异常需检查具体原因，不能直接认定为漏录。无主动压力，不代替 M5-03 的 NFR-05 连续负载验收。
+
+## 本次部署和回退
+
+2026-12-18 23:15:46（上海）按正式 Git 源码和本轮变更制作单独快照 `data/releases/acceptance-xbKMSI`，包含 190 个源码文件和 1 个 Compose 文件，逐文件校验摘要。仅复用本机已有的播放镜像。首个历史样本试跑快照另存，正式快照增加 72 小时观察入口。容器均无自动重启。验收起点在快照目录的 `armed-at.txt`，若 Docker 中断，先核对原目标与已有报告，不得把不连续的时段合并为一次完整长测。
+
+- 单独指定该目录的源码、媒体、应用数据库凭据路径、现有内部数据库网络、镜像与 UTC 起点。核对 `docker compose -f recording-acceptance.compose.yaml config --quiet`、运行镜像 ID、数据库网络隔离、单次只读事务与样本，再以独立项目执行 `docker compose -f recording-acceptance.compose.yaml run -d --no-deps --name finintel-m102-observe-xbk audit --observe` 和 `docker compose -f recording-acceptance.compose.yaml run -d --no-deps --name finintel-m102-next-xbk audit`。退出 0。首条采样启用 1 路，超时、运行和租约均为 0。下一场任务输出 WAITING。
+- 查看 `docker logs --tail 3 finintel-m102-observe-xbk` 和 `docker logs --tail 5 finintel-m102-next-xbk`，终局后核对容器退出码。输出仅保存在本机容器日志中。回退时仅停止上述两个独立容器，保留报告与所有媒体。无须切换业务 Compose、重启服务或还原数据库。
+
+### 发布核对
+
+- 源码提交 `1213f37`。独立快照运行 `backend/.venv/bin/python scripts/validate_final_design.py` 退出 0。快照 backend/src 与已部署独立容器源码逐文件相同，Compose 文件一致，原业务服务未重建。
+- 首三次采样 0、60、120 秒启用监控 1 路，无过期、无录制租约冲突。下一场验收仍为 WAITING。旧场回放试跑与正式部署共用同一套指标、事件和媒体核验代码。
+- 重新读取历史目录下独立清单，按运行和片序复算 72 个 MKV 与 72 个 MP4 的 SHA-256，144 项匹配。原片、独立副本和检测开关未改动。
+- 对已关场的 20:44 B 站样本运行独立容器的 `--session` 验收，退出 0，ARCHIVE_DECODED。5 次运行中有 4 次产出录像，共 72 段完成派生和双轨完整解码。实录 4238389 毫秒，回放轴长 4931850 毫秒，索引覆盖率 85.9391%。28 处可衔接间隔合计 46 毫秒，另保留 2 处断流、1 处暂停与 7 处较长 PTS 缺口。报告识别到人工介入，运行原因包含 2 次 SpoolTimelineError、1 次 RecorderProcessFailed、1 次 PRECHECK 和 1 次 STREAM_ENDED。本次没有触发新的真实开播或再做前端交互。
