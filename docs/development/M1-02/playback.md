@@ -74,3 +74,7 @@ M1-02、UI-006、CAP-06、AT-003。使用两份本机已保存、来源标为直
 - 在 backend 目录运行 `uv run --offline --isolated --frozen --extra browser python ../apps/web/scripts/check_deployed_playback.py "$MANIFEST" --password-file "$PASSWORD_FILE" --require-disconnect`。使用同场首片清单。桌面与模拟触摸均在 20066 毫秒停止、523030 毫秒恢复，并自动跨越 583096 毫秒片界。后片解码后采样检查进度条与片内时间换算偏差小于 300 毫秒，严格模式退出 3。只抽查首个满足长度条件的连续片界，未测全场每一帧。
 - 在 backend 运行 `.venv/bin/python -m pytest -q tests/test_archive_check.py` 退出 0，17 项通过，覆盖断流证据、错误归属、代次、时钟上限、伪造精度和缺失记录。变更脚本 Ruff、mypy 通过。
 - 两个工具即使都返回 0，也只能证明已登记的断流与回放相符。自然断流来源还需同场观测及无人工干预记录。当前无自然断流样本。下一步在有授权样本时复核这一项。仅发布只读验收脚本，无数据库迁移，回退使用上一版脚本。
+
+#### 发布复验
+
+本机发布目录为 `data/releases/<提交短哈希>/`，保留上述两个工具的仓库相对路径。API 通过标准输入运行封存检查，浏览器脚本由本机 Python 运行，无需重启常驻进程。b08ce75 发布副本两项均复现退出 3，结果与上文一致。独立快照运行 `PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_archive_check.py tests/test_recording*.py` 105 项通过，1 条 Starlette 弃用警告。静态设计检查首次发现 ADR-066 状态和表格索引缺失，补齐已批准决策的元数据后通过。按 backend 的 Ruff 配置调整浏览器脚本换行后 lint 与格式检查通过。

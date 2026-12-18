@@ -59,13 +59,9 @@ def verify_gaps(page: Page, spans: list[dict[str, Any]], index_url: str) -> None
         label = {"CAPTURE_PAUSE": "录制暂停", "DISCONNECT": "断流"}[gap["gap_cause"]]
         prefix = index_url.removeprefix(ORIGIN) + "/"
         slider.fill(str(max(before["start_ms"], start - 1500)))
-        expect(player).to_have_attribute(
-            "src", prefix + str(UUID(before["segment_id"]))
-        )
+        expect(player).to_have_attribute("src", prefix + str(UUID(before["segment_id"])))
         player.evaluate("v => {v.muted=true;return v.play()}")
-        expect(page.get_by_text(f"此处{label}，已停止回放")).to_be_visible(
-            timeout=15000
-        )
+        expect(page.get_by_text(f"此处{label}，已停止回放")).to_be_visible(timeout=15000)
         expect(slider).to_have_value(str(start))
         expect(player).to_have_count(0)
         if gap["gap_precision"] == "WALL_CLOCK_ESTIMATE":
@@ -97,9 +93,7 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> int:
     video = record["videos"][0]
     check(video["name"] == "video-000000.mkv", "首片名称无效")
     file = manifest.parent / video["name"]
-    check(
-        not file.is_symlink() and file.stat().st_size == video["size"], "首片大小不符"
-    )
+    check(not file.is_symlink() and file.stat().st_size == video["size"], "首片大小不符")
     with file.open("rb") as stream:
         check(
             hashlib.file_digest(stream, "sha256").hexdigest() == video["digest"],
@@ -114,9 +108,7 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> int:
     ]
     check(len(hits) == 1, "找不到唯一匹配首片")
     clip_url = index_url + "/" + str(UUID(hits[0]["segment_id"]))
-    part = context.request.get(
-        clip_url, headers={"Range": "bytes=0-31"}, max_redirects=0
-    )
+    part = context.request.get(clip_url, headers={"Range": "bytes=0-31"}, max_redirects=0)
     check(
         part.status == 206 and part.body()[4:8] == b"ftyp",
         f"MP4 Range 验证失败 HTTP {part.status}",
@@ -159,9 +151,7 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> int:
        return v && !v.seeking && v.readyState>=2 && Math.abs(v.currentTime*1000-ms)<25}""",
         arg=target,
     )
-    check(
-        bool(statuses) and all(x in (200, 206) for x in statuses), "浏览器媒体请求失败"
-    )
+    check(bool(statuses) and all(x in (200, 206) for x in statuses), "浏览器媒体请求失败")
     print(
         width,
         "视频段",
@@ -194,8 +184,10 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> int:
         )
         page.wait_for_function(
             """ms => {
-            const v=document.querySelector('video'), slider=document.querySelector('input[type=range]');
-            return v && !v.paused && v.currentTime>0.3 && v.getVideoPlaybackQuality().totalVideoFrames>2
+            const v=document.querySelector('video');
+            const slider=document.querySelector('input[type=range]');
+            return v && !v.paused && v.currentTime>0.3
+                && v.getVideoPlaybackQuality().totalVideoFrames>2
                 && slider && Math.abs(slider.valueAsNumber-ms-v.currentTime*1000)<300
         }""",
             arg=boundary,
