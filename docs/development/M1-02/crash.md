@@ -29,3 +29,7 @@
 首轮外层 zsh 用了只读变量，退出 1，不作为通过证据。修正后演练退出 0，缺口 [60064, 65064) 毫秒，两个片段均可解码。初版独立快照 `bash scripts/test_m1_pipeline.sh` 退出 0，70 项通过。后端 `PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_archive_check.py tests/test_recording_rolling.py tests/test_recording_supervisor.py` 退出 0，27 项通过。变更 Python 文件 Ruff 和 mypy 通过。
 
 本项只验证原容器重启后在合成场次进行恢复。未运行真实平台、业务常驻进程的自动接管、容器删除重建、跨卷恢复或整机掉电。5 秒为注入的媒体时间，与租约等待时长无关。无数据库迁移，回滚可切回上版验收工具，原始业务数据不变。后续可继续验证损坏尾片与空间压力下的恢复边界。
+
+### b7fb9e3 本机部署复验
+
+从提交归档将后端、测试入口、临时数据库配置和本文档发布到 `data/releases/b7fb9e3/`，复用本机已安装的后端虚拟环境。进入发布目录执行 `bash scripts/test_m1_pipeline.sh --container-restart` 退出 0，原容器重启、租约保护、续录与双片解码通过，缺口仍为 [60064, 65064) 毫秒。独立提交快照运行 `bash scripts/test_m1_pipeline.sh` 退出 0，73 项通过。后端 `PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_archive_check.py tests/test_recording*.py` 退出 0，105 项通过，1 条 Starlette 弃用警告。四个 Python 文件 Ruff 检查、格式检查和 mypy 通过，静态设计检查通过。部署复核时本机 7 个业务服务健康，8080 健康检查返回 200。本次未重启常驻服务，未操作真实录制。
