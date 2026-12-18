@@ -39,6 +39,7 @@ def verify(
     width: int,
     height: int,
     clip: Path | None = None,
+    empty_documents: bool = False,
 ) -> None:
     mobile = width < 1024
     context = browser.new_context(
@@ -193,6 +194,10 @@ def verify(
                 headers=headers,
                 content_type="video/mp4",
             )
+        elif empty_documents and path == content + "/timeline":
+            route.fulfill(status=204)
+        elif empty_documents and path == content + "/transcript":
+            route.fulfill(json={"items": [], "next_cursor": None})
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
@@ -228,6 +233,36 @@ def verify(
             assert left["x"] + left["width"] < player["x"]
             assert abs(chat["x"] - player["x"]) < 1
         assert player["y"] + player["height"] <= chat["y"]
+        if empty_documents:
+            durations = media.locator("dl dd")
+            expect(durations).to_have_count(3)
+            assert durations.evaluate_all("""nodes => nodes.every(node =>
+                node.clientHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight))
+                && node.getBoundingClientRect().top === nodes[0].getBoundingClientRect().top
+            )"""), "时长或估算标识换行"
+            expect(page.get_by_text("尚无可显示的逐字稿")).to_be_visible()
+            tabs.get_by_role("button", name="逐字稿").press("ArrowRight")
+            expect(tabs.get_by_role("button", name="时间轴")).to_be_focused()
+            expect(page.get_by_text("时间轴尚未生成")).to_be_visible()
+            original = video.element_handle()
+            gaps = media.get_by_role("button", name="1 处录像缺口")
+            activate(gaps)
+            expect(gaps).to_have_attribute("aria-expanded", "true")
+            assert original and original.evaluate("node => node.isConnected")
+            check_width()
+            activate(media.get_by_role("button", name="定位至断流", exact=False))
+            expect(page.get_by_text("此处断流，已停止回放")).to_be_in_viewport()
+            rail = media.get_by_role("slider", name="会话回放位置")
+            expect(rail).to_have_value("4000")
+            expect(rail).to_be_focused()
+            expect(video).to_have_count(0)
+            activate(gaps)
+            expect(gaps).to_have_attribute("aria-expanded", "false")
+            check_width()
+            assert not errors, errors
+            context.close()
+            print(width, "空文稿、键盘切换、缺口展开及定位通过")
+            return
         transcript = page.get_by_label("逐字稿分片")
         transcript.evaluate("node => node.scrollTop = 130")
         expect(page.get_by_text("正在回看", exact=True)).to_be_visible()
@@ -409,6 +444,8 @@ if __name__ == "__main__":
             )
             for w, h in [(390, 844), (1440, 900)]:
                 verify(browser, root, True, w, h, clip)
+            for w, h in [(320, 640), (390, 844), (768, 900), (1120, 800), (1440, 900)]:
+                verify(browser, root, True, w, h, clip, empty_documents=True)
             for w, h in [(390, 844), (320, 640), (1440, 900)]:
                 for stopped in (False, True):
                     verify(browser, root, stopped, w, h)

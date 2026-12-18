@@ -1,16 +1,18 @@
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { gapDescription, offset } from "./playbackTime";
 
 type Span = ApiSchemas["PlaybackSpan"];
 
 export function PlaybackRail({
+  ref,
   items,
   end,
   position,
   live,
   seek,
 }: {
+  ref: Ref<HTMLInputElement>;
   items: Span[];
   end: number;
   position: number;
@@ -76,6 +78,7 @@ export function PlaybackRail({
         ))}
       </div>
       <input
+        ref={ref}
         type="range"
         aria-label="会话回放位置"
         aria-valuetext={live && value === end ? "直播" : offset(value, true)}

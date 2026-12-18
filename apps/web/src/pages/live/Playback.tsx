@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Film,
   Maximize,
@@ -16,6 +16,7 @@ import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { MediaVideo } from "./MediaVideo";
+import { PlaybackSummary } from "./PlaybackSummary";
 import { PlaybackRail } from "./PlaybackRail";
 import { gapDuration, gapLabel, offset as clock } from "./playbackTime";
 import { cn } from "../../lib/utils";
@@ -25,56 +26,6 @@ type Span = ApiSchemas["PlaybackSpan"];
 
 const iconButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/20 disabled:opacity-40 [&_svg]:size-[19px]";
-
-const PlaybackSummary = memo(function PlaybackSummary({
-  playback,
-  end,
-}: {
-  playback: ApiSchemas["LivePlayback"];
-  end: number;
-}) {
-  const { items, live } = playback;
-  let videoMs = live ? live.end_ms - live.start_ms : 0;
-  let clips = 0;
-  let missingMs = 0;
-  let estimated = false;
-  let unavailableMs = 0;
-  for (const span of items) {
-    if (span.end_ms === null) continue;
-    const duration = span.end_ms - span.start_ms;
-    if (span.kind === "VIDEO") {
-      clips++;
-      videoMs += duration;
-    } else if (span.kind === "GAP") {
-      missingMs += duration;
-      estimated ||= span.gap_precision !== "PTS";
-    } else {
-      unavailableMs += duration;
-    }
-  }
-  const open = items.at(-1)?.end_ms === null;
-  return (
-    <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs tabular-nums text-secondary sm:text-sm">
-      <h2 className="font-semibold text-ink">媒体回放</h2>
-      {clips > 0 && <span>{clips} 个片段</span>}
-      <span title={live ? "包含当前可回看的直播窗口" : "回放索引中可用的视频片段合计"}>
-        有效录像 {clock(videoMs)}
-      </span>
-      {missingMs > 0 && (
-        <span className="text-warning">
-          {open ? "已知缺失" : "录像缺失"}
-          {estimated ? "约 " : " "}
-          {clock(missingMs, missingMs < 1000)}
-        </span>
-      )}
-      {open && <span className="text-warning">末段缺口时长待定</span>}
-      {unavailableMs > 0 && <span>录像不可用 {clock(unavailableMs, unavailableMs < 1000)}</span>}
-      <span>
-        {live || open ? "时间轴至" : "时间轴总长"} {clock(end)}
-      </span>
-    </div>
-  );
-});
 
 export function Playback({
   playback,
@@ -128,6 +79,7 @@ export function Playback({
   const [fullscreen, setFullscreen] = useState(false);
   const [delayed, setDelayed] = useState(false);
   const frame = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLInputElement>(null);
   const timer = useRef<number | undefined>(undefined);
   // HLS 退场后用最后播放的会话时间落到归档，避免退回首片或之前的拖动起点。
   const [run, setRun] = useState(live?.run_id);
@@ -265,7 +217,7 @@ export function Playback({
   const sources = warm ? [current, right] : [current];
   const action = finished ? "重新播放" : playing ? "暂停" : "播放";
   return (
-    <section aria-label="媒体回放" className="space-y-2">
+    <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-xl">
       {notice}
       <div
         ref={frame}
@@ -276,7 +228,7 @@ export function Playback({
           "@container isolate flex items-center justify-center overflow-hidden bg-black text-white " +
           (fullscreen
             ? "fixed inset-0 z-50 h-dvh w-screen"
-            : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-xl")
+            : "relative aspect-video max-h-[68vh] min-h-60 w-full rounded-t-[11px]")
         }
       >
         {playable &&
@@ -475,7 +427,14 @@ export function Playback({
             (idle && playing && !buffering && !overControls ? "pointer-events-none opacity-0" : "")
           }
         >
-          <PlaybackRail items={items} end={end} position={cursor} live={!!live} seek={jump} />
+          <PlaybackRail
+            ref={rail}
+            items={items}
+            end={end}
+            position={cursor}
+            live={!!live}
+            seek={jump}
+          />
           <div className="flex items-center gap-0.5 text-xs tabular-nums @md:gap-2 @md:text-sm">
             <button
               className={iconButton}
@@ -608,7 +567,15 @@ export function Playback({
           </div>
         </div>
       </div>
-      <PlaybackSummary playback={playback} end={end} />
+      <PlaybackSummary
+        playback={playback}
+        end={end}
+        onGap={(ms) => {
+          jump(ms, false);
+          frame.current?.scrollIntoView({ block: "nearest" });
+          rail.current?.focus({ preventScroll: true });
+        }}
+      />
     </section>
   );
 }

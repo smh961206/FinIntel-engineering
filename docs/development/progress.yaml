@@ -3997,6 +3997,24 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    reading_and_playback_summary:
+      status: mock_only
+      scope: 2026-12-18，UI-005、UI-030 局部交互。阅读区页签键盘切换、居中空状态、清空搜索后保留焦点、收紧问答占位、回放时长分列和录像缺口明细定位。
+      evidence:
+        - apps/web/src/pages/live/LiveWorkbench.tsx
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/pages/live/PlaybackRail.tsx
+        - apps/web/src/pages/live/PlaybackSummary.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - apps/web/scripts/test_live_lookup.py
+        - docs/design/ui-ux.md
+      checks: >-
+        e9cae26 叠加上述前端源码和测试的独立快照，在 apps/web 执行 pnpm test --maxWorkers=1 通过 169 项，
+        pnpm build --outDir /private/tmp/finintel-workbench.UMiwXg/isolated、pnpm lint、pnpm exec prettier --check（上述 TSX）均退出 0。
+        uv run --project backend --offline --isolated --frozen --extra browser python -u apps/web/scripts/test_live_lookup.py
+        及脚本 Ruff 检查与格式检查均退出 0。沙箱 Chrome 使用拦截响应及合成 MP4，320、390、768、1120、1440 宽度下
+        验证空稿、键盘切换、时长不折行、展开明细保留视频节点、选择缺口后准确停播及聚焦进度条。另回归跨片续播、手动恢复、跨页定位和快照重建。
+      limits: 未部署，不连接线上或本机录制服务，未验收真实直播或真机。未改接口、数据库和录制逻辑，回滚只需回退前端。后续可继续离线验证 SSE 断线时新增缺口的展示。
     workbench_release_2d84a86:
       deployment: 2026-12-18 本机 8080 仅原子替换前端入口。/live、index-BcTVLLmY.js、hls-CYX9ichZ.js 和 index-BrmaOH7M.css 均返回 200 且与构建逐字节一致。七个主服务健康。
       checks: >-

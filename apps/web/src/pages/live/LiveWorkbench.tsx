@@ -7,6 +7,10 @@ import {
   Search,
   ChevronUp,
   ChevronDown,
+  ArrowRight,
+  FileText,
+  X,
+  type LucideIcon,
 } from "lucide-react";
 
 import { GapJump } from "./GapJump";
@@ -47,6 +51,36 @@ function references(topic: Topic, lines: Segment[]) {
 }
 
 const pageLimit = 5;
+
+function ReadingPlaceholder({
+  icon: Icon,
+  title,
+  description,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  description?: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex min-h-full flex-col items-center justify-center gap-3 px-3 py-5 text-center">
+      <div
+        aria-hidden
+        className="mb-1 grid size-14 place-items-center rounded-2xl bg-accent-soft text-accent ring-8 ring-accent/5"
+      >
+        <Icon className="size-7" strokeWidth={1.6} />
+      </div>
+      <div>
+        <h3 className="text-sm font-semibold text-ink">{title}</h3>
+        {description && (
+          <p className="mt-1.5 max-w-64 text-xs leading-5 text-muted">{description}</p>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 interface Lookup {
   sessionId: string;
@@ -144,7 +178,7 @@ class TranscriptPanel extends Component<TranscriptProps> {
         onScroll={this.props.onScroll}
         tabIndex={0}
         aria-label="逐字稿分片"
-        className="min-h-36 flex-1 overflow-y-auto px-2 pb-2 text-sm empty:hidden"
+        className="app-scrollbar min-h-36 flex-1 overflow-y-auto p-2 text-sm empty:hidden focus-visible:-outline-offset-2"
       >
         {this.props.children}
       </div>
@@ -180,7 +214,10 @@ export function LiveWorkbench({
   function seek(ms: number | null, reveal = false) {
     setRequest((old) => ({ ms, revision: old.revision + 1, reveal }));
   }
-  const [panelName, setPanelName] = useState("逐字稿");
+  const [panelName, setPanelName] = useState<"逐字稿" | "时间轴">("逐字稿");
+  const transcriptTab = useRef<HTMLButtonElement>(null);
+  const timelineTab = useRef<HTMLButtonElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const [resultId, setResultId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
@@ -208,6 +245,13 @@ export function LiveWorkbench({
   const { available, total } = active ? references(active, lines) : { available: [], total: 0 };
   const index = available.findIndex((line) => line.anchor_id === selected?.anchorId);
   const match = available[index];
+
+  function switchPanel(name: typeof panelName) {
+    stopLookup();
+    setPanelName(name);
+    const tab = name === "逐字稿" ? transcriptTab : timelineTab;
+    tab.current?.focus({ preventScroll: true });
+  }
 
   function changeSearch(value: string) {
     pause();
@@ -335,9 +379,12 @@ export function LiveWorkbench({
     current?.missing_ranges.length === 0 &&
     !playback?.live &&
     playback?.items.length === 0;
+  const compact =
+    !lines.length && !topics.length && !gaps.topics.length && !selected && !missingRow;
+  const hasVideo = playback?.live || playback?.items.some((span) => span.kind === "VIDEO");
   return (
     <div className="@container">
-      <div className="grid min-w-0 gap-3 @[48rem]:min-h-[clamp(36rem,72dvh,58rem)] @[48rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @[48rem]:grid-rows-[auto_minmax(12rem,1fr)]">
+      <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @[48rem]:gap-y-0">
         <div className="min-w-0 @[48rem]:col-start-2">
           {loading?.playback && (
             <div className="surface-panel flex items-center px-4 py-3">
@@ -367,21 +414,38 @@ export function LiveWorkbench({
             </div>
           )}
         </div>
-        <div className="surface-panel relative min-w-0 rounded-2xl @[48rem]:col-start-1 @[48rem]:row-span-2 @[48rem]:row-start-1">
-          <div className="flex h-[clamp(30rem,70dvh,48rem)] flex-col overflow-hidden rounded-2xl @[48rem]:absolute @[48rem]:inset-0 @[48rem]:h-auto">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
-              <div role="group" aria-label="切换工作区" className="flex gap-1">
-                {["逐字稿", "时间轴"].map((name) => (
+        <div
+          className={cn(
+            "surface-panel relative min-w-0 rounded-xl @[48rem]:col-start-1 @[48rem]:row-start-1",
+            compact
+              ? "h-64 @[48rem]:h-auto @[48rem]:min-h-72"
+              : "h-[clamp(28rem,68dvh,46rem)] @[48rem]:h-auto @[48rem]:min-h-[26rem]",
+          )}
+        >
+          <div className="absolute inset-0 flex flex-col overflow-hidden rounded-xl">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 border-b border-border px-3">
+              <div
+                role="group"
+                aria-label="切换工作区"
+                className="flex gap-1"
+                onKeyDown={(event) => {
+                  if (event.key === "Home") switchPanel("逐字稿");
+                  else if (event.key === "End") switchPanel("时间轴");
+                  else if (event.key === "ArrowLeft" || event.key === "ArrowRight")
+                    switchPanel(panelName === "逐字稿" ? "时间轴" : "逐字稿");
+                  else return;
+                  event.preventDefault();
+                }}
+              >
+                {(["逐字稿", "时间轴"] as const).map((name) => (
                   <Button
                     key={name}
-                    size="compact"
+                    ref={name === "逐字稿" ? transcriptTab : timelineTab}
                     variant="ghost"
-                    className="rounded-lg px-3 aria-pressed:bg-accent-soft aria-pressed:text-accent"
+                    className="relative h-12 gap-1.5 rounded-none px-2.5 font-semibold after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full focus-visible:-outline-offset-2 aria-pressed:text-accent aria-pressed:after:bg-accent"
                     aria-pressed={panelName === name}
-                    onClick={() => {
-                      stopLookup();
-                      setPanelName(name);
-                    }}
+                    tabIndex={panelName === name ? 0 : -1}
+                    onClick={() => switchPanel(name)}
                   >
                     {name === "逐字稿" ? <TextSearch aria-hidden /> : <ListTree aria-hidden />}
                     {name}
@@ -394,7 +458,7 @@ export function LiveWorkbench({
                   </Button>
                 ))}
               </div>
-              <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1 text-sm empty:hidden">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm empty:hidden">
                 {loading?.transcript ? (
                   <InlineLoading className="text-xs" label="正在读取逐字稿" />
                 ) : !lines.length ? null : (
@@ -446,31 +510,32 @@ export function LiveWorkbench({
                   }
                   aria-label="逐字稿"
                 >
-                  <div className="space-y-2 px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-2 empty:hidden">
-                      {lines.length > 0 && (
+                  <div className="space-y-2 border-b border-border px-4 py-3 empty:hidden">
+                    {lines.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 empty:hidden">
                         <span className="text-xs font-normal text-secondary">
                           {keyword && <>{visible.length} / </>}
                           {lines.length} 段
                         </span>
-                      )}
-                      {lines.length > 0 && !keyword && gaps.transcript.length > 0 && (
-                        <GapJump
-                          panel={transcript}
-                          count={gaps.transcript.length}
-                          name="逐字稿"
-                          pause={pause}
-                        />
-                      )}
-                    </div>
+                        {!keyword && gaps.transcript.length > 0 && (
+                          <GapJump
+                            panel={transcript}
+                            count={gaps.transcript.length}
+                            name="逐字稿"
+                            pause={pause}
+                          />
+                        )}
+                      </div>
+                    )}
                     {lines.length > 0 && (
                       <div className="relative">
                         <Search aria-hidden className="absolute left-3 top-2.5 size-4 text-muted" />
                         <Input
+                          ref={searchInput}
                           type="search"
                           aria-label="搜索已加载逐字稿"
                           placeholder="搜索已加载逐字稿"
-                          className="pl-9"
+                          className="px-9 [&::-webkit-search-cancel-button]:hidden"
                           value={search}
                           onChange={(event) => changeSearch(event.target.value)}
                           onKeyDown={(event) => {
@@ -485,6 +550,20 @@ export function LiveWorkbench({
                             }
                           }}
                         />
+                        {search && (
+                          <Button
+                            variant="ghost"
+                            size="iconCompact"
+                            aria-label="清空逐字稿搜索"
+                            className="absolute top-0.5 right-1"
+                            onClick={() => {
+                              changeSearch("");
+                              searchInput.current?.focus();
+                            }}
+                          >
+                            <X aria-hidden />
+                          </Button>
+                        )}
                       </div>
                     )}
                     {keyword && result && (
@@ -606,13 +685,32 @@ export function LiveWorkbench({
                   >
                     {loading?.transcript ? (
                       <TextSkeleton label="正在加载分片" />
-                    ) : pagination?.failed && !lines.length ? null : (
-                      !visible.length && (
-                        <p className="p-3 text-secondary">
-                          {keyword ? "没有匹配的分片" : "尚无可显示的逐字稿"}
-                        </p>
-                      )
-                    )}
+                    ) : !visible.length && keyword ? (
+                      <ReadingPlaceholder
+                        icon={Search}
+                        title="没有匹配的分片"
+                        description="试试其他关键词，或清空搜索查看全部已加载内容。"
+                      />
+                    ) : !lines.length &&
+                      !failures?.transcript &&
+                      !pagination?.failed &&
+                      !missingRow ? (
+                      <ReadingPlaceholder
+                        icon={FileText}
+                        title="尚无可显示的逐字稿"
+                        description={
+                          hasVideo
+                            ? "可先通过进度条回看本场录像。"
+                            : "转写完成后，可在这里搜索原文。"
+                        }
+                      >
+                        {topics.length > 0 && (
+                          <Button size="compact" onClick={() => switchPanel("时间轴")}>
+                            查看时间轴 <ArrowRight aria-hidden />
+                          </Button>
+                        )}
+                      </ReadingPlaceholder>
+                    ) : null}
                     {withGaps(
                       visible,
                       keyword || loading?.transcript || !lines.length ? [] : gaps.transcript,
@@ -623,16 +721,16 @@ export function LiveWorkbench({
                           ref={line === (result ?? match) ? target : null}
                           aria-current={line === (result ?? match)}
                           className={cn(
-                            "rounded-md p-3",
+                            "rounded-lg px-3 py-2.5 hover:bg-surface-muted/70",
                             line === (result ?? match) &&
-                              "bg-accent-soft ring-1 ring-inset ring-accent/20",
+                              "bg-accent-soft ring-1 ring-inset ring-accent/20 hover:bg-accent-soft",
                           )}
                         >
                           <p className="mb-1 text-xs tabular-nums text-secondary">
                             {playback?.items.length || playback?.live ? (
                               <button
                                 type="button"
-                                className="inline-flex items-center gap-1.5 text-accent hover:underline"
+                                className="-ml-1 inline-flex min-h-7 items-center gap-1.5 rounded-md px-1 font-medium text-accent hover:bg-accent-soft hover:underline"
                                 onClick={() => showPlayback(line.start_ms)}
                                 aria-label={`定位录像 ${offset(line.start_ms)}`}
                               >
@@ -698,7 +796,7 @@ export function LiveWorkbench({
                     ref={chronology}
                     onScroll={reviewScroll}
                     tabIndex={0}
-                    className="min-h-36 flex-1 space-y-2 overflow-y-auto p-2 empty:hidden"
+                    className="app-scrollbar min-h-36 flex-1 space-y-2 overflow-y-auto p-2 empty:hidden focus-visible:-outline-offset-2"
                   >
                     {loading?.timeline ? (
                       <TextSkeleton label="正在读取时间轴" />
@@ -706,13 +804,27 @@ export function LiveWorkbench({
                       !failures?.timeline &&
                       !gaps.topics.length &&
                       !topics.length && (
-                        <p className="text-sm text-secondary">
-                          {current
-                            ? "暂无主题"
-                            : timeline === null
-                              ? "时间轴尚未生成"
-                              : "时间轴数据不可用"}
-                        </p>
+                        <ReadingPlaceholder
+                          icon={ListTree}
+                          title={
+                            current
+                              ? "暂无主题"
+                              : timeline === null
+                                ? "时间轴尚未生成"
+                                : "时间轴数据不可用"
+                          }
+                          description={
+                            timeline === null && !session.ended_at
+                              ? "直播期间每 30 秒自动检查更新。"
+                              : "主题生成后，可按时间查看内容摘要。"
+                          }
+                        >
+                          {lines.length > 0 && (
+                            <Button size="compact" onClick={() => switchPanel("逐字稿")}>
+                              查看逐字稿 <ArrowRight aria-hidden />
+                            </Button>
+                          )}
+                        </ReadingPlaceholder>
                       )
                     )}
                     {withGaps(topics, gaps.topics, (topic) => (
@@ -720,10 +832,10 @@ export function LiveWorkbench({
                         key={topic.entry_key}
                         type="button"
                         aria-pressed={topic === active}
-                        className="relative block w-full break-words rounded-md p-3 pl-7 text-left before:absolute before:left-2 before:top-[1.2rem] before:size-2 before:rounded-full before:bg-accent/40 hover:bg-surface-muted aria-pressed:bg-accent-soft aria-pressed:before:bg-accent"
+                        className="relative block w-full break-words rounded-lg p-3 pl-8 text-left before:absolute before:top-[1.2rem] before:left-3 before:size-2 before:rounded-full before:bg-accent before:ring-4 before:ring-accent/10 hover:bg-surface-muted aria-pressed:bg-accent-soft"
                         onClick={() => locate(topic, references(topic, lines).available[0])}
                       >
-                        <span className="text-xs tabular-nums text-secondary">
+                        <span className="text-xs font-medium tabular-nums text-accent">
                           {topic.start_ms === null ? "时间未知" : offset(topic.start_ms)}
                           {topic.end_ms !== null && ` – ${offset(topic.end_ms)}`}
                         </span>
@@ -737,10 +849,8 @@ export function LiveWorkbench({
             )}
           </div>
         </div>
-        <section
-          aria-label="AI 问答"
-          className="surface-panel min-h-44 rounded-2xl @[48rem]:col-start-2"
-        />
+        {/* 保留问答区的布局位置，未接入时不渲染空卡片。 */}
+        <section aria-label="AI 问答" className="min-h-1 @[48rem]:col-start-2" />
       </div>
     </div>
   );
