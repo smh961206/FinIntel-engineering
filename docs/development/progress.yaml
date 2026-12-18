@@ -1733,6 +1733,12 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    detail_not_found:
+      status: mock_only
+      scope: 博主与任务详情 404 使用统一提示，返回列表时移除失效标签。其他加载错误保留重试。
+      evidence: [apps/web/src/components/DetailNotFound.tsx, apps/web/src/components/DetailNotFound.test.tsx, apps/web/src/pages/CreatorsPage.tsx, apps/web/src/pages/TasksPage.tsx, docs/design/ui-ux.md]
+      checks: apps/web 下 pnpm test DetailNotFound CreatorsPage TasksPage App.test.tsx 54 项通过。变更文件 ESLint、Prettier 和 pnpm build --outDir /private/tmp/finintel-detail.t1ZTmb/final 均退出 0。补齐模拟快照和健康检查时间后，node /private/tmp/finintel-detail.t1ZTmb/check.cjs 退出 0，沙箱 Chrome 320、1440 像素两页返回正确，无横向溢出。
+      next: 未部署，待真实接口复核。无迁移，可回退前端改动。
     detail_tab_labels:
       status: passed
       scope: 新开和恢复的博主档案、任务详情标签保留短 ID。仅展示变更，无迁移，未做浏览器实测

@@ -1,3 +1,5 @@
+import { isProblemError } from "../api/client";
+import { DetailNotFound } from "../components/DetailNotFound";
 import { stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Power, Layers3, CircleHelp } from "lucide-react";
@@ -141,6 +143,9 @@ function Profile({ id }: { id: string }) {
     setDraft(null);
     void detail.refetch();
   };
+  if (isProblemError(detail.error) && detail.error.status === 404) {
+    return <DetailNotFound backTo="/creators" />;
+  }
   if (!detail.data)
     return (
       <div className="space-y-4">

@@ -1,3 +1,4 @@
+import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailBackLink, DetailPageHeader } from "../components/DetailPageHeader";
 import { Search, X, Pause, Play, RotateCcw, Square } from "lucide-react";
@@ -350,7 +351,9 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
   });
 
   if (taskQuery.isPending || taskQuery.error !== null) {
-    const notFound = isProblemError(taskQuery.error) && taskQuery.error.status === 404;
+    if (isProblemError(taskQuery.error) && taskQuery.error.status === 404) {
+      return <DetailNotFound backTo="/tasks" />;
+    }
     return (
       <div className="space-y-3">
         <DetailBackLink to="/tasks" />
@@ -358,9 +361,9 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           <LoadingState label="正在加载任务详情" />
         ) : (
           <ErrorState
-            title={notFound ? "任务不存在或已不可用" : "任务详情加载失败"}
+            title="任务详情加载失败"
             description={problemText(taskQuery.error)}
-            {...(!notFound && { onRetry: () => void taskQuery.refetch() })}
+            onRetry={() => void taskQuery.refetch()}
           />
         )}
       </div>
