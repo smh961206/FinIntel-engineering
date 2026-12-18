@@ -1,5 +1,6 @@
 """每次新 LIVE 从数据库重建同场重连状态。跨进程排重由 PgLeaseStore 在事务内完成。"""
 
+import os
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -85,7 +86,15 @@ class AutoRecorder:
                 retry = last.id
                 recovery = self.recover_interrupted_run
             else:
-                resume = automatic_retry(last, identity, datetime.now(UTC))
+                review = os.getenv("AUTO_RECORD_REVIEW_REDIRECT_RUN")
+                resume = automatic_retry(
+                    last,
+                    identity,
+                    datetime.now(UTC),
+                    reviewed_redirect=last.id
+                    if self.platform == "bilibili" and review == str(last.id)
+                    else None,
+                )
                 if not resume:
                     return
                 recovery = resume.anchor

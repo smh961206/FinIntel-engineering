@@ -33,7 +33,14 @@ def test_auto_configuration(tmp_path: Path) -> None:
     settings = load_effective_settings(role=Role.COLLECTOR, config_dir=CONFIG_DIR, environment=env)
     assert settings.runtime.capture_enabled
     assert not settings.runtime.paid_calls_enabled
+    reviewed = load_effective_settings(
+        role=Role.COLLECTOR,
+        config_dir=CONFIG_DIR,
+        environment={**env, "AUTO_RECORD_REVIEW_REDIRECT_RUN": str(uuid4())},
+    )
+    assert reviewed.runtime == settings.runtime
     for k, v in [
+        ("BILI_REVIEW_REDIRECT_RUN", str(uuid4())),
         ("BILI_TRIAL_SESSION", str(uuid4())),
         ("FININTEL_CAPTURE_ENABLED", "false"),
         ("FININTEL_PAID_CALLS_ENABLED", "true"),
@@ -148,3 +155,40 @@ def test_retry_is_bound_to_original_window_and_authorization() -> None:
     ):
         run.process_info = {**original, **change}
         assert automatic_retry(run, "one", now) is None
+
+
+def test_redirect_review_stays_bound_to_the_failure() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from finintel.db.models import RecordingRun
+    from finintel.recording.retry import automatic_retry
+
+    now = datetime.now(UTC)
+    run = RecordingRun(
+        id=uuid4(),
+        run_no=3,
+        state="FAILED",
+        ended_at=now,
+        process_info={
+            "auto_identity": "fixture",
+            "continuous": True,
+            "synthetic": False,
+            "stop_reason": "PRECHECK",
+            "media_requested": True,
+            "reconnect_attempt": 2,
+            "media_failure": "REDIRECT_REJECTED",
+        },
+    )
+    assert automatic_retry(run, "fixture", now) is None
+    retry = automatic_retry(run, "fixture", now, reviewed_redirect=run.id)
+    assert retry
+    assert retry.attempt == 3
+    assert automatic_retry(run, "fixture", now, reviewed_redirect=uuid4()) is None
+    assert automatic_retry(run, "different", now, reviewed_redirect=run.id) is None
+    assert (
+        automatic_retry(run, "fixture", now + timedelta(seconds=301), reviewed_redirect=run.id)
+        is None
+    )
+    run.run_no = 4
+    run.process_info["reconnect_attempt"] = 3
+    assert automatic_retry(run, "fixture", now, reviewed_redirect=run.id) is None

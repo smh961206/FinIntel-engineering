@@ -34,9 +34,12 @@ class AutoRetry:
     attempt: int
     since: datetime
     observed_after: datetime
+    reviewed_redirect: UUID | None = None
 
 
-def automatic_retry(run: RecordingRun, identity: str, now: datetime) -> AutoRetry | None:
+def automatic_retry(
+    run: RecordingRun, identity: str, now: datetime, *, reviewed_redirect: UUID | None = None
+) -> AutoRetry | None:
     info = run.process_info
     attempt = info.get("reconnect_attempt")
     if (
@@ -52,6 +55,28 @@ def automatic_retry(run: RecordingRun, identity: str, now: datetime) -> AutoRetr
         or run.run_no >= 1 + MAX_RECONNECTS
     ):
         return None
+    if reviewed_redirect is not None:
+        if (
+            run.id != reviewed_redirect
+            or run.state != "FAILED"
+            or info.get("stop_reason") != "PRECHECK"
+            or info.get("media_failure") != "REDIRECT_REJECTED"
+            or attempt != run.run_no - 1
+            or any(
+                k in info
+                for k in (
+                    "pid",
+                    "media_started",
+                    "manifest",
+                    "continued_from",
+                    "pending_final_sha256",
+                    "audio_batches",
+                )
+            )
+            or not timedelta(0) <= now - run.ended_at <= timedelta(minutes=5)
+        ):
+            return None
+        return AutoRetry(run.id, None, attempt + 1, run.ended_at, run.ended_at, reviewed_redirect)
     reason = info.get("stop_reason")
     anchor: UUID | None = run.id
     since = run.ended_at

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import re
 import socket
 import ssl
@@ -44,6 +45,32 @@ def direct_capture(scope: UUID, env: Mapping[str, str]) -> bool:
     return True
 
 
+def _flv_path(path: str, platform: Platform) -> bool:
+    if re.fullmatch(r"/[a-zA-Z0-9/_-]+[.]flv", path):
+        return True
+    # 仅允许段内的点及非保留字符。禁止路径穿越或任何二次解码。
+    if platform != "bilibili" or not path.startswith("/") or not path.lower().endswith(".flv"):
+        return False
+    return all(
+        re.fullmatch(r"[A-Za-z0-9_~-]+(?:[.][A-Za-z0-9_~-]+)*", segment)
+        for segment in path[1:-4].split("/")
+    )
+
+
+def _path_reason(path: str) -> str:
+    if not path.lower().endswith(".flv"):
+        return "PATH_SUFFIX" if ".flv" not in path.lower() else "PATH_FLV_TRAILING"
+    if "%" in path:
+        return "PATH_ESCAPE"
+    if ".." in path or "/." in path:
+        return "PATH_DOT"
+    if ":" in path:
+        return "PATH_COLON"
+    if any(c in path for c in "=+,;@"):
+        return "PATH_DELIMITER"
+    return "PATH_OTHER"
+
+
 def media_host(url: str, platform: Platform = "bilibili") -> str:
     if len(url) > 8192 or not re.fullmatch(r"https://[!-~]+", url) or any(c in url for c in "#\\"):
         raise ValueError("媒体地址不符合要求")
@@ -55,7 +82,7 @@ def media_host(url: str, platform: Platform = "bilibili") -> str:
     )
     if (
         not re.fullmatch(pattern, parts.netloc)
-        or not re.fullmatch(r"/[a-zA-Z0-9/_-]+\.flv", parts.path)
+        or not _flv_path(parts.path, platform)
         or not parts.query
     ):
         raise ValueError("仅允许官方 FLV")
@@ -92,6 +119,25 @@ class RedirectRejected(ValueError):
     """只传固定原因码，不保存原始响应。"""
 
 
+def _authority_reason(authority: str, platform: Platform) -> str:
+    """只记录错误类别，绝不输出重定向目标或查询。"""
+    if not authority:
+        return "EMPTY_HOST"
+    if "@" in authority:
+        return "USERINFO"
+    if "[" in authority or "]" in authority:
+        return "IP_LITERAL"
+    if ":" in authority:
+        return "PORT"
+    if platform == "bilibili":
+        if not authority.endswith(".bilivideo.com"):
+            return "OUTSIDE_DOMAIN"
+        if authority.count(".") != 2:
+            return "SUBDOMAIN_DEPTH"
+        return "HOST_LABEL"
+    return "AUTHORITY"
+
+
 def _redirect(
     response: h11.Response, host: str, platform: Platform = "bilibili", *, path: str = "/"
 ) -> str:
@@ -119,17 +165,20 @@ def _redirect(
         parts = urlsplit(target)
     except ValueError:
         raise RedirectRejected("AUTHORITY") from None
+    authority = parts.netloc
+    if platform == "bilibili":
+        authority = authority.lower().removesuffix(":443")
+        target = f"https://{authority}{parts.path}?{parts.query}"
     if not parts.query:
         raise RedirectRejected("QUERY")
-    if not re.fullmatch(r"/[a-zA-Z0-9/_-]+[.]flv", parts.path):
-        raise RedirectRejected("PATH")
-    if platform == "bilibili":
-        authority = parts.netloc.lower().removesuffix(":443")
-        target = f"https://{authority}{parts.path}?{parts.query}"
+    if not _flv_path(parts.path, platform):
+        raise RedirectRejected(_path_reason(parts.path))
+    if len(target) > 8192:
+        raise RedirectRejected("LENGTH")
     try:
         media_host(target, platform)
     except ValueError:
-        raise RedirectRejected("AUTHORITY") from None
+        raise RedirectRejected(_authority_reason(authority, platform)) from None
     return target
 
 
@@ -240,6 +289,11 @@ async def serve_media(
     if session is None and not continuous:
         raise ValueError("自动录制必须使用持续模式")
     attempts: dict[UUID, int] = {}
+    if session is None and platform == "bilibili" and (prior := os.getenv("BILI_MEDIA_PRIOR")):
+        prior_scope, count = prior.split(":")
+        if not 1 <= int(count) <= MAX_RECONNECTS:
+            raise ValueError("本场已用连接数无效")
+        attempts[UUID(prior_scope)] = int(count)
     busy: set[UUID] = set()
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

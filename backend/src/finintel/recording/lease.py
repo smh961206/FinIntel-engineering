@@ -392,7 +392,13 @@ class PgLeaseStore:
                     or self.reviewed_run
                     or self.rejected_preflight
                     or self.continue_from != self.resume.anchor
-                    or automatic_retry(last, self.auto_identity, now) != self.resume
+                    or automatic_retry(
+                        last,
+                        self.auto_identity,
+                        now,
+                        reviewed_redirect=self.resume.reviewed_redirect,
+                    )
+                    != self.resume
                 ):
                     raise LeaseConflict("常态录制恢复依据已变化")
                 info = {
@@ -400,7 +406,18 @@ class PgLeaseStore:
                     "retry_since": self.resume.since.isoformat(),
                     "reconnect_attempt": self.resume.attempt,
                 }
-                if last.state == "FAILED":
+                if self.resume.reviewed_redirect:
+                    if (
+                        await db.scalar(
+                            select(PlatformAccount.platform).where(
+                                PlatformAccount.id == live.account_id
+                            )
+                        )
+                        != "bilibili"
+                    ):
+                        raise LeaseConflict("媒体跳转复核仅限 B 站")
+                    info["reviewed_redirect_run"] = str(last.id)
+                elif last.state == "FAILED":
                     info["network_retry_run"] = str(last.id)
             if self.resume and not self.continue_from:
                 if (

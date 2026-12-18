@@ -3887,6 +3887,13 @@ tasks:
         latest: 19:28:15 第二代录制启动，19:32:14 INTERRUPTED；19:34:24 平台仍 LIVE，无有效租约。35 个 TS 与 3 个已关闭 MKV 摘要匹配，滚动进度 210001 毫秒，可信录像前缀 180001 毫秒，尚无 MediaSegment 登记。
         observers: 19:59:52 已关场。连续离线核验退出 0，整场封存核验退出 1，详见 media_recovery。
         remaining: 新样本存在 2961 毫秒的 TS 清单跨片时差，当前守卫拒绝。需进一步区分时间映射异常和真实缺口，设计并验收真实录像可信前缀的故障恢复。一次性人工复核授权已消费，最终封存与回放尚未通过。
+    current_bili_redirect_review:
+      status: blocked
+      scope: ADR-078，2026-12-18 20:20:03 检测申明辉 B 站新场次，常态首录和三次指定复核。
+      evidence: docs/development/M1-02/auto-record.md
+      result: 首次 PATH，第二次 AUTHORITY，第三和第四次 OUTSIDE_DOMAIN。20:26:27 仍 LIVE，四次均未进入媒体管道，实录 0 秒。常态监控已恢复。
+      checks: 221 项录制单测、12 项配置及守卫复验、11 项临时 PG17 集成测试和七个文件 Ruff、mypy 通过。
+      next: 保留本场四次上限，不跟随允许范围外的目标。等待合规媒体源或授权本地录像，仍需实播验收。
     media_recovery:
       status: in_progress
       scope: ADR-077，安全跳转、取流前网络错误和常态录制进程退出后的对账。五分钟三次重连上限保持不变。
@@ -4008,6 +4015,7 @@ tasks:
       evidence: docs/development/M1-02/live-monitor.md
       scope: 按平台账号匹配头像与昵称，异常原因提示，总览监控及任务筛选，系统组件折叠。已更新本机 Web 静态资源，未运行真实平台测试。
     evidence:
+      - docs/adr/ADR-078.md
       - docs/adr/ADR-077.md
       - backend/src/finintel/recording/retry.py
       - docs/development/M1-02/live-monitor.md

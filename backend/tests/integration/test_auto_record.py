@@ -87,7 +87,7 @@ async def fail_after_prefix(
 
 
 @pytest.mark.parametrize(
-    "fault", ["network", "redirect", "orphan", "orphan_network", "denied", "limit"]
+    "fault", ["review", "network", "redirect", "orphan", "orphan_network", "denied", "limit"]
 )
 def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
     asyncio.run(verify(tmp_path.resolve(), "bilibili", False, fault.startswith("orphan"), fault))
@@ -150,6 +150,8 @@ async def verify(
                     or fault == "limit"
                 ):
                     writer.write(b"503\n")
+                elif fault == "review" and relay.await_count == 1:
+                    writer.write(b"302\n")
                 elif fault in ("redirect", "denied"):
                     writer.write(b"302\n" if fault == "redirect" else b"403\n")
                 else:
@@ -318,7 +320,26 @@ async def verify(
                             if fault in ("limit", "redirect", "denied")
                             else (2 if fault == "orphan_network" else 1)
                         ):
-                            await observe_again()
+                            if fault == "review":
+                                async with database.session() as db:
+                                    blocked = await db.scalar(
+                                        select(RecordingRun.id).where(
+                                            RecordingRun.session_id == session_id
+                                        )
+                                    )
+                                assert blocked
+                                with patch.dict(
+                                    os.environ, {"AUTO_RECORD_REVIEW_REDIRECT_RUN": str(uuid4())}
+                                ):
+                                    await observe_again()
+                                    assert relay.await_count == 1
+                                with patch.dict(
+                                    os.environ, {"AUTO_RECORD_REVIEW_REDIRECT_RUN": str(blocked)}
+                                ):
+                                    await observe_again()
+                                    await recorder(account, lease, session_id)
+                            else:
+                                await observe_again()
                         async with database.session() as db:
                             history = (
                                 await db.scalars(
@@ -337,6 +358,10 @@ async def verify(
                             assert [r.process_info["reconnect_attempt"] for r in history] == list(
                                 range(expected)
                             )
+                            if fault == "review":
+                                assert history[-1].process_info["reviewed_redirect_run"] == str(
+                                    history[0].id
+                                )
                             if fault == "redirect":
                                 assert (
                                     history[0].process_info["media_failure"] == "REDIRECT_REJECTED"

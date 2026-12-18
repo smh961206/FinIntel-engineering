@@ -73,3 +73,12 @@ AT-001、053、054 的真实双平台跨场自动触发、自然下播封存、�
 - 20:07:39 复查无开放场次、在录或有效租约。沿用本地 Compose 参数与挂载，叠加 `data/releases/auto077-eo9asm2j` 的 auth-egress.yaml、collector.yaml 和独立 API 配置。两组 `config --quiet`、`up -d --no-deps --no-build --pull never --wait` 及 nginx reload 退出 0。未重启数据库，未删除观察器。
 - 首次 API 快照中的旧离线核验器限制运行必须仍为 RECORDING，已中断运行触发 ValueError。20:08:56 以 api-verified.yaml 单独更新 API 核验模块。20:09:05 只读复查原场 CLOSED、无租约、三段回放 180001 毫秒、滚动及录像摘要复核通过。监控开启，授权有效，平台 OFFLINE，付费关闭。出口离线 302 样例通过，七项常驻服务健康，网页 HTTP 200。
 - 无数据库迁移。仅在无在途场次时恢复前版 API、Collector 和出口快照，保留数据及文件。下一步等待自然直播核对 AT-001、003、012、054 的实播部分，尤其是实际跳转与整场回放。未人为制造实播断流。
+
+## 2026-12-18 20:20 B 站下一场脱敏诊断
+
+- 依据 [ADR-078](../../adr/ADR-078.md)，本场用户批准诊断及合规恢复，不扩大域名与权限，不付费，不超过四次顺序连接。20:20:03 首轮真实 LIVE 建场和自动触发成功。媒体出口拒绝 302，分类 PATH，未启动 FFmpeg。旧分类不能确定具体路径字符。
+- 出口仅允许官方 HTTPS FLV，增加段内点号、非保留字符及后缀大小写兼容。拒绝路径穿越和二次解码。细分路径、域名范围、主机层级、端口与身份字段等固定原因。未记录签名、媒体地址或目标主机。重新发布出口时按数据库已用数初始化会话计数。Collector 仅对指定 B 站失败编号、同一凭证和绑定指纹、生效期内的新 LIVE 执行一次复核。事务内复查最新运行及租约，已使用的授权不能重放。
+- 20:22:58 初次部署误用 BILI_ 前缀，20:23:46 第二次仍叠加旧配置，Collector 均未通过健康检查，发布退出 1。最后一次正常观测为 20:22:38。20:24:12 移除旧引用，改用 AUTO_RECORD_REVIEW_REDIRECT_RUN，20:24:21 监控恢复。其间无在录任务，无额外媒体请求。已增加两种配置名的回归覆盖。
+- 20:24:21 第二轮复核得到 AUTHORITY。20:25:07 发布 path078-7_em6l6j/resume.yaml，沿用前两次计数。20:25:24 第三轮为 OUTSIDE_DOMAIN。20:26:04 仅追加 final-review.yaml 更新 Collector，未重启出口。20:26:26 第四轮为 OUTSIDE_DOMAIN。最后两次明确跳出允许的媒体域，未跟随，不能由此判定目标归属或用户权限。未更换取流线路。三次成功发布的 Compose 配置核验及 up --wait 均退出 0。
+- 20:26:27 数据库和挂载目录只读复核，本场仍 LIVE，四次均在预检结束，无有效录制租约，无录像和 TS，实录 0 秒。七项服务健康。停止申请，不进行第五次连接。上场文件未改动。当前一次性编号已消费，后续无效，待无在录时随下次部署去除覆盖。无需迁移，回退保留数据库与文件，不能通过重启重置本场额度。
+- 后端运行 `.venv/bin/pytest -q tests/test_bili_trial.py tests/test_auto_capture.py tests/test_recording*.py tests/test_tail*.py tests/test_archive_check.py --tb=short` 通过 221 项。新增套接字测试初次受沙箱权限阻止，使用本机临时套接字复验退出 0。最终配置回归 `.venv/bin/pytest -q tests/test_auto_capture.py` 12 项通过。七个 Python 文件 Ruff 检查、格式检查和 mypy 通过。临时 PG17 `PYTEST_ADDOPTS="-k 'auto_record' --tb=short" bash scripts/test_m1_pipeline.sh` 两轮均通过 11 项，82 项未选。真实 AT-001 开录、跨场封存及 AT-003 仍未通过。

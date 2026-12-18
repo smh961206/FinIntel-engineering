@@ -215,16 +215,21 @@ def test_safe_retry(exc: Exception, reason: str, retry: bool) -> None:
     [
         ("HTTPS://CDN.BILIVIDEO.COM:443/a.flv?k=1", "https://cdn.bilivideo.com/a.flv?k=1"),
         ("//cdn.bilivideo.com:443/a.flv?k=1", "https://cdn.bilivideo.com/a.flv?k=1"),
+        ("/live.1/a~1.b.flv?k=1", "https://abc.bilivideo.com/live.1/a~1.b.flv?k=1"),
+        ("/a/%2e%2e/a.flv?k=1", "PATH_ESCAPE"),
+        ("/a.flv/m3u8?k=1", "PATH_FLV_TRAILING"),
         ("./new.flv?k=1", "https://abc.bilivideo.com/d/new.flv?k=1"),
         ("new.flv?k=1", "https://abc.bilivideo.com/d/new.flv?k=1"),
         ("?key=2", "https://abc.bilivideo.com/d/old.flv?key=2"),
         ("http://abc.bilivideo.com/a.flv?k=1", "SCHEME"),
-        ("https://cdn.bilivideo.com:8443/a.flv?k=1", "AUTHORITY"),
-        ("https://cdn.bilivideo.com.evil.example/a.flv?k=1", "AUTHORITY"),
-        ("https://x@cdn.bilivideo.com/a.flv?k=1", "AUTHORITY"),
-        ("../a.flv?k=1", "PATH"),
+        ("https://cdn.bilivideo.com:8443/a.flv?k=1", "PORT"),
+        ("https://cdn.bilivideo.com.evil.example/a.flv?k=1", "OUTSIDE_DOMAIN"),
+        ("https://x@cdn.bilivideo.com/a.flv?k=1", "USERINFO"),
+        ("https://a.b.bilivideo.com/a.flv?k=1", "SUBDOMAIN_DEPTH"),
+        ("https://-cdn.bilivideo.com/a.flv?k=1", "HOST_LABEL"),
+        ("../a.flv?k=1", "PATH_DOT"),
         ("//abc.bilivideo.com/a.flv", "QUERY"),
-        ("//abc.bilivideo.com/a.m3u8?k=1", "PATH"),
+        ("//abc.bilivideo.com/a.m3u8?k=1", "PATH_SUFFIX"),
         ("/a.flv?key=1#other", "FORMAT"),
         ("//[invalid/a.flv?k=1", "AUTHORITY"),
     ],
@@ -255,5 +260,33 @@ def test_gateway_network_failure() -> None:
                 room="123",
             )
         client.write.assert_called_once_with(b"503\n")
+
+    asyncio.run(check())
+
+
+def test_resume_media_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    import tempfile
+    from pathlib import Path
+    from uuid import uuid4
+
+    from finintel.auth.bili_media import serve_media
+
+    async def check() -> None:
+        scope = uuid4()
+        monkeypatch.setenv("BILI_MEDIA_PRIOR", f"{scope}:3")
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch("finintel.auth.bili_media.relay", new_callable=AsyncMock) as relay_mock,
+        ):
+            path = Path(root) / "budget.sock"
+            async with await serve_media(path, AsyncMock(), None, continuous=True):
+                for _ in range(2):
+                    reader, writer = await asyncio.open_unix_connection(path)
+                    writer.write(f"{scope} 123 https://cdn.bilivideo.com/live.flv?k=1\n".encode())
+                    await writer.drain()
+                    assert await reader.read() == b""
+                    writer.close()
+                    await writer.wait_closed()
+                assert relay_mock.await_count == 1
 
     asyncio.run(check())
