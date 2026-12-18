@@ -62,3 +62,9 @@
 - 变更包括 collection/bili_next.py、collection/live_poll.py、collection/live_sessions.py、entrypoints/auth_collector.py、recording/bili_watch.py 及 integration/test_bili_monitor.py。
 - 独立快照中沿用 scripts/test_m1_pipeline.sh 的临时 PG17 初始化和清理，运行 `python -m pytest -q --tb=short -m integration tests/integration/test_bili_monitor.py tests/integration/test_bili_start.py` 退出 0，20 项通过。对 src 和 test_bili_monitor.py 运行 Ruff check、format --check 和 mypy 均退出 0。包含预留、换绑、错过目标场次、后续场次不继承、三次重连及拒绝访问。合成响应不作为真实平台验收。
 - 独立只读任务 `python -m finintel.recording.bili_watch` 每 30 秒读取本地状态，等关场后执行 archive_check 的严格断流检查。退出 0 代表封存及断流续录链核验通过，3 代表封存通过但无断流样本，1 代表未通过。未开播时没有媒体，不能宣称已验收。
+
+### 2026-12-18 12:04 本机部署复核
+
+- 已部署 de6d57f。finintel-demo 的 Collector 和 auth-egress 使用 data/releases/de6d57f/collector.yaml 与 next.yaml。Compose config --quiet、up -d --no-deps --no-build --pull never --wait --wait-timeout 100 auth-egress collector 均退出 0。设计检查 validate_final_design.py 退出 0。
+- 已验证两端单场范围一致、媒体套接字就绪、付费关闭、七个常驻服务健康。独立容器 finintel-bili-audit-de6d57f 正在 WAITING，媒体挂载只读。它是本次一次性任务，Docker 重启后需复核进程状态。服务重建前须检查本场配置和在途录制，避免漏录或截断。
+- 原场已 CLOSED，部署后连续轮询 OFFLINE，后继场次为零。当前仅完成部署和待命检查，未开始新场取流。下播后按任务日志及退出码核对验收结论，未发生真实断流时保留该项待验。
