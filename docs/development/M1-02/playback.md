@@ -65,3 +65,12 @@ M1-02、UI-006、CAP-06、AT-003。使用两份本机已保存、来源标为直
 - 真实长录前两片 ffprobe 视频起点 0.066、60.066 秒。默认拼接副本分片数不符，直接拼 TS 有坏包，均未计通过。按首个音轨起点差 59.990 秒设置 concat 第一片时长，流复制前 100 秒至临时 MP4。沿用临时库 --local-playback 命令，双端退出 0，60067 毫秒自动跨片，注入 [76067,86067) 毫秒缺口后停播、回看及恢复通过，首片浏览器比登记短 14 毫秒。原件未修改。
 - 依据 ADR-065，bili_trial.py 用已成功封存后的重连次数区分自动恢复和首次续录。session.py、supervisor.py、tail.py 在正常封存与尾片恢复时保留跨运行估算精度，运行内仍按 PTS。未更改重连资格、次数和授权。test_bili_start.py 使用合成 FLV、临时 PG17 和本地媒体出口，在 EOF 后模拟下一次同场 LIVE 回调，验证续录链、两种空档与回放索引。首次测试将最终音频批数误用作滚动批数，修正模拟提交状态后 bash scripts/test_m1_pipeline.sh 退出 0，64 项通过。后端 python -m pytest -q tests/test_recording*.py 退出 0，88 项通过。变更文件 Ruff、mypy 通过。
 - 无迁移。回滚恢复采集器原版本再重启，保留媒体、空档和审计记录。下一步仅在获授权场次出现自然断流后核对真实重连和时间线，不跨场续录。
+
+### 2026-12-18 实际封存与断流样本分开验收
+
+本轮只读既有授权场次，未启用采集。两项检查新增 `--require-disconnect`。封存通过但无对应断流、或浏览器双端未同时覆盖断流时退出 3，不能登记 AT-003 通过。普通回放验收可省略开关。封存工具退出 2 表示等待关场，校验异常退出 1。
+
+- 在仓库根目录运行 `docker exec -i finintel-demo-api-1 python - "$SID" --require-disconnect < backend/src/finintel/recording/archive_check.py`。对照会话、连续运行序号、递增租约代次、前次运行标识、时间范围、取流和封存信息。时钟估算缺口不得超过上次结束到本次取得租约的间隔。回放索引逐片对照登记，核对事件、摘要和逐片解码。实测 2 次封存、11 片、实录 584132 毫秒，仅有 502964 毫秒暂停，严格模式退出 3。
+- 在 backend 目录运行 `uv run --offline --isolated --frozen --extra browser python ../apps/web/scripts/check_deployed_playback.py "$MANIFEST" --password-file "$PASSWORD_FILE" --require-disconnect`。使用同场首片清单。桌面与模拟触摸均在 20066 毫秒停止、523030 毫秒恢复，并自动跨越 583096 毫秒片界。后片解码后采样检查进度条与片内时间换算偏差小于 300 毫秒，严格模式退出 3。只抽查首个满足长度条件的连续片界，未测全场每一帧。
+- 在 backend 运行 `.venv/bin/python -m pytest -q tests/test_archive_check.py` 退出 0，17 项通过，覆盖断流证据、错误归属、代次、时钟上限、伪造精度和缺失记录。变更脚本 Ruff、mypy 通过。
+- 两个工具即使都返回 0，也只能证明已登记的断流与回放相符。自然断流来源还需同场观测及无人工干预记录。当前无自然断流样本。下一步在有授权样本时复核这一项。仅发布只读验收脚本，无数据库迁移，回退使用上一版脚本。

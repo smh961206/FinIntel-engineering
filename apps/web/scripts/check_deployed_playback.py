@@ -86,7 +86,7 @@ def verify_gaps(page: Page, spans: list[dict[str, Any]], index_url: str) -> None
         print(label, start, end, gap["gap_precision"], "边界和恢复通过", flush=True)
 
 
-def verify(context: BrowserContext, manifest: Path, width: int) -> None:
+def verify(context: BrowserContext, manifest: Path, width: int) -> int:
     record = json.loads(manifest.read_bytes())
     sid = UUID(record["session"])
     index_url = f"{API}/live-sessions/{sid}/playback"
@@ -177,14 +177,44 @@ def verify(context: BrowserContext, manifest: Path, width: int) -> None:
         flush=True,
     )
     verify_gaps(page, spans, index_url)
+    # 恢复后仍按会话时钟定位，跨过正常片界时应自动续播。
+    for left, right in pairwise(spans):
+        if left["kind"] != "VIDEO" or right["kind"] != "VIDEO":
+            continue
+        boundary = right["start_ms"]
+        if boundary - left["start_ms"] < 2000:
+            continue
+        slider = page.get_by_role("slider")
+        slider.fill(str(boundary - 1500))
+        prefix = index_url.removeprefix(ORIGIN) + "/"
+        expect(player).to_have_attribute("src", prefix + str(UUID(left["segment_id"])))
+        player.evaluate("v => {v.muted=true;return v.play()}")
+        expect(player).to_have_attribute(
+            "src", prefix + str(UUID(right["segment_id"])), timeout=45000
+        )
+        page.wait_for_function(
+            """ms => {
+            const v=document.querySelector('video'), slider=document.querySelector('input[type=range]');
+            return v && !v.paused && v.currentTime>0.3 && v.getVideoPlaybackQuality().totalVideoFrames>2
+                && slider && Math.abs(slider.valueAsNumber-ms-v.currentTime*1000)<300
+        }""",
+            arg=boundary,
+        )
+        print(width, "自动跨片及会话时钟通过", boundary, flush=True)
+        break
     page.close()
+    return sum(s["kind"] == "GAP" and s["gap_cause"] == "DISCONNECT" for s in spans)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--password-file", required=True, type=Path)
+    parser.add_argument(
+        "--require-disconnect", action="store_true", help="缺少断流回放样本时退出 3"
+    )
     args = parser.parse_args()
+    counts: list[int] = []
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", chromium_sandbox=True)
         try:
@@ -208,7 +238,7 @@ def main() -> None:
                 )
                 token = authenticate(context, args.password_file)
                 try:
-                    verify(context, args.manifest, width)
+                    counts.append(verify(context, args.manifest, width))
                 finally:
                     logout = context.request.post(
                         API + "/session/logout",
@@ -223,6 +253,9 @@ def main() -> None:
                     check(logout.ok, "验收会话未正常退出")
         finally:
             browser.close()
+    if args.require_disconnect and not all(counts):
+        print("没有可验证的断流回放样本")
+        raise SystemExit(3)
 
 
 if __name__ == "__main__":

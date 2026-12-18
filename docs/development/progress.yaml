@@ -3716,7 +3716,7 @@ tasks:
     natural_reconnect:
       status: in_progress
       evidence: docs/development/M1-02/playback.md
-      scope: 真实同场 2 次封存共 11 片，唯一缺口为录制暂停。临时库验证断流后同场续录及时间线，真实自然断流尚无样本。
+      scope: 真实 11 片逐片解码，实录 584132 毫秒，双端跨片和时钟抽查通过。唯一缺口为录制暂停，封存与浏览器严格模式均退出 3，缺少自然断流样本。
     captured_browser_playback:
       status: in_progress
       evidence: docs/development/M1-02/playback.md

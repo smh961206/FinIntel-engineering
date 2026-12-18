@@ -1,10 +1,12 @@
 """单场封存验收不能把空档、缺片或重复事件算作通过。"""
 
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
 
-from finintel.recording.archive_check import check_timeline
+from finintel.db.models import RecordingRun
+from finintel.recording.archive_check import check_reconnections, check_timeline
 from finintel.recording.playback import LivePlayback, PlaybackSpan
 from finintel.runtime.models import LivePayload
 
@@ -50,3 +52,117 @@ def test_incomplete_playback(fault: str) -> None:
         index.items[1].end_ms = 60001 if fault == "overlap" else 59999
     with pytest.raises(ValueError, match="时间轴"):
         check_timeline(index, [event])
+
+
+def chain() -> tuple[LivePlayback, list[RecordingRun]]:
+    index, _ = timeline()
+    now = datetime.now(UTC)
+    runs: list[RecordingRun] = []
+    for number, (start, end) in enumerate([(0, 20066), (60000, 120000), (124000, 150000)], 1):
+        run = RecordingRun(
+            id=uuid4(),
+            session_id=index.session_id,
+            run_no=number,
+            fence=number,
+            state="STOPPED",
+            started_at=now + timedelta(milliseconds=start),
+            ended_at=now + timedelta(milliseconds=end),
+            process_info={
+                "start_ms": start,
+                "last_end_ms": end,
+                "synthetic": False,
+                "media_requested": True,
+            },
+        )
+        if runs:
+            previous = runs[-1]
+            left = previous.process_info["last_end_ms"]
+            cause = "CAPTURE_PAUSE" if number == 2 else "DISCONNECT"
+            run.process_info.update(
+                continued_from=str(previous.id),
+                previous_end_ms=left,
+                gap_reason=cause,
+                gaps=[
+                    dict(start_ms=left, end_ms=start, reason=cause, precision="WALL_CLOCK_ESTIMATE")
+                ],
+            )
+        runs.append(run)
+    return index, runs
+
+
+def test_pause_and_unlinked_disconnect_are_not_recovery() -> None:
+    index, runs = chain()
+    assert check_reconnections(index, runs[:2]) == []
+    index.items[1].gap_cause = "DISCONNECT"
+    with pytest.raises(ValueError, match="空档"):
+        check_reconnections(index, runs[:2])
+    runs[1].process_info["gap_reason"] = "DISCONNECT"
+    with pytest.raises(ValueError, match="代次"):
+        check_reconnections(index, runs[:2])
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "none",
+        "wrong_session",
+        "stale",
+        "synthetic",
+        "no_media",
+        "precision",
+        "orphan",
+        "offset",
+        "source",
+        "missing_gap",
+    ],
+)
+def test_reconnect_evidence(fault: str) -> None:
+    index, runs = chain()
+    gap = PlaybackSpan(
+        kind="GAP",
+        start_ms=120000,
+        end_ms=124000,
+        segment_id=None,
+        gap_cause="DISCONNECT",
+        gap_precision="WALL_CLOCK_ESTIMATE",
+    )
+    index.items.extend(
+        [gap, PlaybackSpan(kind="VIDEO", start_ms=124000, end_ms=150000, segment_id=uuid4())]
+    )
+    last = runs[-1]
+    if fault == "none":
+        assert check_reconnections(index, runs) == [(120000, 124000)]
+        return
+    if fault == "wrong_session":
+        last.session_id = uuid4()
+    elif fault == "stale":
+        last.fence = runs[-2].fence
+    elif fault == "synthetic":
+        last.process_info["synthetic"] = True
+    elif fault == "no_media":
+        runs[-2].process_info["media_requested"] = False
+    elif fault == "precision":
+        gap.gap_precision = "PTS"
+    elif fault == "orphan":
+        runs.pop()
+    elif fault == "offset":
+        gap.end_ms = 124001
+    elif fault == "source":
+        last.process_info["continued_from"] = str(runs[0].id)
+    elif fault == "missing_gap":
+        last.process_info["gaps"] = []
+    with pytest.raises(ValueError, match=r"续录|封存"):
+        check_reconnections(index, runs)
+
+
+def test_clock_bound_and_first_continuous_run() -> None:
+    index, runs = chain()
+    runs[1].started_at -= timedelta(milliseconds=1)
+    with pytest.raises(ValueError, match="代次"):
+        check_reconnections(index, runs[:2])
+    runs[1].started_at += timedelta(milliseconds=1)
+    runs[0].process_info["continuous"] = True
+    index.items[1].gap_cause = "DISCONNECT"
+    runs[1].process_info["gap_reason"] = "DISCONNECT"
+    runs[1].process_info["gaps"][0]["reason"] = "DISCONNECT"
+    assert check_reconnections(index, runs[:2]) == [(20066, 60000)]

@@ -1,8 +1,9 @@
-"""ADR-065 单场只读验收。退出 2 表示未下播，1 表示核验失败。"""
+"""ADR-065 单场只读验收。退出 2 表示未下播，3 表示缺少断流样本，1 表示核验失败。"""
 
 import argparse
 import asyncio
 import subprocess
+from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -48,6 +49,62 @@ def check_timeline(index: LivePlayback, events: list[LivePayload]) -> int:
     ):
         raise ValueError("下播事件或实录时长不符")
     return duration
+
+
+def check_reconnections(index: LivePlayback, sealed: list[RecordingRun]) -> list[tuple[int, int]]:
+    """对照录制代次和回放边界。只能核验已登记的断流，不能由缺口推断断流来自平台。"""
+    gaps = {(s.start_ms, s.end_ms): s for s in index.items if s.kind == "GAP"}
+    found: list[tuple[int, int]] = []
+    for position, (prior, current) in enumerate(pairwise(sealed)):
+        info = current.process_info
+        left = prior.process_info["last_end_ms"]
+        right = info["start_ms"]
+        cause = info.get("gap_reason")
+        if (
+            prior.session_id != index.session_id
+            or current.session_id != index.session_id
+            or current.run_no != prior.run_no + 1
+            or current.fence <= prior.fence
+            or info.get("continued_from") != str(prior.id)
+            or info.get("previous_end_ms") != left
+            or not prior.ended_at
+            or current.started_at < prior.ended_at
+            or right < left
+            or cause not in ("CAPTURE_PAUSE", "DISCONNECT")
+            # 停录到续录的估算在取得新租约之前完成，不能超过两次运行间隔。
+            or timedelta(milliseconds=right - left) > current.started_at - prior.ended_at
+            or (
+                position == 0
+                and cause == "DISCONNECT"
+                and prior.process_info.get("continuous") is not True
+            )
+        ):
+            raise ValueError("续录来源或代次不符")
+        if right == left:
+            # 同毫秒衔接没有可供播放器验证的空档。
+            continue
+        gap = gaps.pop((left, right), None)
+        if (
+            not gap
+            or gap.gap_cause != cause
+            or gap.gap_precision != "WALL_CLOCK_ESTIMATE"
+            or info.get("gap_precision", "WALL_CLOCK_ESTIMATE") != gap.gap_precision
+            or {"start_ms": left, "end_ms": right, "reason": cause, "precision": gap.gap_precision}
+            not in info.get("gaps", [])
+        ):
+            raise ValueError("续录空档与回放索引不一致")
+        if cause == "DISCONNECT":
+            if any(
+                r.process_info.get("synthetic") is not False
+                or r.process_info.get("media_requested") is not True
+                or r.state != "STOPPED"
+                for r in (prior, current)
+            ):
+                raise ValueError("缺少真实取流封存证据")
+            found.append((left, right))
+    if any(g.gap_cause == "DISCONNECT" for g in gaps.values()):
+        raise ValueError("断流缺少对应的续录运行")
+    return found
 
 
 def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]) -> None:
@@ -100,7 +157,7 @@ def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]
             )
 
 
-async def audit(db: Database, root: Path, sid: UUID) -> int:
+async def audit(db: Database, root: Path, sid: UUID, *, require_disconnect: bool = False) -> int:
     async with db.session_factory.begin() as tx:
         await tx.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
         live = (
@@ -137,10 +194,10 @@ async def audit(db: Database, root: Path, sid: UUID) -> int:
             raise ValueError("未正常下播或录制未结束")
         sealed = [r for r in runs if r.state == "STOPPED"]
         if (
-            len(sealed) < 2
+            not sealed
+            or (len(sealed) == 1 and sealed[0].process_info.get("continuous") is not True)
             or runs[-len(sealed) :] != sealed
             or any(r.state != "FAILED" for r in runs[: -len(sealed)])
-            or any(b.process_info.get("continued_from") != str(a.id) for a, b in pairwise(sealed))
         ):
             raise ValueError("持续录制链不完整")
         payloads = await tx.scalars(
@@ -161,16 +218,29 @@ async def audit(db: Database, root: Path, sid: UUID) -> int:
             )
     index = await playback_index(db, sid)
     duration = check_timeline(index, events)
+    recovered = check_reconnections(index, sealed)
+    registered = [(v.start_ms, v.end_ms) for r in sealed for v, _ in groups[r.id]]
+    if registered != [(s.start_ms, s.end_ms) for s in index.items if s.kind == "VIDEO"]:
+        raise ValueError("封存片段与回放时间轴不一致")
     for run in sealed:
         await asyncio.to_thread(check_run, root, run, groups[run.id])
     print("封存验收通过", len(sealed), "次", sum(map(len, groups.values())), "片", duration, "ms")
+    print("已登记断流续录区间（毫秒）", recovered)
+    if require_disconnect and not recovered:
+        print("缺少同场断流续录样本")
+        return 3
     return 0
 
 
-async def main(sid: UUID) -> int:
+async def main(sid: UUID, *, require_disconnect: bool = False) -> int:
     runtime = await RuntimeContext.build(Role.API)
     try:
-        return await audit(runtime.database, runtime.settings.deployment.media_dir, sid)
+        return await audit(
+            runtime.database,
+            runtime.settings.deployment.media_dir,
+            sid,
+            require_disconnect=require_disconnect,
+        )
     finally:
         await runtime.close()
 
@@ -178,8 +248,14 @@ async def main(sid: UUID) -> int:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("session", type=UUID)
+    parser.add_argument(
+        "--require-disconnect", action="store_true", help="缺少跨运行断流样本时退出 3"
+    )
+    args = parser.parse_args()
     try:
-        raise SystemExit(asyncio.run(main(parser.parse_args().session)))
+        raise SystemExit(
+            asyncio.run(main(args.session, require_disconnect=args.require_disconnect))
+        )
     except Exception as exc:
         print("封存核验失败", type(exc).__name__)
         raise SystemExit(1) from None
