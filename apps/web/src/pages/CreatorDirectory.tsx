@@ -15,7 +15,7 @@ import {
   DialogContent,
   DialogDescription,
 } from "../components/ui/dialog";
-import { cn, formatBeijingTime, newIdempotencyKey } from "../lib/utils";
+import { cn, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { platform, root } from "./creatorConfig";
 import { Avatar, StateBadge, PlatformBadge, Failure } from "./creatorUi";
@@ -94,10 +94,9 @@ function CreateDialog() {
   );
 }
 
-const columns = "@[880px]:grid-cols-[minmax(9rem,1.25fr)_minmax(0,4fr)_5rem_1rem]";
+const columns = "@[740px]:grid-cols-[minmax(9rem,1.35fr)_minmax(0,4fr)_5rem_1rem]";
 const accountColumns =
-  "grid grid-cols-[minmax(0,1fr)_4.25rem_4.25rem] gap-x-2 @[880px]:grid-cols-[minmax(0,1.3fr)_1fr_1fr_10rem] @[880px]:gap-x-3";
-const checkedLabel = "最近检查（北京时间）";
+  "grid grid-cols-2 gap-x-2 @[740px]:grid-cols-[minmax(0,2.2fr)_1fr_1fr] @[740px]:gap-x-3";
 
 function AccountHeadings() {
   return (
@@ -105,40 +104,52 @@ function AccountHeadings() {
       <span>绑定平台</span>
       <span>作品监控</span>
       <span>直播监控</span>
-      <span className="hidden @[880px]:inline">{checkedLabel}</span>
     </div>
   );
 }
 
 function AccountLine({ creator, account }: { creator: Creator; account: Account }) {
+  const displayId =
+    account.platform === "bilibili"
+      ? "UID · " + account.external_id
+      : account.douyin_handle
+        ? "抖音号 · " + account.douyin_handle
+        : account.external_id;
   const live = creator.live_platform === account.platform;
   const issue = ["INVALID", "CONFLICT"].includes(account.room_binding_state)
     ? "绑定需检查"
-    : account.room_error_code || account.room_binding_state === "UNKNOWN"
-      ? "检查异常"
+    : account.room_binding_state !== "VERIFIED" &&
+        (account.room_error_code || account.room_binding_state === "UNKNOWN")
+      ? "核验异常"
       : null;
   return (
-    <Link
-      to={"/creators/" + creator.id + "#account-" + account.id}
-      title={"查看" + platform[account.platform] + "账号设置"}
+    <div
+      role="group"
+      aria-label={platform[account.platform] + "账号"}
       className={cn(
         accountColumns,
-        "relative items-center gap-y-2 py-3 text-xs text-secondary transition-colors hover:bg-accent/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent @[880px]:py-3.5",
+        "relative items-center gap-y-2 rounded-md py-3 text-xs text-secondary transition-colors hover:bg-accent/5 focus-within:bg-accent/5 @[740px]:min-h-16",
       )}
     >
-      <span className="grid min-w-0 justify-items-start gap-1">
-        <span className="text-sm text-ink">
-          <PlatformBadge kind={account.platform} />
-        </span>
-        <span
-          className="max-w-full truncate font-mono text-[11px] text-muted"
-          title={account.external_id}
+      <span className="col-span-full flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @[740px]:col-auto">
+        <Link
+          className="inline-flex shrink-0 text-sm text-ink after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-accent"
+          to={"/creators/" + creator.id + "#account-" + account.id}
+          title={platform[account.platform]}
+          aria-label={"查看" + platform[account.platform] + "账号设置"}
         >
-          {account.external_id}
+          <PlatformBadge kind={account.platform} />
+        </Link>
+        <span
+          className="min-w-0 flex-1 truncate font-mono text-xs text-secondary"
+          title={displayId}
+        >
+          {displayId}
         </span>
+        {issue && <span className="basis-full text-warning">{issue}</span>}
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <span className="sr-only">作品监控</span>
+        <span className="@[740px]:sr-only">作品监控</span>
         {account.publication_enabled ? (
           <span
             className={cn(
@@ -153,8 +164,8 @@ function AccountLine({ creator, account }: { creator: Creator; account: Account 
           <span className="text-muted">未开启</span>
         )}
       </span>
-      <span className="inline-flex items-center">
-        <span className="sr-only">直播监控</span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="@[740px]:sr-only">直播监控</span>
         {live ? (
           <span
             className={cn(
@@ -169,18 +180,7 @@ function AccountLine({ creator, account }: { creator: Creator; account: Account 
           <span className="text-muted">{creator.live_platform ? "未选用" : "未开启"}</span>
         )}
       </span>
-      <span className="col-span-full flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted tabular-nums @[880px]:col-auto">
-        <span className="@[880px]:sr-only">{checkedLabel}</span>
-        {account.room_checked_at ? (
-          <time dateTime={account.room_checked_at}>
-            {formatBeijingTime(account.room_checked_at)}
-          </time>
-        ) : (
-          "暂未检查"
-        )}
-        {issue && <span className="text-warning">{issue}</span>}
-      </span>
-    </Link>
+    </div>
   );
 }
 
@@ -189,7 +189,7 @@ function CreatorRow({ row, accounts }: { row: Creator; accounts: Account[] | und
     <article
       aria-label={row.name}
       className={cn(
-        "group relative grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-3 px-4 text-sm transition-colors hover:bg-surface-muted/50 sm:px-5 @max-[880px]:pt-4",
+        "group relative grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 px-4 text-sm transition-colors hover:bg-surface-muted/70 sm:px-5 @max-[740px]:pt-4",
         columns,
       )}
     >
@@ -202,43 +202,47 @@ function CreatorRow({ row, accounts }: { row: Creator; accounts: Account[] | und
           {row.name}
         </span>
       </Link>
-      <div className="col-span-full min-w-0 @[880px]:col-auto">
+      <div className="col-span-full min-w-0 @[740px]:col-auto">
         {accounts?.length ? (
-          <>
-            <div className="border-b border-border pb-2 @[880px]:hidden">
-              <AccountHeadings />
-            </div>
-            <div className="divide-y divide-border/70">
-              {accounts.map((account) => (
-                <AccountLine key={account.id} creator={row} account={account} />
-              ))}
-            </div>
-          </>
+          <div className="divide-y divide-border/70">
+            {accounts.map((account) => (
+              <AccountLine key={account.id} creator={row} account={account} />
+            ))}
+          </div>
         ) : (
-          <div className={cn(accountColumns, "py-5 text-xs text-muted")}>
+          <div className={cn(accountColumns, "py-4 text-xs text-muted")}>
             <span>{accounts ? "未绑定" : "信息不可用"}</span>
-            <span aria-hidden>—</span>
-            <span aria-hidden>—</span>
-            <span aria-hidden className="hidden @[880px]:inline">
+            <span className="hidden @[740px]:inline" aria-hidden>
+              —
+            </span>
+            <span className="hidden @[740px]:inline" aria-hidden>
               —
             </span>
           </div>
         )}
       </div>
-      <span className="col-start-2 row-start-1 @[880px]:col-auto @[880px]:row-auto">
+      <span className="col-start-2 row-start-1 @[740px]:col-auto @[740px]:row-auto">
         <StateBadge active={row.active} />
       </span>
       <ChevronRight
         aria-hidden
-        className="col-start-3 row-start-1 size-4 text-muted group-hover:text-accent @[880px]:col-auto @[880px]:row-auto"
+        className="col-start-3 row-start-1 size-4 text-muted group-hover:text-accent @[740px]:col-auto @[740px]:row-auto"
       />
     </article>
   );
 }
 
-export function CreatorDirectory() {
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("全部");
+export function CreatorDirectory({
+  search,
+  filter,
+  setSearch,
+  setFilter,
+}: {
+  search: string;
+  filter: string;
+  setSearch: (value: string) => void;
+  setFilter: (value: string) => void;
+}) {
   const list = useInfiniteQuery({
     queryKey: [...root, "list"],
     initialPageParam: null as string | null,
@@ -262,7 +266,13 @@ export function CreatorDirectory() {
             ? !row.active
             : accounts?.length === 0)) &&
       (row.name.toLowerCase().includes(query) ||
-        accounts?.some((a) => a.external_id.toLowerCase().includes(query))),
+        accounts?.some(
+          (a) =>
+            a.platform_nickname?.toLowerCase().includes(query) ||
+            a.external_id.toLowerCase().includes(query) ||
+            a.platform_user_id?.includes(query) ||
+            a.douyin_handle?.toLowerCase().includes(query),
+        )),
   );
   return (
     <div className="@container space-y-5">
@@ -276,7 +286,11 @@ export function CreatorDirectory() {
             {matches.length}
             {list.hasNextPage ? "+" : ""}项
           </span>
-          <div role="group" aria-label="筛选博主" className="flex rounded-lg bg-surface-muted p-1">
+          <div
+            role="group"
+            aria-label="筛选博主"
+            className="flex flex-wrap rounded-lg bg-surface-muted p-1"
+          >
             {["全部", "已启用", "已停用", "未绑定"].map((f) => (
               <button
                 type="button"
@@ -289,12 +303,15 @@ export function CreatorDirectory() {
               </button>
             ))}
           </div>
-          <div className="relative w-full @[700px]:w-64">
+          <div className="relative w-full @[700px]:w-72">
             <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
             <Input
               className="px-9"
               aria-label="搜索博主"
-              placeholder="搜索博主名称或账号 ID"
+              placeholder="搜索名称、抖音号或 UID"
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !event.nativeEvent.isComposing) setSearch("");
+              }}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -315,7 +332,7 @@ export function CreatorDirectory() {
           <div
             aria-hidden
             className={cn(
-              "hidden gap-3 border-t border-border bg-surface-muted/60 px-5 py-3 text-xs font-medium text-secondary @[880px]:grid",
+              "hidden gap-3 border-t border-border bg-surface-muted/60 px-5 py-3 text-xs font-medium text-secondary @[740px]:grid",
               columns,
             )}
           >
@@ -336,7 +353,11 @@ export function CreatorDirectory() {
             <div className="grid justify-items-center gap-2 px-4 py-14 text-center text-sm text-secondary">
               <UsersRound aria-hidden className="mb-2 size-9 text-muted" />
               <p className="font-medium text-ink">
-                {!rows.length ? "还没有博主档案" : "没有匹配的博主"}
+                {!rows.length
+                  ? "还没有博主档案"
+                  : list.hasNextPage
+                    ? "已加载的档案中没有匹配结果"
+                    : "没有匹配的博主"}
               </p>
               {!rows.length ? (
                 <p>点击右上角「添加博主」，再绑定平台账号。</p>

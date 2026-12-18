@@ -6,7 +6,7 @@
 4. 下一任务 POC-01（本地合成流 FFmpeg）与 POC-02（PG17 + 队列）可并行；真实平台授权、DeepSeek 等必须另行明确授权和费用上限。
 
 实施 M1-01/M1-02 时，先读 docs/adr/ 下的 ADR-016、ADR-025、ADR-026、ADR-027、
-ADR-029、ADR-030 和 `docs/architecture/live-room-binding-v2.md`。直播间仅自动绑定。
+ADR-029、ADR-030 和 `docs/architecture/live-room-binding-v2.md`。直播间优先自动绑定。自动解析未命中时按 ADR-058 允许手填，核验成功后锁定。
 抖音先保存 `sec_uid` 和数字 UID，按数字 UID 查询开播状态，未开播允许 `web_rid` 为空。
 开播后用当次 `provider_room_id` 经 reflow 核验身份并解析长期 `web_rid`。
 仅符合 ADR-030 的完整成功响应缺少目标时判为 OFFLINE，异常保持 UNKNOWN，不清空已有绑定。

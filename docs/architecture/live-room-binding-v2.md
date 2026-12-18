@@ -2,7 +2,7 @@
 
 - 日期：2026-12-14
 - 状态：需求已接受；ADR-029 的 UID 状态优先链路已通过 POC 单目标真实录制，正式待实施
-- 权威决策：ADR-025、ADR-026、ADR-027、ADR-029、ADR-030
+- 权威决策：ADR-058、ADR-025、ADR-026、ADR-027、ADR-029、ADR-030
 - 取代：`live-room-binding.md` 中的人工填写、`MANUAL` 模式、B站短号及抖音
   `room_id` 长期绑定语义
 - 实施任务：M1-01 房间绑定、M1-02 取流与会话
@@ -25,18 +25,20 @@
 
 ### 2.1 B站
 
-```text
-添加 space.bilibili.com/<mid>
-→ 解析平台账号身份
-→ 读取空间资料和官方房间 API
-→ 校验房间 UID == mid
-→ 保存标准 room_id
-```
+按 ADR-058 补充决策，以下顺序适用于 M1-01 绑定与重查、M1-02 持续检查。首次绑定仍须核验空间账号身份。下表只描述房间查询，主动刷新平台资料独立执行。
 
-- 不接受人工房间号或直播 URL。
-- 不读取、保存或展示 `short_id`，不维护短号别名。
-- 资料未提供房间候选时绑定为 `UNRESOLVED/UNKNOWN`，不阻塞账号保存。
-- 房间存在但未开播：绑定 `VERIFIED`，直播状态 `OFFLINE`。
+| 已有数据 | 查询顺序 | 处理结果 |
+|---|---|---|
+| 已核验的标准 `room_id` | 直接查房间，不读空间 | 每轮核对房间号及主播 UID，更新开播状态。用户修改和重查入口保持锁定 |
+| `MANUAL` 手填号 | “重新查询”直接查手填号，不要求空间返回直播间 | 核验成功后按当前版本原子写入官方标准号、切换自动来源并标记 `VERIFIED`。即使号码相同也锁定。失败保留手填值、可编辑和可重查状态 |
+| 无房间号 | 按 `mid` 读空间资料，从 `data.live_room.roomid` 取候选，有候选再查房间 | 无候选时保留账号，允许补录标准号或同平台直播间直链，开播状态为 `UNKNOWN` |
+
+通过有效授权与租约检查后，由 B站授权浏览器请求 `GET https://api.live.bilibili.com/room/v1/Room/get_info?room_id={候选号}`。不读取、保存或展示 `short_id`，不维护短号别名。
+
+1. 要求 `code=0`、`data.room_id` 为有效标准号、`data.uid` 等于绑定的 `mid`。已核验房间还须与已存标准号一致。归属不符时标记异常，不采信该房间的开播结果。迟到响应不得覆盖用户新修改。
+2. 归属通过后独立判定 `data.live_status`。1 为 `LIVE`，0 和 2（轮播）为 `OFFLINE`，缺失或其他值为 `UNKNOWN`。未开播也能完成房间绑定。
+3. 授权失效、网络错误、限流、响应异常或归属核验失败时，保留原号，状态为 `UNKNOWN`，不得据此判定下播或启动录制。持续监听遵守平台限频及退避要求。
+4. 取流仍按 ADR-026 调用 `getRoomPlayInfo` 并执行第 7 节守卫。手填、缓存或一次开播检查均不能代替取流前核验。
 
 ### 2.2 抖音
 
@@ -60,7 +62,7 @@
 → 将本次 provider_room_id 写入 LiveSession
 ```
 
-- 不接受人工 `web_rid` 或直播间 URL。
+- 未自动解析时可补录长期 `web_rid` 或 live.douyin.com 直链。
 - `webRid/web_rid` 是长期绑定值；`room_id/roomId/id_str` 不得替代。
 - 账号身份以 `sec_uid` 和数字 `platform_user_id` 校验；缺少数字 UID 时不得开始状态轮询。
 - 未开播时可以 `web_rid=null`、`binding_state=UNRESOLVED`，但账号仍可保存并轮询。
@@ -90,7 +92,7 @@ CONFLICT
 | `CONFLICT` | 否 |
 | `VERIFIED` | 仅平台状态 `LIVE` 时 |
 
-`OFFLINE/LIVE/UNKNOWN` 是使用数字 UID 查询得到的平台状态，不与绑定状态混用。
+`OFFLINE/LIVE/UNKNOWN` 表示开播状态。B站按房间号查询，抖音按数字 UID 查询，均与绑定状态分开记录。
 `binding_state=VERIFIED` 可以与 `provider_state=OFFLINE/UNKNOWN` 同时存在。认证、网络、
 限流、风控、状态字段缺失和 `reflow/web/enter` 失败均不得把已取得的 `web_rid` 清空。
 
@@ -107,8 +109,8 @@ CONFLICT
 
 - 添加账号后显示“正在自动解析直播间”。
 - 成功时只读显示 B站 `room_id` 或抖音 `web_rid`、来源和检查时间。
-- 失败时只提供“重试自动解析”和“查看错误”；没有手工房间号输入。
-- 不允许用户直接编辑长期房间标识；身份或平台账号变化时重新添加/重新授权。
+- 未解析时可手动添加或重试。手填后显示待核验，可修改或重新查询。
+- 经归属校验的自动结果替换手填值后禁止用户重查或编辑。身份或平台账号变化时重新添加/重新授权。
 - `provider_room_id` 只出现在直播会话详情，不得显示为直播间长期地址。
 
 ## 5. 数据模型
@@ -121,7 +123,7 @@ CONFLICT
 | `platform_user_id` | 抖音数字主播 UID，非抖音必须为空 |
 | `web_rid` | 抖音长期直播间标识，非抖音必须为空 |
 | `room_binding_state` | 长期绑定状态 |
-| `room_id_source` | `BILIBILI_PROFILE_API` / `DOUYIN_PROFILE` |
+| `room_id_source` | `BILIBILI_PROFILE_API` / `DOUYIN_PROFILE` / `MANUAL` |
 | `room_checked_at` | 最近自动检查 |
 | `room_error_code` | 统一错误 |
 | `room_binding_revision` | CAS 版本 |
@@ -134,7 +136,7 @@ CHECK (platform = 'douyin' OR platform_user_id IS NULL)
 CHECK (platform = 'douyin' OR web_rid IS NULL)
 ```
 
-不新增 `MANUAL`、人工候选、短号别名或用户编辑房间字段。ADR-039 已批准绑定增量，
+手填使用现有字段，来源为 MANUAL，状态为 UNRESOLVED。ADR-039 已批准绑定增量，
 `m101_0002` 已在临时 PG17 验证。真实平台与正式账号界面待验收。
 
 `live_sessions`：
@@ -159,7 +161,7 @@ CHECK (platform = 'douyin' OR web_rid IS NULL)
 }
 ```
 
-仅提供自动刷新：
+未解析和手填房间可发起自动查询：
 
 ```http
 POST /api/v1/accounts/{account_id}/room-binding/refresh
@@ -167,7 +169,7 @@ If-Match: "account-revision-2"
 Idempotency-Key: room-binding-refresh-...
 ```
 
-无人工房间号 PATCH；不得新增 `input`、`mode=MANUAL` 或 `reset_to_auto`。
+手动添加或修改使用 `PATCH /api/v1/accounts/{account_id}` 和 If-Match，单独提交 `{"manual_room_id":"123456"}`。自动绑定成功后用户查询及修改均返回 409。
 
 ## 7. 取流守卫
 
@@ -185,7 +187,9 @@ Idempotency-Key: room-binding-refresh-...
 
 ## 8. 验收
 
-- 无人工房间号 UI/API/CLI。
+- 两平台手填后未命中保留原值并可再查，命中后切换为 VERIFIED 并锁定。未核验的手填值不得直接启动录制。
+- B站已核验与手填两条路径均断言房间检查期间空间请求次数为 0。无号且空间无候选时断言房间请求次数为 0。
+- 手填 B站号且空间无入口时，覆盖同 UID 未开播仍锁定、不同 UID 保留原值、网络失败可再查、并发修改不被覆盖。
 - B站不产生短号别名和 `short_id` 业务字段。
 - 抖音同 `sec_uid` 跨不同 `provider_room_id` 仍解析长期 `web_rid`。
 - 抖音响应只有 `room_id`、没有 `web_rid` 时不得把 `room_id` 当长期地址。

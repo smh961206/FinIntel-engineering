@@ -1,6 +1,7 @@
 """授权后绑定博主账号。所有外部请求在数据库事务外完成。"""
 
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
-from finintel.collection.binding import Bind, Refresh, StaleBinding
+from finintel.collection.binding import Bind, Refresh, Replacement, StaleBinding
 from finintel.collection.rooms import (
     Observation,
     bilibili_room,
@@ -24,9 +25,18 @@ from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
 
+@dataclass(frozen=True, slots=True)
+class ProfileIdentity:
+    uid: str
+    profile: dict[str, str]
+    bilibili_candidate: str | None = None
+
+
 class ProfileAdapter(Protocol):
-    async def user_id(self, platform: Platform, external_uid: str, state: bytes) -> str: ...
-    async def bilibili_room(self, mid: str, state: bytes) -> dict[str, object]: ...
+    async def profile_identity(
+        self, platform: Platform, external_uid: str, state: bytes
+    ) -> ProfileIdentity: ...
+    async def bilibili_room(self, room_id: str, state: bytes) -> dict[str, object]: ...
     async def douyin_status(self, uid: str, state: bytes) -> dict[str, object]: ...
     async def douyin_reflow(
         self, room_id: str, sec_uid: str, state: bytes
@@ -42,6 +52,47 @@ def profile_id(platform: Platform, url: str) -> str:
     if not match:
         raise ValueError("请使用对应平台的博主主页地址")
     return match[1]
+
+
+def can_edit_room(account: PlatformAccount) -> bool:
+    return account.room_binding_state not in {"VERIFIED", "RESOLVING"} and (
+        account.room_id_source == "MANUAL" or not (account.room_id or account.web_rid)
+    )
+
+
+def archive_account(db: AsyncSession, row: PlatformAccount) -> None:
+    row.archived_at = datetime.now(UTC)
+    row.live_enabled = False
+    row.publication_enabled = False
+    row.room_binding_revision += 1
+    db.add(
+        AuditLog(
+            actor="local",
+            operation="account.unlinked",
+            object_id=row.id,
+            changes={"creator_id": str(row.creator_id), "revision": row.room_binding_revision},
+        )
+    )
+
+
+async def replacement_source(
+    db: AsyncSession,
+    creator_id: UUID,
+    platform: Platform,
+    external: str,
+    target: Replacement,
+    *,
+    lock: bool,
+) -> PlatformAccount:
+    row = await db.get(PlatformAccount, target.account_id, with_for_update=lock)
+    if not row or row.creator_id != creator_id or row.platform != platform or row.archived_at:
+        raise StaleBinding("原绑定已失效")
+    if row.room_binding_revision != target.revision:
+        raise StaleBinding("账号版本冲突")
+    if row.external_uid == external:
+        raise ValueError("新主页与原账号相同")
+    await check_sealed(db, creator_id)
+    return row
 
 
 class AccountStore:
@@ -72,56 +123,93 @@ class AccountStore:
         command: Bind | None = None,
     ) -> UUID:
         external = profile_id(platform, url)
+        replacement = command.replacement if command else None
         async with self._db.session() as db:
             creator = await db.get(Creator, creator_id)
             if not creator or not creator.active or creator.archived_at:
                 raise LookupError("博主不存在或已停用")
+            if replacement:
+                await replacement_source(
+                    db, creator_id, platform, external, replacement, lock=False
+                )
         lease = await self._sessions.acquire(platform)
-        uid = await self._sessions.request(
-            platform, lease, lambda state: self._adapter.user_id(platform, external, state)
+        identity = await self._sessions.request(
+            platform, lease, lambda state: self._adapter.profile_identity(platform, external, state)
         )
+        uid = identity.uid
         if not decimal_id(uid) or (platform == "bilibili" and uid != external):
             raise ValueError("无法确认平台账号身份")
         async with self._db.session() as db, db.begin():
             creator = await db.get(Creator, creator_id, with_for_update=True)
             if not creator or not creator.active or creator.archived_at:
                 raise LookupError("博主不存在或已停用")
-            if live:
+            if replacement:
+                old = await replacement_source(
+                    db, creator_id, platform, external, replacement, lock=True
+                )
+                if platform == "douyin" and old.platform_user_id == uid:
+                    raise ValueError("新主页与原账号相同")
+                archive_account(db, old)
+                await db.flush()
+                live = publications = False
+            elif live:
                 await check_sealed(db, creator_id)
             account = PlatformAccount(
                 creator_id=creator_id,
                 platform=platform,
                 external_uid=external,
+                profile=identity.profile,
                 platform_user_id=uid if platform == "douyin" else None,
                 live_enabled=live,
                 publication_enabled=publications,
             )
             db.add(account)
             await db.flush()
-            db.add(AuditLog(actor="local", operation="account.created", object_id=account.id))
+            db.add(
+                AuditLog(
+                    actor="local",
+                    operation="account.created",
+                    object_id=account.id,
+                    changes={"replaces": str(replacement.account_id)} if replacement else {},
+                )
+            )
             if command:
                 command.record(db, account)
             await bump_creator(db, creator_id)
             account_id = account.id
         # 账号先单独提交。房间缺失或状态异常不回滚身份。
-        await self.refresh(account_id, 0)
+        await self._refresh(account_id, 0, None, identity)
         return account_id
 
     async def refresh(
         self, account_id: UUID, revision: int, command: Refresh | None = None
+    ) -> Observation:
+        return await self._refresh(account_id, revision, command, None)
+
+    async def _refresh(
+        self,
+        account_id: UUID,
+        revision: int,
+        command: Refresh | None,
+        initial: ProfileIdentity | None,
     ) -> Observation:
         async with self._db.session() as db:
             account = await db.scalar(
                 select(PlatformAccount)
                 .join(Creator)
                 .where(
-                    PlatformAccount.id == account_id, Creator.active, Creator.archived_at.is_(None)
+                    PlatformAccount.id == account_id,
+                    PlatformAccount.archived_at.is_(None),
+                    Creator.active,
+                    Creator.archived_at.is_(None),
                 )
             )
             if not account:
                 raise LookupError("账号不存在或已停用")
             if account.room_binding_revision != revision:
                 raise StaleBinding("账号版本冲突")
+            if command and not can_edit_room(account):
+                raise ValueError("直播间已自动绑定或正在解析")
         platform: Platform
         if account.platform == "douyin":
             platform = "douyin"
@@ -133,10 +221,31 @@ class AccountStore:
         try:
             lease = await self._sessions.acquire(platform)
             if platform == "bilibili":
-                data = await self._sessions.request(
-                    platform, lease, lambda state: self._adapter.bilibili_room(external, state)
-                )
-                result = bilibili_room(data, external)
+                candidate = account.room_id
+                if candidate is None:
+                    # 首次绑定已核验空间；没有直播入口也无需再读一次。
+                    if initial is None:
+                        identity = await self._sessions.request(
+                            platform,
+                            lease,
+                            lambda state: self._adapter.profile_identity(
+                                "bilibili", external, state
+                            ),
+                        )
+                    else:
+                        identity = initial
+                    if identity.uid != external:
+                        raise OSError("空间身份未确认")
+                    candidate = identity.bilibili_candidate
+                room_id = decimal_id(candidate)
+                if room_id:
+                    data = await self._sessions.request(
+                        platform, lease, lambda state: self._adapter.bilibili_room(room_id, state)
+                    )
+                    expected = None if account.room_id_source == "MANUAL" else account.room_id
+                    result = bilibili_room(data, external, expected_room_id=expected)
+                else:
+                    result = Observation(error="ROOM_UNKNOWN")
             elif account.platform_user_id:
                 uid = account.platform_user_id
                 data = await self._sessions.request(
@@ -165,6 +274,7 @@ class AccountStore:
                 .where(
                     PlatformAccount.id == account_id,
                     PlatformAccount.creator_id == account.creator_id,
+                    PlatformAccount.archived_at.is_(None),
                     PlatformAccount.external_uid == external,
                     PlatformAccount.platform == platform,
                     PlatformAccount.platform_user_id == account.platform_user_id,
@@ -184,6 +294,9 @@ class AccountStore:
                     row.web_rid = result.binding
                     row.room_id_source = "DOUYIN_PROFILE"
                 row.room_binding_state = "VERIFIED"
+            elif row.room_id_source == "MANUAL":
+                # 无归属确认的结果不能覆盖用户填写的长期标识。
+                row.room_binding_state = "UNRESOLVED"
             elif result.error == "TARGET_MISMATCH":
                 row.room_binding_state = "INVALID"
             elif not row.room_id and not row.web_rid:
@@ -254,7 +367,11 @@ async def change_live(db: AsyncSession, creator_id: UUID, account_id: UUID | Non
     if account_id is not None:
         row = await db.scalar(
             select(PlatformAccount)
-            .where(PlatformAccount.id == account_id, PlatformAccount.creator_id == creator_id)
+            .where(
+                PlatformAccount.id == account_id,
+                PlatformAccount.creator_id == creator_id,
+                PlatformAccount.archived_at.is_(None),
+            )
             .with_for_update()
         )
         if not row:

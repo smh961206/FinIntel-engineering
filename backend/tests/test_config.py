@@ -272,3 +272,24 @@ def test_collector_compose_mounts() -> None:
         assert ("platform_key" in mounts) == (name == "collector")
         env = service.get("environment", {})
         assert ("FININTEL_COLLECTOR_DB_PASSWORD_FILE" in env) == (name == "collector")
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("FININTEL_PASSWORD_REQUIRED", "false"),
+        ("FININTEL_BIND", "0.0.0.0"),
+        ("FININTEL_ALLOWED_HOSTS", "192.168.100.151,192.168.100.152"),
+        ("FININTEL_ALLOWED_ORIGINS", "http://192.168.100.151:8080,http://192.168.100.151:8888"),
+        ("FININTEL_COOKIE_SECURE", "true"),
+        ("FININTEL_REMOTE_ENABLED", "true"),
+    ],
+)
+def test_private_http_rejects_unsafe_overrides(tmp_path: Path, key: str, value: str) -> None:
+    env = private_lan_environment(tmp_path)
+    env["FININTEL_LAN_HTTP_ENABLED"] = "true"
+    env["FININTEL_COOKIE_SECURE"] = "false"
+    env["FININTEL_PUBLIC_ORIGIN"] = env["FININTEL_ALLOWED_ORIGINS"] = "http://192.168.100.151:8080"
+    env[key] = value
+    with pytest.raises(ConfigLoadError):
+        load_effective_settings(role=Role.API, config_dir=CONFIG_DIR, environment=env)

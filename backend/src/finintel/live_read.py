@@ -1,6 +1,7 @@
 """会话只读投影，供查询与 SSE 重建快照共用。"""
 
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -10,14 +11,78 @@ from sqlalchemy import Select, Text, and_, cast, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import (
+    Creator,
     LiveSession,
     MediaSegment,
+    MonitorCursor,
     PlatformAccount,
     RecordingRun,
     ResourceRevision,
 )
 from finintel.db.session import Database
 from finintel.live_documents import mount_documents
+
+
+class LiveMonitor(BaseModel):
+    account_id: UUID
+    creator_id: UUID
+    name: str
+    platform: Literal["bilibili", "douyin"]
+    state: Literal["LIVE", "OFFLINE", "UNKNOWN"]
+    reason: (
+        Literal["PENDING", "STALE", "AUTH", "BINDING", "LIMITED", "VERIFY", "ERROR", "PAUSED"]
+        | None
+    )
+    checked_at: AwareDatetime | None
+    last_success_at: AwareDatetime | None
+    next_poll_at: AwareDatetime | None
+
+
+class LiveMonitorPage(BaseModel):
+    items: list[LiveMonitor]
+
+
+async def monitor_page(db: AsyncSession) -> LiveMonitorPage:
+    rows = await db.execute(
+        select(PlatformAccount, Creator.name, MonitorCursor)
+        .join(Creator, Creator.id == PlatformAccount.creator_id)
+        .outerjoin(
+            MonitorCursor,
+            and_(MonitorCursor.account_id == PlatformAccount.id, MonitorCursor.kind == "live"),
+        )
+        .where(Creator.active, Creator.archived_at.is_(None), PlatformAccount.live_enabled)
+        .order_by(Creator.name, PlatformAccount.id)
+    )
+    items = []
+    now = datetime.now(UTC)
+    for account, name, saved in rows:
+        cursor: MonitorCursor | None = saved
+        if cursor and cursor.cursor_data.get("revision") != account.room_binding_revision:
+            cursor = None
+        data = cursor.cursor_data if cursor else {}
+        reason = data.get("reason") if cursor else "PENDING"
+        if (
+            cursor
+            and not reason
+            and (not cursor.last_success_at or cursor.last_success_at < now - timedelta(seconds=75))
+        ):
+            reason = "STALE"
+        items.append(
+            LiveMonitor.model_validate(
+                dict(
+                    account_id=account.id,
+                    creator_id=account.creator_id,
+                    name=name,
+                    platform=account.platform,
+                    state=cursor.state if cursor and not reason else "UNKNOWN",
+                    reason=reason,
+                    checked_at=data.get("checked"),
+                    last_success_at=cursor.last_success_at if cursor else None,
+                    next_poll_at=cursor.next_poll_at if cursor else None,
+                )
+            )
+        )
+    return LiveMonitorPage(items=items)
 
 
 class SessionView(BaseModel):
@@ -92,6 +157,11 @@ def build_live_router(
     database: Database, require_session: Callable[..., Awaitable[Any]]
 ) -> APIRouter:
     router = APIRouter(tags=["live"], dependencies=[Depends(require_session)])
+
+    @router.get("/live-monitors", operation_id="listLiveMonitors")
+    async def list_monitors() -> LiveMonitorPage:
+        async with database.session() as db:
+            return await monitor_page(db)
 
     @router.get("/live-sessions", operation_id="listLive")
     async def list_live(

@@ -60,7 +60,61 @@ describe("application shell", () => {
     expect(within(unknown).getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
   });
 
-  it("总览指标可筛选任务，任务可打开详情，支持手动刷新", async () => {
+  it("总览按监控状态筛选，重复点击恢复全部，系统信息按需展开", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("*/api/v1/live-monitors", () =>
+        HttpResponse.json({
+          items: [
+            {
+              account_id: "a",
+              creator_id: "1",
+              platform: "douyin",
+              name: "开播账号",
+              state: "LIVE",
+              reason: null,
+            },
+            {
+              account_id: "b",
+              creator_id: "2",
+              platform: "bilibili",
+              name: "离线账号",
+              state: "OFFLINE",
+              reason: null,
+            },
+          ],
+        }),
+      ),
+      http.get("*/api/v1/creators", () => HttpResponse.json({ items: [], next_cursor: null })),
+    );
+    render(<App />);
+    const metric = await screen.findByRole("button", { name: /正在直播.*1/ });
+    await user.click(metric);
+    expect(screen.queryByText("离线账号")).toBeNull();
+    expect(screen.getByText("开播账号")).toBeVisible();
+    await user.click(metric);
+    expect(screen.getByText("离线账号")).toBeVisible();
+    expect(screen.queryByText("系统运行")).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "本地服务正常" }));
+    expect(screen.getByText("系统组件")).toBeVisible();
+  });
+
+  it("监控接口失败时保留任务并允许单独重试", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("*/api/v1/live-monitors", () => new HttpResponse(null, { status: 503 }), {
+        once: true,
+      }),
+    );
+    render(<App />);
+    const monitors = within(await screen.findByRole("region", { name: "直播监控" }));
+    expect(await monitors.findByRole("alert")).toHaveTextContent("暂时无法读取直播监控");
+    expect(await screen.findByRole("link", { name: /运行时模拟任务/ })).toBeVisible();
+    await user.click(monitors.getByRole("button", { name: "重试" }));
+    expect(await monitors.findByRole("link", { name: "博主管理" })).toBeVisible();
+  });
+
+  it("总览指标可筛选任务，保留详情入口且无常驻刷新按钮", async () => {
     const user = userEvent.setup();
     render(<App />);
     const overview = within(await screen.findByTestId("overview-page"));
@@ -72,8 +126,7 @@ describe("application shell", () => {
       "href",
       "/tasks/00000000-0000-4000-8000-000000000101",
     );
-    await user.click(overview.getByRole("button", { name: "刷新总览" }));
-    await waitFor(() => expect(overview.getByRole("button", { name: "刷新总览" })).toBeEnabled());
+    expect(overview.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -375,7 +428,7 @@ describe("application shell", () => {
     );
     render(<App />);
 
-    expect(await screen.findByText("正在加载系统运行状态与任务统计")).toBeVisible();
+    expect(await screen.findByText("检查服务中")).toBeVisible();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(credentialRequests).toBe(0);
 

@@ -33,6 +33,7 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   render(<App />);
   const list = within(await screen.findByTestId("tasks-page"));
   const first = await list.findByRole("link", { name: /bilibili.live/ });
+  expect(list.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
   expect(first).toHaveTextContent("35%");
   expect(first.querySelector("svg rect[fill='#FB7299']")).toBeInTheDocument();
   await user.type(list.getByLabelText("搜索任务"), "抖音");
@@ -100,6 +101,7 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   );
   renderDetail();
   expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+  expect(screen.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
   expect(await screen.findByText("执行记录加载失败")).toBeVisible();
   expect(screen.queryByText("暂无执行记录")).not.toBeInTheDocument();
   failed = false;

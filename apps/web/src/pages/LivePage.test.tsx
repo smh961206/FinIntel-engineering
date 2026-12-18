@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import { BrowserEventSource } from "../test/setup";
-import { snapshotFixture } from "../test/fixtures";
+import { credentialPageFixture, healthFixture, snapshotFixture } from "../test/fixtures";
 import { server } from "../test/server";
 
 const session: ApiSchemas["LiveSession"] = {
@@ -237,4 +237,100 @@ it("显式跨页查找跳过无关分片，命中后不再请求下一页", asyn
   expect(await screen.findByText(/已定位第/)).toBeVisible();
   expect(screen.getByRole("article")).toHaveAttribute("aria-current", "true");
   expect(cursors).toEqual([null, "2", "3"]);
+});
+
+it("未生成录制会话时也显示已启用账号的直播状态", async () => {
+  window.history.replaceState({}, "", "/live");
+  server.use(
+    http.get(directory, () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () =>
+      HttpResponse.json({
+        ...credentialPageFixture,
+        items: credentialPageFixture.items.map((c) => ({ ...c, state: "valid", reusable: true })),
+      }),
+    ),
+    http.get("*/api/v1/creators", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.has("cursor")
+          ? {
+              items: [],
+              accounts: [
+                {
+                  id: "a",
+                  creator_id: session.creator_id,
+                  platform: "douyin",
+                  platform_nickname: "抖音昵称",
+                },
+              ],
+              next_cursor: null,
+            }
+          : {
+              items: [],
+              accounts: [
+                {
+                  id: "b",
+                  creator_id: session.creator_id,
+                  platform: "bilibili",
+                  platform_nickname: "哔站昵称",
+                },
+              ],
+              next_cursor: "2",
+            },
+      ),
+    ),
+    http.get("*/api/v1/live-monitors", () =>
+      HttpResponse.json({
+        items: [
+          {
+            account_id: "a",
+            creator_id: session.creator_id,
+            name: "示例主播",
+            platform: "douyin",
+            state: "LIVE",
+            reason: null,
+            checked_at: session.detected_at,
+          },
+          {
+            account_id: "b",
+            creator_id: session.creator_id,
+            name: "示例二",
+            platform: "bilibili",
+            state: "UNKNOWN",
+            reason: "AUTH",
+          },
+        ],
+      }),
+    ),
+  );
+  render(<App />);
+  expect(await screen.findByText("直播中", { selector: "span" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
+  const user = userEvent.setup();
+  const dy = await screen.findByRole("link", { name: /抖音昵称/ });
+  expect(dy).toHaveAttribute("href", "/creators/" + session.creator_id + "#account-a");
+  await waitFor(() =>
+    expect(dy.closest(".group")?.querySelector("img")).toHaveAttribute(
+      "src",
+      "/api/v1/accounts/a/avatar",
+    ),
+  );
+  expect(screen.getByText("哔站昵称").closest(".group")?.querySelector("img")).toHaveAttribute(
+    "src",
+    "/api/v1/accounts/b/avatar",
+  );
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  const issue = screen.getByRole("button", { name: "状态未知", description: "请检查平台授权" });
+  await user.hover(issue);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("请检查平台授权");
+  await user.unhover(issue);
+  await user.click(issue);
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(screen.queryByText("未开播")).not.toBeInTheDocument();
 });

@@ -5,8 +5,8 @@ import base64
 import fcntl
 import os
 import stat
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from finintel.auth.avatars import Avatars
-from finintel.auth.handoff import Binding, HandoffFrame, Pointer, Rejected
+from finintel.auth.handoff import Binding, BusinessVerification, HandoffFrame, Pointer, Rejected
 from finintel.auth.nickname import MASK
 from finintel.auth.platform_credentials import Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
@@ -80,6 +80,8 @@ class Command(DTO):
         "qr",
         "cancel",
         "revoke",
+        "manual_stream",
+        "verification",
         "manual_frame",
         "manual_pointer",
     ]
@@ -97,6 +99,7 @@ class Command(DTO):
 
 class Avatar(DTO):
     action: Literal["avatar"]
+    refresh: bool = False
     account_id: UUID
 
 
@@ -104,6 +107,7 @@ REQUEST = TypeAdapter(Command | Bind | Refresh | Avatar)
 
 
 class Reply(DTO):
+    valid_until: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
     status: Literal[200, 403, 404, 409, 410, 412, 503]
     frame: HandoffFrame | None = Field(
         default=None, repr=False, exclude_if=lambda value: value is None
@@ -168,11 +172,15 @@ class CollectorAuth:
         *,
         accounts: AccountStore | None = None,
         avatars: Avatars | None = None,
+        verification: BusinessVerification | None = None,
+        reset_douyin: Callable[[], Awaitable[None]] | None = None,
     ):
         config = runtime_config_from_environment()
         self.runtime = TaskRuntime(db, limits=config.queues.limits, config=config)
         self.accounts = accounts
         self.avatars = avatars
+        self.verification = verification or BusinessVerification()
+        self.reset_douyin = reset_douyin
         self.db = db
         self.sessions = sessions
         self.scans = scans
@@ -213,12 +221,38 @@ class CollectorAuth:
         if isinstance(cmd, Avatar):
             if not self.avatars:
                 return Reply(status=503)
-            avatar_png = await self.avatars.get(cmd.account_id)
+            avatar_png = await self.avatars.get(cmd.account_id, refresh=cmd.refresh)
             return Reply(status=200, png=base64.b64encode(avatar_png).decode("ascii"))
         if isinstance(cmd, (Bind, Refresh)):
             return await self.binding(cmd)
         if cmd.action == "ready":
             return Reply(status=200)
+        if cmd.action == "verification":
+            with suppress(TimeoutError):
+                await asyncio.wait_for(self.verification.available.wait(), 20)
+            if self.verification.available.is_set() and self.verification.id:
+                return Reply(
+                    status=200,
+                    session=AuthView(
+                        id=self.verification.id,
+                        platform="douyin",
+                        state="pending",
+                        expires_at=self.verification.expires,
+                        handoff_required=True,
+                    ),
+                )
+            return Reply(status=200)
+        if cmd.session_id and cmd.session_id == self.verification.id:
+            current = self.verification.access(cmd.session_id, cmd.binding)
+            if cmd.action == "cancel":
+                current.close()
+                return Reply(status=200)
+            if cmd.action == "manual_pointer" and cmd.pointer and cmd.input_key:
+                await current.send(cmd.input_key, cmd.pointer)
+                return Reply(status=200)
+            if cmd.action == "manual_frame":
+                return Reply(status=200, frame=current.frame())
+            return Reply(status=409)
         if cmd.action == "credentials":
             return Reply(
                 status=200,
@@ -231,6 +265,8 @@ class CollectorAuth:
             )
         if cmd.action == "revoke" and cmd.platform:
             await self.scans.revoke(cmd.platform)
+            if cmd.platform == "douyin" and self.reset_douyin:
+                await self.reset_douyin()
             return Reply(status=200)
         if cmd.action == "start" and cmd.platform:
             result = await self.scans.start(
@@ -249,7 +285,17 @@ class CollectorAuth:
             scan = await self.scans.lookup(cmd.session_id)
         else:
             return Reply(status=409)
-        manual = self.scans.manual(scan, cmd.binding)
+        try:
+            manual = self.scans.manual(scan, cmd.binding)
+        except Rejected as exc:
+            if (
+                cmd.action == "start"
+                and scan.platform == "douyin"
+                and cmd.binding
+                and exc.status == 403
+            ):
+                return Reply(status=409)
+            raise
         if cmd.action in ("manual_frame", "manual_pointer"):
             if (
                 not manual
@@ -258,7 +304,13 @@ class CollectorAuth:
             ):
                 return Reply(status=410)
             if cmd.action == "manual_frame":
-                return Reply(status=200, frame=manual.frame())
+                frame = manual.frame()
+                if frame is None and manual.checking:
+                    # 同一控件刚松手时等一帧，避免把截图间隙当成撤图。
+                    await asyncio.sleep(0.12)
+                    manual.authorize(cmd.binding)
+                    frame = manual.frame()
+                return Reply(status=200, frame=frame)
             if not cmd.pointer or not cmd.input_key:
                 return Reply(status=409)
             await manual.send(cmd.input_key, cmd.pointer)
@@ -283,7 +335,7 @@ class CollectorAuth:
                     state=state,
                     failure_code=failure,
                     handoff_required=True
-                    if manual and manual.active and state == "pending"
+                    if manual and (manual.active or manual.checking) and state == "pending"
                     else None,
                     expires_at=scan.expires_at,
                 )
@@ -315,11 +367,50 @@ class CollectorAuth:
             row.response_body = result.model_dump(mode="json", exclude={"png"})
         return result
 
+    async def stream_frames(self, cmd: Command, writer: asyncio.StreamWriter) -> None:
+        if not cmd.session_id or not cmd.binding:
+            raise Rejected(403)
+        if cmd.session_id == self.verification.id:
+            business = self.verification.access(cmd.session_id, cmd.binding, claim=True)
+            scan = None
+        else:
+            business = None
+            scan = await self.scans.lookup(cmd.session_id)
+            if scan.platform != "douyin" or await self.scans.status(scan) != "pending":
+                raise Rejected(410)
+        previous: HandoffFrame | None = None
+        while True:
+            manual = self.scans.manual(scan, cmd.binding) if scan else business
+            if not manual or not (manual.active or manual.checking):
+                raise Rejected(410)
+            changed = manual.changed
+            frame = manual.frame()
+            if (
+                frame
+                and previous
+                and frame.generation == previous.generation
+                and frame.controls == previous.controls
+                and frame.png == previous.png
+            ):
+                reply = Reply(status=200, valid_until=frame.expires_at)
+            else:
+                reply = Reply(status=200, frame=frame)
+            previous = frame
+            writer.write(reply.model_dump_json().encode() + b"\n")
+            await asyncio.wait_for(writer.drain(), 1)
+            # 画面变化立即通知，无变化时只发短期有效时间。慢接收方不积累旧帧。
+            with suppress(TimeoutError):
+                await asyncio.wait_for(changed.wait(), 0.8)
+
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
             try:
                 async with asyncio.timeout(25):
                     cmd = REQUEST.validate_json(await reader.readline())
+                if isinstance(cmd, Command) and cmd.action == "manual_stream":
+                    await self.stream_frames(cmd, writer)
+                    return
+                async with asyncio.timeout(command_timeout(cmd)):
                     reply = await self.confirmed(cmd)
             except Rejected as exc:
                 reply = Reply.model_validate({"status": exc.status})
@@ -371,8 +462,8 @@ class CollectorAuth:
                 async with server:
                     await asyncio.to_thread(path.chmod, 0o600)
                     await self.scans.expire_orphans()
-                    await self.sessions.recheck_all()
                     await server.start_serving()
+                    await self.sessions.recheck_all()
                     async with asyncio.TaskGroup() as tasks:
                         periodic = tasks.create_task(self._periodic())
                         recovery = tasks.create_task(self._resume_waiters())
@@ -383,14 +474,24 @@ class CollectorAuth:
                             recovery.cancel()
             finally:
                 await self.scans.close()
+                if self.reset_douyin:
+                    await self.reset_douyin()
                 await asyncio.to_thread(path.unlink, missing_ok=True)
         finally:
             os.close(directory)
 
 
+def command_timeout(cmd: Command | Bind | Refresh | Avatar) -> int:
+    if isinstance(cmd, (Bind, Refresh, Avatar)) or (
+        cmd.action == "start" and cmd.platform == "douyin"
+    ):
+        return 110
+    return 25
+
+
 async def call_collector(path: Path, cmd: Command | Bind | Refresh | Avatar) -> Reply:
     try:
-        async with asyncio.timeout(28):
+        async with asyncio.timeout(command_timeout(cmd) + 3):
             reader, writer = await asyncio.open_unix_connection(path, limit=MAX_REPLY)
             try:
                 writer.write(cmd.model_dump_json().encode() + b"\n")
@@ -400,3 +501,21 @@ async def call_collector(path: Path, cmd: Command | Bind | Refresh | Avatar) -> 
                 writer.close()
     except (OSError, ValueError):
         return Reply(status=503)
+
+
+async def stream_collector(path: Path, cmd: Command) -> AsyncGenerator[Reply, None]:
+    async with asyncio.timeout(2):
+        reader, writer = await asyncio.open_unix_connection(path, limit=MAX_REPLY)
+    try:
+        writer.write(cmd.model_dump_json().encode() + b"\n")
+        await asyncio.wait_for(writer.drain(), 1)
+        while True:
+            line = await asyncio.wait_for(reader.readline(), 2)
+            if not line:
+                raise OSError("本人操作通道已断开")
+            reply = Reply.model_validate_json(line)
+            yield reply
+            if reply.status != 200:
+                return
+    finally:
+        writer.close()

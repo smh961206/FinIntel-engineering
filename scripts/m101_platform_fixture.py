@@ -124,6 +124,7 @@ class Fixture:
                     "user": {
                         "uid": "88",
                         "sec_uid": "test-user",
+                        "unique_id": "sea.77",
                         "nickname": "小天明",
                         "avatar_thumb": {
                             "url_list": [
@@ -145,12 +146,14 @@ class Fixture:
                     "code": 0,
                     "data": {
                         "mid": 91,
+                        "name": "海风财经",
                         "face": "http://i0.hdslb.com/bfs/face/" + "a" * 40 + ".jpg",
                         "live_room": {"roomid": 123},
                     },
                 },
             )
         elif path == "/room/v1/Room/get_info":
+            assert urlsplit(route.url).query == "room_id=123"
             await route.fulfill(
                 json={"code": 0, "data": {"uid": 91, "room_id": 123, "live_status": 0}}
             )

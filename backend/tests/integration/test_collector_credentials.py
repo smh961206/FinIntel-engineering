@@ -21,8 +21,8 @@ from finintel.auth.channel import CollectorAuth, Command, Reply, call_collector
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import SessionBlocked, SessionLease, Verdict
 from finintel.auth.scan_sessions import Scan, ScanSessions
-from finintel.collection.accounts import AccountStore
-from finintel.collection.binding import Bind, Refresh
+from finintel.collection.accounts import AccountStore, ProfileIdentity
+from finintel.collection.binding import Bind, Refresh, StaleBinding, account_view
 from finintel.collection.creator_models import AccountWrite
 from finintel.config.models import Role
 from finintel.db.models import PlatformAccount
@@ -333,6 +333,23 @@ def test_local_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 )
                 assert foreign.status_code == 403
                 assert adapter.count == 0
+                owner = {**headers, "Idempotency-Key": "original", "X-Handoff-Lease": "a" * 64}
+                other = {**headers, "Idempotency-Key": "other", "X-Handoff-Lease": "b" * 64}
+                with patch("finintel.auth.scan_sessions.PAGE_IDLE_SECONDS", 0.6):
+                    first = await client.post("auth-sessions", json=body, headers=owner)
+                    pending = await scans.lookup(UUID(first.json()["id"]))
+                    endpoint = "auth-sessions/" + str(pending.id)
+                    assert (
+                        await client.post("auth-sessions", json=body, headers=other)
+                    ).status_code == 409
+                    assert (await client.get(endpoint, headers=other)).status_code == 403
+                    for _ in range(3):
+                        await asyncio.sleep(0.25)
+                        assert (await client.get(endpoint, headers=owner)).json()[
+                            "state"
+                        ] == "pending"
+                    assert await finished(scans, pending) == "expired"
+                adapter.ready.clear()
                 result, parallel = await asyncio.gather(
                     client.post("auth-sessions", json=body, headers=headers),
                     client.post(
@@ -399,7 +416,7 @@ def test_local_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 reused = await client.post("auth-sessions", json=body, headers=headers)
                 assert adapter.checks == checks
                 assert reused.json()["state"] == "valid"
-                assert adapter.count == 1
+                assert adapter.count == 2
                 response = await client.post("credentials/douyin/revoke", headers=headers)
                 assert response.json() == {"ok": True}
                 with patch(
@@ -421,13 +438,25 @@ def test_local_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class Profiles:
+    async def play_status(self, room_id: str, state: bytes) -> dict[str, object]:
+        return await self.bilibili_room(room_id, state)
+
     owner = "sec-person"
     live = True
     failures = False
     reflows = 0
 
-    async def user_id(self, platform: Platform, external_uid: str, state: bytes) -> str:
-        return "88" if platform == "douyin" else external_uid
+    async def profile_identity(
+        self, platform: Platform, external_uid: str, state: bytes
+    ) -> ProfileIdentity:
+        if platform == "douyin":
+            if external_uid == "sec-taken":
+                return ProfileIdentity("90", {})
+            if external_uid in ("sec-replace", "sec-invalid"):
+                return ProfileIdentity("89" if external_uid == "sec-replace" else "invalid", {})
+            return ProfileIdentity("88", {"unique_id": "sea.77", "nickname": "海风"})
+        self.mid = external_uid
+        return ProfileIdentity(external_uid, {"nickname": "海风财经"}, "333")
 
     async def douyin_status(self, uid: str, state: bytes) -> dict[str, object]:
         if self.failures:
@@ -449,8 +478,12 @@ class Profiles:
             },
         }
 
-    async def bilibili_room(self, mid: str, state: bytes) -> dict[str, object]:
-        return {"code": 0, "data": {"uid": mid, "room_id": 333, "short_id": 5, "live_status": 0}}
+    async def bilibili_room(self, room_id: str, state: bytes) -> dict[str, object]:
+        assert room_id == "333"
+        return {
+            "code": 0,
+            "data": {"uid": self.mid, "room_id": 333, "short_id": 5, "live_status": 0},
+        }
 
 
 @pytest.mark.usefixtures("collector_env")
@@ -481,13 +514,56 @@ def test_account_binding() -> None:
             profiles.failures = True
             assert (await accounts.refresh(dy, 2)).status == "UNKNOWN"
             assert profiles.reflows == 1
+            from finintel.collection.live_poll import LivePoll
+            from finintel.collection.rooms import Observation
+            from finintel.live_read import monitor_page
+
+            poll = LivePoll(context.database, sessions, profiles, "douyin")
+            await poll.tick()
+            async with context.database.session() as db:
+                assert (await monitor_page(db)).items[0].state == "UNKNOWN"
+                target = await db.get(PlatformAccount, dy)
+                assert target
+            profiles.failures = False
+            await poll.poll(target)
+            async with context.database.session() as db:
+                assert (await monitor_page(db)).items[0].state == "OFFLINE"
+            profiles.live = True
+            await poll.poll(target)
+            await poll.poll(target)
+            assert profiles.reflows == 2
+            from sqlalchemy import select
+
+            from finintel.db.models import AuditLog
+
+            async with context.database.session() as db:
+                assert (await monitor_page(db)).items[0].state == "LIVE"
+                changes = (
+                    await db.scalars(
+                        select(AuditLog).where(
+                            AuditLog.operation == "account.live_changed", AuditLog.object_id == dy
+                        )
+                    )
+                ).all()
+                assert len(changes) == 1
+                assert changes[0].changes["previous"] == "OFFLINE"
+                assert changes[0].changes["status"] == "LIVE"
             await accounts.select_live(creator, bili)
+            await poll.save(target, Observation("LIVE"), None, None)
+            await LivePoll(context.database, sessions, profiles, "bilibili").tick()
+            async with context.database.session() as db:
+                rows = (await monitor_page(db)).items
+                assert [(m.account_id, m.state) for m in rows] == [(bili, "OFFLINE")]
             async with context.database.session() as db:
                 first = await db.get(PlatformAccount, dy)
                 second = await db.get(PlatformAccount, bili)
                 assert first
                 assert second
                 assert first.platform_user_id == "88"
+                assert account_view(first).douyin_handle == "sea.77"
+                assert account_view(second).douyin_handle is None
+                assert account_view(first).platform_nickname == "海风"
+                assert account_view(second).platform_nickname == "海风财经"
                 assert first.web_rid == "222"
                 assert first.room_id is None
                 assert first.room_binding_state == "VERIFIED"
@@ -495,6 +571,123 @@ def test_account_binding() -> None:
                 assert second.live_enabled
                 assert not first.live_enabled
             await sessions.store.commit_auth("douyin", await sessions.store.active("douyin"))
+        finally:
+            await context.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.usefixtures("collector_env")
+def test_bili_direct_and_manual_lookup() -> None:
+    class Rooms(Profiles):
+        spaces = 0
+        owner_mid = "99001"
+        canonical = "500"
+        paused = False
+
+        def __init__(self) -> None:
+            self.requests: list[str] = []
+            self.started = asyncio.Event()
+            self.resume = asyncio.Event()
+
+        async def profile_identity(
+            self, platform: Platform, external_uid: str, state: bytes
+        ) -> ProfileIdentity:
+            self.spaces += 1
+            return ProfileIdentity(external_uid, {})
+
+        async def bilibili_room(self, room_id: str, state: bytes) -> dict[str, object]:
+            self.requests.append(room_id)
+            if self.failures:
+                raise TimeoutError
+            if self.paused:
+                self.started.set()
+                await self.resume.wait()
+            return {
+                "code": 0,
+                "data": {"uid": self.owner_mid, "room_id": self.canonical, "live_status": 0},
+            }
+
+    async def exercise() -> None:
+        context = await RuntimeContext.build(Role.COLLECTOR)
+        try:
+            sessions = await context.platform_sessions(FixtureAdapter())
+            assert await sessions.store.save_verified(
+                "bilibili", b"verified-fixture", expected=await sessions.store.active("bilibili")
+            )
+            rooms = Rooms()
+            store = AccountStore(context.database, sessions, rooms)
+            creator = await store.create("直查测试")
+            aid = await store.attach(
+                creator,
+                "bilibili",
+                "https://space.bilibili.com/99001",
+                live=False,
+                publications=True,
+            )
+
+            async def manual(number: str) -> int:
+                async with context.database.session() as db, db.begin():
+                    row = await db.get(PlatformAccount, aid, with_for_update=True)
+                    assert row
+                    row.room_id = number
+                    row.room_id_source = "MANUAL"
+                    row.room_binding_state = "UNRESOLVED"
+                    row.room_binding_revision += 1
+                    return row.room_binding_revision
+
+            def command(version: int) -> Refresh:
+                return Refresh(
+                    account_id=aid, revision=version, key=uuid4().hex * 2, checksum="f" * 64
+                )
+
+            assert rooms.spaces == 1
+            assert not rooms.requests
+            assert (await store.refresh(aid, 1)).status == "UNKNOWN"
+            assert rooms.spaces == 2
+            assert not rooms.requests
+            rev = await manual("400")
+            rooms.failures = True
+            assert (await store.refresh(aid, rev, command(rev))).error == "NETWORK_UNKNOWN"
+            rooms.failures = False
+            rooms.owner_mid = "99999"
+            assert (await store.refresh(aid, rev + 1, command(rev + 1))).error == "TARGET_MISMATCH"
+            async with context.database.session() as db:
+                row = await db.get(PlatformAccount, aid)
+                assert row
+                assert row.room_id == "400"
+                assert row.room_id_source == "MANUAL"
+                assert row.room_binding_state == "UNRESOLVED"
+
+            rooms.owner_mid = "99001"
+            rooms.paused = True
+            pending = asyncio.create_task(store.refresh(aid, rev + 2, command(rev + 2)))
+            await asyncio.wait_for(rooms.started.wait(), 3)
+            rev = await manual("401")
+            rooms.resume.set()
+            with pytest.raises(StaleBinding):
+                await pending
+            confirmed = await store.refresh(aid, rev, command(rev))
+            assert confirmed.binding == "500"
+            assert confirmed.status == "OFFLINE"
+            async with context.database.session() as db:
+                row = await db.get(PlatformAccount, aid)
+                assert row
+                assert row.room_id == "500"
+                assert row.room_id_source == "BILIBILI_PROFILE_API"
+                assert row.room_binding_state == "VERIFIED"
+            with pytest.raises(ValueError, match="已自动绑定"):
+                await store.refresh(aid, rev + 1, command(rev + 1))
+            assert (await store.refresh(aid, rev + 1)).status == "OFFLINE"
+            rooms.canonical = "501"
+            assert (await store.refresh(aid, rev + 2)).error == "TARGET_MISMATCH"
+            async with context.database.session() as db:
+                row = await db.get(PlatformAccount, aid)
+                assert row
+                assert row.room_id == "500"
+                assert row.room_binding_state == "INVALID"
+            assert rooms.spaces == 2
+            assert rooms.requests == ["400", "400", "400", "401", "500", "500"]
         finally:
             await context.close()
 
@@ -677,6 +870,45 @@ def test_creator_management(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
                 assert all(
                     item["creator_id"] == page["items"][0]["id"] for item in page["accounts"]
                 )
+                assert (
+                    await client.delete(account_path, headers=account_headers)
+                ).status_code == 412
+                latest = (await client.get(path + "/accounts")).json()["items"]
+                assert (await client.delete(account_path)).status_code == 422
+                revision = next(r["revision"] for r in latest if r["id"] == douyin["id"])
+                account_headers["If-Match"] = f'"account-revision-{revision}"'
+                assert (
+                    await client.delete(
+                        account_path, headers={**account_headers, "X-CSRF-Token": "wrong"}
+                    )
+                ).status_code == 403
+                assert (
+                    await client.delete(account_path, headers=account_headers)
+                ).status_code == 204
+                assert (
+                    await client.patch(
+                        account_path, headers=account_headers, json={"publication_enabled": True}
+                    )
+                ).status_code == 404
+                assert len((await client.get(path + "/accounts")).json()["items"]) == 1
+                headers["If-Match"] = off.headers["etag"]
+                assert (await client.delete(path, headers=headers)).status_code == 412
+                headers["If-Match"] = (await client.get(path)).headers["etag"]
+                assert (
+                    await client.patch(live, headers=headers, json={"account_id": douyin["id"]})
+                ).status_code == 404
+                assert (await client.delete(path, headers=headers)).status_code == 204
+                assert (await client.get(path)).status_code == 404
+                assert all(
+                    r["id"] != creator for r in (await client.get("snapshot")).json()["creators"]
+                )
+                with connect("app") as db:
+                    assert db.execute(
+                        """SELECT count(*) FROM finintel.platform_accounts
+                    WHERE creator_id=%s AND archived_at IS NOT NULL
+                    AND NOT live_enabled AND NOT publication_enabled""",
+                        (creator,),
+                    ).fetchone() == (2,)
         finally:
             await api.close()
 
@@ -708,6 +940,22 @@ async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profile
     )
     assert missing.status_code == 409
     assert (await client.get(url)).json()["items"] == []
+    with connect("app") as db:
+        db.execute("""WITH c AS (INSERT INTO finintel.creators(name)
+            VALUES ('已有博主') RETURNING id)
+        INSERT INTO finintel.platform_accounts(creator_id,platform,external_uid)
+        SELECT id,'bilibili','9100088' FROM c""")
+    duplicate = {
+        **body,
+        "platform": "bilibili",
+        "profile_url": "https://space.bilibili.com/9100088/",
+    }
+    with patch("finintel.collection.creator_api.call_collector") as collector:
+        rejected = await client.post(url, json=duplicate, headers=headers)
+        assert rejected.status_code == 409
+        assert "B站 UID 9100088 已绑定到博主「已有博主」" in rejected.json()["detail"]
+        collector.assert_not_called()
+    assert (await client.get(url)).json()["items"] == []
     profiles.failures = True
     bound = await client.post(url, json=body, headers=headers)
     assert bound.status_code == 200
@@ -717,6 +965,9 @@ async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profile
     assert row["platform_user_id"] == "88"
     assert row["web_rid"] is None
     assert (await client.post(url, json=body, headers=headers)).json() == bound.json()
+    same = await client.post(url, json=body, headers={**headers, "Idempotency-Key": "same-owner"})
+    assert same.status_code == 409
+    assert "无需重复添加" in same.json()["detail"]
     conflict = await client.post(url, json={**body, "publication_enabled": False}, headers=headers)
     assert conflict.status_code == 409
     profiles.failures = False
@@ -726,6 +977,28 @@ async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profile
     headers["If-Match"] = f'"account-revision-{row["revision"]}"'
     manual = await client.post(refresh, headers=headers, json={"web_rid": "222"})
     assert manual.status_code == 422
+    target = "accounts/" + row["id"]
+    for bad in ("0", "123x", "1" * 33):
+        assert (
+            await client.patch(target, headers=headers, json={"manual_room_id": bad})
+        ).status_code == 422
+    saved = await client.patch(target, headers=headers, json={"manual_room_id": "987"})
+    assert saved.status_code == 200
+    assert saved.json()["room_id_source"] == "MANUAL"
+    assert saved.json()["web_rid"] == "987"
+    assert saved.json()["room_id"] is None
+    assert (await client.post(refresh, headers=headers)).status_code == 412
+    headers["If-Match"] = saved.headers["etag"]
+    headers["Idempotency-Key"] = "manual-offline"
+    profiles.live = False
+    offline = await client.post(refresh, headers=headers)
+    assert offline.status_code == 200
+    assert offline.json()["web_rid"] == "987"
+    assert offline.json()["room_id_source"] == "MANUAL"
+    assert offline.json()["live_status"] == "OFFLINE"
+    profiles.live = True
+    headers["If-Match"] = f'"account-revision-{offline.json()["revision"]}"'
+    headers["Idempotency-Key"] = "manual-verified"
     verified = await client.post(refresh, headers=headers)
     assert verified.status_code == 200
     assert verified.json()["web_rid"] == "222"
@@ -737,14 +1010,78 @@ async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profile
     profiles.failures = True
     headers["If-Match"] = f'"account-revision-{verified.json()["revision"]}"'
     headers["Idempotency-Key"] = "failed-refresh"
-    failed = await client.post(refresh, headers=headers)
-    assert failed.json()["web_rid"] == "222"
-    assert failed.json()["room_error_code"] == "NETWORK_UNKNOWN"
+    assert (await client.post(refresh, headers=headers)).status_code == 409
+    assert (
+        await client.patch(target, headers=headers, json={"manual_room_id": "987"})
+    ).status_code == 409
+    assert (await client.get(url)).json()["items"][0]["web_rid"] == "222"
     assert len((await client.get(url)).json()["items"]) == 1
+
+    replace = url + "/" + row["id"] + "/replace"
+    headers["Idempotency-Key"] = "replace-example"
+    new = {"platform": "douyin", "profile_url": "https://www.douyin.com/user/sec-replace"}
+    assert (
+        await client.post(replace, headers={**headers, "If-Match": saved.headers["etag"]}, json=new)
+    ).status_code == 412
+    invalid = {**new, "profile_url": "https://www.douyin.com/user/sec-invalid"}
+    assert (await client.post(replace, headers=headers, json=invalid)).status_code == 409
+    assert (await client.get(url)).json()["items"][0]["id"] == row["id"]
+    with connect("app") as db:
+        db.execute("""WITH c AS (INSERT INTO finintel.creators(name)
+            VALUES ('另一博主') RETURNING id)
+        INSERT INTO finintel.platform_accounts(creator_id,platform,external_uid,platform_user_id)
+        SELECT id,'douyin','sec-taken','90' FROM c""")
+    taken = {**new, "profile_url": "https://www.douyin.com/user/sec-taken"}
+    rejected = await client.post(replace, headers=headers, json=taken)
+    assert rejected.status_code == 409
+    assert "已绑定到博主「另一博主」" in rejected.json()["detail"]
+    assert "sec-taken" not in rejected.json()["detail"]
+    original = (await client.get(url)).json()["items"]
+    assert [item["id"] for item in original] == [row["id"]]
+    assert original[0]["publication_enabled"]
+    with connect("app") as db:
+        db.execute(
+            """WITH c AS (INSERT INTO finintel.contents(creator_id,kind,title,state)
+        VALUES (%s,'live','测试','ACTIVE') RETURNING id,creator_id)
+        INSERT INTO finintel.live_sessions(content_id,creator_id,account_id,room_id,
+            platform_state,state,detected_at,clock_origin_at)
+        SELECT id,creator_id,%s,'222','LIVE','FINALIZING',now(),now() FROM c""",
+            (row["creator_id"], row["id"]),
+        )
+    assert (await client.post(replace, headers=headers, json=new)).status_code == 409
+    assert (await client.delete(target, headers=headers)).status_code == 409
+    parent = "creators/" + row["creator_id"]
+    tag = (await client.get(parent)).headers["etag"]
+    assert (await client.delete(parent, headers={**headers, "If-Match": tag})).status_code == 409
+    with connect("app") as db:
+        db.execute(
+            "UPDATE finintel.live_sessions SET state='CLOSED' WHERE account_id=%s", (row["id"],)
+        )
+    changed = await client.post(replace, headers=headers, json=new)
+    assert changed.status_code == 200
+    assert changed.json()["id"] != row["id"]
+    assert not changed.json()["live_enabled"]
+    assert not changed.json()["publication_enabled"]
+    assert (await client.post(replace, headers=headers, json=new)).json() == changed.json()
+    assert (await client.get(url)).json()["items"][0]["id"] == changed.json()["id"]
+    with connect("app") as db:
+        assert db.execute(
+            """SELECT a.web_rid FROM finintel.live_sessions s JOIN finintel.platform_accounts a
+        ON a.id=s.account_id WHERE a.id=%s AND a.archived_at IS NOT NULL
+        AND NOT a.publication_enabled""",
+            (row["id"],),
+        ).fetchone() == ("222",)
+    current = (await client.get(url)).json()["items"][0]
+    headers["If-Match"] = f'"account-revision-{current["revision"]}"'
+    assert (await client.delete("accounts/" + current["id"], headers=headers)).status_code == 204
+    headers["Idempotency-Key"] = "rebind-example"
+    rebound = await client.post(url, headers=headers, json=body)
+    assert rebound.status_code == 200
+    assert rebound.json()["id"] != row["id"]
 
 
 class InterruptedProfiles(Profiles):
-    async def bilibili_room(self, mid: str, state: bytes) -> dict[str, object]:
+    async def bilibili_room(self, room_id: str, state: bytes) -> dict[str, object]:
         # 身份及回执已提交，模拟解析仍在等待时进程中断。
         await asyncio.Event().wait()
         raise AssertionError

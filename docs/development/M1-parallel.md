@@ -264,3 +264,24 @@
 | 根目录 `backend/.venv/bin/python scripts/validate_runtime_contracts.py`、`backend/.venv/bin/python scripts/validate_final_design.py` | 均退出 1，授权接口路径级参数解析和 ADR-051～053 状态识别问题仍在。进度与依赖检查通过 |
 
 无新增迁移、公开 API 或部署。回退前停止新增启动和派发，核对在途录制、重投代次和时间轴修订，再同步回退监管入口、运行时与修订检查。保留录制、任务、原始证据和版本。未测试真实平台、付费模型、移动端回看或媒体播放。下一步可离线验证录制复核期间租约被接管、实体修订与人工编辑竞争、移动端跨页回看。
+
+## 第十四轮 · 租约接管、人工稿保护与移动端回看
+
+2026-12-18。M1-02～04 保持 in_progress。依据 [ADR-054 提案](../adr/ADR-054.md)。
+
+- [M1-02](M1-02/preflight.md) 补充 AT-044、CAP-03。recording/preflight.py 将最后一次数据库复核放在异步授权查询后。test_recording_preflight.py 和 test_bili_start.py 模拟授权等待时录制租约过期或更换持有者，旧代不能启动进程或覆盖新代。
+- [M1-03](M1-03/entity.md) 补充 D-24、FLOW-04。transcription/correction.py 与 test_entity_bridge.py 验证原稿归档、人工另存后迟到实体关联拒绝发布，旧样本不能自动补投。
+- [M1-03～04](M1-03/entity-revision.md) 补充 FLOW-05。timeline/persistence.py 和 test_entity_revision.py 保证同摘要的人工时间轴不能被自动任务作为成功结果复用。检查历史版本与事件未变化。
+- [M1-04](M1-04/mobile-lookup.md) 补充 UI-005、UI-006。apps/web/scripts/test_live_lookup.py 增加触摸视口、遮挡、溢出和实际屏幕位置断言。LiveWorkbench.tsx 为定位提示预留高度，修复迟到响应挤动逐字稿的问题。
+
+| 命令 | 结果 |
+| --- | --- |
+| backend 下 `.venv/bin/ruff check`、`.venv/bin/ruff format --check`、`.venv/bin/mypy` | 第十三轮后端范围 104 文件，均退出 0 |
+| backend 下 `.venv/bin/pytest -q -m 'not integration' --tb=short` | 退出 0，319 项通过，97 项未选，有 Starlette 弃用提示 |
+| 根目录 `bash scripts/test_m1_pipeline.sh` | 退出 0，临时 PG 17.12 共 51 项通过，其余 46 项集成未运行 |
+| apps/web 下 `node_modules/.bin/vitest run src/pages/live/LiveWorkbench.test.tsx src/pages/LivePage.test.tsx` | 退出 0，15 项通过。tsc、ESLint 和 Prettier 均退出 0 |
+| backend 下 `uv run --offline --frozen --extra browser --isolated python ../apps/web/scripts/test_live_lookup.py` | 加严屏幕位置断言后退出 1，修正提示样式后退出 0，桌面和两种模拟触摸视口共 6 项通过。脚本 Ruff、格式和 mypy 最终均退出 0 |
+| 根目录 `bash -n scripts/test_m1_pipeline.sh`、`git diff --check` | 均退出 0 |
+| 根目录 `backend/.venv/bin/python scripts/validate_runtime_contracts.py`、`backend/.venv/bin/python scripts/validate_final_design.py` | 均退出 1，授权接口的路径级 parameters 与 ADR-051～053 的状态格式仍无法解析。任务进度和依赖检查通过 |
+
+没有新增迁移、公开 API 或部署。回退前暂停合成录制和样本扫描，复核在途运行、任务和当前人工版本，保留录制、历史版本与实体关联。最终复核至进程启动之间仍有竞态窗口。未验收真实平台、付费供应商、手机真机或媒体播放。下一步可离线验证启动后首个心跳前租约失效、人工稿撤回后的修订资格、工作台断线恢复时的回看位置。

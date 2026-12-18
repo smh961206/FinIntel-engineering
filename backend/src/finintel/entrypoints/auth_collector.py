@@ -17,6 +17,7 @@ from finintel.app_runtime import (
 from finintel.auth.browser import BrowserAdapter, Intercept, ManualSource, browser_collector
 from finintel.auth.channel import SOCKET, CollectorAuth
 from finintel.auth.egress import Resolver
+from finintel.collection.live_poll import LivePoll
 from finintel.config.models import Role
 from finintel.runtime.bootstrap import require_recovery_marker
 
@@ -28,6 +29,7 @@ async def authorization_service(
     intercept: Intercept,
     socket: Path = SOCKET,
     offline_manual: ManualSource | None = None,
+    monitor: bool = False,
     channel: Literal["chrome", "chromium"] = "chromium",
 ) -> AsyncIterator[tuple[CollectorAuth, Browser]]:
     runtime = await RuntimeContext.build(Role.COLLECTOR)
@@ -40,7 +42,14 @@ async def authorization_service(
             runtime.database, schema_revision=revision, business_tables=tables
         )
         async with async_playwright() as driver:
-            browser = await driver.chromium.launch(channel=channel, chromium_sandbox=True)
+            browser = await driver.chromium.launch(
+                channel=channel,
+                chromium_sandbox=True,
+                args=[
+                    "--disable-quic",
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+                ],
+            )
             disconnected = asyncio.Event()
             browser.on("disconnected", lambda _: disconnected.set())
 
@@ -49,17 +58,26 @@ async def authorization_service(
                 raise RuntimeError("授权浏览器已断开，停止平台核验服务")
 
             try:
-                server = await browser_collector(
-                    runtime,
-                    BrowserAdapter(
-                        browser, resolve=resolve, intercept=intercept, offline_manual=offline_manual
-                    ),
+                adapter = BrowserAdapter(
+                    browser, resolve=resolve, intercept=intercept, offline_manual=offline_manual
                 )
+                server = await browser_collector(runtime, adapter)
                 async with asyncio.TaskGroup() as group:
                     watcher = group.create_task(watch_browser())
                     try:
                         async with server.serve(socket):
-                            yield server, browser
+                            workers = []
+                            if monitor and isinstance(intercept, Path):
+                                for platform in ("bilibili", "douyin"):
+                                    poller = LivePoll(
+                                        runtime.database, server.sessions, adapter, platform
+                                    )
+                                    workers.append(group.create_task(poller.run()))
+                            try:
+                                yield server, browser
+                            finally:
+                                for worker in workers:
+                                    worker.cancel()
                     finally:
                         watcher.cancel()
             finally:
@@ -76,7 +94,7 @@ async def run_authorization(*, resolve: Resolver | None, intercept: Intercept) -
     for sig in signals:
         loop.add_signal_handler(sig, stop.set)
     try:
-        async with authorization_service(resolve=resolve, intercept=intercept):
+        async with authorization_service(resolve=resolve, intercept=intercept, monitor=True):
             await stop.wait()
     finally:
         for sig in signals:

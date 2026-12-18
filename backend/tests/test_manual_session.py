@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from finintel.auth.handoff import Binding, ManualSession, Pointer, Rejected
+from finintel.auth.handoff import Binding, BusinessVerification, ManualSession, Pointer, Rejected
 
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x01\x40\x00\x00\x00\x60"
 OWNER = Binding(owner=uuid4(), proof="1" * 64)
@@ -144,5 +144,28 @@ def test_concurrent_input_revokes_and_withdraws() -> None:
             with pytest.raises(Rejected):
                 await task
         assert not manual.active
+
+    asyncio.run(exercise())
+
+
+def test_business_verification_has_one_owner_and_no_replay() -> None:
+    async def exercise() -> None:
+        channel = BusinessVerification()
+        waiting = asyncio.create_task(channel.offer())
+        await asyncio.wait_for(channel.available.wait(), 1)
+        identifier = channel.id
+        assert identifier
+        with pytest.raises(Rejected):
+            channel.access(identifier, OWNER)
+        manual = channel.access(identifier, OWNER, claim=True)
+        assert await waiting is manual
+        assert not channel.available.is_set()
+        with pytest.raises(Rejected):
+            channel.access(identifier, Binding(owner=OWNER.owner, proof="2" * 64), claim=True)
+        channel.close()
+        with pytest.raises(Rejected):
+            manual.authorize(OWNER)
+        with pytest.raises(Rejected):
+            channel.access(identifier, OWNER, claim=True)
 
     asyncio.run(exercise())

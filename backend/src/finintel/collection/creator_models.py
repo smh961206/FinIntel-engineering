@@ -35,6 +35,14 @@ class CreatorPatch(Patch):
 
 
 class AccountPatch(Patch):
+    manual_room_id: str | None = Field(None, pattern=r"^[1-9][0-9]{0,31}$", strict=True)
+
+    @model_validator(mode="after")
+    def separate_room(self) -> Self:
+        if self.manual_room_id is not None and len(self.model_fields_set) != 1:
+            raise ValueError("请单独保存手填直播间")
+        return self
+
     publication_enabled: bool | None = Field(None, strict=True)
     live_enabled: bool | None = Field(None, strict=True)
 
@@ -63,6 +71,8 @@ class AccountView(BaseModel):
     revision: int
     room_id: str | None
     platform_user_id: str | None
+    platform_nickname: str | None = Field(default=None, max_length=120)
+    douyin_handle: str | None = None
     web_rid: str | None
     room_binding_state: Literal[
         "UNRESOLVED", "RESOLVING", "VERIFIED", "UNKNOWN", "INVALID", "CONFLICT"
@@ -83,8 +93,11 @@ class CreatorPage(Page[CreatorView]):
     accounts: list[AccountView]
 
 
-class AccountWrite(Input):
+class AccountReplacement(Input):
     platform: Platform
     profile_url: str = Field(max_length=512)
+
+
+class AccountWrite(AccountReplacement):
     live_enabled: bool = Field(strict=True)
     publication_enabled: bool = Field(strict=True)

@@ -4,6 +4,16 @@ x-source: &source
   volumes:
     - ./backend/src:/app/src:ro
 services:
+  # 本地源码与迁移、恢复标记和后台服务的版本检查必须一致。
+  migrate:
+    <<: *source
+    volumes:
+      - ./backend/src:/app/src:ro
+      - ./backend/alembic:/app/alembic:ro
+      - ./backend/alembic.ini:/app/alembic.ini:ro
+  recover: *source
+  worker: *source
+  scheduler: *source
   auth-egress: *source
   collector: *source
   api: *source

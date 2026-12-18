@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
+import { useLiveMonitors } from "./useLiveMonitors";
 import { useSseCoordinator } from "../sse/SseCoordinator";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
@@ -5,7 +8,7 @@ import type { ApiSchemas } from "../api/client";
 import { getLive, getTimeline, getTranscript, listLive } from "../api/live";
 import { DetailBackLink } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
-import { PlatformLogo } from "../components/PlatformLogo";
+import { PlatformBadge } from "./creatorUi";
 import { EmptyState, ErrorState, LoadingState } from "../components/states";
 import { Button } from "../components/ui/button";
 import { formatBeijingTime } from "../lib/utils";
@@ -33,11 +36,9 @@ const labels: Record<string, string> = {
 function SessionInfo({ session: s }: { session: Session }) {
   return (
     <div className="flex flex-wrap items-center gap-3 text-sm text-secondary">
-      <PlatformLogo platform={s.platform} />
+      <PlatformBadge kind={s.platform} compact={false} />
       <div className="mr-auto">
-        <div className="font-semibold text-ink">
-          {s.platform === "bilibili" ? "B站" : "抖音"} · #{s.id.slice(0, 8)}
-        </div>
+        <div className="font-semibold text-ink">会话 #{s.id.slice(0, 8)}</div>
         {formatBeijingTime(s.started_at ?? s.detected_at)} {s.started_at ? "开播" : "发现"}
       </div>
       <span>平台 {labels[s.platform_state]}</span>
@@ -139,6 +140,8 @@ function Detail({ id }: { id: string }) {
 }
 
 function Directory() {
+  const monitors = useLiveMonitors();
+  const [monitorFilter, setMonitorFilter] = useState<MonitorFilter>("all");
   const list = useInfiniteQuery({
     queryKey: ["live", "list"],
     initialPageParam: null as string | null,
@@ -148,11 +151,8 @@ function Directory() {
   const rows = list.data?.pages.flatMap((page) => page.items) ?? [];
   return (
     <>
-      <PageHeader description="按发现时间查看直播会话，选择一场查看逐字稿和时间轴。">
-        <Button variant="secondary" disabled={list.isFetching} onClick={() => void list.refetch()}>
-          刷新会话
-        </Button>
-      </PageHeader>
+      <PageHeader description="后台自动检测开播状态。直播会话按发现时间排列。" />
+      <LiveMonitors query={monitors} filter={monitorFilter} setFilter={setMonitorFilter} />
       {list.isPending && <LoadingState />}
       {list.isError && (
         <ErrorState

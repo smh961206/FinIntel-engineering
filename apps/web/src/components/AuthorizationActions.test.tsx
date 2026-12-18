@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { expect, it, vi } from "vitest";
+import { expect, it, vi, onTestFinished } from "vitest";
 
 import { App } from "../App";
 import { credentialPageFixture, healthFixture } from "../test/fixtures";
@@ -16,6 +16,7 @@ it("抖音二维码轮换时释放旧图，撤图后不保留最后一帧", asyn
     expires_at: new Date(Date.now() + 60000).toISOString(),
     qr_url: null,
   };
+  const cancel = vi.fn();
   let requests = 0;
   const release = vi.fn();
   class TestURL extends URL {
@@ -32,6 +33,10 @@ it("抖音二维码轮换时释放旧图，撤图后不保留最后一帧", asyn
     ),
     http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
     http.post("*/api/v1/auth-sessions", () => HttpResponse.json(session)),
+    http.post("*/api/v1/auth-sessions/:id/cancel", ({ request }) => {
+      cancel(request.headers.get("X-Handoff-Lease"));
+      return HttpResponse.json({ ok: true });
+    }),
     http.get("*/api/v1/auth-sessions/:id", () => HttpResponse.json(session)),
     http.get("*/api/v1/auth-sessions/:id/qr", () => {
       requests++;
@@ -56,6 +61,10 @@ it("抖音二维码轮换时释放旧图，撤图后不保留最后一帧", asyn
     await waitFor(() => expect(screen.queryByAltText(label)).toBeNull(), { timeout: 2500 });
     expect(release).toHaveBeenCalledWith("blob:test-2");
     expect(requests).toBeGreaterThanOrEqual(3);
+    window.dispatchEvent(new Event("pagehide"));
+    await waitFor(() =>
+      expect(cancel).toHaveBeenCalledWith(expect.stringMatching(/^[a-f0-9]{64}$/)),
+    );
   } finally {
     vi.unstubAllGlobals();
   }
@@ -108,23 +117,134 @@ it.each([
   expect(images).toBe(0);
 });
 
-it("本人操作绑定发起页面，失焦后撤图并携带原操作权取消，不请求二维码", async () => {
+it.each(["失焦", "Escape", "取消扫码", "等待验证结果"])(
+  "独立验证弹窗处理%s并保留授权抽屉",
+  async (mode) => {
+    const user = userEvent.setup();
+    const session = {
+      id: "00000000-0000-4000-8000-000000000722",
+      platform: "douyin",
+      state: "pending",
+      expires_at: new Date(Date.now() + 60000).toISOString(),
+      qr_url: null,
+      handoff_required: true,
+    };
+    let lease: string | null = null;
+    let matched = true;
+    let qr = 0;
+    let cancelled = 0;
+    let subscriptions = 0;
+    let push: (event: string) => void = () => {};
+    function verify(request: Request) {
+      matched = matched && request.headers.get("x-handoff-lease") === lease;
+    }
+    server.use(
+      http.get("*/api/v1/health", () =>
+        HttpResponse.json({
+          ...healthFixture,
+          components: [{ name: "runtime", status: "mode:auth,capture:off,paid:off,remote:off" }],
+        }),
+      ),
+      http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
+      http.post("*/api/v1/auth-sessions", ({ request }) => {
+        lease = request.headers.get("x-handoff-lease");
+        return HttpResponse.json(session);
+      }),
+      http.get("*/api/v1/auth-sessions/:id", ({ request }) => {
+        verify(request);
+        return HttpResponse.json(session);
+      }),
+      http.get("*/api/v1/auth-sessions/:id/qr", () => {
+        qr++;
+        return new HttpResponse(null, { status: 404 });
+      }),
+      http.post("*/api/v1/auth-sessions/:id/cancel", ({ request }) => {
+        verify(request);
+        cancelled++;
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    // 用原生流模拟长连接，避免 HTTP 拦截器在取消流时重复触发底层结束事件。
+    const previousFetch = globalThis.fetch;
+    const streamFetch = vi.spyOn(globalThis, "fetch").mockImplementation((request, init) => {
+      if (
+        !(request instanceof Request) ||
+        !request.url.endsWith("/handoff") ||
+        request.method !== "GET"
+      )
+        return previousFetch(request, init);
+      verify(request);
+      subscriptions++;
+      matched = matched && request.headers.get("accept") === "text/event-stream";
+      return Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              request.signal.addEventListener("abort", () => controller.close(), { once: true });
+              const encoder = new TextEncoder();
+              push = (event) => controller.enqueue(encoder.encode(event));
+              push("event: fra");
+              push(
+                "me\ndata: " +
+                  JSON.stringify({
+                    generation: "a".repeat(32),
+                    sequence: 1,
+                    expires_at: new Date(Date.now() + 2000).toISOString(),
+                    png: "AAAA",
+                  }) +
+                  "\n\n",
+              );
+            },
+          }),
+          { headers: { "Cache-Control": "no-store", "Content-Type": "text/event-stream" } },
+        ),
+      );
+    });
+    onTestFinished(() => {
+      streamFetch.mockRestore();
+    });
+    render(<App />);
+    await user.click(
+      await screen.findByRole("button", { name: "平台授权：B站已授权，抖音已过期" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "扫码授权" }));
+    expect(await screen.findByAltText("本人操作区域")).toBeVisible();
+    expect(Boolean(lease)).toBe(true);
+    const dialog = await screen.findByRole("dialog", { name: "抖音安全验证" });
+    expect(screen.queryByRole("button", { name: "重开登录页" })).toBeNull();
+    expect(dialog).toContainElement(screen.getByAltText("本人操作区域"));
+    expect(screen.getByTestId("platform-credential-douyin")).not.toContainElement(dialog);
+    expect(dialog).not.toHaveTextContent("请本人拖动滑块");
+    if (mode === "等待验证结果") {
+      push("event: hold\ndata: null\n\n");
+      const previous = screen.getByAltText("本人操作区域");
+      expect(subscriptions).toBe(1);
+      expect(screen.getByAltText("本人操作区域")).toBe(previous);
+      expect(dialog).not.toHaveTextContent("正在等待抖音更新验证结果");
+      expect(screen.getByRole("dialog", { name: "抖音安全验证" })).toBe(dialog);
+      expect(cancelled).toBe(0);
+    }
+    if (mode === "失焦") {
+      const image = screen.getByAltText("本人操作区域");
+      window.dispatchEvent(new Event("blur"));
+      expect(image).toBeVisible();
+      expect(cancelled).toBe(0);
+      window.dispatchEvent(new Event("focus"));
+      expect(screen.getByAltText("本人操作区域")).toBe(image);
+      expect(screen.getByRole("dialog", { name: "抖音安全验证" })).toBe(dialog);
+      await user.keyboard("{Escape}");
+    } else if (mode === "Escape") await user.keyboard("{Escape}");
+    else await user.click(screen.getByRole("button", { name: "取消扫码" }));
+    await waitFor(() => expect(cancelled).toBe(1));
+    expect(screen.queryByAltText("本人操作区域")).toBeNull();
+    expect(await screen.findByRole("button", { name: "扫码授权" })).toBeVisible();
+    expect(matched).toBe(true);
+    expect(qr).toBe(0);
+  },
+);
+
+it("另一页面占用抖音扫码时提示冲突", async () => {
   const user = userEvent.setup();
-  const session = {
-    id: "00000000-0000-4000-8000-000000000722",
-    platform: "douyin",
-    state: "pending",
-    expires_at: new Date(Date.now() + 60000).toISOString(),
-    qr_url: null,
-    handoff_required: true,
-  };
-  let lease: string | null = null;
-  let matched = true;
-  let qr = 0;
-  let cancelled = 0;
-  function verify(request: Request) {
-    matched = matched && request.headers.get("x-handoff-lease") === lease;
-  }
   server.use(
     http.get("*/api/v1/health", () =>
       HttpResponse.json({
@@ -133,44 +253,10 @@ it("本人操作绑定发起页面，失焦后撤图并携带原操作权取消�
       }),
     ),
     http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
-    http.post("*/api/v1/auth-sessions", ({ request }) => {
-      lease = request.headers.get("x-handoff-lease");
-      return HttpResponse.json(session);
-    }),
-    http.get("*/api/v1/auth-sessions/:id", ({ request }) => {
-      verify(request);
-      return HttpResponse.json(session);
-    }),
-    http.get("*/api/v1/auth-sessions/:id/handoff", ({ request }) => {
-      verify(request);
-      return HttpResponse.json(
-        {
-          generation: "a".repeat(32),
-          sequence: 1,
-          expires_at: new Date(Date.now() + 2000).toISOString(),
-          png: "AAAA",
-        },
-        { headers: { "Cache-Control": "no-store" } },
-      );
-    }),
-    http.get("*/api/v1/auth-sessions/:id/qr", () => {
-      qr++;
-      return new HttpResponse(null, { status: 404 });
-    }),
-    http.post("*/api/v1/auth-sessions/:id/cancel", ({ request }) => {
-      verify(request);
-      cancelled++;
-      return HttpResponse.json({ ok: true });
-    }),
+    http.post("*/api/v1/auth-sessions", () => HttpResponse.json({}, { status: 409 })),
   );
   render(<App />);
   await user.click(await screen.findByRole("button", { name: "平台授权：B站已授权，抖音已过期" }));
   await user.click(await screen.findByRole("button", { name: "扫码授权" }));
-  expect(await screen.findByAltText("本人操作区域")).toBeVisible();
-  expect(Boolean(lease)).toBe(true);
-  window.dispatchEvent(new Event("blur"));
-  await waitFor(() => expect(cancelled).toBe(1));
-  expect(screen.queryByAltText("本人操作区域")).toBeNull();
-  expect(matched).toBe(true);
-  expect(qr).toBe(0);
+  expect(await screen.findByText(/扫码请求冲突/)).toBeVisible();
 });

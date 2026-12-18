@@ -21,22 +21,22 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from m101_platform_fixture import Fixture, resolve_fixture
-from m101_web_handoff import SOURCE
-from playwright.async_api import async_playwright, expect
-from test_collector_credentials import connect
-
 from finintel.auth.browser import COOKIE, LOGIN, OfflineRoute
 from finintel.auth.channel import Command, Reply, call_collector
 from finintel.auth.douyin_scan import DouyinScan
-from finintel.auth.handoff import ManualSession, Pointer
+from finintel.auth.handoff import HandoffControl, ManualSession, Pointer
 from finintel.collection.binding import Bind, Refresh
 from finintel.collection.creator_models import AccountView
+from finintel.db.models import PlatformAccount
 from finintel.entrypoints.auth_api import create_auth_app
 from finintel.entrypoints.auth_collector import authorization_service
 from finintel.entrypoints.recover import recover
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
+from m101_platform_fixture import Fixture, resolve_fixture
+from m101_web_handoff import SOURCE
+from playwright.async_api import async_playwright, expect
+from test_collector_credentials import connect
 
 pytest_plugins = ["test_collector_credentials"]
 DIST = Path(__file__).resolve().parents[1] / "apps/web/dist"
@@ -117,7 +117,8 @@ async def local_control(scan: DouyinScan, manual: ManualSession) -> None:
         if await button.bounding_box() != original:
             raise RuntimeError("合成按钮已移动")
         if not await button.evaluate(
-            "(b,p)=>document.elementFromPoint(p.x,p.y)===b", {"x": event.x, "y": event.y}
+            "(b,p)=>document.elementFromPoint(p.x,p.y)===b",
+            {"x": event.x, "y": event.y},
         ):
             raise RuntimeError("未命中合成按钮")
         await scan.page.mouse.move(event.x, event.y)
@@ -126,6 +127,7 @@ async def local_control(scan: DouyinScan, manual: ManualSession) -> None:
         elif event.phase == "up":
             await scan.page.mouse.up()
 
+    manual.controls = (HandoffControl(kind="slider", left=0, top=0, right=320, bottom=96),)
     await manual.interact(await button.screenshot(), receive)
     await scan.guard()
     assert await scan.page.get_by_text("已完成模拟验证", exact=True).is_visible()
@@ -150,9 +152,13 @@ async def serve(path: Path, interrupt: bool) -> None:
         offline_manual=local_control,
     ) as (server, browser):
         confirmed = server.confirmed
+        verified: AccountView | None = None
 
         async def inject(cmd: Command | Bind | Refresh) -> Reply:
+            nonlocal verified
             reply = await confirmed(cmd)
+            if isinstance(cmd, Refresh) and reply.account and reply.account.web_rid:
+                verified = reply.account
             if reply.png and not (isinstance(cmd, Command) and cmd.binding):
                 platform = "bilibili" if interrupt else "douyin"
                 # 只向登录页注入合成 Cookie，不能把独立重绘上下文当作登录上下文。
@@ -187,6 +193,25 @@ async def serve(path: Path, interrupt: bool) -> None:
         asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
         with patch.object(server, "confirmed", inject):
             await stop.wait()
+        # 用户不能再重查，后台仍须按场次更新。复用同一个隔离浏览器检查后续状态。
+        assert verified is not None
+        assert server.accounts is not None
+        revision = verified.revision
+        for state, rid, error, live in (
+            ("VERIFIED", "222", None, "OFFLINE"),
+            ("INVALID", "222", "TARGET_MISMATCH", "UNKNOWN"),
+            ("VERIFIED", "666", None, "LIVE"),
+        ):
+            result = await server.accounts.refresh(verified.id, revision)
+            revision += 1
+            assert result.status == live
+            async with server.db.session() as db:
+                current = await db.get(PlatformAccount, verified.id)
+                assert current
+                assert current.room_binding_revision == revision
+                assert current.room_binding_state == state
+                assert current.room_error_code == error
+                assert current.web_rid == rid
     assert "/outside" not in fixture.paths
     assert fixture.paths.count("/x/web-interface/nav") >= 2
     assert "/login" not in fixture.paths
@@ -210,7 +235,10 @@ async def collector(
         if child.returncode is None:
             child.terminate()
             try:
-                await asyncio.wait_for(child.wait(), 8)
+                # restart 在收到 SIGTERM 后还需完成 3 次状态和 2 次房间读取。
+                # 每次页面读取的上限为 8 秒，另留原有的 8 秒清理时间。
+                timeout = 8 + 5 * 8 if mode == "restart" else 8
+                await asyncio.wait_for(child.wait(), timeout)
             except TimeoutError:
                 child.kill()
                 await child.wait()
@@ -243,7 +271,8 @@ async def waiting(runtime: TaskRuntime) -> UUID:
     )
     with connect("app") as db:
         db.execute(
-            "UPDATE finintel.tasks SET available_at=clock_timestamp() WHERE id=%s", (task_id,)
+            "UPDATE finintel.tasks SET available_at=clock_timestamp() WHERE id=%s",
+            (task_id,),
         )
     return task_id
 
@@ -279,7 +308,11 @@ async def bind_in_browser(app: FastAPI, sock: socket.socket, origin: str) -> Non
     # API 生命周期已由联合测试启动，仅在本机临时端口提供同一应用。
     server = uvicorn.Server(
         uvicorn.Config(
-            app, lifespan="off", log_level="error", access_log=False, timeout_graceful_shutdown=3
+            app,
+            lifespan="off",
+            log_level="error",
+            access_log=False,
+            timeout_graceful_shutdown=3,
         )
     )
     serving = asyncio.create_task(server.serve(sockets=[sock]))
@@ -306,9 +339,20 @@ async def bind_in_browser(app: FastAPI, sock: socket.socket, origin: str) -> Non
                         await card.get_by_role("button", name="扫码授权").click()
                         await expect(card.get_by_text(reason)).to_be_visible(timeout=8000)
                         await expect(card.get_by_alt_text("平台授权二维码")).to_have_count(0)
-                    area = card.get_by_alt_text("本人操作区域")
+                    dialog = page.get_by_role("dialog", name="抖音安全验证")
+                    area = dialog.get_by_alt_text("本人操作区域")
                     qr = card.get_by_alt_text("平台授权二维码")
+                    subscriptions: list[str] = []
+                    page.on(
+                        "request",
+                        lambda req: (
+                            subscriptions.append(req.headers.get("accept", ""))
+                            if req.url.endswith("/handoff") and req.method == "GET"
+                            else None
+                        ),
+                    )
                     for cancel in (True, False):
+                        subscriptions.clear()
                         async with page.expect_response(
                             lambda r: r.url.endswith("/auth-sessions")
                         ) as started:
@@ -345,13 +389,43 @@ async def bind_in_browser(app: FastAPI, sock: socket.socket, origin: str) -> Non
                             ) as closing:
                                 await page.keyboard.press("Escape")
                             assert (await closing.value).status == 200
-                            await page.get_by_role("button", name=re.compile("^平台授权：")).click()
+                            await expect(dialog).to_have_count(0)
+                            start_button = card.get_by_role("button", name="扫码授权")
+                            await expect(start_button).to_be_visible()
                             continue
+                        # 超过两秒的静止画面由一次订阅及心跳维持。
+                        await asyncio.sleep(2.2)
+                        assert subscriptions == ["text/event-stream"]
+                        denied = await page.request.get(
+                            url + "/handoff",
+                            headers={
+                                "X-Handoff-Lease": "0" * 64,
+                                "Accept": "text/event-stream",
+                            },
+                        )
+                        assert denied.status == 403
                         box = await area.bounding_box()
                         assert box
                         x, y = box["x"] + 24, box["y"] + 40
+                        # 仅对合成按钮主动释放一次捕获，确认同一手势还能正常松手。
+                        await area.evaluate("""img => {
+                            const surface = img.parentElement;
+                            surface.addEventListener('gotpointercapture', e => {
+                                surface.dataset.pointer = String(e.pointerId);
+                            }, {once:true});
+                            surface.addEventListener('lostpointercapture', () => {
+                                surface.dataset.lost = 'yes';
+                            }, {once:true});
+                        }""")
                         await page.mouse.move(x, y)
                         await page.mouse.down()
+                        await page.mouse.move(x + 30, y)
+                        await area.evaluate("""img => {
+                            const surface = img.parentElement;
+                            surface.releasePointerCapture(Number(surface.dataset.pointer));
+                        }""")
+                        await page.mouse.move(x + 60, y)
+                        assert await area.evaluate("img => img.parentElement.dataset.lost") == "yes"
                         await page.mouse.move(x + 80, y)
                         await page.mouse.up()
                         await expect(area).to_have_count(0)
@@ -366,10 +440,12 @@ async def bind_in_browser(app: FastAPI, sock: socket.socket, origin: str) -> Non
                 await expect(page.get_by_role("heading", name="添加平台账号")).to_be_visible()
                 await page.get_by_label("博主主页地址").fill("https://space.bilibili.com/91")
                 await page.get_by_role("button", name="核验并绑定").click()
-                await expect(page.get_by_text("已绑定 123")).to_be_visible()
+                await expect(page.get_by_text("123", exact=True)).to_be_visible()
+                await expect(page.get_by_text("已绑定", exact=True)).to_be_visible()
                 await page.reload()
-                await expect(page.get_by_text("已绑定 123")).to_be_visible()
-                await expect(page.get_by_text("上次检查时未开播")).to_be_visible()
+                await expect(page.get_by_text("123", exact=True)).to_be_visible()
+                await expect(page.get_by_text("已绑定", exact=True)).to_be_visible()
+                await expect(page.get_by_text("开播状态")).to_have_count(0)
                 await expect(page.get_by_role("checkbox", name="B站作品监控")).to_be_checked()
             finally:
                 await browser.close()
@@ -380,7 +456,9 @@ async def bind_in_browser(app: FastAPI, sock: socket.socket, origin: str) -> Non
 
 async def bind_after_restart(client: httpx.AsyncClient) -> None:
     created = await client.post(
-        "creators", json={"name": "联合重启"}, headers={"Idempotency-Key": "joint-creator"}
+        "creators",
+        json={"name": "联合重启"},
+        headers={"Idempotency-Key": "joint-creator"},
     )
     created.raise_for_status()
     url = "creators/" + created.json()["id"] + "/accounts"
@@ -446,9 +524,6 @@ async def check_douyin(client: httpx.AsyncClient) -> None:
     for state, rid, error, live in (
         ("UNKNOWN", None, "STATUS_UNKNOWN", "UNKNOWN"),
         ("VERIFIED", "222", None, "LIVE"),
-        ("VERIFIED", "222", None, "OFFLINE"),
-        ("INVALID", "222", "TARGET_MISMATCH", "UNKNOWN"),
-        ("VERIFIED", "666", None, "LIVE"),
     ):
         revision = account.revision
         headers = {
@@ -468,6 +543,14 @@ async def check_douyin(client: httpx.AsyncClient) -> None:
         assert AccountView.model_validate(current) == account
     stale = await client.post(refresh, headers={**headers, "Idempotency-Key": "dy-stale"})
     assert stale.status_code == 412
+    locked = await client.post(
+        refresh,
+        headers={
+            "Idempotency-Key": "dy-locked",
+            "If-Match": f'"account-revision-{account.revision}"',
+        },
+    )
+    assert locked.status_code == 409
     (saved,) = (await client.get(url)).json()["items"]
     assert AccountView.model_validate(saved) == account
     with connect("app") as db:
@@ -477,7 +560,11 @@ async def check_douyin(client: httpx.AsyncClient) -> None:
             "ORDER BY (changes->>'revision')::int",
             (account.id,),
         ).fetchall()
-    assert [row[0] for row in rows] == ["OFFLINE", "UNKNOWN", "LIVE", "OFFLINE", "UNKNOWN", "LIVE"]
+    assert [row[0] for row in rows] == [
+        "OFFLINE",
+        "UNKNOWN",
+        "LIVE",
+    ]
 
 
 async def exercise(path: Path, env: dict[str, str], sock: socket.socket | None) -> None:

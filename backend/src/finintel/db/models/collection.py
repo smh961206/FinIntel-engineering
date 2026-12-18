@@ -88,8 +88,24 @@ class PlatformAccount(Base):
         """,
             name="ck_room_state",
         ),
-        UniqueConstraint("platform", "external_uid"),
-        UniqueConstraint("creator_id", "platform"),
+        CheckConstraint(
+            "archived_at IS NULL OR (NOT live_enabled AND NOT publication_enabled)",
+            name="ck_archived_account_disabled",
+        ),
+        Index(
+            "uq_current_platform_identity",
+            "platform",
+            "external_uid",
+            unique=True,
+            postgresql_where=text("archived_at IS NULL"),
+        ),
+        Index(
+            "uq_current_creator_platform",
+            "creator_id",
+            "platform",
+            unique=True,
+            postgresql_where=text("archived_at IS NULL"),
+        ),
         UniqueConstraint("id", "creator_id"),
         UniqueConstraint("id", "platform"),
         CheckConstraint("platform IN ('bilibili','douyin')", name="ck_platform"),
@@ -106,6 +122,7 @@ class PlatformAccount(Base):
         UUIDType, ForeignKey("finintel.creators.id"), nullable=False
     )
     platform: Mapped[str] = mapped_column(Text, nullable=False)
+    archived_at: Mapped[datetime | None] = optional_datetime()
     external_uid: Mapped[str] = mapped_column(Text, nullable=False)
     room_id: Mapped[str | None] = mapped_column(Text)
     platform_user_id: Mapped[str | None] = mapped_column(Text)

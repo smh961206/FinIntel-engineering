@@ -131,7 +131,7 @@ FININTEL_MAINTENANCE_DSN="$maintenance_url" \
   "$python_bin" -m finintel.db.maintenance grant-runtime
 FININTEL_MAINTENANCE_DSN="$maintenance_url" \
   "$python_bin" -m finintel.db.maintenance verify \
-  --expected-revision m101_0003 \
+  --expected-revision m101_0004 \
   --expected-business-tables 82
 
 echo "STEP running real PostgreSQL 17 invariants"

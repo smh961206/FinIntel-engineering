@@ -8,21 +8,24 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.auth.channel import call_collector
 from finintel.collection.accounts import (
+    archive_account,
     bump_creator,
+    can_edit_room,
     change_live,
     check_sealed,
     notify_creator,
     profile_id,
 )
-from finintel.collection.binding import Bind, Refresh
+from finintel.collection.binding import Bind, Refresh, Replacement
 from finintel.collection.creator_models import (
     AccountPatch,
+    AccountReplacement,
     AccountView,
     AccountWrite,
     CreatorPage,
@@ -65,6 +68,36 @@ async def lock_creator(db: AsyncSession, creator_id: UUID) -> Creator:
     return row
 
 
+async def lock_account(
+    db: AsyncSession, account_id: UUID, if_match: str | None
+) -> tuple[Creator, PlatformAccount]:
+    owner = await db.scalar(
+        select(PlatformAccount.creator_id).where(PlatformAccount.id == account_id)
+    )
+    if not owner:
+        raise HTTPException(404, "账号不存在")
+    creator = await lock_creator(db, owner)
+    row = await db.get(PlatformAccount, account_id, with_for_update=True)
+    if not row or row.creator_id != owner or row.archived_at is not None:
+        raise HTTPException(404, "账号不存在")
+    check_match(if_match, "account", row.room_binding_revision)
+    return creator, row
+
+
+async def require_sealed(db: AsyncSession, creator_id: UUID) -> None:
+    try:
+        await check_sealed(db, creator_id)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+def account_version(if_match: str | None) -> int:
+    match = re.fullmatch(r'"account-revision-(0|[1-9][0-9]{0,18})"', if_match or "")
+    if not match or int(match[1]) >= 2**63:
+        raise HTTPException(400, "需要有效的账号 If-Match")
+    return int(match[1])
+
+
 def tagged(response: Response, item: CreatorView) -> CreatorView:
     response.headers["ETag"] = f'"creator-revision-{item.revision}"'
     return item
@@ -81,6 +114,32 @@ async def switch(db: AsyncSession, creator: Creator, target: UUID | None) -> Non
         raise HTTPException(409, str(exc)) from exc
 
 
+async def binding_conflict(database: Database, cmd: Bind, external: str) -> str | None:
+    """只检查当前绑定。已提交请求仍交给 Collector 校验幂等回执。"""
+    platform = cmd.body.platform
+    async with database.session() as db:
+        owner = (
+            await db.execute(
+                select(Creator.id, Creator.name)
+                .join(PlatformAccount, PlatformAccount.creator_id == Creator.id)
+                .where(
+                    PlatformAccount.platform == platform,
+                    PlatformAccount.external_uid == external,
+                    PlatformAccount.archived_at.is_(None),
+                    Creator.archived_at.is_(None),
+                )
+            )
+        ).one_or_none()
+        if owner is None or await db.get(ApiIdempotency, cmd.identity) is not None:
+            return None
+    label = f"B站 UID {external}" if platform == "bilibili" else "该抖音账号"
+    if owner.id == cmd.creator_id:
+        if cmd.replacement:
+            return f"{label} 已绑定到当前博主，请填写其他账号的主页。"
+        return f"{label} 已绑定到当前博主，无需重复添加。"
+    return f"{label} 已绑定到博主「{owner.name}」。如需转移，请先在该博主详情页解除绑定。"
+
+
 def build_creator_router(
     database: Database,
     digest: Callable[[bytes], str],
@@ -93,11 +152,25 @@ def build_creator_router(
     writes = [Depends(require_csrf)]
 
     async def execute(cmd: Bind | Refresh) -> AccountView:
+        if isinstance(cmd, Bind):
+            try:
+                external = profile_id(cmd.body.platform, cmd.body.profile_url)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
         if socket is None:
             raise HTTPException(503, "平台核验服务未启用，无法绑定或刷新账号")
+        if isinstance(cmd, Bind):
+            conflict = await binding_conflict(database, cmd, external)
+            if conflict:
+                raise HTTPException(409, conflict)
         reply = await call_collector(socket, cmd)
         if reply.status == 200 and reply.account:
             return reply.account
+        # 核验期间其他请求可能先完成绑定，数据库唯一约束仍是最终保障。
+        if reply.status == 409 and isinstance(cmd, Bind):
+            conflict = await binding_conflict(database, cmd, external)
+            if conflict:
+                raise HTTPException(409, conflict)
         messages = {
             404: "博主或账号不存在",
             409: "请检查平台授权、账号归属和直播设置，或刷新后重试",
@@ -111,10 +184,6 @@ def build_creator_router(
 
     @router.post("/creators/{creator_id}/accounts", dependencies=writes)
     async def bind_account(creator_id: UUID, body: AccountWrite, key: Key) -> AccountView:
-        try:
-            profile_id(body.platform, body.profile_url)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
         return await execute(
             Bind(
                 creator_id=creator_id,
@@ -131,15 +200,13 @@ def build_creator_router(
         async for chunk in request.stream():
             if chunk:
                 raise HTTPException(422, "自动解析不接受自定义房间参数")
-        match = re.fullmatch(r'"account-revision-(0|[1-9][0-9]{0,18})"', if_match or "")
-        if not match or int(match[1]) >= 2**63:
-            raise HTTPException(400, "需要有效的账号 If-Match")
+        revision = account_version(if_match)
         return await execute(
             Refresh(
                 account_id=account_id,
-                revision=int(match[1]),
+                revision=revision,
                 key=digest(b"refresh:" + key.encode()),
-                checksum=digest(account_id.bytes + match[0].encode()),
+                checksum=digest(account_id.bytes + f'"account-revision-{revision}"'.encode()),
             )
         )
 
@@ -152,7 +219,12 @@ def build_creator_router(
         page = query.subquery()
         joined = (
             select(page, PlatformAccount)
-            .outerjoin(PlatformAccount, PlatformAccount.creator_id == page.c.id)
+            .outerjoin(
+                PlatformAccount,
+                and_(
+                    PlatformAccount.creator_id == page.c.id, PlatformAccount.archived_at.is_(None)
+                ),
+            )
             .order_by(page.c.id, PlatformAccount.platform)
         )
         async with database.session() as db:
@@ -220,10 +292,7 @@ def build_creator_router(
             creator = await lock_creator(db, creator_id)
             check_match(if_match, "creator", (await detail(db, creator_id)).revision)
             if body.active is False and creator.active:
-                try:
-                    await check_sealed(db, creator_id)
-                except ValueError as exc:
-                    raise HTTPException(409, str(exc)) from exc
+                await require_sealed(db, creator_id)
             if body.active is not None:
                 creator.active = body.active
             if body.name is not None:
@@ -247,7 +316,9 @@ def build_creator_router(
             await detail(db, creator_id)
             query = (
                 select(PlatformAccount)
-                .where(PlatformAccount.creator_id == creator_id)
+                .where(
+                    PlatformAccount.creator_id == creator_id, PlatformAccount.archived_at.is_(None)
+                )
                 .order_by(PlatformAccount.id)
                 .limit(limit + 1)
             )
@@ -274,16 +345,27 @@ def build_creator_router(
         account_id: UUID, body: AccountPatch, response: Response, if_match: Match = None
     ) -> AccountView:
         async with database.session() as db, db.begin():
-            owner = await db.scalar(
-                select(PlatformAccount.creator_id).where(PlatformAccount.id == account_id)
-            )
-            if not owner:
-                raise HTTPException(404, "账号不存在")
-            creator = await lock_creator(db, owner)
-            row = await db.get(PlatformAccount, account_id, with_for_update=True)
-            if not row or row.creator_id != owner:
-                raise HTTPException(404, "账号不存在")
-            check_match(if_match, "account", row.room_binding_revision)
+            creator, row = await lock_account(db, account_id, if_match)
+            owner = creator.id
+            if body.manual_room_id is not None:
+                if not creator.active or not can_edit_room(row):
+                    raise HTTPException(409, "仅已启用且未自动绑定的账号可手动添加直播间")
+                if row.platform == "bilibili":
+                    row.room_id = body.manual_room_id
+                else:
+                    row.web_rid = body.manual_room_id
+                row.room_id_source = "MANUAL"
+                row.room_binding_state = "UNRESOLVED"
+                row.room_binding_revision += 1
+                db.add(
+                    AuditLog(
+                        actor="local",
+                        operation="account.room_manual",
+                        object_id=row.id,
+                        changes={"platform": row.platform, "revision": row.room_binding_revision},
+                    )
+                )
+                await notify_creator(db, owner)
             switching = body.live_enabled is not None and body.live_enabled != row.live_enabled
             if switching:
                 if body.live_enabled and (await detail(db, owner)).live_platform:
@@ -304,5 +386,64 @@ def build_creator_router(
                     await notify_creator(db, owner)
             response.headers["ETag"] = f'"account-revision-{row.room_binding_revision}"'
             return (await account_views(db, [row]))[0]
+
+    @router.delete("/creators/{creator_id}", dependencies=writes, status_code=204)
+    async def archive_creator(creator_id: UUID, if_match: Match = None) -> Response:
+        async with database.session() as db, db.begin():
+            creator = await lock_creator(db, creator_id)
+            check_match(if_match, "creator", (await detail(db, creator_id)).revision)
+            await require_sealed(db, creator_id)
+            rows = await db.scalars(
+                select(PlatformAccount)
+                .where(
+                    PlatformAccount.creator_id == creator_id, PlatformAccount.archived_at.is_(None)
+                )
+                .with_for_update()
+            )
+            for row in rows:
+                archive_account(db, row)
+            creator.active = False
+            creator.archived_at = datetime.now(UTC)
+            db.add(AuditLog(actor="local", operation="creator.archived", object_id=creator_id))
+            await bump_creator(db, creator_id)
+        return Response(status_code=204)
+
+    @router.delete("/accounts/{account_id}", dependencies=writes, status_code=204)
+    async def unlink_account(account_id: UUID, if_match: Match = None) -> Response:
+        async with database.session() as db, db.begin():
+            creator, row = await lock_account(db, account_id, if_match)
+            await require_sealed(db, creator.id)
+            archive_account(db, row)
+            await bump_creator(db, creator.id)
+        return Response(status_code=204)
+
+    @router.post("/creators/{creator_id}/accounts/{account_id}/replace", dependencies=writes)
+    async def replace_account(
+        creator_id: UUID,
+        account_id: UUID,
+        body: AccountReplacement,
+        key: Key,
+        if_match: Match = None,
+    ) -> AccountView:
+        revision = account_version(if_match)
+        return await execute(
+            Bind(
+                creator_id=creator_id,
+                body=AccountWrite(
+                    platform=body.platform,
+                    profile_url=body.profile_url,
+                    live_enabled=False,
+                    publication_enabled=False,
+                ),
+                replacement=Replacement(account_id=account_id, revision=revision),
+                key=digest(b"replace:" + key.encode()),
+                checksum=digest(
+                    creator_id.bytes
+                    + account_id.bytes
+                    + revision.to_bytes(8, "big")
+                    + body.model_dump_json().encode()
+                ),
+            )
+        )
 
     return router

@@ -1,3 +1,4 @@
+import { ServiceDetails } from "./ServiceDetails";
 import { sseLabels } from "../sse/labels";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -25,11 +26,12 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent }
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { queryKeys } from "../api/queryKeys";
-import { getHealth, getSnapshot, runtimeMode, type Snapshot } from "../api/session";
+import { getHealth, getSnapshot, runtimeMode, type Health, type Snapshot } from "../api/session";
 import { useSession } from "../session/SessionProvider";
 import { useSseCoordinator } from "../sse/SseCoordinator";
 import { useLayoutStore, type AppTab, type ThemePreference } from "../stores/layoutStore";
 import { cn } from "../lib/utils";
+import { DouyinVerification } from "./DouyinVerification";
 import { CommandPalette } from "./CommandPalette";
 import { navigationGroups, navigationItems, navigationLabelForPath } from "./navigation";
 import { PlatformAuthContext, type AuthPanel } from "./platformAuthContext";
@@ -421,7 +423,15 @@ function AppTabs() {
   );
 }
 
-function StatusBar({ healthState, fakeMode }: { healthState: HealthState; fakeMode: boolean }) {
+function StatusBar({
+  healthState,
+  fakeMode,
+  health,
+}: {
+  healthState: HealthState;
+  fakeMode: boolean;
+  health: Health | undefined;
+}) {
   const { session } = useSession();
   const sse = useSseCoordinator();
   const snapshot = useQuery<Snapshot>({
@@ -445,13 +455,7 @@ function StatusBar({ healthState, fakeMode }: { healthState: HealthState; fakeMo
 
   return (
     <footer className="flex h-10 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-border bg-surface px-3 text-xs text-secondary sm:gap-4 sm:px-4">
-      <span className="inline-flex shrink-0 items-center gap-1.5 font-medium">
-        <span
-          aria-hidden
-          className={cn("size-2 rounded-full", serviceReady ? "bg-success" : "bg-warning")}
-        />
-        {serviceLabel}
-      </span>
+      <ServiceDetails label={serviceLabel} health={health} budget={snapshot?.budget} />
       <span className="inline-flex shrink-0 items-center gap-1.5">
         <Connection
           aria-hidden
@@ -483,6 +487,7 @@ function StatusBar({ healthState, fakeMode }: { healthState: HealthState; fakeMo
         </span>
       </div>
       <div className="ml-auto flex shrink-0 items-center">
+        {serviceReady && !fakeMode && session?.authenticated && <DouyinVerification />}
         <PlatformAuthStatus serviceReady={serviceReady} fakeMode={fakeMode} />
       </div>
     </footer>
@@ -553,7 +558,7 @@ function ShellContent() {
     runtimeMode(healthQuery.data) === "fake";
 
   return (
-    <div className="grid h-screen grid-rows-[56px_minmax(0,1fr)_40px] bg-canvas text-ink">
+    <div className="grid h-screen grid-rows-[56px_minmax(0,1fr)_40px] pb-[env(safe-area-inset-bottom)] supports-[height:100dvh]:h-dvh bg-canvas text-ink">
       <header className="flex min-w-0 items-stretch border-b border-border bg-surface">
         <div
           className={cn(
@@ -696,7 +701,7 @@ function ShellContent() {
           </div>
         </main>
       </div>
-      <StatusBar healthState={healthState} fakeMode={fakeMode} />
+      <StatusBar health={healthQuery.data} healthState={healthState} fakeMode={fakeMode} />
 
       <Dialog open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
         <DialogSheetContent

@@ -26,6 +26,38 @@ B 站两组均通过 BrowserContext.request。抖音各组均须经 PlatformSess
 
 [合成测试](../../../../poc/POC-03/tests/test_poll_comparison.py) 核对轮换、慢请求、跨业务冷却、跨平台隔离、验证暂停与恢复、过期回执、按需解析、作品分页去重及 P95。后端回归覆盖现有房间判断。上述检查不能验证真实接口、浏览器资源开销、持久化重启、本人验证窗口或长期稳定性。
 
+## 候选路径回放与出口预检
+
+[离线适配器](../../../../poc/POC-03/finintel_poc03/poll_replay.py) 将当前轮次映射到请求模式和固定路径。只接收[合成回执](../../../../poc/POC-03/tests/test_poll_replay.py)，不访问平台、不读取 Cookie。抖音状态和房间解析复用已有 POC 解析器。B 站两组均要求房号、UID、访问标志完整，字段缺失保守拒绝，需在授权后核对候选响应实际结构。作品按作者、ID 和类型核对，在回看范围已确认或翻页结束后才输出增量。
+
+从仓库根目录运行以下检查。
+
+```sh
+(cd poc/POC-03 && ../../backend/.venv/bin/python -m pytest -q tests/test_poll_replay.py tests/test_poll_comparison.py tests/test_douyin_web.py)
+(cd backend && .venv/bin/python -m pytest -q tests/test_auth_gateway.py tests/test_manual_session.py tests/test_recording_bili.py tests/test_room_binding.py)
+PYTHONPATH=backend/src:poc/POC-03 backend/.venv/bin/python scripts/check_poll_egress.py
+```
+
+- 覆盖非预期来源、请求组别不符、过期授权或绑定、房间错配、异常状态、分页中断、重复游标和跨业务限流。验证等待使用合成信号；无有效冷却时间时离线回放保守暂停，未模拟真实退避时长。资源筛选仅验证策略，未测浏览器实际节流效果。
+- [通用网关预检](../../../../scripts/check_poll_egress.py) 只调用本机 gateway.permitted，不发请求。任一路径不在通用规则中即返回 1。当前状态接口、reflow 通过路径检查，两个 B 站路径和抖音作品列表未由通用网关放行。工作区 BrowserAdapter.play_status 另走专用代理，需单独验证。不得据此推断生产可达性，也不得放宽通用网关来消除失败。
+- 实测前逐组确认实际出口、凭证租约、授权变更、重定向拒绝及本人验证交接。网络、浏览器和真实检查点持久化不属于本轮内存回放。无批准路径的候选保留阻塞状态。
+
+## 受控出口隔离实验（2026-12-18）
+
+[浏览器实验](../../../../scripts/check_poll_tunnel.py)与[本地 TLS 夹具](../../../../scripts/poll_tunnel_fixture.py)验证现有 browser_proxy、serve_scan 和 Playwright 请求方式。使用本机 Chrome、Playwright 1.66.0 和临时目录，保留浏览器沙箱。运行环境需有相同版本的 Playwright Python 包，若不在后端虚拟环境中，先将其包根目录加入 PYTHONPATH。
+
+```sh
+PYTHONPATH="backend/src:backend/tests:poc/POC-03:${PYTHONPATH:-}" backend/.venv/bin/python scripts/check_poll_tunnel.py
+```
+
+| 范围 | 已观察结果 | 尚未证明 |
+|---|---|---|
+| 全部 7 组，抖音直播各组另测 reflow | 代理收到合成域名连接，拒绝解析为回环地址的目标。B 站专用代理还在解析前拒绝其他主机 | 真实平台可达性、账号权限、实际限流 |
+| B 站 A/B、抖音直播 B、作品 C | 仅正向夹具将远端拨号替换为本地临时 TLS 服务，保留 CONNECT 与证书核验。精确 GET 返回合成 JSON，302 停止，未泄露代理凭据 | 已部署服务是否启用对应路径、真实签名与会话交接 |
+| 抖音直播 A、作品 A/B | 临时页面通过路由夹具接收合成响应，核对请求路径和来源。各组均验证同域合成 Cookie 交付及跨域隔离 | 页面正向夹具没有穿越真实远端 TLS，不能证明官方页面依赖、重定向行为或优化加载收益 |
+
+通用网关的拒绝结论仍保留。专用 CONNECT 代理仅能限制主机，不能检查加密路径。测试用的独立上下文不替代 ADR-057 统一会话。真实阶段须按组核对实际适配器、授权租约、路径和跳转限制，不把本实验当作实机准入。无正式运行配置或数据库变更。
+
 ## 真实阶段执行条件与步骤
 
 1. 先完成离线适配器和隔离出口验证。真实运行前另行确认授权平台、账号与目标、允许的只读操作、时间窗口、费用上限及停止条件。仅使用本机授权入口，无需在对话中提供 Cookie。不得写入正式监控状态、提交下载任务、录制或触发付费处理。

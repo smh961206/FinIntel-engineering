@@ -1,6 +1,6 @@
 # M1-01 · 抖音扫码发布修复离线验收
 
-2026-12-17，依据 [ADR-051](../../adr/ADR-051.md)。范围为扫码图片的发布和撤回。状态 mock_only，真实授权仍阻塞。未访问真实平台、读取真实凭据、改动 B 站账号或重启正式服务。
+2026-12-17，依据 [ADR-051](../../adr/ADR-051.md)。范围为扫码图片的发布和撤回。状态 mock_only，该阶段尚未验收真实授权，后续进展见[当前部署记录](controlled-deployment.md)。未访问真实平台、读取真实凭据、改动 B 站账号或重启正式服务。
 
 ## 变更及验收
 
@@ -134,3 +134,11 @@ M1-01，用户追加一次抖音登录页只读诊断，0 元，次数已用完�
 - 在 backend 下执行 `uv run --offline --isolated --frozen --extra browser python ../scripts/m101_manual_resume.py`，合成控件、手势、原页出码和撤图检查退出 0。同目录执行 `MYPYPATH=../scripts uv run --offline --isolated --frozen --extra browser mypy src/finintel/auth/{douyin_manual,douyin_scan,browser,handoff}.py ../scripts/m101_manual_resume.py`，修正测试中类型收窄后退出 0。上述五个文件 Ruff check 和 format --check 退出 0。
 - 在 apps/web 下执行 `pnpm run api:generate`、`pnpm exec eslint src/components/ManualArea.tsx src/components/AuthorizationActions.tsx` 和 `pnpm run build --outDir /private/tmp/finintel-manual-web.4C7QKV` 均退出 0。保留已有包体大小警告。
 - 部署前活动扫码数 0。执行 `docker restart --timeout 12 finintel-demo-collector-1 finintel-demo-api-1` 退出 0。网页备份在本机临时目录 /private/tmp/finintel-8080-before-manual.ohEAiD/dist，已先复制静态资源再原子替换入口。七项服务健康。8080 首页、新版 index-BlCwi_Xo.js、session 和 credentials 均返回 200，B站 valid，抖音 missing。无数据库迁移，回退需协调恢复网页和后端并重启。等待用户本人真实验证，保留阻塞状态。
+
+## 5100、5202 与本人提交部署
+
+在本机 8080 通过授权抽屉发起两次真实加载，均于本人验证区停止并取消。仅首个读取端点放行后，原 5100 变为 5202 图片加载失败，新增 image 来源拒绝。第二次限制到原会话的验证响应明确引用的图片后，真实拼图及滑块正常显示，未再记录图片失败。仍有非必要性尚未确定的脚本和其它请求被拒绝，未批量放行。两次均使用本机临时脚本以 Chrome 打开 8080，未拖动验证、扫码、保存登录态或执行付费操作。截图仅用于用户要求的页面核验，不入库、不写仓库。
+
+最后部署的是本人松手后限时一次的原生提交路径，尚未由本人实际提交。没有证据证明真实请求的方法、路径和正文符合候选限制或验证后可正常出码。部署后出口与 Collector 均健康，8080 会话与授权状态接口 200，B站有效，抖音未授权。只读加载与后续提交分别验收。
+
+backend 中执行 `.venv/bin/pytest -q tests/test_auth_gateway.py tests/test_auth_egress.py` 43 项通过。对 auth 下 browser、egress、gateway、douyin_scan、challenge_images、douyin_manual、handoff 七文件执行 Ruff 检查及 `uv run --offline --isolated --frozen --extra browser mypy` 均退出 0。每次本机部署前确认无活动扫码，执行 `docker restart --timeout 12 finintel-demo-auth-egress-1 && docker restart --timeout 12 finintel-demo-collector-1` 退出 0。无数据库迁移。回退需先还原 Collector 再还原出口，保留现有账号数据。

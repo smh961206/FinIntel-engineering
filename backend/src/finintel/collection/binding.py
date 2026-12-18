@@ -1,5 +1,6 @@
 """账号命令及与业务写入原子提交的脱敏回执。"""
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
@@ -20,6 +21,8 @@ class BindingCommand(BaseModel):
 
     @property
     def identity(self) -> tuple[str, str, str]:
+        if isinstance(self, Bind) and self.replacement:
+            return ("local", "replaceAccount", self.key)
         return (
             "local",
             "bindAccount" if isinstance(self, Bind) else "refreshRoomBinding",
@@ -52,10 +55,17 @@ class BindingCommand(BaseModel):
         )
 
 
+class Replacement(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    account_id: UUID
+    revision: int = Field(ge=0, le=2**63 - 1)
+
+
 class Bind(BindingCommand):
     action: Literal["bind"] = "bind"
     creator_id: UUID
     body: AccountWrite
+    replacement: Replacement | None = None
 
 
 class Refresh(BindingCommand):
@@ -66,6 +76,29 @@ class Refresh(BindingCommand):
 
 class StaleBinding(ValueError):
     pass
+
+
+def douyin_handle(value: object) -> str | None:
+    if isinstance(value, str) and value != "0" and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", value):
+        return value
+    return None
+
+
+def public_nickname(value: object) -> str | None:
+    if isinstance(value, str):
+        name = value.strip()
+        if 0 < len(name) <= 120 and name.isprintable():
+            return name
+    return None
+
+
+def public_profile(name: object, unique_id: object = None) -> dict[str, str]:
+    fields = {}
+    if nickname := public_nickname(name):
+        fields["nickname"] = nickname
+    if handle := douyin_handle(unique_id):
+        fields["unique_id"] = handle
+    return fields
 
 
 def account_view(row: PlatformAccount, status: Live = "UNKNOWN") -> AccountView:
@@ -79,8 +112,20 @@ def account_view(row: PlatformAccount, status: Live = "UNKNOWN") -> AccountView:
             **{
                 field: getattr(row, field)
                 for field in AccountView.model_fields
-                if field not in {"profile_url", "external_id", "revision", "live_status"}
+                if field
+                not in {
+                    "platform_nickname",
+                    "douyin_handle",
+                    "profile_url",
+                    "external_id",
+                    "revision",
+                    "live_status",
+                }
             },
+            "platform_nickname": public_nickname((row.profile or {}).get("nickname")),
+            "douyin_handle": douyin_handle((row.profile or {}).get("unique_id"))
+            if row.platform == "douyin"
+            else None,
             "profile_url": prefix + row.external_uid,
             "external_id": row.external_uid,
             "revision": row.room_binding_revision,

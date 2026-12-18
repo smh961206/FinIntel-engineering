@@ -3,13 +3,15 @@
 import asyncio
 import base64
 import re
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import aclosing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from sqlalchemy.dialects.postgresql import insert
 
 from finintel.auth.channel import (
@@ -21,6 +23,7 @@ from finintel.auth.channel import (
     CredentialPage,
     Reply,
     call_collector,
+    stream_collector,
 )
 from finintel.auth.handoff import Binding, HandoffFrame, Pointer
 from finintel.auth.platform_credentials import Platform
@@ -39,6 +42,7 @@ def build_platform_router(
     *,
     require_session: Dependency,
     require_csrf: Dependency,
+    validate_connection: Callable[[Request], Awaitable[bool]],
 ) -> APIRouter:
     router = APIRouter(tags=["auth"], dependencies=[Depends(require_session)])
     writes = [Depends(require_csrf)]
@@ -96,8 +100,10 @@ def build_platform_router(
             200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}}
         },
     )
-    async def avatar(account_id: UUID) -> Response:
-        reply = await call_collector(socket, Avatar(action="avatar", account_id=account_id))
+    async def avatar(account_id: UUID, refresh: bool = False) -> Response:
+        reply = await call_collector(
+            socket, Avatar(action="avatar", account_id=account_id, refresh=refresh)
+        )
         if reply.status != 200 or not reply.png:
             raise HTTPException(reply.status if reply.status != 200 else 503, "头像暂不可用")
         image = base64.b64decode(reply.png, validate=True)
@@ -144,6 +150,13 @@ def build_platform_router(
             return reply.credential
         raise HTTPException(503, "授权结果不可用")
 
+    @router.get("/auth-sessions/verification", operation_id="waitForVerification")
+    async def verification(request: Request) -> AuthView | None:
+        result = await execute(Command(action="verification"))
+        if result.session and not await validate_connection(request):
+            raise HTTPException(401, "本地会话已失效")
+        return result.session
+
     @router.get("/auth-sessions/{session_id}", operation_id="getAuth")
     async def status(request: Request, session_id: UUID) -> AuthView:
         reply = await execute(
@@ -166,6 +179,52 @@ def build_platform_router(
         response_model=HandoffFrame,
     )
     async def frame(request: Request, session_id: UUID) -> HandoffFrame | Response:
+        if request.headers.get("accept") == "text/event-stream":
+            cmd = Command(
+                action="manual_stream",
+                session_id=session_id,
+                binding=binding(request, required=True),
+            )
+            source = stream_collector(socket, cmd)
+            try:
+                first = await anext(source)
+            except (OSError, ValueError, StopAsyncIteration):
+                raise HTTPException(503, "本人操作通道不可用") from None
+            if first.status != 200:
+                await source.aclose()
+                raise HTTPException(first.status, "本人操作通道不可用")
+
+            async def events() -> AsyncIterator[str]:
+                async with aclosing(source):
+                    reply = first
+                    loop = asyncio.get_running_loop()
+                    check_at = loop.time() + 0.5
+                    while True:
+                        if loop.time() >= check_at:
+                            if not await validate_connection(request):
+                                return
+                            check_at = loop.time() + 0.5
+                        if reply.status == 410:
+                            yield "event: done\ndata: null\n\n"
+                            return
+                        if reply.status != 200:
+                            return
+                        if reply.frame:
+                            yield f"event: frame\ndata: {reply.frame.model_dump_json()}\n\n"
+                        elif reply.valid_until:
+                            yield f'event: valid\ndata: "{reply.valid_until.isoformat()}"\n\n'
+                        else:
+                            yield "event: hold\ndata: null\n\n"
+                        try:
+                            reply = await anext(source)
+                        except (OSError, ValueError, StopAsyncIteration):
+                            return
+
+            return StreamingResponse(
+                events(),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no", "Vary": "Accept"},
+            )
         reply = await handoff_call(
             Command(
                 action="manual_frame",

@@ -13,11 +13,10 @@ from tempfile import TemporaryDirectory
 import uvicorn
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from playwright.async_api import async_playwright, expect
-
 from finintel.app_runtime import RuntimeContext
 from finintel.config.models import Role
 from finintel.main import create_app
+from playwright.async_api import async_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "apps/web/dist"
@@ -81,16 +80,25 @@ async def check() -> None:
                 page.set_default_timeout(8000)
                 await page.goto(origin + "/creators")
                 if os.environ.get("M101_JOINT") == "1":
-                    for creator, address, status in (
-                        ("抖音重登", "已绑定 666", "上次检查时直播中"),
-                        ("联合重启", "已绑定 123", "上次检查时未开播"),
+                    for creator, address in (
+                        ("抖音重登", "666"),
+                        ("联合重启", "123"),
                     ):
+                        entry = page.locator("article").filter(has_text=creator)
+                        await expect(entry.locator('a[href^="http"]')).to_have_count(0)
                         await page.get_by_role("link", name=re.compile(creator)).click()
-                        await expect(page.get_by_text(address)).to_be_visible()
-                        await expect(page.get_by_text(status)).to_be_visible()
-                        await expect(page.locator("article time")).to_contain_text("北京时间")
+                        await expect(page.get_by_text(address, exact=True)).to_be_visible()
+                        await expect(page.get_by_text("已绑定", exact=True)).to_be_visible()
+                        await expect(page.locator('article a[href^="http"]')).to_have_count(0)
+                        await page.set_viewport_size({"width": 390, "height": 844})
+                        assert await page.locator("article").evaluate(
+                            "e=>e.scrollWidth<=e.clientWidth"
+                        )
+                        await page.set_viewport_size({"width": 1280, "height": 900})
+                        await expect(page.get_by_text("开播状态")).to_have_count(0)
+                        await expect(page.locator("article time")).to_have_count(0)
                         await page.goto(origin + "/creators")
-                    print("通过：双平台长期地址、最近开播状态和北京时间")
+                    print("通过：双平台长期地址，档案不展示开播状态和检测时间")
                 await page.get_by_role("button", name="添加博主").click()
                 await page.get_by_role("textbox", name="博主名称").fill("本机测试博主")
                 await page.get_by_role("button", name="创建档案").click()

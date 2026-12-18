@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 
+from finintel.auth.platform_credentials import ActiveCredential
 from finintel.auth.platform_sessions import PlatformSessions
 from finintel.db.models import Creator, LiveSession, PlatformAccount, RecordingLease, RecordingRun
 from finintel.db.session import Database
@@ -16,7 +17,9 @@ class PreflightBlocked(RuntimeError):
     """仅包含固定失败码，调用方须放弃本次启动。"""
 
 
-async def _target(database: Database, ticket: Ticket, previous: BiliPoll) -> PlatformAccount:
+async def _target(
+    database: Database, ticket: Ticket, previous: BiliPoll, *, final: bool = False
+) -> PlatformAccount:
     binding = previous.binding
     if (
         not binding
@@ -59,6 +62,11 @@ async def _target(database: Database, ticket: Ticket, previous: BiliPoll) -> Pla
             RecordingLease.expires_at > func.clock_timestamp(),
         )
     )
+    if final:
+        # 接管事务未提交时普通快照仍能读到旧代。遇到写锁即放弃，不跨启动持锁。
+        query = query.with_for_update(
+            read=True, of=(RecordingLease, RecordingRun), skip_locked=True
+        )
     async with database.session() as db:
         account = await db.scalar(query)
     if not account:
@@ -66,13 +74,15 @@ async def _target(database: Database, ticket: Ticket, previous: BiliPoll) -> Pla
     return account
 
 
-async def _require_current(sessions: PlatformSessions, previous: BiliPoll) -> None:
+async def _require_current(sessions: PlatformSessions, previous: BiliPoll) -> ActiveCredential:
     lease = previous.lease
     if not lease or lease.platform != "bilibili":
         raise PreflightBlocked("LEASE_STALE")
     record = await sessions.store.active("bilibili")
     if not record or not sessions.current(lease, record):
         raise PreflightBlocked("LEASE_STALE")
+
+    return record
 
 
 def _check(poll: BiliPoll, now: datetime) -> None:
@@ -98,8 +108,11 @@ async def preflight_bili(
     )
     if current.lease is not previous.lease:
         raise PreflightBlocked("LEASE_STALE")
-    await _target(database, ticket, previous)
-    await _require_current(sessions, previous)
+    record = await _require_current(sessions, previous)
+    # 授权查询期间可能已经接管。最后一次异步操作必须复核录制代次。
+    await _target(database, ticket, previous, final=True)
+    if not previous.lease or not sessions.current(previous.lease, record):
+        raise PreflightBlocked("LEASE_STALE")
     now = datetime.now(UTC)
     _check(previous, now)
     _check(current, now)

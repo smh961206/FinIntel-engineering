@@ -1,6 +1,6 @@
 # M1-02 · 会话状态与封存音频
 
-本批为离线组件实现，整体验收仍在进行。依据 [ADR-013](../../adr/ADR-013.md)、[直播间绑定 V2](../../architecture/live-room-binding-v2.md) 和[采集契约](../../architecture/capture-media.md)。没有启动 Collector、登录、取流、录制真实平台或调用付费服务。
+已部署的[后台开播检测与工作台](live-monitor.md)单独记录。以下为离线组件实现，整体验收仍在进行。依据 [ADR-013](../../adr/ADR-013.md)、[直播间绑定 V2](../../architecture/live-room-binding-v2.md) 和[采集契约](../../architecture/capture-media.md)。没有启动 Collector、登录、取流、录制真实平台或调用付费服务。
 
 ## 边界
 

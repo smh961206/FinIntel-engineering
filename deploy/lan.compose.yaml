@@ -1,0 +1,16 @@
+# ADR-035：仅叠加到当前可信网络的本地部署。切换模式时同时重建 api 和 web。
+services:
+  api:
+    environment:
+      FININTEL_BIND: 192.168.100.151
+      FININTEL_LAN_ENABLED: "true"
+      FININTEL_LAN_HTTP_ENABLED: "true"
+      FININTEL_PASSWORD_REQUIRED: "true"
+      FININTEL_COOKIE_SECURE: "false"
+      FININTEL_PUBLIC_ORIGIN: http://192.168.100.151:8080
+      FININTEL_ALLOWED_HOSTS: localhost,127.0.0.1,192.168.100.151
+      FININTEL_ALLOWED_ORIGINS: http://localhost:8080,http://127.0.0.1:8080,http://192.168.100.151:8080
+  web:
+    ports: !override
+      - "127.0.0.1:8080:8080"
+      - "192.168.100.151:8080:8080"

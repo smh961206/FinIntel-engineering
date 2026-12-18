@@ -120,14 +120,14 @@ async def check() -> None:
                 assert await adapter.verify(platform, state) == VerifiedNickname("小***明")
 
                 if platform == "bilibili":
-                    assert (
-                        await adapter.avatar_source(platform, "91", None, state)
-                        == "https://i0.hdslb.com/bfs/face/" + "a" * 40 + ".jpg"
+                    assert await adapter.avatar_source(platform, "91", None, state) == (
+                        "https://i0.hdslb.com/bfs/face/" + "a" * 40 + ".jpg",
+                        {"nickname": "海风财经"},
                     )
                 else:
-                    assert (
-                        await adapter.avatar_source(platform, "test-user", "88", state)
-                        == "https://p3.douyinpic.com/aweme/100x100/exampleavatar.jpg"
+                    assert await adapter.avatar_source(platform, "test-user", "88", state) == (
+                        "https://p3.douyinpic.com/aweme/100x100/exampleavatar.jpg",
+                        {"nickname": "小天明", "unique_id": "sea.77"},
                     )
                     with pytest.raises(LookupError):
                         await adapter.avatar_source(platform, "test-user", "89", state)
@@ -144,11 +144,15 @@ async def check() -> None:
                 assert fixture.paths == before
                 assert not browser.contexts
                 if platform == "bilibili":
-                    assert await adapter.user_id(platform, "91", state) == "91"
-                    assert (
-                        bilibili_room(await adapter.bilibili_room("91", state), "91").binding
-                        == "123"
-                    )
+                    identity = await adapter.profile_identity(platform, "91", state)
+                    assert identity.uid == "91"
+                    assert identity.bilibili_candidate == "123"
+                    start = len(fixture.paths)
+                    room_data = await adapter.bilibili_room(identity.bilibili_candidate, state)
+                    assert bilibili_room(room_data, "91").binding == "123"
+                    with pytest.raises(ValueError, match="无效 B站房间号"):
+                        await adapter.bilibili_room("123&other=1", state)
+                    assert fixture.paths[start:] == ["/room/v1/Room/get_info"]
                     fixture.expired = True
                     assert await adapter.verify(platform, state) == Verdict.EXPIRED
                     assert await adapter.verify("douyin", state) == Verdict.UNKNOWN

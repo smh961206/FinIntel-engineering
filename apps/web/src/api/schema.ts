@@ -204,7 +204,8 @@ export interface paths {
         get: operations["getCreator"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** 归档博主及有效绑定，保留历史 */
+        delete: operations["archiveCreator"];
         options?: never;
         head?: never;
         /** updateCreator */
@@ -223,6 +224,23 @@ export interface paths {
         put?: never;
         /** bindAccount */
         post: operations["bindAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/creators/{creator_id}/accounts/{account_id}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核验同平台新主页并原子换绑，关闭新账号监控，保留旧记录 */
+        post: operations["replaceAccount"];
         delete?: never;
         options?: never;
         head?: never;
@@ -255,7 +273,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** refreshRoomBinding */
+        /** 查询未解析或手填的直播间，自动绑定成功后拒绝用户重查 */
         post: operations["refreshRoomBinding"];
         delete?: never;
         options?: never;
@@ -273,7 +291,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** 解除平台账号绑定，保留历史 */
+        delete: operations["unlinkAccount"];
         options?: never;
         head?: never;
         /**
@@ -309,6 +328,23 @@ export interface paths {
         };
         /** listCredentials */
         get: operations["listCredentials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth-sessions/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 等待可由本人接管的抖音只读操作，最多等待 20 秒 */
+        get: operations["waitForVerification"];
         put?: never;
         post?: never;
         delete?: never;
@@ -399,6 +435,23 @@ export interface paths {
         };
         /** getQr */
         get: operations["getQr"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live-monitors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** listLiveMonitors */
+        get: operations["listLiveMonitors"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2117,9 +2170,14 @@ export interface components {
             revision: number;
             room_id: string | null;
             readonly platform_user_id: string | null;
+            /** @description 绑定账号的公开昵称 */
+            readonly platform_nickname?: string | null;
+            /** @description 公开抖音号，仅用于展示与搜索 */
+            readonly douyin_handle?: string | null;
             readonly web_rid: string | null;
             /** @enum {string} */
             readonly room_binding_state: "UNRESOLVED" | "RESOLVING" | "VERIFIED" | "UNKNOWN" | "INVALID" | "CONFLICT";
+            /** @description MANUAL 表示待核验的手填值 */
             readonly room_id_source: string | null;
             /**
              * @description 最近一次房间检查的开播状态，时间见 room_checked_at。无可靠观测时为 UNKNOWN，不能据此推断当前仍在直播。
@@ -2141,9 +2199,27 @@ export interface components {
             /** @default true */
             publication_enabled: boolean;
         };
+        AccountReplacement: {
+            /** @enum {string} */
+            platform: "bilibili" | "douyin";
+            profile_url: string;
+        } & ({
+            /** @constant */
+            platform?: "bilibili";
+            profile_url?: unknown;
+        } | {
+            /** @constant */
+            platform?: "douyin";
+            profile_url?: unknown;
+        });
         AccountPatch: {
             live_enabled?: boolean;
             publication_enabled?: boolean;
+            /**
+             * @description 单独提交未自动解析的 B站标准房间号或抖音长期 web_rid
+             * @example 123456
+             */
+            manual_room_id?: string;
         };
         Credential: {
             /** @enum {string} */
@@ -2164,7 +2240,26 @@ export interface components {
         };
         HandoffGeneration: string;
         HandoffSequence: number;
+        /**
+         * @example {
+         *       "kind": "slider",
+         *       "left": 15,
+         *       "top": 71,
+         *       "right": 73,
+         *       "bottom": 82
+         *     }
+         */
+        HandoffControl: {
+            /** @enum {string} */
+            kind: "slider" | "refresh" | "feedback";
+            left: number;
+            top: number;
+            right: number;
+            bottom: number;
+        };
         HandoffFrame: {
+            /** @description 320×96 归一化操作区域，右下边界不含。缺失或为空时禁用输入。 */
+            controls?: components["schemas"]["HandoffControl"][];
             generation: components["schemas"]["HandoffGeneration"];
             sequence: components["schemas"]["HandoffSequence"];
             /** Format: date-time */
@@ -2173,6 +2268,14 @@ export interface components {
             png: string;
         };
         /**
+         * @example {
+         *       "generation": "00000000000000000000000000000002",
+         *       "sequence": 1,
+         *       "phase": "down",
+         *       "x": 34.25,
+         *       "y": 73.75,
+         *       "precise": true
+         *     }
          * @example {
          *       "generation": "00000000000000000000000000000001",
          *       "sequence": 1,
@@ -2200,6 +2303,8 @@ export interface components {
             sequence: components["schemas"]["HandoffSequence"];
             /** @enum {string} */
             phase: "down" | "move" | "up";
+            /** @description 为真时按连续坐标映射，否则使用整数格子中心。 */
+            precise?: boolean;
             x: number;
             y: number;
         };
@@ -2810,6 +2915,24 @@ export interface components {
         CredentialPage: {
             items: components["schemas"]["Credential"][];
             next_cursor: string | null;
+        };
+        LiveMonitorPage: {
+            items: components["schemas"]["LiveMonitor"][];
+        };
+        LiveMonitor: {
+            /** Format: uuid */
+            account_id: string;
+            /** Format: uuid */
+            creator_id: string;
+            name: string;
+            /** @enum {string} */
+            platform: "bilibili" | "douyin";
+            /** @enum {string} */
+            state: "LIVE" | "OFFLINE" | "UNKNOWN";
+            reason: ("PENDING" | "STALE" | "AUTH" | "BINDING" | "LIMITED" | "VERIFY" | "ERROR" | "PAUSED") | null;
+            checked_at: string | null;
+            last_success_at: string | null;
+            next_poll_at: string | null;
         };
         LiveSessionPage: {
             items: components["schemas"]["LiveSession"][];
@@ -3511,6 +3634,38 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
+    archiveCreator: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                creator_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已停止对应监控并归档 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
     updateCreator: {
         parameters: {
             query?: never;
@@ -3623,9 +3778,52 @@ export interface operations {
             503: components["responses"]["HTTP503"];
         };
     };
-    getAccountAvatar: {
+    replaceAccount: {
         parameters: {
             query?: never;
+            header: {
+                "If-Match": string;
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                creator_id: string;
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountReplacement"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getAccountAvatar: {
+        parameters: {
+            query?: {
+                /** @description 主动重新读取公开资料及头像，跳过头像缓存 */
+                refresh?: boolean;
+            };
             header?: never;
             path: {
                 account_id: string;
@@ -3677,6 +3875,38 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Account"];
                 };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    unlinkAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已停止对应监控并归档 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["HTTP400"];
             401: components["responses"]["HTTP401"];
@@ -3798,6 +4028,28 @@ export interface operations {
             412: components["responses"]["HTTP412"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    waitForVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 未领取的验证任务，空闲时返回 null。使用原 handoff 流领取，cancel 取消。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthSession"] | null;
+                };
+            };
+            401: components["responses"]["HTTP401"];
             503: components["responses"]["HTTP503"];
         };
     };
@@ -3924,12 +4176,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 当前受限画面 */
+            /** @description 请求 Accept 为 text/event-stream 时订阅本人画面。frame 携带 HandoffFrame，valid 仅续期同一画面，hold 禁用输入，done 结束订阅并恢复扫码状态读取。禁止缓存、重放和自动重连。 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example event: hold
+                     *     data: null
+                     *
+                     *     event: done
+                     *     data: null
+                     */
+                    "text/event-stream": string;
                     "application/json": components["schemas"]["HandoffFrame"];
                 };
             };
@@ -4013,6 +4273,35 @@ export interface operations {
                 };
                 content: {
                     "image/png": string;
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listLiveMonitors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveMonitorPage"];
                 };
             };
             400: components["responses"]["HTTP400"];

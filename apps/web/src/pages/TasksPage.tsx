@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailBackLink, DetailPageHeader } from "../components/DetailPageHeader";
-import { Search, X, Pause, Play, RefreshCw, RotateCcw, Square } from "lucide-react";
+import { Search, X, Pause, Play, RotateCcw, Square } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -38,7 +38,6 @@ import {
 } from "../components/ui/dialog";
 import { controlLabels, taskTitle, taskPlatform } from "./taskPresentation";
 import { Input } from "../components/ui/input";
-import { cn } from "../lib/utils";
 import { useLayoutStore } from "../stores/layoutStore";
 
 const taskStates = Object.keys(taskStateLabels) as Task["state"][];
@@ -148,15 +147,6 @@ function TaskListPage() {
           fakeMode ? <Badge className="border-warning/35 text-warning">Fake 环境</Badge> : null
         }
       >
-        <Button
-          variant="secondary"
-          disabled={tasksQuery.isFetching}
-          onClick={() => void tasksQuery.refetch()}
-          aria-label="刷新任务列表"
-        >
-          <RefreshCw aria-hidden className={cn(tasksQuery.isFetching && "animate-spin")} />
-          刷新
-        </Button>
         {fakeMode ? (
           <>
             <Button
@@ -326,7 +316,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     queryKey: queryKeys.task(taskId),
     queryFn: ({ signal }) => getTask(taskId, signal),
   });
-  const refresh = async () => {
+  const invalidateTaskQueries = async () => {
     await Promise.all(
       [queryKeys.task(taskId), queryKeys.attempts(taskId), queryKeys.tasks, queryKeys.snapshot].map(
         (queryKey) => queryClient.invalidateQueries({ queryKey }),
@@ -353,9 +343,9 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     },
     onSuccess: async (newId) => {
       if (newId) {
-        void refresh();
+        void invalidateTaskQueries();
         void navigate("/tasks/" + newId);
-      } else await refresh();
+      } else await invalidateTaskQueries();
     },
   });
 
@@ -397,16 +387,6 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         }
         actions={
           <>
-            <Button
-              className={compact}
-              title="刷新任务详情"
-              aria-label="刷新任务详情"
-              disabled={taskQuery.isFetching || action.isPending}
-              onClick={() => void refresh()}
-            >
-              <RefreshCw aria-hidden className={cn(taskQuery.isFetching && "animate-spin")} />
-              <span className="@max-[32rem]:sr-only">刷新</span>
-            </Button>
             {!terminal && !cancelling && (
               <Button
                 className={compact}

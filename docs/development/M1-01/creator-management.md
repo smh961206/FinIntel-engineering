@@ -2,7 +2,32 @@
 
 2026-12-17，按 PRD AT-029、AT-031、UI 7.9、UI-033～035 和 ADR-021、025、029、030、039～041 实施。仅覆盖本地档案与已有账号配置。真实平台接入和 M1-01 整体验收仍在进行中。
 
-## 功能范围
+## 2026-12-18 删改与历史归属
+
+本节更新下方旧验收范围，按 [ADR-061](../../adr/ADR-061.md) 和 UI 7.9 实现。列表与详情只展示基础信息和设置，直播状态由监控页展示。详情保留原更名入口，新增归档、解绑及同平台换绑。功能测试使用模拟数据。部署记录见下文。
+
+- 接口与契约涉及根目录 openapi.yaml、tests/contracts/api-examples.json、scripts/validate_runtime_contracts.py 和生成的 apps/web/src/api/schema.ts。
+- 后端涉及 collection 下的 creator_api、creator_models、accounts、binding，auth/avatars、db/models/collection、db/maintenance、app_runtime、Alembic m101_0004、版本探针脚本及 test_collector_credentials.py。
+- 前端涉及 api/creators、sse/queryBridge、CreatorsPage 及其测试、CreatorManagement、CreatorPlatform、CreatorBinding 和 creatorConfig。
+- 验收覆盖取消、确认、输入校验、请求重试、版本冲突、令牌校验、未封存保护、身份核验失败、重复归属事务回滚、历史直播归属、重新绑定及已归档记录拒绝修改。
+
+以下命令最终退出码均为 0，平台请求使用模拟数据。
+
+- 仓库根目录执行 `backend/.venv/bin/python scripts/validate_runtime_contracts.py` 和 `bash scripts/test_m101_db.sh`。35 个契约样本、独立 PG17 的 10 项集成测试、空库降级再升级及有归档时降级保护通过。
+- backend 下执行 `.venv/bin/python -m pytest -q tests/test_{database_metadata,openapi_contract,runtime_contracts,room_binding,session_api,fake_credentials_api,live_maintenance}.py`，41 项通过。变更的后端模块、集成测试、迁移与契约脚本通过 Ruff。默认环境缺少浏览器类型依赖，改用 `uv run --offline --isolated --frozen --extra browser mypy src` 检查 167 个源文件通过。
+- apps/web 下执行 `pnpm api:check`、变更源码的 ESLint、`pnpm exec vitest run src/pages/CreatorsPage.test.tsx src/sse src/pages/LivePage.test.tsx`（28 项）和 `pnpm build --outDir "$D/build"`。D 为临时目录。使用临时 Playwright 脚本和 Chrome 沙箱，拦截全部请求，检查 320、390、640、768、820、1024、1360 像素的列表、详情、三个弹窗、取消、房间编辑和核验交互。
+- 功能测试未使用真实平台或演示库，未执行全仓回归。下一步可在隔离环境验证双窗口并发修改。
+
+## 2026-12-18 本机重新部署
+
+用户后续明确要求重新部署。保留 finintel-demo 原有数据卷、密钥、密码和局域网配置。deploy/auth-local.compose.yaml 为 migrate、recover、worker、scheduler 同步挂载只读源码，migrate 同时挂载 Alembic 目录及配置。后续改动本地源码应同步核对服务版本。
+
+- 迁移前无活动直播、扫码或未完成任务。私有备份位于 `/private/tmp/finintel-experience/data/backups/pre-m101_0004.1zPZS0`，pg_dump -Fc、pg_restore -l 和 pg_restore --file=/dev/null 退出 0，未实际还原。临时路径不能替代长期备份。
+- 沿用原 Compose 四份配置，依次 stop api worker scheduler collector、run --rm --no-deps --pull never -T migrate、同参数 recover、up -d --pull never --no-build --no-deps --wait worker scheduler collector api，退出 0。m101_0003 升到 m101_0004，82 张业务表及队列权限检查通过。归档后禁止直接降级。
+- Web 保留旧资源，原子切换入口至 index-C3_rFLMj.js。原入口副本位于 `/private/tmp/header-refresh.MTFOYI/old-index.html`。本机及原局域网的 /creators 与 JS 内容匹配新构建，健康接口返回 ok 和新版本，七个服务健康。迁移前后均为 3 位博主、4 个绑定、3 个直播监控、4 个作品监控。未在实际账号上试删、试换绑或主动核验。
+- `node /private/tmp/header-refresh.MTFOYI/check.cjs deployed C3_rFLMj` 使用部署后的静态资源和模拟业务接口，在七种宽度复核列表、详情及操作弹窗。
+
+## 2026-12-17 原验收范围
 
 - `/creators` 按博主分页，展示已绑定账号数、直播平台、各平台作品开关、最近检查和异常。新增档案不会启动历史回溯或录制。响应丢失后，未改名的重试复用同一个幂等键。同名档案不会自动合并。
 - `/creators/:id` 支持更名、启用和停用。保留已有账号，切换直播平台只影响一个博主，作品监控按账号独立设置。未封存的直播会阻止停用和切换。平台标识只读，后续已接入[最近检查状态](live-status.md)，没有检查时间时显示暂未检查。

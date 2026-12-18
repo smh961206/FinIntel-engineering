@@ -86,6 +86,7 @@ class AccessConfig(StrictModel):
     public_origin: str = "http://localhost:8080"
     password_required: bool = False
     lan_enabled: bool = False
+    lan_http_enabled: bool = False
     remote_enabled: bool = False
     cookie_secure: bool = False
     session_idle_seconds: int = Field(default=1800, ge=60, le=86400)
@@ -142,7 +143,19 @@ class AccessConfig(StrictModel):
             raise ValueError("Secure cookies require an HTTPS public origin")
         for origin in self.allowed_origins:
             _validate_exact_origin(origin, allowed_host_set)
-        if self.lan_enabled:
+        if self.lan_http_enabled:
+            if (
+                not self.lan_enabled
+                or private_lan_hosts != {self.bind}
+                or parsed.hostname != self.bind
+                or parsed.scheme != "http"
+                or any(
+                    urlsplit(origin).hostname in private_lan_hosts and origin != self.public_origin
+                    for origin in self.allowed_origins
+                )
+            ):
+                raise ValueError("LAN HTTP requires one exact private bind and origin")
+        elif self.lan_enabled:
             if parsed.hostname not in private_lan_hosts or not self.cookie_secure:
                 raise ValueError("private LAN requires a private HTTPS origin and Secure cookies")
             if any(

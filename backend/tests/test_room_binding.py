@@ -54,3 +54,21 @@ def test_bilibili_ignores_short_id_and_rejects_other_owner() -> None:
         profile_id("bilibili", "https://live.bilibili.com/99")
     with pytest.raises(ValueError, match="主页"):
         profile_id("douyin", "https://live.douyin.com/88")
+
+
+@pytest.mark.parametrize(
+    ("live", "status"), [(1, "LIVE"), (0, "OFFLINE"), (2, "OFFLINE"), (None, "UNKNOWN")]
+)
+def test_bili_direct_requires_saved_number_and_owner(live: int | None, status: str) -> None:
+    payload: dict[str, object] = {
+        "code": 0,
+        "data": {"uid": "42", "room_id": 99, "live_status": live},
+    }
+    result = bilibili_room(payload, "42", expected_room_id="99")
+    assert result.status == status
+    assert result.binding == "99"
+    for uid, number in (("42", "98"), ("43", "99")):
+        bad = bilibili_room(payload, uid, expected_room_id=number)
+        assert bad.status == "UNKNOWN"
+        assert bad.binding is None
+        assert bad.error == "TARGET_MISMATCH"

@@ -47,3 +47,7 @@ export async function getTimeline(content_id: string, signal: AbortSignal) {
   if (timeline.content_id !== content_id) throw new Error("时间轴内容不匹配");
   return timeline;
 }
+
+export async function listMonitors(signal: AbortSignal) {
+  return required((await api.GET("/live-monitors", { signal })).data).items;
+}

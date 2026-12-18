@@ -1,0 +1,192 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { listCredentials } from "../api/credentials";
+import {
+  archiveCreator,
+  replaceAccount,
+  unlinkAccount,
+  type Account,
+  type Creator,
+} from "../api/creators";
+import { queryKeys } from "../api/queryKeys";
+import { usePlatformAuthPanel } from "../components/platformAuthContext";
+import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "../components/ui/dialog";
+import { Input } from "../components/ui/input";
+import { newIdempotencyKey } from "../lib/utils";
+import { useSession } from "../session/SessionProvider";
+import { platform, root, validProfileUrl } from "./creatorConfig";
+import { Failure } from "./creatorUi";
+
+type Target = { creator: Creator; account?: Account | undefined };
+type Props = Target & { disabled: boolean; replace?: boolean };
+
+export function ManagementAction({ creator, account, disabled, replace = false }: Props) {
+  const [target, setTarget] = useState<Target | null>(null);
+  const [url, setUrl] = useState("");
+  const [key, setKey] = useState(newIdempotencyKey);
+  const { csrfToken } = useSession();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const { setPanel } = usePlatformAuthPanel();
+  const name = account ? platform[account.platform] + "账号" : "博主";
+  const label = (replace ? "更换" : "删除") + name;
+  const credentials = useQuery({
+    queryKey: [...queryKeys.credentials, "platform"],
+    queryFn: ({ signal }) => listCredentials(signal),
+    enabled: replace && !!target,
+    staleTime: 15000,
+  });
+  const old = target?.account;
+  const credential = credentials.data?.items.find((item) => item.platform === old?.platform);
+  const ready = credentials.isSuccess && credential?.state === "valid" && credential.reusable;
+  const valid =
+    old &&
+    validProfileUrl(old.platform, url) &&
+    url.trim().replace(/\/$/, "") !== old.profile_url.replace(/\/$/, "");
+  const change = useMutation({
+    mutationFn: async (snapshot: Target) => {
+      if (!snapshot.account) await archiveCreator(snapshot.creator, csrfToken);
+      else if (replace) await replaceAccount(snapshot.account, csrfToken, key, url.trim());
+      else await unlinkAccount(snapshot.account, csrfToken);
+    },
+    onSuccess: (_, snapshot) => {
+      setTarget(null);
+      if (!snapshot.account) {
+        void navigate("/creators", { replace: true });
+        client.removeQueries({ queryKey: [...root, "detail", snapshot.creator.id] });
+      }
+      void client.invalidateQueries({ queryKey: ["live", "monitors"] });
+      void client.invalidateQueries({ queryKey: queryKeys.snapshot });
+      void client.invalidateQueries({ queryKey: root });
+    },
+  });
+  const pending = change.isPending;
+  const identifier =
+    old?.platform === "bilibili"
+      ? "UID " + old.external_id
+      : old?.douyin_handle
+        ? "抖音号 " + old.douyin_handle
+        : "";
+  return (
+    <Dialog
+      open={!!target}
+      onOpenChange={(open) => {
+        if (pending) return;
+        change.reset();
+        setTarget(open ? { creator, account } : null);
+        setUrl("");
+        setKey(newIdempotencyKey());
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button
+          variant={account ? "ghost" : "danger"}
+          size={account ? "iconCompact" : "default"}
+          className={
+            !account
+              ? "@max-[32rem]:h-8 @max-[32rem]:gap-1 @max-[32rem]:px-2 @max-[32rem]:text-xs"
+              : replace
+                ? ""
+                : "text-secondary hover:bg-danger/10 hover:text-danger"
+          }
+          title={
+            replace && disabled
+              ? !creator.active
+                ? "请先启用博主"
+                : "需要可用的平台核验服务"
+              : label
+          }
+          aria-label={label}
+          disabled={disabled || pending}
+        >
+          {replace ? <Pencil aria-hidden /> : <Trash2 aria-hidden />}
+          {!account && "删除"}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[80dvh] max-w-md space-y-4 overflow-y-auto">
+        <DialogTitle>
+          {label}
+          {replace ? "" : "？"}
+        </DialogTitle>
+        <DialogDescription className="break-words">
+          「{target?.creator.name}」{identifier && " · " + identifier}
+          <br />
+          {replace
+            ? "新主页核验通过后才会解除原绑定。历史记录仍归原账号，新账号的作品和直播监控默认关闭。"
+            : old
+              ? "仅解除该平台的绑定并停止对应监控，保留历史记录和其他平台账号。"
+              : "将归档博主及全部平台账号，停止所有相关监控并保留历史记录。"}
+          未封存的直播会阻止此操作。
+        </DialogDescription>
+        {replace &&
+          old &&
+          (ready ? (
+            <label className="block space-y-2 text-sm">
+              <span>新{platform[old.platform]}主页</span>
+              <Input
+                type="url"
+                value={url}
+                maxLength={512}
+                disabled={pending}
+                placeholder={
+                  old.platform === "douyin"
+                    ? "https://www.douyin.com/user/sec_uid"
+                    : "https://space.bilibili.com/数字UID"
+                }
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  setKey(newIdempotencyKey());
+                  change.reset();
+                }}
+                aria-invalid={!!url && !valid}
+              />
+              {url && !valid && (
+                <span className="text-xs text-warning">请输入同平台其他账号的完整主页地址。</span>
+              )}
+            </label>
+          ) : credentials.isPending ? (
+            <p>正在检查平台授权…</p>
+          ) : (
+            <Button
+              onClick={() => {
+                setTarget(null);
+                setPanel(old.platform);
+              }}
+            >
+              检查{platform[old.platform]}授权
+            </Button>
+          ))}
+        <Failure
+          error={change.error}
+          reload={() => {
+            setTarget(null);
+            void client.invalidateQueries({ queryKey: root });
+          }}
+        />
+        <div className="flex justify-end gap-2">
+          <Button disabled={pending} onClick={() => setTarget(null)}>
+            取消
+          </Button>
+          <Button
+            variant={replace ? "primary" : "danger"}
+            disabled={pending || disabled || (replace && (!valid || !ready))}
+            onClick={() => {
+              if (target) change.mutate(target);
+            }}
+          >
+            {pending ? (replace ? "核验中…" : "删除中…") : replace ? "核验并更换" : "确认删除"}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

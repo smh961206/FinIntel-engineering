@@ -31,8 +31,8 @@ export function Avatar({
   accounts,
   large = false,
 }: {
-  creator: Creator;
-  accounts: Account[] | undefined;
+  creator: Pick<Creator, "id" | "name" | "active">;
+  accounts: Pick<Account, "id" | "creator_id" | "platform">[] | undefined;
   large?: boolean;
 }) {
   // 订阅全局状态，避免每个头像发起独立的授权检查。
@@ -108,11 +108,21 @@ export function StateBadge({ active }: { active: boolean }) {
   );
 }
 
-export function PlatformBadge({ kind }: { kind: Account["platform"] }) {
+export function PlatformBadge({
+  kind,
+  compact = true,
+}: {
+  kind: Account["platform"];
+  compact?: boolean;
+}) {
   return (
-    <span className="inline-flex items-center gap-1.5 font-medium">
-      <PlatformLogo platform={kind} compact />
-      {platform[kind]}
+    <span
+      role="img"
+      aria-label={platform[kind]}
+      title={platform[kind]}
+      className="relative inline-flex shrink-0"
+    >
+      <PlatformLogo platform={kind} compact={compact} />
     </span>
   );
 }

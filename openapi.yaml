@@ -503,6 +503,49 @@ paths:
             schema:
               $ref: '#/components/schemas/CreatorWrite'
   /creators/{creator_id}:
+    delete:
+      operationId: archiveCreator
+      tags:
+      - creators
+      summary: 归档博主及有效绑定，保留历史
+      parameters:
+      - name: creator_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: 已停止对应监控并归档
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
     get:
       operationId: getCreator
       tags:
@@ -707,12 +750,81 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AccountWrite'
+  /creators/{creator_id}/accounts/{account_id}/replace:
+    post:
+      operationId: replaceAccount
+      tags:
+      - creators
+      summary: 核验同平台新主页并原子换绑，关闭新账号监控，保留旧记录
+      parameters:
+      - name: creator_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: account_id
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+      - name: If-Match
+        in: header
+        required: true
+        schema: {type: string}
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountReplacement'
   /accounts/{account_id}/avatar:
     get:
       operationId: getAccountAvatar
       tags: [creators]
       summary: 获取已绑定博主的公开头像
       parameters:
+      - name: refresh
+        in: query
+        required: false
+        description: 主动重新读取公开资料及头像，跳过头像缓存
+        schema: {type: boolean, default: false}
       - name: account_id
         in: path
         required: true
@@ -747,7 +859,7 @@ paths:
       operationId: refreshRoomBinding
       tags:
       - creators
-      summary: refreshRoomBinding
+      summary: 查询未解析或手填的直播间，自动绑定成功后拒绝用户重查
       parameters:
       - name: account_id
         in: path
@@ -797,6 +909,49 @@ paths:
         '503':
           $ref: '#/components/responses/HTTP503'
   /accounts/{account_id}:
+    delete:
+      operationId: unlinkAccount
+      tags:
+      - creators
+      summary: 解除平台账号绑定，保留历史
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: 已停止对应监控并归档
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
     patch:
       operationId: updateAccount
       tags:
@@ -960,6 +1115,24 @@ paths:
           $ref: '#/components/responses/HTTP422'
         '429':
           $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /auth-sessions/verification:
+    get:
+      operationId: waitForVerification
+      tags: [auth]
+      summary: 等待可由本人接管的抖音只读操作，最多等待 20 秒
+      responses:
+        '200':
+          description: 未领取的验证任务，空闲时返回 null。使用原 handoff 流领取，cancel 取消。
+          content:
+            application/json:
+              schema:
+                anyOf:
+                - $ref: '#/components/schemas/AuthSession'
+                - type: 'null'
+        '401':
+          $ref: '#/components/responses/HTTP401'
         '503':
           $ref: '#/components/responses/HTTP503'
   /auth-sessions:
@@ -1132,8 +1305,17 @@ paths:
       summary: 仅读取当前本人操作区域，禁止缓存
       responses:
         '200':
-          description: 当前受限画面
+          description: 请求 Accept 为 text/event-stream 时订阅本人画面。frame 携带 HandoffFrame，valid 仅续期同一画面，hold 禁用输入，done 结束订阅并恢复扫码状态读取。禁止缓存、重放和自动重连。
           content:
+            text/event-stream:
+              schema: {type: string}
+              example: |
+                event: hold
+                data: null
+
+                event: done
+                data: null
+
             application/json:
               schema: {$ref: '#/components/schemas/HandoffFrame'}
         '204': {description: 当前无画面，撤图并重新检查扫码会话}
@@ -1191,6 +1373,37 @@ paths:
             Cache-Control:
               schema:
                 const: no-store
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+  /live-monitors:
+    get:
+      operationId: listLiveMonitors
+      tags:
+      - live
+      summary: listLiveMonitors
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveMonitorPage'
         '400':
           $ref: '#/components/responses/HTTP400'
         '401':
@@ -6778,12 +6991,14 @@ components:
           - type: string
           - type: 'null'
         platform_user_id: {type: [string, 'null'], readOnly: true}
+        platform_nickname: {type: [string, 'null'], maxLength: 120, readOnly: true, description: 绑定账号的公开昵称}
+        douyin_handle: {type: [string, 'null'], readOnly: true, description: 公开抖音号，仅用于展示与搜索}
         web_rid: {type: [string, 'null'], readOnly: true}
         room_binding_state:
           type: string
           enum: [UNRESOLVED, RESOLVING, VERIFIED, UNKNOWN, INVALID, CONFLICT]
           readOnly: true
-        room_id_source: {type: [string, 'null'], readOnly: true}
+        room_id_source: {type: [string, 'null'], readOnly: true, description: MANUAL 表示待核验的手填值}
         live_status:
           type: string
           enum: [LIVE, OFFLINE, UNKNOWN]
@@ -6835,6 +7050,20 @@ components:
       - profile_url
       - live_enabled
       - publication_enabled
+    AccountReplacement:
+      type: object
+      additionalProperties: false
+      required: [platform, profile_url]
+      properties:
+        platform: {type: string, enum: [bilibili, douyin]}
+        profile_url: {type: string, maxLength: 512}
+      oneOf:
+      - properties:
+          platform: {const: bilibili}
+          profile_url: {pattern: '^https://space[.]bilibili[.]com/[1-9][0-9]*/?$'}
+      - properties:
+          platform: {const: douyin}
+          profile_url: {pattern: '^https://www[.]douyin[.]com/user/[A-Za-z0-9_-]+/?$'}
     AccountPatch:
       type: object
       additionalProperties: false
@@ -6843,6 +7072,14 @@ components:
           type: boolean
         publication_enabled:
           type: boolean
+        manual_room_id:
+          type: string
+          pattern: '^[1-9][0-9]{0,31}$'
+          description: 单独提交未自动解析的 B站标准房间号或抖音长期 web_rid
+          example: '123456'
+      dependentSchemas:
+        manual_room_id:
+          maxProperties: 1
       required: []
       minProperties: 1
     Credential:
@@ -6909,11 +7146,28 @@ components:
       type: integer
       minimum: 1
       maximum: 512
+    HandoffControl:
+      type: object
+      additionalProperties: false
+      required: [kind, left, top, right, bottom]
+      properties:
+        kind: {type: string, enum: [slider, refresh, feedback]}
+        left: {type: number, minimum: 0, exclusiveMaximum: 320}
+        top: {type: number, minimum: 0, exclusiveMaximum: 96}
+        right: {type: number, exclusiveMinimum: 0, maximum: 320}
+        bottom: {type: number, exclusiveMinimum: 0, maximum: 96}
+      examples:
+        - {kind: slider, left: 15, top: 71, right: 73, bottom: 82}
     HandoffFrame:
       type: object
       additionalProperties: false
       required: [generation, sequence, expires_at, png]
       properties:
+        controls:
+          type: array
+          maxItems: 3
+          description: 320×96 归一化操作区域，右下边界不含。缺失或为空时禁用输入。
+          items: {$ref: '#/components/schemas/HandoffControl'}
         generation: {$ref: '#/components/schemas/HandoffGeneration'}
         sequence: {$ref: '#/components/schemas/HandoffSequence'}
         expires_at: {type: string, format: date-time}
@@ -6932,9 +7186,16 @@ components:
         generation: {$ref: '#/components/schemas/HandoffGeneration'}
         sequence: {$ref: '#/components/schemas/HandoffSequence'}
         phase: {type: string, enum: [down, move, up]}
-        x: {type: integer, minimum: 0, maximum: 319}
-        y: {type: integer, minimum: 0, maximum: 95}
+        precise: {type: boolean, description: 为真时按连续坐标映射，否则使用整数格子中心。}
+        x: {type: number, minimum: 0, exclusiveMaximum: 320}
+        y: {type: number, minimum: 0, exclusiveMaximum: 96}
+      if:
+        properties: {precise: {const: true}}
+        required: [precise]
+      else:
+        properties: {x: {type: integer}, y: {type: integer}}
       examples:
+        - {generation: '00000000000000000000000000000002', sequence: 1, phase: down, x: 34.25, y: 73.75, precise: true}
         - {generation: '00000000000000000000000000000001', sequence: 1, phase: down, x: 24, y: 48}
         - {generation: '00000000000000000000000000000001', sequence: 2, phase: move, x: 78, y: 48}
         - {generation: '00000000000000000000000000000001', sequence: 3, phase: up, x: 106, y: 48}
@@ -8724,6 +8985,41 @@ components:
       required:
       - items
       - next_cursor
+    LiveMonitorPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveMonitor'
+    LiveMonitor:
+      type: object
+      additionalProperties: false
+      required: [account_id, creator_id, name, platform, state, reason, checked_at, last_success_at, next_poll_at]
+      properties:
+        account_id: {type: string, format: uuid}
+        creator_id: {type: string, format: uuid}
+        name: {type: string}
+        platform: {type: string, enum: [bilibili, douyin]}
+        state: {type: string, enum: [LIVE, OFFLINE, UNKNOWN]}
+        reason:
+          anyOf:
+          - {type: string, enum: [PENDING, STALE, AUTH, BINDING, LIMITED, VERIFY, ERROR, PAUSED]}
+          - {type: 'null'}
+        checked_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        last_success_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
+        next_poll_at:
+          anyOf:
+          - {type: string, format: date-time}
+          - {type: 'null'}
     LiveSessionPage:
       type: object
       additionalProperties: false

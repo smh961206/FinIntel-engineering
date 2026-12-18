@@ -15,3 +15,9 @@
 在 backend 目录对 src/finintel/transcription/entity.py 和 tests/integration/test_entity_bridge.py 运行 `.venv/bin/ruff check`、`.venv/bin/ruff format --check`、`.venv/bin/mypy` 均退出 0。`.venv/bin/pytest -q tests/test_correction_inputs.py --tb=short` 退出 0，2 项校对回归通过。[临时 PG 测试](../../../backend/tests/integration/test_entity_bridge.py)覆盖错场次、错版本、错锚点、同名歧义、当前版本失效、并发补投和 PT-003 输入读取。统一命令与结果见[并行记录](../M1-parallel.md)。
 
 无新增迁移或公开 API。回退前停止样本注入，核对在途实体任务，回退 Worker 注册和调用方。保留已提交的版本关联与任务证据。
+
+## 2026-12-18 · 发布前人工改稿与归档
+
+[交接测试](../../../backend/tests/integration/test_entity_bridge.py)让真实离线任务处理器完成读取，在发布事务之前暂停。另一事务分别提交人工校对版本或归档原稿。恢复发布后，任务失败且没有新增实体关联，当前版本指针保持不变，旧样本也无法再次投递。校对与实体任务共用的 [版本检查](../../../backend/src/finintel/transcription/correction.py)要求原稿、已有校对文档都处于 active 状态。
+
+命令及退出码见[第十四轮联调](../M1-parallel.md)。仅覆盖临时库与合成样本的受控交错。无需迁移，回退前停用对应样本并核对在途任务。

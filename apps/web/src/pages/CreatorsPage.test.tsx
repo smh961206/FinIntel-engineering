@@ -99,8 +99,8 @@ it("直播平台和作品独立设置，房间标识只读", async () => {
   );
   window.history.replaceState({}, "", "/creators/" + creator.id);
   render(<App />);
-  expect(await screen.findByText(/暂无标识/)).toBeVisible();
-  expect(screen.getByText("暂未检查")).toBeVisible();
+  expect(await screen.findByText("未绑定")).toBeVisible();
+  expect(screen.queryByText("暂未检查")).toBeNull();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   const settings = within(screen.getByRole("group", { name: "抖音监控设置" }));
   const live = settings.getByRole("button", { name: "选为直播平台" });
@@ -111,7 +111,8 @@ it("直播平台和作品独立设置，房间标识只读", async () => {
     "true",
   );
   expect(screen.getAllByText("直播监控")).toHaveLength(1);
-  expect(within(screen.getByRole("article")).getByText("直播平台")).toBeVisible();
+  expect(screen.queryByText("直播平台")).toBeNull();
+  expect(screen.getByRole("article").parentElement).toHaveClass("items-start");
   const checkbox = screen.getByRole("checkbox", { name: "抖音作品监控" });
   await waitFor(() => expect(checkbox).toBeEnabled());
   await user.click(checkbox);
@@ -119,11 +120,14 @@ it("直播平台和作品独立设置，房间标识只读", async () => {
   expect(row.live_enabled).toBe(true);
 });
 
-it("按平台对齐监控状态和检查时间，点击对应账号定位到档案卡片", async () => {
+it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位到档案卡片", async () => {
   const second = {
     ...account,
     id: "00000000-0000-4000-8000-000000000032",
     platform: "bilibili",
+    external_id: "12345678",
+    platform_nickname: "财经小站",
+    profile_url: "https://space.bilibili.com/12345678",
     live_enabled: true,
     room_id: "55",
     room_binding_state: "VERIFIED",
@@ -134,7 +138,7 @@ it("按平台对齐监控状态和检查时间，点击对应账号定位到档�
     http.get(base, () =>
       HttpResponse.json({
         items: [{ ...creator, live_platform: "bilibili" }],
-        accounts: [account, second],
+        accounts: [{ ...account, douyin_handle: "sea.77" }, second],
         next_cursor: null,
       }),
     ),
@@ -142,14 +146,17 @@ it("按平台对齐监控状态和检查时间，点击对应账号定位到档�
   window.history.replaceState({}, "", "/creators");
   render(<App />);
   const record = within(await screen.findByRole("article", { name: "海风" }));
-  const bili = record.getByRole("link", { name: /B站/ });
-  const dy = record.getByRole("link", { name: /抖音/ });
+  const bili = record.getByRole("group", { name: /B站/ });
+  const dy = record.getByRole("group", { name: /抖音/ });
+  expect(bili).toHaveTextContent("UID · 12345678");
   expect(bili).toHaveTextContent("已选用");
-  expect(bili).toHaveTextContent("检查异常");
-  expect(bili).toHaveTextContent("2026/12/17 09:00:00");
+  expect(bili).not.toHaveTextContent("检查异常");
+  expect(bili).not.toHaveTextContent("2026/12/17 09:00:00");
+  expect(screen.queryByText(/最近检查|最近检测/)).toBeNull();
+  expect(dy).toHaveTextContent("抖音号 · sea.77");
   expect(dy).toHaveTextContent("未选用");
   expect(dy).not.toHaveTextContent("检查异常");
-  expect(dy).toHaveTextContent("暂未检查");
+  expect(dy).not.toHaveTextContent("暂未检查");
   for (const row of [bili, dy]) {
     expect(row.querySelectorAll('svg[viewBox="0 0 36 36"]')).toHaveLength(1);
     expect(row).toHaveTextContent("已开启");
@@ -157,11 +164,54 @@ it("按平台对齐监控状态和检查时间，点击对应账号定位到档�
   server.use(
     http.get(profile, () => HttpResponse.json({ ...creator, live_platform: "bilibili" })),
     http.get(profile + "/accounts", () =>
-      HttpResponse.json({ items: [account, second], next_cursor: null }),
+      HttpResponse.json({
+        items: [{ ...account, douyin_handle: "sea.77" }, second],
+        next_cursor: null,
+      }),
     ),
   );
-  await userEvent.setup().click(bili);
+  expect(bili).not.toHaveTextContent("财经小站");
+  for (const row of [bili, dy]) {
+    const links = within(row).getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", expect.stringMatching(/^\/creators\/[^/]+#account-/));
+  }
+  const user = userEvent.setup();
+  await user.type(screen.getByRole("textbox", { name: "搜索博主" }), "sea");
+  await user.click(screen.getByRole("button", { name: "已启用" }));
+  await user.click(within(bili).getByRole("link", { name: "查看B站账号设置" }));
   await waitFor(() => expect(document.getElementById("account-" + second.id)).toHaveFocus());
+  expect(screen.getByText("抖音号 · sea.77")).toBeVisible();
+  expect(screen.getByText("UID · 12345678")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "查看直播监控" })).toBeNull();
+  for (const name of ["B站", "抖音"]) {
+    const logo = screen.getByRole("img", { name });
+    expect(logo).toHaveAttribute("title", name);
+    expect(logo.closest("h3")).not.toHaveTextContent(name);
+    expect(logo.closest("h3")?.nextElementSibling).toHaveTextContent(
+      name === "B站" ? "UID · 12345678" : "抖音号 · sea.77",
+    );
+  }
+  const tip = screen.getByRole("button", { name: "监控设置说明" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  await user.hover(tip);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(
+    "作品监控可按平台分别开启，直播监控只能选择一个平台。",
+  );
+  await user.unhover(tip);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  await user.click(tip);
+  expect(screen.getByRole("tooltip")).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(screen.queryByRole("button", { name: "刷新博主详情" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("link", { name: "返回博主管理" }));
+  const search = await screen.findByRole("textbox", { name: "搜索博主" });
+  expect(search).toHaveValue("sea");
+  expect(screen.getByRole("button", { name: "已启用" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(search);
+  await user.keyboard("{Escape}");
+  expect(search).toHaveValue("");
 });
 
 it("未开启监控时仍可查看已绑定平台", async () => {
@@ -176,7 +226,7 @@ it("未开启监控时仍可查看已绑定平台", async () => {
   );
   window.history.replaceState({}, "", "/creators");
   render(<App />);
-  const row = await screen.findByRole("link", { name: /抖音/ });
+  const row = await screen.findByRole("group", { name: /抖音/ });
   expect(within(row).getAllByText("未开启")).toHaveLength(2);
   expect(row).toHaveTextContent(account.external_id);
 });
@@ -227,21 +277,33 @@ it("授权通道仅提交主页，绑定后按账号版本刷新房间", async (
   render(<App />);
   await user.selectOptions(await screen.findByRole("combobox", { name: "平台" }), "douyin");
   const input = screen.getByLabelText("博主主页地址");
+  expect(screen.queryByText("平台")).toBeNull();
+  expect(screen.queryByText("博主主页地址")).toBeNull();
+  const guidance =
+    "绑定后，系统会自动监控新作品并解析直播间。直播监控可在对应平台的账号卡片上开启。";
+  expect(input).toHaveAccessibleDescription(guidance);
   await user.type(input, "https://live.douyin.com/222");
+  expect(input).toHaveAccessibleDescription(/直播间链接不可用/);
   const submit = screen.getByRole("button", { name: "核验并绑定" });
   expect(submit).toBeDisabled();
   await user.clear(input);
   await user.type(input, account.profile_url);
   await user.click(submit);
+  const remaining = within(await screen.findByRole("group", { name: "添加平台账号" }));
+  await remaining.findByRole("img", { name: "B站" });
+  expect(remaining.queryByRole("combobox")).toBeNull();
+  expect(remaining.getByText(guidance)).toBeVisible();
+  expect(remaining.queryByText("绑定后自动解析直播间。")).toBeNull();
+  expect(remaining.getByLabelText("博主主页地址")).toHaveValue("");
   await user.click(await screen.findByRole("button", { name: "重新解析直播间" }));
-  expect(await screen.findByText(/已绑定 222/)).toBeVisible();
+  expect(await screen.findByText("222")).toBeVisible();
 });
 
 it.each([
   ["LIVE", "直播中"],
   ["OFFLINE", "未开播"],
   ["UNKNOWN", "未知"],
-] as const)("长期地址已绑定，单独显示上次检查结果 %s", async (status, label) => {
+] as const)("长期地址已绑定，不展示历史开播结果 %s", async (status, label) => {
   const row: Account = {
     ...account,
     web_rid: "222",
@@ -256,10 +318,11 @@ it.each([
   );
   window.history.replaceState({}, "", "/creators/" + creator.id);
   render(<App />);
-  expect(await screen.findByText(/已绑定 222/)).toBeVisible();
-  expect(screen.getByText("上次检查时" + label)).toBeVisible();
-  expect(screen.getByText(/08:05:10（北京时间）/)).toBeVisible();
-  if (status === "UNKNOWN") expect(screen.getByText(/NETWORK_UNKNOWN/)).toBeVisible();
+  expect(await screen.findByText("222")).toBeVisible();
+  expect(screen.queryByText("上次检查时" + label)).toBeNull();
+  expect(screen.queryByText(/开播状态|最近检测|最近检查/)).toBeNull();
+  expect(document.querySelector("article time")).toBeNull();
+  expect(screen.queryByText(/NETWORK_UNKNOWN/)).toBeNull();
 });
 
 it("离线预览可展开绑定入口，模拟授权不能提交真实主页", async () => {
@@ -328,7 +391,7 @@ it("按账号 ID 搜索、筛选未绑定档案并一键重置", async () => {
     http.get(base, () =>
       HttpResponse.json({
         items: [creator, inactive],
-        accounts: [account],
+        accounts: [{ ...account, douyin_handle: "sea.77", platform_nickname: "投资日记" }],
         next_cursor: null,
       }),
     ),
@@ -336,6 +399,13 @@ it("按账号 ID 搜索、筛选未绑定档案并一键重置", async () => {
   window.history.replaceState({}, "", "/creators");
   render(<App />);
   const input = await screen.findByRole("textbox", { name: "搜索博主" });
+  await user.type(input, "投资日记");
+  expect(screen.getByRole("article", { name: "海风" })).not.toHaveTextContent("投资日记");
+  await user.clear(input);
+  await user.type(input, "SEA.77");
+  expect(await screen.findByRole("link", { name: /海风/ })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /山林/ })).not.toBeInTheDocument();
+  await user.clear(input);
   await user.type(input, "SEC-TEST");
   expect(await screen.findByRole("link", { name: /海风/ })).toBeVisible();
   expect(screen.queryByRole("link", { name: /山林/ })).not.toBeInTheDocument();
@@ -365,6 +435,8 @@ it("编辑可用 Escape 放弃，停用必须确认，取消不写入", async ()
   expect(screen.getByRole("button", { name: "保存名称" })).toBeDisabled();
   await user.keyboard("草稿{Escape}");
   expect(screen.getByRole("heading", { name: "海风" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "停用博主" })).toHaveTextContent(/^停用$/);
+  expect(screen.getByRole("button", { name: "删除博主" })).toHaveTextContent(/^删除$/);
   await user.click(screen.getByRole("button", { name: "停用博主" }));
   expect(screen.getByRole("button", { name: "确认停用" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "取消" }));
@@ -407,4 +479,268 @@ it("博主头像优先 B站，图片加载失败切到抖音，均不可用时�
   failImage();
   expect(img()).toBeNull();
   expect(within(row).getByText("海")).toBeVisible();
+});
+
+it.each(["bilibili", "douyin"] as const)("%s 手填保留至自动查询成功，并锁定", async (kind) => {
+  const user = userEvent.setup();
+  const bili = kind === "bilibili";
+  let row: Account = { ...account, platform: kind };
+  const link = bili ? "https://live.bilibili.com/" : "https://live.douyin.com/";
+  const field = bili ? "room_id" : "web_rid";
+  const path = "*/api/v1/accounts/" + row.id;
+  let count = 0;
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [row], next_cursor: null })),
+    http.patch(path, async ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe('"account-revision-3"');
+      expect(await request.json()).toEqual({ manual_room_id: "789" });
+      row = {
+        ...row,
+        [field]: "789",
+        room_id_source: "MANUAL",
+        revision: 4,
+        room_binding_revision: 4,
+      };
+      return HttpResponse.json(row);
+    }),
+    http.post(path + "/room-binding/refresh", ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe(
+        '"account-revision-' + String(row.revision) + '"',
+      );
+      count++;
+      row = { ...row, revision: 4 + count, room_binding_revision: 4 + count };
+      if (count === 1) row = { ...row, room_error_code: "NETWORK_UNKNOWN" };
+      else
+        row = {
+          ...row,
+          [field]: "456",
+          room_binding_state: "VERIFIED",
+          room_id_source: bili ? "BILIBILI_PROFILE_API" : "DOUYIN_PROFILE",
+          room_error_code: null,
+        };
+      return HttpResponse.json(row);
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  const roomName = bili ? "标准直播间" : "长期直播间";
+  const empty = within(await screen.findByRole("group", { name: roomName }));
+  expect(empty.getByText(roomName)).toBeVisible();
+  const pencil = empty.getByRole("button", { name: "手动添加直播间" });
+  const refresh = empty.getByRole("button", { name: "重新解析直播间" });
+  expect(empty.getByText("未绑定").querySelector("svg")).toBeVisible();
+  expect(empty.getByText("未绑定").nextElementSibling).toBe(empty.getByText("—"));
+  expect(pencil.nextElementSibling).toBe(refresh);
+  expect(pencil.textContent).toBe("");
+  expect(refresh.textContent).toBe("");
+  await user.click(pencil);
+  const input = screen.getByLabelText("直播间号或链接");
+  const submit = screen.getByRole("button", { name: "保存直播间" });
+  await user.type(input, bili ? "https://live.douyin.com/789" : "https://live.bilibili.com/789");
+  expect(submit).toBeDisabled();
+  await user.clear(input);
+  await user.type(input, link + "789?share=1");
+  await user.click(submit);
+  expect(await screen.findByText("789")).toBeVisible();
+  expect(screen.queryByRole("link", { name: "789" })).toBeNull();
+  const pending = screen.getByText("待核验");
+  expect(screen.getByText(roomName)).toBeVisible();
+  expect(pending).toBeVisible();
+  expect(pending.nextElementSibling).toBe(screen.getByText("789"));
+  expect(pending.querySelector("svg")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "待核验" })).toBeNull();
+  const edit = screen.getByRole("button", { name: "修改直播间" });
+  expect(edit.nextElementSibling).toBe(screen.getByRole("button", { name: "重新核验直播间" }));
+  expect(screen.queryByRole("button", { name: "复制直播间号" })).toBeNull();
+  expect(edit.nextElementSibling).toHaveAttribute("title", "重新核验直播间");
+  await user.click(edit);
+  expect(screen.getByLabelText("直播间号或链接")).toHaveValue("789");
+  await user.click(screen.getByRole("button", { name: "取消" }));
+  await user.click(screen.getByRole("button", { name: "重新核验直播间" }));
+  await screen.findByText(/暂时无法读取.*核验信息/);
+  expect(screen.queryByText(/NETWORK_UNKNOWN/)).toBeNull();
+  expect(screen.getByText("789")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "重新核验直播间" }));
+  expect(await screen.findByText("456")).toBeVisible();
+  expect(screen.queryByText(/待核验|核验中/)).toBeNull();
+  const verified = screen.getByText("已绑定");
+  expect(screen.getByText(roomName)).toBeVisible();
+  expect(verified).toBeVisible();
+  expect(verified.querySelector("svg")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "已绑定" })).toBeNull();
+  expect(screen.getByRole("button", { name: "复制直播间号" })).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: /核验直播间|修改直播间|手动添加直播间|重新解析直播间/ }),
+  ).toBeNull();
+});
+
+it("抖音卡片仅保留公开抖音号和房间号复制，不展示头像、昵称、UID 或外链", async () => {
+  const user = userEvent.setup();
+  const row: Account = {
+    ...account,
+    platform_nickname: "旧昵称",
+    douyin_handle: "sea.77",
+    web_rid: "333",
+    room_binding_state: "VERIFIED",
+  };
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () =>
+      HttpResponse.json({
+        ...credentialPageFixture,
+        items: credentialPageFixture.items.map((c) => ({ ...c, state: "valid", reusable: true })),
+      }),
+    ),
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [row], next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  const card = within(await screen.findByRole("article"));
+  expect(card.queryByRole("link")).toBeNull();
+  expect(card.queryByText(/旧昵称|UID|sec-test|刷新平台资料|更多账号信息/)).toBeNull();
+  expect(document.querySelector("article img")).toBeNull();
+  expect(card.getByText("333")).toBeVisible();
+  await user.click(card.getByRole("button", { name: "复制抖音号" }));
+  expect(await navigator.clipboard.readText()).toBe("sea.77");
+  await user.click(card.getByRole("button", { name: "复制直播间号" }));
+  expect(await navigator.clipboard.readText()).toBe("333");
+});
+
+it("删除前可取消，解绑后保留档案，归档博主后回到列表", async () => {
+  const user = userEvent.setup();
+  let items = [account];
+  let deleted = false;
+  server.use(
+    http.get(base, () => HttpResponse.json({ items: [], accounts: [], next_cursor: null })),
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items, next_cursor: null })),
+    http.delete("*/api/v1/accounts/" + account.id, ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe('"account-revision-3"');
+      expect(request.headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
+      items = [];
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.delete(profile, ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe('"creator-revision-0"');
+      deleted = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  const click = async (name: string) => user.click(await screen.findByRole("button", { name }));
+  await click("删除抖音账号");
+  await click("取消");
+  expect(items).toHaveLength(1);
+  await click("删除抖音账号");
+  await click("确认删除");
+  expect(await screen.findByText("尚未绑定平台账号")).toBeVisible();
+  expect(deleted).toBe(false);
+  await click("删除博主");
+  await click("确认删除");
+  await waitFor(() => expect(window.location.pathname).toBe("/creators"));
+  expect(deleted).toBe(true);
+});
+
+it("换绑校验平台与原主页，失败保留输入，重试使用同一幂等键", async () => {
+  const user = userEvent.setup();
+  const keys: (string | null)[] = [];
+  let row = account;
+  const url = "https://www.douyin.com/user/sec-other";
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () =>
+      HttpResponse.json({
+        ...credentialPageFixture,
+        items: credentialPageFixture.items.map((c) => ({ ...c, state: "valid", reusable: true })),
+      }),
+    ),
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [row], next_cursor: null })),
+    http.post(profile + "/accounts/" + account.id + "/replace", async ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe('"account-revision-3"');
+      expect(await request.json()).toEqual({ platform: "douyin", profile_url: url });
+      keys.push(request.headers.get("Idempotency-Key"));
+      if (keys.length === 1) return HttpResponse.error();
+      row = {
+        ...account,
+        id: creator.id,
+        profile_url: url,
+        douyin_handle: "new77",
+        publication_enabled: false,
+      };
+      return HttpResponse.json(row);
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  const edit = await screen.findByRole("button", { name: "更换抖音账号" });
+  await waitFor(() => expect(edit).toBeEnabled());
+  await user.click(edit);
+  const input = await screen.findByRole("textbox", { name: /新抖音主页/ });
+  const save = screen.getByRole("button", { name: "核验并更换" });
+  for (const value of ["https://space.bilibili.com/123", account.profile_url]) {
+    fireEvent.change(input, { target: { value } });
+    expect(save).toBeDisabled();
+  }
+  fireEvent.change(input, { target: { value: url } });
+  await user.click(save);
+  await screen.findByRole("alert");
+  expect(input).toHaveValue(url);
+  await user.click(save);
+  expect(await screen.findByText(/new77/)).toBeVisible();
+  expect(keys[0]).toBeTruthy();
+  expect(keys).toEqual([keys[0], keys[0]]);
+});
+
+it.each([
+  ["NETWORK_UNKNOWN", "暂时无法读取B站核验信息，请稍后重试。"],
+  ["ROOM_UNKNOWN", "未获取到可核验的直播间号，可点击铅笔手动填写。"],
+  ["WAITING_AUTH", "请先检查B站授权，再核验直播间。"],
+])("B站直播间核验提示区分 %s", async (code, message) => {
+  const row: Account = {
+    ...account,
+    platform: "bilibili",
+    external_id: "123",
+    profile_url: "https://space.bilibili.com/123",
+    platform_user_id: null,
+    room_binding_state: "UNKNOWN",
+    room_error_code: code,
+  };
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth" }],
+      }),
+    ),
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [row], next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  expect(await screen.findByText(message)).toBeVisible();
+  if (code === "ROOM_UNKNOWN")
+    expect(screen.getByRole("button", { name: "手动添加直播间" })).toBeEnabled();
+  expect(screen.queryByText(new RegExp(code))).toBeNull();
+  expect(screen.queryByText("未开播")).toBeNull();
 });

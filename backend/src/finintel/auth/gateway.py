@@ -1,7 +1,9 @@
 """仅处理平台登录及只读核验的私有单跳出口。"""
 
 import asyncio
+import base64
 import json
+import logging
 import os
 import socket
 from pathlib import Path
@@ -10,8 +12,27 @@ from urllib.parse import urlsplit
 import h11
 from pydantic import BaseModel, ConfigDict, Field
 
-from finintel.auth.egress import ASSETS, Resolver, allowed, avatar_url, challenge_read, pinned_tls
+from finintel.auth.challenge_images import ImagePermissions, digest, image_candidate
+from finintel.auth.egress import (
+    ASSETS,
+    Resolver,
+    allowed,
+    avatar_url,
+    challenge_read,
+    challenge_submit,
+    pinned_tls,
+)
 from finintel.auth.platform_credentials import Platform
+from finintel.auth.scan_network import serve_scan
+from finintel.auth.verification_followup import (
+    CREDENTIAL_HEADERS,
+    CSRF_HEADER,
+    FORM,
+    HOME_SCRIPT,
+    ORIGIN,
+    PAGE_SCRIPTS,
+    followup,
+)
 
 SOCKET = Path("/run/finintel-auth/egress.sock")
 LIMIT = 6 * 1024 * 1024
@@ -50,6 +71,8 @@ RESPONSE_HEADERS = frozenset(
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
     platform: Platform
+    submission: str | None = Field(default=None, min_length=4, max_length=21848, repr=False)
+    scope: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$", repr=False)
     url: str = Field(max_length=8192, repr=False)
     headers: dict[str, str] = Field(default_factory=dict, repr=False)
 
@@ -78,17 +101,26 @@ async def resolve(host: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(str(item[4][0]) for item in results))
 
 
-def request_bytes(req: Request, connection: h11.Connection) -> bytes:
+def request_bytes(req: Request, connection: h11.Connection, *, image: bool = False) -> bytes:
     avatar = avatar_url(req.platform, req.url)
-    challenge = challenge_read(req.platform, req.url)
-    if challenge and req.headers.get("origin") != "https://www.douyin.com":
+    submit = challenge_submit(req.platform, req.url)
+    extra = followup(req.platform, req.url)
+    challenge = submit or challenge_read(req.platform, req.url) or extra is not None
+    if extra == FORM and any(name.lower() in CREDENTIAL_HEADERS for name in req.headers):
         raise ValueError
-    if not avatar and not challenge and not permitted(req.platform, req.url):
+    if (submit or extra == FORM) != (req.submission is not None):
+        raise ValueError
+    if image and (not req.scope or not image_candidate(req.platform, req.url)):
+        raise ValueError
+    default_origin = ORIGIN if extra in PAGE_SCRIPTS else ""
+    if challenge and (not req.scope or req.headers.get("origin", default_origin) != ORIGIN):
+        raise ValueError
+    if not image and not avatar and not challenge and not permitted(req.platform, req.url):
         raise ValueError
     url = urlsplit(req.url)
     headers = {"host": url.netloc, "connection": "close", "accept-encoding": "identity"}
     for key in ("accept", "user-agent", "accept-language", "origin", "referer", "cookie"):
-        if avatar:
+        if avatar or image:
             break
         value = req.headers.get(key)
         if not value or (key == "cookie" and (challenge or url.netloc in ASSETS[req.platform])):
@@ -99,21 +131,133 @@ def request_bytes(req: Request, connection: h11.Connection) -> bytes:
             value = "https://" + urlsplit(value).netloc + ("/" if key == "referer" else "")
         headers[key] = value
     target = url.path + ("?" + url.query if url.query else "")
-    data = connection.send(h11.Request(method="GET", target=target, headers=list(headers.items())))
+    payload = b""
+    if req.submission:
+        payload = base64.b64decode(req.submission, validate=True)
+        mime = req.headers.get("content-type", "")
+        if len(payload) > 16384 or mime.lower().split(";")[0] not in {
+            "application/json",
+            "text/plain",
+            "application/x-www-form-urlencoded",
+        }:
+            raise ValueError
+        if extra == FORM:
+            if mime.lower().split(";")[0].strip() != "application/x-www-form-urlencoded":
+                raise ValueError
+            csrf = req.headers.get(CSRF_HEADER)
+            if csrf is None or len(csrf) > 1024 or (csrf and not csrf.isprintable()):
+                raise ValueError
+            headers[CSRF_HEADER] = csrf
+        headers["content-type"] = mime
+        headers["content-length"] = str(len(payload))
+    data = connection.send(
+        h11.Request(
+            method="POST" if req.submission else "GET", target=target, headers=list(headers.items())
+        )
+    )
+    if payload:
+        data += connection.send(h11.Data(data=payload))
     connection.send(h11.EndOfMessage())
     if not data:
         raise ValueError
     return data
 
 
-async def fetch(req: Request, resolver: Resolver) -> tuple[dict[str, str], bytes]:
+async def check_form_origin(req: Request, resolver: Resolver) -> None:
+    """浏览器拦截层只交付 POST，先向原站核实相同路径的跨域许可。"""
+    if followup(req.platform, req.url) != FORM:
+        raise ValueError
+    url = urlsplit(req.url)
+    target = url.path + ("?" + url.query if url.query else "")
     conn = h11.Connection(h11.CLIENT, max_incomplete_event_size=32768)
-    raw = request_bytes(req, conn)
+    request = h11.Request(
+        method="OPTIONS",
+        target=target,
+        headers=[
+            ("host", url.netloc),
+            ("origin", ORIGIN),
+            ("connection", "close"),
+            ("access-control-request-method", "POST"),
+            ("access-control-request-headers", CSRF_HEADER),
+        ],
+    )
+    async with pinned_tls(req.platform, req.url, resolver) as (reader, writer):
+        writer.write(conn.send(request) + conn.send(h11.EndOfMessage()))
+        await writer.drain()
+        while True:
+            event = conn.next_event()
+            if event is h11.NEED_DATA:
+                conn.receive_data(await reader.read(32768))
+                continue
+            if isinstance(event, h11.InformationalResponse) and event.status_code != 101:
+                continue
+            if not isinstance(event, h11.Response):
+                logging.getLogger(__name__).warning("douyin_exchange preflight=invalid_response")
+                raise OSError("未取得跨域许可")
+            logging.getLogger(__name__).warning(
+                "douyin_exchange preflight=http_%d", event.status_code
+            )
+            if not 200 <= event.status_code < 300:
+                raise OSError("未取得跨域许可")
+            origins = [v for k, v in event.headers if k == b"access-control-allow-origin"]
+            names = {
+                item.strip().lower()
+                for k, v in event.headers
+                if k == b"access-control-allow-headers"
+                for item in v.split(b",")
+            }
+            # 仅用于固定的无凭据表单。保留响应原值，由 Chromium 再做 CORS 检查。
+            if origins not in ([ORIGIN.encode()], [b"*"]):
+                kind = "missing" if not origins else "mismatch"
+                logging.getLogger(__name__).warning("douyin_exchange preflight=origin_%s", kind)
+                raise OSError("跨域来源不符")
+            if CSRF_HEADER.encode() not in names and b"*" not in names:
+                kind = "missing" if not names else "mismatch"
+                logging.getLogger(__name__).warning("douyin_exchange preflight=header_%s", kind)
+                raise OSError("跨域请求头不符")
+            return
+
+
+async def fetch(
+    req: Request, resolver: Resolver, images: ImagePermissions | None = None
+) -> tuple[dict[str, str], bytes]:
+    conn = h11.Connection(h11.CLIENT, max_incomplete_event_size=32768)
+    image = bool(req.scope and image_candidate(req.platform, req.url))
+    if image and (not images or not req.scope or not images.take(req.scope, req.url)):
+        raise ValueError
+    try:
+        raw = request_bytes(req, conn, image=image)
+    except (ValueError, h11.ProtocolError):
+        if req.submission:
+            logging.getLogger(__name__).warning("douyin_exchange rejected=request_format")
+        raise
     avatar = avatar_url(req.platform, req.url)
-    challenge = challenge_read(req.platform, req.url)
+    submit = challenge_submit(req.platform, req.url)
+    extra = followup(req.platform, req.url)
+    challenge = submit or challenge_read(req.platform, req.url) or extra is not None
+    grant = None
+    if extra:
+        permission = digest(req.url).hex() if extra == HOME_SCRIPT else extra
+        if images and req.scope:
+            grant = images.take_followup(req.scope, permission, url=req.url)
+        if not grant:
+            logging.getLogger(__name__).warning("douyin_exchange rejected=followup_grant")
+            raise ValueError
+        if extra == FORM:
+            try:
+                await check_form_origin(req, resolver)
+            except (OSError, h11.ProtocolError, asyncio.CancelledError) as exc:
+                logging.getLogger(__name__).warning(
+                    "douyin_exchange rejected=preflight failure=%s", type(exc).__name__
+                )
+                raise
+            logging.getLogger(__name__).warning("douyin_exchange stage=preflight_accepted")
+    if submit and (not images or not req.scope or not images.consume_delivery(req.scope)):
+        logging.getLogger(__name__).warning("douyin_exchange rejected=image_grant")
+        raise ValueError
     headers: dict[str, str] = {}
     body = bytearray()
-    async with pinned_tls(req.platform, req.url, resolver) as (reader, writer):
+    async with pinned_tls(req.platform, req.url, resolver, image=image) as (reader, writer):
         writer.write(raw)
         await writer.drain()
         while True:
@@ -122,29 +266,88 @@ async def fetch(req: Request, resolver: Resolver) -> tuple[dict[str, str], bytes
                 conn.receive_data(await reader.read(65536))
             elif isinstance(event, h11.Response):
                 if event.status_code != 200:
+                    if submit or extra:
+                        logging.getLogger(__name__).warning(
+                            "douyin_exchange rejected=http_%d", event.status_code
+                        )
                     raise OSError("平台未返回成功响应")
                 for key, value in event.headers:
                     name = key.decode("ascii")
                     if name == "content-encoding" and value != b"identity":
+                        if submit:
+                            logging.getLogger(__name__).warning("douyin_exchange rejected=encoding")
                         raise OSError("不支持该响应编码")
+                    if image and name not in {"content-type", "access-control-allow-origin"}:
+                        continue
                     if avatar and name != "content-type":
                         continue
                     if name not in RESPONSE_HEADERS:
                         continue
+                    if name == "set-cookie" and submit:
+                        logging.getLogger(__name__).warning("douyin_exchange stage=cookie_filtered")
                     if name == "set-cookie" and (
                         challenge or urlsplit(req.url).netloc in ASSETS[req.platform]
                     ):
                         continue
                     if name in headers and name != "set-cookie":
+                        if submit:
+                            logging.getLogger(__name__).warning(
+                                "douyin_exchange rejected=duplicate_header"
+                            )
                         raise OSError("响应头重复")
                     headers[name] = (
                         headers[name] + "\n" if name in headers else ""
                     ) + value.decode("latin1")
             elif isinstance(event, h11.Data):
-                if len(body) + len(event.data) > (2 * 1024 * 1024 if avatar else LIMIT):
+                if len(body) + len(event.data) > (2 * 1024 * 1024 if avatar or image else LIMIT):
                     raise OSError("响应过大")
                 body.extend(event.data)
             elif isinstance(event, h11.EndOfMessage):
+                if image:
+                    if headers.get("content-type", "").split(";")[0].strip().lower() not in {
+                        "image/jpeg",
+                        "image/png",
+                        "image/webp",
+                        "image/avif",
+                    }:
+                        raise OSError("图片类型不符")
+                    headers["x-content-type-options"] = "nosniff"
+                if image and images and req.scope:
+                    images.mark_delivery(req.scope)
+                if extra:
+                    if (extra not in PAGE_SCRIPTS or "origin" in req.headers) and headers.get(
+                        "access-control-allow-origin"
+                    ) not in {ORIGIN, "*"}:
+                        logging.getLogger(__name__).warning(
+                            "douyin_exchange rejected=followup_origin"
+                        )
+                        raise OSError("跨域响应不符")
+                    if extra != FORM and headers.get("content-type", "").split(";")[
+                        0
+                    ].strip().lower() not in {
+                        "application/javascript",
+                        "text/javascript",
+                        "application/x-javascript",
+                    }:
+                        raise OSError("脚本类型不符")
+                    if (
+                        not images
+                        or not req.scope
+                        or not grant
+                        or not images.is_current(req.scope, grant)
+                    ):
+                        raise OSError("验证会话已更新或过期")
+                    if extra == FORM:
+                        linked = images.grant_home_script(req.scope, bytes(body))
+                        logging.getLogger(__name__).warning(
+                            "douyin_exchange home_reference=%d", linked
+                        )
+                    elif extra == HOME_SCRIPT:
+                        grant.passport_files = set()
+                if submit and images and req.scope:
+                    images.finish_submission(req.scope, bytes(body))
+                if challenge_read(req.platform, req.url) and images and req.scope:
+                    images.replace(req.scope, bytes(body))
                 return headers, bytes(body)
             else:
                 raise OSError("响应协议不符")
@@ -152,6 +355,7 @@ async def fetch(req: Request, resolver: Resolver) -> tuple[dict[str, str], bytes
 
 async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Server:
     slots = asyncio.Semaphore(12)
+    images = ImagePermissions()
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -161,8 +365,19 @@ async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Se
                     writer.write(b"ready\n")
                 else:
                     req = Request.model_validate_json(line)
-                    headers, body = await fetch(req, resolver)
+                    try:
+                        headers, body = await fetch(req, resolver, images)
+                    except (ValueError, OSError, h11.ProtocolError, asyncio.CancelledError) as exc:
+                        if req.submission:
+                            logging.getLogger(__name__).warning(
+                                "douyin_exchange failed=%s", type(exc).__name__
+                            )
+                        raise
                     writer.write(json.dumps([headers, len(body)]).encode() + b"\n" + body)
+                    if req.submission:
+                        logging.getLogger(__name__).warning(
+                            "douyin_exchange stage=response_complete"
+                        )
                 await writer.drain()
         except (ValueError, OSError, h11.ProtocolError, asyncio.IncompleteReadError):
             pass
@@ -179,7 +394,10 @@ async def exchange(req: Request, path: Path = SOCKET) -> tuple[dict[str, str], b
     async with asyncio.timeout(11):
         reader, writer = await asyncio.open_unix_connection(path)
         try:
-            writer.write(req.model_dump_json().encode() + b"\n")
+            line = req.model_dump_json().encode() + b"\n"
+            if len(line) > 32768:
+                raise OSError("出口请求过大")
+            writer.write(line)
             await writer.drain()
             headers, size = json.loads(await reader.readline())
             if not isinstance(headers, dict) or type(size) is not int or not 0 <= size <= LIMIT:
@@ -192,7 +410,7 @@ async def exchange(req: Request, path: Path = SOCKET) -> tuple[dict[str, str], b
 async def main() -> None:
     if os.getuid() != 10001 or SOCKET.parent.stat().st_mode & 0o077:
         raise RuntimeError("出口目录权限不符")
-    async with await serve() as server:
+    async with await serve_scan(SOCKET.with_name("scan.sock"), resolve), await serve() as server:
         await server.serve_forever()
 
 

@@ -26,10 +26,14 @@ async def probe(browser: Browser, case: str) -> str:
         if route.url == LOGIN:
             loads += 1
             html = {
+                "alt_label": QR_HTML.replace("aria-label", "alt"),
                 "login_button": QR_HTML.replace(
                     'addEventListener("DOMContentLoaded", refresh);',
                     "",
-                ).replace("<body>", '<body><button onclick="refresh()">登录</button>'),
+                ).replace(
+                    "<body>",
+                    '<body><span hidden>登录</span><button onclick="refresh()">登录</button>',
+                ),
                 "login_challenge": '<button onclick="this.remove()">登录</button><p>请拖动滑块</p>',
                 "frame_attached": "<iframe hidden></iframe>",
                 "child_ok": '<iframe src="/user/test"></iframe>',
@@ -260,6 +264,7 @@ async def main() -> int:
             if sys.argv[1:]:
                 return 0 if await probe(browser, "live") == "matched" else 2
             for case, expected in {
+                "alt_label": "matched",
                 "login_button": "matched",
                 "login_challenge": "challenge",
                 "blocked_removed": "matched",

@@ -6,7 +6,15 @@ export function cn(...inputs: ClassValue[]): string {
 }
 
 export function newIdempotencyKey(): string {
-  return crypto.randomUUID();
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  // 局域网 HTTP 下浏览器仍提供 getRandomValues。
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  return Array.from(
+    bytes,
+    (byte, i) => ([4, 6, 8, 10].includes(i) ? "-" : "") + byte.toString(16).padStart(2, "0"),
+  ).join("");
 }
 
 export function compareDecimalStrings(left: string, right: string): number {

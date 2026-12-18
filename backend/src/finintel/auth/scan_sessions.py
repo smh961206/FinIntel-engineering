@@ -18,6 +18,7 @@ from finintel.auth.scan_failure import ScanBlocked, ScanFailure, public_failure
 from finintel.db.models import AuthSession
 from finintel.db.session import Database
 
+PAGE_IDLE_SECONDS = 15
 ACTIVE = ("pending", "scanned")
 
 
@@ -51,6 +52,7 @@ class ScanSessions:
         self._sessions = sessions
         self._adapter = adapter
         self._manual: dict[UUID, ManualSession] = {}
+        self._watchdogs: dict[UUID, asyncio.Timeout] = {}
         self._images: dict[UUID, bytes] = {}
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
 
@@ -141,6 +143,9 @@ class ScanSessions:
         manual = self._manual.get(scan.id)
         if manual:
             manual.authorize(binding)
+            watchdog = self._watchdogs.get(scan.id)
+            if watchdog and not watchdog.expired():
+                watchdog.reschedule(asyncio.get_running_loop().time() + PAGE_IDLE_SECONDS)
         return manual
 
     async def _transition(self, scan: Scan, state: str, error: str | None = None) -> bool:
@@ -224,9 +229,14 @@ class ScanSessions:
         stage = "SCAN_PAGE"
         try:
             async with asyncio.timeout((scan.expires_at - datetime.now(UTC)).total_seconds()):
-                state = await self._adapter.scan(
-                    scan.platform, ScanOutput(publish, self._manual.get(scan.id))
-                )
+                manual = self._manual.get(scan.id)
+                async with asyncio.timeout(PAGE_IDLE_SECONDS if manual else None) as watchdog:
+                    if manual:
+                        self._watchdogs[scan.id] = watchdog
+                    try:
+                        state = await self._adapter.scan(scan.platform, ScanOutput(publish, manual))
+                    finally:
+                        self._watchdogs.pop(scan.id, None)
                 self._images.pop(scan.id, None)
                 if not await self._transition(scan, "scanned"):
                     return

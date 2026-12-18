@@ -20,3 +20,11 @@
 在 backend 下，对 src/finintel/recording/{bili,monitor,preflight}.py 和 tests/test_recording_preflight.py 执行 `.venv/bin/ruff check`、`.venv/bin/ruff format --check`、`.venv/bin/mypy`。首次类型检查发现测试未收窄模拟调用参数，补充非空断言后均退出 0。`.venv/bin/pytest -q tests/test_recording_{bili,candidates,preflight}.py --tb=short` 退出 0，48 项通过。临时 PG17 及启动联调见[并行记录](../M1-parallel.md)。
 
 无迁移和公开接口。回退前停止新增合成启动请求，等待在途运行结束，同步回退调用入口、快照字段、复核模块与对应测试。不得绕过检查启用平台录制。
+
+## 2026-12-18 · 最后一次授权查询期间的录制接管
+
+最终数据库复核移至最后一次异步授权查询之后。录制租约和运行行使用 PostgreSQL `FOR SHARE ... SKIP LOCKED`，接管事务占用写锁时直接拒绝本次启动。短查询返回后同步核验进程内授权租约和两份候选期限。不会跨外部请求或进程启动持有数据库行锁。复核返回后到实际启动之间仍有竞态窗口，未验证跨主机运行。
+
+[临时库测试](../../../backend/tests/integration/test_bili_start.py)在单连接池中暂停末次授权读取，另一协程使录制租约失效或完成旧代模拟对账后领取新代。旧调用应拒绝启动，不创建媒体目录，不覆盖新租约或过期运行。未接管的过期运行仍交给正常对账。
+
+backend 下运行 `.venv/bin/ruff check`、`.venv/bin/ruff format` 和 `.venv/bin/mypy`，范围为 src/finintel/recording/preflight.py、tests/test_recording_preflight.py 和 tests/integration/test_bili_start.py，退出 0。`.venv/bin/pytest -q tests/test_recording_preflight.py --tb=short` 退出 0，10 项通过。临时 PG17 执行结果见[并行记录](../M1-parallel.md)。无新增迁移或公开 API，回退前停止合成启动并复核过期运行。

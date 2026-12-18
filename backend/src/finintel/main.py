@@ -243,6 +243,7 @@ def create_app(
                         active.database,
                         auth_socket,
                         active.require_session_service().auth_request_digest,
+                        validate_connection=validate_sse_session,
                         require_session=_require_session_dependency,
                         require_csrf=_require_csrf_dependency,
                     ),

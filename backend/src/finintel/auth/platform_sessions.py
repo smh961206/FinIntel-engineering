@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import time
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
@@ -15,6 +16,11 @@ from finintel.auth.nickname import VerifiedNickname
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
 from finintel.db.session import Database
 from finintel.secret_store.crypto import CredentialDecryptionError
+
+# 排队和人工操作可能跨过授权变更。只传播复核函数，不传播明文凭据。
+douyin_guard: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
+    "douyin_guard", default=None
+)
 
 
 class Verdict(StrEnum):
@@ -103,7 +109,7 @@ class PlatformSessions:
         self, platform: Platform, state: bytes
     ) -> tuple[Verdict, VerifiedNickname | None]:
         try:
-            async with asyncio.timeout(20):
+            async with asyncio.timeout(100 if platform == "douyin" else 20):
                 result = await self._adapter.verify(platform, state)
         except OSError:
             return Verdict.UNKNOWN, None
@@ -170,7 +176,12 @@ class PlatformSessions:
         return self._leases.get(lease.platform) is lease and lease.matches(record, self._clock())
 
     async def request[T](
-        self, platform: Platform, lease: SessionLease, operation: Callable[[bytes], Awaitable[T]]
+        self,
+        platform: Platform,
+        lease: SessionLease,
+        operation: Callable[[bytes], Awaitable[T]],
+        *,
+        guard: Callable[[], Awaitable[None]] | None = None,
     ) -> T:
         """每次外发前核验当前凭证，数据库事务结束后才交给平台适配器。"""
         record = await self.store.active(platform)
@@ -185,8 +196,22 @@ class PlatformSessions:
         except CredentialDecryptionError:
             self.invalidate(lease)
             raise SessionBlocked("UNREADABLE", platform=platform) from None
+
+        async def recheck() -> None:
+            if guard:
+                await guard()
+            current = await self.store.active(platform)
+            if current is None or not self.current(lease, current):
+                raise SessionBlocked("STALE", platform=platform)
+
+        token = douyin_guard.set(recheck) if platform == "douyin" else None
         try:
+            if guard:
+                await guard()
             return await operation(state)
         except SessionBlocked:
             self.invalidate(lease)
             raise
+        finally:
+            if token is not None:
+                douyin_guard.reset(token)

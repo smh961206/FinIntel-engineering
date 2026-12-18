@@ -1,17 +1,40 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link2, RefreshCw, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import {
+  CircleAlert,
+  CircleCheck,
+  CircleMinus,
+  Link2,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
+import { useId, useState } from "react";
 import { listCredentials } from "../api/credentials";
-import { bindAccount, refreshBinding, type Account, type Creator } from "../api/creators";
+import {
+  bindAccount,
+  refreshBinding,
+  saveManualRoom,
+  type Account,
+  type Creator,
+} from "../api/creators";
 import { queryKeys } from "../api/queryKeys";
 import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogDescription,
+  DialogTrigger,
+  DialogClose,
+} from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Select } from "../components/ui/select";
 import { usePlatformAuthPanel } from "../components/platformAuthContext";
 import { cn, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
-import { platform, root } from "./creatorConfig";
-import { Failure } from "./creatorUi";
+import { CopyValue } from "./CreatorPlatform";
+import { validProfileUrl, platform, root, roomBase, roomNumberFor } from "./creatorConfig";
+import { Failure, PlatformBadge } from "./creatorUi";
 
 export function BindForm({
   mode,
@@ -64,6 +87,7 @@ export function BindForm({
     onSettled: () => client.invalidateQueries({ queryKey: root }),
   });
   if (!target) return null;
+  const single = available.length === 1;
   const locked = disabled || bind.isPending;
   const preview = mode === "fake";
   const showForm = expanded || mode === "auth";
@@ -74,31 +98,30 @@ export function BindForm({
     if (credentials.isPending) return "正在检查平台授权…";
     if (credentials.isError || !credential) return "无法读取授权状态，请打开平台授权面板重试。";
     if (!ready) return "请检查或重新授权" + platform[credential.platform] + "账号。";
-    return "绑定后开启作品监控，直播平台需单独选择。";
+    return "绑定后，系统会自动监控新作品并解析直播间。直播监控可在对应平台的账号卡片上开启。";
   }
-  const valid =
-    target === "bilibili"
-      ? /^https:\/\/space\.bilibili\.com\/[1-9][0-9]*\/?$/.test(url.trim())
-      : /^https:\/\/www\.douyin\.com\/user\/[A-Za-z0-9_-]+\/?$/.test(url.trim());
+  const valid = validProfileUrl(target, url);
   return (
-    <div className="surface-panel space-y-4 p-4 sm:p-5">
-      {mode === "auth" ? (
-        <h3 className="flex items-center gap-2 font-semibold">
-          <Link2 aria-hidden className="size-4 text-accent" />
-          添加平台账号
-        </h3>
-      ) : (
-        <Button size="compact" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {expanded ? "收起绑定表单" : "添加平台账号"}
-        </Button>
-      )}
-      <div
-        className={cn(
-          "flex flex-wrap items-center justify-between gap-2 text-xs text-secondary",
-          !ready && "rounded-lg bg-surface-muted px-3 py-2.5",
+    <div
+      aria-label="添加平台账号"
+      role="group"
+      className="surface-panel @container/bind min-w-0 space-y-3 p-3 @[740px]:p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {mode === "auth" ? (
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            {single ? (
+              <PlatformBadge kind={target} />
+            ) : (
+              <Link2 aria-hidden className="size-4 text-accent" />
+            )}
+            添加平台账号
+          </h3>
+        ) : (
+          <Button size="compact" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? "收起绑定表单" : "添加平台账号"}
+          </Button>
         )}
-      >
-        <p role="status">{guidance()}</p>
         {mode === "auth" && !ready && !credentials.isPending ? (
           <Button
             size="compact"
@@ -111,6 +134,9 @@ export function BindForm({
           </Button>
         ) : null}
       </div>
+      <p id="binding-guidance" role="status" className="text-xs leading-5 text-secondary">
+        {guidance()}
+      </p>
       {showForm ? (
         <form
           className="space-y-2"
@@ -119,10 +145,17 @@ export function BindForm({
             if (valid && !locked && ready) bind.mutate();
           }}
         >
-          <div className="grid gap-3 @[580px]:grid-cols-[auto_minmax(0,1fr)_auto] @[580px]:items-end">
-            <label className="grid gap-1 text-sm">
-              平台
+          <div
+            className={cn(
+              "grid items-end gap-2",
+              single
+                ? "@[324px]/bind:grid-cols-[minmax(0,1fr)_auto]"
+                : "@[510px]/bind:grid-cols-[auto_minmax(0,1fr)_auto]",
+            )}
+          >
+            {!single && (
               <Select
+                aria-label="平台"
                 className="w-full min-w-28"
                 disabled={locked}
                 value={target}
@@ -139,41 +172,39 @@ export function BindForm({
                   </option>
                 ))}
               </Select>
-            </label>
-            <label className="grid min-w-[min(100%,13rem)] flex-1 gap-1 text-sm">
-              博主主页地址
-              <Input
-                required
-                type="url"
-                aria-invalid={!!url && !valid}
-                aria-describedby="profile-help"
-                maxLength={512}
-                value={url}
-                disabled={locked}
-                placeholder={
-                  target === "bilibili"
+            )}
+            <Input
+              aria-label="博主主页地址"
+              className="min-w-0"
+              required
+              type="url"
+              aria-invalid={!!url && !valid}
+              aria-describedby={url && !valid ? "profile-help" : "binding-guidance"}
+              maxLength={512}
+              value={url}
+              disabled={locked}
+              placeholder={
+                single
+                  ? "粘贴" + platform[target] + "个人主页链接"
+                  : target === "bilibili"
                     ? "https://space.bilibili.com/数字UID"
                     : "https://www.douyin.com/user/sec_uid"
-                }
-                onChange={(e) => {
-                  setUrl(e.target.value);
-                  setKey(newIdempotencyKey());
-                  bind.reset();
-                }}
-              />
-            </label>
+              }
+              onChange={(e) => {
+                setUrl(e.target.value);
+                setKey(newIdempotencyKey());
+                bind.reset();
+              }}
+            />
             <Button variant="primary" type="submit" disabled={locked || !valid || !ready}>
               {bind.isPending ? "正在核验…" : "核验并绑定"}
             </Button>
           </div>
-          <p
-            id="profile-help"
-            className={cn("text-xs", url && !valid ? "text-warning" : "text-muted")}
-          >
-            {url && !valid
-              ? "请使用该平台的个人主页直链，去掉问号后的分享参数。直播间链接不可用。"
-              : "请粘贴博主个人主页链接，直播间标识由系统自动解析。"}
-          </p>
+          {url && !valid && (
+            <p id="profile-help" className="text-xs text-warning">
+              请使用该平台的个人主页直链，去掉问号后的分享参数。直播间链接不可用。
+            </p>
+          )}
           <Failure error={bind.error} />
         </form>
       ) : null}
@@ -181,26 +212,195 @@ export function BindForm({
   );
 }
 
-export function RefreshRoom({ account, disabled }: { account: Account; disabled: boolean }) {
+function roomNumber(kind: Account["platform"], input: string) {
+  const text = input.trim();
+  const base = roomBase(kind);
+  if (/^[1-9][0-9]{0,31}$/.test(text)) return text;
+  if (!text.startsWith(base)) return "";
+  return /^([1-9][0-9]{0,31})\/?(?:[?#].*)?$/.exec(text.slice(base.length))?.[1] ?? "";
+}
+
+export function RoomBinding({
+  account,
+  disabled,
+  canManage,
+  status,
+}: {
+  account: Account;
+  disabled: boolean;
+  canManage: boolean;
+  status: string;
+}) {
   const client = useQueryClient();
   const { csrfToken } = useSession();
   const [key, setKey] = useState(newIdempotencyKey);
+  const [open, setOpen] = useState(false);
+  const current = roomNumberFor(account);
+  const manual = account.room_id_source === "MANUAL";
+  const [input, setInput] = useState(current ?? "");
+  const number = roomNumber(account.platform, input);
+  const save = useMutation({
+    mutationFn: () => saveManualRoom(account, csrfToken, number),
+    onSuccess: () => setOpen(false),
+    onSettled: () => client.invalidateQueries({ queryKey: root }),
+  });
   const refresh = useMutation({
     mutationFn: () => refreshBinding(account, csrfToken, key),
     onSuccess: () => setKey(newIdempotencyKey()),
     onSettled: () => client.invalidateQueries({ queryKey: root }),
   });
+  const verified = account.room_binding_state === "VERIFIED";
+  const resolving = account.room_binding_state === "RESOLVING";
+  const editable = canManage && !verified && !resolving && (!current || manual);
+  const busy = disabled || refresh.isPending || save.isPending;
+  const checking = refresh.isPending || resolving;
+  const refreshLabel = current
+    ? refresh.isPending
+      ? "正在核验直播间"
+      : "重新核验直播间"
+    : refresh.isPending
+      ? "正在查询…"
+      : "重新解析直播间";
+  const labelId = useId();
+  const roomLabel = account.platform === "douyin" ? "长期直播间" : "标准直播间";
+  const editLabel = current ? "修改直播间" : "手动添加直播间";
+  const empty = !current && account.room_binding_state === "UNRESOLVED";
+  const StateIcon = verified ? CircleCheck : empty ? CircleMinus : CircleAlert;
+  const stateText = checking
+    ? current
+      ? "核验中"
+      : "解析中"
+    : manual && !verified
+      ? "待核验"
+      : status;
+  const iconButton =
+    "size-7 @max-[340px]/account:size-6 @max-[270px]/account:size-[22px] [&_svg]:size-3.5 hover:bg-accent-soft hover:text-accent";
   return (
-    <div>
-      <Button
-        size="compact"
-        disabled={disabled || refresh.isPending}
-        onClick={() => refresh.mutate()}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (save.isPending) return;
+        if (next) {
+          setInput(current ?? "");
+          save.reset();
+        }
+        setOpen(next);
+      }}
+    >
+      <div
+        role="group"
+        aria-labelledby={labelId}
+        className="flex min-w-0 items-center gap-3 whitespace-nowrap text-xs @max-[340px]/account:gap-1.5 @max-[306px]/account:text-[11px] @max-[270px]/account:gap-1"
       >
-        <RefreshCw aria-hidden className={refresh.isPending ? "animate-spin" : ""} />
-        {refresh.isPending ? "正在解析…" : "重新解析直播间"}
-      </Button>
+        <span id={labelId} className="shrink-0 text-secondary">
+          {roomLabel}
+        </span>
+        <div className="flex min-w-0 flex-1 items-center gap-1 @max-[306px]/account:gap-0.5">
+          <span
+            role="status"
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1 font-medium @max-[306px]/account:gap-0.5",
+              verified ? "text-success" : empty ? "text-secondary" : "text-warning",
+            )}
+          >
+            <StateIcon className="size-3.5" aria-hidden />
+            {stateText}
+          </span>
+          <span
+            title={current ?? undefined}
+            className="ml-auto min-w-0 overflow-x-auto text-right font-medium tabular-nums [scrollbar-width:none] @max-[280px]/account:font-mono @max-[280px]/account:tracking-[-0.06em] @[340px]/account:text-sm"
+          >
+            {current ?? "—"}
+          </span>
+          {editable ? (
+            <div className="inline-flex shrink-0 items-center">
+              <DialogTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="iconCompact"
+                  className={iconButton}
+                  title={editLabel}
+                  aria-label={editLabel}
+                  disabled={busy}
+                >
+                  <Pencil aria-hidden />
+                </Button>
+              </DialogTrigger>
+              <Button
+                variant="ghost"
+                size="iconCompact"
+                className={cn(iconButton, "text-accent")}
+                title={refreshLabel}
+                aria-label={refreshLabel}
+                aria-busy={refresh.isPending}
+                disabled={busy}
+                onClick={() => refresh.mutate()}
+              >
+                <RefreshCw
+                  aria-hidden
+                  className={refresh.isPending ? "motion-safe:animate-spin" : ""}
+                />
+              </Button>
+            </div>
+          ) : (
+            current && <CopyValue label="直播间号" value={current} />
+          )}
+        </div>
+      </div>
       <Failure error={refresh.error} />
-    </div>
+      <DialogContent className="w-[min(440px,calc(100vw-24px))]">
+        <DialogTitle>
+          {manual ? "修改" : "手动添加"}
+          {platform[account.platform]}直播间
+        </DialogTitle>
+        <DialogDescription className="mt-2 text-sm text-secondary">
+          {account.platform === "douyin"
+            ? "请填写长期直播间号（web_rid），不要填单场直播 ID。"
+            : "请填写标准直播间号，不支持短号。"}
+          也可粘贴直播间直链。
+        </DialogDescription>
+        <form
+          className="mt-4 space-y-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (number && !busy && number !== current) save.mutate();
+          }}
+        >
+          <label className="block text-sm">
+            直播间号或链接
+            <Input
+              className="mt-1.5"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              autoComplete="off"
+              placeholder={roomBase(account.platform) + "123456"}
+              aria-invalid={!!input && !number}
+              disabled={busy}
+            />
+          </label>
+          {input && !number ? (
+            <p role="alert" className="text-sm text-danger">
+              请输入有效的{platform[account.platform]}直播间号或对应平台的直链。
+            </p>
+          ) : null}
+          <p className="text-xs text-muted">核验成功后将自动替换手填值并锁定。未查到时保留原值。</p>
+          <Failure error={save.error} />
+          <div className="flex justify-end gap-2">
+            <DialogClose asChild>
+              <Button type="button" disabled={save.isPending}>
+                取消
+              </Button>
+            </DialogClose>
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={!number || number === current || busy}
+            >
+              {save.isPending ? "保存中…" : "保存直播间"}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

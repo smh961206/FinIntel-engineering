@@ -1,0 +1,307 @@
+"""仅在 Collector 单实例锁内启动。每个平台一个串行调度循环。"""
+
+import asyncio
+import logging
+import random
+from datetime import UTC, datetime, timedelta
+from typing import Protocol
+from uuid import UUID
+
+from sqlalchemy import select
+
+from finintel.auth.platform_credentials import Platform
+from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
+from finintel.auth.poll_errors import Limited, VerificationStopped
+from finintel.collection.accounts import bump_creator
+from finintel.collection.rooms import Observation, bilibili_room, douyin_reflow, douyin_status
+from finintel.db.models import AuditLog, Creator, MonitorCursor
+from finintel.db.models import PlatformAccount as Account
+from finintel.db.session import Database
+
+PERIOD = 30
+
+
+class Reader(Protocol):
+    async def play_status(self, room_id: str, state: bytes) -> dict[str, object]: ...
+    async def douyin_status(self, uid: str, state: bytes) -> dict[str, object]: ...
+    async def douyin_reflow(
+        self, room_id: str, sec_uid: str, state: bytes
+    ) -> dict[str, object]: ...
+
+
+class Changed(Exception):
+    pass
+
+
+def configuration(account: Account) -> tuple[object, ...]:
+    return (
+        account.creator_id,
+        account.platform,
+        account.external_uid,
+        account.platform_user_id,
+        account.room_binding_revision,
+        account.live_enabled,
+    )
+
+
+def backoff(errors: int) -> float:
+    return min(900.0, float(PERIOD * (1 << min(errors, 5))) * random.uniform(0.9, 1.1))
+
+
+class LivePoll:
+    def __init__(
+        self, db: Database, sessions: PlatformSessions, reader: Reader, platform: Platform
+    ):
+        self.db = db
+        self.sessions = sessions
+        self.reader = reader
+        self.platform = platform
+        self.confirmed: dict[UUID, tuple[int, str]] = {}
+
+    async def current(self, target: Account) -> None:
+        async with self.db.session() as db:
+            row = await db.scalar(
+                select(Account)
+                .join(Creator)
+                .where(
+                    Account.id == target.id,
+                    Creator.active,
+                    Creator.archived_at.is_(None),
+                    Account.live_enabled,
+                )
+            )
+            if not row or configuration(row) != configuration(target):
+                raise Changed
+
+    async def observe(self, a: Account, lease: SessionLease) -> Observation:
+        async def guard() -> None:
+            await self.current(a)
+
+        if self.platform == "bilibili":
+            room = a.room_id
+            if not room or a.room_binding_state != "VERIFIED":
+                return Observation(error="BINDING")
+            payload = await self.sessions.request(
+                self.platform,
+                lease,
+                lambda state: self.reader.play_status(room, state),
+                guard=guard,
+            )
+            if payload.get("code") in (-412, -509):
+                raise Limited()
+            if payload.get("code") == -101:
+                self.sessions.invalidate(lease)
+                raise SessionBlocked("EXPIRED")
+            return bilibili_room(payload, a.external_uid, expected_room_id=room)
+        uid = a.platform_user_id
+        if not uid:
+            return Observation(error="BINDING")
+        payload = await self.sessions.request(
+            self.platform, lease, lambda state: self.reader.douyin_status(uid, state), guard=guard
+        )
+        result = douyin_status(payload, uid)
+        single = result.provider_room_id
+        if not single or self.confirmed.get(a.id) == (a.room_binding_revision, single):
+            return result
+        data = await self.sessions.request(
+            self.platform,
+            lease,
+            lambda state: self.reader.douyin_reflow(single, a.external_uid, state),
+            guard=guard,
+        )
+        return douyin_reflow(data, a.external_uid, single)
+
+    async def poll(self, a: Account) -> None:
+        reason = None
+        delay = None
+        result = Observation()
+        try:
+            await self.current(a)
+            lease = await self.sessions.acquire(self.platform)
+            result = await self.observe(a, lease)
+            record = await self.sessions.store.active(self.platform)
+            if not record or not self.sessions.current(lease, record):
+                raise SessionBlocked("STALE")
+            if result.error:
+                reason = "BINDING" if result.error in ("TARGET_MISMATCH", "BINDING") else "ERROR"
+        except SessionBlocked as exc:
+            reason = "AUTH" if exc.requires_scan else "ERROR"
+        except Limited as exc:
+            reason = "LIMITED"
+            delay = exc.delay
+        except VerificationStopped:
+            reason = "VERIFY"
+        except (ValueError, OSError):
+            reason = "ERROR"
+        if reason:
+            result = Observation()
+        await self.save(a, result, reason, delay)
+
+    async def save(
+        self, a: Account, result: Observation, reason: str | None, delay: float | None
+    ) -> None:
+        now = datetime.now(UTC)
+        async with self.db.session() as db, db.begin():
+            owner = await db.get(Creator, a.creator_id, with_for_update=True)
+            row = await db.get(Account, a.id, with_for_update=True)
+            if not row:
+                return
+            valid = (
+                owner
+                and owner.active
+                and not owner.archived_at
+                and row.live_enabled
+                and configuration(row) == configuration(a)
+            )
+            if not valid and reason != "LIMITED":
+                return
+            cursor = await db.scalar(
+                select(MonitorCursor)
+                .where(MonitorCursor.account_id == a.id, MonitorCursor.kind == "live")
+                .with_for_update()
+            )
+            if not cursor:
+                cursor = MonitorCursor(account_id=a.id, kind="live", cursor_data={})
+                db.add(cursor)
+            if (
+                result.binding
+                and self.platform == "douyin"
+                and (row.web_rid != result.binding or row.room_binding_state != "VERIFIED")
+            ):
+                row.web_rid = result.binding
+                row.room_id_source = "DOUYIN_PROFILE"
+                row.room_binding_state = "VERIFIED"
+                row.room_checked_at = now
+                row.room_error_code = None
+                row.room_binding_revision += 1
+                db.add(
+                    AuditLog(
+                        actor="collector",
+                        operation="account.room_checked",
+                        object_id=row.id,
+                        changes={
+                            "revision": row.room_binding_revision,
+                            "state": "VERIFIED",
+                            "status": "LIVE",
+                            "error": None,
+                        },
+                    )
+                )
+                await bump_creator(db, row.creator_id)
+            revision = row.room_binding_revision
+            prior = cursor.cursor_data
+            errors = 0
+            wait = float(PERIOD)
+            if reason in ("LIMITED", "ERROR"):
+                errors = 1 + (
+                    int(str(prior.get("errors", 0))) if prior.get("revision") == revision else 0
+                )
+                wait = max(PERIOD, delay) if delay is not None and delay > 0 else backoff(errors)
+                if reason == "ERROR" and errors >= 4:
+                    reason = "PAUSED"
+            cursor.next_poll_at = (
+                None
+                if reason in ("PAUSED", "VERIFY", "BINDING")
+                else now
+                + timedelta(
+                    seconds=min(wait, (datetime.max.replace(tzinfo=UTC) - now).total_seconds() - 1)
+                )
+            )
+            # 只审计已确认的状态变化，未知和重复采样不重复报告开播。
+            last = prior.get("last_known", cursor.state)
+            if prior.get("revision") != a.room_binding_revision:
+                last = None
+            if result.status != "UNKNOWN":
+                if last != result.status and (last == "LIVE" or result.status == "LIVE"):
+                    db.add(
+                        AuditLog(
+                            actor="collector",
+                            operation="account.live_changed",
+                            object_id=row.id,
+                            changes={
+                                "revision": revision,
+                                "platform": self.platform,
+                                "previous": last,
+                                "status": result.status,
+                            },
+                        )
+                    )
+                last = result.status
+            cursor.state = result.status
+            if result.status != "UNKNOWN":
+                cursor.last_success_at = now
+            elif prior.get("revision") != revision:
+                cursor.last_success_at = None
+            cursor.cursor_data = {
+                "revision": revision,
+                "checked": now.isoformat(),
+                "last_known": last,
+                "reason": reason,
+                "errors": errors,
+            }
+        if result.provider_room_id:
+            self.confirmed[a.id] = (revision, result.provider_room_id)
+        else:
+            self.confirmed.pop(a.id, None)
+
+    async def tick(self) -> float:
+        now = datetime.now(UTC)
+        async with self.db.session() as db:
+            rows = (
+                await db.execute(
+                    select(Account, MonitorCursor)
+                    .join(Creator, Creator.id == Account.creator_id)
+                    .outerjoin(
+                        MonitorCursor,
+                        (MonitorCursor.account_id == Account.id) & (MonitorCursor.kind == "live"),
+                    )
+                    .where(
+                        Account.platform == self.platform,
+                        Creator.active,
+                        Creator.archived_at.is_(None),
+                        Account.live_enabled,
+                    )
+                    .order_by(Account.id)
+                )
+            ).all()
+            if not rows:
+                return 5
+            limited = await db.scalar(
+                select(MonitorCursor.next_poll_at)
+                .join(Account)
+                .where(
+                    Account.platform == self.platform,
+                    MonitorCursor.kind == "live",
+                    MonitorCursor.cursor_data["reason"].astext == "LIMITED",
+                    MonitorCursor.next_poll_at > now,
+                )
+                .limit(1)
+            )
+            if limited:
+                return 5
+        due = []
+        for a, c in rows:
+            if c and c.cursor_data.get("revision") == a.room_binding_revision:
+                if c.next_poll_at is None or c.next_poll_at > now:
+                    continue
+                due.append((c.next_poll_at, a))
+            else:
+                due.append((now, a))
+        if not due:
+            return 1
+        target = min(due, key=lambda item: item[0])[1]
+        await self.poll(target)
+        return max(1, PERIOD / len(rows) - (datetime.now(UTC) - now).total_seconds())
+
+    async def run(self) -> None:
+        while True:
+            try:
+                wait = await self.tick()
+            except Changed:
+                wait = 1
+            except Exception as exc:
+                logging.getLogger(__name__).warning(
+                    "直播检测暂停 %s %s", self.platform, type(exc).__name__
+                )
+                wait = PERIOD
+            await asyncio.sleep(wait)

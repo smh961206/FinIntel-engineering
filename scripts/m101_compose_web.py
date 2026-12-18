@@ -11,8 +11,8 @@ from playwright.async_api import Page, async_playwright, expect
 ORIGIN = "http://127.0.0.1:8080"
 NAME = "离线联测博主"
 PROFILES = {
-    "bilibili": ("https://space.bilibili.com/91", "已绑定 123", "上次检查时未开播"),
-    "douyin": ("https://www.douyin.com/user/test-user", "已绑定 222", "上次检查时直播中"),
+    "bilibili": ("https://space.bilibili.com/91", "123"),
+    "douyin": ("https://www.douyin.com/user/test-user", "222"),
 }
 
 
@@ -33,9 +33,12 @@ async def authorize(page: Page, platform: str, *, reuse: bool) -> None:
 
 async def verify_accounts(page: Page) -> None:
     await expect(page.locator("article")).to_have_count(2)
-    for platform, (_, address, live) in PROFILES.items():
-        card = page.locator("article").filter(has_text=address)
-        await expect(card.get_by_text(live)).to_be_visible()
+    for platform, (_, address) in PROFILES.items():
+        card = page.locator("article").filter(has=page.get_by_text(address, exact=True))
+        await expect(card).to_be_visible()
+        await expect(card.get_by_text("已绑定", exact=True)).to_be_visible()
+        await expect(card.locator("time")).to_have_count(0)
+        await expect(card.get_by_text("开播状态")).to_have_count(0)
         await expect(card.get_by_role("checkbox")).to_be_checked()
         await expect(card.get_by_role("button", name="关闭直播监控")).to_have_count(
             int(platform == "douyin")
@@ -85,15 +88,17 @@ async def exercise(page: Page, *, phase: str) -> None:
         assert response.status == 404, response.status
         print("通过：回退后模拟标识可见、正式凭据路由关闭、双平台绑定及监控保留", flush=True)
         return
-    for platform, (profile, address, live) in PROFILES.items():
+    for platform, (profile, address) in PROFILES.items():
         field = page.get_by_label("博主主页地址")
         submit = page.get_by_role("button", name="核验并绑定")
         if not reuse:
-            await page.get_by_role("combobox", name="平台").select_option(platform)
+            selector = page.get_by_role("combobox", name="平台")
+            if await selector.count():
+                await selector.select_option(platform)
             await field.fill(profile)
             await expect(submit).to_be_disabled()
         await authorize(page, platform, reuse=reuse)
-        card = page.locator("article").filter(has_text=address)
+        card = page.locator("article").filter(has=page.get_by_text(address, exact=True))
         if reuse:
             async with page.expect_response(
                 lambda r: r.url.endswith("/room-binding/refresh")
@@ -102,7 +107,7 @@ async def exercise(page: Page, *, phase: str) -> None:
             assert (await event.value).status == 200
         else:
             await submit.click()
-        await expect(card.get_by_text(live)).to_be_visible(timeout=15000)
+        await expect(card.get_by_text("已绑定", exact=True)).to_be_visible(timeout=15000)
         if not reuse:
             await card.get_by_role("button", name="选为直播平台").click()
             await expect(card.get_by_role("button", name="关闭直播监控")).to_be_visible()
@@ -113,7 +118,7 @@ async def exercise(page: Page, *, phase: str) -> None:
         )
     await page.reload()
     await verify_accounts(page)
-    print("通过：两条账号记录、唯一直播平台、作品监控及开播状态回读", flush=True)
+    print("通过：两条账号记录、唯一直播平台、作品监控及直播间绑定回读", flush=True)
 
 
 async def main() -> None:

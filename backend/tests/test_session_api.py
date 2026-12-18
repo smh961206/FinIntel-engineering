@@ -263,15 +263,20 @@ def test_password_api_login_rotates_cookie(tmp_path: Path) -> None:
         assert stale.json()["code"] == "CSRF_REJECTED"
 
 
-def test_private_lan_api_requires_password_and_exact_host_and_origin(tmp_path: Path) -> None:
-    lan_origin = "https://192.168.100.151:8080"
+@pytest.mark.parametrize("secure", [True, False])
+def test_private_lan_api_requires_password_and_exact_host_and_origin(
+    tmp_path: Path, secure: bool
+) -> None:
+    scheme = "https" if secure else "http"
+    lan_origin = f"{scheme}://192.168.100.151:8080"
     settings = settings_for(
         tmp_path,
         password_required=True,
         overrides={
             "FININTEL_BIND": "192.168.100.151",
             "FININTEL_LAN_ENABLED": "true",
-            "FININTEL_COOKIE_SECURE": "true",
+            "FININTEL_COOKIE_SECURE": str(secure).lower(),
+            "FININTEL_LAN_HTTP_ENABLED": str(not secure).lower(),
             "FININTEL_PUBLIC_ORIGIN": lan_origin,
             "FININTEL_ALLOWED_HOSTS": "localhost,127.0.0.1,::1,192.168.100.151",
             "FININTEL_ALLOWED_ORIGINS": (
@@ -300,7 +305,7 @@ def test_private_lan_api_requires_password_and_exact_host_and_origin(tmp_path: P
         cookie = preauth.headers["set-cookie"].lower()
         assert "httponly" in cookie
         assert "samesite=strict" in cookie
-        assert "secure" in cookie
+        assert ("secure" in cookie) is secure
 
         login = client.post(
             "/api/v1/session/login",

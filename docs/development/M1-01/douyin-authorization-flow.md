@@ -1,6 +1,6 @@
 # M1-01 抖音扫码、复用与本人验证
 
-2026-12-17 · 目标流程与验收用例，真实平台待验。关联 AT-018、UI-035、[会话生命周期](../../architecture/platform-session-lifecycle.md)、[ADR-053](../../adr/ADR-053.md)。
+2026-12-17 · 目标流程与验收用例，该阶段尚未验收真实授权，后续进展见[当前部署记录](controlled-deployment.md)。关联 AT-018、UI-035、[会话生命周期](../../architecture/platform-session-lifecycle.md)、[ADR-053](../../adr/ADR-053.md)。
 
 ## 平台授权抽屉
 

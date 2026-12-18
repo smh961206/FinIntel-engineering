@@ -1,9 +1,11 @@
-"""Collector 专用的首方页面适配器。浏览器保持离线，仅显式装配私有出口或合成拦截器。"""
+"""Collector 页面适配器。抖音正式授权使用专属浏览器会话。"""
 
 import asyncio
 import base64
 import json
+import logging
 import re
+import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,17 +15,40 @@ from playwright.async_api import Request as BrowserRequest
 
 from finintel.app_runtime import RuntimeContext
 from finintel.auth.avatars import Avatars
+from finintel.auth.challenge_images import image_candidate
 from finintel.auth.channel import CollectorAuth
 from finintel.auth.douyin_scan import DouyinScan
-from finintel.auth.egress import HOSTS, Pin, Resolver, avatar_url, challenge_read, pin
+from finintel.auth.douyin_session import DouyinSession
+from finintel.auth.egress import (
+    HOSTS,
+    Pin,
+    Resolver,
+    avatar_url,
+    challenge_read,
+    challenge_submit,
+    pin,
+)
 from finintel.auth.egress import allowed as allowed
 from finintel.auth.gateway import Request, exchange, permitted
-from finintel.auth.handoff import ManualSession
+from finintel.auth.handoff import ManualSession, Rejected
 from finintel.auth.nickname import VerifiedNickname, mask_nickname
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import Verdict
+from finintel.auth.poll_errors import Limited
+from finintel.auth.scan_network import browser_proxy
 from finintel.auth.scan_sessions import ScanOutput, ScanSessions
-from finintel.collection.accounts import AccountStore
+from finintel.auth.verification_followup import (
+    CREDENTIAL_HEADERS,
+    CSRF_HEADER,
+    FORM,
+    HOME_SCRIPT,
+    PAGE_SCRIPTS,
+    PASSPORT_SCRIPT,
+    followup,
+    verification_result,
+)
+from finintel.collection.accounts import AccountStore, ProfileIdentity
+from finintel.collection.binding import public_profile
 from finintel.collection.rooms import decimal_id
 
 BILI = "https://api.bilibili.com"
@@ -110,21 +135,35 @@ async def controlled(
     path: Path,
     capture: Capture | None,
     *,
-    manual_scan: bool = False,
+    scope: str | None = None,
+    manual: ManualSession | None = None,
 ) -> None:
     request = route.request
-    challenge = challenge_read(platform, request.url)
-    if challenge and (
-        not manual_scan
-        or request.method != "GET"
+    submit = challenge_submit(platform, request.url)
+    extra = followup(platform, request.url)
+    form = extra == FORM
+    challenge = submit or challenge_read(platform, request.url) or extra is not None
+    image = bool(
+        scope and request.resource_type == "image" and image_candidate(platform, request.url)
+    )
+    if (challenge or image) and (
+        not scope
+        or request.method != ("POST" if submit or form else "GET")
         or request.redirected_from
-        or request.resource_type not in {"xhr", "fetch"}
+        or (extra in PAGE_SCRIPTS and request.resource_type != "script")
+        or (
+            challenge
+            and extra not in PAGE_SCRIPTS
+            and request.resource_type not in {"xhr", "fetch"}
+        )
         or request.frame.parent_frame is not None
         or request.frame.url != LOGIN["douyin"]
     ):
         await route.abort()
         return
-    if not (challenge or permitted(platform, request.url)) or request.resource_type not in {
+    if not (
+        image or challenge or permitted(platform, request.url)
+    ) or request.resource_type not in {
         "document",
         "script",
         "stylesheet",
@@ -137,23 +176,85 @@ async def controlled(
         return
     try:
         raw = await request.all_headers()
+        if form and CREDENTIAL_HEADERS.intersection(raw):
+            logging.getLogger(__name__).warning("douyin_exchange rejected=credentialed_form")
+            await route.abort()
+            return
         headers: dict[str, str] = {
             k: raw[k]
             for k in ("cookie", "accept", "user-agent", "referer", "origin", "accept-language")
             if k in raw
         }
+        if image:
+            headers = {}
         if challenge:
             headers.pop("cookie", None)
-            if headers.get("origin") != DY:
+            if headers.get("origin", DY if extra in PAGE_SCRIPTS else "") != DY:
                 await route.abort()
                 return
+        submission = None
+        if extra:
+            if not manual or manual.active:
+                await route.abort()
+                return
+            manual.lease.check()
+        if submit or form:
+            payload = request.post_data_buffer
+            if not payload or len(payload) > 16384:
+                logging.getLogger(__name__).warning("douyin_submit rejected=body")
+                await route.abort()
+                return
+            if not manual or (submit and not manual.consume_submission()):
+                logging.getLogger(__name__).warning("douyin_submit rejected=grant")
+                await route.abort()
+                return
+            logging.getLogger(__name__).warning(
+                "dy_flow run=%s step=%s",
+                manual.diagnostic,
+                "form_to_gateway" if form else "challenge_to_gateway",
+            )
+            submission = base64.b64encode(payload).decode("ascii")
+            headers["content-type"] = raw.get("content-type", "")
+            if form and CSRF_HEADER in raw:
+                headers[CSRF_HEADER] = raw[CSRF_HEADER]
         reply, body = await exchange(
-            Request(platform=platform, url=request.url, headers=headers), path
+            Request(
+                submission=submission,
+                platform=platform,
+                url=request.url,
+                headers=headers,
+                scope=scope if challenge or image else None,
+            ),
+            path,
         )
-        if capture is not None and not challenge:
+        if submit and manual:
+            result = verification_result(body)
+            if result == "code_201_success" and manual.checking:
+                manual.confirmed_submission = request
+            logging.getLogger(__name__).warning(
+                "dy_flow run=%s step=http_200 result=%s",
+                manual.diagnostic,
+                result,
+            )
+        if extra and manual:
+            logging.getLogger(__name__).warning(
+                "dy_flow run=%s step=%s result=%s",
+                manual.diagnostic,
+                {
+                    FORM: "form_gateway_response",
+                    HOME_SCRIPT: "home_script_response",
+                    PASSPORT_SCRIPT: "passport_script_response",
+                }.get(extra, "script_gateway_response"),
+                verification_result(body) if form else "read",
+            )
+        if capture is not None and not challenge and not image:
             capture(request, body)
         await route.fulfill(status=200, headers=reply, body=body)
-    except (OSError, ValueError, asyncio.IncompleteReadError):
+    except (OSError, ValueError, asyncio.IncompleteReadError, Rejected):
+        if extra:
+            logging.getLogger(__name__).warning("douyin_exchange rejected=followup")
+        if submit:
+            logging.getLogger(__name__).warning("douyin_submit rejected=exchange")
         await route.abort()
 
 
@@ -172,6 +273,9 @@ class BrowserAdapter:
             raise ValueError("合成操作源禁止使用平台出口")
         self.offline_manual = offline_manual
         self.browser = browser
+        self.douyin = DouyinSession(
+            browser, intercept.with_name("scan.sock") if isinstance(intercept, Path) else None
+        )
         self.intercept = intercept
         self.resolve = resolve
 
@@ -182,10 +286,23 @@ class BrowserAdapter:
         state: bytes | None = None,
         *,
         capture: Capture | None = None,
-        manual_scan: bool = False,
+        manual: ManualSession | None = None,
     ) -> AsyncIterator[BrowserContext]:
+        scope = secrets.token_hex(16) if manual and platform == "douyin" and state is None else None
+
         async def guard(route: Route) -> None:
-            if route.request.redirected_from or route.request.method != "GET":
+            if route.request.redirected_from or (
+                route.request.method != "GET"
+                and not (
+                    isinstance(self.intercept, Path)
+                    and scope
+                    and route.request.method == "POST"
+                    and (
+                        challenge_submit(platform, route.request.url)
+                        or followup(platform, route.request.url) == FORM
+                    )
+                )
+            ):
                 await route.abort()
                 return
             if isinstance(self.intercept, Path):
@@ -194,7 +311,8 @@ class BrowserAdapter:
                     platform,
                     self.intercept,
                     capture,
-                    manual_scan=manual_scan and state is None,
+                    scope=scope,
+                    manual=manual,
                 )
                 return
             if self.resolve is None:
@@ -223,6 +341,12 @@ class BrowserAdapter:
                 for origin in saved["origins"]:
                     if not allowed(platform, origin["origin"]):
                         raise ValueError
+            if (
+                platform == "douyin"
+                and isinstance(self.intercept, Path)
+                and (saved or manual or capture)
+            ):
+                raise OSError("正式授权访问须经抖音会话管理器")
             ctx = await self.browser.new_context(
                 storage_state=saved, service_workers="block", accept_downloads=False, offline=True
             )
@@ -238,14 +362,12 @@ class BrowserAdapter:
 
     async def scan(self, platform: Platform, publish: Callable[[bytes | None], None]) -> bytes:
         manual = publish.manual if isinstance(publish, ScanOutput) else None
-        async with self.context(
-            platform, manual_scan=platform == "douyin" and manual is not None
-        ) as ctx:
+        if platform == "douyin" and isinstance(self.intercept, Path):
+            return await self.douyin.scan(publish, manual)
+        async with self.context(platform, manual=manual) as ctx:
             page = await ctx.new_page()
             if platform == "douyin":
-                scan = DouyinScan(
-                    page, publish, manual=manual if isinstance(self.intercept, Path) else None
-                )
+                scan = DouyinScan(page, publish)
                 if self.offline_manual and isinstance(publish, ScanOutput) and publish.manual:
 
                     async def offer() -> None:
@@ -287,6 +409,8 @@ class BrowserAdapter:
     ) -> Document:
         if not allowed(platform, url):
             raise OSError("来源不符")
+        if platform == "douyin" and isinstance(self.intercept, Path):
+            return await self.douyin.read(state, url, endpoint)
         # Chromium 可能在跨域响应完成后立即移除调试协议中的正文。
         # 只在本次上下文保留第一个精确匹配的 JSON 候选，并等待浏览器确认交付。
         captured: dict[BrowserRequest, bytes] = {}
@@ -354,24 +478,45 @@ class BrowserAdapter:
     async def _space(self, mid: str, state: bytes) -> Document:
         if not decimal_id(mid):
             raise ValueError("无效 UID")
-        result = await self._get(
-            "bilibili", state, "https://space.bilibili.com/" + mid, BILI + "/x/space/wbi/acc/info"
-        )
+        try:
+            result = await self._get(
+                "bilibili",
+                state,
+                "https://space.bilibili.com/" + mid,
+                BILI + "/x/space/wbi/acc/info",
+            )
+        except OSError:
+            logging.getLogger(__name__).warning("bili_profile stage=delivery_failed")
+            raise
         data = obj(result.get("data"))
         if (
             type(result.get("code")) is not int
             or result.get("code") != 0
             or decimal_id(data.get("mid")) != mid
         ):
+            code = result.get("code")
+            logging.getLogger(__name__).warning(
+                "bili_profile stage=identity_failed code=%s",
+                code if type(code) is int and abs(code) <= 99999 else "unknown",
+            )
             raise OSError("空间身份未确认")
         return data
 
     async def user_id(self, platform: Platform, external_uid: str, state: bytes) -> str:
+        return (await self.profile_identity(platform, external_uid, state)).uid
+
+    async def profile_identity(
+        self, platform: Platform, external_uid: str, state: bytes
+    ) -> ProfileIdentity:
         if platform == "bilibili":
-            await self._space(external_uid, state)
-            return external_uid
-        _, uid = await self._douyin_profile(external_uid, state)
-        return uid
+            user = await self._space(external_uid, state)
+            return ProfileIdentity(
+                external_uid,
+                public_profile(user.get("name")),
+                decimal_id(obj(user.get("live_room")).get("roomid")),
+            )
+        user, uid = await self._douyin_profile(external_uid, state)
+        return ProfileIdentity(uid, public_profile(user.get("nickname"), user.get("unique_id")))
 
     async def _douyin_profile(self, external_uid: str, state: bytes) -> tuple[Document, str]:
         if not re.fullmatch("[A-Za-z0-9_-]+", external_uid):
@@ -392,15 +537,16 @@ class BrowserAdapter:
 
     async def avatar_source(
         self, platform: Platform, external: str, uid: str | None, state: bytes
-    ) -> str:
+    ) -> tuple[str, dict[str, str]]:
         if platform == "bilibili":
-            face = (await self._space(external, state)).get("face")
+            user = await self._space(external, state)
+            face = user.get("face")
             if isinstance(face, str):
                 url = face.removeprefix("http://")
                 if url != face:
                     url = "https://" + url
                 if avatar_url(platform, url):
-                    return url
+                    return url, public_profile(user.get("name"))
         else:
             user, actual = await self._douyin_profile(external, state)
             if actual != uid:
@@ -410,7 +556,7 @@ class BrowserAdapter:
                 if isinstance(urls, list):
                     for url in urls:
                         if isinstance(url, str) and avatar_url(platform, url):
-                            return url
+                            return url, public_profile(user.get("nickname"), user.get("unique_id"))
         raise LookupError
 
     async def avatar_png(self, platform: Platform, url: str) -> bytes:
@@ -418,7 +564,10 @@ class BrowserAdapter:
             raise LookupError
         if not isinstance(self.intercept, Path):
             raise OSError("头像出口未配置")
-        headers, body = await exchange(Request(platform=platform, url=url), self.intercept)
+        if platform == "douyin":
+            headers, body = await self.douyin.public_image(url)
+        else:
+            headers, body = await exchange(Request(platform=platform, url=url), self.intercept)
         return await self.thumbnail(
             platform, headers.get("content-type", "").split(";")[0].lower(), body
         )
@@ -448,11 +597,51 @@ class BrowserAdapter:
                 raise OSError("头像尺寸无效")
             return base64.b64decode(data, validate=True)
 
-    async def bilibili_room(self, mid: str, state: bytes) -> Document:
-        space = await self._space(mid, state)
-        room = decimal_id(obj(space.get("live_room")).get("roomid"))
+    async def play_status(self, room_id: str, state: bytes) -> Document:
+        """只读取授权房间状态，不跟随重定向，不获取媒体。"""
+        if not decimal_id(room_id) or not isinstance(self.intercept, Path):
+            raise ValueError("无效直播间或出口")
+        url = (
+            "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo"
+            f"?room_id={room_id}&protocol=0%2C1&format=0%2C1%2C2&codec=0%2C1&qn=150&platform=web&ptype=8"
+        )
+        try:
+            async with browser_proxy(
+                self.intercept.with_name("scan.sock"), only_host=b"api.live.bilibili.com"
+            ) as proxy:
+                ctx = await self.browser.new_context(
+                    storage_state=json.loads(state),
+                    proxy=proxy,
+                    accept_downloads=False,
+                    service_workers="block",
+                )
+                try:
+                    response = await ctx.request.get(
+                        url,
+                        timeout=12000,
+                        max_redirects=0,
+                        headers={
+                            "Referer": "https://live.bilibili.com/" + room_id,
+                            "Origin": "https://live.bilibili.com",
+                        },
+                    )
+                    if response.status in (412, 429):
+                        raise Limited(response.headers.get("retry-after"))
+                    if response.status != 200:
+                        raise OSError("直播状态请求失败")
+                    data = await response.json()
+                    if not isinstance(data, dict):
+                        raise OSError("直播状态响应异常")
+                    return data
+                finally:
+                    await ctx.close()
+        except (Error, ValueError, TypeError):
+            raise OSError("直播状态读取失败") from None
+
+    async def bilibili_room(self, room_id: str, state: bytes) -> Document:
+        room = decimal_id(room_id)
         if not room:
-            return {}
+            raise ValueError("无效 B站房间号")
         return await self._get(
             "bilibili", state, "https://api.live.bilibili.com/room/v1/Room/get_info?room_id=" + room
         )
@@ -480,10 +669,13 @@ class BrowserAdapter:
 
 async def browser_collector(runtime: RuntimeContext, adapter: BrowserAdapter) -> CollectorAuth:
     sessions = await runtime.platform_sessions(adapter)
+    adapter.douyin.require_lease = True
     return CollectorAuth(
         runtime.database,
         sessions,
         ScanSessions(runtime.database, sessions, adapter),
+        verification=adapter.douyin.verification,
+        reset_douyin=adapter.douyin.reset,
         accounts=AccountStore(runtime.database, sessions, adapter),
         avatars=Avatars(runtime.database, sessions, adapter),
     )

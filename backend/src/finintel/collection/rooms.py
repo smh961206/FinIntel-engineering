@@ -85,7 +85,9 @@ def douyin_reflow(payload: dict[str, object], sec_uid: str, room_id: str) -> Obs
     return Observation("LIVE", room_id, rid)
 
 
-def bilibili_room(payload: dict[str, object], mid: str) -> Observation:
+def bilibili_room(
+    payload: dict[str, object], mid: str, *, expected_room_id: str | None = None
+) -> Observation:
     data = payload.get("data")
     bad = Observation(error="ROOM_UNKNOWN")
     if not _success(payload, "code") or not isinstance(data, dict):
@@ -94,7 +96,7 @@ def bilibili_room(payload: dict[str, object], mid: str) -> Observation:
     number = decimal_id(data.get("room_id"))
     if not owner or not number:
         return bad
-    if owner != mid:
+    if owner != mid or (expected_room_id is not None and number != expected_room_id):
         return Observation(error="TARGET_MISMATCH")
     live = data.get("live_status")
     if type(live) is not int or live not in (0, 1, 2):

@@ -130,12 +130,13 @@ async def publish(
         document = Document(id=uuid4(), kind="timeline", content_id=content_id)
     parent = document.current_version_id
     version = await db.get(DocumentVersion, parent) if parent else None
+    # 人工另存可能沿用相同输入摘要，不能把人工版本当作自动任务产物。
+    if version and (version.origin == "human" or version.schema_version != "timeline-offline-v1"):
+        raise ValueError("禁止覆盖人工或不兼容版本")
     if version and version.input_hash == digest:
         return version.id
     if batch.delta["base_version_ref"] != (str(parent) if parent else None):
         raise ValueError("时间轴基线已变化")
-    if version and (version.origin == "human" or version.schema_version != "timeline-offline-v1"):
-        raise ValueError("禁止覆盖人工或不兼容版本")
     rebuilt: set[UUID] = set()
     if batch.rebuild_entities:
         if not version or not covers_entries(batch, version.payload["entry_anchors"]):

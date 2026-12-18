@@ -70,6 +70,7 @@ async def _snapshot(
     anchor = await db.get(SourceAnchor, spec.anchor_id)
     if (
         not raw_doc
+        or raw_doc.state != "active"
         or raw_doc.kind != "raw_asr"
         or raw_doc.content_id != content_id
         or raw_doc.current_version_id != spec.raw_version_id
@@ -91,6 +92,7 @@ async def _snapshot(
     if (
         not doc
         or doc.content_id != content_id
+        or doc.state != "active"
         or doc.kind != "transcript"
         or not spec.base_version_id
         or doc.current_version_id != spec.base_version_id

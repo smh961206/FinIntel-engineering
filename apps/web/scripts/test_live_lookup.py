@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
-from playwright.sync_api import Browser, Route, expect, sync_playwright
+from playwright.sync_api import Browser, Locator, Route, expect, sync_playwright
 
 WEB = Path(__file__).resolve().parents[1]
 ORIGIN = "https://lookup.invalid"
@@ -32,8 +32,29 @@ def line(index: int) -> dict[str, object]:
     )
 
 
-def verify(browser: Browser, bundle: Path, stop: bool) -> None:
-    context = browser.new_context(service_workers="block", viewport={"width": 1440, "height": 900})
+def verify(browser: Browser, bundle: Path, stop: bool, width: int, height: int) -> None:
+    mobile = width < 1024
+    context = browser.new_context(
+        service_workers="block",
+        viewport={"width": width, "height": height},
+        is_mobile=mobile,
+        has_touch=mobile,
+    )
+
+    def activate(element: Locator) -> None:
+        if mobile:
+            element.tap()
+        else:
+            element.click()
+
+    def check_width() -> None:
+        size = page.evaluate("""() => [innerWidth, document.documentElement.scrollWidth,
+            ...Array.from(document.querySelectorAll('main, section, [aria-label="逐字稿分片"]'),
+            node => node.scrollWidth - node.clientWidth)]""")
+        assert size[0] == width, size
+        assert size[1] <= width, size
+        assert max(size[2:]) <= 1, size
+
     page = context.new_page()
     page.set_default_timeout(5000)
     errors: list[str] = []
@@ -125,32 +146,64 @@ def verify(browser: Browser, bundle: Path, stop: bool) -> None:
 
     context.route("**/*", intercept)
     page.goto(f"{ORIGIN}/live/{key(1)}")
-    page.get_by_text("跨页主题", exact=True).click()
+    if mobile:
+        switch = page.get_by_role("group", name="切换工作区")
+        expect(switch).to_be_visible()
+        footer = page.get_by_role("contentinfo")
+        trigger = footer.get_by_test_id("platform-auth-trigger")
+        for visible_height in (height - 96, height):
+            page.set_viewport_size({"width": width, "height": visible_height})
+            expect(footer).to_be_in_viewport(ratio=1)
+            expect(trigger).to_be_in_viewport(ratio=1)
+            assert footer.evaluate("""node => {
+                const rect = node.getBoundingClientRect();
+                return rect.height === 40 && rect.bottom <= visualViewport.height
+                    && node.scrollWidth <= node.clientWidth;
+            }""")
+            trigger.tap(trial=True)
+        check_width()
+        activate(switch.get_by_role("button", name="时间轴", exact=True))
+        expect(page.get_by_label("逐字稿分片")).to_be_hidden()
+        expect(page.get_by_text("跨页主题", exact=True)).to_be_visible()
+        check_width()
+    activate(page.get_by_text("跨页主题", exact=True))
     pane = page.get_by_label("逐字稿分片", exact=True)
+    expect(pane).to_be_visible()
+    check_width()
     pane.evaluate("node => node.scrollTop = 72")
     target = page.get_by_text("离线分片 51", exact=True)
     selected = pane.locator('article[aria-current="true"]')
     lookup = page.get_by_role("button", name="跨页查找引用")
     if stop:
         with page.expect_request("**/transcript?*cursor=50*"):
-            lookup.click()
-        page.get_by_role("button", name="停止查找").click()
+            activate(lookup)
+        activate(page.get_by_role("button", name="停止查找"))
         expect(page.get_by_text("已停止查找。", exact=True)).to_be_visible()
         before = pane.evaluate("node => node.scrollTop")
         assert before > 0
+        panel_y = pane.evaluate("node => node.getBoundingClientRect().top")
         respond(pending.pop(), 50)
         expect(target).to_be_attached()
         expect(selected).to_have_count(0)
         assert before == pane.evaluate("node => node.scrollTop")
+        assert panel_y == pane.evaluate("node => node.getBoundingClientRect().top")
     else:
-        lookup.click()
+        activate(lookup)
         expect(selected).to_contain_text("离线分片 51")
-        expect(target).to_be_in_viewport()
+        expect(target).to_be_in_viewport(ratio=1)
+        assert target.evaluate("""node => {
+            const b = node.getBoundingClientRect()
+            return node.contains(document.elementFromPoint(b.left+b.width/2, b.top+b.height/2))
+        }"""), "命中分片被遮挡"
         assert pane.evaluate("node => node.scrollTop") > 72
+    check_width()
     assert calls == [0, 25, 50], calls
     assert not errors, errors
     context.close()
-    print("通过：停止后迟到响应不抢位置" if stop else "通过：跨两页定位且命中实际可见")
+    print(
+        f"{width}×{height}",
+        "通过：停止后迟到响应不抢位置" if stop else "通过：跨两页定位且命中实际可见",
+    )
 
 
 if __name__ == "__main__":
@@ -170,7 +223,8 @@ if __name__ == "__main__":
         )
         browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True, headless=True)
         try:
-            for stopped in (False, True):
-                verify(browser, root, stopped)
+            for w, h in [(390, 844), (320, 640), (1440, 900)]:
+                for stopped in (False, True):
+                    verify(browser, root, stopped, w, h)
         finally:
             browser.close()

@@ -238,7 +238,7 @@ export function LiveWorkbench({ session, segments, timeline, hasMore = false, pa
             />
             {selected && (
               <div className="space-y-2 text-sm text-secondary">
-                <p role="status">
+                <p role="status" className="min-h-10 max-sm:min-h-15">
                   {!active
                     ? "当前时间轴中找不到所选主题，请重新选择。"
                     : !total

@@ -2,7 +2,7 @@
 
 import asyncio
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
@@ -22,6 +22,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.recording.bili_capture import capture_bili_fixture
+from finintel.recording.lease import PgLeaseStore
 from finintel.recording.preflight import PreflightBlocked
 from finintel.recording.session import Session
 
@@ -35,7 +36,12 @@ def test_guarded_start(tmp_path: Path) -> None:
     asyncio.run(_verify(tmp_path.resolve(), synthetic(8)))
 
 
-async def _verify(root: Path, source: bytes) -> None:
+@pytest.mark.parametrize("takeover", [False, True])
+def test_fence_during_final_auth(tmp_path: Path, takeover: bool) -> None:
+    asyncio.run(_verify(tmp_path.resolve(), synthetic(2), takeover=takeover))
+
+
+async def _verify(root: Path, source: bytes, *, takeover: bool | None = None) -> None:
     database = Database(
         DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"], pool_size=1, max_overflow=0)
     )
@@ -48,9 +54,8 @@ async def _verify(root: Path, source: bytes) -> None:
                 )
             ).one()
         store = Mock(spec=PlatformCredentialStore)
-        store.active = AsyncMock(
-            return_value=ActiveCredential("bilibili", uuid4(), "fixture", b"fixture", "VALID", None)
-        )
+        credential = ActiveCredential("bilibili", uuid4(), "fixture", b"fixture", "VALID", None)
+        store.active = AsyncMock(return_value=credential)
         store.decrypt.return_value = b"synthetic"
         store.record_check = AsyncMock(return_value=True)
         identity = Mock(spec=IdentityAdapter)
@@ -118,6 +123,80 @@ async def _verify(root: Path, source: bytes) -> None:
                 }
 
         adapter = Adapter()
+        if takeover is not None:
+            waiting = asyncio.Event()
+            resume = asyncio.Event()
+            reads = 0
+
+            async def read_credential(platform: str) -> ActiveCredential:
+                nonlocal reads
+                assert platform == "bilibili"
+                if adapter.calls == 2:
+                    reads += 1
+                    # 响应后先检查轮询租约，再做最后一次授权查询。
+                    if reads == 2:
+                        waiting.set()
+                        await resume.wait()
+                return credential
+
+            store.active.side_effect = read_credential
+
+            async def contender() -> None:
+                await waiting.wait()
+                async with database.session_factory.begin() as db:
+                    lease = (
+                        await db.scalars(
+                            select(RecordingLease).where(RecordingLease.creator_id == creator)
+                        )
+                    ).one()
+                    old_fence = lease.fence
+                    old = (
+                        await db.scalars(
+                            select(RecordingRun).where(RecordingRun.session_id == session_id)
+                        )
+                    ).one()
+                    lease.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+                    if takeover:
+                        # 合成已完成旧代对账的数据库状态，不启动第二个进程。
+                        old.state = "FAILED"
+                        old.ended_at = datetime.now(UTC)
+                if takeover:
+                    ticket = await PgLeaseStore(database).acquire(
+                        creator, session_id, {"synthetic": True, "start_ms": 0}
+                    )
+                    assert ticket.fence > old_fence
+                resume.set()
+
+            with patch("asyncio.create_subprocess_exec") as spawn:
+                async with asyncio.timeout(10), asyncio.TaskGroup() as group:
+                    group.create_task(contender())
+                    with pytest.raises(PreflightBlocked, match="TARGET_STALE"):
+                        await capture_bili_fixture(
+                            database, sessions, adapter, root, session, creator, source, start_ms=0
+                        )
+                spawn.assert_not_awaited()
+            async with database.session() as db:
+                runs = (
+                    await db.scalars(
+                        select(RecordingRun)
+                        .where(RecordingRun.session_id == session_id)
+                        .order_by(RecordingRun.run_no)
+                    )
+                ).all()
+                lease = (
+                    await db.scalars(
+                        select(RecordingLease).where(RecordingLease.creator_id == creator)
+                    )
+                ).one()
+                assert len(runs) == (2 if takeover else 1)
+                assert all(not (root / r.id.hex).exists() for r in runs)
+                assert runs[-1].state == "STARTING"
+                assert runs[-1].ended_at is None
+                assert lease.owner_id == str(runs[-1].id)
+                assert lease.fence == runs[-1].fence
+                assert (lease.expires_at > datetime.now(UTC)) == takeover
+            return
+
         with pytest.raises(PreflightBlocked, match="SESSION_UNAVAILABLE"):
             await capture_bili_fixture(
                 database, sessions, adapter, root, session, uuid4(), source, start_ms=0

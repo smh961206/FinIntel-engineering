@@ -64,6 +64,17 @@ export async function selectLive(creator: Creator, csrf: string, account_id: str
   return required(data);
 }
 
+export async function saveManualRoom(account: Account, csrf: string, room: string) {
+  const { data } = await api.PATCH("/accounts/{account_id}", {
+    params: {
+      path: { account_id: account.id },
+      header: version(csrf, "account", account.revision),
+    },
+    body: { manual_room_id: room },
+  });
+  return required(data);
+}
+
 export async function setPublications(account: Account, csrf: string) {
   const { data } = await api.PATCH("/accounts/{account_id}", {
     params: {
@@ -102,4 +113,40 @@ export async function refreshBinding(account: Account, csrf: string, key: string
 export function avatarUrl(accountId: string) {
   const path = "/accounts/{account_id}/avatar" satisfies keyof paths;
   return "/api/v1" + path.replace("{account_id}", encodeURIComponent(accountId));
+}
+
+export async function archiveCreator(creator: Creator, csrf: string) {
+  const { response } = await api.DELETE("/creators/{creator_id}", {
+    params: {
+      path: { creator_id: creator.id },
+      header: version(csrf, "creator", creator.revision),
+    },
+  });
+  if (response.status !== 204) throw new Error("未收到归档确认");
+}
+
+export async function unlinkAccount(account: Account, csrf: string) {
+  const { response } = await api.DELETE("/accounts/{account_id}", {
+    params: {
+      path: { account_id: account.id },
+      header: version(csrf, "account", account.revision),
+    },
+  });
+  if (response.status !== 204) throw new Error("未收到解绑确认");
+}
+
+export async function replaceAccount(
+  account: Account,
+  csrf: string,
+  key: string,
+  profile_url: string,
+) {
+  const { data } = await api.POST("/creators/{creator_id}/accounts/{account_id}/replace", {
+    params: {
+      path: { creator_id: account.creator_id, account_id: account.id },
+      header: { ...version(csrf, "account", account.revision), "Idempotency-Key": key },
+    },
+    body: { platform: account.platform, profile_url },
+  });
+  return required(data);
 }

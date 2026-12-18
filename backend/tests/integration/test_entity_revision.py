@@ -13,9 +13,12 @@ from sqlalchemy import select
 from test_asr_persistence import fixture
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
+from finintel.ai.resources import canonical_sha256
 from finintel.db.models import (
     Content,
+    Document,
     DocumentVersion,
+    DomainEvent,
     FinancialEntity,
     RecordingRun,
     Task,
@@ -26,6 +29,8 @@ from finintel.entrypoints.worker import build_application_worker
 from finintel.live_maintenance import live_maintenance
 from finintel.live_media import seal_audio
 from finintel.runtime.config import load_runtime_config
+from finintel.runtime.service import ClaimedAttempt
+from finintel.runtime.worker import ExecutionContext, LeaseGuard
 from finintel.timeline import Batch, freeze_inputs
 from finintel.timeline.persistence import publish
 from finintel.timeline.trigger import revision_windows, scan_revisions
@@ -254,5 +259,88 @@ async def _verify(root: Path) -> None:
             assert rows == [(keys[0], "转写"), (keys[1], "保留")]
             assert not await revision_windows(db, content)
         assert not await scan_revisions(runtime, (fresh,))
+
+        # 模拟实体目录发生变化。先生成修订，在发布之前由另一事务另存人工版本。
+        async with database.session_factory.begin() as db:
+            company = await db.get(FinancialEntity, entity)
+            assert company
+            company.external_key = str(uuid4())
+            await db.flush()
+            pending = await freeze_inputs(
+                db,
+                content,
+                fresh.model_copy(
+                    update={"delta": {**fresh.delta, "base_version_ref": str(revision)}}
+                ),
+            )
+        assert pending.entity_hash != fresh.entity_hash
+        (task_id,) = await scan_revisions(runtime, (pending,))
+        claim = await runtime.claim(task_id=task_id, dispatch_generation=1, worker_id="late")
+        assert isinstance(claim, ClaimedAttempt)
+        guard = LeaseGuard(runtime, claim, heartbeat_seconds=1, lease_seconds=30)
+        outcome = await worker.task_worker.handlers["timeline.delta"].execute(
+            ExecutionContext(claim, "timeline.delta", claim.input_manifest, guard, runtime)
+        )
+        manual = uuid4()
+        document_id = head.document_id
+        async with database.session_factory.begin() as db:
+            document = await db.get(Document, document_id, with_for_update=True)
+            assert document
+            assert document.current_version_id == revision
+            events = select(DomainEvent.event_id).where(DomainEvent.object_id == document_id)
+            prior = set(await db.scalars(events))
+            # 人工版本和正在生成的版本共用相同输入，仍不得命中自动任务幂等分支。
+            db.add(
+                DocumentVersion(
+                    id=manual,
+                    document_id=document_id,
+                    revision=head.revision + 1,
+                    parent_version_id=revision,
+                    origin="human",
+                    body="人工保留稿",
+                    schema_version=head.schema_version,
+                    payload=head.payload,
+                    input_hash=canonical_sha256(pending.model_dump(mode="json")),
+                )
+            )
+            await db.flush()
+            document.current_version_id = manual
+        with pytest.raises(ValueError, match="禁止覆盖人工"):
+            await runtime.complete_attempt(
+                claim, outcome_state=outcome.state, result_manifest={}, publish=outcome.publish
+            )
+        await runtime.fail_attempt(
+            claim, code="STALE", reason="人工版本已发布", retryable=False, side_effect_state="none"
+        )
+        rebased = pending.model_copy(
+            update={"delta": {**pending.delta, "base_version_ref": str(manual)}}
+        )
+        assert not await scan_revisions(runtime, (pending, rebased))
+        async with database.session() as db:
+            assert not await revision_windows(db, content)
+            assert set(await db.scalars(events)) == prior
+            current = await db.get(Document, document_id)
+            assert current
+            assert current.current_version_id == manual
+            history = (
+                await db.scalars(
+                    select(DocumentVersion)
+                    .where(DocumentVersion.document_id == document_id)
+                    .order_by(DocumentVersion.revision)
+                )
+            ).all()
+            assert [v.id for v in history] == [base, revision, manual]
+            assert history[-1].body == "人工保留稿"
+            assert history[-2].payload["input_entity_hash"] == fresh.entity_hash
+            assert (
+                await db.scalar(
+                    select(TimelineEntry.summary).where(
+                        TimelineEntry.timeline_version_id == revision,
+                        TimelineEntry.entry_key == keys[0],
+                    )
+                )
+                == "转写"
+            )
+        assert not (await runtime.get_task(task_id)).task.result_manifest.get("result_version_ids")
     finally:
         await database.dispose()

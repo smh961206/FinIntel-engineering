@@ -1,4 +1,9 @@
 [
+  {"schema":"AccountReplacement","valid":true,"data":{"platform":"bilibili","profile_url":"https://space.bilibili.com/123"}},
+  {"schema":"AccountReplacement","valid":true,"data":{"platform":"douyin","profile_url":"https://www.douyin.com/user/sec-example"}},
+  {"schema":"AccountReplacement","valid":false,"data":{"platform":"douyin","profile_url":"https://space.bilibili.com/123"}},
+  {"schema":"AccountReplacement","valid":false,"data":{"platform":"douyin","profile_url":"https://www.douyin.com/user/sec-example","live_enabled":true}},
+  {"schema":"LiveMonitorPage","valid":true,"data":{"items":[{"account_id":"76b16b76-92f2-4699-b5c1-80e21f613ea4","creator_id":"63438284-fbd9-4583-b548-efc9a184a34a","name":"示例","platform":"douyin","state":"LIVE","reason":null,"checked_at":"2026-12-18T00:00:00Z","last_success_at":"2026-12-18T00:00:00Z","next_poll_at":"2026-12-18T00:00:30Z"}]}},
   {"schema":"LiveSessionPage","valid":true,"data":{"items":[],"next_cursor":null}},
   {"schema":"TranscriptSegmentPage","valid":true,"data":{"items":[],"next_cursor":null}},
   {"schema":"Timeline","valid":true,"data":{"content_id":"00000000-0000-4000-8000-000000000001","version_id":"00000000-0000-4000-8000-000000000002","entries":[],"missing_ranges":[{"start_ms":6000,"end_ms":7500,"reason":"断流"}]}},

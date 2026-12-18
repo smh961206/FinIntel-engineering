@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
+from finintel.collection.accounts import notify_creator
 from finintel.db.models import Creator, PlatformAccount
 from finintel.db.session import Database
 
@@ -17,7 +18,7 @@ from finintel.db.session import Database
 class AvatarAdapter(Protocol):
     async def avatar_source(
         self, platform: Platform, external: str, uid: str | None, state: bytes
-    ) -> str: ...
+    ) -> tuple[str, dict[str, str]]: ...
     async def avatar_png(self, platform: Platform, url: str) -> bytes: ...
 
 
@@ -26,12 +27,18 @@ class Avatars:
         self.db = db
         self.sessions = sessions
         self.adapter = adapter
+        self.locks = [asyncio.Lock() for _ in range(32)]
         self.slots = asyncio.Semaphore(2)
         self.cache: OrderedDict[tuple[UUID, Platform, str, str | None], tuple[float, bytes]] = (
             OrderedDict()
         )
 
-    async def get(self, account_id: UUID) -> bytes:
+    async def get(self, account_id: UUID, *, refresh: bool = False) -> bytes:
+        # 同一账号的手动刷新与懒加载串行，避免旧头像覆盖新资料。
+        async with self.locks[account_id.int % len(self.locks)]:
+            return await self._read(account_id, refresh)
+
+    async def _read(self, account_id: UUID, refresh: bool) -> bytes:
         async with self.db.session() as db:
             row = (
                 await db.execute(
@@ -39,10 +46,12 @@ class Avatars:
                         PlatformAccount.platform,
                         PlatformAccount.external_uid,
                         PlatformAccount.platform_user_id,
+                        PlatformAccount.profile.label("previous"),
                     )
                     .join(Creator, PlatformAccount.creator_id == Creator.id)
                     .where(
                         PlatformAccount.id == account_id,
+                        PlatformAccount.archived_at.is_(None),
                         Creator.active.is_(True),
                         Creator.archived_at.is_(None),
                     )
@@ -58,14 +67,36 @@ class Avatars:
             if not record or record.state != "VALID":
                 raise SessionBlocked("MISSING", platform=platform)
             cached = self.cache.get(key)
-            if cached and cached[0] > time.monotonic():
+            if not refresh and cached and cached[0] > time.monotonic():
                 return cached[1]
             lease = await self.sessions.acquire(platform)
-            url = await self.sessions.request(
+            url, fields = await self.sessions.request(
                 platform,
                 lease,
                 lambda state: self.adapter.avatar_source(platform, external, uid, state),
             )
+            if any(row.previous.get(k) != v for k, v in fields.items()):
+                async with self.db.session() as db, db.begin():
+                    current = await db.scalar(
+                        select(PlatformAccount)
+                        .join(Creator)
+                        .where(
+                            PlatformAccount.id == account_id,
+                            PlatformAccount.archived_at.is_(None),
+                            Creator.active,
+                            Creator.archived_at.is_(None),
+                        )
+                        .with_for_update(of=PlatformAccount)
+                    )
+                    if (
+                        current
+                        and current.platform == platform
+                        and current.external_uid == external
+                        and current.platform_user_id == uid
+                        and current.profile == row.previous
+                    ):
+                        current.profile = {**current.profile, **fields}
+                        await notify_creator(db, current.creator_id)
             image = await self.sessions.request(
                 platform, lease, lambda _: self.adapter.avatar_png(platform, url)
             )

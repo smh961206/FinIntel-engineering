@@ -18,5 +18,5 @@ uv run --frozen alembic -c alembic.ini upgrade head
 uv run --frozen python -m finintel.db.maintenance apply-queue-schema
 uv run --frozen python -m finintel.db.maintenance grant-runtime
 uv run --frozen python -m finintel.db.maintenance verify \
-  --expected-revision m101_0003 \
+  --expected-revision m101_0004 \
   --expected-business-tables 82

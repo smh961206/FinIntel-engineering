@@ -1,3 +1,4 @@
+import { Clock3, ShieldCheck } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, isProblemError } from "../api/client";
@@ -14,6 +15,7 @@ import { queryKeys } from "../api/queryKeys";
 import { useSession } from "../session/SessionProvider";
 import { ManualArea } from "./ManualArea";
 import { Button } from "./ui/button";
+import { Dialog, DialogClose, DialogContent, DialogTitle } from "./ui/dialog";
 
 type ScanInfo = Pick<AuthSession, "id" | "expires_at" | "platform"> & { lease: string | undefined };
 
@@ -23,7 +25,15 @@ const scanFailures: Record<NonNullable<AuthSession["failure_code"]>, string> = {
   SCAN_QR_REJECTED: "抖音二维码未通过核验，扫码已停止。请勿使用之前的二维码。",
 };
 
-function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string) => void }) {
+function ScanPanel({
+  scan,
+  finish,
+  cancel,
+}: {
+  scan: ScanInfo;
+  finish: (message: string) => void;
+  cancel: () => void;
+}) {
   const [image, setImage] = useState<string>();
   const [seconds, setSeconds] = useState(0);
   const [scanned, setScanned] = useState(false);
@@ -31,10 +41,13 @@ function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string)
   const { csrfToken } = useSession();
   const [manual, setManual] = useState(false);
   const done = useCallback(() => setManual(false), []);
-  const stop = useCallback(() => {
-    void cancelAuth(id, csrfToken, lease).catch(() => {});
-    finish("本人操作已中止，请重新检查授权状态");
-  }, [id, csrfToken, lease, finish]);
+  const stop = useCallback(
+    (reason?: string) => {
+      void cancelAuth(id, csrfToken, lease).catch(() => {});
+      finish(reason ?? "验证操作中断，请重新扫码。");
+    },
+    [id, csrfToken, lease, finish],
+  );
   useEffect(() => {
     if (!manual) return;
     const tick = window.setInterval(
@@ -47,6 +60,7 @@ function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string)
     if (manual) return;
     const controller = new AbortController();
     const signal = controller.signal;
+    if (lease) window.addEventListener("pagehide", () => stop(), { signal });
     const stopped = () => signal.aborted;
     let url: string | undefined;
     let timer: number | undefined;
@@ -131,11 +145,42 @@ function ScanPanel({ scan, finish }: { scan: ScanInfo; finish: (message: string)
       if (url) URL.revokeObjectURL(url);
     };
   }, [id, expires_at, platform, finish, manual, lease, stop]);
+  if (manual && lease) {
+    return (
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) cancel();
+        }}
+      >
+        <DialogContent
+          className="app-scrollbar top-1/2 max-h-[calc(100dvh-24px)] w-[min(464px,calc(100vw-24px))] -translate-y-1/2 overflow-y-auto p-0"
+          aria-describedby={undefined}
+          onPointerDownOutside={(event) => event.preventDefault()}
+        >
+          <div className="border-b border-border px-5 py-4 pr-12">
+            <DialogTitle className="flex items-center gap-2">
+              <ShieldCheck aria-hidden className="size-5 text-accent" />
+              抖音安全验证
+            </DialogTitle>
+          </div>
+          <ManualArea id={id} lease={lease} csrf={csrfToken} stop={stop} done={done} />
+          <div className="flex items-center justify-between border-t border-border px-5 py-3">
+            <span className="flex items-center gap-1.5 text-sm text-secondary tabular-nums">
+              <Clock3 aria-hidden className="size-4" />
+              剩余 {seconds} 秒
+            </span>
+            <DialogClose asChild>
+              <Button size="compact">取消扫码</Button>
+            </DialogClose>
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
   return (
     <AuthorizationScanView seconds={seconds}>
-      {manual && lease ? (
-        <ManualArea id={id} lease={lease} csrf={csrfToken} stop={stop} done={done} />
-      ) : scanned ? (
+      {scanned ? (
         "已扫码，正在复验"
       ) : image ? (
         <img className="mx-auto size-40" src={image} alt="平台授权二维码" />
@@ -227,11 +272,31 @@ export function AuthorizationActions({ credential }: { credential: Credential })
         setScan(pending);
       } else finish(result.reusable ? "连接已确认" : "请重新检查平台状态");
     },
-    onError: () => finish("操作未确认，请检查连接后重试"),
+    onError: (error, kind) => {
+      if (isProblemError(error)) {
+        if (
+          credential.platform === "douyin" &&
+          (kind === "check" || kind === "reauthorize") &&
+          error.status === 409
+        )
+          return finish("扫码请求冲突。请回到原页面继续，若已关闭，请等 15 秒再试。");
+        if (error.status === 401 || error.status === 403)
+          return finish("当前页面没有操作权限，请刷新后重试。");
+        if (error.status === 503) return finish("授权服务暂不可用，请稍后重试。");
+      }
+      finish("操作未确认，请检查连接后重试");
+    },
   });
   return (
     <>
-      {scan ? <ScanPanel key={scan.id} scan={scan} finish={finish} /> : null}
+      {scan ? (
+        <ScanPanel
+          key={scan.id}
+          scan={scan}
+          finish={finish}
+          cancel={() => action.mutate("cancel")}
+        />
+      ) : null}
       {message ? (
         <p role="status" className="mt-2 text-xs text-secondary">
           {message}

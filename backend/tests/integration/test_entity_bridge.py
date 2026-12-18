@@ -24,6 +24,7 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_media import seal_audio
 from finintel.runtime.config import load_runtime_config
+from finintel.runtime.worker import ExecutionContext, ExecutionOutcome
 from finintel.timeline.revision import read_inputs
 from finintel.transcription import AudioSegment
 from finintel.transcription.correction import Correction
@@ -38,11 +39,12 @@ pytestmark = [
 ]
 
 
-def test_entity_bridge(tmp_path: Path) -> None:
-    asyncio.run(_verify(tmp_path))
+@pytest.mark.parametrize("change", ["none", "manual", "archive_raw"])
+def test_entity_bridge(tmp_path: Path, change: str) -> None:
+    asyncio.run(_verify(tmp_path, change))
 
 
-async def _verify(root: Path) -> None:
+async def _verify(root: Path, change: str) -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
         _, content, session = await create_live(database)
@@ -118,6 +120,8 @@ async def _verify(root: Path) -> None:
         corrected = (await runtime.get_task(task.id)).task.result_manifest
         version = UUID(corrected["result_version_ids"][0])
         entity = uuid4()
+        # 多个测试共享临时库，避免同名实体干扰其他样本。
+        name = {"none": "确定性", "manual": "确定", "archive_raw": "性转写"}[change]
         async with database.session_factory.begin() as db:
             db.add(
                 FinancialEntity(
@@ -125,7 +129,7 @@ async def _verify(root: Path) -> None:
                     kind="company",
                     namespace="fixture",
                     external_key=str(entity),
-                    name="确定性",
+                    name=name,
                 )
             )
         target = EntitySample(
@@ -148,7 +152,7 @@ async def _verify(root: Path) -> None:
         async with database.session() as db:
             db.add(
                 FinancialEntity(
-                    kind="industry", namespace="fixture", external_key=str(uuid4()), name="确定性"
+                    kind="industry", namespace="fixture", external_key=str(uuid4()), name=name
                 )
             )
             await db.flush()
@@ -165,6 +169,66 @@ async def _verify(root: Path) -> None:
             await db.flush()
             with pytest.raises(ValueError, match="校对版本已变化"):
                 await _source(db, target, lock=True)
+        if change != "none":
+            # 允许真实处理器完成读取，提交人工变更之后才放行发布事务。
+            handler = worker.task_worker.handlers[KIND]
+            prepared = asyncio.Event()
+            resume = asyncio.Event()
+
+            class PausedHandler:
+                async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
+                    outcome = await handler.execute(context)
+                    prepared.set()
+                    await resume.wait()
+                    return outcome
+
+            worker.task_worker.handlers[KIND] = PausedHandler()
+            manual = uuid4()
+            async with asyncio.timeout(10), asyncio.TaskGroup() as group:
+                execution = group.create_task(
+                    worker.task_worker.execute(
+                        task_id=job.id, dispatch_generation=1, worker_id="late-entity"
+                    )
+                )
+                await prepared.wait()
+                async with database.session_factory.begin() as db:
+                    if change == "manual":
+                        head = await db.get(Document, transcript.document_id, with_for_update=True)
+                        assert head
+                        db.add(
+                            DocumentVersion(
+                                id=manual,
+                                document_id=head.id,
+                                parent_version_id=version,
+                                origin="human",
+                                revision=2,
+                                body="人工校订",
+                                schema_version="human.v1",
+                                input_hash="1" * 64,
+                            )
+                        )
+                        await db.flush()
+                        head.current_version_id = manual
+                    else:
+                        original = await db.get(DocumentVersion, spec.raw_version_id)
+                        assert original
+                        raw_doc = await db.get(Document, original.document_id, with_for_update=True)
+                        assert raw_doc
+                        raw_doc.state = "archived"
+                resume.set()
+            assert execution.result() == "failed:publication_failed"
+            await scan_entities(runtime, (target,))
+            (failed,) = await tasks(KIND)
+            assert failed.id == job.id
+            assert failed.state == "FAILED"
+            async with database.session() as db:
+                current = await db.get(Document, transcript.document_id)
+                assert current
+                assert current.current_version_id == (manual if change == "manual" else version)
+                assert not await db.scalar(
+                    select(VersionEntity.entity_id).where(VersionEntity.entity_id == entity)
+                )
+            return
         await execute(job)
         await scan_entities(runtime, (target,))
         assert len(await tasks(KIND)) == 1
