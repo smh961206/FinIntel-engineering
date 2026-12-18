@@ -1733,6 +1733,35 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    web_release_e1417a1:
+      status: mock_only
+      scope: >-
+        2026-12-18 用户确认提交部署。发布 e1417a1 的 Web 静态资源，包含 42545eb 发布后
+        总览与移动端首页对齐的交互修订、平台 Logo、全局连接与跨页面读取反馈。
+      evidence:
+        - apps/web/src/components/ReadFailure.tsx
+        - apps/web/src/components/RealtimeStatus.tsx
+        - apps/web/src/pages/OverviewPage.tsx
+        - apps/web/scripts/test_overview.py
+        - apps/web/scripts/test_read_feedback.py
+        - apps/web/scripts/test_live_lookup.py
+      checks: >-
+        git archive e1417a1 的独立快照 /private/tmp/finintel-release-e1417a1.gAnoCt 下
+        pnpm build、pnpm lint、pnpm test --maxWorkers=2 均退出 0，201 项通过。
+        执行该目录 publish.py 首次切换时 Nginx 短暂返回 404，自动回滚并确认旧入口恢复 200。
+        候选入口先同步至 Web 容器后再次原子切换，脚本退出 0，各页面和运行资源返回 200 且与构建逐字节一致。
+        发布后使用沙箱 Chrome 读取本机 8080 实际 HTML 和静态资源，所有业务 API 均拦截。
+        backend 下 uv run --offline --frozen --extra browser --isolated python -u
+        依次执行该快照 apps/web/scripts/deployed_test_overview.py、deployed_test_read_feedback.py、
+        deployed_test_live_lookup.py 均退出 0，8+2+13 共 23 个场景通过。
+      deployment: >-
+        本机 8080 已发布 index-B5Kj6Crh.js、index-7jKdf0z1.css、hls-CYX9ichZ.js。
+        七个服务 healthy，容器标识、启动时间、重启次数与发布前完全一致。
+        旧入口资源保留，同名 HLS 调试映射保留。无 API 或迁移部署，不重启录制相关服务。
+      rollback: 原子恢复 /private/tmp/finintel-release-e1417a1.gAnoCt/previous-index.html 至 apps/web/dist/index.html。
+      limits: >-
+        发布后的静态资源已验证，但业务交互仍为合成数据，未访问真实平台、付费模型或手机真机。
+        下一步可进行真实手机视觉与连接体验验收。
     cross_page_read_feedback:
       status: mock_only
       scope: >-
