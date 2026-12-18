@@ -3879,7 +3879,8 @@ tasks:
       scope: 实时直播监控展开、直播记录筛选及搜索、直播详情标题与标签、返回保留条件、失效链接及窄屏工作区切换。无 API 或数据库变更。
       evidence: [apps/web/src/pages/LivePage.tsx, apps/web/src/pages/LiveMonitors.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/components/navigation.tsx, apps/web/src/components/DetailNotFound.tsx, docs/design/ui-ux.md]
       checks: apps/web 下 c2f78db 合并本次前端改动后 pnpm build 与 pnpm test 退出 0，128 项通过，变更文件 ESLint、Prettier 通过。de586d8 加本次前端改动的隔离快照 pnpm build 和 pnpm test LivePage LiveWorkbench App.test.tsx DetailNotFound 退出 0，49 项通过。node /private/tmp/finintel-live.aJ07kL/check.cjs 退出 0，模拟 API，Chrome 320、390、820、1440 像素验证搜索、详情、返回、窄屏切换及横向溢出。
-      next: 保留真实直播验证。回滚仅需还原前端改动。
+      deployment: 本机 8080 已部署 fbda43b。提交快照 pnpm build 退出 0，HTML、index-Bpx8diID.js、index-qF47vfJ7.css 与测试构建和实际响应逐字节一致。node /private/tmp/finintel-live.aJ07kL/deployed.cjs 退出 0，模拟 API 验证四种宽度的直播详情标签、页头、搜索、返回和窄屏工作区切换。
+      next: 真实直播待验证。无迁移，保留旧资源，回滚可恢复 /private/tmp/finintel-live.aJ07kL/previous.html 至 apps/web/dist/index.html。
     missing_review_row:
       status: mock_only
       scope: UI-005、UI-006。快照移除首个可见回看分片时提示，保留回看模式，不以同时间其他行代替。桌面和两种模拟触摸视口验证二次快照与返回操作。
