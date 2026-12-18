@@ -3979,13 +3979,19 @@ tasks:
   M1-04:
     status: in_progress
     playback_duration_summary:
-      status: mock_only
+      status: passed
+      real_playback: >-
+        2026-12-18 本机 8080 已停录场次 cfe67174，uv run --project backend --offline --isolated --frozen --extra browser python -u /private/tmp/finintel-real-duration.JlPXC7/verify.py 退出 0。
+        临时脚本复用 check_deployed_playback.py 登录，校验全部 78 个视频区间及两处 CAPTURE_PAUSE 首尾相接。
+        实录 4509297 ms，按本机时钟估算暂停 [1080599,1467976) 和 [4712875,4826768) ms 合计 501270 ms，时间轴终点 5010567 ms。
+        Chrome 390 和 1440 宽度时长及片段数一致，无横向溢出。桌面两处缺口均按边界停播，末端前 1 ms 仍无播放器，跳过后均解码播放，退出会话 HTTP 200。
+        限于本场时长与缺口交互，未逐帧解码全场，未验证自然断流。
       scope: ADR-071，录制时长悬停说明估算上限和已确认进度。回放分别统计有效录像、已闭合缺口及不可用区间，保留会话时间轴。
       evidence: [apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx]
       checks: >-
         apps/web 下 pnpm exec vitest run src/pages/LivePage.test.tsx src/pages/live/LiveWorkbench.test.tsx 独立提交快照 45 项、并行播放器工作区 47 项通过，
         pnpm exec eslint src/pages/{live/{Playback,SessionInfo,LiveWorkbench.test},LivePage.test}.tsx 与 pnpm build 均退出 0。
-        模拟两处缺口合计 00:08:21，有效录像 01:15:09，时间轴总长 01:23:30。未核对真实场次。无迁移，回退前端即可。
+        模拟两处缺口合计 00:08:21，有效录像 01:15:09，时间轴总长 01:23:30。无迁移，回退前端即可。
       deployment: 本机 8080 已提供并行播放器构建 index-CIoyuE0p.js，HTML、JS、CSS 与 dist 逐字节相同。通过本地源映射核对 RecordingClock 和 PlaybackSummary 与独立提交内容一致，保留现有播放器。
     live_detail_header:
       status: mock_only
