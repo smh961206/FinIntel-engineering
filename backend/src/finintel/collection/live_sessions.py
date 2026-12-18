@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.collection.bili_next import NextBili
 from finintel.collection.rooms import Observation
 from finintel.db.base import JsonObject
 from finintel.db.models import (
@@ -111,6 +112,8 @@ async def observe_session(
     cursor: MonitorCursor,
     result: Observation,
     now: datetime,
+    *,
+    reservation: NextBili | None = None,
 ) -> JsonObject:
     """调用方已锁定博主、账号和游标。仅复用同账号的未结束会话。"""
     prior = cursor.cursor_data
@@ -226,7 +229,9 @@ async def observe_session(
     db.add(content)
     await db.flush()
     live = LiveSession(
-        id=uuid4(),
+        id=reservation.scope
+        if reservation and await reservation.eligible(db, account)
+        else uuid4(),
         creator_id=owner.id,
         content_id=content.id,
         account_id=account.id,

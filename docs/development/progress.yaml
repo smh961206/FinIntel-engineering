@@ -3703,6 +3703,10 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    bili_next_once:
+      status: in_progress
+      scope: ADR-065 原房间下一场单次授权，零付费，首次 LIVE 建场占用预留。临时 PG17 验证 20 项通过。待本场真实录制、断流证据和下播封存，不能以旧场停录空档替代。
+      evidence: docs/development/M1-02/bili-continuous.md
     bili_direct_continuous:
       status: mock_only
       scope: ADR-065 指定场次首次 LIVE 直接持续录制，断流后同场新观测、五分钟窗口、三次重连上限与下播竞态。临时 PG17、合成 FLV 和本地 FFmpeg 验证。新场次未授权，真实断流未验收。

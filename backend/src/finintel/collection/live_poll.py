@@ -14,6 +14,7 @@ from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
 from finintel.auth.poll_errors import Limited, VerificationStopped
 from finintel.collection.accounts import bump_creator
+from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
 from finintel.collection.rooms import Observation, bilibili_room, douyin_reflow, douyin_status
 from finintel.db.models import AuditLog, Creator, MonitorCursor, PlatformCredential
@@ -58,6 +59,7 @@ class LivePoll:
         reader: Reader,
         platform: Platform,
         *,
+        reservation: NextBili | None = None,
         background: asyncio.TaskGroup | None = None,
         on_live: Callable[[Account, SessionLease, UUID], Awaitable[None]] | None = None,
     ):
@@ -65,6 +67,7 @@ class LivePoll:
         self.sessions = sessions
         self.reader = reader
         self.platform = platform
+        self.reservation = reservation
         self.on_live = on_live
         self.background = background
         self.capture: asyncio.Task[None] | None = None
@@ -272,7 +275,9 @@ class LivePoll:
                 await bump_creator(db, row.creator_id)
             revision = row.room_binding_revision
             session_data = (
-                await observe_session(db, owner, row, cursor, result, now)
+                await observe_session(
+                    db, owner, row, cursor, result, now, reservation=self.reservation
+                )
                 if valid
                 else {k: prior[k] for k in ("session_id",) if k in prior}
             )

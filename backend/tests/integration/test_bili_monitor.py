@@ -120,3 +120,78 @@ async def _verify() -> None:
         identity.verify.assert_awaited_once()
     finally:
         await database.dispose()
+
+
+@pytest.mark.parametrize("case", ["normal", "changed", "missed"])
+def test_next_bili_is_single_use(case: str) -> None:
+    asyncio.run(_next_bili(case))
+
+
+async def _next_bili(case: str) -> None:
+    from finintel.collection.bili_next import NextBili
+    from finintel.collection.live_sessions import observe_session
+    from finintel.collection.rooms import Observation
+    from finintel.db.models import LiveSession, MonitorCursor
+    from finintel.recording.bili_watch import state
+
+    db = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"], pool_size=1, max_overflow=0))
+    try:
+        creator, _, anchor = await create_live(db)
+        other, _, _ = await create_live(db)
+        async with db.session_factory.begin() as tx:
+            prior = await tx.get(LiveSession, anchor)
+            assert prior
+            account = await tx.get(PlatformAccount, prior.account_id)
+            assert account
+            plan = NextBili(anchor, uuid4(), account.room_binding_revision)
+            assert not await plan.eligible(tx, account)
+            prior.state, prior.platform_state, prior.ended_at = (
+                "CLOSED",
+                "OFFLINE",
+                datetime.now(UTC),
+            )
+            await tx.flush()
+            another = await tx.scalar(
+                select(PlatformAccount).where(PlatformAccount.creator_id == other)
+            )
+            assert another
+            assert not await plan.eligible(tx, another)
+        assert await state(db, plan) == "WAITING"
+        for i in range(2):
+            async with db.session_factory.begin() as tx:
+                owner = await tx.get(Creator, creator, with_for_update=True)
+                current = await tx.get(PlatformAccount, account.id, with_for_update=True)
+                assert owner
+                assert current
+                if case == "changed":
+                    current.room_binding_revision += 1
+                cursor = MonitorCursor(
+                    account_id=current.id, kind="live", state="OFFLINE", cursor_data={}
+                )
+                obs = Observation("LIVE", binding=current.room_id)
+                result = await observe_session(
+                    tx,
+                    owner,
+                    current,
+                    cursor,
+                    obs,
+                    datetime.now(UTC),
+                    reservation=None if i == 0 and case == "missed" else plan,
+                )
+                assert (result["session_id"] == str(plan.scope)) == (i == 0 and case == "normal")
+                assert not await plan.eligible(tx, current)
+            if case == "normal" and i == 0:
+                assert await state(db, plan) == "ACTIVE/PENDING"
+            async with db.session_factory.begin() as tx:
+                await tx.execute(
+                    update(LiveSession)
+                    .where(LiveSession.account_id == account.id, LiveSession.state == "ACTIVE")
+                    .values(state="CLOSED", platform_state="OFFLINE", ended_at=datetime.now(UTC))
+                )
+        if case == "normal":
+            assert await state(db, plan) == "CLOSED"
+        else:
+            with pytest.raises(ValueError, match="预留失效"):
+                await state(db, plan)
+    finally:
+        await db.dispose()

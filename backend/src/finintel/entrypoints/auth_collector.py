@@ -20,6 +20,7 @@ from finintel.auth.bili_media import direct_capture
 from finintel.auth.browser import BrowserAdapter, Intercept, ManualSource, browser_collector
 from finintel.auth.channel import SOCKET, CollectorAuth
 from finintel.auth.egress import Resolver
+from finintel.collection.bili_next import NextBili
 from finintel.collection.live_poll import LivePoll
 from finintel.config.models import Role
 from finintel.recording.bili_trial import BiliTrial
@@ -74,11 +75,21 @@ async def authorization_service(
                             if monitor and isinstance(intercept, Path):
                                 for platform in ("bilibili", "douyin"):
                                     trial = None
+                                    reservation = None
                                     if (
                                         runtime.settings.runtime.capture_enabled
                                         and platform == "bilibili"
                                         and (scope := os.getenv("BILI_TRIAL_SESSION"))
                                     ):
+                                        direct = direct_capture(UUID(scope), os.environ)
+                                        if anchor := os.getenv("BILI_NEXT_AFTER"):
+                                            if not direct:
+                                                raise ValueError("下一场必须单独指定持续录制范围")
+                                            reservation = NextBili(
+                                                UUID(anchor),
+                                                UUID(scope),
+                                                int(os.environ["BILI_NEXT_REVISION"]),
+                                            )
                                         trial = BiliTrial(
                                             UUID(scope),
                                             runtime.database,
@@ -86,7 +97,7 @@ async def authorization_service(
                                             adapter.play_status,
                                             runtime.settings.deployment.media_dir,
                                             intercept.with_name("bili.sock"),
-                                            direct=direct_capture(UUID(scope), os.environ),
+                                            direct=direct,
                                             continue_from=UUID(prior)
                                             if (prior := os.getenv("BILI_CONTINUE_FROM"))
                                             else None,
@@ -103,6 +114,7 @@ async def authorization_service(
                                         adapter,
                                         platform,
                                         on_live=trial,
+                                        reservation=reservation,
                                         background=group if trial and trial.continuous else None,
                                     )
                                     workers.append(group.create_task(poller.run()))

@@ -54,3 +54,11 @@
 - 临时 PG17、受控本地套接字、合成 FLV 及 FFmpeg。用 `bash scripts/test_m1_pipeline.sh` 验证 70 项通过。叠加 b08ce75 后在同样的临时库脚本中单独运行 `python -m pytest -q --tb=short -m integration tests/integration/test_bili_start.py`，16 项通过，均退出 0。覆盖首录超过 20 秒、并发触发、过时观测、凭证更换、超时、下播竞态、403 停止。连续四次进流仅生成四次封存，回放核验识别三个 DISCONNECT，随后连续 OFFLINE 120 秒只产生一次下播事件。
 - 尚未验收新方式对真实平台的首次持续录制和实际网络断流恢复。已有真实录像中的 CAPTURE_PAUSE 不作为断流证据。后续在另有单场授权且实际发生断流时复核恢复链和播放器跨片效果。
 - `UV_OFFLINE=1 npm_config_offline=true VITEST_MAX_WORKERS=3 make check` 首轮因 ADR-066 缺少标准索引行和状态退出 2。在 b08ce75、本轮变更和 3e3590f 中的 ADR-066 格式修正组成的独立快照重跑，退出 0。后端 392 通过、117 跳过，前端 121 通过，类型、构建、契约和设计检查通过。临时 PG17 套件第二轮同样 70 项通过。
+
+## 原房间下一场预留
+
+2026-12-18，仅原 B 站房间的下一场，零付费。以已下播的上一场为依据，首次核验 LIVE 后在正常建场事务中使用预留 ID。配置由 Collector 的 BILI_NEXT_AFTER 和 BILI_NEXT_REVISION 以及两端一致的单场持续录制范围组成，不在仓库中保存房间或场次标识。其他部署不得在验收期间移除本场覆盖配置或重建录制进程。
+
+- 变更包括 collection/bili_next.py、collection/live_poll.py、collection/live_sessions.py、entrypoints/auth_collector.py、recording/bili_watch.py 及 integration/test_bili_monitor.py。
+- 独立快照中沿用 scripts/test_m1_pipeline.sh 的临时 PG17 初始化和清理，运行 `python -m pytest -q --tb=short -m integration tests/integration/test_bili_monitor.py tests/integration/test_bili_start.py` 退出 0，20 项通过。对 src 和 test_bili_monitor.py 运行 Ruff check、format --check 和 mypy 均退出 0。包含预留、换绑、错过目标场次、后续场次不继承、三次重连及拒绝访问。合成响应不作为真实平台验收。
+- 独立只读任务 `python -m finintel.recording.bili_watch` 每 30 秒读取本地状态，等关场后执行 archive_check 的严格断流检查。退出 0 代表封存及断流续录链核验通过，3 代表封存通过但无断流样本，1 代表未通过。未开播时没有媒体，不能宣称已验收。
