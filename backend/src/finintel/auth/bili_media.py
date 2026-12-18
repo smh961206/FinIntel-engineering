@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import os
 import re
 import socket
 import ssl
@@ -71,7 +70,7 @@ def _path_reason(path: str) -> str:
     return "PATH_OTHER"
 
 
-def media_host(url: str, platform: Platform = "bilibili") -> str:
+def media_host(url: str, platform: Platform = "bilibili", *, trusted_bili: bool = False) -> str:
     if len(url) > 8192 or not re.fullmatch(r"https://[!-~]+", url) or any(c in url for c in "#\\"):
         raise ValueError("媒体地址不符合要求")
     parts = urlsplit(url)
@@ -80,8 +79,12 @@ def media_host(url: str, platform: Platform = "bilibili") -> str:
         if platform == "bilibili"
         else r"pull-flv-[a-z0-9-]{1,54}\.(?:douyinliving|douyincdn)\.com"
     )
+    # 仅常态录制的私有套接字接收平台 adapter 选出的非 DRM FLV，试录仍按旧约束。
+    if trusted_bili and platform == "bilibili":
+        pattern = r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}"
     if (
-        not re.fullmatch(pattern, parts.netloc)
+        len(parts.netloc) > 253
+        or not re.fullmatch(pattern, parts.netloc)
         or not _flv_path(parts.path, platform)
         or not parts.query
     ):
@@ -97,21 +100,23 @@ async def relay(
     room: str,
     platform: Platform = "bilibili",
     continuous: bool = False,
+    trusted_bili: bool = False,
 ) -> None:
     if not decimal_id(room) or len(room) > 32:
         raise ValueError("标准房间号无效")
     seen: set[str] = set()
-    for hop in range(MAX_REDIRECTS + 1):
+    limit = 5 if trusted_bili and platform == "bilibili" else MAX_REDIRECTS
+    for hop in range(limit + 1):
         seen.add(url)
-        target = await _request(url, resolve, client, room, continuous, platform)
+        target = await _request(url, resolve, client, room, continuous, platform, trusted_bili)
         if target is None:
             return
-        if target in seen or hop == MAX_REDIRECTS:
+        if target in seen or hop == limit:
             client.write(MEDIA_REDIRECT_REJECTED)
             await client.drain()
-            logging.getLogger(__name__).warning("媒体出口拒绝 HTTP 302 reason=LOOP_OR_LIMIT")
+            logging.getLogger(__name__).warning("媒体出口拒绝 重定向 reason=LOOP_OR_LIMIT")
             raise ValueError("媒体重定向循环或超限")
-        logging.getLogger(__name__).info("媒体 HTTP 302 已核验跳转 %d", hop + 1)
+        logging.getLogger(__name__).info("媒体已核验跳转 %d", hop + 1)
         url = target
 
 
@@ -119,7 +124,7 @@ class RedirectRejected(ValueError):
     """只传固定原因码，不保存原始响应。"""
 
 
-def _authority_reason(authority: str, platform: Platform) -> str:
+def _authority_reason(authority: str, platform: Platform, trusted_bili: bool) -> str:
     """只记录错误类别，绝不输出重定向目标或查询。"""
     if not authority:
         return "EMPTY_HOST"
@@ -130,6 +135,8 @@ def _authority_reason(authority: str, platform: Platform) -> str:
     if ":" in authority:
         return "PORT"
     if platform == "bilibili":
+        if trusted_bili:
+            return "HOST_LABEL"
         if not authority.endswith(".bilivideo.com"):
             return "OUTSIDE_DOMAIN"
         if authority.count(".") != 2:
@@ -139,7 +146,12 @@ def _authority_reason(authority: str, platform: Platform) -> str:
 
 
 def _redirect(
-    response: h11.Response, host: str, platform: Platform = "bilibili", *, path: str = "/"
+    response: h11.Response,
+    host: str,
+    platform: Platform = "bilibili",
+    *,
+    path: str = "/",
+    trusted_bili: bool = False,
 ) -> str:
     locations = [v for k, v in response.headers if k == b"location"]
     if len(locations) != 1:
@@ -176,9 +188,9 @@ def _redirect(
     if len(target) > 8192:
         raise RedirectRejected("LENGTH")
     try:
-        media_host(target, platform)
+        media_host(target, platform, trusted_bili=trusted_bili)
     except ValueError:
-        raise RedirectRejected(_authority_reason(authority, platform)) from None
+        raise RedirectRejected(_authority_reason(authority, platform, trusted_bili)) from None
     return target
 
 
@@ -189,8 +201,9 @@ async def _request(
     room: str,
     continuous: bool,
     platform: Platform,
+    trusted_bili: bool,
 ) -> str | None:
-    host = media_host(url, platform)
+    host = media_host(url, platform, trusted_bili=trusted_bili)
     origin = "https://live.bilibili.com" if platform == "bilibili" else "https://live.douyin.com"
     try:
         async with asyncio.timeout(6):
@@ -246,11 +259,19 @@ async def _request(
                 size += len(chunk)
                 conn.receive_data(chunk)
             elif isinstance(event, h11.Response):
-                if event.status_code == 302:
+                if event.status_code == 302 or (
+                    trusted_bili
+                    and platform == "bilibili"
+                    and event.status_code in (301, 303, 307, 308)
+                ):
                     try:
-                        return _redirect(event, host, platform, path=parts.path)
+                        return _redirect(
+                            event, host, platform, path=parts.path, trusted_bili=trusted_bili
+                        )
                     except RedirectRejected as exc:
-                        logging.getLogger(__name__).warning("媒体出口拒绝 HTTP 302 reason=%s", exc)
+                        logging.getLogger(__name__).warning(
+                            "媒体出口拒绝 HTTP %d reason=%s", event.status_code, exc
+                        )
                         client.write(MEDIA_REDIRECT_REJECTED)
                         await client.drain()
                         return None
@@ -289,11 +310,7 @@ async def serve_media(
     if session is None and not continuous:
         raise ValueError("自动录制必须使用持续模式")
     attempts: dict[UUID, int] = {}
-    if session is None and platform == "bilibili" and (prior := os.getenv("BILI_MEDIA_PRIOR")):
-        prior_scope, count = prior.split(":")
-        if not 1 <= int(count) <= MAX_RECONNECTS:
-            raise ValueError("本场已用连接数无效")
-        attempts[UUID(prior_scope)] = int(count)
+    trusted_bili = session is None and platform == "bilibili"
     busy: set[UUID] = set()
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -305,20 +322,23 @@ async def serve_media(
                 key = UUID(scope)
                 if (session is not None and key != session) or key in busy:
                     return
-                media_host(url, platform)
-                if attempts.get(key, 0) >= (1 + MAX_RECONNECTS if continuous else 1):
-                    return
-                if session is None and len(attempts) >= 4096 and key not in attempts:
-                    # 长期去重由数据库负责，出口保留最近场次。
-                    oldest = next((k for k in attempts if k not in busy), None)
-                    if oldest is None:
+                media_host(url, platform, trusted_bili=trusted_bili)
+                if not trusted_bili:
+                    if attempts.get(key, 0) >= (1 + MAX_RECONNECTS if continuous else 1):
                         return
-                    del attempts[oldest]
-                attempts[key] = attempts.get(key, 0) + 1
+                    if session is None and len(attempts) >= 4096 and key not in attempts:
+                        # 长期去重由数据库负责，出口保留最近场次。
+                        oldest = next((k for k in attempts if k not in busy), None)
+                        if oldest is None:
+                            return
+                        del attempts[oldest]
+                    attempts[key] = attempts.get(key, 0) + 1
                 claimed = key
                 busy.add(key)
             if platform == "douyin":
                 await relay(url, resolve, writer, room=room, continuous=True, platform=platform)
+            elif trusted_bili:
+                await relay(url, resolve, writer, room=room, continuous=True, trusted_bili=True)
             elif continuous:
                 await relay(url, resolve, writer, room=room, continuous=True)
             else:

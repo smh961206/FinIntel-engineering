@@ -182,13 +182,60 @@ def test_redirect_review_stays_bound_to_the_failure() -> None:
     assert automatic_retry(run, "fixture", now) is None
     retry = automatic_retry(run, "fixture", now, reviewed_redirect=run.id)
     assert retry
-    assert retry.attempt == 3
+    assert retry.attempt == 0
     assert automatic_retry(run, "fixture", now, reviewed_redirect=uuid4()) is None
     assert automatic_retry(run, "different", now, reviewed_redirect=run.id) is None
-    assert (
-        automatic_retry(run, "fixture", now + timedelta(seconds=301), reviewed_redirect=run.id)
-        is None
-    )
     run.run_no = 4
     run.process_info["reconnect_attempt"] = 3
-    assert automatic_retry(run, "fixture", now, reviewed_redirect=run.id) is None
+    later = now + timedelta(minutes=15)
+    assert automatic_retry(run, "fixture", later) is None
+    reviewed = automatic_retry(run, "fixture", later, reviewed_redirect=run.id)
+    assert reviewed
+    assert reviewed.attempt == 0
+    assert reviewed.observed_after == now
+    for field in ("pid", "error_code", "manual_stop", "media_started", "continued_from"):
+        run.process_info[field] = True
+        assert automatic_retry(run, "fixture", later, reviewed_redirect=run.id) is None
+        del run.process_info[field]
+
+
+def test_bili_reconnect_counts_consecutive_faults_only() -> None:
+    from datetime import UTC, datetime
+
+    from finintel.db.models import RecordingRun
+    from finintel.recording.retry import automatic_retry
+
+    now = datetime.now(UTC)
+    run = RecordingRun(
+        id=uuid4(),
+        run_no=8,
+        state="STOPPED",
+        ended_at=now,
+        process_info={
+            "auto_identity": "fixture",
+            "continuous": True,
+            "synthetic": False,
+            "stop_reason": "NETWORK",
+            "media_requested": True,
+            "media_started": True,
+            "reconnect_attempt": 3,
+            "start_ms": 900_000,
+            "last_end_ms": 1_200_000,
+            "gaps": [{"end_ms": 900_000}],
+        },
+    )
+    assert automatic_retry(run, "fixture", now) is None
+    run.process_info["retry_policy"] = "bili_incident_v1"
+    retry = automatic_retry(run, "fixture", now)
+    assert retry
+    assert retry.attempt == 1
+    assert retry.anchor == run.id
+    run.process_info["gaps"].append({"end_ms": 900_001})
+    assert automatic_retry(run, "fixture", now) is None
+    run.process_info["gaps"] = []
+    run.process_info["last_end_ms"] -= 1
+    assert automatic_retry(run, "fixture", now) is None
+    run.process_info["reconnect_attempt"] = 1
+    retry = automatic_retry(run, "fixture", now)
+    assert retry
+    assert retry.attempt == 2

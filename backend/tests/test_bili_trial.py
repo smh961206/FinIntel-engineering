@@ -264,7 +264,7 @@ def test_gateway_network_failure() -> None:
     asyncio.run(check())
 
 
-def test_resume_media_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bili_auto_serial_connections() -> None:
     import tempfile
     from pathlib import Path
     from uuid import uuid4
@@ -273,20 +273,70 @@ def test_resume_media_budget(monkeypatch: pytest.MonkeyPatch) -> None:
 
     async def check() -> None:
         scope = uuid4()
-        monkeypatch.setenv("BILI_MEDIA_PRIOR", f"{scope}:3")
         with (
             tempfile.TemporaryDirectory() as root,
             patch("finintel.auth.bili_media.relay", new_callable=AsyncMock) as relay_mock,
         ):
             path = Path(root) / "budget.sock"
             async with await serve_media(path, AsyncMock(), None, continuous=True):
-                for _ in range(2):
+                for _ in range(6):
                     reader, writer = await asyncio.open_unix_connection(path)
                     writer.write(f"{scope} 123 https://cdn.bilivideo.com/live.flv?k=1\n".encode())
                     await writer.drain()
                     assert await reader.read() == b""
                     writer.close()
                     await writer.wait_closed()
-                assert relay_mock.await_count == 1
+                assert relay_mock.await_count == 6
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize("private", [True, False])
+def test_bili_cdn_chain(status: int, private: bool) -> None:
+    """可信 API 和跳转都可换 CDN，每跳独立解析、固定公网连接，不转发上跳签名。"""
+    from unittest.mock import Mock
+
+    async def check() -> None:
+        first, second = asyncio.StreamReader(), asyncio.StreamReader()
+        first.feed_data(
+            f"HTTP/1.1 {status} Found\r\nLocation: //a.edge.example/live.1/test.flv?new=1\r\n"
+            "Content-Length: 0\r\n\r\n".encode()
+        )
+        second.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nFLV")
+        first.feed_eof()
+        second.feed_eof()
+        upstream, edge, client = (Mock(spec=asyncio.StreamWriter) for _ in range(3))
+        upstream.get_extra_info.return_value = ("8.8.8.8", 443)
+        edge.get_extra_info.return_value = ("1.1.1.1", 443)
+        resolve = AsyncMock(
+            side_effect=[("8.8.8.8",), ("1.1.1.1", "169.254.169.254") if private else ("1.1.1.1",)]
+        )
+        with patch(
+            "asyncio.open_connection", side_effect=[(first, upstream), (second, edge)]
+        ) as connect:
+            task = relay(
+                "https://first.media.example/live.flv?initial=secret",
+                resolve,
+                client,
+                room="123",
+                continuous=True,
+                trusted_bili=True,
+            )
+            if private:
+                with pytest.raises(OSError, match="非公网"):
+                    await task
+                assert connect.await_count == 1
+                client.write.assert_not_called()
+                return
+            await task
+            assert connect.await_count == 2
+            assert connect.await_args
+            assert connect.await_args.args == ("1.1.1.1", 443)
+            assert connect.await_args.kwargs["server_hostname"] == "a.edge.example"
+            sent = b"".join(c.args[0] for c in edge.write.call_args_list)
+            assert b"GET /live.1/test.flv?new=1 HTTP/1.1" in sent
+            assert all(k not in sent.lower() for k in (b"secret", b"cookie:", b"authorization:"))
+            assert b"".join(c.args[0] for c in client.write.call_args_list) == b"200\nFLV"
 
     asyncio.run(check())

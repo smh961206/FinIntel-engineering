@@ -3853,6 +3853,12 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    bili_cdn_recovery:
+      status: blocked
+      scope: ADR-079 候选修复，B 站常态录制逐跳核验 CDN，按连续故障重连。原 ADR-078 场次约束未变更。
+      evidence: docs/development/M1-02/auto-record.md
+      checks: 232 项录制单测、46 项临时 PG17 集成测试、8 文件 Ruff 和 mypy、Compose 配置通过。
+      next: 待用户复核本场限制，尚未发布，未发起第五次取流。20:35:26 本场仍 LIVE，实录 0 秒。
     next_live_joint_check:
       status: blocked
       scope: 本轮真实验收仅跟踪用户许可的一个 B 站房间的下一场，其他路为合成流。不人为断流，不转写，零付费。
@@ -4016,6 +4022,7 @@ tasks:
       scope: 按平台账号匹配头像与昵称，异常原因提示，总览监控及任务筛选，系统组件折叠。已更新本机 Web 静态资源，未运行真实平台测试。
     evidence:
       - docs/adr/ADR-078.md
+      - docs/adr/ADR-079.md
       - docs/adr/ADR-077.md
       - backend/src/finintel/recording/retry.py
       - docs/development/M1-02/live-monitor.md

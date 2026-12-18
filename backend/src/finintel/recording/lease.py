@@ -376,6 +376,11 @@ class PgLeaseStore:
                 if info.get("synthetic") is not False or info.get("continuous") is not True:
                     raise LeaseConflict("常态录制类型不符")
                 info = {**info, "auto_identity": self.auto_identity}
+                platform = await db.scalar(
+                    select(PlatformAccount.platform).where(PlatformAccount.id == live.account_id)
+                )
+                if platform == "bilibili":
+                    info["retry_policy"] = "bili_incident_v1"
             if self.resume:
                 last = await db.scalar(
                     select(RecordingRun)
@@ -401,24 +406,15 @@ class PgLeaseStore:
                     != self.resume
                 ):
                     raise LeaseConflict("常态录制恢复依据已变化")
-                info = {
-                    **info,
-                    "retry_since": self.resume.since.isoformat(),
-                    "reconnect_attempt": self.resume.attempt,
-                }
+                info["reconnect_attempt"] = self.resume.attempt
                 if self.resume.reviewed_redirect:
-                    if (
-                        await db.scalar(
-                            select(PlatformAccount.platform).where(
-                                PlatformAccount.id == live.account_id
-                            )
-                        )
-                        != "bilibili"
-                    ):
+                    if info.get("retry_policy") != "bili_incident_v1":
                         raise LeaseConflict("媒体跳转复核仅限 B 站")
                     info["reviewed_redirect_run"] = str(last.id)
-                elif last.state == "FAILED":
-                    info["network_retry_run"] = str(last.id)
+                else:
+                    info["retry_since"] = self.resume.since.isoformat()
+                    if last.state == "FAILED":
+                        info["network_retry_run"] = str(last.id)
             if self.resume and not self.continue_from:
                 if (
                     info.get("gap_reason") != "CAPTURE_PAUSE"

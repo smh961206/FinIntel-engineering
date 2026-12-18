@@ -45,7 +45,9 @@ from .supervisor import (
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
 
 
-def signed_flv(payload: dict[str, object], mid: str, room: str) -> str:
+def signed_flv(
+    payload: dict[str, object], mid: str, room: str, *, trusted_bili: bool = False
+) -> str:
     if _parse(payload, mid, room).status != "LIVE":
         raise PreflightBlocked("ROOM_UNAVAILABLE")
     data = payload["data"]
@@ -56,7 +58,7 @@ def signed_flv(payload: dict[str, object], mid: str, room: str) -> str:
             if protocol != "FLV":
                 continue
             try:
-                media_host(url)
+                media_host(url, trusted_bili=trusted_bili)
             except ValueError:
                 continue
             expiry = _expiry(url)
@@ -156,7 +158,9 @@ class BiliTrial:
         self.continuous = direct or continue_from is not None
         self.auto_identity = auto_identity
         self.resume = resume
-        self.disconnected_at: datetime | None = resume.since if resume else None
+        self.disconnected_at: datetime | None = (
+            resume.since if resume and not resume.reviewed_redirect else None
+        )
         self.original: tuple[BiliBinding, UUID, bytes] | None = None
         self.scope = scope
         self.continue_from = continue_from
@@ -192,11 +196,11 @@ class BiliTrial:
                 and cursor.cursor_data.get("revision") == binding.revision
                 and cursor.last_success_at
                 and timedelta(0) <= now - cursor.last_success_at <= timedelta(seconds=75)
+                and (not self.resume or cursor.last_success_at > self.resume.observed_after)
                 and (
                     self.disconnected_at is None
                     or (
-                        cursor.last_success_at
-                        > (self.resume.observed_after if self.resume else self.disconnected_at)
+                        cursor.last_success_at > self.disconnected_at
                         and now - self.disconnected_at <= timedelta(minutes=5)
                     )
                 )
@@ -293,7 +297,9 @@ class BiliTrial:
                 else:
                     if payload.get("code") in (-412, -509):
                         raise Limited()
-                    url = signed_flv(payload, a.external_uid, room)
+                    url = signed_flv(
+                        payload, a.external_uid, room, trusted_bili=self.auto_identity is not None
+                    )
                 await guard()
                 await store.update(ticket, {"media_requested": True})
                 await guard()

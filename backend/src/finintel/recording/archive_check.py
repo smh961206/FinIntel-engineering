@@ -26,7 +26,7 @@ from finintel.db.session import Database
 from finintel.recording.lease import Video
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
 from finintel.recording.reconcile import verify_prefix
-from finintel.recording.retry import automatic_retry
+from finintel.recording.retry import automatic_retry, stable_bili_run
 from finintel.recording.tail import _final, verify_tail
 from finintel.runtime.models import EventTopic, LivePayload
 
@@ -149,7 +149,7 @@ def check_reconnections(
                     type(previous) is not int
                     or type(attempt) is not int
                     or previous < 0
-                    or attempt != previous + 1 + len(skipped)
+                    or attempt != (0 if stable_bili_run(prior) else previous) + 1 + len(skipped)
                     or attempt > MAX_RECONNECTS
                     or prior.process_info.get("manual_stop")
                     or (

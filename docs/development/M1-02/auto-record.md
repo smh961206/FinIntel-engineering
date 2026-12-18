@@ -82,3 +82,12 @@ AT-001、053、054 的真实双平台跨场自动触发、自然下播封存、�
 - 20:24:21 第二轮复核得到 AUTHORITY。20:25:07 发布 path078-7_em6l6j/resume.yaml，沿用前两次计数。20:25:24 第三轮为 OUTSIDE_DOMAIN。20:26:04 仅追加 final-review.yaml 更新 Collector，未重启出口。20:26:26 第四轮为 OUTSIDE_DOMAIN。最后两次明确跳出允许的媒体域，未跟随，不能由此判定目标归属或用户权限。未更换取流线路。三次成功发布的 Compose 配置核验及 up --wait 均退出 0。
 - 20:26:27 数据库和挂载目录只读复核，本场仍 LIVE，四次均在预检结束，无有效录制租约，无录像和 TS，实录 0 秒。七项服务健康。停止申请，不进行第五次连接。上场文件未改动。当前一次性编号已消费，后续无效，待无在录时随下次部署去除覆盖。无需迁移，回退保留数据库与文件，不能通过重启重置本场额度。
 - 后端运行 `.venv/bin/pytest -q tests/test_bili_trial.py tests/test_auto_capture.py tests/test_recording*.py tests/test_tail*.py tests/test_archive_check.py --tb=short` 通过 221 项。新增套接字测试初次受沙箱权限阻止，使用本机临时套接字复验退出 0。最终配置回归 `.venv/bin/pytest -q tests/test_auto_capture.py` 12 项通过。七个 Python 文件 Ruff 检查、格式检查和 mypy 通过。临时 PG17 `PYTEST_ADDOPTS="-k 'auto_record' --tb=short" bash scripts/test_m1_pipeline.sh` 两轮均通过 11 项，82 项未选。真实 AT-001 开录、跨场封存及 AT-003 仍未通过。
+
+## 2026-12-18 申明辉本场 302 对照与恢复回归
+
+- 20:35:26 只读复核，账号有效，房间 LIVE，常态录制四次预检失败，无在途租约或本场已录媒体。最近两次本地出口分类为 OUTSIDE_DOMAIN。无法据此判断目标服务是否会返回可用媒体。
+- POC-03 的 stage_b2.py 与常态 B 站都请求 getRoomPlayInfo。POC 的 live_recorder.py 按平台来源逐跳校验，最多五跳。DouyinLiveRecorder 的 spider.py 优先 Room/playUrl，回退 getRoomPlayInfo，播放地址交给 FFmpeg。正式版额外限定单层 bilivideo.com、只接受 302、三跳、整场累计四次。这里是代码对照，未启动其他录制器或复制其实现。
+- [ADR-079](../../adr/ADR-079.md) 候选修复只调整 B 站常态取流、租约恢复和断流验收。仍只支持 HTTPS 443、带查询串的安全 FLV 路径和非 DRM AVC。拒绝私网和混合地址、失权、人工停止，保留旧媒体和缺口。没有切换 API 或启用 HLS。
+- 合成集成测试从四条无媒体预检失败开始，最后一次已超过五分钟。错误复核编号无效，匹配后新代次以新 LIVE 重新取流，原记录保留。连续网络错误仍在三次重连后停止。扩展回归首次退出 1，旧试录桩不接受常态参数，已分离调用。
+- 最终复测在 backend 下执行 `.venv/bin/pytest -q tests/test_bili_trial.py tests/test_auto_capture.py tests/test_recording*.py tests/test_tail*.py tests/test_archive_check.py --tb=short`，232 项通过，一条 Starlette 弃用警告。根目录执行 `PYTEST_ADDOPTS="-k 'auto_record or recording_reconcile or recording_tail or live_pipeline or bili or manual_stop' --tb=short" bash scripts/test_m1_pipeline.sh`，隔离 PG17 通过 46 项，47 项未选。8 个改动 Python 文件的 Ruff 格式、检查及 mypy 通过，退出码均为 0。
+- 本机候选快照 `data/releases/auto079-nm5_1ucj`，Compose config --quiet 退出 0，无复核编号，未启用。待批准后再按本场状态确认是否仍可复核，禁止将本场授权转给其他直播。无迁移，回退只切换代码快照。

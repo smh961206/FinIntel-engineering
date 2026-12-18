@@ -240,7 +240,7 @@ async def verify(
                             "drm": False,
                             "base_url": "/test.flv?",
                             "url_info": [
-                                {"host": "https://test.bilivideo.com", "extra": "fixture=1"}
+                                {"host": "https://test.media.example", "extra": "fixture=1"}
                             ],
                         }
                         stream = {
@@ -321,13 +321,46 @@ async def verify(
                             else (2 if fault == "orphan_network" else 1)
                         ):
                             if fault == "review":
-                                async with database.session() as db:
-                                    blocked = await db.scalar(
-                                        select(RecordingRun.id).where(
-                                            RecordingRun.session_id == session_id
+                                # 用旧版的四次无媒体预检失败复现现场，保留原始历史和代次。
+                                async with database.session_factory.begin() as db:
+                                    original = (
+                                        await db.scalars(
+                                            select(RecordingRun).where(
+                                                RecordingRun.session_id == session_id
+                                            )
                                         )
-                                    )
-                                assert blocked
+                                    ).one()
+                                    live = await db.get(LiveSession, session_id)
+                                    assert live
+                                    old = datetime.now(UTC) - timedelta(minutes=12)
+                                    live.clock_origin_at = old - timedelta(seconds=5)
+                                    original.started_at = original.ended_at = old
+                                    for number in range(2, 5):
+                                        blocked = uuid4()
+                                        moment = old + timedelta(minutes=number)
+                                        info = dict(original.process_info)
+                                        info.pop("retry_policy", None)
+                                        info["reconnect_attempt"] = number - 1
+                                        db.add(
+                                            RecordingRun(
+                                                id=blocked,
+                                                session_id=session_id,
+                                                run_no=number,
+                                                fence=number,
+                                                state="FAILED",
+                                                started_at=moment,
+                                                ended_at=moment,
+                                                process_info=info,
+                                            )
+                                        )
+                                    prior_lease = (
+                                        await db.scalars(
+                                            select(RecordingLease).where(
+                                                RecordingLease.session_id == session_id
+                                            )
+                                        )
+                                    ).one()
+                                    prior_lease.fence = 4
                                 with patch.dict(
                                     os.environ, {"AUTO_RECORD_REVIEW_REDIRECT_RUN": str(uuid4())}
                                 ):
@@ -354,14 +387,18 @@ async def verify(
                                 "redirect": 1,
                                 "denied": 1,
                             }.get(fault, 2)
-                            assert len(history) == relay.await_count == read.await_count == expected
-                            assert [r.process_info["reconnect_attempt"] for r in history] == list(
-                                range(expected)
+                            assert relay.await_count == read.await_count == expected
+                            assert len(history) == (5 if fault == "review" else expected)
+                            assert [r.process_info["reconnect_attempt"] for r in history] == (
+                                [0, 1, 2, 3, 0] if fault == "review" else list(range(expected))
                             )
                             if fault == "review":
                                 assert history[-1].process_info["reviewed_redirect_run"] == str(
-                                    history[0].id
+                                    history[3].id
                                 )
+                                assert history[-1].fence > 4
+                                assert "retry_since" not in history[-1].process_info
+                                assert history[-1].process_info["start_ms"] >= 720_000
                             if fault == "redirect":
                                 assert (
                                     history[0].process_info["media_failure"] == "REDIRECT_REJECTED"

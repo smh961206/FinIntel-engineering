@@ -37,6 +37,31 @@ class AutoRetry:
     reviewed_redirect: UUID | None = None
 
 
+def stable_bili_run(run: RecordingRun) -> bool:
+    """以本次实际封存的时间跨度解除连续故障熔断，不能把开录前的缺口计入。"""
+    info = run.process_info
+    start = info.get("start_ms")
+    end = info.get("recovered_video_end_ms") or info.get("last_end_ms")
+    if not (
+        info.get("retry_policy") == "bili_incident_v1"
+        and run.state in ("STOPPED", "INTERRUPTED")
+        and info.get("media_started") is True
+        and type(start) is int
+        and type(end) is int
+        and 0 <= start <= end - 300_000
+    ):
+        return False
+    # 时间轴可能含分片之间的缺口。最近一次缺口结束后需连续五分钟。
+    gaps = info.get("gaps")
+    if not isinstance(gaps, list):
+        return False
+    for gap in gaps:
+        if not isinstance(gap, dict) or type(gap.get("end_ms")) is not int:
+            return False
+        start = max(start, gap["end_ms"])
+    return end - start >= 300_000
+
+
 def automatic_retry(
     run: RecordingRun, identity: str, now: datetime, *, reviewed_redirect: UUID | None = None
 ) -> AutoRetry | None:
@@ -51,8 +76,7 @@ def automatic_retry(
         or info.get("manual_stop")
         or info.get("error_code")
         or type(attempt) is not int
-        or not 0 <= attempt < MAX_RECONNECTS
-        or run.run_no >= 1 + MAX_RECONNECTS
+        or not 0 <= attempt <= MAX_RECONNECTS
     ):
         return None
     if reviewed_redirect is not None:
@@ -61,7 +85,7 @@ def automatic_retry(
             or run.state != "FAILED"
             or info.get("stop_reason") != "PRECHECK"
             or info.get("media_failure") != "REDIRECT_REJECTED"
-            or attempt != run.run_no - 1
+            or run.ended_at > now
             or any(
                 k in info
                 for k in (
@@ -73,10 +97,16 @@ def automatic_retry(
                     "audio_batches",
                 )
             )
-            or not timedelta(0) <= now - run.ended_at <= timedelta(minutes=5)
         ):
             return None
-        return AutoRetry(run.id, None, attempt + 1, run.ended_at, run.ended_at, reviewed_redirect)
+        # 复核只适用于指定失败，本次从新的 LIVE 观测重新计连续故障。
+        return AutoRetry(run.id, None, 0, run.ended_at, run.ended_at, reviewed_redirect)
+    if info.get("retry_policy") != "bili_incident_v1" and run.run_no >= 1 + MAX_RECONNECTS:
+        return None
+    if stable_bili_run(run):
+        attempt = 0
+    if attempt >= MAX_RECONNECTS:
+        return None
     reason = info.get("stop_reason")
     anchor: UUID | None = run.id
     since = run.ended_at
