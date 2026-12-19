@@ -43,9 +43,10 @@ def test_duration_excludes_pause() -> None:
 
 def test_ended_event_may_report_failed_after_sealed_retry_exhaustion() -> None:
     index, event = timeline()
-    failed = event.model_copy(update={"recording_state": "FAILED"})
-    assert check_timeline(index, [failed]) == 80066
-    for state in ("RECORDING", "INTERRUPTED"):
+    for state in ("FAILED", "INTERRUPTED"):
+        ended = event.model_copy(update={"recording_state": state})
+        assert check_timeline(index, [ended]) == 80066
+    for state in ("RECORDING", "UNKNOWN"):
         with pytest.raises(ValueError, match="下播事件"):
             check_timeline(index, [event.model_copy(update={"recording_state": state})])
 

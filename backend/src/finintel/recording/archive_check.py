@@ -49,7 +49,7 @@ def check_timeline(index: LivePlayback, events: list[LivePayload]) -> int:
     if (
         len(events) != 1
         or events[0].session_id != index.session_id
-        or events[0].recording_state not in ("STOPPED", "FAILED")
+        or events[0].recording_state not in ("STOPPED", "FAILED", "INTERRUPTED")
         or events[0].session_state != "CLOSED"
         or events[0].recorded_ms != duration
     ):
