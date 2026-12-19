@@ -126,9 +126,6 @@ export function NotFoundState({ title, description }: { title: string; descripti
         <h1 className="text-2xl leading-[1.3] font-semibold text-ink">{title}</h1>
         <p className="mt-2 max-w-xl text-sm text-secondary">{description}</p>
       </div>
-      <a href="/" className="text-sm font-medium text-accent hover:underline">
-        返回总览
-      </a>
     </div>
   );
 }

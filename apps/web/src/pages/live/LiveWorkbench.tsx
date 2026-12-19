@@ -15,7 +15,7 @@ import { TimelineRow, TranscriptCopy, TranscriptRow } from "./ReadingItems";
 import { transcriptContinuations } from "./transcriptGroups";
 import { TranscriptSearchProgress, type TranscriptPagination } from "./TranscriptSearch";
 import { useReading } from "./useReading";
-import { ReadingTools } from "./ReadingTools";
+import { SelectionActions } from "./ReadingTools";
 import { Playback } from "./Playback";
 import { playbackView, type PlaybackView } from "./playbackTime";
 import type { ApiSchemas } from "../../api/client";
@@ -187,7 +187,7 @@ class TranscriptPanel extends Component<TranscriptProps> {
         onScroll={this.props.onScroll}
         tabIndex={0}
         aria-label="逐字稿分片"
-        className="app-scrollbar min-h-36 flex-1 overflow-y-auto px-3 pb-3 text-sm empty:hidden focus-visible:-outline-offset-2"
+        className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 text-sm empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
       >
         {this.props.children}
       </div>
@@ -340,8 +340,7 @@ export function LiveWorkbench({
   }
 
   const root = useRef<HTMLDivElement>(null);
-  const reading = useReading(root);
-  const { focus, setFocus } = reading;
+  const reading = useReading();
   const [topicSearch, setTopicSearch] = useState("");
   const term = topicSearch.trim();
   const filtered = term
@@ -362,13 +361,12 @@ export function LiveWorkbench({
   )[session.ai_state];
   const showPlayback = useCallback(
     (ms: number) => {
-      setFocus(false);
       stopLookup();
       setSelected(null);
       pause();
       seek(ms, true);
     },
-    [pause, seek, stopLookup, setSelected, setFocus],
+    [pause, seek, stopLookup, setSelected],
   );
 
   function locate(topic: Topic, line?: Segment) {
@@ -508,8 +506,8 @@ export function LiveWorkbench({
     !lines.length && !topics.length && !gaps.topics.length && !selected && !missingRow;
   const hasVideo = playback?.live || playback?.items.some((span) => span.kind === "VIDEO");
   return (
-    <div className="@container">
-      <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @[48rem]:gap-y-0">
+    <div className="@container min-h-0 flex-1">
+      <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:h-full @[48rem]:min-h-[26rem] @[48rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @[48rem]:grid-rows-[auto_minmax(0,1fr)] @[48rem]:gap-y-0">
         <div
           className={cn(
             "min-w-0 @[48rem]:col-start-2",
@@ -548,31 +546,25 @@ export function LiveWorkbench({
         </div>
         <div
           ref={root}
-          data-reading-focus={focus ? "true" : undefined}
+          data-reading-panel
           style={
             {
               "--read-size": String(reading.size) + "px",
               "--read-line": String(reading.line),
             } as React.CSSProperties
           }
-          className={
-            focus
-              ? "fixed inset-0 z-40 bg-surface"
-              : cn(
-                  "surface-panel relative min-w-0 rounded-xl @[48rem]:col-start-1 @[48rem]:row-start-1",
-                  compact
-                    ? "h-64 @[48rem]:h-auto @[48rem]:min-h-72"
-                    : "h-[clamp(28rem,68dvh,46rem)] @[48rem]:h-auto @[48rem]:min-h-[26rem]",
-                  hasVideo &&
-                    "@max-[48rem]:h-[max(15rem,calc(100dvh_-_11rem_-_clamp(13rem,56.25cqw,68vh)))]",
-                )
-          }
+          className={cn(
+            "surface-panel relative min-w-0 rounded-xl @[48rem]:col-start-1 @[48rem]:row-span-2 @[48rem]:row-start-1 @[48rem]:h-auto @[48rem]:min-h-0",
+            compact ? "h-64" : "h-[clamp(28rem,68dvh,46rem)]",
+            hasVideo &&
+              "@max-[48rem]:h-[max(15rem,calc(100dvh_-_11rem_-_clamp(13rem,56.25cqw,68vh)))]",
+          )}
         >
           <div className="absolute inset-0 mx-auto flex max-w-4xl flex-col overflow-hidden rounded-xl">
             <div
               role="group"
               aria-label="切换工作区"
-              className="flex gap-1 px-2 pt-3.5 pb-2 [&_button]:px-2"
+              className="flex shrink-0 gap-1 px-2 pt-3.5 pb-2 [&_button]:px-2"
               onKeyDown={(event) => {
                 if (event.key === "Home") switchPanel("时间轴");
                 else if (event.key === "End") switchPanel("逐字稿");
@@ -602,18 +594,15 @@ export function LiveWorkbench({
                 </Button>
               ))}
             </div>
-            <ReadingTools
-              root={root}
-              reading={reading}
-              data={{ panel: panelName, session, lines, topics, gaps, hasMore }}
-              failed={!!(panelName === "逐字稿" ? failures?.transcript : failures?.timeline)}
-            />
+            <SelectionActions root={root} id={session.id} />
             <span role="status" aria-label="逐字稿更新" className="sr-only">
               {unseen > 0 && `有 ${unseen} 段新内容`}
             </span>
             <section
               className={
-                panelName === "逐字稿" ? "flex min-h-0 flex-1 flex-col overflow-y-auto" : "hidden"
+                panelName === "逐字稿"
+                  ? "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+                  : "hidden"
               }
               aria-label="逐字稿"
             >
@@ -890,7 +879,9 @@ export function LiveWorkbench({
             </section>
             <section
               className={
-                panelName === "时间轴" ? "flex min-h-0 flex-1 flex-col overflow-y-auto" : "hidden"
+                panelName === "时间轴"
+                  ? "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+                  : "hidden"
               }
               aria-label="主题时间轴"
             >
@@ -915,7 +906,7 @@ export function LiveWorkbench({
                 ref={chronology}
                 onScroll={reviewScroll}
                 tabIndex={0}
-                className="app-scrollbar min-h-36 flex-1 overflow-y-auto px-2.5 pt-1 pb-3 empty:hidden focus-visible:-outline-offset-2"
+                className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-2.5 pt-1 pb-3 empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
               >
                 {loading?.timeline ? (
                   <TextSkeleton label="正在读取时间轴" />

@@ -106,7 +106,7 @@ function CreateDialog() {
 
 const columns = "@[740px]:grid-cols-[minmax(9rem,1.35fr)_minmax(0,4fr)_5rem_1rem]";
 const accountColumns =
-  "grid grid-cols-2 gap-x-2 @[740px]:grid-cols-[minmax(0,2.2fr)_1fr_1fr] @[740px]:gap-x-3";
+  "grid grid-cols-2 gap-x-2 px-3 @[740px]:grid-cols-[minmax(0,2.2fr)_1fr_1fr] @[740px]:gap-x-3";
 
 function AccountHeadings() {
   return (

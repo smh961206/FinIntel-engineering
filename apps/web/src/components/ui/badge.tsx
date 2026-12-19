@@ -13,3 +13,31 @@ export function Badge({ className, ...props }: React.ComponentProps<"span">) {
     />
   );
 }
+
+export type StatusTone = "neutral" | "success" | "warning" | "danger" | "accent";
+
+const statusTones: Record<StatusTone, string> = {
+  neutral: "border-border bg-surface-muted text-secondary",
+  success: "border-success/20 bg-success/10 text-success",
+  warning: "border-warning/20 bg-warning/10 text-warning",
+  danger: "border-danger/20 bg-danger/10 text-danger",
+  accent: "border-accent/20 bg-accent/10 text-accent",
+};
+
+export function StatusBadge({
+  tone = "neutral",
+  recording = false,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<"span"> & { tone?: StatusTone; recording?: boolean }) {
+  return (
+    <Badge className={cn("max-w-full font-medium", statusTones[tone], className)} {...props}>
+      <span
+        aria-hidden
+        className={cn("size-1.5 shrink-0 rounded-full", recording ? "bg-red-500" : "bg-current")}
+      />
+      {children}
+    </Badge>
+  );
+}

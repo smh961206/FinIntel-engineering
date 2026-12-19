@@ -22,7 +22,9 @@ def session(index: int, name: str, active: bool, date: str) -> dict[str, object]
         "id": key(index),
         "content_id": key(index + 20),
         "creator_id": key(index + 40),
-        "creator_name": name,
+        "creator_name": f"博主{index}",
+        "platform_nickname": f"{name}账号",
+        "title": name,
         "platform": "douyin" if index % 2 else "bilibili",
         "platform_state": "LIVE" if active else "OFFLINE",
         "session_state": "ACTIVE" if active else "CLOSED",
@@ -73,11 +75,15 @@ def verify(
         session(6, "价值投资研究", False, "2026-12-17T15:00:00Z"),
         session(7, "宏观经济解读", False, "2026-12-16T12:00:00Z"),
     ]
+    history[0].update(
+        recording_state="FAILED", recording_stop_reason="FAILURE", ai_state="FAILED"
+    )
     monitors = [
         {
             "account_id": key(i + 60),
             "creator_id": row["creator_id"],
             "name": row["creator_name"],
+            "platform_nickname": row["platform_nickname"],
             "platform": row["platform"],
             "state": "LIVE",
             "reason": None,
@@ -89,8 +95,20 @@ def verify(
             "account_id": key(100),
             "creator_id": key(101),
             "name": "未开播账号",
+            "platform_nickname": "未开播账号",
             "platform": "douyin",
             "state": "OFFLINE",
+            "reason": None,
+        }
+    )
+    monitors.append(
+        {
+            "account_id": key(102),
+            "creator_id": key(103),
+            "name": "待确认场次",
+            "platform_nickname": "候场平台昵称",
+            "platform": "douyin",
+            "state": "LIVE",
             "reason": None,
         }
     )
@@ -104,6 +122,7 @@ def verify(
         "/api/v1/health": fixtures["healthFixture"],
         "/api/v1/snapshot": fixtures["snapshotFixture"],
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
+        "/api/v1/auth-sessions/verification": None,
     }
 
     def intercept(route: Route) -> None:
@@ -112,7 +131,7 @@ def verify(
         if parsed.netloc != "overview.invalid" or route.request.method != "GET":
             errors.append("非预期请求")
             route.abort()
-        elif path == "/":
+        elif path in {"/", "/live"}:
             route.fulfill(path=bundle / "index.html")
         elif path.startswith("/assets/") and (
             bundle / path[1:]
@@ -135,18 +154,40 @@ def verify(
         expect(feed.get_by_text("暂无直播记录")).to_be_visible()
         expect(live).to_have_count(0)
     else:
-        expect(
-            live.get_by_role("link", name="海风说财经", exact=False)
-        ).to_have_attribute("href", "/live/" + key(1))
-        expect(
-            feed.get_by_role("link", name="市场研判", exact=False)
-        ).to_have_attribute("href", "/live/" + key(5))
+        active_row = live.get_by_role("link", name="海风说财经", exact=False)
+        expect(active_row).to_have_attribute("href", "/live/" + key(1))
+        expect(active_row).to_contain_text("直播中 · 录制中")
+        expect(active_row).to_contain_text("#" + key(1)[:8])
+        fallback = live.get_by_role("link", name="候场平台昵称", exact=False)
+        expect(fallback).to_have_attribute("href", "/live")
+        expect(fallback).to_contain_text("暂无场次")
+        history_row = feed.get_by_role("link", name="市场研判", exact=False)
+        expect(history_row).to_have_attribute("href", "/live/" + key(5))
+        expect(history_row).to_contain_text("#" + key(5)[:8])
+        expect(history_row).to_contain_text("市场研判账号")
+        expect(history_row).to_contain_text("已结束 · 录制失败")
+        expect(history_row).to_contain_text("AI 处理失败")
+        expect(history_row).to_contain_text("2026/12/18 07:00:00")
+        expect(history_row).to_contain_text("01:00:00")
+        expect(live.get_by_text("直播场次 / 平台", exact=True)).to_have_count(1)
+        expect(feed.get_by_text("直播场次 / 平台", exact=True)).to_have_count(1)
+        row_class = history_row.get_attribute("class")
+        grid_class = history_row.locator(":scope > div").get_attribute("class")
+        assert (
+            active_row.get_attribute("class")
+            == row_class
+            == fallback.get_attribute("class")
+        )
+        assert active_row.locator(":scope > div").get_attribute("class") == grid_class
+        assert fallback.locator(":scope > div").get_attribute("class") == grid_class
         # 平台标识只作辅助身份信息，两处均与名称字号相称。
         for region in (live, feed):
             for logo in region.get_by_role("img").all():
                 expect(logo.locator("svg")).to_have_css("width", "16px")
                 expect(logo.locator("svg")).to_have_css("height", "16px")
-        expect(feed.get_by_text("2026/12/18")).to_be_visible()
+        expect(
+            feed.get_by_role("heading", name="2026/12/18", exact=True)
+        ).to_be_visible()
         expect(page.get_by_text("未开播账号")).to_have_count(0)
         expect(feed.get_by_text("海风说财经")).to_have_count(0)
     for name in ["今日简报", "每日播报", "智能推荐", "任务动态", "关键指标"]:
@@ -159,13 +200,33 @@ def verify(
     if not empty:
         search = page.get_by_role("searchbox", name="搜索总览")
         search.fill("价值投资")
-        expect(feed.get_by_text("价值投资研究")).to_be_visible()
+        expect(feed.get_by_text("价值投资研究", exact=True)).to_be_visible()
         expect(live).to_have_count(0)
+        search.fill("抖音 录制失败 07:00")
+        expect(history_row).to_be_visible()
+        expect(feed.get_by_text("价值投资研究", exact=True)).to_have_count(0)
         page.get_by_role("button", name="清空搜索").click()
         page.get_by_role("button", name="B站", exact=True).click()
-        expect(feed.get_by_text("价值投资研究")).to_be_visible()
+        expect(feed.get_by_text("价值投资研究", exact=True)).to_be_visible()
         expect(feed.get_by_text("市场研判")).to_have_count(0)
         expect(live.get_by_text("海风说财经")).to_have_count(0)
+        feed.get_by_role("link", name="查看全部", exact=True).click()
+        records = page.get_by_role("region", name="直播记录")
+        row = records.get_by_role("link", name="市场研判", exact=False)
+        expect(row).to_be_visible()
+        assert row.get_attribute("class") == row_class
+        assert row.locator(":scope > div").get_attribute("class") == grid_class
+        monitors_region = page.get_by_role("region", name="直播监控")
+        filters = monitors_region.get_by_role("group", name="筛选监控账号")
+        expect(filters.get_by_role("button")).to_have_text(
+            ["全部", "直播中", "未开播", "状态未知"]
+        )
+        filters.get_by_role("button", name="未开播", exact=True).click()
+        expect(monitors_region.get_by_text("未开播账号", exact=True)).to_be_visible()
+        expect(monitors_region.get_by_text("海风说财经账号", exact=True)).to_have_count(
+            0
+        )
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not errors, errors
     context.close()
     print(width, "空状态" if empty else "直播、时间流、搜索和筛选通过")

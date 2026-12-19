@@ -1,7 +1,7 @@
 import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { DetailBackLink, DetailPageHeader } from "../components/DetailPageHeader";
+import { DetailPageHeader } from "../components/DetailPageHeader";
 import { Search, X, Pause, Play, RotateCcw, Square } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -26,11 +26,11 @@ import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { EmptyState, ErrorState, ForbiddenState, RefreshWarning } from "../components/states";
 import { taskStateLabels, TaskStatusBadge, terminalTaskStates } from "../components/taskStatus";
-import { Badge } from "../components/ui/badge";
+import { Badge, StatusBadge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
-import { TaskColumns, TaskRow } from "./TaskRow";
+import { TaskColumns, TaskIcon, TaskRow } from "./TaskRow";
 import { TaskSummary, ExecutionHistory, TaskInfo, TaskIdentifier } from "./TaskDetails";
 import {
   Dialog,
@@ -337,14 +337,6 @@ function TaskListPage() {
 }
 
 function TaskDetailPage({ taskId }: { taskId: string }) {
-  const [deleted, setDeleted] = useState(false);
-  return deleted ? (
-    <DetailNotFound backTo="/tasks" deleted />
-  ) : (
-    <TaskRecord taskId={taskId} onDeleted={() => setDeleted(true)} />
-  );
-}
-function TaskRecord({ taskId, onDeleted }: { taskId: string; onDeleted: () => void }) {
   const queryClient = useQueryClient();
   const { csrfToken } = useSession();
   const navigate = useNavigate();
@@ -395,7 +387,6 @@ function TaskRecord({ taskId, onDeleted }: { taskId: string; onDeleted: () => vo
     }
     return (
       <div className="@container space-y-5">
-        <DetailBackLink to="/tasks" />
         {taskQuery.isPending ? (
           <DetailSkeleton layout="task" label="正在加载任务详情" />
         ) : (
@@ -421,12 +412,15 @@ function TaskRecord({ taskId, onDeleted }: { taskId: string; onDeleted: () => vo
   return (
     <div className="@container relative space-y-5" data-testid="task-detail-page">
       <DetailPageHeader
-        backTo="/tasks"
-        title="任务详情"
+        title={taskTitle(task.kind)}
+        avatar={<TaskIcon kind={task.kind} large />}
+        showAvatarOnMobile
         status={
           <>
             <TaskStatusBadge state={task.state} />
-            {!terminal && task.control !== "none" && <Badge>{controlLabels[task.control]}</Badge>}
+            {!terminal && task.control !== "none" && (
+              <StatusBadge tone="warning">{controlLabels[task.control]}</StatusBadge>
+            )}
           </>
         }
         actions={
@@ -496,12 +490,21 @@ function TaskRecord({ taskId, onDeleted }: { taskId: string; onDeleted: () => vo
               revision={task.revision}
               disabled={taskQuery.isError || action.isPending}
               blocker={terminal ? task.delete_blocker : "任务尚未结束，请等待任务结束后再删除。"}
-              onDeleted={onDeleted}
             />
           </>
         }
       >
-        <TaskIdentifier id={task.id} />
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          {taskTitle(task.kind) !== task.kind && (
+            <>
+              <span className="font-mono">{task.kind}</span>
+              <span aria-hidden className="text-muted">
+                ·
+              </span>
+            </>
+          )}
+          <TaskIdentifier id={task.id} />
+        </div>
       </DetailPageHeader>
       <RefreshWarning query={taskQuery} label="任务详情" />
       {action.isPending && (

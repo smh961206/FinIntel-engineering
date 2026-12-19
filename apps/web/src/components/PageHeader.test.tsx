@@ -25,15 +25,27 @@ it.each([...navigationItems, { path: "/notifications", title: "通知中心" }])
 );
 
 it.each([
-  ["/events/example", "情报事件详情", "/intelligence", "情报中心"],
-  ["/predictions/example", "预测详情", "/views", "观点追踪"],
-  ["/contents/duplicates", "重复审核", "/contents", "内容中心"],
-])("%s 返回所属模块，返回行独立于标题", async (path, title, parent, label) => {
+  ["/intelligence/example", "情报详情"],
+  ["/events/example", "情报事件详情"],
+  ["/predictions/example", "预测详情"],
+  ["/contents/duplicates", "重复审核"],
+  ["/contents/example", "内容详情"],
+  ["/research/example", "研究会话详情"],
+  ["/reports/example", "报告详情"],
+  ["/prompts/example", "提示词模板详情"],
+])("%s 二级页面直接显示标题，页头没有返回行", async (path, title) => {
   window.history.replaceState({}, "", path);
   render(<App />);
   const heading = await screen.findByRole("heading", { level: 1, name: title });
-  const back = screen.getByRole("link", { name: "返回" + label });
-  expect(back).toHaveAttribute("href", parent);
-  expect(heading.closest("header")?.firstElementChild).toBe(back.parentElement);
-  expect(back.parentElement).not.toContainElement(heading);
+  const header = heading.closest("header");
+  expect(header?.firstElementChild).toContainElement(heading);
+  expect(within(screen.getByRole("main")).queryByRole("link", { name: /^返回/ })).toBeNull();
+});
+
+it("无法识别的详情路径保留全局导航，无页内返回按钮", async () => {
+  window.history.replaceState({}, "", "/contents/example/invalid");
+  render(<App />);
+  expect(await screen.findByRole("heading", { name: "页面不存在" })).toBeVisible();
+  expect(within(screen.getByRole("main")).queryByRole("link", { name: /^返回/ })).toBeNull();
+  expect(screen.getByRole("tab", { name: "总览" })).toBeVisible();
 });

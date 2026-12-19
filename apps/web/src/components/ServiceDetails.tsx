@@ -50,7 +50,7 @@ export function ServiceDetails({
       <DialogContent className="max-h-[76vh] max-w-md overflow-y-auto">
         <DialogTitle>系统组件</DialogTitle>
         <DialogDescription>
-          {health ? "最近检查 " + formatBeijingTime(health.at) + "（北京时间）" : label}
+          {health ? "最近检查 " + formatBeijingTime(health.at) : label}
         </DialogDescription>
         {budget && budget.revision !== 0 && (
           <p className="mt-3 break-words text-sm text-secondary">

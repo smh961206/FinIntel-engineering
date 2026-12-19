@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveMonitors, type MonitorFilter } from "./LiveMonitors";
 import { useLiveMonitors } from "./useLiveMonitors";
 import { liveSessionRows, useLiveSessions } from "./useLiveSessions";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import { getLive, getPlayback, getTimeline, getTranscript, liveDetailInterval } from "../api/live";
 import { isProblemError } from "../api/client";
@@ -27,11 +27,13 @@ import { Input } from "../components/ui/input";
 import { platform } from "./creatorConfig";
 import {
   SessionAvatar,
-  SessionIdentity,
-  DetailBadge,
+  SessionStatusBadge,
   SessionInfo,
   SessionColumns,
+  SessionRecordRow,
 } from "./live/SessionInfo";
+import { liveSourceName, liveTitle } from "./live/sessionTitle";
+import { matchesLiveSession } from "./live/sessionPresentation";
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { EmptyState } from "../components/states";
@@ -66,7 +68,6 @@ function StopRecording({ session }: { session: Session }) {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button
-          size="compact"
           title="停止本场录制"
           className="@max-[32rem]:size-8 @max-[32rem]:px-0"
           loading={stop.isPending}
@@ -203,17 +204,8 @@ function Documents({ session }: { session: Session }) {
   );
 }
 
-function Detail({ id }: { id: string }) {
-  const [deleted, setDeleted] = useState(false);
-  return deleted ? (
-    <DetailNotFound backTo="/live" deleted />
-  ) : (
-    <LiveRecord id={id} onDeleted={() => setDeleted(true)} />
-  );
-}
-function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+function LiveRecord({ id }: { id: string }) {
   const [manual, setManual] = useState<string | null>(null);
-  const monitors = useLiveMonitors();
   const detail = useQuery({
     queryKey: ["live", "detail", id],
     queryFn: ({ signal }) => getLive(id, signal),
@@ -225,23 +217,31 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   if (isProblemError(detail.error) && detail.error.status === 404)
     return <DetailNotFound backTo="/live" />;
   const session = detail.data;
-  const name =
-    session?.creator_name ??
-    monitors.data?.find(
-      (m) => m.creator_id === session?.creator_id && m.platform === session.platform,
-    )?.name;
+  const name = session ? liveSourceName(session) : undefined;
   return (
     <>
       <ManualCopy text={manual} close={() => setManual(null)} />
       <DetailPageHeader
-        backTo="/live"
-        title={session ? <SessionIdentity session={session} name={name} detail /> : "直播详情"}
-        compact
-        edit={
-          session && <CopyValue compact onBlocked={setManual} label="场次编号" value={session.id} />
-        }
+        title={session ? liveTitle(session) : "直播详情"}
+        showAvatarOnMobile
         avatar={session && <SessionAvatar session={session} name={name} large />}
-        status={session && <DetailBadge session={session} />}
+        status={
+          session && (
+            <>
+              <SessionStatusBadge session={session} />
+              <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-normal tabular-nums text-muted">
+                <span title={session.id}>#{session.id.slice(0, 8)}</span>
+                <CopyValue
+                  label="场次编号"
+                  value={session.id}
+                  compact
+                  className="size-6 rounded-md [&_svg]:size-3.5"
+                  onBlocked={setManual}
+                />
+              </span>
+            </>
+          )
+        }
         actions={
           session && (
             <>
@@ -249,7 +249,7 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
               <DeleteRecord
                 kind="live"
                 id={session.id}
-                name={(name ?? "直播场次") + " · " + platform[session.platform]}
+                name={liveTitle(session) + " · " + (name ?? "直播场次")}
                 revision={session.revision}
                 disabled={detail.isError}
                 blocker={
@@ -257,7 +257,6 @@ function LiveRecord({ id, onDeleted }: { id: string; onDeleted: () => void }) {
                     ? "本场直播尚未结束，请在直播结束后再删除。"
                     : session.delete_blocker
                 }
-                onDeleted={onDeleted}
               />
             </>
           )
@@ -329,18 +328,17 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
 
   const list = useLiveSessions();
   const names = new Map(monitors.data?.map((m) => [m.creator_id + m.platform, m.name]));
-  const nameFor = (s: Session) => s.creator_name ?? names.get(s.creator_id + s.platform);
   const rows = liveSessionRows(list.data?.pages ?? []);
   const records = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const reset = () => update({ ...value, scope: null, state: "all", search: "" });
-  const choose = ({ creator_id, platform, name }: Scope) => {
+  const choose = ({ creator_id, platform }: Scope, name: string) => {
     const scope = { creator_id, platform, name };
     update({ ...value, scope: sameSource(value.scope, scope) ? null : scope });
     records.current?.focus({ preventScroll: true });
     records.current?.scrollIntoView({ block: "start" });
   };
-  const query = value.search.trim().toLowerCase();
+  const query = value.search;
   const matches = rows.filter((s) => {
     if (value.scope && !sameSource(value.scope, s)) return false;
     if (
@@ -349,12 +347,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
         : value.state !== "all" && s.session_state !== value.state
     )
       return false;
-    return (
-      !query ||
-      [nameFor(s), platform[s.platform], s.platform, "#" + s.id].some((text) =>
-        text?.toLowerCase().includes(query),
-      )
-    );
+    return matchesLiveSession(s, query, names.get(s.creator_id + s.platform));
   });
   const clearSearch = () => {
     update({ ...value, search: "" });
@@ -401,14 +394,15 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                 )
               }
               tools={
-                <div className="relative w-full @[32rem]:w-60">
+                <div className="relative w-full @[32rem]:w-72">
                   <Search aria-hidden className="absolute left-3 top-2 size-4 text-muted" />
                   <Input
                     ref={search}
                     aria-label="搜索直播记录"
-                    placeholder="搜索博主、平台或场次 ID"
+                    placeholder="搜索标题、昵称、ID、平台、时间或状态"
+                    title="搜索已加载的直播标题、平台昵称、博主名、场次 ID、平台、时间、状态、时长或 AI 提示"
                     value={value.search}
-                    className="h-8 px-9"
+                    className={cn("h-8 pl-9", value.search ? "pr-9" : "pr-3")}
                     onChange={(event) => update({ ...value, search: event.target.value })}
                     onKeyDown={(event) => {
                       if (event.key === "Escape") clearSearch();
@@ -480,14 +474,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
               <div className="mt-3 divide-y divide-border border-t border-border">
                 <SessionColumns />
                 {matches.map((s) => (
-                  <Link
-                    key={s.id}
-                    to={"/live/" + s.id}
-                    id={"live-row-" + s.id}
-                    className="group block px-4 py-3.5 text-sm transition-colors hover:bg-surface-muted/60 focus-visible:bg-accent-soft focus-visible:-outline-offset-2"
-                  >
-                    <SessionInfo session={s} name={nameFor(s)} />
-                  </Link>
+                  <SessionRecordRow key={s.id} session={s} />
                 ))}
               </div>
             )}
@@ -540,9 +527,17 @@ export function LivePage() {
     previous.current = sessionId;
   }, [sessionId]);
   return (
-    <section ref={root} className="scroll-mt-6 space-y-4">
+    <section
+      ref={root}
+      data-live-detail={sessionId ? "" : undefined}
+      className={cn(
+        "scroll-mt-6 space-y-4",
+        sessionId &&
+          "@[51rem]/workspace:flex @[51rem]/workspace:h-full @[51rem]/workspace:min-h-0 @[51rem]/workspace:flex-col @[51rem]/workspace:gap-4 @[51rem]/workspace:space-y-0 [&>header]:shrink-0",
+      )}
+    >
       {sessionId ? (
-        <Detail key={sessionId} id={sessionId} />
+        <LiveRecord key={sessionId} id={sessionId} />
       ) : (
         <Directory value={filters} update={setFilters} />
       )}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, isProblemError } from "../api/client";
 import { queryKeys } from "../api/queryKeys";
 import { useSession } from "../session/SessionProvider";
+import { useCloseDetailTab } from "../stores/useCloseDetailTab";
 import { BlockedDelete } from "./BlockedDelete";
 import { Button } from "./ui/button";
 import {
@@ -22,7 +23,6 @@ export function DeleteRecord({
   name,
   disabled,
   blocker,
-  onDeleted,
 }: {
   kind: "task" | "live";
   id: string;
@@ -30,10 +30,10 @@ export function DeleteRecord({
   name: string;
   disabled: boolean;
   blocker: string | null | undefined;
-  onDeleted: () => void;
 }) {
   const client = useQueryClient();
   const { csrfToken } = useSession();
+  const closeDetailTab = useCloseDetailTab();
   const [version, setVersion] = useState<number | null>(null);
   const reason = disabled
     ? "正在更新记录或读取失败，请刷新后再试。"
@@ -41,6 +41,7 @@ export function DeleteRecord({
       ? "暂时无法确认删除条件，请刷新后再试。"
       : blocker;
   const task = kind === "task";
+  const listPath = task ? "/tasks" : "/live";
   const title = task ? "任务记录" : "直播记录";
   const detail = task ? queryKeys.task(id) : ["live", "detail", id];
   const remove = useMutation({
@@ -58,7 +59,7 @@ export function DeleteRecord({
       if (result.response.status !== 204) throw new Error("删除未确认");
     },
     onSuccess: () => {
-      onDeleted();
+      closeDetailTab(listPath);
       client.removeQueries({ queryKey: detail });
       if (task) client.removeQueries({ queryKey: queryKeys.attempts(id) });
       const list = task ? queryKeys.tasks : ["live", "list"];
@@ -118,7 +119,7 @@ export function DeleteRecord({
       <DialogContent className="max-w-md">
         <DialogTitle>删除{title}？</DialogTitle>
         <DialogDescription>
-          删除后将从列表移除，原详情链接也会失效。
+          删除后将从列表移除，原详情链接失效并关闭当前记录标签。
           {task ? "执行历史和任务结果仍保留。" : "录像、逐字稿和时间轴仍保留，不影响后续直播监控。"}
         </DialogDescription>
         <div className="my-4 flex items-center gap-3 rounded-lg bg-surface-muted p-3">

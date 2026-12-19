@@ -7,22 +7,14 @@ import { OverviewPage } from "./pages/OverviewPage";
 import { NotFoundPage, PlaceholderPage } from "./pages/PlaceholderPage";
 import { TasksPage } from "./pages/TasksPage";
 
-function DetailPlaceholder({
-  backTo,
-  module,
-  description,
-}: {
-  backTo: string;
-  module: string;
-  description: string;
-}) {
+function DetailPlaceholder({ module, description }: { module: string; description: string }) {
   const params = useParams();
   const objectId = Object.values(params)[0];
   return (
     <PlaceholderPage
       module={`${module}详情`}
       description={`${description}${objectId === undefined ? "" : ` 请求对象：${objectId}。`}该页面不会无限加载或伪造详情。`}
-      backTo={backTo}
+      detail
     />
   );
 }
@@ -46,21 +38,13 @@ export function AppRouter() {
         <Route
           path="intelligence/:id"
           element={
-            <DetailPlaceholder
-              backTo="/intelligence"
-              module="情报"
-              description="情报详情、版本与证据面板尚未接入。"
-            />
+            <DetailPlaceholder module="情报" description="情报详情、版本与证据面板尚未接入。" />
           }
         />
         <Route
           path="events/:eventId"
           element={
-            <DetailPlaceholder
-              backTo="/intelligence"
-              module="情报事件"
-              description="跨来源事件聚合与历史版本尚未接入。"
-            />
+            <DetailPlaceholder module="情报事件" description="跨来源事件聚合与历史版本尚未接入。" />
           }
         />
         <Route
@@ -77,7 +61,7 @@ export function AppRouter() {
           element={
             <PlaceholderPage
               module="重复审核"
-              backTo="/contents"
+              detail
               description="去重候选、合并影响与解除归并尚未接入。"
             />
           }
@@ -85,11 +69,7 @@ export function AppRouter() {
         <Route
           path="contents/:contentId"
           element={
-            <DetailPlaceholder
-              backTo="/contents"
-              module="内容"
-              description="内容详情与版本、媒体状态尚未接入。"
-            />
+            <DetailPlaceholder module="内容" description="内容详情与版本、媒体状态尚未接入。" />
           }
         />
         <Route
@@ -104,11 +84,7 @@ export function AppRouter() {
         <Route
           path="research/:conversationId"
           element={
-            <DetailPlaceholder
-              backTo="/research"
-              module="研究会话"
-              description="研究对话、证据和费用信息尚未接入。"
-            />
+            <DetailPlaceholder module="研究会话" description="研究对话、证据和费用信息尚未接入。" />
           }
         />
         <Route
@@ -132,11 +108,7 @@ export function AppRouter() {
         <Route
           path="predictions/:id"
           element={
-            <DetailPlaceholder
-              backTo="/views"
-              module="预测"
-              description="预测条件、验证方法与证据详情尚未接入。"
-            />
+            <DetailPlaceholder module="预测" description="预测条件、验证方法与证据详情尚未接入。" />
           }
         />
         <Route
@@ -152,7 +124,6 @@ export function AppRouter() {
           path="reports/:id"
           element={
             <DetailPlaceholder
-              backTo="/reports"
               module="报告"
               description="安全 Markdown、引用与报告版本尚未接入。"
             />
@@ -175,7 +146,6 @@ export function AppRouter() {
           path="prompts/:templateId"
           element={
             <DetailPlaceholder
-              backTo="/prompts"
               module="提示词模板"
               description="模板树、编辑器与发布历史尚未接入。"
             />

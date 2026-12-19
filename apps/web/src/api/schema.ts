@@ -2573,6 +2573,10 @@ export interface components {
             creator_id: string;
             /** @description 本场所属博主的本地档案名，不依赖当前监控列表。 */
             creator_name?: string;
+            /** @description 本场原平台账号保存的公开昵称，解绑或换绑后仍取原账号，未取得时为空。 */
+            readonly platform_nickname?: string | null;
+            /** @description 本场首次核验获得的平台直播标题，历史未获取时为 null。 */
+            title?: string | null;
             /** @description 仅在博主启用且本场原账号仍有效时提供。头像仍需对应平台授权，不得改用换绑后的账号。 */
             avatar_account_id?: string | null;
             /** Format: uuid */
@@ -3112,7 +3116,10 @@ export interface components {
             account_id: string;
             /** Format: uuid */
             creator_id: string;
+            /** @description 本地博主档案名 */
             name: string;
+            /** @description 当前受监控平台账号保存的公开昵称 */
+            readonly platform_nickname?: string | null;
             /** @enum {string} */
             platform: "bilibili" | "douyin";
             /** @enum {string} */

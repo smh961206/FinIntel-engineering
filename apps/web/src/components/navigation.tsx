@@ -131,7 +131,7 @@ export function navigationItemForPath(pathname: string): NavigationItem {
 }
 
 const detailTitles: Record<string, string> = {
-  "/creators": "博主档案",
+  "/creators": "博主详情",
   "/tasks": "任务详情",
   "/live": "直播详情",
 };
@@ -139,7 +139,7 @@ const detailTitles: Record<string, string> = {
 export function navigationLabelForPath(pathname: string): string {
   pathname = pathname.split(/[?#]/, 1)[0] ?? pathname;
   const item = navigationItemForPath(pathname);
-  if (pathname === item.path) {
+  if (pathname === item.path || item.path === "/settings") {
     return item.title;
   }
   const suffix = pathname.slice(item.path.length + 1).split("/")[0] ?? "";

@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { App } from "./App";
-import { credentialPageFixture, healthFixture, sessionFixture } from "./test/fixtures";
+import { credentialPageFixture, healthFixture, sessionFixture, taskFixture } from "./test/fixtures";
 import type { ApiSchemas } from "./api/client";
 import { server } from "./test/server";
 import { useLayoutStore } from "./stores/layoutStore";
@@ -40,6 +40,7 @@ describe("application shell", () => {
     id: "active-session",
     creator_id: "1",
     creator_name: "开播账号",
+    title: "抖音实时分析",
     content_id: "live-content",
     platform: "douyin",
     platform_state: "LIVE",
@@ -58,10 +59,12 @@ describe("application shell", () => {
     id: "archived-session",
     creator_id: "2",
     creator_name: "历史博主",
+    title: "B站历史分析",
     platform: "bilibili",
     platform_state: "OFFLINE",
     session_state: "CLOSED",
     recording_state: "STOPPED",
+    started_at: null,
     detected_at: "2026-12-17T15:59:00Z",
     ended_at: "2026-12-17T16:01:00Z",
   };
@@ -77,6 +80,7 @@ describe("application shell", () => {
               creator_id: "1",
               platform: "douyin",
               name: "开播账号",
+              platform_nickname: "当前抖音昵称",
               state: "LIVE",
               reason: null,
             },
@@ -93,6 +97,7 @@ describe("application shell", () => {
               creator_id: "3",
               platform: "douyin",
               name: "等待场次",
+              platform_nickname: "候场平台昵称",
               state: "LIVE",
               reason: null,
             },
@@ -108,30 +113,48 @@ describe("application shell", () => {
         }),
       ),
       http.get("*/api/v1/live-sessions", () =>
-        HttpResponse.json({ items: [active, archived], next_cursor: null }),
+        HttpResponse.json({
+          items: [
+            { ...active, platform_nickname: "本场抖音昵称" },
+            { ...archived, platform_nickname: "历史B站昵称" },
+          ],
+          next_cursor: null,
+        }),
       ),
     );
     render(<App />);
     const live = within(await screen.findByRole("region", { name: "正在直播" }));
     await waitFor(() =>
-      expect(live.getByRole("link", { name: /开播账号/ })).toHaveAttribute(
+      expect(live.getByRole("link", { name: /本场抖音昵称/ })).toHaveAttribute(
         "href",
         "/live/active-session",
       ),
     );
-    expect(live.getByRole("link", { name: /等待场次/ })).toHaveAttribute("href", "/live");
+    expect(live.getByRole("link", { name: /候场平台昵称/ })).toHaveAttribute("href", "/live");
+    expect(live.queryByText("当前抖音昵称")).toBeNull();
+    expect(live.queryByText("开播账号")).toBeNull();
+    expect(live.getByText("抖音实时分析")).toBeVisible();
     expect(live.queryByText("离线账号")).toBeNull();
     expect(live.queryByText("未知账号")).toBeNull();
     const feed = within(screen.getByRole("region", { name: "时间流" }));
-    expect(await feed.findByRole("link", { name: /历史博主/ })).toHaveAttribute(
+    expect(await feed.findByRole("link", { name: /历史B站昵称/ })).toHaveAttribute(
       "href",
       "/live/archived-session",
     );
     expect(feed.getByText("2026/12/17")).toBeVisible();
-    expect(feed.getByText("23:59")).toBeVisible();
+    expect(feed.getByText("2026/12/17 23:59:00")).toBeVisible();
+    expect(feed.getByText("#archived")).toBeVisible();
+    expect(feed.getByText("B站历史分析")).toBeVisible();
+    expect(feed.queryByText("历史博主")).toBeNull();
     expect(feed.queryByText("开播账号")).toBeNull();
+    await user.type(screen.getByRole("searchbox", { name: "搜索总览" }), "历史B站昵称");
+    expect(feed.getByRole("link", { name: /历史B站昵称/ })).toBeVisible();
     await user.click(await screen.findByRole("button", { name: "本地服务正常" }));
     expect(screen.getByText("系统组件")).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "系统组件" })).toHaveTextContent(
+      "最近检查 2026/12/14 08:00:00",
+    );
+    expect(screen.getByRole("dialog", { name: "系统组件" })).not.toHaveTextContent("北京时间");
   });
 
   it("监控接口失败时保留时间流并允许单独重试，恢复无开播时收起直播区", async () => {
@@ -147,7 +170,9 @@ describe("application shell", () => {
     render(<App />);
     const live = within(await screen.findByRole("region", { name: "正在直播" }));
     expect(await live.findByRole("alert")).toHaveTextContent("暂时无法读取直播监控");
-    expect(await screen.findByRole("link", { name: /历史博主/ })).toBeVisible();
+    const history = await screen.findByRole("link", { name: /B站历史分析/ });
+    expect(history).toHaveTextContent("平台昵称未获取");
+    expect(history).not.toHaveTextContent("历史博主");
     await user.click(live.getByRole("button", { name: "重试直播监控" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "正在直播" })).toBeNull());
   });
@@ -164,7 +189,9 @@ describe("application shell", () => {
                   {
                     ...active,
                     creator_name: "旧记录",
+                    platform_nickname: "旧场次平台昵称",
                     creator_id: "3",
+                    started_at: null,
                     detected_at: "2026-12-16T00:00:00Z",
                     session_state: "CLOSED",
                     ended_at: "2026-12-16T01:00:00Z",
@@ -172,21 +199,49 @@ describe("application shell", () => {
                 ],
                 next_cursor: null,
               }
-            : { items: [archived], next_cursor: "next" },
+            : {
+                items: [
+                  {
+                    ...archived,
+                    platform_nickname: "历史B站昵称",
+                    recording_state: "FAILED",
+                    recording_stop_reason: "FAILURE",
+                    ai_state: "FAILED",
+                  },
+                ],
+                next_cursor: "next",
+              },
         );
       }),
     );
     render(<App />);
     const overview = within(await screen.findByTestId("overview-page"));
-    expect(await overview.findByRole("link", { name: /历史博主/ })).toBeVisible();
-    await user.type(overview.getByRole("searchbox", { name: "搜索总览" }), "旧记录");
+    expect(await overview.findByRole("link", { name: /历史B站昵称/ })).toBeVisible();
+    fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
+      target: { value: "旧记录" },
+    });
     expect(overview.getByText("已加载记录中没有匹配的直播")).toBeVisible();
     await user.click(overview.getByRole("button", { name: "加载更多直播记录" }));
-    expect(await overview.findByRole("link", { name: /旧记录/ })).toBeVisible();
+    expect(await overview.findByRole("link", { name: /旧场次平台昵称/ })).toBeVisible();
+    await user.click(overview.getByRole("button", { name: "清空搜索" }));
+    fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
+      target: { value: "B站历史分析" },
+    });
+    expect(overview.getByRole("link", { name: /历史B站昵称/ })).toBeVisible();
+    expect(overview.queryByRole("link", { name: /旧场次平台昵称/ })).toBeNull();
+    await user.click(overview.getByRole("button", { name: "清空搜索" }));
+    fireEvent.change(overview.getByRole("searchbox", { name: "搜索总览" }), {
+      target: { value: "B站 录制失败 23:59" },
+    });
+    const matched = overview.getByRole("link", { name: /历史B站昵称/ });
+    expect(matched).toHaveTextContent("已结束 · 录制失败");
+    expect(matched).toHaveTextContent("AI 处理失败");
+    expect(matched).toHaveTextContent("2026/12/17 23:59:00 - 18 00:01:00");
+    expect(overview.queryByRole("link", { name: /旧场次平台昵称/ })).toBeNull();
     await user.click(overview.getByRole("button", { name: "清空搜索" }));
     await user.click(overview.getByRole("button", { name: "B站" }));
-    expect(overview.queryByRole("link", { name: /旧记录/ })).toBeNull();
-    expect(overview.getByRole("link", { name: /历史博主/ })).toBeVisible();
+    expect(overview.queryByRole("link", { name: /旧场次平台昵称/ })).toBeNull();
+    expect(overview.getByRole("link", { name: /历史B站昵称/ })).toBeVisible();
     expect(overview.queryByRole("button", { name: /刷新/ })).toBeNull();
   });
 
@@ -308,20 +363,88 @@ describe("application shell", () => {
 
   it("恢复详情标签时更新名称，保留短 ID 并独立关闭", async () => {
     const user = userEvent.setup();
+    const id = "7d2a934a-1234";
+    const secondId = "42f4eca7-5678";
+    server.use(
+      http.get("*/api/v1/creators/:id", ({ params }) =>
+        HttpResponse.json({
+          id: params.id,
+          name: params.id === id ? "海风研究" : "晨星观察",
+          active: true,
+          live_platform: null,
+          created_at: "2026-12-15T00:00:00Z",
+          revision: 1,
+        }),
+      ),
+      http.get("*/api/v1/creators/:id/accounts", () =>
+        HttpResponse.json({ items: [], next_cursor: null }),
+      ),
+      http.get("*/api/v1/tasks/:id", ({ params }) =>
+        HttpResponse.json({ ...taskFixture, id: params.id, kind: "ai.fake" }),
+      ),
+    );
     useLayoutStore.setState({
       tabs: [
         { path: "/", title: "总览" },
-        { path: "/creators/7d2a934a-1234", title: "博主管理 · 7d2a934a…" },
+        { path: "/creators/" + id, title: "博主管理 · 7d2a934a…" },
+        { path: "/creators/" + secondId, title: "博主档案 · 42f4eca7…" },
         { path: "/tasks/ec5efd6b-1234", title: "任务中心 · ec5efd6b…" },
         { path: "/tasks/102cc57f-5678", title: "任务中心 · 102cc57f…" },
       ],
     });
     render(<App />);
-    expect(await screen.findByRole("tab", { name: "博主档案 · 7d2a934a…" })).toBeVisible();
-    expect(screen.getByRole("tab", { name: "任务详情 · ec5efd6b…" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "关闭 任务详情 · ec5efd6b…" }));
-    expect(screen.queryByRole("tab", { name: "任务详情 · ec5efd6b…" })).toBeNull();
-    expect(screen.getByRole("tab", { name: "任务详情 · 102cc57f…" })).toBeVisible();
+    const creatorTab = await screen.findByRole("tab", { name: "博主详情 · 海风研究 · #7d2a934a" });
+    expect(creatorTab.textContent).toBe("博主详情 · 海风研究");
+    expect(creatorTab.querySelector("svg")).toBeNull();
+    expect(creatorTab).toHaveAttribute("title", expect.stringContaining("#7d2a934a"));
+    const second = await screen.findByRole("tab", { name: "博主详情 · 晨星观察 · #42f4eca7" });
+    expect(second.textContent).toBe("博主详情 · 晨星观察");
+    expect(second.querySelector("svg")).toBeNull();
+    const task = await screen.findByRole("tab", { name: "任务详情 · AI 模拟任务 · #ec5efd6b" });
+    const secondTask = await screen.findByRole("tab", {
+      name: "任务详情 · AI 模拟任务 · #102cc57f",
+    });
+    expect(task.textContent).toBe("任务详情 · AI 模拟任务");
+    expect(secondTask.textContent).toBe("任务详情 · AI 模拟任务");
+    expect(task.querySelector("svg")).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "关闭 任务详情 · AI 模拟任务 · #ec5efd6b" }),
+    );
+    expect(task).not.toBeInTheDocument();
+    expect(secondTask).toBeVisible();
+    expect(creatorTab).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "关闭 博主详情 · 海风研究 · #7d2a934a" }));
+    expect(creatorTab).not.toBeInTheDocument();
+    expect(second).toBeVisible();
+  });
+
+  it("恢复多场直播标签时按场次读取标题，历史缺失时显示平台和场次时间", async () => {
+    const user = userEvent.setup();
+    const old = { ...archived, platform_nickname: "历史平台昵称", title: null, started_at: null };
+    server.use(
+      http.get("*/api/v1/live-sessions/" + active.id, () => HttpResponse.json(active)),
+      http.get("*/api/v1/live-sessions/" + old.id, () => HttpResponse.json(old)),
+    );
+    useLayoutStore.setState({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/live/" + active.id, title: "直播详情" },
+        { path: "/live/" + old.id, title: "直播详情" },
+      ],
+    });
+    render(<App />);
+    const current = await screen.findByRole("tab", { name: /抖音实时分析.*开播账号.*抖音/ });
+    const historical = await screen.findByRole("tab", {
+      name: /B站 12\/17 23:59.*历史平台昵称.*2026\/12\/17 23:59/,
+    });
+    expect(current).toHaveTextContent("直播详情 · 抖音实时分析");
+    expect(historical.textContent).toBe("直播详情 · B站 12/17 23:59");
+    expect(current.querySelector("svg")).toBeNull();
+    expect(historical.querySelector("svg")).toBeNull();
+    expect(historical).toHaveAttribute("title", expect.stringContaining("#archived"));
+    await user.click(screen.getByRole("button", { name: /关闭 直播详情 · 抖音实时分析/ }));
+    expect(current).not.toBeInTheDocument();
+    expect(historical).toBeVisible();
   });
 
   it("opens the tab context menu from the keyboard and restores tab focus on Escape", async () => {
@@ -353,6 +476,93 @@ describe("application shell", () => {
       expect(screen.queryByRole("menu", { name: "标签页操作" })).not.toBeInTheDocument();
       expect(tab).toHaveFocus();
     });
+  });
+
+  it("系统设置重定向后只保留一个完整的中文标签", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/contents");
+    render(<App />);
+    await screen.findByRole("heading", { name: "内容中心" });
+    const nav = within(screen.getByRole("navigation", { name: "主导航" }));
+    await user.click(nav.getByRole("button", { name: "系统设置" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/settings/appearance"));
+    const tabs = within(screen.getByRole("tablist", { name: "应用标签页" }));
+    expect(tabs.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "总览",
+      "内容中心",
+      "系统设置",
+    ]);
+    const settings = tabs.getByRole("tab", { name: "系统设置" });
+    expect(settings).toHaveAttribute("aria-selected", "true");
+    await user.click(nav.getByRole("button", { name: "内容中心" }));
+    await user.click(nav.getByRole("button", { name: "系统设置" }));
+    expect(tabs.getAllByRole("tab")).toHaveLength(3);
+    expect(settings).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("拖动和键盘调整标签顺序，首页固定且当前页面不切换", async () => {
+    useLayoutStore.setState({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/contents", title: "内容中心" },
+        { path: "/tasks", title: "任务中心" },
+        { path: "/live", title: "实时直播" },
+      ],
+    });
+    window.history.replaceState({}, "", "/contents");
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "内容中心" })).toBeVisible();
+    const list = screen.getByRole("tablist", { name: "应用标签页" });
+    const order = () =>
+      within(list)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent);
+    const home = within(list).getByRole("tab", { name: "总览" });
+    const contents = within(list).getByRole("tab", { name: "内容中心" });
+    const tasks = within(list).getByRole("tab", { name: "任务中心" });
+    const live = within(list).getByRole("tab", { name: "实时直播" });
+    expect(home).toHaveAttribute("draggable", "false");
+    expect(live).toHaveAttribute("draggable", "true");
+
+    const transfer = { effectAllowed: "", dropEffect: "", setData: () => undefined };
+    const rect = {
+      left: 100,
+      right: 200,
+      width: 100,
+      top: 0,
+      bottom: 36,
+      height: 36,
+      x: 100,
+      y: 0,
+      toJSON: () => ({}),
+    };
+    const drag = (source: HTMLElement, target: HTMLElement, clientX: number) => {
+      const wrapper = target.closest("[data-sort-tab]");
+      if (!wrapper) throw new Error("找不到标签容器");
+      Object.defineProperty(wrapper, "getBoundingClientRect", {
+        configurable: true,
+        value: () => rect,
+      });
+      fireEvent.dragStart(source, { dataTransfer: transfer });
+      for (const type of ["dragover", "drop"]) {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX });
+        Object.defineProperty(event, "dataTransfer", { value: transfer });
+        fireEvent(target, event);
+      }
+      fireEvent.dragEnd(source, { dataTransfer: transfer });
+    };
+    drag(live, contents, 120);
+    expect(order()).toEqual(["总览", "实时直播", "内容中心", "任务中心"]);
+    drag(live, tasks, 180);
+    expect(order()).toEqual(["总览", "内容中心", "任务中心", "实时直播"]);
+    drag(live, home, 120);
+    expect(order()).toEqual(["总览", "内容中心", "任务中心", "实时直播"]);
+    fireEvent.keyDown(contents, { key: "ArrowRight", shiftKey: true });
+    expect(order()).toEqual(["总览", "任务中心", "内容中心", "实时直播"]);
+    expect(contents).toHaveAttribute("aria-selected", "true");
+    expect(window.location.pathname).toBe("/contents");
+    await waitFor(() => expect(contents).toHaveFocus());
+    expect(await screen.findByRole("heading", { name: "内容中心" })).toBeVisible();
   });
 
   it("CSRF 失效只刷新会话，下一次手动操作才发送新令牌", async () => {

@@ -3,42 +3,33 @@ import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { Link } from "react-router-dom";
 
-export function PanelHeader<T extends string>({
+export function PanelTitle({
   icon: Icon,
   title,
   link,
   summary,
-  tools,
   collapsed = false,
-  filterLabel,
-  options,
-  value,
-  onChange,
 }: {
   icon: LucideIcon;
   title: string;
   link?: { to: string; label: string } | undefined;
   summary?: ReactNode;
-  tools?: ReactNode;
   collapsed?: boolean;
-  filterLabel: string;
-  options: readonly (readonly [T, string])[];
-  value: T;
-  onChange: (value: T) => void;
 }) {
   return (
-    <>
-      <div
-        className={cn(
-          "flex flex-wrap items-center justify-between gap-2 border-border p-4",
-          !collapsed && "border-b",
-        )}
-      >
-        <h2 className="flex items-center gap-2 font-semibold">
-          <Icon className="size-4 text-accent" aria-hidden />
-          {title}
-        </h2>
-        {link ? (
+    <div
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-2 border-border p-4",
+        !collapsed && "border-b",
+      )}
+    >
+      <h2 className="flex items-center gap-2 font-semibold">
+        <Icon className="size-4 text-accent" aria-hidden />
+        {title}
+      </h2>
+      {link ? (
+        <div className="flex items-center gap-3">
+          {summary}
           <Link
             to={link.to}
             className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
@@ -46,11 +37,32 @@ export function PanelHeader<T extends string>({
             {link.label}
             <ArrowRight className="size-3.5" aria-hidden />
           </Link>
-        ) : (
-          summary
-        )}
-      </div>
-      {!collapsed && (
+        </div>
+      ) : (
+        summary
+      )}
+    </div>
+  );
+}
+
+export function PanelHeader<T extends string>({
+  tools,
+  filterLabel,
+  options,
+  value,
+  onChange,
+  ...title
+}: React.ComponentProps<typeof PanelTitle> & {
+  tools?: ReactNode;
+  filterLabel: string;
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <>
+      <PanelTitle {...title} />
+      {!title.collapsed && (
         <div className="mx-4 mt-3 mb-1 flex flex-wrap items-center justify-between gap-2">
           <div
             role="group"

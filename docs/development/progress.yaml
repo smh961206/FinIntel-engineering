@@ -1742,6 +1742,71 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    web_playback_release:
+      status: mock_only
+      scope: 2026-12-19 用户确认仅提交发布本轮全部 Web 调整和回放 API 修复，ADR-093 的标题采集、昵称服务端投影、新增列及迁移代码留待另行授权。客户端可选字段契约保留缺失值兼容。
+      snapshot: 暂存树 a304b94a5b7c7bf0cf07da8c4e8f1e117509dd2c，独立快照 /private/tmp/finintel-web-playback-release.OM1VEY；正式提交前仅补充本发布记录。
+      checks: 精确快照 pnpm api:check、pnpm lint、pnpm build、pnpm test --maxWorkers=1 --testTimeout=15000（18 文件 248 项）、正式 OpenAPI 3.1.1 验证、设计检查均退出 0。临时 PG17 原迁移版本 m101_0004 下 PYTEST_ADDOPTS="-k playback" bash scripts/test_m1_pipeline.sh 两项通过。
+      deployment: 发布目录 data/releases/web-playback-JbYeWr。仅替换 API 实际挂载快照中的 recording/playback.py 并重启 API，本机健康接口返回 ok，其他六个服务容器标识、启动时间和重启次数一致。Web 发布精确快照静态资源 index-D0d7DsPD.js、index-L8FQ4vcd.css，六个本机页面入口及全部 JS、CSS 均与快照逐字节相同。只读查询正式库版本仍为 m101_0004，七个业务容器健康。
+      rollback: data/releases/web-playback-JbYeWr 保存发布前 Web 入口及 API 回放文件；API 回退时恢复 previous-playback.py 并仅重启 API，整批 Web 回退可按父提交重新构建。无正式数据库迁移或原始媒体变更。
+      limits: 未取得真实浏览器会话对用户此前录像错误的复现证据，仍以合成媒体及临时 PG17 回归验证并发恢复；此批发布不验证真实平台采集。
+    unified_status_badges:
+      status: mock_only
+      scope: 用户要求博主、直播、任务状态标签统一视觉规范并保留各自文案。共享圆角描边、浅底、12px 中等字重、内边距及 6px 圆点，按原业务状态使用中性、成功、警告、失败与执行中语义色，录制中仍使用红点。同步直播监控、任务执行尝试和任务详情控制状态标签的样式。
+      evidence: [apps/web/src/components/ui/badge.tsx, apps/web/src/components/taskStatus.tsx, apps/web/src/pages/creatorUi.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/LiveMonitors.tsx, apps/web/src/pages/TaskDetails.tsx, apps/web/src/pages/TasksPage.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, apps/web/scripts/test_read_feedback.py, docs/design/ui-ux.md]
+      checks: 定向 Vitest 四文件首轮 93 项通过、2 项既有加载及绑定等待测试超时，单独复跑两项均通过。pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。Chrome 独立沙箱用 fixture 在 390、1440 像素直接比较博主、直播、任务详情状态标签的高度、圆角、字号、字重、内边距及圆点尺寸，全部一致并通过原有页面交互。
+      deployment: 本机 8080 入口与新 dist 一致。仅 Web 样式，无状态机、API、数据库迁移或真实平台访问。
+      rollback: 回退 Web 状态标签共享组件及调用样式即可。
+    settings_tab_label:
+      status: mock_only
+      scope: 系统设置根路径会重定向外观子区，旧通用详情标题曾拼接英文子路由。设置各区统一复用一个「系统设置」标签，恢复旧标签时自动去重，保留原标签位置与当前设置区。
+      evidence: [apps/web/src/stores/layoutStore.ts, apps/web/src/components/navigation.tsx, apps/web/src/stores/layoutStore.test.tsx, apps/web/src/App.test.tsx, apps/web/scripts/test_read_feedback.py, docs/design/ui-ux.md]
+      checks: 定向 Vitest 31 项通过，补充持久化重复设置标签用例后布局存储 7 项复跑通过。修正测试类型参数后 pnpm build、定向 ESLint、Prettier 及浏览器脚本 Ruff 退出 0。Chrome 独立沙箱在 1440 像素多标签溢出场景验证系统设置默认重定向不新增标签、四字标题完整可见，390 和 1440 像素相关页面回归通过。
+      deployment: 本机 8080 入口与新 dist 一致。仅 Web 导航和标签标题变更，无 API、数据库迁移或服务重启。
+      rollback: 回退标签归一化及标题逻辑即可。
+    tab_reactivation:
+      status: mock_only
+      scope: 用户反馈重复点击实时直播时原标签位置丢失。取消标签超过 12 个时自动淘汰旧标签的逻辑，保留现有顺序及查询参数，菜单和全局搜索复用已打开标签，按规范路径确定激活项。重复点击当前页面也执行横向定位，将目标标签完整移入首页固定标签右侧的可见范围。
+      evidence: [apps/web/src/stores/layoutStore.ts, apps/web/src/stores/layoutStore.test.tsx, apps/web/src/components/AppShell.tsx, apps/web/src/components/CommandPalette.tsx, apps/web/scripts/test_read_feedback.py, docs/design/ui-ux.md]
+      checks: 定向 Vitest 37 项通过（超过 12 个标签、查询参数、拖动排序、关闭与恢复等），pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。Chrome 独立沙箱 1440 像素恢复 15 个标签，将标签栏滚至最右端后连续两次点击已在前部的实时直播，验证原顺序、标签数量、保存的查询参数、激活及完整可见范围均正确；390、1440 像素既有任务、授权和博主页面交互通过。
+      deployment: 本机 8080 入口与新 dist 一致。无 API、数据库迁移或服务重启；已经被旧逻辑淘汰的标签历史无法从当前持久化状态恢复。
+      rollback: 回退前端标签存储及导航逻辑即可，沿用既有本地存储格式。
+    task_header_avatar:
+      status: mock_only
+      scope: 用户要求参照博主详情的页头。任务详情图标采用 52 像素圆形尺寸，窄屏缩至 32 像素；副信息用居中点分隔类型标识和前八位短任务编号。完整 ID 通过悬停、复制以及剪贴板受限时的手动复制取得，列表图标维持原有尺寸。
+      evidence: [apps/web/src/pages/TaskRow.tsx, apps/web/src/pages/TasksPage.tsx, apps/web/src/pages/TaskDetails.tsx, apps/web/src/components/Loading.tsx, apps/web/src/pages/TasksPage.test.tsx, apps/web/scripts/test_read_feedback.py, docs/design/ui-ux.md]
+      checks: pnpm exec vitest run src/pages/TasksPage.test.tsx --maxWorkers=1 共 8 项通过，pnpm build、定向 ESLint 和 Prettier、浏览器脚本 Ruff 退出 0。Chrome 独立沙箱 fixture 在 390、1440 像素核验头像尺寸和圆形、短编号、完整 ID 手动复制及详情交互，退出 0。
+      deployment: 本机 8080 入口与新 dist 一致。仅 Web 展示，无 API、数据库迁移或真实平台访问。
+      rollback: 回退 Web 页头相关组件及相应测试即可。
+    task_control_and_time_labels:
+      status: mock_only
+      scope: 任务列表取消独立控制状态列，非终态任务仅在存在暂停或取消控制请求时于任务状态下方提示。清理 Web 全局时间标签中的北京及北京时间文案，保留 Asia/Shanghai 时区格式化和日期时间值。
+      evidence: [apps/web/src/pages/TaskRow.tsx, apps/web/src/pages/TaskDetails.tsx, apps/web/src/components/RealtimeStatus.tsx, apps/web/src/components/ServiceDetails.tsx, apps/web/src/pages/TasksPage.test.tsx, apps/web/src/components/RealtimeStatus.test.tsx, apps/web/src/App.test.tsx, apps/web/scripts/test_read_feedback.py, docs/design/ui-ux.md]
+      checks: 定向 Vitest 32 项通过，pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。Chrome 独立沙箱使用 fixture 在 390、1440 像素验证任务状态合并、终态控制提示隐藏、时间列对齐和详情文案，退出 0。搜索 Web 生产源码未发现北京或北京时间可见时间文案。
+      deployment: 本机 8080 入口与新 dist 一致。无 API、业务状态、数据库和时区计算变更；未访问真实平台或重启服务。
+      rollback: 回退 Web 展示及相应测试即可。
+    tab_sorting:
+      status: mock_only
+      scope: 2026-12-19 用户要求应用标签左右拖动排序。首页固定，普通标签显示插入位置，拖动到标签栏边缘可横向滚动，支持 Shift 加左右方向键调整并持久化顺序，排序保持当前活动页面。
+      evidence: [apps/web/src/components/AppShell.tsx, apps/web/src/stores/layoutStore.ts, apps/web/src/stores/layoutStore.test.tsx, apps/web/src/App.test.tsx]
+      checks: pnpm test 239 项通过，标签与 Shell 专项 29 项通过；pnpm typecheck、pnpm lint、pnpm build、定向 Prettier 均退出 0。Chrome 独立沙箱拦截所有请求，1440 像素实际左右拖动、首页固定、当前页不切换、键盘调整及刷新恢复均通过，900 像素下标签溢出时边缘自动滚动及排序通过。
+      rollback: 仅 Web 标签布局及交互，沿用现有本地存储格式，无数据库迁移。尚未部署。
+    task_detail_header:
+      status: mock_only
+      scope: 2026-12-19 用户要求任务类型图标、名称及类型标识移动至详情页头，执行概况保留进度、尝试次数及状态说明。恢复任务标签时读取名称，显示「任务详情 · 任务名称」，悬停保留短 ID，同类型任务独立关闭。
+      evidence: [apps/web/src/pages/TasksPage.tsx, apps/web/src/pages/TaskDetails.tsx, apps/web/src/components/AppShell.tsx, apps/web/src/pages/TasksPage.test.tsx, apps/web/src/App.test.tsx]
+      checks: pnpm test 237 项通过，包含页头类型与任务编号、进度区域、多任务标签恢复与独立关闭；pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 均退出 0。
+      rollback: 仅 Web 改动，无数据库迁移，尚未部署或使用真实接口验证。
+    detail_auto_close:
+      status: mock_only
+      scope: 2026-12-19 按用户要求，删除任务、直播记录或归档博主成功后自动关闭原详情标签；仍在该详情时切换所属列表。请求期间切换页面时保留当前页面，失败保留原标签及错误，单平台账号解绑与换绑保留博主档案。
+      checks: pnpm test 237 项通过，覆盖取消、失败、成功关闭、带查询参数的标签身份、异步切页及账号解绑后保留详情；pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 均退出 0。
+      rollback: 仅调整 Web 标签和删除成功反馈，无数据库迁移。未部署或执行真实接口验证。
+    detail_navigation:
+      status: mock_only
+      scope: 2026-12-19 按用户要求取消所有二级页面页头的返回导航，包括加载、读取失败及未接入占位页面。失效详情使用关闭标签页，常规页面通过应用标签及侧栏切换，保留已有搜索、筛选及焦点恢复。
+      checks: pnpm test 236 项通过，覆盖全部二级占位路由、博主与直播切回原列表、任务和直播删除空态、失效详情关闭及通用异常页；pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 通过。
+      rollback: 仅 Web 导航及页头布局，未运行真实服务或数据库迁移。
     web_release_e1417a1:
       status: mock_only
       scope: >-
@@ -2196,6 +2261,23 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: passed
+    creator_account_padding:
+      status: mock_only
+      scope: 2026-12-19 修正博主管理平台账号行左右 12px 内边距，表头及未绑定行同步对齐。
+      checks: pnpm exec vitest run src/pages/CreatorsPage.test.tsx 34 项通过，定向 Prettier 和 pnpm build 退出 0。
+      rollback: 仅 Web 样式变更，无数据库迁移。
+    creator_name_dialog:
+      status: mock_only
+      scope: 2026-12-19 用户要求名称旁铅笔改为打开弹窗，保留原名称、取消、键盘提交、保存中锁定及版本冲突草稿。
+      evidence: [apps/web/src/pages/CreatorsPage.tsx, apps/web/src/pages/creatorUi.tsx, apps/web/src/pages/CreatorsPage.test.tsx, docs/design/ui-ux.md]
+      checks: pnpm test 226 项通过，覆盖弹窗聚焦、取消和 Escape、保存后标签同步、412 冲突重新读取并按最新版本保存；pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 通过。
+      rollback: 仅 Web 改动，无数据库迁移。当前运行环境待发布复验。
+    creator_tab:
+      status: mock_only
+      scope: 2026-12-19 用户要求博主详情应用标签显示「博主详情 · 档案名称」，取消人物图标，复用详情缓存，恢复标签时读取对应档案，保存名称后同步更新；悬停保留短 ID。
+      evidence: [apps/web/src/components/AppShell.tsx, apps/web/src/components/navigation.tsx, apps/web/src/App.test.tsx, apps/web/src/pages/CreatorsPage.test.tsx, docs/design/ui-ux.md]
+      checks: pnpm test 237 项通过，覆盖恢复多博主标签、无图标、名称更新及独立关闭；pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 均退出 0。
+      rollback: 本项仅 Web 改动，无数据库迁移。尚未发布，下一步在当前环境发布后复验实际标签。
     creator_delete_checks:
       status: mock_only
       scope: ADR-066，博主归档按全部账号检查，平台解绑按原账号检查。删除操作不再自动停录，统一提示未封存、有效租约、任务和费用原因，持锁复验。
@@ -3862,12 +3944,86 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    offline_monitor_filter:
+      status: mock_only
+      scope: 直播监控状态筛选补齐「未开播」，对应已有 OFFLINE 状态，与全部、直播中、状态未知并列。无匹配账号时显示对应空状态，切换筛选保留直播记录的独立筛选逻辑。
+      evidence: [apps/web/src/pages/LiveMonitors.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/scripts/test_overview.py, docs/design/ui-ux.md]
+      checks: 定向 Vitest 2 项通过，pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。独立 Chrome 沙箱在 320、390、768、1440 像素下验证四个筛选项、仅显示未开播账号、窄屏无横向溢出及总览各场景，8 个场景通过。
+      deployment: 随 M0-05 web_playback_release 发布，本机 8080 入口已核验。
+      rollback: 仅 Web 筛选项及空状态，无 API、数据库迁移或录制逻辑调整。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。
       checks: 最终后端非集成 635 项、mypy 20 文件、Ruff 及结构校验通过。真实历史副本 6 个已公布 TS 重封装 36213 毫秒，重复执行摘要一致。临时 PG17 定向 4 项通过，含首次分片恢复和过期接管、原两项超时用例；隔离跨容器录制恢复退出 0。限容盘测试打印 PASS 后因正式健康超时而中止，最终完整 PG17 回归因主机资源竞争停止，待低负载复跑。
       deployment: 2026-12-19 11:04:29 采集器单独发布，其他六个容器编号未变，13 个历史原文件摘要与副本一致。11:05 重新开启旧版暂停账号，11:06 两路抖音成功轮询且凭据 VALID，11:07 再次 SESSION_UNKNOWN、凭据 UNKNOWN。用户选择稍后重新授权并保留部署。
       next: 重授权后观察两路抖音稳定轮询，下一场复验自动首段续录及计时。完整 PG17 及宿主机硬配额待低负载独立验收。
+    playback_controls:
+      status: mock_only
+      scope: 2026-12-19 按用户要求移除播放器控制栏快进、快退及独立缺口图标与浮层，保留进度条橙色缺口、原因及起止提示、键盘定位和进入缺口时停止播放的交互。
+      evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/scripts/test_live_lookup.py]
+      checks: 更新缺口进度条提示的异步测试断言后，pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx --maxWorkers=1 62 项通过，pnpm build 与定向 Prettier 退出 0。Chrome 独立沙箱以本地合成录像在 390、1440 像素下通过空文稿、精简控制栏、键盘切换、进度条缺口提示及键盘和鼠标或触屏定位验证。尚未部署或访问真实平台。
+      control_order: 2026-12-19 用户要求调整按钮顺序，播放、直播刷新及播放时间和返回直播依次位于左侧，音量、倍速、画中画及全屏依次位于右侧，窄屏时间与返回直播移至上一行。播放器测试 62 项通过，修正测试类型后 pnpm build、定向 Prettier 与刷新和画中画专项 2 项复验通过。Chrome 独立沙箱合成录像在 390、1440 像素验证控件顺序、宽窄屏时间位置及进度条缺口定位通过，尚未部署。
+      seek_loading: 2026-12-19 用户反馈定位期间中央播放图标先闪现、随后缓冲。引入定位等待及播放意图，拖动和键盘连续定位开始即显示缓冲，播放中等待实际播放事件后撤下缓冲，暂停定位待画面就绪后恢复播放入口，缺口仍按既有规则停住。pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx --maxWorkers=1 63 项通过，pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 退出 0。390 与 1440 像素的 Chrome 独立沙箱合成录像故意延迟目标分片响应，确认缓冲先行、无播放入口闪现且目标续播通过。尚未部署。
+      rollback: 仅播放器前端控制栏及测试，无数据库迁移。
+    playback_gap_layout:
+      status: mock_only
+      scope: 用户反馈录像缺口画面样式。采用紧凑的居中状态、琥珀色图标、分级时间和缺失说明，回看为深色描边按钮，跳过为白底主按钮；已显示的缺口结束时间从按钮正文移除并保留在悬停提示和可访问名称中。
+      evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+      checks: 定向 Vitest 64 项通过，pnpm build、定向 ESLint、Prettier 及浏览器脚本 Ruff 退出 0。独立沙箱 Chrome 以合成媒体在 320、390、1440 像素验证回看和跳过按钮同行、位于进度条上方、无横向溢出及既有定位恢复流程，退出 0。
+      deployment: 本机 8080 页面入口与新 dist 一致。未重启服务或访问真实平台，真实录像样式尚未单独复验。
+      rollback: 仅 Web 样式和按钮文案，可回退前端，无数据库迁移。
+    playback_range_recovery:
+      status: mock_only
+      scope: 用户反馈回放拖动后加载失败。已封存录像片段请求在两个回放槽位繁忙时最多等待 5 秒，仍超时则返回 429；录像网络或媒体源临时错误在原位置保留播放意图自动重试一次，持续失败保留手动重试。
+      evidence: [backend/src/finintel/recording/playback.py, backend/tests/integration/test_playback.py, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/MediaVideo.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/scripts/test_live_lookup.py]
+      checks: PYTEST_ADDOPTS="-k playback" bash scripts/test_m1_pipeline.sh 退出 0，临时 PG17、真实 FFmpeg 和合成媒体 2 项通过（包括三个同时到达的 Range 请求）。定向 Vitest 64 项通过，TypeScript 构建和定向 ESLint 通过。Chrome 沙箱以合成媒体及一次 HTTP 429 在 390、1440 像素下验证定位缓冲、自动重新加载及续播，退出 0。
+      diagnosis: 本机场次 b8c393d4 的 302105–362058 ms 片段登记为 ready，截图 317000 ms 用现有 FFmpeg 派生及定位解码成功。现有 HTTP 日志未提供此次失败的响应码，独立本机会话缺少受保护密码文件，未取得真实浏览器复现证据。
+      deployment: 用户明确授权后随 M0-05 web_playback_release 单独更新 API 回放模块，API 容器健康，其他服务未重启。Web 入口与提交快照一致，正式数据库版本保持 m101_0004。
+      rollback: 无数据库迁移或原始录像变更，回退播放器和 API 回放模块即可。
+    live_record_fields:
+      status: mock_only
+      scope: 2026-12-19 用户要求直播记录及总览时间流按详情页内容重新规划。宽屏采用场次、状态及 AI、起止时间、已录时长四列，场次标题与短 ID 同行、平台昵称与 Logo 同行；状态复用详情合并标签，未知 AI 和延迟不占字段。窄屏按字段分组。搜索共用标题、平台昵称、本地博主名、平台、ID、北京时间、状态、已录时长、AI 提示及空格多关键词匹配，保留已加载范围和按日分组。
+      evidence: [apps/web/src/pages/live/sessionPresentation.ts, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/pages/OverviewPage.tsx, apps/web/src/App.test.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/scripts/test_overview.py]
+      checks: 直播记录专项 52 项、扩展总览前 pnpm test --maxWorkers=2 全量 243 项通过。合入总览后全量复测遇等待超时，单 Worker 242 项通过、1 项总览搜索测试超时，精简测试输入后 pnpm exec vitest run src/App.test.tsx -t '总览' --testTimeout=15000 两项通过。pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 退出 0。
+      browser: Chrome 独立沙箱使用合成数据，直播列表 1440、1100、768、390 像素验证字段对齐、无横向溢出和多关键词搜索；总览运行 apps/web/scripts/test_overview.py，320、390、768、1440 像素的有记录及空状态共 8 个场景通过，包含按日分组、合并状态、搜索和平台筛选。未部署或访问真实平台。
+      rollback: 仅 Web 展示、搜索及相应测试，无数据库迁移。
+    live_source_name:
+      status: mock_only
+      scope: 2026-12-19 按用户要求，总览、直播监控、直播记录及详情的 Logo 前显示原平台账号公开昵称。缺失时明确显示「平台昵称未获取」，搜索兼容平台昵称和本地档案名，换绑后的旧场次保留原账号昵称归属。
+      evidence: [backend/src/finintel/live_read.py, openapi.yaml, apps/web/src/pages/live/sessionTitle.ts, apps/web/src/pages/OverviewPage.tsx, backend/tests/integration/test_collector_credentials.py]
+      checks: pnpm test 230 项通过，补充原平台昵称标签及筛选入口后 App.test.tsx 与 LivePage.test.tsx 54 项复验通过；TypeScript、ESLint、构建、Prettier 及 api:check 通过。pytest -q tests/test_recording_read.py 25 项，bash scripts/test_m101_db.sh 临时 PG17 集成 10 项通过，覆盖换绑历史昵称归属，定向 Ruff、mypy 与运行契约检查退出 0。
+      strict_nickname: 去除本地博主名的显示回退，保留本地博主名搜索。全量 pnpm test 首次有一项异步文稿读取等待超时，专项复跑通过；pnpm test --maxWorkers=2 240 项通过，pnpm typecheck、pnpm lint、pnpm build 与定向 Prettier 退出 0。backend 下 .venv/bin/python -m pytest -q tests/test_recording_read.py 25 项通过。尚未部署，真实场次昵称待一并验收。
+      rollback: 本项复用现有账号资料字段，无新增数据库迁移，需同步发布 API 与 Web。
+    live_record_rows:
+      status: mock_only
+      scope: 2026-12-19 按用户要求直播记录身份区压缩为两行，标题、博主、平台、短 ID 同行，完整时间区间独占一行，窄屏时间可横向滚动。
+      checks: pnpm exec vitest run src/pages/LivePage.test.tsx src/pages/live/RecordingNotice.test.tsx 48 项通过，定向 Prettier 与 pnpm build 退出 0。
+      rollback: 仅 Web 列表排版，无数据库迁移。
+    live_time_format:
+      status: mock_only
+      scope: 2026-12-19 用户要求列表与详情的开始时间完整到秒，结束时间按北京时间同日、跨日、跨月、跨年分别显示 HH:mm:ss、DD HH:mm:ss、MM/DD HH:mm:ss、YYYY/MM/DD HH:mm:ss，保留发现和停止跟踪标记。
+      checks: pnpm test 230 项通过，新增四种日期边界的列表及详情回归，更新正常结束与未结束时间断言；pnpm typecheck、pnpm lint、pnpm build、定向 Prettier 通过。
+      visible_time_only: 用户要求时间区间去掉中文，列表及详情仅显示日期和时间，悬停保留开播、发现、结束和停止跟踪的含义。pnpm exec vitest run src/pages/LivePage.test.tsx src/pages/live/RecordingNotice.test.tsx --maxWorkers=2 51 项通过，pnpm build 和定向 Prettier 退出 0；尚未部署。
+      rollback: 仅 Web 时间格式，无数据库迁移。
+    detail_header:
+      status: mock_only
+      scope: 2026-12-19 按用户要求直播详情页头与博主档案对齐，取消底部分隔线和独立复制图标，显示可点击的短场次编号，悬停或键盘聚焦呈按钮状态，复制完整编号及失败回退。
+      checks: pnpm test 226 项通过，pnpm typecheck、pnpm lint、pnpm build 退出 0；补充剪贴板拒绝时的手动复制复验后 pnpm exec vitest run src/pages/LivePage.test.tsx 28 项通过，定向 Prettier 通过。
+      platform_logo: 直播详情平台 Logo 与直播列表统一 16 像素。pnpm exec vitest run src/pages/LivePage.test.tsx src/pages/live/RecordingNotice.test.tsx 48 项通过，pnpm build 与定向 Prettier 退出 0；尚未部署。
+      combined_status: 2026-12-19 用户要求合并直播详情的会话及录制状态，如「已停止跟踪 · 手动停录」「已结束 · 录制失败」。保留原因与重连次数提示，正常结束只显示「已结束」，时间行保留已录时长和相关 AI 信息。调整原状态断言后专项 51 项、pnpm test --maxWorkers=2 全量 242 项通过，pnpm typecheck、pnpm lint、pnpm build 和定向 Prettier 通过；仅 Web 改动，尚未部署。
+      header_rows: 2026-12-19 用户要求场次 ID 移至首行状态标签后，以普通文字展示并附独立复制按钮；第二行统一排列平台昵称及 Logo、起止时间、时长和必要 AI 提示。专项 51 项及 pnpm test --maxWorkers=2 全量 242 项通过，pnpm typecheck、pnpm lint、pnpm build、定向 Prettier 退出 0。Chrome 独立沙箱合成数据验证 1440 像素两行对齐，768 与 390 像素均无横向溢出，短 ID 文字和独立复制按钮存在。尚未部署。
+      rollback: 仅 Web 布局及复制交互，无数据库迁移。
+    live_title_093:
+      status: blocked
+      scope: 2026-12-19 用户要求修正直播列表、详情、总览及应用标签的主标题；本场实际平台标题持久化、标题搜索及历史空值兼容。
+      decision: docs/adr/ADR-093.md
+      offline: passed
+      checks: pnpm test 224 项、pnpm exec vitest run src/App.test.tsx 21 项，ESLint、Prettier、TypeScript、构建及生成契约检查退出 0。后端非集成 631 项通过，另 1 项本地 Unix socket 用例首次受沙箱权限阻止，单独授权复跑通过。bash scripts/test_m1_pipeline.sh 临时 PG17 115 项通过；补齐自动占位标题后 bash scripts/test_m101_db.sh 再验 10 项。定向 Ruff、mypy、运行时契约与无私有文件快照设计 lint 通过。
+      tabs: 2026-12-19 标签标题修正后 pnpm test 225 项通过，覆盖恢复多场标签、真实标题、历史日期与博主回退、平台及场次提示和独立关闭；pnpm typecheck、pnpm lint、pnpm build 及定向 Prettier 通过。
+      tab_style: 用户进一步确认直播详情标签移除平台 Logo，统一显示「直播详情 · 标题」，历史缺失沿用日期时间和博主回退。pnpm test 225 项、TypeScript、ESLint、构建和定向 Prettier 通过。
+      tab_fallback: 2026-12-19 根据用户反馈，缺少历史标题时改为「直播详情 · 平台简称 月/日 时:分」，博主昵称保留于悬停信息，实际标题优先。pnpm exec vitest run src/App.test.tsx src/pages/LivePage.test.tsx 55 项通过，pnpm build 与定向 Prettier 退出 0，尚未部署。
+      migration: m102_0001 新增可空平台标题列，临时 PG17 升降级和 Alembic check 通过。正式数据库未迁移，历史真实标题缺失。
+      next: 审核 ADR-093 和增量迁移，空闲后备份并部署，再核验两平台自然开播的真实标题与页面一致性。
     recording_acceptance:
       status: in_progress
       evidence: docs/development/M1-02/acceptance.md
@@ -4171,6 +4327,27 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    overview_live_layout:
+      status: mock_only
+      scope: 用户要求总览正在直播与历史时间流参照实时直播页统一样式。两区沿用同一面板标题、表头、场次整行链接和响应式网格，正在直播由横向卡片改为列表，历史记录在单一面板内按日期分组，复用平台筛选、加载、空状态及局部失败提示。只有监控确认而尚无会话的行标注暂无场次并跳转实时直播，既有去重、搜索、筛选及分页语义保留。
+      evidence: [apps/web/src/pages/OverviewPage.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/components/PanelHeader.tsx, apps/web/scripts/test_overview.py, docs/design/ui-ux.md]
+      checks: 定向 Vitest 首轮 76 项通过、1 项既有逐字稿加载等待失败，单独复跑通过。pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。Chrome 独立沙箱在 320、390、768、1440 像素的有记录及空状态共 8 个场景通过，核对总览两区和实时直播的行类名及网格一致、候场链接、日期分组、状态、搜索和平台筛选，桌面截图确认两区使用统一表格样式。
+      deployment: 本机 8080 入口与新 dist 一致。无 API、数据库迁移或服务重启，未访问真实平台。
+      rollback: 回退 Web 总览及共享直播记录布局即可。
+    reading_toolbar_removal:
+      status: mock_only
+      scope: 用户要求移除直播详情阅读面板右上角的阅读设置、全文导出及专注阅读三个入口，保留页签、搜索、选文复制和既有字号行距偏好。
+      evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/ReadingTools.tsx, apps/web/src/pages/live/useReading.ts, apps/web/src/pages/live/Playback.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+      checks: pnpm build、定向 ESLint、Prettier 与浏览器脚本 Ruff 退出 0。定向 Vitest 两文件首轮 99 项通过、1 项加载等待失败；单独复跑该项退出 0。Chrome 独立沙箱合成媒体在 390、1440 像素确认三个入口移除、已保存的字号、搜索、选文和引用复制及回放交互，另含桌面空内容场景，退出 0。
+      deployment: 本机 8080 入口与新 dist 一致。未访问真实平台，无 API、数据库迁移或服务重启。
+      rollback: 回退 Web 阅读组件及相应测试即可。
+    full_height_reading_panel:
+      status: mock_only
+      scope: 用户要求直播详情左侧阅读面板铺满双栏工作区高度，空内容时也与工作区底部对齐。页签及工具栏固定，逐字稿与时间轴正文各自滚动并阻止滚动传播到外层页面。
+      evidence: [apps/web/src/components/AppShell.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+      checks: 首轮定向 Vitest（LiveWorkbench、LivePage、App）123 项通过。Chrome 发现窄屏播放器吸顶距离回归，随后将等高布局限定在实际双栏工作区宽度。修正后 pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。独立沙箱 Chrome 合成录像在 1120、1440 像素验证空内容边框顶部和底部对齐、页签切换高度稳定；1440 像素验证长逐字稿滚动时边框、页签及外层滚动位置不动；320、390 像素及桌面既有播放、搜索和引用交互通过。
+      deployment: 本机 8080 入口与构建产物一致。无 API 或数据库变更，未访问真实平台，未单独复验真实场次。
+      rollback: 回退直播详情和工作台布局即可。无迁移。
     overview_release_42545eb:
       scope: >-
         2026-12-18，本机 8080 前端静态发布。总览展示确认开播的账号、按北京时间分组的直播记录、搜索及平台筛选，

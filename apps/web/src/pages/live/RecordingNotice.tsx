@@ -1,21 +1,11 @@
 import { CircleAlert, Info, RefreshCw } from "lucide-react";
 import type { ApiSchemas } from "../../api/client";
 import { cn } from "../../lib/utils";
+import { StatusBadge, type StatusTone } from "../../components/ui/badge";
 import { LiveHint } from "./LiveHint";
+import { recordingStatus } from "./sessionPresentation";
 
 type Session = ApiSchemas["LiveSession"];
-const labels: Record<string, string> = {
-  NOT_RECORDED: "未录制",
-  STARTING: "启动中",
-  RECORDING: "录制中",
-  RECONNECT_WAIT: "等待重连",
-  STOPPING: "封存中",
-  STOPPED: "已停止",
-  FAILED: "录制失败",
-  INTERRUPTED: "录制中断",
-  PERMISSION_REVIEW: "需核查权限",
-};
-
 const reasons: Record<NonNullable<Session["recording_stop_reason"]>, string> = {
   NETWORK: "媒体连接中断",
   TIMEOUT: "读取媒体超时",
@@ -36,23 +26,24 @@ export function RecordingNotice({
   session,
   detail = false,
   summaryOnly = false,
+  badge,
 }: {
   session: Session;
   detail?: boolean;
   summaryOnly?: boolean;
+  badge?: { sessionLabel: string | null; sessionTone: StatusTone };
 }) {
   const { recording_state: state, reconnect_attempt: attempt = 0 } = session;
   const running = ["RECORDING", "STARTING", "STOPPING"].includes(state);
   const reason = running ? null : session.recording_stop_reason;
   // 等待重连的运行已经封存，手停只增加标记，不再改变运行状态。
-  const manual = reason === "MANUAL" && (state === "STOPPED" || state === "RECONNECT_WAIT");
+  const { manual, label } = recordingStatus(session);
   const live =
     session.session_state === "ACTIVE" && session.platform_state === "LIVE" && !session.ended_at;
   const warn = live && !running && reason !== "MANUAL";
   const attention =
     warn ||
     (!manual && ["FAILED", "INTERRUPTED", "PERMISSION_REVIEW", "RECONNECT_WAIT"].includes(state));
-  const label = manual ? "手动停录" : (labels[state] ?? state);
   const message = manual ? "已手动停止本场录制" : reason ? reasons[reason] : "";
   const count = attempt > 0 ? `自动重连 ${attempt}/3` : "";
   const heading = warn ? "直播中但未录制" : message;
@@ -65,9 +56,21 @@ export function RecordingNotice({
   );
 
   const dot =
-    detail && state === "RECORDING" ? (
-      <span aria-hidden className="size-1.5 rounded-full bg-red-500" />
+    (detail || badge) && state === "RECORDING" ? (
+      <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-red-500" />
     ) : null;
+  const attemptIndicator = (detail || badge) &&
+    attempt > 0 &&
+    !manual &&
+    (running || state === "RECONNECT_WAIT") && (
+      <span className="hidden @[42rem]:inline tabular-nums">{attempt}/3</span>
+    );
+  const combinedBadge = badge ? (
+    <StatusBadge tone={attention ? "warning" : badge.sessionTone} recording={state === "RECORDING"}>
+      <span>{badge.sessionLabel ? `${badge.sessionLabel} · ${label}` : label}</span>
+      {attemptIndicator}
+    </StatusBadge>
+  ) : null;
   if (summaryOnly) {
     const description = [heading, explanation, count].filter(Boolean).join("，");
     return (
@@ -83,6 +86,7 @@ export function RecordingNotice({
   }
 
   if (!heading && !count) {
+    if (combinedBadge) return combinedBadge;
     return (
       <span className={cn("inline-flex items-center gap-1 font-medium", color)}>
         {dot}
@@ -101,15 +105,19 @@ export function RecordingNotice({
       )}
       <LiveHint
         inLink={!detail}
-        className={cn(
-          "inline-flex items-center gap-1 text-xs font-medium",
-          detail && "rounded-md px-1.5 leading-5",
-          detail &&
-            (attention
-              ? "bg-warning/10 hover:bg-warning/15"
-              : "bg-surface-muted hover:bg-border/70"),
-          color,
-        )}
+        className={
+          badge
+            ? "max-w-full rounded-full hover:opacity-80"
+            : cn(
+                "inline-flex items-center gap-1 text-xs font-medium",
+                detail && "rounded-md px-1.5 leading-5",
+                detail &&
+                  (attention
+                    ? "bg-warning/10 hover:bg-warning/15"
+                    : "bg-surface-muted hover:bg-border/70"),
+                color,
+              )
+        }
         description={
           <>
             {heading && <span className="block font-medium text-ink">{heading}</span>}
@@ -118,10 +126,12 @@ export function RecordingNotice({
           </>
         }
       >
-        {dot ?? <Icon aria-hidden className="size-3.5 shrink-0" />}
-        {label}
-        {detail && attempt > 0 && !manual && (running || state === "RECONNECT_WAIT") && (
-          <span className="hidden @[42rem]:inline tabular-nums">{attempt}/3</span>
+        {combinedBadge ?? (
+          <>
+            {dot ?? <Icon aria-hidden className="size-3.5 shrink-0" />}
+            {label}
+            {attemptIndicator}
+          </>
         )}
       </LiveHint>
     </>

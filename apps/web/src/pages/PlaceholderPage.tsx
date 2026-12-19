@@ -6,15 +6,15 @@ import { NotFoundState, NotImplementedState } from "../components/states";
 export function PlaceholderPage({
   module,
   description,
-  backTo,
+  detail = false,
 }: {
   module: string;
   description: string;
-  backTo?: string;
+  detail?: boolean;
 }) {
   return (
     <div className="space-y-5">
-      {backTo ? <DetailPageHeader backTo={backTo} title={module} /> : <PageHeader />}
+      {detail ? <DetailPageHeader title={module} /> : <PageHeader />}
       <NotImplementedState module={module} description={description} pageHeading={false} />
     </div>
   );

@@ -7,7 +7,7 @@ import { stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Power, Layers3, CircleHelp } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { DetailBackLink, DetailPageHeader } from "../components/DetailPageHeader";
+import { DetailPageHeader } from "../components/DetailPageHeader";
 import { useLocation, useParams } from "react-router-dom";
 import {
   creatorDetail,
@@ -140,8 +140,8 @@ function Profile({ id }: { id: string }) {
   const change = useMutation({
     mutationFn: (save: () => Promise<Creator | Account>) => save(),
     onSuccess: async () => {
-      setDraft(null);
       await client.invalidateQueries({ queryKey: root });
+      setDraft(null);
       void client.invalidateQueries({ queryKey: ["live"] });
     },
   });
@@ -156,7 +156,6 @@ function Profile({ id }: { id: string }) {
   if (!detail.data)
     return (
       <div className="@container space-y-5">
-        <DetailBackLink to="/creators" />
         {detail.isPending ? (
           <DetailSkeleton label="正在读取博主详情" layout="creator" />
         ) : (
@@ -178,70 +177,95 @@ function Profile({ id }: { id: string }) {
   const name = draft?.name ?? creator.name;
   const locked = change.isPending || detail.isError;
   const disabled = locked || !!draft;
+  const reloadingName = !!draft && detail.isFetching && (change.isError || detail.isError);
+  const refreshName = async () => {
+    const result = await detail.refetch();
+    if (result.isSuccess) {
+      setDraft((current) => current && { ...current, base: result.data.creator });
+      change.reset();
+    }
+  };
   return (
     <div className="@container space-y-5">
       <DetailPageHeader
-        backTo="/creators"
         title={creator.name}
         avatar={<Avatar creator={creator} accounts={accounts} large />}
-        editor={
-          draft ? (
-            <form
-              className="flex w-full items-center gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (name.trim() && name.trim() !== draft.base.name && !locked)
-                  change.mutate(() => editCreator(draft.base, csrfToken, { name: name.trim() }));
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape" && !locked && !e.nativeEvent.isComposing) setDraft(null);
+        edit={
+          <Dialog
+            open={!!draft}
+            onOpenChange={(open) => {
+              if (change.isPending || reloadingName) return;
+              change.reset();
+              setDraft(open ? { base: creator, name: creator.name } : null);
+            }}
+          >
+            <DialogTrigger asChild>
+              <Button
+                size="iconCompact"
+                variant="ghost"
+                aria-label="编辑博主名称"
+                title="编辑博主名称"
+                disabled={locked}
+              >
+                <Pencil aria-hidden />
+              </Button>
+            </DialogTrigger>
+            <DialogContent
+              className="max-w-md"
+              onEscapeKeyDown={(event) => {
+                if (event.isComposing) event.preventDefault();
               }}
             >
-              <Input
-                autoFocus
-                aria-label="博主名称"
-                className="min-w-0 max-w-sm flex-1"
-                value={name}
-                maxLength={120}
-                required
-                disabled={locked}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              />
-              <Button
-                loading={change.isPending}
-                loadingLabel="保存中"
-                type="submit"
-                className="ml-auto"
-                variant="primary"
-                disabled={!name.trim() || name.trim() === draft.base.name || locked}
-              >
-                保存名称
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={locked}
-                onClick={() => {
-                  setDraft(null);
-                  change.reset();
-                }}
-              >
-                取消
-              </Button>
-            </form>
-          ) : null
-        }
-        edit={
-          <Button
-            size="iconCompact"
-            variant="ghost"
-            aria-label="编辑博主名称"
-            title="编辑博主名称"
-            disabled={locked}
-            onClick={() => setDraft({ base: creator, name: creator.name })}
-          >
-            <Pencil aria-hidden />
-          </Button>
+              <DialogTitle>修改博主名称</DialogTitle>
+              <DialogDescription className="break-all">当前名称：{creator.name}</DialogDescription>
+              {draft && (
+                <form
+                  className="mt-5 space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (name.trim() && name.trim() !== draft.base.name && !locked && !reloadingName)
+                      change.mutate(() =>
+                        editCreator(draft.base, csrfToken, { name: name.trim() }),
+                      );
+                  }}
+                >
+                  <label className="grid gap-2 text-sm font-medium">
+                    博主名称
+                    <Input
+                      value={name}
+                      maxLength={120}
+                      required
+                      disabled={locked || reloadingName}
+                      onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                    />
+                  </label>
+                  <Failure
+                    error={change.error ?? detail.error}
+                    retrying={detail.isFetching}
+                    reload={() => void refreshName()}
+                  />
+                  <div className="flex justify-end gap-2">
+                    <DialogClose asChild>
+                      <Button type="button" disabled={change.isPending || reloadingName}>
+                        取消
+                      </Button>
+                    </DialogClose>
+                    <Button
+                      variant="primary"
+                      type="submit"
+                      loading={change.isPending}
+                      loadingLabel="保存中"
+                      disabled={
+                        !name.trim() || name.trim() === draft.base.name || locked || reloadingName
+                      }
+                    >
+                      保存名称
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </DialogContent>
+          </Dialog>
         }
         status={<StateBadge active={creator.active} />}
         actions={
@@ -384,7 +408,7 @@ function Profile({ id }: { id: string }) {
           </div>
         </DialogContent>
       </Dialog>
-      {detail.isError && (
+      {!draft && detail.isError && (
         <ReadFailure
           name="博主详情"
           stale={!(isProblemError(detail.error) && detail.error.forbidden)}
@@ -393,7 +417,7 @@ function Profile({ id }: { id: string }) {
           retry={reload}
         />
       )}
-      <Failure error={change.error} retrying={detail.isFetching} reload={reload} />
+      {!draft && <Failure error={change.error} retrying={detail.isFetching} reload={reload} />}
       {plan && (
         <section
           aria-label="待执行操作"

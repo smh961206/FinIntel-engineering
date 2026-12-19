@@ -21,6 +21,9 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     )
     page = context.new_page()
     page.set_default_timeout(5000)
+    context.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
+        value: {writeText: () => Promise.reject(new Error('denied'))}
+    })""")
     errors: list[str] = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     fixtures = json.loads(
@@ -35,17 +38,70 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         )
     )
     task = fixtures["taskFixture"]
+    paused = {
+        **task,
+        "id": "paused-task",
+        "kind": "ai.fake",
+        "state": "RUNNING",
+        "control": "paused",
+    }
+    cancelled = {
+        **task,
+        "id": "cancelled-task",
+        "kind": "douyin.live",
+        "state": "CANCELLED",
+        "control": "cancel_requested",
+    }
     task_path = "/tasks/" + task["id"]
     attempts_path = "/api/v1" + task_path + "/attempts"
+    creator = {
+        "id": "00000000-0000-4000-8000-000000000021",
+        "name": "状态样式测试博主",
+        "active": True,
+        "live_platform": None,
+        "created_at": "2026-12-15T00:00:00Z",
+        "revision": 0,
+        "delete_blocker": None,
+    }
+    creator_path = "/creators/" + creator["id"]
+    session = {
+        "id": "00000000-0000-4000-8000-000000000022",
+        "content_id": "00000000-0000-4000-8000-000000000023",
+        "creator_id": creator["id"],
+        "platform": "bilibili",
+        "platform_state": "OFFLINE",
+        "session_state": "CLOSED",
+        "recording_state": "STOPPED",
+        "recording_stop_reason": "STREAM_ENDED",
+        "ai_state": "UNKNOWN",
+        "started_at": None,
+        "ended_at": "2026-12-15T01:00:00Z",
+        "recorded_ms": 50000,
+        "lag_ms": None,
+        "revision": 1,
+        "detected_at": "2026-12-15T00:00:00Z",
+    }
+    live_path = "/live/" + session["id"]
+    content_path = "/api/v1/contents/" + session["content_id"]
     api = {
         "/api/v1/session": fixtures["sessionFixture"],
         "/api/v1/health": fixtures["healthFixture"],
         "/api/v1/snapshot": fixtures["snapshotFixture"],
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/creators": {"items": [], "accounts": [], "next_cursor": None},
-        "/api/v1/tasks": {"items": [task], "next_cursor": None},
+        "/api/v1/live-monitors": {"items": []},
+        "/api/v1/live-sessions": {"items": [], "next_cursor": None},
+        "/api/v1/tasks": {"items": [task, paused, cancelled], "next_cursor": None},
         "/api/v1" + task_path: task,
         attempts_path: {"items": [], "next_cursor": None},
+        "/api/v1" + creator_path: creator,
+        "/api/v1" + creator_path + "/accounts": {"items": [], "next_cursor": None},
+        "/api/v1/live-sessions/" + session["id"]: session,
+        "/api/v1/live-sessions/" + session["id"] + "/playback": {
+            "session_id": session["id"],
+            "items": [],
+        },
+        content_path + "/transcript": {"items": [], "next_cursor": None},
     }
     # 每个资源首次读取失败，用户点击重试后返回真实结构的空列表或 fixture。
     failures = {attempts_path, "/api/v1/creators", "/api/v1/fake/credentials"}
@@ -56,7 +112,7 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
         if parsed.netloc != "feedback.invalid" or route.request.method != "GET":
             errors.append("非预期请求")
             route.abort()
-        elif path in {"/creators", task_path}:
+        elif path in {"/creators", "/tasks", task_path, creator_path, live_path}:
             route.fulfill(path=bundle / "index.html")
         elif path.startswith("/assets/") and (
             bundle / path[1:]
@@ -76,15 +132,60 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
             )
         elif path in api:
             route.fulfill(json=api[path])
-        elif path == "/api/v1/stream":
+        elif path in {"/api/v1/stream", content_path + "/timeline"}:
             route.fulfill(status=204)
         else:
             errors.append(path)
             route.abort()
 
     context.route("**/*", intercept)
+    page.goto(ORIGIN + "/tasks")
+    row = page.get_by_role("link").filter(has_text="paused-task")
+    expect(row.get_by_text("已暂停", exact=True)).to_be_visible()
+    expect(row.get_by_text("运行中", exact=True)).to_be_visible()
+    expect(row.get_by_text("2026/12/14 08:00:00", exact=True)).to_be_visible()
+    expect(page.get_by_text("控制状态", exact=True)).to_have_count(0)
+    expect(page.get_by_text("取消中", exact=True)).to_have_count(0)
+    assert row.get_by_text("运行中", exact=True).evaluate("""node =>
+        node.parentElement.textContent.includes('已暂停')""")
+    if width >= 1200:
+        updated = page.get_by_text("更新时间", exact=True)
+        expect(updated).to_be_visible()
+        header, value = updated.bounding_box(), row.locator("time").bounding_box()
+        assert header and value and abs(header["x"] - value["x"]) < 2
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.goto(ORIGIN + task_path)
     expect(page.get_by_text("执行记录加载失败", exact=True)).to_be_visible()
+    detail_header = page.locator('[data-testid="task-detail-page"] header')
+
+    def status_style(label: str) -> list:
+        badge = page.locator("header").get_by_text(label, exact=True)
+        expect(badge).to_be_visible()
+        return badge.evaluate("""n => {
+            const s=getComputedStyle(n), dot=n.querySelector('[aria-hidden="true"]');
+            return [n.getBoundingClientRect().height,s.borderRadius,s.fontSize,s.fontWeight,
+                s.paddingLeft,s.paddingTop,s.gap,dot.getBoundingClientRect().width,
+                dot.getBoundingClientRect().height];
+        }""")
+
+    task_status_style = status_style("排队中")
+    avatar = detail_header.locator(".lucide-list-checks").locator("..")
+    expect(avatar).to_be_visible()
+    size = 32 if width < 768 else 52
+    expect(avatar).to_have_css("width", f"{size}px")
+    expect(avatar).to_have_css("height", f"{size}px")
+    assert (
+        avatar.evaluate("n => parseFloat(getComputedStyle(n).borderRadius)") >= size / 2
+    )
+    expect(
+        detail_header.get_by_text("#" + task["id"][:8], exact=True)
+    ).to_have_attribute("title", task["id"])
+    detail_header.get_by_role("button", name="复制任务 ID").click()
+    expect(page.get_by_label("待复制内容")).to_have_value(task["id"])
+    page.get_by_role("dialog").get_by_role("button", name="关闭").click()
+    expect(page.get_by_text("最近更新", exact=True)).to_be_visible()
+    expect(page.get_by_text("可用时间", exact=True)).to_be_visible()
+    expect(page.get_by_text("北京时间", exact=False)).to_have_count(0)
     failures.remove(attempts_path)
     page.get_by_role("button", name="重试执行记录").click()
     expect(page.get_by_text("暂无执行记录", exact=True)).to_be_visible()
@@ -104,6 +205,77 @@ def verify(browser: Browser, bundle: Path, width: int, height: int) -> None:
     retry.click()
     expect(page.get_by_text("还没有博主档案")).to_be_visible()
     expect(page.get_by_role("dialog")).to_have_count(0)
+    page.goto(ORIGIN + creator_path)
+    assert status_style("已启用") == task_status_style
+    page.goto(ORIGIN + live_path)
+    assert status_style("已结束") == task_status_style
+    page.goto(ORIGIN + "/creators")
+    expect(page.get_by_text("还没有博主档案")).to_be_visible()
+    if width >= 1200:
+        paths = [
+            "/",
+            "/live?view=history",
+            "/intelligence",
+            "/contents",
+            "/research",
+            "/knowledge",
+            "/views",
+            "/reports",
+            "/prompts",
+            "/settings",
+            "/contents/duplicates",
+            "/contents/example",
+            "/events/example",
+            "/tasks",
+            "/creators",
+        ]
+        page.evaluate(
+            """paths => {
+            const saved=JSON.parse(localStorage.getItem('finintel-layout-v1'));
+            saved.state.tabs=paths.map(path=>({path,title:path}));
+            localStorage.setItem('finintel-layout-v1',JSON.stringify(saved));
+        }""",
+            paths,
+        )
+        page.reload()
+        tabs = page.get_by_role("tablist", name="应用标签页")
+        expect(tabs.get_by_role("tab")).to_have_count(len(paths))
+        page.wait_for_function(
+            """() => document.querySelector('[role="tablist"]').scrollLeft > 0"""
+        )
+        live = tabs.get_by_role("tab", name="实时直播", exact=True)
+        menu = page.get_by_role("navigation", name="主导航").get_by_role(
+            "button", name="实时直播", exact=True
+        )
+        for _ in range(2):
+            tabs.evaluate("n=>n.scrollLeft=n.scrollWidth")
+            assert tabs.evaluate("n=>n.scrollLeft") > 0
+            menu.click()
+            expect(live).to_have_attribute("aria-selected", "true")
+            page.wait_for_function("""() => {
+                const list=document.querySelector('[role="tablist"]');
+                const home=list.firstElementChild.getBoundingClientRect();
+                const active=list.querySelector('[aria-selected="true"]').closest('[data-sort-tab]').getBoundingClientRect();
+                return active.left >= home.right-1 && active.right <= list.getBoundingClientRect().right+1;
+            }""")
+            assert (
+                tabs.locator('[role="tab"]').evaluate_all(
+                    "nodes=>nodes.map(node=>node.dataset.tabPath)"
+                )
+                == paths
+            )
+            assert page.url.endswith("/live?view=history")
+        page.get_by_role("navigation", name="主导航").get_by_role(
+            "button", name="系统设置", exact=True
+        ).click()
+        settings = tabs.get_by_role("tab", name="系统设置", exact=True)
+        expect(settings).to_have_text("系统设置")
+        expect(settings).to_have_attribute("aria-selected", "true")
+        expect(settings).to_have_attribute("data-tab-path", "/settings/appearance")
+        expect(tabs.get_by_role("tab")).to_have_count(len(paths))
+        assert settings.locator("span").evaluate("n=>n.scrollWidth<=n.clientWidth"), (
+            "系统设置标题不应出现省略号"
+        )
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not errors, errors
     context.close()

@@ -18,7 +18,7 @@ export function CopyValue({
   className?: string;
   icon?: LucideIcon;
   showLabel?: boolean;
-  onBlocked?: (text: string) => void;
+  onBlocked?: ((text: string) => void) | undefined;
 }) {
   const [result, setResult] = useState("");
   useEffect(() => {

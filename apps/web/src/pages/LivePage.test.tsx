@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { readingText } from "./live/readingExport";
 import { liveDetailInterval } from "../api/live";
@@ -327,18 +327,21 @@ it.each([
   window.history.replaceState({}, "", "/live");
   render(<App />);
   const link = await screen.findByRole("link", { name: /abdcbabc/ });
-  expect(link).toHaveTextContent("平台 直播中");
+  expect(link).toHaveTextContent(`直播中 · ${label}`);
   expect(link).toHaveTextContent(label);
-  expect(link).toHaveTextContent("发现");
+  expect(link).toHaveTextContent("2026/12/17 08:00:00");
+  expect(link).not.toHaveTextContent("发现 2026/12/17");
   expect(within(link).queryByRole("button")).toBeNull();
-  await user.hover(within(link).getByText(label));
+  await user.hover(within(link).getByText(`直播中 · ${label}`));
   expect(screen.getByRole("tooltip")).toHaveTextContent("直播中但未录制");
   await user.click(link);
   expect(await screen.findByRole("heading", { name: title })).toBeVisible();
   const metric = screen.getByLabelText("复制场次编号").closest("header");
   expect(metric).toHaveTextContent("直播中");
+  expect(metric).toHaveTextContent("2026/12/17 08:00:00");
+  expect(metric).not.toHaveTextContent("发现 2026/12/17");
   expect(screen.queryByRole("region", { name: "直播会话" })).toBeNull();
-  expect(metric).toContainElement(screen.getByRole("button", { name: label }));
+  expect(metric).toContainElement(screen.getByRole("button", { name: `直播中 · ${label}` }));
   expect(metric).toContainElement(screen.getByRole("alert"));
   expect(reads).toBe(0);
 });
@@ -436,7 +439,11 @@ it("未生成录制会话时也显示已启用账号的直播状态", async () =
   await user.click(issue);
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("tooltip")).toBeNull();
-  expect(screen.queryByText("未开播")).not.toBeInTheDocument();
+  expect(screen.queryByText("未开播", { selector: "span" })).not.toBeInTheDocument();
+  const filters = within(screen.getByRole("group", { name: "筛选监控账号" }));
+  await user.click(filters.getByRole("button", { name: "未开播" }));
+  expect(screen.getByText("暂无未开播的账号")).toBeVisible();
+  expect(screen.queryByRole("link", { name: /抖音昵称|哔站昵称/ })).toBeNull();
 });
 
 it("停止本场录制只针对确认的会话，保留监控设置", async () => {
@@ -464,9 +471,9 @@ it("停止本场录制只针对确认的会话，保留监控设置", async () =
   await user.click(await screen.findByRole("button", { name: "停止本场录制" }));
   expect(calls).toBe(0);
   await user.click(screen.getByRole("button", { name: "确认停录" }));
-  expect(await screen.findByRole("button", { name: "手动停录" })).toHaveAccessibleDescription(
-    /本场不会自动重录/,
-  );
+  expect(
+    await screen.findByRole("button", { name: "进行中 · 手动停录" }),
+  ).toHaveAccessibleDescription(/本场不会自动重录/);
   expect(screen.queryByRole("button", { name: "停止本场录制" })).toBeNull();
   expect(calls).toBe(1);
 });
@@ -489,7 +496,7 @@ it.each([
   );
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
-  expect(await screen.findByText(label)).toBeVisible();
+  expect(await screen.findByText(`直播中 · ${label}`)).toBeVisible();
   expect(screen.queryByText("等待重连")).toBeNull();
   expect(screen.queryByRole("button", { name: "停止本场录制" })).toBeNull();
 });
@@ -520,18 +527,84 @@ it("筛选已加载的直播记录，进入直播详情再返回时保留筛选�
   await user.click(screen.getByRole("button", { name: "已结束" }));
   await user.click(screen.getByRole("link", { name: /e42c62bb/ }));
   expect(await screen.findByRole("button", { name: "复制场次编号" })).toBeVisible();
-  expect(screen.getByRole("tab", { name: "直播详情 · e42c62bb…" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  const tab = screen.getByRole("tab", { name: /抖音.*e42c62bb/ });
+  expect(tab).toHaveAttribute("aria-selected", "true");
+  expect(tab).toHaveTextContent("直播详情 · 抖音 12/17 08:00");
   expect(await screen.findByText("本场未录制")).toBeVisible();
-  await user.click(screen.getByRole("link", { name: "返回实时直播" }));
+  expect(screen.queryByRole("link", { name: "返回实时直播" })).toBeNull();
+  await user.click(screen.getByRole("tab", { name: "实时直播" }));
   expect(await screen.findByLabelText("搜索直播记录")).toHaveValue("抖音");
   expect(screen.getByRole("link", { name: /e42c62bb/ })).toHaveFocus();
   expect(screen.getByRole("button", { name: "已结束" })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByLabelText("搜索直播记录"));
   await user.keyboard("{Escape}");
   expect(screen.getByLabelText("搜索直播记录")).toHaveValue("");
+});
+
+it("直播列表按详情字段合并状态，并支持标题、账号、时间、状态和时长的多关键词搜索", async () => {
+  const failed = {
+    ...session,
+    title: "夜间市场分析",
+    creator_name: "本地博主档案",
+    platform_nickname: "独立平台昵称",
+    platform: "douyin",
+    session_state: "CLOSED",
+    platform_state: "OFFLINE",
+    recording_state: "FAILED",
+    recording_stop_reason: "FAILURE",
+    ai_state: "FAILED",
+    detected_at: "2026-12-19T01:41:22Z",
+    ended_at: "2026-12-19T01:51:49Z",
+    recorded_ms: 454000,
+  };
+  const normal = {
+    ...failed,
+    id: "e42c62bb-7360-4619-9c25-6cb25dd355f2",
+    title: "晨间观察",
+    creator_name: "另一个档案",
+    platform_nickname: null,
+    platform: "bilibili",
+    recording_state: "STOPPED",
+    recording_stop_reason: "STREAM_ENDED",
+    ai_state: "UNKNOWN",
+    detected_at: "2026-12-18T01:00:00Z",
+    ended_at: "2026-12-18T02:00:00Z",
+    recorded_ms: 50000,
+  };
+  server.use(
+    http.get(directory, () => HttpResponse.json({ items: [failed, normal], next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const records = within(await screen.findByRole("region", { name: "直播记录" }));
+  const row = await records.findByRole("link", { name: /夜间市场分析/ });
+  const older = records.getByRole("link", { name: /晨间观察/ });
+  expect(row).toHaveTextContent("已结束 · 录制失败");
+  expect(row).toHaveTextContent("AI 处理失败");
+  expect(row).not.toHaveTextContent("平台 未开播");
+  expect(older).toHaveTextContent("已结束");
+  expect(older).not.toHaveTextContent("已停止");
+  expect(older).not.toHaveTextContent("未知");
+  expect(older).toHaveTextContent("00:00:50");
+  const input = records.getByLabelText("搜索直播记录");
+  for (const query of [
+    "夜间市场分析",
+    "独立平台昵称",
+    "本地博主档案",
+    "#abdcbabc",
+    "2026/12/19 09:41",
+    "已结束 · 录制失败",
+    "抖音 录制失败",
+    "00:07:34",
+    "AI 处理失败",
+  ]) {
+    fireEvent.change(input, { target: { value: query } });
+    expect(row).toBeVisible();
+    expect(older).not.toBeInTheDocument();
+  }
+  fireEvent.change(input, { target: { value: "B站 晨间" } });
+  expect(row).not.toBeInTheDocument();
+  expect(records.getByRole("link", { name: /晨间观察/ })).toBeVisible();
 });
 
 it("失效直播链接返回实时直播并关闭失效标签", async () => {
@@ -542,7 +615,8 @@ it("失效直播链接返回实时直播并关闭失效标签", async () => {
   window.history.replaceState({}, "", "/live/" + session.id);
   render(<App />);
   expect(await screen.findByRole("heading", { name: "找不到这场直播" })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "返回实时直播" }));
+  expect(screen.queryByRole("button", { name: "返回实时直播" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "关闭标签页" }));
   expect(await screen.findByText("暂无直播会话")).toBeVisible();
   expect(screen.queryByRole("tab", { name: /直播详情/ })).toBeNull();
 });
@@ -599,6 +673,17 @@ it("同名博主与跨平台场次按身份筛选，折叠监控不影响结果�
   expect(screen.getByRole("link", { name: /12344321/ })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "展开直播监控" }));
   expect(screen.getByRole("group", { name: "筛选监控账号" })).toBeVisible();
+  const filters = within(screen.getByRole("group", { name: "筛选监控账号" }));
+  await user.click(filters.getByRole("button", { name: "未开播" }));
+  const offline = screen.getByRole("button", { name: "筛选海风的B站直播记录" });
+  expect(offline.closest(".group")).toHaveTextContent("未开播");
+  expect(
+    within(screen.getByRole("region", { name: "直播监控" })).queryByText("直播中", {
+      selector: "span",
+    }),
+  ).toBeNull();
+  await user.click(filters.getByRole("button", { name: "全部" }));
+  expect(screen.getAllByRole("button", { name: "筛选海风的B站直播记录" })).toHaveLength(2);
 });
 
 it("直播记录翻页失败后原地重试，重叠场次按较新版本展示一次", async () => {
@@ -650,16 +735,24 @@ it("录像与文稿都为空时按页签展示空状态，保留录制操作", a
   expect(screen.getByRole("button", { name: "停止本场录制" })).toBeVisible();
 });
 
-it("直播记录与详情显示本场原账号头像、名称和小平台标识，换绑后不借用新头像", async () => {
+it("直播记录与详情显示平台标题及本场原账号，历史缺失标题与换绑头像正确展示", async () => {
   const user = userEvent.setup();
   const live = {
     ...session,
     creator_name: "海风档案",
+    platform_nickname: "海风财经",
+    title: "今日市场观察",
     avatar_account_id: "original",
     recording_state: "NOT_RECORDED",
     recorded_ms: 0,
   };
-  const archived = { ...live, id: "e42c62bb-7360-4619-9c25-6cb25dd355f2", avatar_account_id: null };
+  const archived = {
+    ...live,
+    id: "e42c62bb-7360-4619-9c25-6cb25dd355f2",
+    avatar_account_id: null,
+    platform_nickname: "旧平台昵称",
+    title: null,
+  };
   server.use(
     http.get("*/api/v1/health", () =>
       HttpResponse.json({
@@ -680,6 +773,7 @@ it("直播记录与详情显示本场原账号头像、名称和小平台标识�
             account_id: "replacement",
             creator_id: live.creator_id,
             name: "当前监控",
+            platform_nickname: "当前平台昵称",
             platform: live.platform,
             state: "LIVE",
             reason: null,
@@ -697,29 +791,96 @@ it("直播记录与详情显示本场原账号头像、名称和小平台标识�
   window.history.replaceState({}, "", "/live");
   render(<App />);
   const link = await screen.findByRole("link", { name: /abdcbabc/ });
+  expect(
+    await screen.findByRole("button", { name: "筛选当前平台昵称的B站直播记录" }),
+  ).toBeVisible();
   await user.type(screen.getByLabelText("搜索直播记录"), "海风档案");
   expect(link).toBeVisible();
   await waitFor(() =>
     expect(link.querySelector("img")).toHaveAttribute("src", "/api/v1/accounts/original/avatar"),
   );
   expect(within(link).getByRole("img", { name: "B站" })).toBeVisible();
+  const title = within(link).getByText("今日市场观察");
+  expect(title).toBeVisible();
+  const titleRow = title.parentElement;
+  expect(titleRow).toHaveClass("flex-nowrap");
+  expect(titleRow).not.toHaveTextContent("海风财经");
+  expect(titleRow).not.toHaveTextContent("海风档案");
+  expect(titleRow).toHaveTextContent("#abdcbabc");
+  const listLogoClass = within(link).getByRole("img", { name: "B站" }).parentElement?.className;
+  expect(titleRow?.querySelector("time")).toBeNull();
+  expect(titleRow?.nextElementSibling).toHaveTextContent("海风财经");
+  const listTime = within(link).getByText("2026/12/17 08:00:00");
+  expect(listTime.parentElement).toHaveClass("flex-nowrap", "overflow-x-auto");
+  expect(listTime.parentElement).not.toHaveTextContent("发现");
   const older = screen.getByRole("link", { name: /e42c62bb/ });
   expect(older.querySelector("img")).toBeNull();
-  expect(within(older).getByText("海")).toBeVisible();
+  expect(within(older).getByText("旧")).toBeVisible();
+  expect(within(older).getByText("旧平台昵称")).toBeVisible();
+  expect(within(older).queryByText("当前平台昵称")).toBeNull();
   expect(within(older).getByRole("img", { name: "B站" })).toBeVisible();
+  expect(within(older).getByText("直播标题未获取")).toBeVisible();
+  await user.clear(screen.getByLabelText("搜索直播记录"));
+  await user.type(screen.getByLabelText("搜索直播记录"), "海风财经");
+  expect(link).toBeVisible();
+  expect(older).not.toBeInTheDocument();
+  await user.clear(screen.getByLabelText("搜索直播记录"));
+  await user.type(screen.getByLabelText("搜索直播记录"), "今日市场观察");
+  expect(link).toBeVisible();
+  expect(older).not.toBeInTheDocument();
   await user.click(link);
   await screen.findByText("本场未录制");
   const main = screen.getByRole("main");
-  const heading = within(main).getByRole("heading", { name: /海风档案/ });
+  const heading = within(main).getByRole("heading", { name: "今日市场观察" });
+  expect(
+    screen.getByRole("tab", { name: /今日市场观察.*海风财经.*B站.*abdcbabc/ }),
+  ).toHaveTextContent("直播详情 · 今日市场观察");
   expect(heading).not.toHaveTextContent("直播详情");
   expect(heading.querySelector("time")).toBeNull();
   const header = heading.closest("header");
   if (!header) throw new Error("缺少直播详情页头");
-  expect(within(header).getByText("海风档案")).toBeVisible();
-  expect(within(heading).getByRole("img", { name: "B站" })).toBeVisible();
-  expect(within(header).queryByText("#abdcbabc")).toBeNull();
-  await user.click(within(header).getByLabelText("复制场次编号"));
+  expect(header).not.toHaveClass("border-b");
+  expect(within(header).queryByRole("link", { name: /^返回/ })).toBeNull();
+  expect(header.firstElementChild).toContainElement(heading);
+  expect(within(header).getByText("海风财经")).toBeVisible();
+  expect(within(header).queryByText("海风档案")).toBeNull();
+  const platformLogo = within(header).getByRole("img", { name: "B站" });
+  expect(platformLogo).toBeVisible();
+  expect(platformLogo.parentElement).toHaveClass("[&_svg]:size-4");
+  expect(platformLogo.parentElement?.className).toBe(listLogoClass);
+  const copyNumber = within(header).getByRole("button", { name: "复制场次编号" });
+  const shortNumber = within(header).getByText("#abdcbabc");
+  expect(shortNumber.closest("button")).toBeNull();
+  expect(shortNumber).toHaveAttribute("title", session.id);
+  expect(copyNumber).not.toHaveTextContent("#abdcbabc");
+  expect(copyNumber).toHaveClass("hover:bg-accent-soft");
+  expect(copyNumber.querySelector(".lucide-copy")).toBeInTheDocument();
+  const primary = heading.parentElement?.parentElement;
+  const secondary = primary?.nextElementSibling;
+  expect(primary).toContainElement(shortNumber);
+  expect(primary).toContainElement(copyNumber);
+  expect(secondary).toContainElement(platformLogo);
+  expect(secondary).toHaveTextContent("海风财经");
+  expect(secondary).toHaveTextContent("2026/12/17 08:00:00");
+  expect(secondary).not.toHaveTextContent("发现");
+  expect(secondary).not.toContainElement(shortNumber);
+  await navigator.clipboard.writeText("原剪贴板内容");
+  await user.click(shortNumber);
+  expect(await navigator.clipboard.readText()).toBe("原剪贴板内容");
+  await user.click(copyNumber);
   expect(await navigator.clipboard.readText()).toBe(session.id);
+  expect(copyNumber).toHaveTextContent("已复制");
+  expect(copyNumber.querySelector(".lucide-check")).toBeInTheDocument();
+  const write = vi
+    .spyOn(navigator.clipboard, "writeText")
+    .mockRejectedValueOnce(new Error("无权限"));
+  try {
+    await user.click(copyNumber);
+    expect(await screen.findByRole("textbox", { name: "待复制内容" })).toHaveValue(session.id);
+    await user.keyboard("{Escape}");
+  } finally {
+    write.mockRestore();
+  }
   expect(header.querySelector("img")).toHaveAttribute("src", "/api/v1/accounts/original/avatar");
   expect(within(header).queryByText("已录时长")).toBeNull();
   expect(main.querySelector("img")).toHaveAttribute("src", "/api/v1/accounts/original/avatar");
@@ -729,6 +890,55 @@ it("直播记录与详情显示本场原账号头像、名称和小平台标识�
   expect(main.querySelector("img")).toBeNull();
   expect(within(main).getByText("海")).toBeVisible();
   expect(within(main).getByRole("img", { name: "B站" })).toBeVisible();
+});
+
+it("场次缺少平台昵称时列表和详情均明确提示，仍可搜索本地博主名", async () => {
+  const user = userEvent.setup();
+  const archived = {
+    ...session,
+    creator_name: "本地博主名称",
+    platform_nickname: null,
+    avatar_account_id: null,
+    session_state: "CLOSED",
+    platform_state: "OFFLINE",
+    recording_state: "NOT_RECORDED",
+    title: "历史市场观察",
+    ended_at: "2026-12-17T01:00:00Z",
+  };
+  server.use(
+    http.get(directory, () => HttpResponse.json({ items: [archived], next_cursor: null })),
+    http.get(directory + "/" + archived.id, () => HttpResponse.json(archived)),
+    http.get("*/api/v1/live-monitors", () =>
+      HttpResponse.json({
+        items: [
+          {
+            account_id: "replacement",
+            creator_id: archived.creator_id,
+            name: "本地博主名称",
+            platform_nickname: "当前其他账号昵称",
+            platform: archived.platform,
+            state: "LIVE",
+            reason: null,
+            checked_at: archived.detected_at,
+          },
+        ],
+      }),
+    ),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const row = await screen.findByRole("link", { name: /历史市场观察/ });
+  expect(row).toHaveTextContent("平台昵称未获取");
+  expect(row).not.toHaveTextContent("本地博主名称");
+  expect(row).not.toHaveTextContent("当前其他账号昵称");
+  await user.type(screen.getByLabelText("搜索直播记录"), "本地博主名称");
+  expect(row).toBeVisible();
+  await user.click(row);
+  const header = (await screen.findByRole("heading", { name: "历史市场观察" })).closest("header");
+  if (!header) throw new Error("缺少直播详情页头");
+  expect(header).toHaveTextContent("平台昵称未获取");
+  expect(header).not.toHaveTextContent("本地博主名称");
+  expect(header).not.toHaveTextContent("当前其他账号昵称");
 });
 
 it("录制中逐秒显示估算时长，未生成时间轴不报错", async () => {
@@ -820,6 +1030,50 @@ it("直播会话首次读取失败就地重试，恢复后加载工作区", asyn
   expect(screen.queryByRole("button", { name: "重试直播会话" })).toBeNull();
 }, 8000);
 
+it.each([
+  {
+    session_state: "INTERRUPTED",
+    recording_state: "STOPPED",
+    recording_stop_reason: "MANUAL" as const,
+    caption: "已停止跟踪 · 手动停录",
+    description: "已手动停止本场录制",
+  },
+  {
+    session_state: "CLOSED",
+    recording_state: "FAILED",
+    recording_stop_reason: "FAILURE" as const,
+    caption: "已结束 · 录制失败",
+    description: "录制或封存失败",
+  },
+])("直播详情状态与录制结果合并为单个标签 $caption", async ({ caption, description, ...states }) => {
+  const user = userEvent.setup();
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        ...states,
+        platform_state: "OFFLINE",
+        ended_at: session.detected_at,
+        ai_state: "UNKNOWN",
+      }),
+    ),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  const header = (await screen.findByLabelText("复制场次编号")).closest("header");
+  if (!header) throw new Error("缺少直播详情页头");
+  const summary = within(header);
+  const status = summary.getByRole("button", { name: caption });
+  expect(status).toBeVisible();
+  expect(status).toHaveAccessibleDescription(new RegExp(description));
+  for (const separate of caption.split(" · ")) {
+    expect(summary.queryByText(separate)).toBeNull();
+  }
+  expect(summary.getByText("00:00:30")).toBeVisible();
+  await user.hover(status);
+  expect(summary.getByRole("tooltip")).toHaveTextContent(description);
+});
+
 it("已结束场次省略延迟和未知 AI 状态", async () => {
   server.use(
     http.get(directory + "/" + session.id, () =>
@@ -843,6 +1097,45 @@ it("已结束场次省略延迟和未知 AI 状态", async () => {
   expect(summary.queryByText("AI 处理")).toBeNull();
 });
 
+it.each([
+  ["同日", "2026-12-18T04:59:37Z", "2026-12-18T06:34:22Z", "2026/12/18 12:59:37 - 14:34:22"],
+  ["跨日", "2026-12-18T15:59:37Z", "2026-12-18T16:34:22Z", "2026/12/18 23:59:37 - 19 00:34:22"],
+  ["跨月", "2026-11-30T15:59:37Z", "2026-11-30T16:34:22Z", "2026/11/30 23:59:37 - 12/01 00:34:22"],
+  [
+    "跨年",
+    "2026-12-31T15:59:37Z",
+    "2026-12-31T16:34:22Z",
+    "2026/12/31 23:59:37 - 2027/01/01 00:34:22",
+  ],
+])("%s直播列表及详情按北京时间展示精确到秒的起止区间", async (kind, start, end, expected) => {
+  const user = userEvent.setup();
+  const closed = {
+    ...session,
+    started_at: kind === "同日" ? null : start,
+    detected_at: start,
+    ended_at: end,
+    session_state: "CLOSED",
+    platform_state: "OFFLINE",
+    recording_state: "NOT_RECORDED",
+    ai_state: "UNKNOWN",
+    recorded_ms: 0,
+  };
+  server.use(
+    http.get(directory, () => HttpResponse.json({ items: [closed], next_cursor: null })),
+    http.get(directory + "/" + session.id, () => HttpResponse.json(closed)),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const link = await screen.findByRole("link", { name: /abdcbabc/ });
+  expect(link).toHaveTextContent(expected);
+  expect(link).not.toHaveTextContent("发现 " + expected);
+  await user.click(link);
+  const header = (await screen.findByLabelText("复制场次编号")).closest("header");
+  expect(header).toHaveTextContent(expected);
+  expect(header).not.toHaveTextContent("发现 " + expected);
+  expect(header).not.toHaveTextContent("开播 " + expected);
+});
+
 it.each([null, "录制租约仍有效"])(
   "已停止跟踪的场次按服务端限制决定是否允许删除（%s）",
   async (blocker) => {
@@ -860,7 +1153,8 @@ it.each([null, "录制租约仍有效"])(
     window.history.replaceState({}, "", "/live/" + session.id);
     render(<App />);
     expect(await screen.findByText("已停止跟踪")).toBeVisible();
-    expect(screen.getByText(/^停止跟踪 /)).toBeVisible();
+    expect(screen.queryByText("停止跟踪")).toBeNull();
+    expect(screen.getByTitle("停止跟踪 2026/12/17 08:00:00")).toBeVisible();
     const button = screen.getByRole("button", { name: "删除直播记录" });
     if (blocker) {
       expect(button).toHaveAttribute("aria-disabled", "true");

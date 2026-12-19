@@ -2,7 +2,7 @@ import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { ThemeController } from "../components/themeController";
-import { useLayoutStore } from "./layoutStore";
+import { openedTabPath, useLayoutStore } from "./layoutStore";
 
 describe("layout preferences", () => {
   it("keeps one tab per primary page and one unique tab per detail content ID", () => {
@@ -15,6 +15,7 @@ describe("layout preferences", () => {
 
     useLayoutStore.getState().openTab({ path: "/tasks", title: "任务中心" });
     useLayoutStore.getState().openTab({ path: "/tasks", title: "任务中心" });
+    useLayoutStore.getState().openTab({ path: "/tasks/", title: "任务中心" });
     useLayoutStore.getState().openTab({ path: "/tasks?state=WAITING_AUTH", title: "任务中心" });
     useLayoutStore.getState().openTab({ path: "/tasks/task-1", title: "任务中心" });
     useLayoutStore.getState().openTab({ path: "/tasks/task-1", title: "任务中心" });
@@ -36,6 +37,7 @@ describe("layout preferences", () => {
       path: "/tasks?state=WAITING_AUTH",
       title: "任务中心",
     });
+    expect(openedTabPath("/tasks")).toBe("/tasks?state=WAITING_AUTH");
     expect(persisted.state).toMatchObject({ taskStateFilter: "" });
   });
 
@@ -85,24 +87,51 @@ describe("layout preferences", () => {
     expect(useLayoutStore.getState().tabs).toEqual([{ path: "/", title: "总览" }]);
   });
 
-  it("keeps the overview first when the tab limit evicts an older tab", () => {
+  it("moves tabs in both directions and restores the saved order by route identity", async () => {
+    const initial = [
+      { path: "/", title: "总览" },
+      { path: "/live", title: "实时直播" },
+      { path: "/tasks?state=SUCCESS", title: "任务中心" },
+      { path: "/creators", title: "博主管理" },
+    ];
+    useLayoutStore.setState({ tabs: initial });
+    const { moveTab, openTab } = useLayoutStore.getState();
+    moveTab("/creators", "/live", "before");
+    moveTab("/live", "/tasks", "after");
+    moveTab("/", "/live", "after");
+    moveTab("/live", "/", "before");
+    moveTab("/missing", "/live", "before");
+    moveTab("/live", "/missing", "after");
+    moveTab("/live", "/live", "before");
+    openTab({ path: "/tasks?state=FAILED", title: "任务中心" });
+    const expected = ["/", "/creators", "/tasks?state=FAILED", "/live"];
+    expect(useLayoutStore.getState().tabs.map((tab) => tab.path)).toEqual(expected);
+    await useLayoutStore.persist.rehydrate();
+    expect(useLayoutStore.getState().tabs.map((tab) => tab.path)).toEqual(expected);
+  });
+
+  it("retains earlier tabs after opening more than twelve and reuses their original positions", async () => {
     useLayoutStore.setState({
       tabs: [
         { path: "/", title: "总览" },
-        ...Array.from({ length: 11 }, (_, index) => ({
+        { path: "/live", title: "实时直播" },
+        ...Array.from({ length: 14 }, (_, index) => ({
           path: `/tasks/${index + 1}`,
           title: `任务 ${index + 1}`,
         })),
       ],
     });
 
-    useLayoutStore.getState().openTab({ path: "/tasks/12", title: "任务 12" });
+    useLayoutStore.getState().openTab({ path: "/tasks/15", title: "任务 15" });
+    useLayoutStore.getState().openTab({ path: "/live", title: "实时直播" });
 
     const tabs = useLayoutStore.getState().tabs;
-    expect(tabs).toHaveLength(12);
+    expect(tabs).toHaveLength(17);
     expect(tabs[0]).toEqual({ path: "/", title: "总览" });
-    expect(tabs.at(-1)).toEqual({ path: "/tasks/12", title: "任务 12" });
-    expect(tabs.some((tab) => tab.path === "/tasks/1")).toBe(false);
+    expect(tabs[1]).toEqual({ path: "/live", title: "实时直播" });
+    expect(tabs.at(-1)).toEqual({ path: "/tasks/15", title: "任务 15" });
+    await useLayoutStore.persist.rehydrate();
+    expect(useLayoutStore.getState().tabs).toEqual(tabs);
   });
 
   it("repairs persisted tab order and restores a missing overview tab", async () => {
@@ -115,6 +144,8 @@ describe("layout preferences", () => {
             { path: "/", title: "旧首页" },
             { path: "/tasks", title: "任务中心" },
             { path: "/contents?tab=duplicate", title: "重复内容" },
+            { path: "/settings", title: "系统设置" },
+            { path: "/settings/appearance", title: "系统设置 · appearance" },
           ],
         },
         version: 0,
@@ -126,6 +157,7 @@ describe("layout preferences", () => {
       { path: "/", title: "总览" },
       { path: "/contents", title: "内容中心" },
       { path: "/tasks", title: "任务中心" },
+      { path: "/settings", title: "系统设置" },
     ]);
 
     window.localStorage.setItem(
@@ -140,5 +172,20 @@ describe("layout preferences", () => {
       { path: "/", title: "总览" },
       { path: "/contents", title: "内容中心" },
     ]);
+  });
+
+  it("uses one settings tab for the default redirect and different settings sections", () => {
+    const { openTab } = useLayoutStore.getState();
+    openTab({ path: "/settings", title: "系统设置" });
+    openTab({ path: "/settings/appearance", title: "系统设置" });
+    openTab({ path: "/tasks", title: "任务中心" });
+    openTab({ path: "/settings/security", title: "系统设置" });
+
+    expect(useLayoutStore.getState().tabs.map((tab) => tab.path)).toEqual([
+      "/",
+      "/settings/security",
+      "/tasks",
+    ]);
+    expect(openedTabPath("/settings")).toBe("/settings/security");
   });
 });

@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
@@ -67,6 +68,8 @@ def verify(
     context.add_init_script("""Object.defineProperty(navigator, 'clipboard', {
         value: {writeText: () => Promise.reject(new Error('denied'))}
     })""")
+    # 工具栏简化后仍兼容用户之前保存的排版偏好。
+    context.add_init_script("localStorage.setItem('finintel.live.size', '18')")
     page = context.new_page()
     page.set_default_timeout(5000)
     errors: list[str] = []
@@ -155,6 +158,8 @@ def verify(
     calls: list[int] = []
     pending: list[Route] = []
     streams: list[Route] = []
+    held_media: list[tuple[Route, int, bytes, dict[str, str]]] = []
+    hold_media = False
     rebuilt = False
     removed: str | None = None
 
@@ -192,12 +197,16 @@ def verify(
                 first, last = int(left), min(int(right or len(data) - 1), len(data) - 1)
                 headers["Content-Range"] = f"bytes {first}-{last}/{len(data)}"
                 data = data[first : last + 1]
-            route.fulfill(
-                status=206 if interval else 200,
-                body=data,
-                headers=headers,
-                content_type="video/mp4",
-            )
+            status = 206 if interval else 200
+            if hold_media and path == playback + "/" + key(12):
+                held_media.append((route, status, data, headers))
+            else:
+                route.fulfill(
+                    status=status,
+                    body=data,
+                    headers=headers,
+                    content_type="video/mp4",
+                )
         elif empty_documents and path == content + "/timeline":
             route.fulfill(status=204)
         elif empty_documents and path == content + "/transcript":
@@ -229,6 +238,8 @@ def verify(
         blank = page.get_by_role("region", name="AI 问答")
         expect(blank).to_be_empty()
         expect(video).to_be_visible()
+        for name in ("阅读设置", "导出逐字稿", "专注阅读"):
+            expect(page.get_by_role("button", name=name, exact=True)).to_have_count(0)
         left, player, chat = (node.bounding_box() for node in (tabs, media, blank))
         assert left
         assert player
@@ -238,6 +249,15 @@ def verify(
         else:
             assert left["x"] + left["width"] < player["x"]
             assert abs(chat["x"] - player["x"]) < 1
+            reading = page.locator("[data-reading-panel]")
+            bounds = reading.bounding_box()
+            assert bounds
+            bottom = page.locator("#app-workspace").evaluate("""node => {
+                const padding = parseFloat(getComputedStyle(node.firstElementChild).paddingBottom);
+                return node.getBoundingClientRect().bottom - padding;
+            }""")
+            assert abs(bounds["y"] - player["y"]) < 2, bounds
+            assert abs(bounds["y"] + bounds["height"] - bottom) < 2, (bounds, bottom)
         assert player["y"] + player["height"] <= chat["y"]
         if empty_documents:
             expect(media.locator("dl, h2")).to_have_count(0)
@@ -248,28 +268,110 @@ def verify(
             tabs.get_by_role("button", name="逐字稿").press("ArrowRight")
             expect(tabs.get_by_role("button", name="时间轴")).to_be_focused()
             expect(page.get_by_text("时间轴尚未生成")).to_be_visible()
+            if not mobile:
+                assert reading.bounding_box() == bounds
+                timeline_body = page.get_by_role("region", name="主题时间轴").locator(
+                    'div[tabindex="0"]'
+                )
+                assert (
+                    timeline_body.evaluate(
+                        "n => getComputedStyle(n).overscrollBehaviorY"
+                    )
+                    == "contain"
+                )
             original = video.element_handle()
-            gaps = media.get_by_role("button", name="1 处录像缺口")
-            # 窄屏切换阅读页签时浏览器可能已滚动，按打开明细前的位置比较。
-            before_gaps = media.bounding_box()
-            activate(gaps)
-            expect(gaps).to_have_attribute("aria-expanded", "true")
-            expect(media.get_by_role("list", name="录像缺口明细")).to_be_in_viewport()
-            assert media.bounding_box() == before_gaps, "展开缺口时播放器布局发生变化"
+            expect(media.get_by_role("button", name="1 处录像缺口")).to_have_count(0)
+            expect(media.get_by_role("button", name="前进 10 秒")).to_have_count(0)
+            expect(media.get_by_role("button", name="后退 10 秒")).to_have_count(0)
+            play = media.get_by_role("button", name="播放", exact=True)
+            time = media.get_by_text("/ 00:00:09", exact=True)
+            volume = media.get_by_role("button", name="静音", exact=True)
+            speed = media.get_by_role("combobox", name="播放速度")
+            fullscreen = media.get_by_role("button", name="全屏", exact=True)
+            controls = [play, volume, speed]
+            picture = media.get_by_role("button", name="画中画", exact=True)
+            if picture.count():
+                controls.append(picture)
+            controls.append(fullscreen)
+            boxes = [control.bounding_box() for control in controls]
+            assert all(boxes)
+            assert all(a["x"] < b["x"] for a, b in pairwise(boxes))
+            time_box = time.bounding_box()
+            assert time_box
+            if player["width"] <= 512:
+                assert time_box["y"] < boxes[0]["y"], "窄屏时间应位于按钮上一行"
+            else:
+                assert boxes[0]["x"] < time_box["x"] < boxes[1]["x"], (
+                    "时间应位于播放与音量之间"
+                )
+            marker = media.get_by_role("button", name="断流 · 00:00:04", exact=False)
+            marker.focus()
+            expect(media.get_by_role("tooltip")).to_contain_text("断流")
             assert original
             assert original.evaluate("node => node.isConnected")
             check_width()
-            activate(media.get_by_role("button", name="定位至断流", exact=False))
+            marker.press("Enter")
             expect(page.get_by_text("此处断流，已停止回放")).to_be_in_viewport()
             rail = media.get_by_role("slider", name="会话回放位置")
             expect(rail).to_have_value("4000")
-            expect(rail).to_be_focused()
+            expect(marker).to_be_focused()
             expect(video).to_have_count(0)
-            expect(gaps).to_have_attribute("aria-expanded", "false")
+            back = media.get_by_role("button", name="回看断流前")
+            skip = media.get_by_role("button", name="跳过缺口 · 00:00:07")
+            expect(skip).to_have_text("跳过缺口")
+            back_box, skip_box = back.bounding_box(), skip.bounding_box()
+            box = rail.bounding_box()
+            assert box
+            assert back_box and skip_box
+            assert back_box["x"] + back_box["width"] < skip_box["x"]
+            assert abs(back_box["y"] - skip_box["y"]) < 1
+            assert skip_box["y"] + skip_box["height"] <= box["y"]
+            check_width()
+            gap_point = {"x": 7 + (box["width"] - 14) * 5.5 / 9, "y": box["height"] / 2}
+            if mobile:
+                rail.tap(position=gap_point)
+            else:
+                rail.click(position=gap_point)
+            assert 4000 <= int(rail.input_value()) < 7000
+            expect(page.get_by_text("此处断流，已停止回放")).to_be_in_viewport()
+            # 暂扣目标分片响应，验收拖动时直接进入缓冲、保持播放意图，直至目标录像开始播放。
+            hold_media = True
+            seek_point = {
+                "x": 7 + (box["width"] - 14) * 7.5 / 9,
+                "y": box["height"] / 2,
+            }
+            with page.expect_request("**/playback/" + key(12)):
+                if mobile:
+                    rail.tap(position=seek_point)
+                else:
+                    rail.click(position=seek_point)
+            expect(media.get_by_text("正在缓冲", exact=True)).to_be_visible()
+            expect(
+                media.get_by_role("button", name="暂停视频", exact=True)
+            ).to_be_visible()
+            expect(
+                media.get_by_role("button", name="播放视频", exact=True)
+            ).to_have_count(0)
+            assert held_media, "目标录像应保持等待响应"
+            failed = video.element_handle()
+            assert failed
+            hold_media = False
+            with page.expect_request("**/playback/" + key(12)):
+                for route, _, _, _ in held_media:
+                    route.fulfill(status=429, json={"detail": "回放繁忙，请稍后重试"})
+            page.wait_for_function("""() => {
+                const video = document.querySelector('video:not([hidden])');
+                return video && !video.paused && video.readyState >= 3;
+            }""")
+            assert not failed.evaluate("node => node.isConnected"), (
+                "临时失败后应重新加载录像"
+            )
+            expect(media.get_by_text("视频加载失败", exact=False)).to_have_count(0)
+            expect(media.get_by_text("正在缓冲", exact=True)).to_have_count(0)
             check_width()
             assert not errors, errors
             context.close()
-            print(width, "空文稿、键盘切换、缺口展开及定位通过")
+            print(width, "空文稿、进度条缺口、延迟分片及 429 自动恢复通过")
             return
         expect(media.get_by_label("播放速度")).to_be_visible()
         if mobile:
@@ -290,32 +392,40 @@ def verify(
         activate(page.get_by_role("button", name="复制场次编号"))
         expect(page.get_by_label("待复制内容")).to_have_value(key(1))
         activate(page.get_by_role("button", name="关闭", exact=True))
-        activate(page.get_by_role("button", name="专注阅读", exact=True))
-        expect(page.locator("[data-reading-focus]")).to_be_in_viewport()
-        assert page.locator("[data-reading-focus]").evaluate(
-            "n=>n.getBoundingClientRect().top===0"
-        )
-        activate(page.get_by_role("button", name="阅读设置"))
-        page.get_by_label("字号", exact=True).select_option("18")
-        page.get_by_role("button", name="关闭", exact=True).click()
         expect(page.locator("[data-source]").first).to_have_css("font-size", "18px")
+        if not mobile:
+            page.locator("[data-source]").first.evaluate("""node => {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                const selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+            }""")
+            expect(
+                page.get_by_role("button", name="复制选文", exact=True)
+            ).to_be_visible()
+            expect(
+                page.get_by_role("button", name="复制引用", exact=True)
+            ).to_be_visible()
+            page.evaluate("window.getSelection().removeAllRanges()")
         activate(tabs.get_by_role("button", name="时间轴", exact=True))
+        expect(page.get_by_role("button", name="导出时间轴", exact=True)).to_have_count(
+            0
+        )
         topic_search = page.get_by_label("搜索时间轴")
         topic_search.fill("无结果")
         expect(page.get_by_text("未找到匹配的主题")).to_be_visible()
         topic_search.fill("合成")
         expect(page.locator("mark")).to_have_text("合成")
-        activate(page.get_by_role("button", name="导出时间轴"))
-        with page.expect_download() as download:
-            activate(page.get_by_role("button", name="Markdown"))
-        assert "跨页主题" in download.value.path().read_text()
-        activate(page.get_by_role("button", name="关闭", exact=True))
         topic_search.fill("")
         activate(tabs.get_by_role("button", name="逐字稿", exact=True))
-        page.keyboard.press("Escape")
-        expect(page.locator("[data-reading-focus]")).to_have_count(0)
         expect(video).to_be_visible()
         transcript = page.get_by_label("逐字稿分片")
+        if not mobile:
+            reading = page.locator("[data-reading-panel]")
+            workspace = page.locator("#app-workspace")
+            before_panel, before_tabs = reading.bounding_box(), tabs.bounding_box()
+            before_page = workspace.evaluate("n => n.scrollTop")
         # 连续短段落共用段头。按内容实际高度选取离底部 80 像素的回看位置。
         transcript.evaluate(
             "node => node.scrollTop = node.scrollHeight - node.clientHeight - 80"
@@ -323,6 +433,14 @@ def verify(
         assert transcript.evaluate(
             "n => n.scrollTop > 0 && n.scrollHeight - n.scrollTop - n.clientHeight > 24"
         )
+        if not mobile:
+            assert reading.bounding_box() == before_panel
+            assert tabs.bounding_box() == before_tabs
+            assert workspace.evaluate("n => n.scrollTop") == before_page
+            assert (
+                transcript.evaluate("n => getComputedStyle(n).overscrollBehaviorY")
+                == "contain"
+            )
         search = page.get_by_role("searchbox", name="搜索整场逐字稿")
         expect(search).to_be_visible()
         expect(page.get_by_text("正在回看", exact=True)).to_have_count(0)
@@ -350,7 +468,7 @@ def verify(
         )
         expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
         expect(video).to_have_count(0)
-        activate(page.get_by_text("跳过缺口 · 00:00:07"))
+        activate(page.get_by_role("button", name="跳过缺口 · 00:00:07"))
         page.wait_for_function(
             "id => {const v=document.querySelector('video');"
             "return v?.src.endsWith(id)&&v.currentTime>0}",

@@ -6,7 +6,7 @@ import { TaskStatusBadge, terminalTaskStates } from "../components/taskStatus";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { controlLabels, taskPlatform, taskTitle } from "./taskPresentation";
 
-const columns = "@[880px]:grid-cols-[minmax(12rem,2fr)_minmax(7rem,1fr)_5rem_5rem_9rem_6rem_1rem]";
+const columns = "@[880px]:grid-cols-[minmax(12rem,2fr)_minmax(7rem,1fr)_5rem_9rem_6rem_1rem]";
 
 export function TaskColumns() {
   return (
@@ -20,20 +20,33 @@ export function TaskColumns() {
       <span>任务类型 / ID</span>
       <span>任务进度</span>
       <span>尝试次数</span>
-      <span>控制状态</span>
-      <span>更新时间（北京）</span>
+      <span>更新时间</span>
       <span>任务状态</span>
     </div>
   );
 }
 
-export function TaskIcon({ kind }: { kind: Task["kind"] }) {
+export function TaskIcon({ kind, large = false }: { kind: Task["kind"]; large?: boolean }) {
   const platform = taskPlatform(kind);
-  if (platform) return <PlatformLogo platform={platform} />;
+  if (platform) {
+    const logo = <PlatformLogo platform={platform} />;
+    return large ? (
+      <span className="grid size-13 shrink-0 place-items-center overflow-hidden rounded-full [&>svg]:size-full [&>svg]:rounded-none">
+        {logo}
+      </span>
+    ) : (
+      logo
+    );
+  }
   const Icon = kind.startsWith("ai.") ? Bot : ListChecks;
   return (
-    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
-      <Icon aria-hidden className="size-5" />
+    <span
+      className={cn(
+        "grid shrink-0 place-items-center bg-accent-soft text-accent",
+        large ? "size-13 rounded-full" : "size-9 rounded-lg",
+      )}
+    >
+      <Icon aria-hidden className={cn("size-5", large && "@sm:size-7")} />
     </span>
   );
 }
@@ -96,15 +109,15 @@ export function TaskRow({ task }: { task: Task }) {
           <span className="@[880px]:sr-only">尝试 </span>
           <span className="tabular-nums">{task.attempt_no}</span> 次
         </span>
-        <span className={control === "none" ? "hidden @[880px]:inline text-muted" : "text-warning"}>
-          {controlLabels[control]}
-        </span>
         <time className="text-muted" dateTime={task.updated_at}>
           {formatBeijingTime(task.updated_at)}
         </time>
       </span>
-      <span className="col-start-2 row-start-1 @[880px]:col-auto @[880px]:row-auto">
+      <span className="col-start-2 row-start-1 flex flex-col items-end gap-1 @[880px]:col-auto @[880px]:row-auto @[880px]:items-start">
         <TaskStatusBadge state={task.state} />
+        {control !== "none" && (
+          <span className="text-xs text-warning">{controlLabels[control]}</span>
+        )}
       </span>
       <ChevronRight
         aria-hidden

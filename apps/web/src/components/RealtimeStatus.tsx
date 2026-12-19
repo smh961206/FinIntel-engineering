@@ -67,7 +67,7 @@ export function RealtimeStatus({
         </p>
         {lastEventAt && (
           <p className="mt-3 text-xs tabular-nums text-muted">
-            上次收到实时事件 {formatBeijingTime(lastEventAt)}（北京时间）
+            上次收到实时事件 {formatBeijingTime(lastEventAt)}
           </p>
         )}
       </DialogContent>

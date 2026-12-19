@@ -1,7 +1,7 @@
 import { Skeleton } from "./ui/skeleton";
 import { ServiceDetails } from "./ServiceDetails";
 import { RealtimeStatus } from "./RealtimeStatus";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
 import {
   Bell,
   ListChecks,
@@ -21,14 +21,33 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import { queryKeys } from "../api/queryKeys";
+import { creatorDetail } from "../api/creators";
+import { getLive } from "../api/live";
+import { getTask } from "../api/tasks";
+import { isProblemError } from "../api/client";
 import { getHealth, getSnapshot, runtimeMode, type Health, type Snapshot } from "../api/session";
 import { useSession } from "../session/SessionProvider";
 import { useSseCoordinator } from "../sse/SseCoordinator";
-import { useLayoutStore, type AppTab, type ThemePreference } from "../stores/layoutStore";
+import {
+  openedTabPath,
+  tabIdentity,
+  useLayoutStore,
+  type AppTab,
+  type ThemePreference,
+} from "../stores/layoutStore";
+import { liveTabTitle } from "../pages/live/sessionTitle";
+import { taskTitle } from "../pages/taskPresentation";
+import { root as creatorRoot } from "../pages/creatorConfig";
 import { cn } from "../lib/utils";
 import { DouyinVerification } from "./DouyinVerification";
 import { CommandPalette } from "./CommandPalette";
@@ -118,6 +137,7 @@ function ThemeControls({ showLabels = false }: { showLabels?: boolean }) {
 
 function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
   const location = useLocation();
+  const pathname = tabIdentity(location.pathname);
   const navigate = useNavigate();
   const collapsed = useLayoutStore((state) => state.sidebarCollapsed);
   const setMobileNavigationOpen = useLayoutStore((state) => state.setMobileNavigationOpen);
@@ -139,9 +159,8 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
                 const Icon = item.icon;
                 const active =
                   item.path === "/"
-                    ? location.pathname === "/"
-                    : location.pathname === item.path ||
-                      location.pathname.startsWith(`${item.path}/`);
+                    ? pathname === "/"
+                    : pathname === item.path || pathname.startsWith(`${item.path}/`);
                 return (
                   <li key={item.path}>
                     <button
@@ -149,7 +168,7 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
                       title={isCollapsed ? item.title : undefined}
                       aria-current={active ? "page" : undefined}
                       onClick={() => {
-                        void navigate(item.path);
+                        void navigate(openedTabPath(item.path));
                         setMobileNavigationOpen(false);
                       }}
                       className={cn(
@@ -173,10 +192,25 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
   );
 }
 
+function revealTab(button: Element | null | undefined) {
+  const tab = button?.closest<HTMLElement>("[data-sort-tab]");
+  const list = tab?.parentElement;
+  const home = list?.firstElementChild;
+  if (!tab || !list || !home || tab === home) return;
+
+  const bounds = list.getBoundingClientRect();
+  const left = Math.max(bounds.left, home.getBoundingClientRect().right);
+  const rect = tab.getBoundingClientRect();
+  if (rect.left < left) list.scrollLeft += rect.left - left;
+  else if (rect.right > bounds.right)
+    list.scrollLeft += Math.min(rect.right - bounds.right, rect.left - left);
+}
+
 function AppTabs() {
   const location = useLocation();
   const navigate = useNavigate();
   const tabs = useLayoutStore((state) => state.tabs);
+  const moveTab = useLayoutStore((state) => state.moveTab);
   const closeTab = useLayoutStore((state) => state.closeTab);
   const closeOtherTabs = useLayoutStore((state) => state.closeOtherTabs);
   const closeAllTabs = useLayoutStore((state) => state.closeAllTabs);
@@ -185,7 +219,74 @@ function AppTabs() {
     x: number;
     y: number;
   } | null>(null);
+  const [draggedTab, setDraggedTab] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ path: string; side: "before" | "after" } | null>(
+    null,
+  );
+  const tabList = useRef<HTMLDivElement>(null);
   const currentPath = `${location.pathname}${location.search}`;
+  const currentIdentity = tabIdentity(currentPath);
+  const liveTabs = tabs.flatMap((tab) => {
+    const id = /^\/live\/([^/]+)$/.exec(tabIdentity(tab.path))?.[1];
+    return id ? [{ path: tab.path, id }] : [];
+  });
+  // 复用详情缓存；恢复的后台标签只补读缺失的会话或尚未取得标题的活跃场次。
+  const liveDetails = useQueries({
+    queries: liveTabs.map(({ id }) =>
+      queryOptions({
+        queryKey: ["live", "detail", id],
+        queryFn: ({ signal }) => getLive(id, signal),
+        enabled: (query) =>
+          query.state.error === null &&
+          (!query.state.data ||
+            (!query.state.data.title &&
+              ["ACTIVE", "SUSPECT_END"].includes(query.state.data.session_state))),
+        refetchOnWindowFocus: false,
+      }),
+    ),
+  });
+  const liveByPath = new Map(liveTabs.map((tab, index) => [tab.path, liveDetails[index]?.data]));
+  const creatorTabs = tabs.flatMap((tab) => {
+    const id = /^\/creators\/([^/]+)$/.exec(tabIdentity(tab.path))?.[1];
+    return id ? [{ path: tab.path, id }] : [];
+  });
+  const creatorDetails = useQueries({
+    queries: creatorTabs.map(({ id }) =>
+      queryOptions({
+        queryKey: [...creatorRoot, "detail", id],
+        queryFn: ({ signal }) => creatorDetail(id, signal),
+        select: (detail) => detail.creator,
+        enabled: (query) => !isProblemError(query.state.error) || query.state.error.status !== 404,
+        refetchOnWindowFocus: false,
+      }),
+    ),
+  });
+  const creatorByPath = new Map(
+    creatorTabs.map((tab, index) => {
+      const creator = creatorDetails[index]?.data;
+      return [tab.path, creator?.id === tab.id ? creator : undefined];
+    }),
+  );
+  const taskTabs = tabs.flatMap((tab) => {
+    const id = /^\/tasks\/([^/]+)$/.exec(tabIdentity(tab.path))?.[1];
+    return id ? [{ path: tab.path, id }] : [];
+  });
+  const taskDetails = useQueries({
+    queries: taskTabs.map(({ id }) =>
+      queryOptions({
+        queryKey: queryKeys.task(id),
+        queryFn: ({ signal }) => getTask(id, signal),
+        enabled: (query) => query.state.data === undefined && query.state.error === null,
+        refetchOnWindowFocus: false,
+      }),
+    ),
+  });
+  const taskByPath = new Map(
+    taskTabs.map((tab, index) => {
+      const task = taskDetails[index]?.data;
+      return [tab.path, task?.id === tab.id ? task : undefined];
+    }),
+  );
 
   useEffect(() => {
     setTabMenu(null);
@@ -193,24 +294,29 @@ function AppTabs() {
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
-      document
-        .querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      revealTab(tabList.current?.querySelector('[role="tab"][aria-selected="true"]'));
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [currentPath, tabs.length]);
+  }, [currentPath, location.key, tabs.length]);
 
   function focusCurrentTab() {
     window.requestAnimationFrame(() => {
-      document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+      const button = tabList.current?.querySelector<HTMLButtonElement>(
+        '[role="tab"][aria-selected="true"]',
+      );
+      button?.focus({ preventScroll: true });
+      revealTab(button);
     });
   }
 
   function focusTab(path: string) {
     window.requestAnimationFrame(() => {
-      for (const tabButton of document.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
-        if (tabButton.dataset.tabPath === path) {
-          tabButton.focus();
+      for (const tabButton of tabList.current?.querySelectorAll<HTMLButtonElement>(
+        '[role="tab"]',
+      ) ?? []) {
+        if (tabIdentity(tabButton.dataset.tabPath ?? "") === tabIdentity(path)) {
+          tabButton.focus({ preventScroll: true });
+          revealTab(tabButton);
           return;
         }
       }
@@ -234,7 +340,7 @@ function AppTabs() {
     if (tabMenu === null || tabMenu.tab.path === "/") {
       return;
     }
-    const activeTabClosed = currentPath === tabMenu.tab.path;
+    const activeTabClosed = currentIdentity === tabIdentity(tabMenu.tab.path);
     closeTab(tabMenu.tab.path);
     setTabMenu(null);
     if (activeTabClosed) {
@@ -248,7 +354,7 @@ function AppTabs() {
       return;
     }
     const targetPath = tabMenu.tab.path;
-    const currentTabClosed = currentPath !== "/" && currentPath !== targetPath;
+    const currentTabClosed = currentIdentity !== "/" && currentIdentity !== tabIdentity(targetPath);
     closeOtherTabs(targetPath);
     setTabMenu(null);
     if (currentTabClosed) {
@@ -263,10 +369,45 @@ function AppTabs() {
     }
     closeAllTabs();
     setTabMenu(null);
-    if (currentPath !== "/") {
+    if (currentIdentity !== "/") {
       void navigate("/");
     }
     focusCurrentTab();
+  }
+
+  function resetTabDrag() {
+    setDraggedTab(null);
+    setDropTarget(null);
+  }
+
+  function targetForDrop(event: ReactDragEvent<HTMLDivElement>) {
+    const element =
+      event.target instanceof Element ? event.target.closest<HTMLElement>("[data-sort-tab]") : null;
+    const target =
+      element ??
+      (event.target === event.currentTarget
+        ? event.currentTarget.querySelector<HTMLElement>("[data-sort-tab]:last-child")
+        : null);
+    const path = target?.dataset.sortTab;
+    if (!target || !path || path === "/" || path === draggedTab) return null;
+    const rect = target.getBoundingClientRect();
+    const side = event.clientX < rect.left + rect.width / 2 ? "before" : "after";
+    return { path, side } as const;
+  }
+
+  function handleTabDragOver(event: ReactDragEvent<HTMLDivElement>) {
+    if (draggedTab === null) return;
+    const list = event.currentTarget;
+    const bounds = list.getBoundingClientRect();
+    const homeRight = list.firstElementChild?.getBoundingClientRect().right ?? bounds.left;
+    if (event.clientX > bounds.right - 32) list.scrollLeft += 32;
+    else if (event.clientX < homeRight + 24 && list.scrollLeft > 0) list.scrollLeft -= 32;
+    const target = targetForDrop(event);
+    setDropTarget(target);
+    if (target !== null) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+    }
   }
 
   function moveToTab(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
@@ -281,6 +422,16 @@ function AppTabs() {
       openTabMenu(tab, rect.left, rect.bottom + 4);
       return;
     }
+    if (event.shiftKey && (key === "ArrowLeft" || key === "ArrowRight")) {
+      event.preventDefault();
+      const current = tabs[index];
+      const next = tabs[index + (key === "ArrowLeft" ? -1 : 1)];
+      if (current && next && current.path !== "/" && next.path !== "/") {
+        moveTab(current.path, next.path, key === "ArrowLeft" ? "before" : "after");
+        focusTab(current.path);
+      }
+      return;
+    }
     if (!["ArrowLeft", "ArrowRight", "Home", "End", "Delete"].includes(key)) {
       return;
     }
@@ -290,7 +441,7 @@ function AppTabs() {
       if (current !== undefined && current.path !== "/") {
         closeTab(current.path);
         const fallback = tabs[Math.max(0, index - 1)] ?? tabs[0];
-        if (currentPath === current.path && fallback !== undefined) {
+        if (currentIdentity === tabIdentity(current.path) && fallback !== undefined) {
           void navigate(fallback.path);
         }
       }
@@ -309,35 +460,72 @@ function AppTabs() {
       return;
     }
     void navigate(next.path);
-    window.requestAnimationFrame(() => {
-      document.getElementById(`app-tab-${nextIndex}`)?.focus();
-    });
+    focusTab(next.path);
   }
 
   return (
     <>
       <div className="flex h-9 shrink-0 items-stretch border-b border-border bg-sidebar">
         <div
+          ref={tabList}
           role="tablist"
           aria-label="应用标签页"
           className="app-scrollbar flex min-w-0 flex-1 items-stretch overflow-x-auto"
+          onDragOver={handleTabDragOver}
+          onDragLeave={(event) => {
+            if (!(
+              event.relatedTarget instanceof Node &&
+              event.currentTarget.contains(event.relatedTarget)
+            )) {
+              setDropTarget(null);
+            }
+          }}
+          onDrop={(event) => {
+            if (draggedTab === null) return;
+            event.preventDefault();
+            const target = targetForDrop(event);
+            if (target) moveTab(draggedTab, target.path, target.side);
+            resetTabDrag();
+          }}
         >
           {tabs.map((tab, index) => {
-            const active = currentPath === tab.path;
+            const active = currentIdentity === tabIdentity(tab.path);
             const pinned = tab.path === "/";
-            // 恢复旧标签时也使用当前路由的标题。
-            const title = navigationLabelForPath(tab.path);
+            // 恢复旧标签时以服务端会话及当前路由确定标题。
+            const live = liveByPath.get(tab.path);
+            const liveTitle = live ? liveTabTitle(live) : undefined;
+            const creator = creatorByPath.get(tab.path);
+            const creatorText = creator && `博主详情 · ${creator.name}`;
+            const creatorTitle = creator && `${creatorText} · #${creator.id.slice(0, 8)}`;
+            const task = taskByPath.get(tab.path);
+            const taskText = task && `任务详情 · ${taskTitle(task.kind)}`;
+            const taskLabel = task && `${taskText} · #${task.id.slice(0, 8)}`;
+            const title =
+              liveTitle?.label ??
+              creatorTitle ??
+              taskLabel ??
+              navigationLabelForPath(tabIdentity(tab.path));
+            const tabText = liveTitle?.text ?? creatorText ?? taskText ?? title;
             return (
               <div
-                key={tab.path}
+                key={tabIdentity(tab.path)}
                 role="presentation"
+                data-sort-tab={tab.path}
                 className={cn(
                   "group relative flex min-w-28 max-w-52 items-center border-r border-border px-3 text-xs transition-[background-color,color] duration-150 ease-out",
+                  (live || task) && "max-w-72",
                   active ? "bg-canvas text-ink" : "text-secondary",
                   !active && "hover:bg-surface-muted",
                   pinned &&
                     "sticky left-0 z-10 shrink-0 bg-sidebar shadow-[4px_0_8px_-6px_rgba(15,23,42,0.28)]",
                   pinned && active && "bg-canvas",
+                  draggedTab === tab.path && "opacity-50",
+                  dropTarget?.path === tab.path &&
+                    dropTarget.side === "before" &&
+                    "before:pointer-events-none before:absolute before:inset-y-0 before:left-0 before:z-10 before:w-0.5 before:bg-accent before:content-['']",
+                  dropTarget?.path === tab.path &&
+                    dropTarget.side === "after" &&
+                    "after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:z-10 after:w-0.5 after:bg-accent after:content-['']",
                 )}
                 onContextMenu={(event) => {
                   event.preventDefault();
@@ -354,8 +542,22 @@ function AppTabs() {
                   aria-controls="app-workspace"
                   aria-selected={active}
                   aria-haspopup="menu"
+                  aria-keyshortcuts={pinned ? undefined : "Shift+ArrowLeft Shift+ArrowRight"}
                   tabIndex={active ? 0 : -1}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left"
+                  draggable={!pinned}
+                  className={cn(
+                    "flex min-w-0 flex-1 items-center gap-1.5 truncate text-left",
+                    !pinned && "cursor-grab select-none active:cursor-grabbing",
+                  )}
+                  onDragStart={(event) => {
+                    if (pinned) return;
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("application/x-finintel-tab", tab.path);
+                    setTabMenu(null);
+                    setDraggedTab(tab.path);
+                    setDropTarget(null);
+                  }}
+                  onDragEnd={resetTabDrag}
                   onClick={() => {
                     void navigate(tab.path);
                   }}
@@ -363,15 +565,13 @@ function AppTabs() {
                   title={
                     pinned
                       ? `${title}（固定标签，右键查看更多操作）`
-                      : `${title}（右键查看更多操作）`
+                      : `${title}（拖动排序，右键查看更多操作）`
                   }
                 >
                   {pinned ? (
                     <Pin aria-hidden="true" className="size-3 shrink-0 text-muted" />
                   ) : null}
-                  <span className="truncate">
-                    {tab.path.startsWith("/live/") ? "直播详情" : title}
-                  </span>
+                  <span className="truncate">{tabText}</span>
                 </button>
                 {tab.path !== "/" ? (
                   <button
@@ -527,7 +727,7 @@ function ShellContent() {
   const currentPath = `${location.pathname}${location.search}`;
   const currentTabIndex = Math.max(
     0,
-    tabs.findIndex((tab) => tab.path === currentPath),
+    tabs.findIndex((tab) => tabIdentity(tab.path) === tabIdentity(currentPath)),
   );
   const healthQuery = useQuery({
     queryKey: queryKeys.health,
@@ -536,7 +736,7 @@ function ShellContent() {
   });
 
   useEffect(() => {
-    const label = navigationLabelForPath(location.pathname);
+    const label = navigationLabelForPath(tabIdentity(location.pathname));
     openTab({ path: currentPath, title: label });
     document.title = `${label} · FinIntel`;
   }, [currentPath, location.pathname, openTab]);
@@ -700,9 +900,9 @@ function ShellContent() {
             role="tabpanel"
             aria-labelledby={`app-tab-${currentTabIndex}`}
             tabIndex={0}
-            className="app-scrollbar min-h-0 flex-1 overflow-y-auto bg-canvas"
+            className="@container/workspace app-scrollbar min-h-0 flex-1 overflow-y-auto bg-canvas"
           >
-            <div className="mx-auto min-h-full w-full max-w-[1600px] p-4 sm:p-6">
+            <div className="mx-auto min-h-full w-full max-w-[1600px] p-4 sm:p-6 @[51rem]/workspace:has-[>[data-live-detail]]:h-full">
               <Outlet />
             </div>
           </div>

@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { navigationItems } from "./navigation";
+import { openedTabPath } from "../stores/layoutStore";
 
 export function CommandPalette({
   open,
@@ -28,7 +29,7 @@ export function CommandPalette({
   }, [query]);
 
   function select(path: string) {
-    void navigate(path);
+    void navigate(openedTabPath(path));
     onOpenChange(false);
     setQuery("");
   }

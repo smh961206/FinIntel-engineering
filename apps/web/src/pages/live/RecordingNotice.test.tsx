@@ -1,9 +1,11 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { SessionInfo } from "./SessionInfo";
+import { SessionStatusBadge, SessionInfo } from "./SessionInfo";
 import { it, expect, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { RecordingNotice } from "./RecordingNotice";
+import { StateBadge } from "../creatorUi";
+import { TaskStatusBadge } from "../../components/taskStatus";
 
 const sample: ApiSchemas["LiveSession"] = {
   id: "live",
@@ -23,6 +25,32 @@ const sample: ApiSchemas["LiveSession"] = {
   recording_stop_reason: "NETWORK",
   reconnect_attempt: 2,
 };
+
+it("博主、直播和任务状态标签共用尺寸、圆点和语义色，保留各自文案", () => {
+  render(
+    <>
+      <StateBadge active />
+      <TaskStatusBadge state="SUCCESS" />
+      <SessionStatusBadge
+        session={{ ...sample, session_state: "CLOSED", recording_stop_reason: "STREAM_ENDED" }}
+      />
+      <SessionStatusBadge
+        session={{ ...sample, recording_state: "RECORDING", reconnect_attempt: 0 }}
+      />
+    </>,
+  );
+  for (const label of ["已启用", "成功", "已结束"]) {
+    const badge = screen.getByText(label, { exact: true });
+    expect(badge).toHaveClass("rounded-full", "border", "font-medium", "min-h-5");
+    expect(badge.querySelector('[aria-hidden="true"]')).toHaveClass("size-1.5", "bg-current");
+  }
+  expect(screen.getByText("已启用")).toHaveClass("border-success/20", "bg-success/10");
+  expect(screen.getByText("成功")).toHaveClass("border-success/20", "bg-success/10");
+  expect(screen.getByText("已结束")).toHaveClass("bg-surface-muted", "text-secondary");
+  expect(
+    screen.getByText("直播中 · 录制中").parentElement?.querySelector('[aria-hidden="true"]'),
+  ).toHaveClass("bg-red-500");
+});
 
 it("直播中未录制可悬停查看原因和次数，恢复后不再提示旧原因", async () => {
   const user = userEvent.setup();
@@ -229,9 +257,15 @@ it("页头收起正常延迟和已完成的 AI，仅对超过目标上限的延�
     lag_ms: 90000,
     ai_state: "SUCCESS",
   };
-  const view = render(<SessionInfo session={session} name="博主" detail />);
+  const view = render(
+    <>
+      <SessionStatusBadge session={session} />
+      <SessionInfo session={session} name="博主" detail />
+    </>,
+  );
   expect(screen.queryByText(/延迟|AI/)).toBeNull();
-  expect(screen.getByText("录制中")).toBeVisible();
+  expect(screen.getByText("直播中 · 录制中")).toBeVisible();
+  expect(screen.queryByText("录制中")).toBeNull();
   view.rerender(
     <SessionInfo session={{ ...session, lag_ms: 93000, ai_state: "FAILED" }} name="博主" detail />,
   );
@@ -250,12 +284,17 @@ it("正常结束只保留时间范围和已录时长，跨日保留结束日期"
     ai_state: "SUCCESS",
   };
   const view = render(<SessionInfo session={session} name="博主" detail />);
-  expect(view.container).toHaveTextContent("12/18 23:30– 12/19 00:10已录 00:00:50");
+  expect(view.container).toHaveTextContent("2026/12/18 23:30:00 - 19 00:10:00已录 00:00:50");
   expect(screen.queryByText(/已停止|AI|延迟/)).toBeNull();
+  const manual = { ...session, recording_stop_reason: "MANUAL" as const };
   view.rerender(
-    <SessionInfo session={{ ...session, recording_stop_reason: "MANUAL" }} name="博主" detail />,
+    <>
+      <SessionStatusBadge session={manual} />
+      <SessionInfo session={manual} name="博主" detail />
+    </>,
   );
-  expect(screen.getByRole("button", { name: "手动停录" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "已结束 · 手动停录" })).toBeVisible();
+  expect(screen.queryByText("手动停录")).toBeNull();
 });
 
 it("直播心跳暂缺时保留估算，不倒退成上一批时长，切场后重新计时", async () => {

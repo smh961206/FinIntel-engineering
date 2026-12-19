@@ -7,6 +7,7 @@ import { App } from "../App";
 import type { Account, Creator } from "../api/creators";
 import { credentialPageFixture, healthFixture, sessionFixture } from "../test/fixtures";
 import { server } from "../test/server";
+import { tabIdentity, useLayoutStore } from "../stores/layoutStore";
 
 const creator: Creator = {
   delete_blocker: null,
@@ -70,13 +71,23 @@ it("创建档案在响应丢失后复用幂等键，编辑只提交名称", asyn
   await screen.findByRole("alert");
   await user.click(add);
   expect(await screen.findByText("尚未绑定平台账号")).toBeVisible();
+  expect(screen.getByRole("tab", { name: "博主详情 · 海风 · #00000000" })).toHaveTextContent(
+    "博主详情 · 海风",
+  );
   expect(screen.queryByRole("button", { name: "核验并绑定" })).not.toBeInTheDocument();
   expect(keys[0]).toBeTruthy();
   expect(keys).toEqual([keys[0], keys[0]]);
   await user.click(screen.getByRole("button", { name: "编辑博主名称" }));
-  await user.type(screen.getByRole("textbox", { name: "博主名称" }), "研究");
-  await user.click(screen.getByRole("button", { name: "保存名称" }));
+  const dialog = screen.getByRole("dialog", { name: "修改博主名称" });
+  expect(screen.getByText("海风", { selector: "h1" })).toBeInTheDocument();
+  await user.type(within(dialog).getByRole("textbox", { name: "博主名称" }), "研究");
+  await user.click(within(dialog).getByRole("button", { name: "保存名称" }));
   expect(await screen.findByRole("heading", { name: "海风研究" })).toBeVisible();
+  expect(screen.queryByRole("dialog", { name: "修改博主名称" })).toBeNull();
+  expect(
+    await screen.findByRole("tab", { name: "博主详情 · 海风研究 · #00000000" }),
+  ).toHaveTextContent("博主详情 · 海风研究");
+  expect(screen.queryByRole("tab", { name: "博主详情 · 海风 · #00000000" })).toBeNull();
 });
 
 it("直播平台和作品独立设置，房间标识只读", async () => {
@@ -174,10 +185,12 @@ it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位�
   );
   expect(bili).not.toHaveTextContent("财经小站");
   for (const row of [bili, dy]) {
+    expect(row).toHaveClass("px-3");
     const links = within(row).getAllByRole("link");
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute("href", expect.stringMatching(/^\/creators\/[^/]+#account-/));
   }
+  expect(screen.getByText("绑定平台").parentElement).toHaveClass("px-3");
   const user = userEvent.setup();
   await user.type(screen.getByRole("textbox", { name: "搜索博主" }), "sea");
   await user.click(screen.getByRole("button", { name: "已启用" }));
@@ -207,7 +220,8 @@ it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位�
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("tooltip")).toBeNull();
   expect(screen.queryByRole("button", { name: "刷新博主详情" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("link", { name: "返回博主管理" }));
+  expect(screen.queryByRole("link", { name: "返回博主管理" })).toBeNull();
+  await user.click(screen.getByRole("tab", { name: "博主管理" }));
   const search = await screen.findByRole("textbox", { name: "搜索博主" });
   expect(search).toHaveValue("sea");
   expect(screen.getByRole("button", { name: "已启用" })).toHaveAttribute("aria-pressed", "true");
@@ -450,16 +464,60 @@ it("编辑可用 Escape 放弃，停用必须确认，取消不写入", async ()
   );
   window.history.replaceState({}, "", "/creators/" + creator.id);
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: "编辑博主名称" }));
-  expect(screen.getByRole("button", { name: "保存名称" })).toBeDisabled();
+  const edit = await screen.findByRole("button", { name: "编辑博主名称" });
+  await user.click(edit);
+  const dialog = screen.getByRole("dialog", { name: "修改博主名称" });
+  expect(within(dialog).getByRole("button", { name: "保存名称" })).toBeDisabled();
+  expect(within(dialog).getByRole("textbox", { name: "博主名称" })).toHaveFocus();
   await user.keyboard("草稿{Escape}");
+  expect(screen.queryByRole("dialog", { name: "修改博主名称" })).toBeNull();
   expect(screen.getByRole("heading", { name: "海风" })).toBeVisible();
+  expect(edit).toHaveFocus();
+  await user.click(edit);
+  const reopened = screen.getByRole("dialog", { name: "修改博主名称" });
+  expect(within(reopened).getByRole("textbox", { name: "博主名称" })).toHaveValue("海风");
+  await user.click(within(reopened).getByRole("button", { name: "取消" }));
   expect(screen.getByRole("button", { name: "停用博主" })).toHaveTextContent(/^停用$/);
   expect(screen.getByRole("button", { name: "删除博主" })).toHaveTextContent(/^删除$/);
   await user.click(screen.getByRole("button", { name: "停用博主" }));
   expect(screen.getByRole("button", { name: "确认停用" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "取消" }));
   expect(writes).toBe(0);
+});
+
+it("修改名称失败时保留弹窗草稿，重新读取后按最新版本保存", async () => {
+  const user = userEvent.setup();
+  let item = creator;
+  const revisions: (string | null)[] = [];
+  server.use(
+    http.get(profile, () => HttpResponse.json(item)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.patch(profile, async ({ request }) => {
+      revisions.push(request.headers.get("If-Match"));
+      expect(await request.json()).toEqual({ name: "海风观察" });
+      if (revisions.length === 1) {
+        item = { ...creator, name: "海风财经", revision: 1 };
+        return HttpResponse.json({ detail: "档案版本已变更" }, { status: 412 });
+      }
+      item = { ...item, name: "海风观察", revision: 2 };
+      return HttpResponse.json(item);
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "编辑博主名称" }));
+  const dialog = screen.getByRole("dialog", { name: "修改博主名称" });
+  const input = within(dialog).getByRole("textbox", { name: "博主名称" });
+  await user.type(input, "观察");
+  await user.click(within(dialog).getByRole("button", { name: "保存名称" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("档案版本已变更");
+  expect(input).toHaveValue("海风观察");
+  await user.click(within(dialog).getByRole("button", { name: "重新加载" }));
+  expect(await within(dialog).findByText("当前名称：海风财经")).toBeVisible();
+  expect(input).toHaveValue("海风观察");
+  await user.click(within(dialog).getByRole("button", { name: "保存名称" }));
+  expect(await screen.findByRole("heading", { name: "海风观察" })).toBeVisible();
+  expect(revisions).toEqual(['"creator-revision-0"', '"creator-revision-1"']);
 });
 
 it("博主头像优先 B站，图片加载失败切到抖音，均不可用时保留首字", async () => {
@@ -643,6 +701,7 @@ it("删除前可取消，解绑后保留档案，归档博主后回到列表", a
   const user = userEvent.setup();
   let items = [account];
   let deleted = false;
+  let archiveAttempts = 0;
   server.use(
     http.get(base, () => HttpResponse.json({ items: [], accounts: [], next_cursor: null })),
     http.get(profile, () => HttpResponse.json(creator)),
@@ -655,11 +714,16 @@ it("删除前可取消，解绑后保留档案，归档博主后回到列表", a
     }),
     http.delete(profile, ({ request }) => {
       expect(request.headers.get("If-Match")).toBe('"creator-revision-0"');
+      archiveAttempts++;
+      if (archiveAttempts === 1) return new HttpResponse(null, { status: 503 });
       deleted = true;
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  window.history.replaceState({}, "", "/creators/" + creator.id);
+  const detailPath = "/creators/" + creator.id;
+  const hasDetailTab = () =>
+    useLayoutStore.getState().tabs.some((tab) => tabIdentity(tab.path) === detailPath);
+  window.history.replaceState({}, "", detailPath);
   render(<App />);
   const click = async (name: string) => user.click(await screen.findByRole("button", { name }));
   await click("删除抖音账号");
@@ -669,10 +733,15 @@ it("删除前可取消，解绑后保留档案，归档博主后回到列表", a
   await click("确认删除");
   expect(await screen.findByText("尚未绑定平台账号")).toBeVisible();
   expect(deleted).toBe(false);
+  expect(hasDetailTab()).toBe(true);
   await click("删除博主");
+  await click("确认删除");
+  expect(await within(screen.getByRole("dialog")).findByRole("alert")).toBeVisible();
+  expect(hasDetailTab()).toBe(true);
   await click("确认删除");
   await waitFor(() => expect(window.location.pathname).toBe("/creators"));
   expect(deleted).toBe(true);
+  expect(hasDetailTab()).toBe(false);
 });
 
 it("换绑校验平台与原主页，失败保留输入，重试使用同一幂等键", async () => {

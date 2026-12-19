@@ -20,13 +20,13 @@ interface LayoutState {
   setTheme: (theme: ThemePreference) => void;
   setTaskStateFilter: (state: string) => void;
   openTab: (tab: AppTab) => void;
+  moveTab: (path: string, targetPath: string, side: "before" | "after") => void;
   closeTab: (path: string) => void;
   closeOtherTabs: (path: string) => void;
   closeAllTabs: () => void;
 }
 
 const homeTab: AppTab = { path: "/", title: "总览" };
-const maxTabs = 12;
 
 /**
  * Route pathnames are canonical tab identities.
@@ -35,7 +35,9 @@ const maxTabs = 12;
  * within a tab and never create another tab.
  */
 export function tabIdentity(path: string): string {
-  return path.split(/[?#]/, 1)[0] ?? path;
+  const pathname = (path.split(/[?#]/, 1)[0] ?? path).replace(/\/+$/, "") || "/";
+  // 设置区是一级工作区，默认重定向和内部子区复用同一标签。
+  return /^\/settings(?:\/[^/]+)?$/.test(pathname) ? "/settings" : pathname;
 }
 
 function stringTabs(value: unknown): AppTab[] {
@@ -69,9 +71,6 @@ function normalizeTabs(tabs: readonly AppTab[]): AppTab[] {
     }
     seen.add(key);
     result.push(tab);
-    if (result.length === maxTabs) {
-      break;
-    }
   }
   return result;
 }
@@ -106,8 +105,20 @@ export const useLayoutStore = create<LayoutState>()(
                   ),
                 };
           }
-          const nonHomeTabs = [...tabs.slice(1), tab].slice(-(maxTabs - 1));
-          return { tabs: [homeTab, ...nonHomeTabs] };
+          return { tabs: [...tabs, tab] };
+        }),
+      moveTab: (path, targetPath, side) =>
+        set((state) => {
+          const tabs = normalizeTabs(state.tabs);
+          const from = tabs.findIndex((tab) => tabIdentity(tab.path) === tabIdentity(path));
+          const to = tabs.findIndex((tab) => tabIdentity(tab.path) === tabIdentity(targetPath));
+          const moving = tabs[from];
+          if (!moving || from <= 0 || to <= 0 || from === to) return state;
+          const destination = to - (from < to ? 1 : 0) + (side === "after" ? 1 : 0);
+          if (destination === from) return state;
+          tabs.splice(from, 1);
+          tabs.splice(destination, 0, moving);
+          return { tabs };
         }),
       closeTab: (path) =>
         set((state) => ({
@@ -146,3 +157,10 @@ export const useLayoutStore = create<LayoutState>()(
     },
   ),
 );
+
+export function openedTabPath(path: string): string {
+  const identity = tabIdentity(path);
+  return (
+    useLayoutStore.getState().tabs.find((tab) => tabIdentity(tab.path) === identity)?.path ?? path
+  );
+}

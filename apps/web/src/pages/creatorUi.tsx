@@ -8,7 +8,7 @@ import { PlatformLogo } from "../components/PlatformLogo";
 import { isProblemError } from "../api/client";
 import { avatarUrl, type Account, type Creator } from "../api/creators";
 import { Button } from "../components/ui/button";
-import { Badge } from "../components/ui/badge";
+import { StatusBadge } from "../components/ui/badge";
 import { platform } from "./creatorConfig";
 import { cn } from "../lib/utils";
 
@@ -30,7 +30,7 @@ export function Failure({
     <div role="alert" className="flex items-center gap-3 text-sm text-danger">
       {message}
       {reload ? (
-        <Button size="compact" loading={retrying} onClick={reload}>
+        <Button type="button" size="compact" loading={retrying} onClick={reload}>
           重新加载
         </Button>
       ) : null}
@@ -113,10 +113,9 @@ function AvatarImage({ ids }: { ids: string[] }) {
 
 export function StateBadge({ active }: { active: boolean }) {
   return (
-    <Badge className={cn("shrink-0", active && "border-success/15 bg-success/8 text-success")}>
-      <span className="size-1.5 rounded-full bg-current" />
+    <StatusBadge tone={active ? "success" : "neutral"} className="shrink-0">
       {active ? "已启用" : "已停用"}
-    </Badge>
+    </StatusBadge>
   );
 }
 

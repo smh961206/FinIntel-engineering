@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { RowSkeletons } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { PanelHeader } from "../components/PanelHeader";
-import { ChevronDown, Clock3, CircleAlert, ListFilter, Radio } from "lucide-react";
+import { ChevronDown, Clock3, ListFilter, Radio } from "lucide-react";
+import { StatusBadge } from "../components/ui/badge";
 import { listCreators } from "../api/creators";
 import { platform, root } from "./creatorConfig";
 import { Avatar, PlatformBadge } from "./creatorUi";
@@ -14,6 +15,7 @@ import type { useLiveMonitors } from "./useLiveMonitors";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
 import { formatBeijingTime, cn } from "../lib/utils";
+import { liveSourceName } from "./live/sessionTitle";
 
 type Monitor = ApiSchemas["LiveMonitor"];
 const reasons: Record<NonNullable<Monitor["reason"]>, string> = {
@@ -30,23 +32,11 @@ const labels = { LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "状态未知
 
 function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
   const badge = (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
-        m.state === "LIVE"
-          ? "bg-success/10 text-success"
-          : m.state === "UNKNOWN"
-            ? "bg-warning/10 text-warning"
-            : "bg-surface-muted text-secondary",
-      )}
+    <StatusBadge
+      tone={m.state === "LIVE" ? "success" : m.state === "UNKNOWN" ? "warning" : "neutral"}
     >
-      {m.reason ? (
-        <CircleAlert className="size-3.5" aria-hidden />
-      ) : (
-        <span className="size-1.5 rounded-full bg-current" />
-      )}
       {labels[m.state]}
-    </span>
+    </StatusBadge>
   );
   if (!m.reason) return badge;
   const retry = m.next_poll_at && ["LIMITED", "ERROR"].includes(m.reason);
@@ -67,7 +57,7 @@ function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
 
 interface RecordFilter {
   selected: (monitor: Monitor) => boolean;
-  choose: (monitor: Monitor) => void;
+  choose: (monitor: Monitor, name: string) => void;
 }
 
 function MonitorRow({
@@ -79,7 +69,8 @@ function MonitorRow({
   nickname: string | null;
   records: RecordFilter | undefined;
 }) {
-  const name = nickname || m.name;
+  const name = liveSourceName({ platform_nickname: nickname });
+  const filterName = nickname || m.name;
   return (
     <div
       className={cn(
@@ -89,7 +80,7 @@ function MonitorRow({
       )}
     >
       <Avatar
-        creator={{ id: m.creator_id, active: true, name }}
+        creator={{ id: m.creator_id, active: true, name: filterName }}
         accounts={[{ id: m.account_id, creator_id: m.creator_id, platform: m.platform }]}
       />
       <div className="min-w-0 flex-1">
@@ -124,9 +115,9 @@ function MonitorRow({
             <button
               type="button"
               className="relative z-10 inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 font-medium text-accent hover:bg-accent/10 aria-pressed:bg-accent/10"
-              aria-label={`筛选${name}的${platform[m.platform]}直播记录`}
+              aria-label={`筛选${filterName}的${platform[m.platform]}直播记录`}
               aria-pressed={records.selected(m)}
-              onClick={() => records.choose(m)}
+              onClick={() => records.choose(m, filterName)}
             >
               <ListFilter aria-hidden className="size-3.5" />
               场次
@@ -138,7 +129,7 @@ function MonitorRow({
   );
 }
 
-export type MonitorFilter = "all" | "LIVE" | "UNKNOWN";
+export type MonitorFilter = "all" | Monitor["state"];
 
 export function LiveMonitors({
   query,
@@ -163,13 +154,15 @@ export function LiveMonitors({
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => listCreators(pageParam, signal),
     getNextPageParam: (page) => page.next_cursor,
-    enabled: rows.length > 0,
+    enabled: rows.some((m) => m.platform_nickname === undefined),
     retry: false,
   });
   const accounts = new Map(
     directory.data?.pages.flatMap((page) => page.accounts ?? []).map((a) => [a.id, a]),
   );
-  const missing = rows.some((m) => !accounts.has(m.account_id));
+  const missing = rows.some(
+    (m) => m.platform_nickname === undefined && !accounts.has(m.account_id),
+  );
   const { fetchNextPage, hasNextPage, isFetching, isError } = directory;
   useEffect(() => {
     if (missing && hasNextPage && !isFetching && !isError) void fetchNextPage();
@@ -213,6 +206,7 @@ export function LiveMonitors({
           [
             ["all", "全部"],
             ["LIVE", "直播中"],
+            ["OFFLINE", "未开播"],
             ["UNKNOWN", "状态未知"],
           ] as const
         }
@@ -264,9 +258,11 @@ export function LiveMonitors({
                   monitor={m}
                   records={records}
                   nickname={
-                    account?.creator_id === m.creator_id && account.platform === m.platform
-                      ? (account.platform_nickname ?? null)
-                      : null
+                    m.platform_nickname !== undefined
+                      ? m.platform_nickname
+                      : account?.creator_id === m.creator_id && account.platform === m.platform
+                        ? (account.platform_nickname ?? null)
+                        : null
                   }
                 />
               );
@@ -274,7 +270,11 @@ export function LiveMonitors({
           </div>
           {!sorted.length && (
             <p role="status" className="p-6 text-center text-sm text-secondary">
-              {filter === "LIVE" ? "暂无确认开播的账号" : "暂无状态未知的账号"}
+              {filter === "LIVE"
+                ? "暂无确认开播的账号"
+                : filter === "OFFLINE"
+                  ? "暂无未开播的账号"
+                  : "暂无状态未知的账号"}
             </p>
           )}
           {sorted.length > limit && (

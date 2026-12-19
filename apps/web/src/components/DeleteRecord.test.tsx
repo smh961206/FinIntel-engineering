@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
 import { App } from "../App";
 import { taskFixture, sessionFixture } from "../test/fixtures";
 import { server } from "../test/server";
+import { tabIdentity, useLayoutStore } from "../stores/layoutStore";
 
 const id = taskFixture.id;
 const cases = [
@@ -63,7 +64,7 @@ it.each(cases)("$target 进行中禁用删除并说明原因", async ({ kind, pa
 });
 
 it.each(cases)(
-  "$target 可取消删除，失败保留记录，确认成功后显示空态并返回空列表",
+  "$target 可取消删除，失败保留当前标签，确认成功后自动关闭标签并返回列表",
   async ({ kind, target, path, list, empty, api }) => {
     const user = userEvent.setup();
     const url = "*/api/v1/" + api;
@@ -98,9 +99,20 @@ it.each(cases)(
         return new HttpResponse(null, { status: calls.length === 1 ? 503 : 204 });
       }),
     );
-    window.history.replaceState({}, "", "/" + path + "/" + id);
+    const detailPath = "/" + path + "/" + id;
+    const hasDetailTab = () =>
+      useLayoutStore.getState().tabs.some((tab) => tabIdentity(tab.path) === detailPath);
+    useLayoutStore.setState({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/contents", title: "内容中心" },
+      ],
+    });
+    window.history.replaceState({}, "", detailPath + "?source=test");
     render(<App />);
     const trigger = await screen.findByRole("button", { name: "删除" + target }, { timeout: 5000 });
+    expect(hasDetailTab()).toBe(true);
+    expect(within(screen.getByRole("main")).queryByRole("link", { name: /^返回/ })).toBeNull();
     await user.click(trigger);
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "取消" }));
     expect(calls).toHaveLength(0);
@@ -108,14 +120,61 @@ it.each(cases)(
     const confirm = screen.getByRole("button", { name: "确认删除" });
     await user.click(confirm);
     expect(await screen.findByText(/删除未确认/)).toBeVisible();
+    expect(hasDetailTab()).toBe(true);
+    expect(window.location.pathname).toBe(detailPath);
     await user.click(confirm);
-    expect(await screen.findByRole("heading", { name: target + "已删除" })).toBeVisible();
-    expect(calls).toEqual(Array(2).fill('"' + kind + '-revision-2"'));
-    await user.click(screen.getByRole("button", { name: "返回" + list }));
     expect(await screen.findByText(empty)).toBeVisible();
+    expect(calls).toEqual(Array(2).fill('"' + kind + '-revision-2"'));
+    expect(window.location.pathname).toBe("/" + path);
+    expect(hasDetailTab()).toBe(false);
+    expect(screen.queryByRole("heading", { name: target + "已删除" })).toBeNull();
+    expect(screen.getByRole("tab", { name: list })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "内容中心" })).toBeVisible();
   },
   15000,
 );
+
+it("删除请求成功时若已切换页面，只关闭被删除对象的标签", async () => {
+  const user = userEvent.setup();
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let started = false;
+  const path = "/tasks/" + id;
+  server.use(
+    http.get("*/api/v1/tasks/" + id, () =>
+      HttpResponse.json({ ...taskFixture, state: "SUCCESS", delete_blocker: null }),
+    ),
+    http.delete("*/api/v1/tasks/" + id, async () => {
+      started = true;
+      await pending;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  window.history.replaceState({}, "", path);
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: "删除任务记录" }));
+  await user.click(screen.getByRole("button", { name: "确认删除" }));
+  try {
+    await waitFor(() => expect(started).toBe(true));
+    act(() => {
+      window.history.pushState({}, "", "/contents");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(await screen.findByRole("heading", { name: "内容中心" })).toBeVisible();
+    finish();
+    await waitFor(() =>
+      expect(useLayoutStore.getState().tabs.some((tab) => tabIdentity(tab.path) === path)).toBe(
+        false,
+      ),
+    );
+    expect(window.location.pathname).toBe("/contents");
+    expect(screen.getByRole("tab", { name: "内容中心" })).toHaveAttribute("aria-selected", "true");
+  } finally {
+    finish();
+  }
+});
 
 it("下游任务结束后可重新检查，确认期间新增阻碍则停止删除并展示原因", async () => {
   const user = userEvent.setup();

@@ -1,0 +1,131 @@
+import type { ApiSchemas } from "../../api/client";
+import { formatBeijingTime } from "../../lib/utils";
+import { platform } from "../creatorConfig";
+import { offset } from "./playbackTime";
+import { liveSourceName, liveTitle } from "./sessionTitle";
+
+type Session = ApiSchemas["LiveSession"];
+
+const sessionLabels: Record<string, string> = {
+  LIVE: "直播中",
+  OFFLINE: "未开播",
+  ACTIVE: "进行中",
+  SUSPECT_END: "等待下播确认",
+  CLOSED: "已结束",
+  FINALIZING: "收尾中",
+  INTERRUPTED: "已停止跟踪",
+};
+
+const recordingLabels: Record<string, string> = {
+  NOT_RECORDED: "未录制",
+  STARTING: "启动中",
+  RECORDING: "录制中",
+  RECONNECT_WAIT: "等待重连",
+  STOPPING: "封存中",
+  STOPPED: "已停止",
+  FAILED: "录制失败",
+  INTERRUPTED: "录制中断",
+  PERMISSION_REVIEW: "需核查权限",
+};
+
+export function sessionStatus(s: Session) {
+  const state =
+    s.session_state === "ACTIVE" && !s.ended_at && s.platform_state === "LIVE"
+      ? "LIVE"
+      : s.session_state;
+  return { state, label: state === "UNKNOWN" ? null : (sessionLabels[state] ?? state) };
+}
+
+export function recordingStatus(s: Session) {
+  const state = s.recording_state;
+  const manual =
+    s.recording_stop_reason === "MANUAL" && (state === "STOPPED" || state === "RECONNECT_WAIT");
+  return { manual, label: manual ? "手动停录" : (recordingLabels[state] ?? state) };
+}
+
+export function showsRecordingStatus(s: Session) {
+  const ended = !!s.ended_at || s.session_state === "CLOSED";
+  const stoppedNormally =
+    s.recording_state === "STOPPED" &&
+    (!s.recording_stop_reason || ["STREAM_ENDED", "OFFLINE"].includes(s.recording_stop_reason));
+  return (
+    s.recording_state !== "UNKNOWN" &&
+    !(ended && (stoppedNormally || s.recording_state === "NOT_RECORDED"))
+  );
+}
+
+export function showsRecordedDuration(s: Session) {
+  return (
+    s.recording_state !== "NOT_RECORDED" && (s.recorded_ms > 0 || s.recording_state === "RECORDING")
+  );
+}
+
+export function sessionTimes(s: Session) {
+  const time = s.started_at ?? s.detected_at;
+  const start = formatBeijingTime(time);
+  const end = s.ended_at ? formatBeijingTime(s.ended_at) : null;
+  const startKind = s.started_at ? "开播" : "发现";
+  const interrupted = s.session_state === "INTERRUPTED";
+  let endLabel = end;
+  if (end && start.slice(0, 4) === end.slice(0, 4)) {
+    if (start.slice(0, 10) === end.slice(0, 10)) endLabel = end.slice(11);
+    else if (start.slice(0, 7) === end.slice(0, 7)) endLabel = end.slice(8);
+    else endLabel = end.slice(5);
+  }
+  const range = `${start}${end ? ` - ${endLabel}` : ""}`;
+  return { time, start, end, endLabel, startKind, interrupted, range };
+}
+
+export function sessionAINotices(s: Session) {
+  const notices: { text: string; warning: boolean }[] = [];
+  if (s.ai_state === "FAILED") notices.push({ text: "AI 处理失败", warning: true });
+  else if (s.ai_state === "PARTIAL_SUCCESS") notices.push({ text: "AI 部分完成", warning: true });
+  else if (["RUNNING", "PROCESSING"].includes(s.ai_state))
+    notices.push({ text: "AI 处理中", warning: false });
+  if (!s.ended_at && s.session_state !== "CLOSED" && s.lag_ms !== null && s.lag_ms > 90000) {
+    notices.push({ text: `AI 延迟 ${(s.lag_ms / 1000).toFixed(1)} 秒`, warning: true });
+  }
+  return notices;
+}
+
+export function matchesLiveSession(
+  s: Session,
+  query: string,
+  ...relatedNames: (string | null | undefined)[]
+) {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const { start, end, range, startKind } = sessionTimes(s);
+  const { label } = sessionStatus(s);
+  const recording = s.recording_state !== "UNKNOWN" ? recordingStatus(s).label : null;
+  const duration = showsRecordedDuration(s) ? offset(s.recorded_ms) : null;
+  const estimate =
+    s.recording_state === "RECORDING" && s.recording_estimate_ms != null
+      ? offset(s.recording_estimate_ms)
+      : null;
+  const values = [
+    liveTitle(s),
+    liveSourceName(s),
+    s.creator_name,
+    ...relatedNames,
+    platform[s.platform],
+    s.platform,
+    `#${s.id}`,
+    start,
+    end,
+    range,
+    startKind,
+    label,
+    recording,
+    label && recording ? `${label} · ${recording}` : null,
+    s.session_state === "ACTIVE" ? "进行中" : null,
+    s.recorded_ms > 0 ? "已录制" : null,
+    duration,
+    estimate,
+    duration && `已录 ${duration}`,
+    ...sessionAINotices(s).map(({ text }) => text),
+  ]
+    .filter((value): value is string => !!value)
+    .map((value) => value.toLowerCase());
+  return terms.every((term) => values.some((value) => value.includes(term)));
+}

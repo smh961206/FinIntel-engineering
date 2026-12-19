@@ -9,7 +9,13 @@ import { taskPlatform } from "./taskPresentation";
 
 it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情", async () => {
   const user = userEvent.setup();
-  const bili = { ...taskFixture, kind: "bilibili.live", progress: 0.35 };
+  const bili = {
+    ...taskFixture,
+    kind: "bilibili.live",
+    state: "RUNNING",
+    control: "paused",
+    progress: 0.35,
+  };
   const dy = {
     ...taskFixture,
     id: "00000000-0000-4000-8000-000000000102",
@@ -34,7 +40,13 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   const list = within(await screen.findByTestId("tasks-page"));
   const first = await list.findByRole("link", { name: /bilibili.live/ });
   expect(list.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
+  expect(list.getByText("更新时间", { exact: true })).toBeInTheDocument();
+  expect(list.queryByText(/控制状态|北京/)).toBeNull();
   expect(first).toHaveTextContent("35%");
+  expect(first).toHaveTextContent("2026/12/14 08:00:00");
+  expect(within(first).getByText("运行中").parentElement).toContainElement(
+    within(first).getByText("已暂停"),
+  );
   expect(first.querySelector("svg rect[fill='#FB7299']")).toBeInTheDocument();
   await user.type(list.getByLabelText("搜索任务"), "抖音");
   expect(list.getByText("已加载的任务中没有匹配结果")).toBeVisible();
@@ -123,7 +135,7 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   let failed = true;
   server.use(
     http.get(endpoint, () =>
-      HttpResponse.json({ ...taskFixture, state: "RUNNING", progress: 0.42 }),
+      HttpResponse.json({ ...taskFixture, kind: "ai.fake", state: "RUNNING", progress: 0.42 }),
     ),
     http.get(endpoint + "/attempts", ({ request }) => {
       if (failed)
@@ -156,6 +168,25 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   );
   renderDetail();
   expect(await screen.findByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+  const heading = screen.getByRole("heading", { name: "AI 模拟任务", level: 1 });
+  const header = heading.closest("header");
+  if (!header) throw new Error("任务名称应位于详情页头");
+  expect(within(header).getByText("ai.fake")).toBeVisible();
+  expect(within(header).getByText("#00000000")).toHaveAttribute("title", taskFixture.id);
+  await user.click(within(header).getByRole("button", { name: "复制任务 ID" }));
+  expect(await navigator.clipboard.readText()).toBe(taskFixture.id);
+  expect(header.querySelector(".lucide-bot")?.parentElement).toHaveClass("size-13", "rounded-full");
+  const summary = within(screen.getByRole("region", { name: "执行概况" }));
+  expect(summary.queryByText("ai.fake")).toBeNull();
+  expect(summary.queryByText("AI 模拟任务")).toBeNull();
+  expect(summary.getByText("42%")).toBeVisible();
+  expect(summary.getByText("最近更新", { exact: true })).toBeVisible();
+  expect(summary.getByText("2026/12/14 08:00:00")).toBeVisible();
+  expect(screen.getByText("可用时间", { exact: true })).toBeVisible();
+  expect(screen.queryByText(/北京/)).toBeNull();
+  expect(screen.getByRole("tab", { name: "任务详情 · AI 模拟任务 · #00000000" })).toHaveTextContent(
+    "任务详情 · AI 模拟任务",
+  );
   expect(screen.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
   expect(await screen.findByText("执行记录加载失败")).toBeVisible();
   expect(screen.queryByText("暂无执行记录")).not.toBeInTheDocument();

@@ -9,6 +9,7 @@ type Props = VideoHTMLAttributes<HTMLVideoElement> & {
   follow: boolean;
   startSeconds: number;
   report: (message: string) => void;
+  onFailure: (video: HTMLVideoElement) => void;
 };
 
 export function MediaVideo({
@@ -19,6 +20,7 @@ export function MediaVideo({
   follow,
   startSeconds,
   report,
+  onFailure,
   ...props
 }: Props) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -72,10 +74,11 @@ export function MediaVideo({
   }, [url, stream, follow, startSeconds, report]);
   // 预载片段升为当前片时，元数据可能早已就绪。
   const activate = useEffectEvent(prepare);
+  const failActive = useEffectEvent(onFailure);
   useEffect(() => {
     const video = ref.current;
     if (!video || !active) return;
-    if (video.error) report("录像加载失败，请重试。");
+    if (video.error) failActive(video);
     else if (video.readyState >= 1) activate(video);
   }, [active, report]);
   return (
@@ -84,6 +87,9 @@ export function MediaVideo({
       ref={ref}
       onLoadedMetadata={(event) => {
         if (active) prepare(event.currentTarget);
+      }}
+      onError={(event) => {
+        if (active) onFailure(event.currentTarget);
       }}
     />
   );

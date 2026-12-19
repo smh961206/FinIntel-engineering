@@ -90,6 +90,12 @@ async def _play(root: Path, source: bytes, tail: bytes) -> None:
             partial = await client.get(clip, headers={"Range": "bytes=5-16"})
             assert partial.status_code == 206
             assert partial.content == data.content[5:17]
+            # 模拟旧 Range、预载和新定位同时占用回放槽位。
+            overlaps = await asyncio.gather(
+                *(client.get(clip, headers={"Range": "bytes=5-16"}) for _ in range(3))
+            )
+            assert all(item.status_code == 206 for item in overlaps)
+            assert all(item.content == data.content[5:17] for item in overlaps)
             assert (
                 await client.get(clip, headers={"Range": "bytes=999999999-"})
             ).status_code == 416

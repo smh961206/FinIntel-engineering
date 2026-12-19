@@ -26,6 +26,7 @@ it.each([
     window.history.replaceState({}, "", tab + "#section");
     render(<App />);
     const reload = await screen.findByRole("button", { name: retry });
+    expect(screen.queryByRole("link", { name: back })).toBeNull();
     status = 404;
     await user.click(reload);
     expect(await screen.findByRole("heading", { name: title })).toBeVisible();
@@ -33,7 +34,8 @@ it.each([
     expect(screen.queryByRole("button", { name: retry })).not.toBeInTheDocument();
     const hasTab = () => useLayoutStore.getState().tabs.some((item) => item.path === tab);
     expect(hasTab()).toBe(true);
-    await user.click(screen.getByRole("button", { name: back }));
+    expect(screen.queryByRole("button", { name: back })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "关闭标签页" }));
     await waitFor(() => expect(window.location.pathname).toBe("/" + path));
     expect(hasTab()).toBe(false);
   },

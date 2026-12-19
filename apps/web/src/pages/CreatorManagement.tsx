@@ -4,7 +4,7 @@ import { stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCloseDetailTab } from "../stores/useCloseDetailTab";
 import { listCredentials } from "../api/credentials";
 import {
   archiveCreator,
@@ -49,7 +49,7 @@ export function ManagementAction({
   const [key, setKey] = useState(newIdempotencyKey);
   const { csrfToken } = useSession();
   const client = useQueryClient();
-  const navigate = useNavigate();
+  const closeDetailTab = useCloseDetailTab();
   const { setPanel } = usePlatformAuthPanel();
   const name = account ? platform[account.platform] + "账号" : "博主";
   const label = (replace ? "更换" : "删除") + name;
@@ -94,7 +94,7 @@ export function ManagementAction({
     onSuccess: (_, snapshot) => {
       setTarget(null);
       if (!snapshot.account) {
-        void navigate("/creators", { replace: true });
+        closeDetailTab("/creators");
         client.removeQueries({ queryKey: [...root, "detail", snapshot.creator.id] });
       }
       void client.invalidateQueries({ queryKey: ["live"] });
@@ -164,7 +164,7 @@ export function ManagementAction({
             ? "新主页核验通过后才会解除原绑定。历史记录仍归原账号，新账号的作品和直播监控默认关闭。"
             : old
               ? "仅解除该平台的绑定并停止对应监控，保留历史记录和其他平台账号。"
-              : "将归档博主及全部平台账号，停止所有相关监控并保留历史记录。"}
+              : "将归档博主及全部平台账号，停止所有相关监控并保留历史记录，成功后关闭该档案标签。"}
           {replace &&
             target?.recording &&
             "将先停止并保存本场录制，再核验新主页。核验失败也不会自动恢复录制。"}

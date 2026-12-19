@@ -35,7 +35,7 @@ export function RowSkeletons({
           className={cn(
             "flex min-w-0 flex-wrap items-center gap-3 px-4 py-3.5",
             layout === "tasks" && "py-4 sm:px-5",
-            layout === "live" && "min-h-[70px] @max-[40rem]:min-h-[118px]",
+            layout === "live" && "min-h-[70px] @max-[48rem]:min-h-[118px]",
             layout === "creators" && "sm:px-5",
           )}
         >
@@ -52,7 +52,7 @@ export function RowSkeletons({
             <div
               className={cn(
                 "order-last flex w-full items-center gap-4 py-1",
-                layout === "live" && "@[40rem]:order-none @[40rem]:w-[48%]",
+                layout === "live" && "@[48rem]:order-none @[48rem]:w-[48%]",
                 layout === "creators" && "@[740px]:order-none @[740px]:w-[62%]",
                 layout === "tasks" && "@[880px]:order-none @[880px]:w-[50%]",
               )}
@@ -91,7 +91,7 @@ export function DetailSkeleton({
     <div role="status" aria-label={label} className="space-y-5">
       {layout !== "live" && (
         <div className="flex items-center gap-3">
-          {layout === "creator" && <Skeleton className="size-13 shrink-0 rounded-full" />}
+          <Skeleton className="size-13 shrink-0 rounded-full" />
           <div className="min-w-0 flex-1 space-y-3">
             <Skeleton className="h-5 w-32 max-w-full" />
             <Skeleton className="w-44 max-w-full" />

@@ -248,11 +248,18 @@ def build_playback_router(
         return await playback_index(database, session_id)
 
     async def workspace() -> AsyncIterator[Path]:
-        if slots.locked():
-            raise HTTPException(429, "回放繁忙，请稍后重试")
-        async with slots:
+        # 浏览器定位会取消旧 Range 请求，预载也可能仍在发送最后一段数据。
+        # 给旧请求留出释放槽位的时间，同时保留有界等待和派生并发限制。
+        try:
+            async with asyncio.timeout(5):
+                await slots.acquire()
+        except TimeoutError:
+            raise HTTPException(429, "回放繁忙，请稍后重试") from None
+        try:
             with TemporaryDirectory() as folder:
                 yield Path(folder) / "clip.mp4"
+        finally:
+            slots.release()
 
     @router.get("/live-sessions/{session_id}/playback/{segment_id}", operation_id="readLiveClip")
     async def clip(

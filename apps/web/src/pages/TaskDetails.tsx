@@ -1,59 +1,31 @@
 import { ReadFailure } from "../components/ReadFailure";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import {
-  Bot,
-  Check,
-  ChevronDown,
-  CircleAlert,
-  Copy,
-  History,
-  ListChecks,
-  SlidersHorizontal,
-} from "lucide-react";
+import { ChevronDown, CircleAlert, History, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { listAttempts, type Attempt, type Task } from "../api/tasks";
-import { PlatformLogo } from "../components/PlatformLogo";
 import { RowSkeletons } from "../components/Loading";
+import { CopyValue, ManualCopy } from "../components/CopyValue";
 import { RefreshLine } from "../components/ui/skeleton";
-import { Badge } from "../components/ui/badge";
+import { Badge, StatusBadge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { cn, formatBeijingTime } from "../lib/utils";
-import { taskPlatform, taskTitle } from "./taskPresentation";
 
 export function TaskIdentifier({ id }: { id: string }) {
-  const [feedback, setFeedback] = useState("");
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(id);
-      setFeedback("已复制");
-    } catch {
-      setFeedback("请手动复制");
-    }
-  }
+  const [manual, setManual] = useState<string | null>(null);
   return (
-    <div className="flex min-w-0 items-center gap-1">
-      <span className="min-w-0 select-all truncate font-mono" title={id}>
-        {id}
+    <div className="inline-flex min-w-0 items-center gap-0.5">
+      <span className="min-w-0 truncate font-mono tabular-nums" title={id}>
+        #{id.slice(0, 8)}
       </span>
-      <Button
-        className="size-6 [&_svg]:size-3.5"
-        size="iconCompact"
-        variant="ghost"
-        title="复制任务 ID"
-        aria-label="复制任务 ID"
-        onClick={() => void copy()}
-        onBlur={() => setFeedback("")}
-      >
-        {feedback === "已复制" ? (
-          <Check aria-hidden className="text-success" />
-        ) : (
-          <Copy aria-hidden />
-        )}
-      </Button>
-      <span role="status" className="shrink-0">
-        {feedback}
-      </span>
+      <CopyValue
+        label="任务 ID"
+        value={id}
+        compact
+        className="size-6 rounded-md [&_svg]:size-3.5"
+        onBlocked={setManual}
+      />
+      <ManualCopy text={manual} close={() => setManual(null)} />
     </div>
   );
 }
@@ -74,43 +46,23 @@ const reasonLabels = new Map([
 ]);
 
 export function TaskSummary({ task }: { task: Task }) {
-  const platform = taskPlatform(task.kind);
-  const Icon = task.kind.startsWith("ai.") ? Bot : ListChecks;
-  const title = taskTitle(task.kind);
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
   const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
   return (
     <section className="surface-panel min-w-0 p-4 @lg:p-5" aria-label="执行概况">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          {platform ? (
-            <PlatformLogo platform={platform} />
-          ) : (
-            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
-              <Icon className="size-5" aria-hidden />
-            </span>
+        <h2 className="text-sm font-medium text-secondary">执行进度</h2>
+        <div
+          className={cn(
+            "shrink-0 text-right font-semibold tabular-nums",
+            percent === null ? "text-sm text-secondary" : "text-xl",
           )}
-          <div className="min-w-0">
-            <h2 className="break-all text-base font-semibold">{title}</h2>
-            {title !== task.kind && (
-              <div className="mt-0.5 font-mono text-xs text-muted">{task.kind}</div>
-            )}
-          </div>
-        </div>
-        <div className="shrink-0 text-right">
-          <span className="text-xs text-muted">执行进度</span>
-          <div
-            className={cn(
-              "font-semibold tabular-nums",
-              percent === null ? "text-sm text-secondary" : "text-xl",
-            )}
-          >
-            {percent === null
-              ? task.state === "RUNNING"
-                ? "进度未知"
-                : "暂无数据"
-              : String(percent) + "%"}
-          </div>
+        >
+          {percent === null
+            ? task.state === "RUNNING"
+              ? "进度未知"
+              : "暂无数据"
+            : String(percent) + "%"}
         </div>
       </div>
       {percent === null && task.state === "RUNNING" && (
@@ -138,7 +90,7 @@ export function TaskSummary({ task }: { task: Task }) {
           <dd className="font-medium text-ink">{task.attempt_no} 次</dd>
         </div>
         <div className="flex flex-wrap gap-2">
-          <dt>最近更新（北京时间）</dt>
+          <dt>最近更新</dt>
           <dd className="tabular-nums text-ink">{formatBeijingTime(task.updated_at)}</dd>
         </div>
       </dl>
@@ -179,19 +131,19 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
         <span className="min-w-0 flex-1 space-y-1.5">
           <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
             第 {attempt.attempt_no} 次尝试
-            <Badge
-              className={cn(
+            <StatusBadge
+              tone={
                 failed
-                  ? "text-danger border-danger/20 bg-danger/5"
+                  ? "danger"
                   : attempt.state === "SUCCEEDED"
-                    ? "text-success border-success/20 bg-success/5"
+                    ? "success"
                     : attempt.state === "RUNNING"
-                      ? "text-accent bg-accent-soft"
-                      : "",
-              )}
+                      ? "accent"
+                      : "neutral"
+              }
             >
               {attemptLabels[attempt.state] ?? attempt.state}
-            </Badge>
+            </StatusBadge>
           </span>
           <span className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-secondary tabular-nums">
             <span>
@@ -258,7 +210,6 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
             </Badge>
           )}
         </div>
-        <span className="text-xs text-muted">北京时间</span>
       </div>
       {history.isPending ? (
         <RowSkeletons label="正在读取执行记录" layout="history" />
@@ -312,7 +263,7 @@ export function TaskInfo({ task }: { task: Task }) {
       </h2>
       <dl className="mt-4 space-y-3 text-sm">
         {[
-          ["可用时间（北京时间）", formatBeijingTime(task.available_at)],
+          ["可用时间", formatBeijingTime(task.available_at)],
           ["任务版本", String(task.revision)],
           ["允许取消", task.cancel_allowed ? "是" : "否"],
           ["关联内容", task.content_id ?? "无"],
