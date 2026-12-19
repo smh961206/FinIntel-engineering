@@ -4924,14 +4924,21 @@ tasks:
         1440、390 像素跨 60064 毫秒片界，同一 video 对象和同一 MSE src 不变，实际加载两个 TS；
         真实断流停播、回看、跳过、恢复前 1 毫秒无画面及定位通过。
       limits: >-
-        仅在合成媒体和沙箱 Chrome 验证，未在系统原生画中画浮窗人工长时间观察，未部署，
+        仅在合成媒体和沙箱 Chrome 验证，未在系统原生画中画浮窗人工长时间观察，
         未验证真实平台长场次、直播自然结束切换或移动真机。站内人工定位仍会重建媒体源。
       deployment: >-
-        2026-12-19T10:02:37Z 正式库只读门禁阻止更新：李大霄（抖音）存在 LIVE/ACTIVE
-        会话、ended_at 为空的 RECORDING 运行、有效租约和 LIVE 监控；财经导师大将之风（B 站）
-        及 UID:519049565（B 站）存在直播或 UNKNOWN 监控。均不满足唯一豁免，未豁免任何对象。
-        未重启、更新或部署 API、Web、Collector、Worker、Scheduler、授权出口或数据库；
-        仅临时构建与一次性测试环境验证。待上述直播自然结束、录制封存且租约失效后重新检查。
+        2026-12-19T10:02:37Z 首次门禁因李大霄（抖音）在途直播及财经导师大将之风、
+        UID:519049565（B 站）监控而阻止，未更新服务。10:31:39Z 复查仍有李大霄的
+        LIVE/ACTIVE 会话与 LIVE 监控及两路 B 站 LIVE/UNKNOWN 监控，均不满足豁免；
+        用户随后明确要求重新部署，授权本次更新。发布目录 pip-continuous-ed67caf：
+        API 从原快照复制后仅覆盖提交 ed67caf 的 playback.py 与 live_hls.py，容器内哈希与工作树一致；
+        只重建 API，新 ID 3d3c4163e8a0，健康。Collector、DB、Worker、Scheduler、Web、授权出口的
+        ID、启动时间、重启次数和健康状态均未变化，未豁免或停录任何对象。静态 Web 先复制全部新资源
+        再原子替换入口，入口 SHA-256 f2bc0b304d4d，本机与局域网入口及新资源均 200，匿名归档接口 401。
+        最终发布构建用临时 PG17 与 Chrome 在 1440、390 像素再次通过跨 60064 毫秒片界、断流和恢复验收。
+      release: >-
+        data/releases/pip-continuous-ed67caf。回退静态入口使用 previous-index.html，旧资源保留；
+        API 回退恢复 monitorcheck-3awCpc/api-final-src 配置并重建 API。无数据库迁移。
       rollback: >-
         无数据库迁移或原始媒体改写。回退前端播放器、生成类型及两条归档 HLS API 即可；
         保留原录像、缺口、时间轴和采集进程。

@@ -88,6 +88,12 @@ M1-02、UI-006、CAP-06、AT-003。使用两份本机已保存、来源标为直
 - `bash scripts/test_m1_pipeline.sh --local-playback /private/tmp/finintel-pip-source.mp4 /private/tmp/finintel-pip-build` 在独立临时 PG17 与沙箱 Chrome 中，以合成本地 100 秒 H.264/AAC 录像验证 1440、390 两种视口。两视口均跨过 60064 毫秒片界，前后为同一 video 对象和同一 MSE `src`，实际请求 `0.ts`、`1.ts`；真实断流 [76064,86064) 毫秒停播，回看、跳过恢复、前 1 毫秒无画面和再次定位通过。
 - 验证范围是合成媒体与浏览器媒体元素，不包含真实系统浮窗人工长时间观看、真实平台直播编码差异或部署后验收。单段和不支持 HLS 的浏览器沿用原分段路径。
 
+#### ed67caf 重新部署
+
+首次门禁发现李大霄抖音在途直播和两路 B 站直播/未知监控，未更新服务。用户随后明确要求重新部署，授权本次 API 与静态 Web 更新。发布目录 `data/releases/pip-continuous-ed67caf` 从运行中 API 快照复制源码，只覆盖本提交的 `playback.py`、`live_hls.py`，容器内 SHA-256 与提交一致。Compose 以 `--no-deps --no-build --pull never` 只重建 `finintel-demo-api-1`；其余六个常驻容器的 ID、启动时间、重启次数和健康状态保持不变，未停录或豁免任何直播。新 API 健康，本机和局域网 `/api/v1/health` 均为 200，匿名归档清单为 401。
+
+Web 从同一提交构建到发布目录，先复制全部带哈希资源再原子替换 `apps/web/dist/index.html`，旧资源和 `previous-index.html` 保留。两个入口返回的新入口 SHA-256 为 `f2bc0b304d4da0fa92af3213e9f74a1aa919687d60f353ae6d2d25ecf3233538`，新入口、LivePage、HLS、CSS 资源均 200。最终发布构建通过 `--local-playback` 在临时 PG17 与 Chrome 1440、390 像素再次验证连续跨片、断流停播、回看、跳过和恢复。未访问真实平台或读取用户登录录像；系统原生浮窗人工观察与真实长场次仍待验证。
+
 ## 2026-12-18 录制详情与本地直播复测
 
 M1-02、UI-006、ADR-081。本轮仅核对本机场次的详情和本地播放。既有录制继续运行，浏览器没有另行向平台取流。
