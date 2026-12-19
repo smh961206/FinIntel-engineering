@@ -20,28 +20,40 @@ class Edge:
     last_dts: Decimal | None = None
 
 
-def _reordered_video(packets: list[dict[str, Any]], stream: int) -> Edge:
-    """只核验带 B 帧的 H.264 TS。解码顺序看 DTS，跨片显示边界看 PTS 极值。"""
+def _reordered_video(
+    packets: list[dict[str, Any]], stream: int, *, allow_missing_prefix_dts: bool = False
+) -> Edge:
+    """核验带 B 帧的 H.264 TS/MKV。解码顺序看 DTS，展示边界看 PTS 极值。"""
     decode: list[Decimal] = []
     display: dict[Decimal, Decimal | None] = {}
+    missing_prefix_dts = False
     for packet in packets:
         pts = Decimal(packet["pts_time"]) * 1000
-        dts = Decimal(packet["dts_time"]) * 1000
+        raw_dts = packet.get("dts_time")
+        dts = Decimal(raw_dts) * 1000 if raw_dts is not None else None
+        if dts is None:
+            if not allow_missing_prefix_dts or decode:
+                raise ValueError("视频包顺序不可信")
+            missing_prefix_dts = True
         duration = Decimal(packet["duration_time"]) * 1000 if "duration_time" in packet else None
         if (
             not pts.is_finite()
-            or not dts.is_finite()
-            or not 0 <= pts - dts <= 1000
+            or (dts is not None and (not dts.is_finite() or not 0 <= pts - dts <= 1000))
             or (duration is not None and not 0 < duration <= 1000)
             or packet["stream_index"] != stream
             or "C" in packet["flags"]
-            or (not decode and "K" not in packet["flags"])
-            or (decode and dts <= decode[-1])
+            or (not display and "K" not in packet["flags"])
+            # Matroska 对最前面的参考帧可能省略未推导的 DTS；一旦出现 DTS，
+            # 后续帧必须完整且严格递增。
+            or (decode and (dts is None or dts <= decode[-1]))
             or pts in display
         ):
             raise ValueError("视频包顺序不可信")
-        decode.append(dts)
+        if dts is not None:
+            decode.append(dts)
         display[pts] = duration
+    if not decode:
+        raise ValueError("缺少可核验的解码时间")
     ordered = sorted(display)
     if not ordered or ordered[0] != next(iter(display)):
         raise ValueError("首关键帧不是展示起点")
@@ -58,7 +70,14 @@ def _reordered_video(packets: list[dict[str, Any]], stream: int) -> Edge:
                 abs(t - duration) <= 5 for t in intervals
             ) * 10 < 9 * len(intervals):
                 raise ValueError("无法确认分片帧间隔")
-    return Edge(ordered[0], ordered[-1], duration, stream, decode[0], decode[-1])
+    return Edge(
+        ordered[0],
+        ordered[-1],
+        duration,
+        stream,
+        None if missing_prefix_dts else decode[0],
+        None if missing_prefix_dts else decode[-1],
+    )
 
 
 def edges(path: Path) -> dict[str, Edge]:
@@ -91,9 +110,11 @@ def edges(path: Path) -> dict[str, Edge]:
     probe = json.loads(raw.stdout)
     packets = probe["packets"]
     streams = [s for s in probe["streams"] if s["codec_name"] == "h264"]
-    if path.suffix == ".ts" and len(streams) == 1 and streams[0]["has_b_frames"] > 0:
+    if path.suffix in (".ts", ".mkv") and len(streams) == 1 and streams[0]["has_b_frames"] > 0:
         tracks["video"] = _reordered_video(
-            [p for p in packets if p["codec_type"] == "video"], streams[0]["index"]
+            [p for p in packets if p["codec_type"] == "video"],
+            streams[0]["index"],
+            allow_missing_prefix_dts=path.suffix == ".mkv",
         )
         packets = [p for p in packets if p["codec_type"] != "video"]
     for packet in packets:

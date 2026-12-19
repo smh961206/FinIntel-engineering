@@ -370,6 +370,101 @@ def test_ts_b_frame_display_cadence_tolerance(
     assert aligned(previous, current, 312124, 312129) is True
 
 
+def test_mkv_b_frame_edges_allow_only_missing_prefix_dts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import subprocess
+    from typing import Any
+
+    from finintel.recording.packet_edges import edges
+
+    path = tmp_path / "video-000005.mkv"
+    path.write_bytes(b"fixture")
+    video: list[dict[str, Any]] = [
+        {"pts_time": "0.000", "duration_time": "0.059", "flags": "K__"},
+        {"pts_time": "0.200", "duration_time": "0.059", "flags": "___"},
+        {"pts_time": "0.100", "dts_time": "0.000", "duration_time": "0.059", "flags": "___"},
+        {"pts_time": "0.059", "dts_time": "0.059", "duration_time": "0.059", "flags": "___"},
+        {"pts_time": "0.159", "dts_time": "0.100", "duration_time": "0.059", "flags": "___"},
+        {"pts_time": "0.220", "dts_time": "0.159", "duration_time": "0.059", "flags": "___"},
+    ]
+
+    def probe(*args: object, **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        packets = [{"codec_type": "video", "stream_index": 0, **packet} for packet in video]
+        packets.append(
+            {
+                "codec_type": "audio",
+                "stream_index": 1,
+                "pts_time": "0.000",
+                "duration_time": "0.042",
+                "flags": "K__",
+            }
+        )
+        body = {
+            "packets": packets,
+            "streams": [{"index": 0, "codec_name": "h264", "has_b_frames": 2}],
+        }
+        return subprocess.CompletedProcess([], 0, json.dumps(body).encode(), b"")
+
+    monkeypatch.setattr(subprocess, "run", probe)
+    edge = edges(path)["video"]
+    assert edge.first == 0
+    assert edge.last == 220
+    assert edge.duration == 59
+    assert edge.first_dts is None
+    assert edge.last_dts is None
+
+    for change in (
+        {"dts_time": None},
+        {"dts_time": "0.050"},
+    ):
+        original = video[4].copy()
+        if change["dts_time"] is None:
+            video[4].pop("dts_time")
+        else:
+            video[4]["dts_time"] = change["dts_time"]
+        with pytest.raises(ValueError, match="视频包顺序不可信"):
+            edges(path)
+        video[4] = original
+
+
+def test_mkv_b_frame_alignment_uses_reordered_display_and_audio_tracks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from decimal import Decimal
+
+    from finintel.recording import packet_edges
+    from finintel.recording.packet_edges import Edge, aligned
+
+    previous = tmp_path / "video-000004.mkv"
+    current = tmp_path / "video-000005.mkv"
+    for path in (previous, current):
+        path.write_bytes(b"fixture")
+    data = {
+        previous: {
+            "video": Edge(
+                Decimal("240685"),
+                Decimal("301789"),
+                Decimal("59"),
+                0,
+            ),
+            "audio": Edge(Decimal("301680"), Decimal("301451"), Decimal("42.667"), 1),
+        },
+        current: {
+            "video": Edge(
+                Decimal("301845"),
+                Decimal("335945"),
+                Decimal("59"),
+                0,
+            ),
+            "audio": Edge(Decimal("301494"), Decimal("335932"), Decimal("42.667"), 1),
+        },
+    }
+    monkeypatch.setattr(packet_edges, "edges", data.__getitem__)
+    assert aligned(previous, current, 301845, 301848) is True
+
+
 def test_reviewed_ts_prefix_only_resumes_authorized_interruption(tmp_path: Path) -> None:
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4
