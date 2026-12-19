@@ -19,6 +19,7 @@ from finintel.auth.douyin_direct import (
     WEB_USER_AGENT,
     DirectFallback,
     DouyinDirect,
+    _cookie_header,
 )
 from finintel.auth.gateway import DIRECT_CHALLENGE_HEADER, DIRECT_STATUS_HEADER, Request
 from finintel.auth.poll_errors import Limited, PollTemporary
@@ -130,6 +131,52 @@ def test_web_enter_request_uses_signed_fixed_query_and_only_douyin_cookie() -> N
     asyncio.run(check())
 
 
+def test_cookie_header_skips_unusable_entries_but_requires_valid_session() -> None:
+    state = json.dumps(
+        {
+            "cookies": [
+                {"name": "", "value": "unrelated", "domain": ".douyin.com", "path": "/"},
+                {
+                    "name": "sessionid",
+                    "value": "session-fixture",
+                    "domain": ".douyin.com",
+                    "path": "/",
+                },
+                {
+                    "name": "broken",
+                    "value": "not;safe",
+                    "domain": ".douyin.com",
+                    "path": "/",
+                },
+                {"name": "msToken", "value": "ms-fixture", "domain": ".douyin.com", "path": "/"},
+            ],
+            "origins": [],
+        }
+    ).encode()
+    header, ms_token = _cookie_header(state)
+    assert header == "sessionid=session-fixture; msToken=ms-fixture"
+    assert ms_token == "ms-fixture"
+    assert "unrelated" not in header
+    assert "not;safe" not in header
+
+    no_session = json.dumps(
+        {
+            "cookies": [
+                {"name": "", "value": "unrelated", "domain": ".douyin.com", "path": "/"},
+                {
+                    "name": "msToken",
+                    "value": "ms-fixture",
+                    "domain": ".douyin.com",
+                    "path": "/",
+                },
+            ],
+            "origins": [],
+        }
+    ).encode()
+    with pytest.raises(DirectFallback, match=r"^state$"):
+        _cookie_header(no_session)
+
+
 def test_status_and_reflow_use_their_official_hosts_and_user_agents() -> None:
     async def check() -> None:
         seen: list[tuple[str, str]] = []
@@ -157,9 +204,7 @@ def test_status_and_reflow_use_their_official_hosts_and_user_agents() -> None:
         assert (await direct.reflow("55", "sec-fixture", STATE))["status_code"] == 0
         assert [agent for _, agent in seen] == [WEB_USER_AGENT, APP_USER_AGENT]
         assert seen[0][0] == "user_ids=123&aid=6383&distribution_scenes=254&channel=test"
-        assert seen[1][0] == (
-            "room_id=55&sec_user_id=sec-fixture&live_id=1&type_id=0&app_id=1128"
-        )
+        assert seen[1][0] == ("room_id=55&sec_user_id=sec-fixture&live_id=1&type_id=0&app_id=1128")
 
     asyncio.run(check())
 

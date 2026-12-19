@@ -123,6 +123,7 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
         "network",
         "not_found",
         "redirect",
+        "douyin_redirect_next",
         "denied",
         "limit",
         "orphan",
@@ -200,7 +201,10 @@ async def verify(
                     writer.write(b"404\n")
                 elif fault == "backup" and relay.await_count == 2:
                     writer.write(b"503\n")
-                elif fault in ("review", "douyin_redirect_review") and relay.await_count == 1:
+                elif (
+                    fault in ("review", "douyin_redirect_review", "douyin_redirect_next")
+                    and relay.await_count == 1
+                ):
                     writer.write(b"302\n")
                 elif fault in ("redirect", "denied"):
                     writer.write(b"302\n" if fault == "redirect" else b"403\n")
@@ -422,8 +426,8 @@ async def verify(
                         else:
                             await recorder(account, lease, session_id)
                         await recorder(account, lease, session_id)
-                        if fault in ("cdn", "backup"):
-                            expected_attempts = 2 if fault == "cdn" else 3
+                        if fault in ("cdn", "backup", "douyin_redirect_next"):
+                            expected_attempts = 3 if fault == "backup" else 2
                             assert read.await_count == 1
                             assert backup.await_count == int(fault == "backup")
                             assert relay.await_count == expected_attempts
@@ -438,7 +442,11 @@ async def verify(
                                 assert sealed.state == "STOPPED"
                                 assert sealed.process_info["media_attempts"] == expected_attempts
                                 assert sealed.process_info["media_source"] == (
-                                    "PLAY_URL" if fault == "backup" else "PLAY_INFO"
+                                    "DOUYIN"
+                                    if platform == "douyin"
+                                    else "PLAY_URL"
+                                    if fault == "backup"
+                                    else "PLAY_INFO"
                                 )
                                 assert "fixture=" not in str(sealed.process_info)
                                 assert "media_failure" not in sealed.process_info
@@ -447,7 +455,10 @@ async def verify(
                                 )
                             return
                         backup.assert_not_awaited()
-                        assert relay.await_count == (0 if fault.startswith("enter") else 1)
+                        doubled_douyin_redirect = douyin and fault == "redirect"
+                        assert relay.await_count == (
+                            0 if fault.startswith("enter") else 2 if doubled_douyin_redirect else 1
+                        )
                         for _ in range(
                             5
                             if fault
@@ -583,7 +594,9 @@ async def verify(
                                         }.get(fault, "ENTER_NOT_SENT")
                                         assert "different" not in str(failed.process_info)
                             else:
-                                assert relay.await_count == expected
+                                assert relay.await_count == (
+                                    2 if doubled_douyin_redirect else expected
+                                )
                             assert len(history) == (5 if fault == "review" else expected)
                             assert [r.process_info["reconnect_attempt"] for r in history] == (
                                 [0, 1, 2, 3, 0] if fault == "review" else list(range(expected))
@@ -620,6 +633,8 @@ async def verify(
                                 assert (
                                     history[0].process_info["media_failure"] == "REDIRECT_REJECTED"
                                 )
+                                if douyin:
+                                    assert history[0].process_info["media_attempts"] == 2
                             elif fault == "denied":
                                 assert history[0].state == "PERMISSION_REVIEW"
                             elif fault in (

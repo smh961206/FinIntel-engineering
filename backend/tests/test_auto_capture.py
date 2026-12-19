@@ -16,7 +16,7 @@ from finintel.collection.rooms import Observation
 from finintel.config.loader import ConfigLoadError, load_effective_settings
 from finintel.config.models import Role
 from finintel.db.models import PlatformAccount
-from finintel.recording.douyin import douyin_flv
+from finintel.recording.douyin import douyin_flv, douyin_flvs
 from finintel.recording.preflight import PreflightBlocked
 from test_config import CONFIG_DIR, environment
 
@@ -733,6 +733,7 @@ def test_douyin_rotates_only_verified_candidates() -> None:
         first,
         second,
     ]
+    assert douyin_flvs(payload, "fixture", "789", "123", attempt=1) == [second, first]
 
 
 def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:

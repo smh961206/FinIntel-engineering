@@ -33,14 +33,14 @@ APP_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0"
 )
-STATUS_ENDPOINT = (
-    "https://live.douyin.com/webcast/distribution/check_user_live_status/"
-)
+STATUS_ENDPOINT = "https://live.douyin.com/webcast/distribution/check_user_live_status/"
 ENTER_ENDPOINT = "https://live.douyin.com/webcast/room/web/enter/"
 REFLOW_ENDPOINT = "https://webcast.amemv.com/webcast/room/reflow/info/"
 REFERER = "https://live.douyin.com/"
 
-_COOKIE_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+# Cookie 名使用 RFC 6265 引用的 HTTP token 字符；值必须是可直接放进请求头的
+# 可打印 ASCII，且不能包含分隔 Cookie 的分号。
+_COOKIE_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}")
 _SIGNATURE = re.compile(r"[A-Za-z0-9+/=_~-]{64,2048}")
 
 
@@ -84,21 +84,27 @@ def _cookie_header(state: bytes) -> tuple[str, str]:
         raise DirectFallback("state")
     parts: list[str] = []
     ms_token = ""
+    session = False
     for cookie in cookies:
         if not isinstance(cookie, dict):
-            raise DirectFallback("state")
+            continue
         name, value = cookie.get("name"), cookie.get("value")
-        if (
-            not isinstance(name, str)
-            or not isinstance(value, str)
-            or _COOKIE_NAME.fullmatch(name) is None
-            or any(ord(c) <= 32 or ord(c) >= 127 or c == ";" for c in value)
+        if not isinstance(name, str) or _COOKIE_NAME.fullmatch(name) is None:
+            # 浏览器状态里偶尔会混入空名称 Cookie。它不能形成合法请求头字段，
+            # 跳过该条即可；无关 Cookie 不应让整份有效授权退化为未知状态。
+            continue
+        if not isinstance(value, str) or any(
+            ord(c) <= 32 or ord(c) >= 127 or c == ";" for c in value
         ):
-            raise DirectFallback("state")
+            continue
         parts.append(f"{name}={value}")
+        if name == "sessionid" and value:
+            session = True
         if name == "msToken":
             ms_token = value
-    if not parts:
+    # 其余 Cookie 只是随行补充。缺少可安全发送的登录 Cookie 时不能把残缺请求
+    # 当作有效直连，仍应回退原授权页面。
+    if not parts or not session:
         raise DirectFallback("state")
     return "; ".join(parts), ms_token
 
@@ -165,9 +171,7 @@ class DouyinDirect:
         if status == 429:
             raise Limited(reply.get("retry-after"))
         if status in (408, 500, 502, 503, 504):
-            raise PollTemporary(
-                "NETWORK_INTERRUPTED" if status == 408 else "SERVER_ERROR"
-            )
+            raise PollTemporary("NETWORK_INTERRUPTED" if status == 408 else "SERVER_ERROR")
         if reply.get(DIRECT_CHALLENGE_HEADER) == "1":
             raise DirectFallback("challenge")
         if status in (401, 403):

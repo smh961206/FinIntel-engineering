@@ -4458,6 +4458,15 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    direct_cookie_candidate_107:
+      status: in_progress
+      scope: ADR-107，修复抖音直连因单个空名称 Cookie 触发 reason=state 的序列化问题，并让自动录制在同一运行内轮换同次授权响应的全部已核验 AVC FLV 候选；受信跳转仅安全规范化单个 DNS 根点并细化脱敏诊断，不放宽域名、路径、端口或证书门禁。
+      decision: docs/adr/ADR-107.md
+      evidence: [docs/adr/ADR-107.md, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/auth/bili_media.py, backend/src/finintel/recording/douyin.py, backend/src/finintel/recording/bili_trial.py, backend/tests/test_douyin_direct.py, backend/tests/test_auto_capture.py, backend/tests/test_bili_trial.py, backend/tests/integration/test_auto_record.py]
+      review: 真实申明辉抖音场次中，正常授权状态含 61 个 Cookie，其中 1 个空名称无关 Cookie使 status/reflow/enter 全部回退 reason=state；回退路径随后进入媒体请求并在出口以 REDIRECT_REJECTED / HOST_LABEL 结束。未输出任何 Cookie 名称、值、域名或密钥。
+      checks: backend/.venv/bin/pytest -q backend/tests --ignore=backend/tests/integration 通过 737 项；bash scripts/test_m1_pipeline.sh 临时 PG17 集成通过 124 项，其中包括抖音首候选 302 被拒后同运行使用第二已核验候选成功录制，以及所有候选失败仍按 REDIRECT_REJECTED 停止；定向 Ruff、格式及 mypy 通过。
+      next: 提交后在保护门禁通过时只更新媒体出口与 Collector，下一场自然抖音直播只读验证直连不再回退 state、遇到单候选 HOST_LABEL 时能够切换候选并持续录制。
+      rollback: 无数据库或公开 API 变更；空闲时恢复当前 direct102-Vz2LL9 的 auth-egress-src 与 collector-src 并仅重建对应服务，保留授权状态、原始媒体、运行和缺口。
     unlimited_live_reconnect:
       status: mock_only
       scope: >-

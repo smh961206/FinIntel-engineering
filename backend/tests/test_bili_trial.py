@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from finintel.auth.bili_media import media_host, relay
+from finintel.auth.bili_media import RedirectRejected, _redirect, media_host, relay
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import SessionBlocked
 from finintel.config.models import RuntimeConfig
@@ -40,6 +40,31 @@ def test_mixed_addresses() -> None:
             )
         )
     connect.assert_not_called()
+
+
+def test_trusted_redirect_normalizes_dns_root_dot_and_classifies_rejects() -> None:
+    import h11
+
+    root_dot = h11.Response(
+        status_code=302,
+        headers=[(b"location", b"https://video.edge.example./live/a.flv?k=1")],
+    )
+    assert (
+        _redirect(root_dot, "pull-flv-f5.douyincdn.com", "douyin", trusted_cdn=True)
+        == "https://video.edge.example/live/a.flv?k=1"
+    )
+
+    cases = {
+        b"https://bad_host.edge.example/live/a.flv?k=1": "HOST_LABEL_CHARACTER",
+        b"https://-bad.edge.example/live/a.flv?k=1": "HOST_LABEL_HYPHEN_EDGE",
+        b"https://a..edge.example/live/a.flv?k=1": "HOST_LABEL_EMPTY",
+        b"https://edge.example:8443/live/a.flv?k=1": "PORT",
+        b"https://edge.123/live/a.flv?k=1": "HOST_LABEL_SUFFIX",
+    }
+    for location, reason in cases.items():
+        response = h11.Response(status_code=302, headers=[(b"location", location)])
+        with pytest.raises(RedirectRejected, match=f"^{reason}$"):
+            _redirect(response, "pull-flv-f5.douyincdn.com", "douyin", trusted_cdn=True)
 
 
 def test_encrypted_tag() -> None:

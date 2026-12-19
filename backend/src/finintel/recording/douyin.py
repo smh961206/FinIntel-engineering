@@ -111,7 +111,7 @@ def _urls(stream: dict[str, object]) -> Iterator[tuple[object, bool]]:
     yield from _sdk_urls(stream)
 
 
-def douyin_flv(
+def douyin_flvs(
     payload: dict[str, object],
     sec_uid: str,
     provider_room_id: str,
@@ -119,7 +119,8 @@ def douyin_flv(
     *,
     attempt: int = 0,
     automatic: bool = False,
-) -> str:
+) -> list[str]:
+    """返回当前授权响应内全部通过安全核验的 AVC 候选，并按重连次数轮换起点。"""
     data = payload.get("data")
     if not _success(payload, "status_code") or not isinstance(data, dict):
         raise PreflightBlocked("ROOM_UNAVAILABLE")
@@ -169,4 +170,25 @@ def douyin_flv(
                 "抖音 FLV 主机拒绝 reason=%s", ",".join(sorted(rejected_hosts))
             )
         raise PreflightBlocked("FLV_UNAVAILABLE")
-    return candidates[attempt % len(candidates)]
+    offset = attempt % len(candidates)
+    return [*candidates[offset:], *candidates[:offset]]
+
+
+def douyin_flv(
+    payload: dict[str, object],
+    sec_uid: str,
+    provider_room_id: str,
+    web_rid: str,
+    *,
+    attempt: int = 0,
+    automatic: bool = False,
+) -> str:
+    """返回本次运行的首选 FLV 候选；兼容现有调用与诊断。"""
+    return douyin_flvs(
+        payload,
+        sec_uid,
+        provider_room_id,
+        web_rid,
+        attempt=attempt,
+        automatic=automatic,
+    )[0]

@@ -169,7 +169,7 @@ def _authority_reason(authority: str, platform: Platform, trusted_cdn: bool) -> 
     if ":" in authority:
         return "PORT"
     if trusted_cdn:
-        return "HOST_LABEL"
+        return _trusted_host_reason(authority)
     if platform == "bilibili":
         if not authority.endswith(".bilivideo.com"):
             return "OUTSIDE_DOMAIN"
@@ -179,6 +179,26 @@ def _authority_reason(authority: str, platform: Platform, trusted_cdn: bool) -> 
     if not authority.endswith((".douyincdn.com", ".douyinliving.com")):
         return "OUTSIDE_DOMAIN"
     return "SUBDOMAIN_DEPTH" if authority.count(".") != 2 else "HOST_LABEL"
+
+
+def _trusted_host_reason(authority: str) -> str:
+    """把受信跳转的主机拒绝细分为固定类别，不保留任何原始标签。"""
+    if len(authority) > 253:
+        return "HOST_LABEL_LENGTH"
+    labels = authority.split(".")
+    if any(not label for label in labels):
+        return "HOST_LABEL_EMPTY"
+    if any(len(label) > 63 for label in labels):
+        return "HOST_LABEL_LENGTH"
+    if any(label.startswith("-") or label.endswith("-") for label in labels):
+        return "HOST_LABEL_HYPHEN_EDGE"
+    if any(not re.fullmatch(r"[A-Za-z0-9-]+", label) for label in labels):
+        return "HOST_LABEL_CHARACTER"
+    if len(labels) < 2:
+        return "SUBDOMAIN_DEPTH"
+    if len(labels[-1]) < 2 or not labels[-1].isalpha():
+        return "HOST_LABEL_SUFFIX"
+    return "HOST_LABEL"
 
 
 def _redirect(
@@ -216,6 +236,10 @@ def _redirect(
     authority = parts.netloc
     if platform == "bilibili" or trusted_cdn:
         authority = authority.lower().removesuffix(":443")
+        if trusted_cdn and authority.endswith("."):
+            # DNS 根点不改变目标身份；去掉后再用于证书 SNI、Host 头和逐跳解析。
+            # 连续根点或空标签仍会被后续主机校验拒绝。
+            authority = authority[:-1]
         target = f"https://{authority}{parts.path}?{parts.query}"
     if not parts.query:
         raise RedirectRejected("QUERY")

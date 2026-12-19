@@ -33,7 +33,7 @@ from finintel.db.session import Database
 
 from .bili import BiliBinding, BiliPoll
 from .bili_sources import PlayReader, bili_routes
-from .douyin import douyin_flv
+from .douyin import douyin_flvs
 from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .reconcile import recover_real_prefix
@@ -330,7 +330,7 @@ class BiliTrial:
                         await asyncio.gather(request, return_exceptions=True)
                 await guard()
                 try:
-                    url = douyin_flv(
+                    urls = douyin_flvs(
                         payload,
                         a.external_uid,
                         self.provider_room_id,
@@ -342,7 +342,10 @@ class BiliTrial:
                     # 解析器仅抛出固定分类。身份、权限和格式错误均不进入临时故障白名单。
                     await store.update(ticket, {"douyin_enter_failure": str(exc)})
                     raise
-                yield "DOUYIN", url
+                # 每个地址都来自当前官方授权响应并通过同一主机/编码/期限校验。
+                # 单条线路在出口跳转处被拒时，可以尝试下一候选，但绝不复用被拒地址。
+                for url in urls:
+                    yield "DOUYIN", url
                 return
             payload = await fetch(self.read)
 
@@ -392,6 +395,11 @@ class BiliTrial:
                             raise Limited()
                         if status == MEDIA_REDIRECT_REJECTED:
                             failure = "REDIRECT_REJECTED"
+                            writer.close()
+                            await writer.wait_closed()
+                            writer = None
+                            if self.platform == "douyin" and self.auto_identity is not None:
+                                continue
                             break
                         if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
                             failure = "NETWORK" if status == MEDIA_TEMPORARY else "NOT_FOUND"
