@@ -2723,6 +2723,31 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
     status: passed
+    retired_monitor_cleanup:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户发现直播监控界面没有财经导师大将之风与 UID:519049565，却在前次部署门禁出现。
+        根因为归档账号只写 archived_at/live_enabled，没有删除仅表示当前状态的 monitor_cursors；
+        界面和轮询均过滤归档/停用账号，故不再显示或刷新，旧行仍永久保留最后状态。
+        归档或解绑账号时改为在同一事务删除该账号的 live 游标。
+      evidence:
+        - backend/src/finintel/collection/accounts.py
+        - backend/src/finintel/collection/creator_api.py
+        - backend/alembic/versions/m102_0002_prune_retired_monitors.py
+        - backend/tests/test_monitor_archive_cleanup.py
+        - data/releases/monitorcleanup-1bbee66/monitor-cursors-before.jsonl
+      checks: >-
+        定向测试 47 项及运行时契约 5 项通过，Ruff、格式与 mypy 通过。
+        正式库迁移前备份 10 条待删游标；Alembic 从 m102_0001 升级至 m102_0002 后，
+        停用或归档账号的 live 游标为 0，剩余 2 条均为未归档、启用直播监控的账号，
+        对应奇点财情（B 站，OFFLINE）与申明辉（抖音，OFFLINE）。
+      deployment: >-
+        发布目录 monitorcleanup-1bbee66。数据库先备份再执行 m102_0002；恢复标记同步到 m102_0002。
+        只重建 API 加载归档清理代码和迁移版本检查，API 健康并返回 schema ok:m102_0002；
+        Collector、Web、DB、Worker、Scheduler、授权出口未重启且健康。旧恢复标记更新后 API 健康。
+      rollback: >-
+        备份为 monitor-cursors-before.jsonl，但归档账号游标不应恢复为当前监控；回退代码保留已清理数据。
+        数据迁移只删除已停止轮询的瞬时状态，降级不重建。
     creator_account_padding:
       status: mock_only
       scope: 2026-12-19 修正博主管理平台账号行左右 12px 内边距，表头及未绑定行同步对齐。
@@ -4927,9 +4952,10 @@ tasks:
         仅在合成媒体和沙箱 Chrome 验证，未在系统原生画中画浮窗人工长时间观察，
         未验证真实平台长场次、直播自然结束切换或移动真机。站内人工定位仍会重建媒体源。
       deployment: >-
-        2026-12-19T10:02:37Z 首次门禁因李大霄（抖音）在途直播及财经导师大将之风、
-        UID:519049565（B 站）监控而阻止，未更新服务。10:31:39Z 复查仍有李大霄的
-        LIVE/ACTIVE 会话与 LIVE 监控及两路 B 站 LIVE/UNKNOWN 监控，均不满足豁免；
+        2026-12-19T10:02:37Z 首次门禁因李大霄（抖音）在途直播及两条查询到的 B 站监控而阻止，
+        未更新服务。后续确认财经导师大将之风、UID:519049565 的 B 站游标属于已归档账号，
+        界面不显示且轮询已停止，是 M1-01 已修复的残留状态，不属于仍在监控的对象。
+        10:31:39Z 复查仍有李大霄的 LIVE/ACTIVE 会话与 LIVE 监控，不满足豁免；
         用户随后明确要求重新部署，授权本次更新。发布目录 pip-continuous-ed67caf：
         API 从原快照复制后仅覆盖提交 ed67caf 的 playback.py 与 live_hls.py，容器内哈希与工作树一致；
         只重建 API，新 ID 3d3c4163e8a0，健康。Collector、DB、Worker、Scheduler、Web、授权出口的
