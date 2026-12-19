@@ -2382,6 +2382,40 @@ tasks:
         无数据库或后端迁移。恢复本任务前的原始外观时，将 data/releases/media-empty-54a08f6/before-task-index.html
         原子替换回 apps/web/dist/index.html，并从 before-task-dist 恢复被同名新资源覆盖的旧文件；若只需回退
         等高修正，可使用 previous-index.html 与 previous-dist。静态目录中新旧带哈希资源均保留，Web 容器无需重启。
+    live_playback_muted_choice:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户确认修复直播播放器反复自动静音。新增浏览器级三态静音偏好：未选择、用户静音、
+        用户未静音；只有主动点击音量、按 M 或调整音量滑块才写入偏好，直播默认静音不写入用户选择。
+        手动取消静音后，直播源首次出现、录制重连产生新 run_id 或页面重新挂载均不再覆盖；浏览器拒绝
+        有声自动播放时保持未静音状态并提示点击播放。
+      evidence:
+        - apps/web/src/pages/live/preferences.ts
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - docs/design/ui-ux.md
+        - data/releases/muted-choice-f7caefc/published-dist
+        - data/releases/muted-choice-f7caefc/inspect-before.txt
+        - data/releases/muted-choice-f7caefc/inspect-after.txt
+      checks: >-
+        提交 f7caefc。LiveWorkbench 定向 Vitest 70 项通过，新增覆盖默认静音不持久化、取消静音跨
+        run_id 切换与重新挂载、稍后出现直播窗口的默认静音、用户主动静音持久化、音量滑块 0／正数、
+        浏览器 NotAllowedError 不改静音状态。Web 全量 Vitest 19 文件 269 项通过，pnpm typecheck、lint、
+        format:check、api:check、build 均退出 0；离线 Chrome 既有 Web 优化回归通过，仅保留既有大包提示。
+      deployment: >-
+        发布目录 data/releases/muted-choice-f7caefc。仅同步带哈希静态资源并原子替换 index.html，未重建或
+        重启任何容器。本机 127.0.0.1:8080 与局域网 192.168.3.14:8080 入口均为最终 index.html
+        （SHA-256 02965df16de08889920676b9347b0e3772a59e33a62c9e09aba53671610efd22），29 个新资源和
+        82 个保留的上一版资源逐字节校验通过。七个常驻容器 ID、启动时间、重启次数和健康状态保持一致，
+        API health 返回 ok；已登录 Chrome 重载加载主入口 index-BKYkpMKe.js，控制台错误为 0。
+      limits: >-
+        本次只改静态 Web 前端，无 API、数据库、采集器或媒体变更。跨 run_id 的保留行为由组件重渲染和
+        重新挂载测试验证，未等待真实录制自动重连制造一次新的运行；自动播放拒绝使用 NotAllowedError
+        模拟，真实 Chrome 硬刷新后仍可能按浏览器策略要求用户点击一次播放。
+      rollback: >-
+        无数据库或后端迁移。恢复本次修改前的前端时，将 data/releases/muted-choice-f7caefc/previous-index.html
+        原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件；其余带哈希旧资源仍保留。
+        回退源码提交 f7caefc 即可恢复原静音逻辑，Web 容器无需重启。
   M0-06:
     status: passed
     evidence:
