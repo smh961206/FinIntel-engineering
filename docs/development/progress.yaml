@@ -4530,16 +4530,18 @@ tasks:
       deployment: 提交 488fc2b，发布 data/releases/reflow113-oz6y98/collector-src。自然下播且门禁确认无在录运行、有效租约或活动监控后只重建 Collector，实例 3d3d33f29ed4→a7a2954b04ed；其他六个常驻业务实例未变，七个服务健康，/healthz 为 ok，无数据库迁移。
       gate: 最终仅有申明辉抖音 web_rid=15600057606、场次 9f12ce47-74aa-4f72-afce-9d29ecbfb96d 的 SUSPECT_END/OFFLINE 豁免会话；无活动录制运行、有效租约或 LIVE/UNKNOWN 监控。
       next: 已部署；下一场自然抖音直播核对首次真实媒体时间、reflow 成功时是否跳过 enter、明确未就绪时是否回退 enter，以及自然下播后的最终归档。
-      limitation: 同一旧场次第 4 轮在部署前于 20:54:24 以 SpoolTimelineError 结束，登记 6 片 362123 毫秒；原始末片 video-000006.mkv 约 22.4 秒仍保留但未登记，属于独立残余恢复问题，不由 ADR-113 宣称修复。
+      limitation: 同一旧场次第 4 轮在部署前于 20:54:24 以 SpoolTimelineError 结束；其完整末片已由 ADR-114 恢复为第 7 片，最终 7 片 384570 毫秒，开头的 93 秒仍无法从本地恢复。
       rollback: 无数据库或公开 API 变更；空闲时恢复上一版 Collector 源码即可，保留凭证、原始媒体、运行和固定诊断分类。
     complete_tail_recovery_114:
-      status: in_progress
+      status: passed
       scope: ADR-114，真实连续录制因 SpoolTimelineError 中断后，只追加原始 CSV 已关闭且完整 MKV 通过摘要、包时间、相邻边界和双轨解码门禁的末片；不修改源 TS、原视频或最终封存摘要，不把失败运行伪装为自然成功。
       decision: docs/adr/ADR-114.md
       evidence: [docs/adr/ADR-114.md, docs/development/M1-02/complete-tail.md, backend/src/finintel/recording/reconcile.py, backend/src/finintel/recording/tail.py, backend/tests/test_recording_prefix.py]
       incident: 运行 147e7d89-5625-4e7b-86f6-be1125b7bd42 滚动提交 6 片至 362123 毫秒，完整 video-000006.mkv 为 362123～384570 毫秒且 FFmpeg 双轨完整解码；源 TS 最后一小片包数不足，继续保留为不可核验源证据。
-      checks: 取流前后缀单测文件 45 项通过；后端非集成全量 757 项通过；真实末片只读核验返回 7 片并完整双轨解码；Ruff、全量格式、reconcile 与 tail 的 mypy、差异检查通过。
-      next: 发布到空闲 Collector，对旧运行执行同一恢复函数，再核对媒体 Blob/Artifact/Segment、播放索引、恢复审计和只读归档验收。
+      checks: 取流前后缀与归档定向 72 项通过；后端非集成全量 757 项通过；真实末片只读核验返回 7 片并完整双轨解码；Ruff、全量格式、mypy、差异检查及最终真实场次只读归档退出 0。
+      result: 运行由 6 片 362123 毫秒恢复为 7 片 384570 毫秒；播放索引连续到 384570；保留原 INTERRUPTED 与原下播事件 362123，追加更正事件 384570 和 recording.video_tail_recovery 审计。
+      deployment: 提交 096a1a0、d84cd3d，发布 data/releases/completetail114b-1enTm1/collector-src。门禁四项均为 0 后只重建 Collector，最终实例 520036a1f7ea 健康；其他六个常驻业务实例未变，七个服务健康。
+      next: 专项关闭；下一场自然抖音直播继续验证 ADR-113 的首次媒体时间以及自然结束完整封存。
       rollback: 无数据库迁移；回退代码保留已核验追加媒体与审计，原始 CSV、TS、MKV 和失败运行事实不回写。
     retry_count_wording:
       status: passed
