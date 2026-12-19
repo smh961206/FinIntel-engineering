@@ -22,7 +22,7 @@ import { gapDuration, gapLabel, offset as clock, type PlaybackView } from "./pla
 import { cn } from "../../lib/utils";
 import { ReadFailure } from "../../components/ReadFailure";
 
-import { recall, remember } from "./preferences";
+import { recall, recallMutedChoice, remember, rememberMutedChoice } from "./preferences";
 
 type Span = ApiSchemas["PlaybackSpan"];
 const rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -85,7 +85,8 @@ export function Playback({
   });
   const [position, setPosition] = useState(seek.ms);
   const [playing, setPlaying] = useState(false);
-  const [muted, setMuted] = useState(!!live && start === null);
+  const [mutedChoice, setMutedChoice] = useState<boolean | null>(() => recallMutedChoice());
+  const [muted, setMuted] = useState(() => mutedChoice ?? (!!live && start === null));
   const [volume, setVolume] = useState(() => Math.max(0, Math.min(1, recall("volume", 1))));
   const [rate, setRate] = useState(() => recall("rate", 1, rates));
   const [buffering, setBuffering] = useState(false);
@@ -122,6 +123,16 @@ export function Playback({
         span.start_ms <= ms &&
         ms < span.end_ms,
     );
+  function chooseMuted(next: boolean) {
+    setMuted(next);
+    if (mutedChoice !== next) {
+      setMutedChoice(next);
+      rememberMutedChoice(next);
+    }
+  }
+  function toggleMuted() {
+    chooseMuted(!muted);
+  }
   // HLS 退场后用最后播放的会话时间落到归档，避免退回首片或之前的拖动起点。
   const [run, setRun] = useState(live?.run_id);
   if (run !== live?.run_id) {
@@ -141,7 +152,8 @@ export function Playback({
       setBuffering(false);
       setPlaying(false);
     } else if (live && seek.follow) {
-      setMuted(true);
+      // 默认静音只用于尚未选择过的用户；手动取消静音后重连不覆盖。
+      if (mutedChoice !== false) setMuted(true);
       setFinished(false);
       setError("");
       setPlaying(false);
@@ -243,6 +255,7 @@ export function Playback({
   }
   function playVideo(video: HTMLVideoElement) {
     void Promise.resolve(video.play()).catch((error: unknown) => {
+      const blocked = !muted && error instanceof DOMException && error.name === "NotAllowedError";
       if (
         video.isConnected &&
         !video.hidden &&
@@ -252,7 +265,7 @@ export function Playback({
         setPendingSeek(null);
         setBuffering(false);
         setReloading(false);
-        setHint("请点击播放继续。");
+        setHint(blocked ? "浏览器阻止了有声自动播放，请点击播放继续。" : "请点击播放继续。");
       }
     });
   }
@@ -342,7 +355,7 @@ export function Playback({
       jump(cursor + (key === "arrowright" ? 5000 : -5000));
     else if (!e.repeat && key === " " && playable) toggle();
     else if (!e.repeat && key === "f") expand();
-    else if (!e.repeat && key === "m") setMuted((v) => !v);
+    else if (!e.repeat && key === "m") toggleMuted();
     else return;
     e.preventDefault();
     wake();
@@ -730,7 +743,7 @@ export function Playback({
                   className={iconButton}
                   title="静音 / 取消静音（M）"
                   aria-label={muted ? "取消静音" : "静音"}
-                  onClick={() => setMuted(!muted)}
+                  onClick={toggleMuted}
                 >
                   {muted ? <VolumeX /> : <Volume2 />}
                 </button>
@@ -744,7 +757,7 @@ export function Playback({
                   value={muted ? 0 : volume}
                   onChange={(event) => {
                     const value = event.currentTarget.valueAsNumber;
-                    setMuted(value === 0);
+                    chooseMuted(value === 0);
                     if (value > 0) {
                       setVolume(value);
                       remember("volume", value);

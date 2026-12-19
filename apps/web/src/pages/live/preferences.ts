@@ -17,3 +17,13 @@ export function remember(key: string, value: number | null) {
     /* 存储不可用时仅保留本次设置。 */
   }
 }
+
+// 只有用户主动操作才写入；不存在表示尚未选择，由播放器按场景给默认值。
+export function recallMutedChoice(): boolean | null {
+  const value = recall("muted", -1, [0, 1]);
+  return value === -1 ? null : value === 1;
+}
+
+export function rememberMutedChoice(value: boolean) {
+  remember("muted", value ? 1 : 0);
+}

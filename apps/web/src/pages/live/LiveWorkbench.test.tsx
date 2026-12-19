@@ -60,6 +60,13 @@ const timeline: ApiSchemas["Timeline"] = {
   ],
   missing_ranges: [{ start_ms: 31250, end_ms: 61500, reason: "转写缺失" }],
 };
+function livePlayback(run_id: string): ApiSchemas["LivePlayback"] {
+  return {
+    session_id: session.id,
+    items: [],
+    live: { run_id, start_ms: 0, end_ms: 80_000 },
+  };
+}
 it("分片按时间排序，搜索字面量并点击主题返回文字锚点，缺口及媒体限制明确展示", async () => {
   const user = userEvent.setup();
   render(<LiveWorkbench session={session} segments={[last, first]} timeline={timeline} />);
@@ -1333,6 +1340,147 @@ it("播放器快捷键避开搜索框，记住本场有效位置、倍速与音�
   expect(rail()).toHaveValue("12350");
   expect(screen.getByLabelText("播放速度")).toHaveValue("1.5");
   expect(screen.getByLabelText("音量")).toHaveValue("0.45");
+});
+
+it("直播默认静音不写入用户选择，手动取消后跨重连和重新挂载仍保持未静音", () => {
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  try {
+    const page = (run_id: string) => (
+      <LiveWorkbench
+        session={session}
+        segments={[first]}
+        timeline={timeline}
+        playback={livePlayback(run_id)}
+      />
+    );
+    const view = render(page("run-a"));
+    expect(screen.getByLabelText("取消静音")).toBeVisible();
+    expect(screen.getByLabelText("录像播放器")).toHaveProperty("muted", true);
+    expect(window.localStorage.getItem("finintel.live.muted")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("取消静音"));
+    expect(screen.getByLabelText("静音")).toBeVisible();
+    expect(screen.getByLabelText("录像播放器")).toHaveProperty("muted", false);
+    expect(window.localStorage.getItem("finintel.live.muted")).toBe("0");
+
+    view.rerender(page("run-b"));
+    expect(screen.getByLabelText("静音")).toBeVisible();
+    expect(screen.getByLabelText("录像播放器")).toHaveProperty("muted", false);
+    expect(window.localStorage.getItem("finintel.live.muted")).toBe("0");
+
+    view.unmount();
+    render(page("run-c"));
+    expect(screen.getByLabelText("静音")).toBeVisible();
+    expect(screen.getByLabelText("录像播放器")).toHaveProperty("muted", false);
+  } finally {
+    support.mockRestore();
+  }
+});
+
+it("尚无用户选择时，稍后出现的直播窗口仍默认静音", () => {
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  try {
+    const archived: ApiSchemas["LivePlayback"] = {
+      session_id: session.id,
+      items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 40_000 }],
+    };
+    const page = (available: boolean) => (
+      <LiveWorkbench
+        session={session}
+        segments={[first]}
+        timeline={timeline}
+        playback={
+          available
+            ? {
+                ...archived,
+                live: { run_id: "run", start_ms: 40_000, end_ms: 80_000 },
+              }
+            : archived
+        }
+      />
+    );
+    const view = render(page(false));
+    expect(screen.getByLabelText("静音")).toBeVisible();
+    view.rerender(page(true));
+    expect(screen.getByLabelText("取消静音")).toBeVisible();
+    expect(screen.getByLabelText("录像播放器")).toHaveProperty("muted", true);
+    expect(window.localStorage.getItem("finintel.live.muted")).toBeNull();
+  } finally {
+    support.mockRestore();
+  }
+});
+
+it("用户主动静音会持久化，并覆盖历史回放的默认未静音", () => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 60_000 }],
+  };
+  const page = (
+    <LiveWorkbench
+      session={{ ...session, recording_state: "STOPPED", ended_at: session.detected_at }}
+      segments={[first]}
+      timeline={timeline}
+      playback={playback}
+    />
+  );
+  const view = render(page);
+  expect(screen.getByLabelText("静音")).toBeVisible();
+  fireEvent.click(screen.getByLabelText("静音"));
+  expect(screen.getByLabelText("取消静音")).toBeVisible();
+  expect(window.localStorage.getItem("finintel.live.muted")).toBe("1");
+
+  view.unmount();
+  render(page);
+  expect(screen.getByLabelText("取消静音")).toBeVisible();
+});
+
+it("音量滑块到零保存静音选择，调回正数保存未静音", () => {
+  render(
+    <LiveWorkbench
+      session={{ ...session, recording_state: "STOPPED", ended_at: session.detected_at }}
+      segments={[first]}
+      timeline={timeline}
+      playback={{
+        session_id: session.id,
+        items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 60_000 }],
+      }}
+    />,
+  );
+  const volume = screen.getByLabelText("音量");
+  fireEvent.change(volume, { target: { value: "0" } });
+  expect(screen.getByLabelText("取消静音")).toBeVisible();
+  expect(window.localStorage.getItem("finintel.live.muted")).toBe("1");
+
+  fireEvent.change(volume, { target: { value: "0.6" } });
+  expect(screen.getByLabelText("静音")).toBeVisible();
+  expect(window.localStorage.getItem("finintel.live.muted")).toBe("0");
+  expect(window.localStorage.getItem("finintel.live.volume")).toBe("0.6");
+});
+
+it("浏览器阻止有声自动播放时保持未静音并提示点击播放", async () => {
+  window.localStorage.setItem("finintel.live.muted", "0");
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  try {
+    render(
+      <LiveWorkbench
+        session={session}
+        segments={[]}
+        timeline={null}
+        playback={livePlayback("run")}
+      />,
+    );
+    const video = screen.getByLabelText("录像播放器");
+    Object.defineProperty(video, "play", {
+      configurable: true,
+      value: vi.fn(() => Promise.reject(new DOMException("Autoplay blocked", "NotAllowedError"))),
+    });
+    fireEvent.loadedMetadata(video);
+    expect(await screen.findByText("浏览器阻止了有声自动播放，请点击播放继续。")).toBeVisible();
+    expect(screen.getByLabelText("静音")).toBeVisible();
+    expect(window.localStorage.getItem("finintel.live.muted")).toBe("0");
+  } finally {
+    support.mockRestore();
+  }
 });
 
 it("从选区复制原文和带分片起点的场次引用", async () => {
