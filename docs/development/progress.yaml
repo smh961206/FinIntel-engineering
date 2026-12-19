@@ -4425,9 +4425,17 @@ tasks:
       evidence: [docs/adr/ADR-097.md, backend/src/finintel/auth/platform_sessions.py, backend/src/finintel/recording/bili_trial.py, backend/tests/test_identity_recovery.py]
       checks: 提交 6cbeb42；后端全量离线 677 项、临时 PG17 授权与迁移 10 项、自动录制临时 PG17 30 项通过；Ruff、格式和 mypy 通过。新增用例验证普通请求不能使用宽限、宽限不可续期、确定失效/撤销立即终止、后台恢复清理宽限。
       deployment: 15:27:25 Collector 从 finalfix-Y0i2WM/collector-src 就绪，API/Web 同批发布；最终七服务健康，三条监控凭据 VALID、OFFLINE，无活动场次、在录运行或租约。
-      review: 已确认原停录为 15:13:31 到期身份复核 NO_RESPONSE 连续失败写成 UNKNOWN；新代码发布后尚无真实直播承载，宽限分支未在正式运行触发。
-      next: 下一场自然抖音开播时观察同一在录运行遇到临时 no_response/UNKNOWN 后是否记录“在录授权暂缓”、后台 VALID 恢复后清除宽限且不新增断点，再由只读观察器完成自然关场验收。
+      review: 已确认原停录为 15:13:31 到期身份复核 NO_RESPONSE 连续失败写成 UNKNOWN。2026-12-19 16:57:49 李大霄本场在录期间再次命中临时 no_response，Collector 记录“在录授权暂缓 platform=douyin grace_ms=120000”；同一第 5 条运行持续到 16:58:58 凭据恢复 VALID，录制进度与分片继续增长且未新建断点。自然关场与最终封存仍待本场结束后验收。
+      next: 等李大霄本场自然下播后只读复核最终封存、逐片摘要、回放缺口与实际录到时长；不人为断流。
       rollback: 空闲时恢复 Collector 源码 identity097-final-XJ7zYm/collector-src 并重建，保留凭证、媒体、任务与记录。
+    recording_auth_resume_099:
+      status: passed
+      scope: 修复五分钟重连窗口在已准入的取流预检中再次触发、把窗口内启动的最后一次自动续录误杀的缺陷；增加仅绑定抖音当前最新耗尽预算预检失败的一次性人工复核续录，恢复李大霄当前场次录制。
+      evidence: [docs/adr/ADR-099.md, docs/development/M1-02/acceptance.md, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/recording/lease.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/archive_check.py, backend/tests/test_auto_capture.py]
+      checks: 提交 41e5827；后端定向 pytest 182 项通过；新增用例覆盖人工复核绑定最新失败运行、拒绝手停/已发媒体/错误身份/错误预算，以及已准入续录不受原断流时间再次截断。Ruff、格式和 mypy 5 个文件通过；放宽本机权限执行后端全量非集成 682 项通过（严格沙箱下仅临时 Unix 套接字用例权限失败）。
+      deployment: 16:56:10 创建、16:56:20 启动的新 Collector 加载 authresume-8xTHU3/collector-src 与 AUTO_RECORD_REVIEW_DOUYIN_AUTH_RUN=253455c1-fe4a-4bd2-95df-5a4517b7d59d，仅重建 Collector。16:56:32 抖音凭据 VALID、16:56:33 创建第 5 条运行 70762bdb-35b8-4f3f-b175-32990f19847e，fence=5；16:57:05 进入 RECORDING 且 media_started=true。17:00:16 实际录制终点 3,305,043 毫秒、已关闭 3 个 MKV，期间又经一次 UNKNOWN→VALID 宽限恢复仍保持同一条运行。
+      review: 根因是第 4 条运行在断流后 4 分 53 秒已获准启动，却在抖音取流页等待 8 秒后被执行中的守卫按原始断流时间再次判定超窗（STATUS_UNAVAILABLE），耗尽第 3 次自动机会。修复后不再对已经准入的运行重复按原断流时间超时；自动身份轮询和真实媒体写入已恢复，17:01:31 录到 3,395,245 毫秒、已关闭 4 个 MKV。当前场次仍在直播录制，自然下播及整场封存未宣称完成；部署参数在关场后移除。
+      rollback: 无数据库迁移。回退须等当前无在途录制，去掉 AUTO_RECORD_REVIEW_DOUYIN_AUTH_RUN 与 authresume-8xTHU3/collector-src，恢复 redirectdot-OdjYol/collector-src；保留已登记媒体、运行、缺口与原始失败记录。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。
