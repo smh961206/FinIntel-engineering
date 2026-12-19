@@ -46,3 +46,18 @@ PostgreSQL client 17.12 包版本，以 UID 10001 运行，仅提供 `psql/pg_du
 
 真实采集、付费 AI、金融工具、正式业务 SSE 和业务 API 仍关闭。M0-03 的 Compose 是
 Fake/基础设施验证，不是产品功能上线。
+
+## 开发测试部署保护门禁
+
+[ADR-104](../adr/ADR-104.md) 约束通过 Codex 对话执行的开发测试部署。提交、推送和构建镜像不改运行实例，可以直接进行；会停止、重启、重建或替换 `collector`，或可能通过修改挂载、网络、数据库锁和共享资源影响在途录制的部署，执行前必须对实际目标只读检查并按本节处理。
+
+| 对象 | 判定为仍受保护的条件 |
+| --- | --- |
+| 直播会话 | `live_sessions.state` 为 `ACTIVE`、`SUSPECT_END` 或 `FINALIZING` |
+| 直播监控 | `monitor_cursors.kind='live'` 且 `state` 为 `LIVE`、`UNKNOWN`，或 `cursor_data` 的 `last_known` 为 `LIVE` |
+| 录制运行 | `recording_runs.ended_at IS NULL`，包括启动、录制、等待续录和停止封存 |
+| 录制租约 | `recording_leases.expires_at > clock_timestamp()` |
+
+平台只涉及抖音和 B 站。除唯一豁免外，任一对象存在即阻止本次 Collector 更新。唯一豁免必须同时满足 `creators.name = '申明辉'`，且抖音账号 `platform_accounts.platform='douyin'`、`web_rid='15600057606'`，或 B 站账号 `platform='bilibili'`、`room_id='8877477'`。仅有相同名称或相同房间号不构成豁免；平台昵称、直播标题、历史会话房间号不得用于豁免。
+
+发现受保护对象时，在发出停止或部署命令前退出并报告阻碍项，不得停录、封存、清理或强制重启。只能等待其自然结束并重新检查通过，或取得用户对该次操作范围的明确新授权。通过后只更新必要服务，避免整栈重建顺带替换 Collector。该门禁是指令约束，不会拦截绕过 Codex 的 Docker 命令，也未消除检查后新直播开始的竞态；程序强制与运行期排空机制需另行评审。
