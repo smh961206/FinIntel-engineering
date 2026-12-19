@@ -120,3 +120,10 @@
 - Web `pnpm exec vitest run --maxWorkers 4` 224 项通过，首次并发全套 PageHeader 超时一项，单独重跑 16 项通过，全套重跑通过。lint、format:check、TypeScript/Vite 构建通过。后端 `uv run --offline --frozen --isolated --extra browser python -B -m pytest -q tests --ignore=tests/integration --tb=short` 602 项通过，`bash scripts/test_m1_pipeline.sh` 114 项通过。合并共享尾片校验后再次执行 Ruff、mypy、录制前缀与验收统计 53 项，以及临时 PG17 定向计时投影 1 项，均退出 0。
 - 08:09:06 首次部署通过，Chrome 打开本场已结束详情，已录 07:34。分别定位 118000、180000、300000、360000 毫秒并播放，实际播放位置越过四处原停顿边界 120104、182093、302105、362091，均未显示缺口。最后从 451000 毫秒播放至 454616 毫秒，播放器显示重新播放视频。不是从头连续播放的验收。
 - 08:12:44 在无活动场次、租约、录制及扫码时完成共享校验合并后的 API 发布。持久化配置在原采集器 overlay 后叠加 `-f data/releases/ui089-final-P5qtA7/api.yaml`。API 与原生产快照仅 live_read.py 和 recording/live_hls.py 两处差异，Web 入口和静态资源来自 ui089-zXj6qs/web-new，旧 Web 入口与文件保留于 web-before。七个服务健康，其他六个容器编号不变。最终 API 只读复查 CLOSED、454479 毫秒、共享尾片校验及两平台轮询成功。回退可恢复原 API overlay 和 web-before/index.html，旧资源仍在，不迁移数据库。真实直播逐秒计时待下一场验证。
+
+#### 最终构建与关场复验
+
+- 代码提交 `c227b67`。缺少估算且批次确认值领先时，顶部也逐秒追至已确认位置。再次运行 `pnpm test`、`pnpm lint`、`pnpm format:check`、`pnpm build --outDir <临时目录>/dist`，224 项测试及检查构建退出 0。相同后端命令复跑非集成 602 项及临时 PG17 集成 114 项，Ruff 和 mypy 检查 5 个文件均通过。离线 Chrome 使用受控的 6 次详情响应，确认值批量更新且估算重复，03:56 至 04:20 共 25 次读数逐秒递增，停录显示 04:21。该项为合成轮询，实播待下一场。
+- 最终静态包与前一版相比，仅 SessionInfo.tsx 的业务源码变化。已用 `data/releases/ui089-final-P5qtA7/web-final` 中的资源原子替换页面入口，保留旧资源和 `previous.html` 供回退。对本机、局域网入口和脚本、样式逐字节比对通过，API 健康正常。采集器容器未变，三路监控无超时。
+- `deploy/recording-acceptance.compose.yaml` 的只读 audit 按场次运行，退出 0。ARCHIVE_DECODED，8 段视频共 454479 毫秒，时间轴 454616 毫秒，自动衔接 5 处合计 137 毫秒，保留缺口 0。未改动媒体或登记数据。
+- Chrome 复验申明辉 01:41 抖音关场详情，已结束、已录 00:07:34。分别从第 118、180、240、300、360 秒播放，读到 125367、192673、243106、303115、363114 毫秒时均处于播放状态，无需跳过缺口。从第 451 秒播至 454616 毫秒，显示重新播放视频。浏览器按片界和片尾抽查，完整解码由独立验收完成。真实断流、录制暂停、手动停录、非 PTS 或超限间隔由回归测试确认仍停播并提示。
