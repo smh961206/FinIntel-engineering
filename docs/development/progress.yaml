@@ -4459,15 +4459,16 @@ tasks:
   M1-02:
     status: in_progress
     capture_start_handoff_119:
-      status: in_progress
+      status: passed
       scope: ADR-119，监控已核验抖音 reflow 响应在内存交接同场录制，录制侧仍执行当前租约与全部门禁；首份媒体前的瞬时网络/首包失败在同一运行快速复验，消除可避免的启动失败运行与状态闪退。
       decision: docs/adr/ADR-119.md
       evidence: [docs/adr/ADR-119.md, docs/development/M1-02/capture-start.md, backend/src/finintel/collection/rooms.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/recording/bili_trial.py]
       incident: 真实新场 9703cc9d 于 22:31:52 发现，监控已经取得官方 reflow 媒体；录制重复请求 reflow 并回退，首轮 PRECHECK/NETWORK 无媒体结束，第二轮热重试后才持续录制，发现到首份媒体约 5 秒。
       checks: 提交 c8aacc1、1743631；后端非集成全量 791 项、完整临时 PG17 129 项、自动录制矩阵 36 项通过；新增监控 reflow 内存交接与抖音同轮预检重试场景通过。Web 完整 Vitest 280 项、TypeScript、ESLint、Prettier 与生产构建通过。Ruff、格式与四个变更源文件 mypy 通过。
       deployment: 发布目录 data/releases/capture119-a22g_r17。以 capture118 的 Collector 为基线仅替换 collection/rooms.py、collection/live_poll.py、recording/automatic.py 与 recording/bili_trial.py；部署前门禁 protected_nonexempt=0、exempt=0、total=0。Collector 实例 0144d45ce2ae→369690dde1ac，健康且重启次数 0；API 28d5230e851a、DB、Worker、Scheduler、Web、授权出口均未重建，七个服务健康。四个文件摘要与提交一致，无迁移。Web 静态入口原子更新为 SHA-256 d9ce797f1d72，新 JS 与入口实际返回 200，旧入口 e6af244bfadc 保留。
-      review: 上一场 9703cc9d 已 CLOSED/OFFLINE，无活动运行或有效租约；抖音监控保持开启并处于 OFFLINE，未修改监控选择。
-      next: 下一场自然抖音直播核对发现到首份媒体延迟、是否仍产生 PRECHECK 失败运行、WebUI 是否平滑经过启动到录制，以及最终自然封存。
+      real_validation: 2026-12-19 22:58:19.267 自动发现申明辉抖音新场 38bfb067-51e8-4122-bd6f-220bad632910；22:58:19.785 创建唯一运行 1，相差 0.52 秒。运行直接进入 RECORDING，media_started=true、media_attempts=1，没有 douyin_reflow_failure、预检重试或 FAILED 运行。录制期间短暂凭据 UNKNOWN 于 22:59:40 自动恢复 VALID，同一运行未中断。23:03:40 以 STREAM_ENDED 正常封存 306296 毫秒、6 个 MKV、0 登记缺口，无换线、无 FFmpeg 错误；场次 23:05:50 CLOSED/OFFLINE。归档只读验收退出 0，6 片摘要、时间轴和音视频完整解码通过。
+      review: WebUI 直播阶段直接显示“直播中·录制中”，没有失败闪屏或累计自动重试；授权角标短暂未知后自动恢复已授权。下播确认期间显示等待下播确认·已停止，关闭后显示已结束和 00:05:06。归档回放入口 readyState=4，可从 0 播放并定位到 00:04:56。
+      next: 专项关闭；继续观察后续真实直播中半截 FLV 同进程换线样本，归 capture_continuity_118。
       rollback: 无数据库迁移或公开 API 变更；空闲时恢复上一版 Collector 源码及 Web 入口 e6af244bfadc，原运行、媒体、缺口和审计不回写。
     capture_continuity_118:
       status: in_progress
