@@ -17,6 +17,7 @@ import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { MediaVideo } from "./MediaVideo";
+import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
 import { PlaybackRail } from "./PlaybackRail";
 import { gapDuration, gapLabel, offset as clock, type PlaybackView } from "./playbackTime";
 import { cn } from "../../lib/utils";
@@ -28,6 +29,15 @@ type Span = ApiSchemas["PlaybackSpan"];
 const rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const iconButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/20 disabled:opacity-40 [&_svg]:size-[19px]";
+
+function mediaSessionOwner(frame: HTMLDivElement | null): HTMLVideoElement | null {
+  const video = frame?.querySelector<HTMLVideoElement>("video:not([hidden])");
+  if (!video) return null;
+  const background = frame?.closest('[data-pip-outlet="background"]');
+  const picture = document.pictureInPictureElement;
+  if (picture) return picture === video ? video : null;
+  return background ? null : video;
+}
 
 export function Playback({
   playback,
@@ -110,9 +120,11 @@ export function Playback({
   const [idle, setIdle] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [delayed, setDelayed] = useState(false);
+  const [pipEpoch, setPipEpoch] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLInputElement>(null);
   const timer = useRef<number | undefined>(undefined);
+  const mediaDuration = useRef(0);
   const [clipRetries, setClipRetries] = useState(0);
   const canLoadAt = (ms: number) =>
     items.some(
@@ -366,12 +378,85 @@ export function Playback({
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
   }, []);
+  useEffect(() => {
+    const sync = () => setPipEpoch((value) => value + 1);
+    document.addEventListener("enterpictureinpicture", sync, true);
+    document.addEventListener("leavepictureinpicture", sync, true);
+    return () => {
+      document.removeEventListener("enterpictureinpicture", sync, true);
+      document.removeEventListener("leavepictureinpicture", sync, true);
+    };
+  }, []);
+  const mediaSeek = useEffectEvent((seekTime: number, fastSeek: boolean) => {
+    const advertised = mediaDuration.current;
+    const edge = !!live && advertised > 0 && seekTime >= advertised - 0.25;
+    if (edge && following && cursor >= end) return;
+    if (!edge && fastSeek) return;
+    const requested = Math.round(seekTime * 1000);
+    jump(edge ? end : Math.max(0, Math.min(requested, end)), true);
+  });
+  const hasLiveWindow = !!live && end > 0;
+  useEffect(() => {
+    const session = navigator.mediaSession as MediaSession | undefined;
+    if (!session || !hasLiveWindow) return;
+    const video = mediaSessionOwner(frame.current);
+    if (!video) return;
+    const seek = (details: MediaSessionActionDetails) => {
+      if (
+        details.action === "seekto" &&
+        typeof details.seekTime === "number" &&
+        Number.isFinite(details.seekTime)
+      ) {
+        mediaSeek(details.seekTime, details.fastSeek === true);
+      }
+    };
+    try {
+      session.setActionHandler("seekto", seek);
+    } catch {
+      return;
+    }
+    return () => {
+      const current = document.pictureInPictureElement;
+      if (current && current !== video) return;
+      try {
+        session.setActionHandler("seekto", null);
+        session.setPositionState();
+      } catch {
+        /* 浏览器不支持完整 Media Session 时不影响页面播放。 */
+      }
+      mediaDuration.current = 0;
+    };
+  }, [hasLiveWindow, pipEpoch]);
+  useEffect(() => {
+    const session = navigator.mediaSession as MediaSession | undefined;
+    if (!session?.setPositionState || !hasLiveWindow || !mediaSessionOwner(frame.current)) return;
+    const duration = end / 1000;
+    try {
+      session.setPositionState({
+        duration,
+        position: Math.min(duration, Math.max(0, cursor / 1000)),
+        playbackRate: following ? 1 : rate,
+      });
+      mediaDuration.current = duration;
+    } catch {
+      mediaDuration.current = 0;
+    }
+  }, [cursor, end, following, hasLiveWindow, pipEpoch, rate]);
   async function picture() {
     const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
     if (!video) return;
     try {
-      if (document.pictureInPictureElement === video) await document.exitPictureInPicture();
-      else await video.requestPictureInPicture();
+      if (document.pictureInPictureElement === video) {
+        markIntentionalPictureInPictureExit(video);
+        await document.exitPictureInPicture();
+        return;
+      }
+      const previous = document.pictureInPictureElement;
+      if (previous) {
+        if (previous instanceof HTMLVideoElement) markIntentionalPictureInPictureExit(previous);
+        await document.exitPictureInPicture().catch(() => undefined);
+      }
+      await video.requestPictureInPicture();
     } catch {
       setHint("暂时无法打开画中画，请先播放视频或检查浏览器权限。");
     }

@@ -860,11 +860,36 @@ describe("application shell", () => {
       ),
     );
     const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+    let currentPicture: Element | null = null;
+    const keys = ["pictureInPictureElement", "exitPictureInPicture"];
+    const previous = keys.map((key) => Object.getOwnPropertyDescriptor(document, key));
+    const exitPicture = vi.fn(() => {
+      const video = currentPicture;
+      currentPicture = null;
+      if (video) fireEvent(video, new Event("leavepictureinpicture"));
+      return Promise.resolve();
+    });
+    const enterPicture = (video: Element) => {
+      currentPicture = video;
+      fireEvent(video, new Event("enterpictureinpicture"));
+    };
+    const leavePicture = (video: Element) => {
+      if (currentPicture === video) currentPicture = null;
+      fireEvent(video, new Event("leavepictureinpicture"));
+    };
     try {
+      Object.defineProperty(document, "pictureInPictureElement", {
+        configurable: true,
+        get: () => currentPicture,
+      });
+      Object.defineProperty(document, "exitPictureInPicture", {
+        configurable: true,
+        value: exitPicture,
+      });
       window.history.replaceState({}, "", "/live/" + active.id);
       render(<App />);
       const original = await screen.findByLabelText("录像播放器");
-      fireEvent(original, new Event("enterpictureinpicture"));
+      enterPicture(original);
 
       const nav = within(screen.getByRole("navigation", { name: "主导航" }));
       await user.click(nav.getByRole("button", { name: "任务中心" }));
@@ -887,22 +912,51 @@ describe("application shell", () => {
       expect(await screen.findByTestId("tasks-page")).toBeVisible();
       expect(original.isConnected).toBe(true);
 
-      fireEvent(original, new Event("leavepictureinpicture"));
+      // 播放中的返回标签页／最小化通过 leavepictureinpicture 返回，并激活原直播详情。
+      Object.defineProperty(original, "paused", { configurable: true, value: false });
+      leavePicture(original);
+      await waitFor(() => expect(window.location.pathname).toBe("/live/" + active.id));
+      expect(screen.getByRole("tab", { name: /直播详情/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(original.isConnected).toBe(true);
+      expect(original.closest('[data-pip-outlet="active"]')).toBeInTheDocument();
+
+      enterPicture(original);
+      await user.click(nav.getByRole("button", { name: "任务中心" }));
+      expect(await screen.findByTestId("tasks-page")).toBeVisible();
+      leavePicture(original);
+      await waitFor(() => expect(window.location.pathname).toBe("/live/" + active.id));
+      expect(original.isConnected).toBe(true);
+
+      // 点击关闭按钮会暂停视频，此时只释放离屏页面，不切换标签。
+      enterPicture(original);
+      await user.click(nav.getByRole("button", { name: "任务中心" }));
+      expect(await screen.findByTestId("tasks-page")).toBeVisible();
+      Object.defineProperty(original, "paused", { configurable: true, value: true });
+      leavePicture(original);
       await waitFor(() => expect(original.isConnected).toBe(false));
       expect(screen.getByTestId("tasks-page")).toBeVisible();
 
       await user.click(screen.getByRole("tab", { name: /直播详情/ }));
       const revived = await screen.findByLabelText("录像播放器");
       expect(revived).not.toBe(original);
-      fireEvent(revived, new Event("enterpictureinpicture"));
+      enterPicture(revived);
       await user.click(nav.getByRole("button", { name: "任务中心" }));
       expect(await screen.findByTestId("tasks-page")).toBeVisible();
       expect(revived.isConnected).toBe(true);
 
       await user.click(screen.getByRole("button", { name: /关闭 直播详情/ }));
       await waitFor(() => expect(revived.isConnected).toBe(false));
+      expect(exitPicture).toHaveBeenCalledOnce();
     } finally {
       support.mockRestore();
+      keys.forEach((key, i) => {
+        const descriptor = previous[i];
+        if (descriptor) Object.defineProperty(document, key, descriptor);
+        else Reflect.deleteProperty(document, key);
+      });
     }
   });
 

@@ -49,6 +49,10 @@ import {
   type ThemePreference,
 } from "../stores/layoutStore";
 import { liveTabTitle } from "../pages/live/sessionTitle";
+import {
+  markIntentionalPictureInPictureExit,
+  takeIntentionalPictureInPictureExit,
+} from "../pages/live/pictureInPicture";
 import { taskTitle } from "../pages/taskPresentation";
 import { root as creatorRoot } from "../pages/creatorConfig";
 import { cn } from "../lib/utils";
@@ -761,8 +765,11 @@ function ShellContent() {
   const currentOutletRef = useRef(currentOutlet);
   const [pinned, setPinned] = useState<{
     identity: string;
+    path: string;
     node: ReactNode;
+    video: HTMLVideoElement;
     width: number | null;
+    active: boolean;
   } | null>(null);
   const pipOwner = pinned?.identity ?? null;
   const currentTabIndex = Math.max(
@@ -782,16 +789,40 @@ function ShellContent() {
   useEffect(() => {
     const enter = (event: Event) => {
       if (!(event.target instanceof HTMLVideoElement)) return;
+      const video = event.target;
       const active = workspace.current?.querySelector<HTMLElement>('[data-pip-outlet="active"]');
       const width = active?.getBoundingClientRect().width ?? 0;
       setPinned({
         identity: currentIdentity,
+        path: currentPath,
         node: currentOutletRef.current,
+        video,
         width: width > 0 ? width : null,
+        active: true,
       });
     };
     const leave = (event: Event) => {
-      if (event.target instanceof HTMLVideoElement) setPinned(null);
+      if (!(event.target instanceof HTMLVideoElement)) return;
+      const video = event.target;
+      if (takeIntentionalPictureInPictureExit(video)) {
+        setPinned((current) => (current?.video === video ? null : current));
+        return;
+      }
+      const owner = pinned;
+      if (!owner) return;
+      window.setTimeout(() => {
+        if (document.pictureInPictureElement && document.pictureInPictureElement !== video) {
+          return;
+        }
+        if (!video.paused && !video.ended) {
+          setPinned((current) =>
+            current?.video === video ? { ...current, active: false } : current,
+          );
+          if (owner.identity !== currentIdentity) void navigate(owner.path);
+        } else {
+          setPinned((current) => (current?.video === video ? null : current));
+        }
+      }, 0);
     };
     document.addEventListener("enterpictureinpicture", enter, true);
     document.addEventListener("leavepictureinpicture", leave, true);
@@ -799,10 +830,19 @@ function ShellContent() {
       document.removeEventListener("enterpictureinpicture", enter, true);
       document.removeEventListener("leavepictureinpicture", leave, true);
     };
-  }, [currentIdentity]);
+  }, [currentIdentity, currentPath, navigate, pinned]);
+
+  useEffect(() => {
+    if (pinned && !pinned.active && pinned.identity === currentIdentity) setPinned(null);
+  }, [currentIdentity, pinned]);
 
   useEffect(() => {
     if (pipOwner !== null && !tabs.some((tab) => tabIdentity(tab.path) === pipOwner)) {
+      const picture = document.pictureInPictureElement;
+      if (picture instanceof HTMLVideoElement) markIntentionalPictureInPictureExit(picture);
+      if (picture && typeof document.exitPictureInPicture === "function") {
+        void document.exitPictureInPicture().catch(() => undefined);
+      }
       setPinned(null);
     }
   }, [pipOwner, tabs]);

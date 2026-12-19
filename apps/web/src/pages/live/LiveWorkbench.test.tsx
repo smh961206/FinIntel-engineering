@@ -1,4 +1,4 @@
-import { within, fireEvent, render, screen } from "@testing-library/react";
+import { act, within, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
@@ -942,7 +942,7 @@ it("默认跟随直播，拖动回看时保留两类缺口，录像断流处停�
   }
 });
 
-it("直播进度条拖到最右端后松手，拖动期间窗口增长也进入直播跟随", () => {
+it("直播进度条拖到最右端时立即进入直播，窗口继续增长也保持跟随", () => {
   const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
   try {
     const page = (end_ms: number) => (
@@ -962,6 +962,9 @@ it("直播进度条拖到最右端后松手，拖动期间窗口增长也进入�
     Object.defineProperty(input, "setPointerCapture", { configurable: true, value: vi.fn() });
     fireEvent.pointerDown(input, { pointerId: 1 });
     fireEvent.change(input, { target: { value: "80000" } });
+    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "返回直播" })).toBeNull();
+
     view.rerender(page(85_000));
     fireEvent.pointerUp(input, { pointerId: 1 });
 
@@ -970,6 +973,69 @@ it("直播进度条拖到最右端后松手，拖动期间窗口增长也进入�
     expect(rail()).toHaveValue("85000");
   } finally {
     support.mockRestore();
+  }
+});
+
+it("小窗进度条拖到最右端时立即进入直播并同步 Media Session 位置", async () => {
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  type SeekHandler = (details: { action: "seekto"; seekTime?: number; fastSeek?: boolean }) => void;
+  const handlers = new Map<string, SeekHandler | null>();
+  const mediaSession = {
+    setActionHandler: vi.fn((action: string, handler: SeekHandler | null) => {
+      handlers.set(action, handler);
+    }),
+    setPositionState: vi.fn(),
+  };
+  const mediaDescriptor = Object.getOwnPropertyDescriptor(navigator, "mediaSession");
+  const pipDescriptor = Object.getOwnPropertyDescriptor(document, "pictureInPictureElement");
+  try {
+    Object.defineProperty(navigator, "mediaSession", { configurable: true, value: mediaSession });
+    Object.defineProperty(document, "pictureInPictureElement", {
+      configurable: true,
+      value: null,
+      writable: true,
+    });
+    render(
+      <LiveWorkbench
+        session={session}
+        segments={[]}
+        timeline={timeline}
+        playback={livePlayback("run")}
+      />,
+    );
+    const rail = () => screen.getByRole("slider", { name: "会话回放位置" });
+    fireEvent.change(rail(), { target: { value: "42000" } });
+    expect(screen.getByRole("button", { name: "返回直播" })).toBeVisible();
+
+    const video = screen.getByLabelText("录像播放器");
+    Object.defineProperty(document, "pictureInPictureElement", {
+      configurable: true,
+      value: video,
+      writable: true,
+    });
+    fireEvent(video, new Event("enterpictureinpicture"));
+    await waitFor(() =>
+      expect(mediaSession.setPositionState).toHaveBeenLastCalledWith(
+        expect.objectContaining({ duration: 80, position: 42, playbackRate: 1 }),
+      ),
+    );
+    const seek = handlers.get("seekto");
+    expect(seek).toBeTypeOf("function");
+    act(() => seek?.({ action: "seekto", seekTime: 60, fastSeek: true }));
+    expect(screen.getByRole("button", { name: "返回直播" })).toBeVisible();
+    expect(rail()).toHaveValue("42000");
+
+    act(() => seek?.({ action: "seekto", seekTime: 80, fastSeek: true }));
+
+    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "返回直播" })).toBeNull();
+    expect(rail()).toHaveValue("80000");
+  } finally {
+    support.mockRestore();
+    if (mediaDescriptor) Object.defineProperty(navigator, "mediaSession", mediaDescriptor);
+    else Reflect.deleteProperty(navigator, "mediaSession");
+    if (pipDescriptor) Object.defineProperty(document, "pictureInPictureElement", pipDescriptor);
+    else Reflect.deleteProperty(document, "pictureInPictureElement");
   }
 });
 
@@ -1593,6 +1659,50 @@ it("画中画只操作正在显示的录像，退出调用浏览器接口", asyn
     await user.click(screen.getByLabelText("画中画"));
     expect(exit).toHaveBeenCalledOnce();
   } finally {
+    keys.forEach((key, i) => {
+      const descriptor = previous[i];
+      if (descriptor) Object.defineProperty(document, key, descriptor);
+      else Reflect.deleteProperty(document, key);
+    });
+  }
+});
+
+it("已有其他画中画时先关闭旧小窗再切换到当前直播源", async () => {
+  const user = userEvent.setup();
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [],
+    live: { run_id: "run", start_ms: 0, end_ms: 60_000 },
+  };
+  const calls: string[] = [];
+  const exit = vi.fn(() => {
+    calls.push("exit");
+    return Promise.resolve();
+  });
+  const enter = vi.fn(() => {
+    calls.push("enter");
+    return Promise.resolve({});
+  });
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  const keys = ["pictureInPictureEnabled", "pictureInPictureElement", "exitPictureInPicture"];
+  const previous = keys.map((key) => Object.getOwnPropertyDescriptor(document, key));
+  try {
+    const other = document.createElement("video");
+    Object.defineProperty(document, "pictureInPictureEnabled", { value: true, configurable: true });
+    Object.defineProperty(document, "pictureInPictureElement", {
+      value: other,
+      configurable: true,
+    });
+    Object.defineProperty(document, "exitPictureInPicture", { value: exit, configurable: true });
+    render(
+      <LiveWorkbench session={session} segments={[]} timeline={timeline} playback={playback} />,
+    );
+    const video = screen.getByLabelText("录像播放器");
+    Object.defineProperty(video, "requestPictureInPicture", { value: enter, configurable: true });
+    await user.click(screen.getByLabelText("画中画"));
+    expect(calls).toEqual(["exit", "enter"]);
+  } finally {
+    support.mockRestore();
     keys.forEach((key, i) => {
       const descriptor = previous[i];
       if (descriptor) Object.defineProperty(document, key, descriptor);
