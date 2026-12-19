@@ -15,7 +15,9 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from finintel.db.models import (
+    AuditLog,
     Creator,
+    DomainEvent,
     LiveSession,
     MediaArtifact,
     MediaBlob,
@@ -504,11 +506,40 @@ async def recover_real_prefix(
                 )
             info = dict(run.process_info)
             if registered and extra_count:
+                ended_exists = await db.scalar(
+                    select(DomainEvent.event_id)
+                    .where(
+                        DomainEvent.topic == EventTopic.LIVE_ENDED.value,
+                        DomainEvent.object_id == session_id,
+                    )
+                    .limit(1)
+                )
                 info["video_tail_recovery"] = {
                     "original_end_ms": tail.videos[base_count - 1].end_ms,
                     "end_ms": tail.videos[-1].end_ms,
+                    "run": str(run_id),
+                    "added": extra_count,
+                    "after_live_end": ended_exists is not None,
                     "videos": [asdict(video) for video in tail.videos[base_count:]],
                 }
+                if ended_exists is not None:
+                    db.add(
+                        AuditLog(
+                            actor="collector",
+                            operation="recording.video_tail_recovery",
+                            object_id=session_id,
+                            changes={
+                                "runs": [
+                                    {
+                                        "run": str(run_id),
+                                        "original_end_ms": tail.videos[base_count - 1].end_ms,
+                                        "end_ms": tail.videos[-1].end_ms,
+                                        "added": extra_count,
+                                    }
+                                ]
+                            },
+                        )
+                    )
             if reviewed_spool is not None and (
                 current.state != "ACTIVE" or current.platform_state != "LIVE" or current.ended_at
             ):

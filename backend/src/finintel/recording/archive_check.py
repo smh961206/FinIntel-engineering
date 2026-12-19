@@ -420,7 +420,12 @@ async def audit(
         changes = [
             r.process_info["video_backfill"] for r in sealed if r.process_info.get("video_backfill")
         ]
-        if changes:
+        tail_changes = [
+            r.process_info["video_tail_recovery"]
+            for r in sealed
+            if r.process_info.get("video_tail_recovery", {}).get("after_live_end") is True
+        ]
+        if changes or tail_changes:
             audits = await tx.scalars(
                 select(AuditLog.changes).where(
                     AuditLog.operation == "recording.video_backfill", AuditLog.object_id == sid
@@ -431,7 +436,23 @@ async def audit(
                 {k: v for k, v in change.items() if k != "videos"} for change in changes
             ]:
                 raise ValueError("补登记审计不匹配")
-            added = sum(v["end_ms"] - v["start_ms"] for change in changes for v in change["videos"])
+            tail_audits = await tx.scalars(
+                select(AuditLog.changes).where(
+                    AuditLog.operation == "recording.video_tail_recovery",
+                    AuditLog.object_id == sid,
+                )
+            )
+            tail_recorded = [item for log in tail_audits for item in log["runs"]]
+            if tail_recorded != [
+                {k: v for k, v in change.items() if k not in ("videos", "after_live_end")}
+                for change in tail_changes
+            ]:
+                raise ValueError("完整尾片恢复审计不匹配")
+            added = sum(
+                v["end_ms"] - v["start_ms"]
+                for change in [*changes, *tail_changes]
+                for v in change["videos"]
+            )
             ended_id = (
                 select(DomainEvent.event_id)
                 .where(
