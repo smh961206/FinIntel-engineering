@@ -3976,11 +3976,12 @@ tasks:
       deployment: 随 M0-05 web_playback_release 发布，本机 8080 入口已核验。
       rollback: 仅 Web 筛选项及空状态，无 API、数据库迁移或录制逻辑调整。
     identity_recovery_095:
-      status: in_progress
+      status: passed
       scope: 双平台自动身份复核、共享冷却、WebUI 手动检查与已启用身份异常监听恢复。
-      evidence: [docs/adr/ADR-095.md, backend/tests/test_identity_recovery.py, backend/tests/integration/test_collector_credentials.py, apps/web/src/components/AuthorizationActions.test.tsx]
+      evidence: [docs/adr/ADR-095.md, docs/development/M1-02/acceptance.md, backend/tests/test_identity_recovery.py, backend/tests/integration/test_collector_credentials.py, apps/web/src/components/AuthorizationActions.test.tsx]
       checks: 后端非集成 648 项通过；原 Unix socket 沙箱受限用例独立复跑 1 项通过。临时 PG17 授权和监听集成 10 项通过。前端授权与应用专项 37 项通过，类型与生成契约检查通过。
-      next: 空闲部署 API、Collector、Web 后复核生产状态及现有监控开关。
+      deployment: 2026-12-19 12:52:26～12:53:13 API、Collector 与 Web 发布到 identity095-wLME0f，七个常驻服务健康，发布前后媒体登记计数一致，无迁移。
+      review: 13:03:58 两路抖音仍因 SESSION_UNKNOWN 处于 ERROR；13:04:13 原凭证自动复核回到 VALID，两路随后恢复 OFFLINE 且失败计数清零。截至 13:06:38 三条已启用监控均 OFFLINE，B 站及两路抖音最近成功为 13:06:26、13:06:35、13:06:11，无活动场次、在录运行或有效租约。线上入口和脚本包含重新检查连接及 recheck 接口。
       rollback: 无迁移，回退 API、Collector 源码及 Web 构建快照。
     reliability_094:
       status: in_progress
