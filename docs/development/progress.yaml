@@ -4273,18 +4273,18 @@ tasks:
       evidence: [docs/adr/ADR-096.md, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/live_read.py, backend/src/finintel/recording/archive_check.py, apps/web/src/pages/live/SessionInfo.tsx, backend/tests/test_recording_prefix.py, backend/tests/test_recording_read.py, backend/tests/test_archive_check.py, apps/web/src/pages/live/RecordingNotice.test.tsx]
       checks: 提交 6cbeb42；后端全量离线 679 项、前端完整 264 项、临时 PG17 时长投影 1 项通过；Ruff、格式、mypy、TypeScript、ESLint、Prettier、生成契约与 OpenAPI 校验通过。真实样本为 CSV 重叠 5 ms、展示间隔 50 ms、末帧时长 55.556 ms，修复后 aligned=True 且 spool_bounds=(312129,318120)。归档修复后对真实结束场次只读验收通过 2 次封存、12 片、692577 ms 和恢复区间 300135～363640 ms。
       deployment: 15:27～15:28 从 finalfix-Y0i2WM 发布 API、Collector 与 Web；15:31:41 又从 archivefix-eqLSW5/api-src 仅重建 API，加载提交 ce2879b 的归档验收修复，其他六个容器实例未变，七服务健康，无迁移。
-      review: 已关场真实数据为真实媒体 692577 毫秒、场次跨度 756088 毫秒；新详情与总览显示“已录 00:12:36”，回放点击后位置从 444136 前进到 446137 毫秒，媒体无错误。使用部署快照复验得到 ARCHIVE_DECODED、2 次封存、12 片、覆盖率 91.6001%、自动衔接 6 毫秒和断流恢复区间 300135～363640 毫秒。无活动场次、在录运行或租约，历史媒体未改。
-      next: 下一场真实抖音直播复核 Collector 不再因该 B 帧边界误中断、顶部时长与回放轴同步，以及自然关场后的真实媒体累计、覆盖率、缺口与回放；身份宽限的实际触发属于 ADR-097。
+      review: 已关场真实数据为真实媒体 692577 毫秒、场次跨度 756088 毫秒；新详情与总览显示“已录 00:12:36”，回放点击后位置从 444136 前进到 446137 毫秒，媒体无错误。使用部署快照复验得到 ARCHIVE_DECODED、2 次封存、12 片、覆盖率 91.6001%、自动衔接 6 毫秒和断流恢复区间 300135～363640 毫秒。后续新场 run2 又连续录制 378.513 秒并自然封存，真实媒体 600714 毫秒、场次跨度 857511 毫秒、覆盖率 70.0532%，新详情显示“已录时长 00:14:17”且回放无错误。
+      next: 专项已关闭；后续自然直播继续观察偶发身份复核和长期稳定性，不重复建设已完成项。
       rollback: 空闲时恢复 API 源码 webopt-ed29230-SowF7Q/api-src、Collector 源码 identity097-final-XJ7zYm/collector-src 和旧 Web 构建，保留所有原始 CSV、媒体、缺口与历史登记。
     recording_auth_grace_097:
       status: in_progress
-      scope: 防止已建立的有效录制流因到期身份复核的瞬时 no_response/UNKNOWN 立即中断；仅给在录流 120 秒只读宽限，后台保持原冷却复核，确定失效或拒绝立即停止。
-      evidence: [docs/adr/ADR-097.md, backend/src/finintel/auth/platform_sessions.py, backend/src/finintel/recording/bili_trial.py, backend/tests/test_identity_recovery.py]
-      checks: 提交 6cbeb42；后端全量离线 677 项、临时 PG17 授权与迁移 10 项、自动录制临时 PG17 30 项通过；Ruff、格式和 mypy 通过。新增用例验证普通请求不能使用宽限、宽限不可续期、确定失效/撤销立即终止、后台恢复清理宽限。
-      deployment: 15:27:25 Collector 从 finalfix-Y0i2WM/collector-src 就绪，API/Web 同批发布；最终七服务健康，三条监控凭据 VALID、OFFLINE，无活动场次、在录运行或租约。
-      review: 已确认原停录为 15:13:31 到期身份复核 NO_RESPONSE 连续失败写成 UNKNOWN；新代码发布后尚无真实直播承载，宽限分支未在正式运行触发。
-      next: 下一场自然抖音开播时观察同一在录运行遇到临时 no_response/UNKNOWN 后是否记录“在录授权暂缓”、后台 VALID 恢复后清除宽限且不新增断点，再由只读观察器完成自然关场验收。
-      rollback: 空闲时恢复 Collector 源码 identity097-final-XJ7zYm/collector-src 并重建，保留凭证、媒体、任务与记录。
+      scope: 防止已建立的有效录制流因到期身份复核的瞬时 no_response/UNKNOWN 立即中断；宽限期间同时容忍监控状态刷新滞后，确定失效、拒绝、明确离线或独立截止到期立即停止。
+      evidence: [docs/adr/ADR-097.md, backend/src/finintel/auth/platform_sessions.py, backend/src/finintel/recording/bili_trial.py, backend/tests/test_identity_recovery.py, docs/development/M1-02/acceptance.md]
+      checks: 提交 6cbeb42、498fc2a；身份与自动录制定向 91 项通过，状态刷新用例验证 75 秒内正常、76.3 秒仅在宽限期内放行、到期或未来时间戳拒绝。此前后端全量 677 项及临时 PG17 回归通过。
+      deployment: 15:52:24 仅重建 Collector，使用 statusgrace-IgITo5/collector-src 加载提交 498fc2a；其他六个容器实例未变，七个服务健康，无迁移。
+      review: 15:49:49 旧版首次真实触发宽限却在 15:50:04 因监控游标 76.3 秒未刷新以 STATUS_STALE 停录；修复后 Collector 于 15:54:21 自动续录为 run2，持续 378.513 秒至自然 STREAM_ENDED，未再中断。该 run2 未再次出现 no_response，修复后的宽限放宽路径仍需下一场自然触发确认。
+      next: 下一场自然抖音直播中验证记录“在录授权暂缓”后同一运行保持、后台恢复 VALID 且监控重新 LIVE 后清除缓冲，再观察自然下播封存。
+      rollback: 空闲时恢复 Collector 源码 finalfix-Y0i2WM/collector-src 并重建，保留凭证、媒体、任务与记录。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。
