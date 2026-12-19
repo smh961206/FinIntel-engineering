@@ -182,3 +182,11 @@ ADR-095 专项验收通过，M1-02 整体保持 `in_progress`。后续仍观察�
 - 离线验证：`uv run --offline --frozen --isolated --extra browser python -B -m pytest -q tests --ignore=tests/integration --tb=short`，658 项通过；同环境定向 Ruff、格式与 mypy 5 个文件通过；`bash scripts/test_m101_db.sh` 使用临时 PG17 和合成凭证，10 项授权集成通过，升降级、Alembic check 与角色权限验证通过。未增加数据库迁移。
 - 真实连续观察：隔离诊断先验证原规律，再验证重试路径。最终提交 `75ee03d` 的正式快照 `data/releases/identity096-final-hULbY7/collector-src` 于 13:59:48 启动；13:59:59 首次复核 `VALID`，14:01:16 首次首页未返回身份响应并记录 `douyin_identity stage=retry reason=no_response`，同轮 14:01:23 复核成功。此前等价的隔离运行从 13:45 至 13:59 还处理了 13:46:39、13:52:06、13:56:58 三次同类漏响应，均未再写入 `UNKNOWN` 或打断两路监控。
 - 发布前后业务空闲：无活动场次、在录运行或有效录制租约。仅 Collector 容器重建一次，API、数据库、Worker、调度器、Web、授权出口的实例编号未变，七个常驻服务健康；Collector 角色与授权通道健康检查返回 `ready`。回退时在业务空闲后恢复 `identity095-wLME0f/collector-src`，无数据或迁移回滚。平台仍可能主动要求本人验证，届时继续按 ADR-053／ADR-095 保留凭证并暂停对应请求；本次不宣称永不触发平台验证或已完成 72 小时稳定性观察。
+
+### B 站身份复核同类风险核对（2026-12-19 14:09）
+
+- 核对确认 B 站存在同一类“单次临时失败即写未知”的窗口，但触发机制不同：B 站不等待首页自发身份 XHR，而是每次新建上下文直接导航官方 `x/web-interface/nav`；导航或解析一次失败就返回 `Verdict.UNKNOWN`，原代码没有同轮第二次只读尝试。改造前 Collector 日志曾多次记录 `identity_check platform=bilibili outcome=unknown`。
+- `536b1ee` 把单轮最多两次只读尝试补到 `PlatformSessions.verify` 的 B 站分支：首次超时、传输异常或未知响应只重试一次，第二次仍失败才落库 `UNKNOWN`；明确失效、限频、本人验证和第二次结果不重试。`browser.py` 同时将浏览器不可用、首方响应不可用和来源不符归为固定诊断码，不记录平台正文或凭证。
+- 离线验证：最终 HEAD 的后端全量非集成测试 662 项通过；定向 Ruff、格式和 mypy 6 个文件通过；`bash scripts/test_m101_db.sh` 的临时 PG17 授权集成 10 项通过。`9b5ba44` 追加断言：首次瞬时 `UNKNOWN` 后第二次成功时，数据库只收到一次 `VALID`，从未写入 `UNKNOWN`。未增加迁移。
+- 14:04:49 发布 `identity097-final-XJ7zYm/collector-src`，仅重建 Collector，其余六个容器实例编号未变，七个常驻服务健康。B 站 14:04:51、14:06:11、14:07:13、14:08:15 自动复核均为 `VALID`，三路监控保持 `OFFLINE` 且失败计数为 0。本次观察窗口内未实际触发 B 站瞬时未知，因此真实重试命中仍待后续自然发生；单轮重试和“不写未知”由离线及临时 PG17 测试证明，不据此宣称平台永不返回异常。
+- 回退时在业务空闲后恢复 `identity096-final-hULbY7/collector-src`，无数据或迁移影响。

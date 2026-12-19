@@ -3991,6 +3991,14 @@ tasks:
       deployment: 提交 a91a2fa、75ee03d；13:59:48 仅重建 Collector 并使用 identity096-final-hULbY7/collector-src，其余六个容器实例编号未变，七个常驻服务健康，Collector 角色与授权通道健康检查 ready，无数据库迁移。
       review: 最终快照 13:59:59 首次复核 VALID；14:01:16 真实命中 reason=no_response 并在 14:01:23 同轮复核成功，未写 UNKNOWN。此前等价隔离运行 13:45～13:59 处理 13:46:39、13:52:06、13:56:58 三次漏响应，期间凭据持续 VALID、两路监控未再因 SESSION_UNKNOWN 中断；长时稳定性和平台主动验证仍未宣称通过。
       rollback: 无数据或迁移影响；业务空闲时把 Collector 源码挂载恢复为 identity095-wLME0f/collector-src 并重建容器。
+    identity_response_retry_bilibili:
+      status: passed
+      scope: 核对并修复 B 站官方 nav 一次导航、传输或解析失败就直接把凭据写成 UNKNOWN 的同类窗口；B 站在一次自动复核内最多执行两次只读身份检查，明确失效、限频和本人验证不重试，第二次仍未知才进入共享冷却。
+      evidence: [backend/src/finintel/auth/platform_sessions.py, backend/src/finintel/auth/browser.py, backend/tests/test_identity_recovery.py, docs/development/M1-02/acceptance.md]
+      checks: 最终 HEAD 后端非集成 662 项通过；定向 Ruff、格式与 mypy 6 个文件通过；bash scripts/test_m101_db.sh 临时 PG17 授权集成 10 项通过，升降级、Alembic check 和角色权限验证通过。
+      deployment: 提交 536b1ee、9b5ba44；14:04:49 仅重建 Collector 并使用 identity097-final-XJ7zYm/collector-src，其余六个容器实例编号未变，七个常驻服务健康，无数据库迁移。
+      review: B 站 14:04:51、14:06:11、14:07:13、14:08:15 自动复核均为 VALID，三路监控 OFFLINE、错误计数 0；本次短观察未真实命中 B 站瞬时未知。历史日志已出现同类 platform=bilibili outcome=unknown，修复后的重试路径由离线及临时 PG17 测试覆盖，持续稳定性仍随 M1-02 观察。
+      rollback: 无数据或迁移影响；业务空闲时把 Collector 源码挂载恢复为 identity096-final-hULbY7/collector-src 并重建容器。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。
