@@ -504,7 +504,7 @@ def build_creator_router(
                 .with_for_update()
             )
             for row in rows:
-                archive_account(db, row)
+                await archive_account(db, row)
             creator.active = False
             creator.archived_at = datetime.now(UTC)
             db.add(AuditLog(actor="local", operation="creator.archived", object_id=creator_id))
@@ -517,7 +517,7 @@ def build_creator_router(
             creator, row = await lock_account(db, account_id, if_match)
             await require_deletable(db, creator.id, row.id)
             await release_for_management(db, creator.id, row.id)
-            archive_account(db, row)
+            await archive_account(db, row)
             await bump_creator(db, creator.id)
         return Response(status_code=204)
 

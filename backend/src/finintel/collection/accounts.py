@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.auth.platform_credentials import Platform
@@ -22,7 +22,7 @@ from finintel.collection.rooms import (
     douyin_reflow,
     douyin_status,
 )
-from finintel.db.models import AuditLog, Creator, PlatformAccount
+from finintel.db.models import AuditLog, Creator, MonitorCursor, PlatformAccount
 from finintel.db.session import Database
 
 
@@ -61,11 +61,18 @@ def can_edit_room(account: PlatformAccount) -> bool:
     )
 
 
-def archive_account(db: AsyncSession, row: PlatformAccount) -> None:
+async def archive_account(db: AsyncSession, row: PlatformAccount) -> None:
     row.archived_at = datetime.now(UTC)
     row.live_enabled = False
     row.publication_enabled = False
     row.room_binding_revision += 1
+    # 当前监控状态不保留为归档账号的历史。否则界面已隐藏、轮询已停止，
+    # 数据库却会永久留下最后一次 LIVE/UNKNOWN，误导运行状态检查。
+    await db.execute(
+        delete(MonitorCursor).where(
+            MonitorCursor.account_id == row.id, MonitorCursor.kind == "live"
+        )
+    )
     db.add(
         AuditLog(
             actor="local",
@@ -150,7 +157,7 @@ class AccountStore:
                 )
                 if platform == "douyin" and old.platform_user_id == uid:
                     raise ValueError("新主页与原账号相同")
-                archive_account(db, old)
+                await archive_account(db, old)
                 await db.flush()
                 live = publications = False
             elif live:
