@@ -13,7 +13,13 @@ from sqlalchemy import select
 
 from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
-from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStopped
+from finintel.auth.poll_errors import (
+    ENTER_RECOVERABLE,
+    EnterUnavailable,
+    Limited,
+    PollTemporary,
+    VerificationStopped,
+)
 from finintel.collection.accounts import bump_creator
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
@@ -90,6 +96,23 @@ def transient_probe(platform: Platform, diagnostic: str | None) -> bool:
         "NETWORK_INTERRUPTED",
         "NO_RESPONSE",
     )
+
+
+def fast_enter_failure(exc: Exception) -> tuple[str, bool]:
+    """快速 enter 只记录固定分类，并判断是否值得在当前检查内短重试。"""
+    if isinstance(exc, PollTemporary):
+        return exc.reason, transient_probe("douyin", exc.reason)
+    if isinstance(exc, PreflightBlocked):
+        reason = str(exc)
+        return reason, reason in ENTER_RECOVERABLE
+    if isinstance(exc, EnterUnavailable):
+        return exc.reason, exc.reason in ENTER_RECOVERABLE
+    if isinstance(exc, OSError):
+        # 外部 OSError 文本可能包含地址或平台正文，只允许固定分类进入日志。
+        return type(exc).__name__, False
+    if isinstance(exc, ValueError):
+        return "INVALID_RESPONSE", False
+    return type(exc).__name__, False
 
 
 class LivePoll:
@@ -207,33 +230,52 @@ class LivePoll:
         # 回退；失败仍走原 reflow 路径，不能用未核验结果建场。
         enter = getattr(self.reader, "douyin_enter", None)
         if a.room_binding_state == "VERIFIED" and a.web_rid and callable(enter):
-            try:
-                enter_payload = await self.sessions.request(
-                    self.platform,
-                    lease,
-                    lambda state: enter(a.web_rid, state),
-                    guard=guard,
-                )
-                douyin_flvs(
-                    enter_payload,
-                    a.external_uid,
-                    single,
-                    a.web_rid,
-                    automatic=True,
-                )
-            except (OSError, PollTemporary, PreflightBlocked, ValueError):
-                logging.getLogger(__name__).warning("直播监控 enter 快速确认未命中，回退 reflow")
-            else:
-                rooms = enter_payload.get("data", {}).get("data")
-                title = _title(rooms[0].get("title")) if isinstance(rooms, list) else None
-                return Observation(
-                    "LIVE",
-                    single,
-                    a.web_rid,
-                    title=title,
-                    source=enter_payload,
-                    source_kind="enter",
-                )
+            failure = "UNKNOWN"
+            for attempt in range(3):
+                try:
+                    enter_payload = await self.sessions.request(
+                        self.platform,
+                        lease,
+                        lambda state: enter(a.web_rid, state),
+                        guard=guard,
+                    )
+                    douyin_flvs(
+                        enter_payload,
+                        a.external_uid,
+                        single,
+                        a.web_rid,
+                        automatic=True,
+                    )
+                except (Limited, VerificationStopped):
+                    # 限流、冷却和本人验证必须交给 poll 的统一暂停逻辑，
+                    # 不能降级成 enter 未命中后回退到另一个平台请求。
+                    raise
+                except (OSError, PollTemporary, PreflightBlocked, ValueError) as exc:
+                    failure, retryable = fast_enter_failure(exc)
+                    if not retryable or attempt == 2:
+                        break
+                    # 开播状态传播通常只需数百毫秒。仅在原 5 秒检查内短等，
+                    # 不改变下一次平台轮询计划，也不放宽任何目标或访问门禁。
+                    logging.getLogger(__name__).warning(
+                        "直播监控 enter 快速确认瞬时未命中 reason=%s retry=%d",
+                        failure,
+                        attempt + 1,
+                    )
+                    await asyncio.sleep(0.25 if attempt == 0 else 0.5)
+                else:
+                    rooms = enter_payload.get("data", {}).get("data")
+                    title = _title(rooms[0].get("title")) if isinstance(rooms, list) else None
+                    return Observation(
+                        "LIVE",
+                        single,
+                        a.web_rid,
+                        title=title,
+                        source=enter_payload,
+                        source_kind="enter",
+                    )
+            logging.getLogger(__name__).warning(
+                "直播监控 enter 快速确认未命中 reason=%s，回退 reflow", failure
+            )
         data = await self.sessions.request(
             self.platform,
             lease,
