@@ -4468,10 +4468,10 @@ tasks:
       deployment: 发布目录 data/releases/faststart120-th9v0c_u。以 capture119 Collector 快照为基线替换 collection/rooms.py、collection/live_poll.py、recording/automatic.py、recording/bili_trial.py；部署前门禁 protected_nonexempt=0、exempt=0、total=0。Collector 实例 369690dde1ac→ff8046088b69，健康且重启次数0；API、DB、Worker、Scheduler、Web、授权出口均未重建，七个服务健康。四文件摘要与提交一致，无迁移。
       review: 上一场38bfb067已CLOSED/OFFLINE且无有效租约；申明辉抖音监控保持开启并处于OFFLINE，未改变监控选择。
       real_review: 2026-12-19 23:14:05 的5秒周期检查触发；本次快速 enter 未命中后回退 reflow，23:14:08 建场，检查到建场约3秒，上一版34秒身份阻塞未复现。快速 enter 直接成功的真实分支仍待下一场；本项保持 in_progress。
-      next: 下一场自然抖音直播从用户实际开播时刻核对5秒轮询、快速 enter（含 ADR-122 的瞬时复验与固定日志）、建场、首份媒体和最终封存。
+      next: 下一场自然抖音直播从用户实际开播时刻核对5秒轮询、官方房间独立发现、固定日志、建场、首份媒体和最终封存；同轮串行复验已由 ADR-124 取代。
       rollback: 无数据库迁移或公开 API/Web 变更；空闲时恢复上一版 Collector 源码与30秒抖音周期，原运行、媒体、缺口和审计不回写。
     fast_enter_retry_122:
-      status: mock_only
+      status: superseded_by_adr_124
       scope: ADR-122，已确认 LIVE 后的快速 enter 仅对固定瞬时分类在同一次5秒检查内最多请求三次（重试等待0.25、0.5秒），耗尽后回退原reflow；429与本人验证原样交统一暂停，不回退、不短重试，其他结构、媒体、目标和格式拒绝不重试，日志不含外部异常正文。
       decision: docs/adr/ADR-122.md
       evidence: [docs/adr/ADR-122.md, docs/development/M1-02/fast-start.md, backend/src/finintel/collection/live_poll.py, backend/tests/test_auto_capture.py]
@@ -4479,8 +4479,20 @@ tasks:
       checks: 提交3afa873；test_auto_capture 113项通过，定向快速enter场景12项覆盖两次重试上限、不可恢复不重试、日志脱敏及Limited/VerificationStopped传播；后端非集成813项全部通过（沙箱内812项通过，唯一临时Unix套接字用例在受控环境单跑通过）；完整临时PG17 130项通过；变更文件Ruff、格式及live_poll.py mypy通过。
       deployment: 发布 data/releases/fastenter122-voYtMB，以 tailrecover121 Collector 快照为基线仅替换 finintel/collection/live_poll.py，提交、发布文件与容器内 SHA-256 均为 bad117560228164a8a15c0518e163800276f23d1e1e74784a47589b84ffcb69f。部署前后只读门禁 protected_nonexempt=0、exempt=0、total=0；只重建 Collector，dcae93966116→1abee426e8de，健康且重启0，其余六个常驻实例未变，七个服务健康，无迁移。
       review: 发布后监控成功轮询，申明辉抖音游标为 OFFLINE/OFFLINE，last_success_at=2026-12-19 15:50:21.238128+00，next_poll_at=15:50:26.238128+00，策略与下一次检查计划正常；未改变监控选择。
-      next: 下一场自然开播核对 enter 瞬时未命中的固定 reason、同轮复验是否直接在 enter 建场、首份媒体延迟及最终封存；若真实平台返回429或本人验证，核对统一冷却/暂停及不回退。真实成功分支验收前保持 mock_only。
+      next: 历史策略已停止；后续自然开播改按 fast_enter_discovery_124 核对独立官方房间发现与立即回退。
       rollback: 无迁移、公开API或Web变更；空闲门禁通过后只恢复上一版Collector源码并重建Collector，既有运行、媒体、缺口与审计不回写。
+      real_review: 2026-12-20 00:52 场次30d613c1中三次enter均返回ENTER_NOT_LIVE，两次复验未成功，回退起点较首次失败晚约1.49秒；该策略已由ADR-124取代，保留此失败实测记录。
+    fast_enter_discovery_124:
+      status: mock_only
+      scope: ADR-124，已核验长期抖音房间每次检查直接以固定官方 enter通过主播、绑定、当次房间、访问限制和媒体门禁独立发现 LIVE；enter失败只请求一次立即回退，直连reflow业务拒绝立即回退官方授权页。场次状态变化立即发布实时事件，Web下播确认期间显示“等待下播确认 · 已停止”，不误报直播中未录制。
+      decision: docs/adr/ADR-124.md
+      evidence: [docs/adr/ADR-124.md, docs/development/M1-02/fast-start.md, backend/src/finintel/collection/live_poll.py, backend/src/finintel/recording/douyin.py, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/collection/live_sessions.py, apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/live/sessionPresentation.ts, backend/tests/test_auto_capture.py, backend/tests/test_douyin_direct.py, backend/tests/integration/test_collector_credentials.py, apps/web/src/pages/live/RecordingNotice.test.tsx]
+      incident: 23:51:15.645至23:52:22.003的检查仍为OFFLINE，下一轮约23:52:27检查才读到数字状态LIVE；enter三次ENTER_NOT_LIVE后29.780回退，直连reflow business两次且间隔2秒，32.753才建场，运行32.789开始。23:56:10.748运行STOPPED后至23:58:17.945场次CLOSED之间，WebUI误显“直播中但未录制，媒体流已结束”和“直播中·已停止”。
+      checks: 提交90ef793，已合并主线B站5秒监控与响应交接。后端非集成839项全部通过（838项沙箱内通过，唯一临时Unix套接字用例在受控环境单跑通过）；test_auto_capture与test_douyin_direct定向159项通过；临时PG17 scripts/test_m1_pipeline.sh 131项通过。test_collector_credentials 12项通过，其中新增真实临时库场景验证UID状态OFFLINE时官方enter独立建场并保存内存响应；该脚本在测试通过后的既有超级用户授权检查处退出1，不宣称整脚本通过。Web全量20文件282项、TypeScript、定向ESLint/Prettier和生产构建通过。
+      deployment: 发布data/releases/startroom124-B2mw2Y，以handoff124-ECSRd2的Collector为基线仅替换auth/douyin_direct.py、collection/live_poll.py、collection/live_sessions.py、recording/douyin.py。部署前及最终门禁protected_nonexempt=0、exempt=0、total=0；只重建Collector，1f8679bdc479→66263d36b9a0，健康且重启0，其余六个常驻实例未变，七个服务健康，无迁移。Web静态资源原子更新，入口SHA-256 201737bf3965…、SessionInfo-PanVP1DD.js 26d522ea6600…，8080入口与脚本HTTP 200且与容器文件一致，旧资源保留。
+      review: 新Collector于2026-12-20 07:31:39 CST启动；B站07:31:47.660成功轮询、下一轮07:31:52.660，周期5秒、OFFLINE/OFFLINE，未出现错误。申明辉抖音监控live_enabled为false（用户既有选择），本轮未擅自启用，其游标仍停在用户关闭前OFFLINE。
+      next: 用户开启申明辉抖音监控并自然开播后，核对UID仍OFFLINE时官方enter能否独立发现、enter/reflow未通过时是否同次立即回退、真实开播到首份媒体延迟、下播确认即时显示，以及最终封存回放。真实平台收益验收前保持mock_only，M1-02仍in_progress。
+      rollback: 无迁移或公开API/DTO变更；空闲门禁通过后恢复handoff124-ECSRd2四个Collector模块并仅重建Collector，Web恢复发布目录previous-index.html且保留旧哈希资源；不修改既有运行、媒体、事件或审计。
     platform_parity_123:
       status: mock_only
       scope: ADR-123，B站与抖音正常直播监控周期统一为5秒，共用固定临时故障分类、5秒退避、四次后低频探测及自动录制热重试；从发现、开录、滚动、换线、封存到回放共用同一业务链。录制首次进入RECORDING立即提交状态事件，详情对STARTING与RECORDING均5秒刷新兜底。
