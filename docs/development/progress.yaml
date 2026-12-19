@@ -4295,13 +4295,13 @@ tasks:
       next: 该修复已由真实重试行为验证；李大霄若需继续录制，其 REDIRECT_REJECTED 按 ADR-091 另行授权复核。下一场申明辉继续验证 ADR-097 的宽限保持路径。
       rollback: 无数据或媒体迁移；空闲时恢复 Collector 源码 statusgrace-IgITo5/collector-src 并重建。
     trusted_cdn_unreserved_path_100:
-      status: in_progress
+      status: passed
       scope: 抖音受信 CDN 的 302 跳转路径允许普通点号与非保留字符，同时保持穿越、编码、空段、非法字符、后缀和网络校验。
       evidence: [docs/adr/ADR-100.md, backend/src/finintel/auth/bili_media.py, backend/tests/test_auto_capture.py]
       checks: 提交 fb09ef7；模型路径、重定向、录制与旧平台回归 150 项通过，Ruff、mypy 通过。受信路径 `/live.1/a.flv`、`/live/a~1.flv` 和组合可解析；穿越、二次编码、段首尾点、双斜杠、非法字符及大写后缀仍拒绝。
       deployment: 16:11:47 出口、16:11:53 Collector 切换至 redirectdot-OdjYol 对应快照，两者健康，其他五个容器实例未变，无迁移。
-      review: 李大霄真实 run2 由部署的细分诊断确认为 HTTP 302 PATH_DOT_INSIDE；路径规则已修复，但 ADR-091 要求已有重定向拒绝另行授权人工复核，尚未重放或取得正向录制样本。
-      next: 下一场自然抖音直播验证真实受信跳转成功进入录制；如用户授权，也可对仍在直播且仍符合条件的最新失败运行做一次人工复核。
+      review: 李大霄真实 run2 由部署的细分诊断确认为 HTTP 302 PATH_DOT_INSIDE。用户明确要求继续录制后，对 run2 做一次性人工复核；16:13:38 启动 run3、attempt 2，16:14:08 进入 RECORDING，PID 895，租约有效且 MKV/TS 持续生成，证明受信点号路径已被真实接受。
+      next: 专项已关闭；继续观察该场自然下播封存，后续按真实失败分类补充兼容规则，不把真实权限、目标或安全拒绝放宽。
       rollback: 空闲时恢复出口 pathdiag-y7chFG/auth-egress-src 与 Collector enterlive-DxFpKh/collector-src 并重建，保留凭证、运行和媒体。
     reliability_094:
       status: in_progress
