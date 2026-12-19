@@ -579,3 +579,110 @@ def test_verified_ts_prefix_resumes_without_manual_window_or_budget(tmp_path: Pa
     with pytest.raises(ValueError, match="摘要"):
         verify_tail(tmp_path, run)
     assert original.read_bytes() == b"unsealed"
+
+
+def test_spool_timeline_failure_recovers_only_complete_closed_mkv_tail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hashlib
+    from datetime import UTC, datetime
+    from decimal import Decimal
+
+    from finintel.recording import archive_check, reconcile
+    from finintel.recording import tail as tail_module
+    from finintel.recording.lease import Video
+    from finintel.recording.packet_edges import Edge
+    from finintel.recording.tail import Tail
+
+    run = RecordingRun(
+        id=uuid4(),
+        session_id=uuid4(),
+        run_no=4,
+        fence=52,
+        started_at=datetime.now(UTC),
+        ended_at=datetime.now(UTC),
+        state="INTERRUPTED",
+        process_info={"synthetic": False, "continuous": True, "start_ms": 0},
+    )
+    folder = tmp_path / run.id.hex
+    folder.mkdir()
+    prefix = folder / "video-000000.mkv"
+    suffix = folder / "video-000001.mkv"
+    prefix.write_bytes(b"trusted-prefix")
+    suffix.write_bytes(b"closed-final-video")
+    (folder / "video.csv").write_text(
+        "video-000000.mkv,0.000,60.000\nvideo-000001.mkv,60.000,82.448\n"
+    )
+    first = Video(
+        prefix.name,
+        hashlib.sha256(prefix.read_bytes()).hexdigest(),
+        prefix.stat().st_size,
+        0,
+        60000,
+    )
+    run.process_info = {
+        **run.process_info,
+        "tail_unverified": True,
+        "recoverable_failure": "SpoolTimelineError",
+        "sealed_videos": [
+            {
+                "name": first.name,
+                "digest": first.digest,
+                "size": first.size,
+                "start_ms": first.start_ms,
+                "end_ms": first.end_ms,
+            }
+        ],
+        "last_end_ms": 60000,
+    }
+    monkeypatch.setattr(
+        reconcile,
+        "sealed_digest",
+        lambda path: hashlib.sha256(path.read_bytes()).hexdigest(),
+    )
+    monkeypatch.setattr(
+        reconcile,
+        "edges",
+        lambda _: {
+            "video": Edge(
+                Decimal("60000"),
+                Decimal("82400"),
+                Decimal("48"),
+                0,
+            )
+        },
+    )
+    decoded: list[int] = []
+    monkeypatch.setattr(archive_check, "check_clip", lambda _, __, offset: decoded.append(offset))
+    videos, gaps = reconcile.recoverable_tail_videos(tmp_path, run, Tail((first,), [], {}))
+    assert [video.name for video in videos] == [prefix.name, suffix.name]
+    assert (videos[-1].start_ms, videos[-1].end_ms) == (60000, 82448)
+    assert gaps == []
+    assert decoded == [60000]
+    run.process_info = {
+        **run.process_info,
+        "recovered_video_end_ms": 82448,
+        "video_tail_recovery": {
+            "original_end_ms": 60000,
+            "end_ms": 82448,
+            "videos": [
+                {
+                    "name": videos[-1].name,
+                    "digest": videos[-1].digest,
+                    "size": videos[-1].size,
+                    "start_ms": videos[-1].start_ms,
+                    "end_ms": videos[-1].end_ms,
+                }
+            ],
+        },
+    }
+    monkeypatch.setattr(
+        tail_module,
+        "sealed_digest",
+        lambda path: hashlib.sha256(path.read_bytes()).hexdigest(),
+    )
+    verified = tail_module.verify_tail(tmp_path, run)
+    assert verified.videos == videos
+    (folder / "video.csv").write_text("video-000001.mkv,60.000,82.448")
+    unchanged, _ = reconcile.recoverable_tail_videos(tmp_path, run, Tail((first,), [], {}))
+    assert unchanged == (first,)

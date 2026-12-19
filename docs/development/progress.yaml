@@ -4532,6 +4532,15 @@ tasks:
       next: 已部署；下一场自然抖音直播核对首次真实媒体时间、reflow 成功时是否跳过 enter、明确未就绪时是否回退 enter，以及自然下播后的最终归档。
       limitation: 同一旧场次第 4 轮在部署前于 20:54:24 以 SpoolTimelineError 结束，登记 6 片 362123 毫秒；原始末片 video-000006.mkv 约 22.4 秒仍保留但未登记，属于独立残余恢复问题，不由 ADR-113 宣称修复。
       rollback: 无数据库或公开 API 变更；空闲时恢复上一版 Collector 源码即可，保留凭证、原始媒体、运行和固定诊断分类。
+    complete_tail_recovery_114:
+      status: in_progress
+      scope: ADR-114，真实连续录制因 SpoolTimelineError 中断后，只追加原始 CSV 已关闭且完整 MKV 通过摘要、包时间、相邻边界和双轨解码门禁的末片；不修改源 TS、原视频或最终封存摘要，不把失败运行伪装为自然成功。
+      decision: docs/adr/ADR-114.md
+      evidence: [docs/adr/ADR-114.md, docs/development/M1-02/complete-tail.md, backend/src/finintel/recording/reconcile.py, backend/src/finintel/recording/tail.py, backend/tests/test_recording_prefix.py]
+      incident: 运行 147e7d89-5625-4e7b-86f6-be1125b7bd42 滚动提交 6 片至 362123 毫秒，完整 video-000006.mkv 为 362123～384570 毫秒且 FFmpeg 双轨完整解码；源 TS 最后一小片包数不足，继续保留为不可核验源证据。
+      checks: 取流前后缀单测文件 45 项通过；后端非集成全量 757 项通过；真实末片只读核验返回 7 片并完整双轨解码；Ruff、全量格式、reconcile 与 tail 的 mypy、差异检查通过。
+      next: 发布到空闲 Collector，对旧运行执行同一恢复函数，再核对媒体 Blob/Artifact/Segment、播放索引、恢复审计和只读归档验收。
+      rollback: 无数据库迁移；回退代码保留已核验追加媒体与审计，原始 CSV、TS、MKV 和失败运行事实不回写。
     retry_count_wording:
       status: passed
       scope: 将录制链路累计尝试的统一文案由“自动重连”改为“累计自动重试”，并说明包含启动预检和录制中断后的自动尝试；真实 RECONNECT_WAIT 状态仍显示“等待重连”。仅改 WebUI 文案，不改变采集、重试次数或恢复规则。

@@ -67,6 +67,7 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
     folder = root / run.id.hex
     prefix = tuple(Video(**v) for v in info.get("sealed_videos", []))
     supplement = info.get("video_backfill")
+    tail_recovery = info.get("video_tail_recovery")
     videos = prefix
     recovery = info.get("ts_recovery")
     if recovery:
@@ -95,6 +96,20 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
         videos += tuple(Video(**v) for v in supplement["videos"])
         if videos[-1].end_ms != info["recovered_video_end_ms"]:
             raise ValueError("补登记终点不符")
+    if tail_recovery:
+        if (
+            supplement
+            or run.state != "INTERRUPTED"
+            or not run.ended_at
+            or not prefix
+            or info.get("pending_final_sha256")
+            or tail_recovery["original_end_ms"] != prefix[-1].end_ms
+            or not tail_recovery["videos"]
+        ):
+            raise ValueError("完整尾片自动恢复来源与原始前缀不符")
+        videos += tuple(Video(**v) for v in tail_recovery["videos"])
+        if videos[-1].end_ms != info["recovered_video_end_ms"]:
+            raise ValueError("完整尾片自动恢复终点不符")
     final = {}
     digest = info.get("pending_final_sha256")
     if digest:

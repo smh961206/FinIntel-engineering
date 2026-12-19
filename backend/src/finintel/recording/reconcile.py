@@ -1,11 +1,13 @@
 """合成流及常态录制异常退出对账。仅确认数据库已登记摘要的前缀和最终清单。"""
 
 import asyncio
+import csv
 import hashlib
 import json
 import logging
 import subprocess
 from dataclasses import asdict
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID
 
@@ -15,7 +17,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from finintel.db.models import (
     Creator,
     LiveSession,
+    MediaArtifact,
+    MediaBlob,
     MediaSegment,
+    RecordingGap,
     RecordingLease,
     RecordingRun,
     ResourceRevision,
@@ -24,12 +29,15 @@ from finintel.db.session import Database
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
-from .lease import LeaseConflict, Ticket, register_capture
-from .rolling import StoragePressure, sealed_digest, spool_gaps
+from .lease import LeaseConflict, Ticket, Video, _register_video, register_capture
+from .packet_edges import edges
+from .rolling import StoragePressure, sealed_digest, spool_bounds, spool_gaps
 from .supervisor import _claim
 from .tail import Tail, verify_tail
 
 logger = logging.getLogger(__name__)
+
+MAX_TAIL_VIDEO_BYTES = 512 * 1024**2
 
 
 def verify_prefix(root: Path, run: RecordingRun) -> str:
@@ -188,6 +196,124 @@ async def reconcile_page(
     return page[-1][0].id if len(page) == limit else None
 
 
+def recoverable_tail_videos(
+    root: Path, run: RecordingRun, tail: Tail
+) -> tuple[tuple[Video, ...], list[dict[str, object]]]:
+    """核验 SpoolTimelineError 后 FFmpeg 已关闭但尚未提交的完整 MKV 尾片。
+
+    TS 尾片可能因上游结束只剩少量包，不能拿它推算时长；完整 MKV 则独立核对
+    已关闭 CSV、首尾包时间、前后相邻边界、文件摘要和 FFmpeg 双轨解码。任何一项
+    不满足都保留原样为未核验尾片，不猜测追加。
+    """
+    info = run.process_info
+    if (
+        run.state != "INTERRUPTED"
+        or not run.ended_at
+        or info.get("synthetic") is not False
+        or info.get("continuous") is not True
+        or info.get("manual_stop")
+        or info.get("tail_unverified") is not True
+        or info.get("recoverable_failure") != "SpoolTimelineError"
+        or info.get("pending_final_sha256")
+        or info.get("video_backfill")
+        or not tail.videos
+        or tail.final
+    ):
+        return tail.videos, []
+    folder = root / run.id.hex
+    csv_path = folder / "video.csv"
+    if (
+        folder.is_symlink()
+        or csv_path.is_symlink()
+        or not csv_path.is_file()
+        or not csv_path.read_bytes().endswith(b"\n")
+        or csv_path.stat().st_size > 4 * 1024**2
+    ):
+        return tail.videos, []
+    rows = list(csv.reader(csv_path.read_text().splitlines()))
+    if len(rows) <= len(tail.videos):
+        return tail.videos, []
+    origin = info["start_ms"]
+    videos = list(tail.videos)
+    added: list[Video] = []
+    gaps: list[dict[str, object]] = []
+    for i, row in enumerate(rows):
+        name = f"video-{i:06d}.mkv"
+        if len(row) != 3 or row[0] != name:
+            raise ValueError("尾片 CSV 与原片不一致")
+        try:
+            start, end = Decimal(row[1]), Decimal(row[2])
+        except ArithmeticError:
+            raise ValueError("尾片 CSV 时间无效") from None
+        if not start.is_finite() or not end.is_finite() or end <= start:
+            raise ValueError("尾片 CSV 时间无效")
+        start_ms, end_ms = origin + round(start * 1000), origin + round(end * 1000)
+        path = folder / name
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or not 0 < path.stat().st_size <= MAX_TAIL_VIDEO_BYTES
+        ):
+            raise ValueError("尾片文件不可核验")
+        digest = sealed_digest(path)
+        size = path.stat().st_size
+        if i < len(tail.videos):
+            previous = tail.videos[i]
+            if (
+                previous.name != name
+                or previous.digest != digest
+                or previous.size != size
+                or previous.end_ms != end_ms
+                or abs(previous.start_ms - start_ms) > 5
+            ):
+                raise ValueError("已登记前缀发生变化")
+            continue
+        prior = videos[-1]
+        track = edges(path)["video"]
+        if (
+            abs(track.first + origin - start_ms) > 1
+            or abs(track.last + track.duration + origin - end_ms) > 5
+        ):
+            raise ValueError("尾片包时间与 CSV 不符")
+        left, right = spool_bounds(
+            row[1],
+            row[2],
+            origin,
+            prior.end_ms,
+            allow_gap=True,
+            adjacent=(folder / prior.name, path),
+        )
+        left = max(start_ms, left)
+        if right <= left or left < prior.end_ms:
+            raise ValueError("尾片与已登记前缀冲突")
+        if left > prior.end_ms:
+            gaps.append(
+                {
+                    "start_ms": prior.end_ms,
+                    "end_ms": left,
+                    "reason": "MEDIA_GAP",
+                    "precision": "PTS",
+                }
+            )
+        # 与显式补登使用同一条回放派生与 FFmpeg 双轨解码门禁。
+        from .archive_check import check_clip
+
+        check_clip(
+            root,
+            MediaBlob(
+                relative_path=f"{run.id.hex}/{name}",
+                sha256=digest,
+                size_bytes=size,
+                mime_type="video/x-matroska",
+            ),
+            start_ms - origin,
+        )
+        video = Video(name, digest, size, left, right)
+        videos.append(video)
+        added.append(video)
+    return tuple(videos), gaps
+
+
 async def recover_real_prefix(
     database: Database,
     root: Path,
@@ -242,6 +368,18 @@ async def recover_real_prefix(
             raise LeaseConflict("非异常结束的录制")
         await asyncio.to_thread(verify_prefix, root, snapshot)
         tail = await asyncio.to_thread(verify_tail, root, snapshot)
+        extra_count = 0
+        if tail.videos and not tail.final:
+            try:
+                videos, extra_gaps = await asyncio.to_thread(
+                    recoverable_tail_videos, root, snapshot, tail
+                )
+            except Exception as exc:
+                logger.warning("完整尾片待复核 run=%s error=%s", snapshot.id, type(exc).__name__)
+            else:
+                extra_count = len(videos) - len(tail.videos)
+                if extra_count:
+                    tail = Tail(videos, [*tail.gaps, *extra_gaps], tail.final)
         spool_evidence: dict[str, object] | None = None
         if reviewed_spool is not None:
             from .spool_recovery import recover_spool
@@ -323,16 +461,54 @@ async def recover_real_prefix(
                 and run.process_info.get("recovered_video_end_ms") == tail.videos[-1].end_ms
             ):
                 return
-            if await db.scalar(
-                select(MediaSegment.id).where(MediaSegment.run_id == run_id).limit(1)
-            ):
-                raise LeaseConflict("已有未对账的录像登记")
             ticket = Ticket(creator_id, session_id, run_id, run.run_no, run.fence, True)
-            if tail.videos:
+            registered = (
+                await db.execute(
+                    select(MediaSegment, MediaBlob)
+                    .join(MediaArtifact, MediaArtifact.id == MediaSegment.artifact_id)
+                    .join(MediaBlob, MediaBlob.id == MediaArtifact.blob_id)
+                    .where(MediaSegment.run_id == run_id)
+                    .order_by(MediaSegment.sequence_no)
+                )
+            ).all()
+            base_count = len(tail.videos) - extra_count
+            if registered:
+                if not extra_count or len(registered) != base_count:
+                    raise LeaseConflict("已有未对账的录像登记")
+                for i, ((segment, blob), video) in enumerate(
+                    zip(registered, tail.videos[:base_count], strict=True)
+                ):
+                    if (
+                        segment.sequence_no != i
+                        or segment.start_ms != video.start_ms
+                        or segment.end_ms != video.end_ms
+                        or blob.sha256 != video.digest
+                        or blob.size_bytes != video.size
+                        or blob.relative_path != f"{run.id.hex}/{video.name}"
+                    ):
+                        raise LeaseConflict("已登记录像与核验前缀冲突")
+                await _register_video(db, ticket, tail.videos, now, registered=base_count)
+                for gap_info in tail.gaps:
+                    existing_gap = await db.scalar(
+                        select(RecordingGap.id).where(
+                            RecordingGap.session_id == session_id,
+                            RecordingGap.start_ms == gap_info["start_ms"],
+                            RecordingGap.end_ms == gap_info["end_ms"],
+                        )
+                    )
+                    if not existing_gap:
+                        db.add(RecordingGap(session_id=session_id, **gap_info))
+            elif tail.videos:
                 await register_capture(
                     db, ticket, tail.videos, tail.gaps, now, from_spool=spool_evidence is not None
                 )
             info = dict(run.process_info)
+            if registered and extra_count:
+                info["video_tail_recovery"] = {
+                    "original_end_ms": tail.videos[base_count - 1].end_ms,
+                    "end_ms": tail.videos[-1].end_ms,
+                    "videos": [asdict(video) for video in tail.videos[base_count:]],
+                }
             if reviewed_spool is not None and (
                 current.state != "ACTIVE" or current.platform_state != "LIVE" or current.ended_at
             ):
