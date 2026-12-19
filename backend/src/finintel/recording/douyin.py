@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from urllib.parse import parse_qsl, urlsplit
 
 from finintel.auth.bili_media import DouyinHostRejected, media_host
-from finintel.collection.rooms import _paired, _success, decimal_id
+from finintel.collection.rooms import _paired, _success, _title, decimal_id
 
 from .candidates import _expiry
 from .preflight import PreflightBlocked
@@ -210,6 +210,35 @@ def douyin_flvs(
         raise PreflightBlocked("FLV_UNAVAILABLE")
     offset = attempt % len(candidates)
     return [*candidates[offset:], *candidates[:offset]]
+
+
+def douyin_enter_live(
+    payload: dict[str, object],
+    sec_uid: str,
+    web_rid: str,
+    *,
+    automatic: bool = False,
+) -> tuple[str, str | None, list[str]]:
+    """从官方 enter 响应独立确认 LIVE 场次并返回已核验的媒体候选。
+
+    数字 UID 状态与房间接口可能不同步。已核验长期房间的 enter 响应本身包含
+    当次房间、主播、绑定和访问状态，可由其唯一房间号执行同一严格门禁，不依赖
+    较慢的状态接口先返回当次房间号。结构不符仍按原错误分类拒绝。
+    """
+    data = payload.get("data")
+    rooms = data.get("data") if isinstance(data, dict) else None
+    room = rooms[0] if isinstance(rooms, list) and len(rooms) == 1 else None
+    provider_room_id = _paired(room, "id") if isinstance(room, dict) else None
+    urls = douyin_flvs(
+        payload,
+        sec_uid,
+        provider_room_id or "",
+        web_rid,
+        automatic=automatic,
+    )
+    assert provider_room_id is not None
+    assert isinstance(room, dict)
+    return provider_room_id, _title(room.get("title")), urls
 
 
 def douyin_flv(

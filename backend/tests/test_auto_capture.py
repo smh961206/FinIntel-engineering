@@ -19,12 +19,17 @@ from finintel.auth.poll_errors import (
     VerificationStopped,
     temporary_http_error,
 )
-from finintel.collection.live_poll import LivePoll, fast_enter_failure, hot_retry_delay
+from finintel.collection.live_poll import LivePoll, enter_failure_code, hot_retry_delay
 from finintel.collection.rooms import Observation
 from finintel.config.loader import ConfigLoadError, load_effective_settings
 from finintel.config.models import Role
 from finintel.db.models import PlatformAccount, RecordingRun
-from finintel.recording.douyin import douyin_flv, douyin_flvs, douyin_reflow_as_enter
+from finintel.recording.douyin import (
+    douyin_enter_live,
+    douyin_flv,
+    douyin_flvs,
+    douyin_reflow_as_enter,
+)
 from finintel.recording.preflight import PreflightBlocked
 from test_config import CONFIG_DIR, environment
 
@@ -117,19 +122,8 @@ def test_douyin_monitor_uses_verified_enter_for_fast_first_media() -> None:
     assert result.source is payload
     assert result.source_kind == "enter"
 
-    # 开播传播短暂未就绪时，当前检查内最多快速复验两次，不等待 reflow。
-    reader.douyin_enter = AsyncMock(side_effect=[PreflightBlocked("ENTER_NOT_LIVE"), payload])
-    sleeper = AsyncMock()
-    with patch("finintel.collection.live_poll.asyncio.sleep", sleeper):
-        retried = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
-    assert retried.status == "LIVE"
-    assert retried.source_kind == "enter"
-    assert reader.douyin_enter.await_count == 2
-    assert reader.douyin_reflow.await_count == 0
-    sleeper.assert_awaited_once_with(0.25)
-
-    # 主播/房间明确冲突不重试，立即回到原 reflow 门禁。
-    reader.douyin_enter = AsyncMock(side_effect=PreflightBlocked("ENTER_ANCHOR_MISMATCH"))
+    # 状态已 LIVE 而 enter 未就绪时不复验 enter，立即回到原 reflow 门禁。
+    reader.douyin_enter = AsyncMock(side_effect=PreflightBlocked("ENTER_NOT_LIVE"))
     reflow_payload = {
         "status_code": 0,
         "data": {
@@ -142,6 +136,14 @@ def test_douyin_monitor_uses_verified_enter_for_fast_first_media() -> None:
         },
     }
     reader.douyin_reflow = AsyncMock(return_value=reflow_payload)
+    fallback = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+    assert fallback.source_kind == "reflow"
+    assert reader.douyin_enter.await_count == 1
+    assert reader.douyin_reflow.await_count == 1
+
+    # 主播/房间明确冲突同样一次拒绝后立即回退。
+    reader.douyin_enter = AsyncMock(side_effect=PreflightBlocked("ENTER_ANCHOR_MISMATCH"))
+    reader.douyin_reflow.reset_mock()
     fallback = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
     assert fallback.source_kind == "reflow"
     assert reader.douyin_enter.await_count == 1
@@ -210,18 +212,7 @@ def test_shared_temporary_http_statuses_exclude_terminal_and_permission(status: 
     assert temporary_http_error(status) is None
 
 
-@pytest.mark.parametrize(
-    "transient",
-    [
-        PreflightBlocked("ENTER_NOT_LIVE"),
-        EnterUnavailable("ENTER_NAV_TIMEOUT"),
-        PollTemporary("SERVER_ERROR"),
-    ],
-    ids=["not-live-yet", "enter-nav-timeout", "poll-server-error"],
-)
-def test_douyin_fast_enter_retries_transient_failures_twice_within_check(
-    transient: Exception, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_douyin_verified_enter_discovers_live_before_uid_status() -> None:
     account = Mock(spec=PlatformAccount)
     account.platform = "douyin"
     account.external_uid = "sec-fixture"
@@ -229,7 +220,7 @@ def test_douyin_fast_enter_retries_transient_failures_twice_within_check(
     account.web_rid = "123"
     account.room_binding_state = "VERIFIED"
     account.room_binding_revision = 7
-    payload: dict[str, object] = {
+    enter_payload: dict[str, object] = {
         "status_code": 0,
         "data": {
             "user": {"sec_uid": "sec-fixture"},
@@ -237,7 +228,7 @@ def test_douyin_fast_enter_retries_transient_failures_twice_within_check(
                 {
                     "id_str": "789",
                     "status": 2,
-                    "title": "短暂重试后开播",
+                    "title": "房间先确认开播",
                     "owner": {"sec_uid": "sec-fixture", "web_rid": "123"},
                     "stream_url": {
                         "flv_pull_url": {
@@ -252,11 +243,11 @@ def test_douyin_fast_enter_retries_transient_failures_twice_within_check(
     reader.douyin_status = AsyncMock(
         return_value={
             "status_code": 0,
-            "data": [{"user_live": [{"user_id": "12345", "live_status": 1, "room_id": "789"}]}],
+            "data": [{"user_live": [{"user_id": "12345", "live_status": 0}]}],
         }
     )
-    reader.douyin_enter = AsyncMock(side_effect=[transient, transient, payload])
-    reader.douyin_reflow = AsyncMock(side_effect=AssertionError("不应回退 reflow"))
+    reader.douyin_enter = AsyncMock(return_value=enter_payload)
+    reader.douyin_reflow = AsyncMock(side_effect=AssertionError("无需回退 reflow"))
     sessions = Mock()
 
     async def request(
@@ -269,42 +260,201 @@ def test_douyin_fast_enter_retries_transient_failures_twice_within_check(
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
     poller.current = AsyncMock()
-    sleeper = AsyncMock()
 
-    # act
-    with patch("finintel.collection.live_poll.asyncio.sleep", sleeper), caplog.at_level("WARNING"):
-        result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+    result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
 
-    # assert
     assert result.status == "LIVE"
+    assert result.provider_room_id == "789"
+    assert result.binding == "123"
+    assert result.title == "房间先确认开播"
+    assert result.source is enter_payload
     assert result.source_kind == "enter"
-    assert result.source is payload
-    assert [item.args for item in sleeper.await_args_list] == [(0.25,), (0.5,)]
-    assert reader.douyin_enter.await_count == 3
+    reader.douyin_status.assert_awaited_once()
+    reader.douyin_enter.assert_awaited_once_with("123", b"fixture")
     reader.douyin_reflow.assert_not_awaited()
-    reason, retryable = fast_enter_failure(transient)
-    assert retryable
-    if isinstance(transient, PollTemporary):
-        assert reason == transient.reason
-    assert caplog.messages == [
-        f"直播监控 enter 快速确认瞬时未命中 reason={reason} retry=1",
-        f"直播监控 enter 快速确认瞬时未命中 reason={reason} retry=2",
-    ]
 
 
 @pytest.mark.parametrize(
     ("failure", "reason"),
     [
+        (PreflightBlocked("ENTER_NOT_LIVE"), "ENTER_NOT_LIVE"),
+        (PreflightBlocked("ENTER_ANCHOR_MISMATCH"), "ENTER_ANCHOR_MISMATCH"),
+        (PreflightBlocked("FLV_UNAVAILABLE"), "FLV_UNAVAILABLE"),
+    ],
+    ids=["not-live", "anchor-mismatch", "media-not-ready"],
+)
+def test_douyin_offline_status_quietly_keeps_probe_failure(
+    failure: Exception, reason: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    account = Mock(spec=PlatformAccount)
+    account.platform = "douyin"
+    account.external_uid = "sec-fixture"
+    account.platform_user_id = "12345"
+    account.web_rid = "123"
+    account.room_binding_state = "VERIFIED"
+    account.room_binding_revision = 7
+    reader = Mock()
+    reader.douyin_status = AsyncMock(
+        return_value={
+            "status_code": 0,
+            "data": [{"user_live": [{"user_id": "12345", "live_status": 0}]}],
+        }
+    )
+    reader.douyin_enter = AsyncMock(side_effect=failure)
+    reader.douyin_reflow = AsyncMock(side_effect=AssertionError("未确认 LIVE 不应请求 reflow"))
+    sessions = Mock()
+
+    async def request(
+        platform: str, lease: SessionLease, operation: Any, *, guard: Any = None
+    ) -> object:
+        if guard:
+            await guard()
+        return await operation(b"fixture")
+
+    sessions.request = AsyncMock(side_effect=request)
+    poller = LivePoll(Mock(), sessions, reader, "douyin")
+    poller.current = AsyncMock()
+
+    with caplog.at_level("WARNING"):
+        result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+
+    assert result.status == "OFFLINE"
+    assert result.error is None
+    assert enter_failure_code(failure) == reason
+    reader.douyin_status.assert_awaited_once()
+    reader.douyin_enter.assert_awaited_once()
+    reader.douyin_reflow.assert_not_awaited()
+    assert caplog.messages == []
+
+
+def test_douyin_enter_live_rejects_conflicting_room_id_fields() -> None:
+    payload: dict[str, object] = {
+        "status_code": 0,
+        "data": {
+            "user": {"sec_uid": "sec-fixture"},
+            "data": [
+                {
+                    "id": "789",
+                    "id_str": "790",
+                    "status": 2,
+                    "title": "歧义房间",
+                    "owner": {"sec_uid": "sec-fixture", "web_rid": "123"},
+                    "stream_url": {
+                        "flv_pull_url": {
+                            "SD1": "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=1"
+                        }
+                    },
+                }
+            ],
+        },
+    }
+    with pytest.raises(PreflightBlocked, match=r"^ENTER_ROOM_INVALID$"):
+        douyin_enter_live(payload, "sec-fixture", "123", automatic=True)
+
+
+def test_douyin_live_status_and_enter_room_conflict_falls_back(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    account = Mock(spec=PlatformAccount)
+    account.platform = "douyin"
+    account.external_uid = "sec-fixture"
+    account.platform_user_id = "12345"
+    account.web_rid = "123"
+    account.room_binding_state = "VERIFIED"
+    account.room_binding_revision = 7
+
+    def enter(room: str) -> dict[str, object]:
+        return {
+            "status_code": 0,
+            "data": {
+                "user": {"sec_uid": "sec-fixture"},
+                "data": [
+                    {
+                        "id_str": room,
+                        "status": 2,
+                        "title": "房间接口",
+                        "owner": {"sec_uid": "sec-fixture", "web_rid": "123"},
+                        "stream_url": {
+                            "flv_pull_url": {
+                                "SD1": "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=1"
+                            }
+                        },
+                    }
+                ],
+            },
+        }
+
+    reader = Mock()
+    reader.douyin_status = AsyncMock(
+        return_value={
+            "status_code": 0,
+            "data": [{"user_live": [{"user_id": "12345", "live_status": 1, "room_id": "789"}]}],
+        }
+    )
+    reader.douyin_enter = AsyncMock(return_value=enter("987"))
+    reader.douyin_reflow = AsyncMock(
+        return_value={
+            "status_code": 0,
+            "data": {
+                "room": {
+                    "id_str": "789",
+                    "status": 2,
+                    "title": "reflow 核验",
+                    "owner": {"sec_uid": "sec-fixture", "web_rid": "123"},
+                }
+            },
+        }
+    )
+    sessions = Mock()
+
+    async def request(
+        platform: str, lease: SessionLease, operation: Any, *, guard: Any = None
+    ) -> object:
+        if guard:
+            await guard()
+        return await operation(b"fixture")
+
+    sessions.request = AsyncMock(side_effect=request)
+    poller = LivePoll(Mock(), sessions, reader, "douyin")
+    poller.current = AsyncMock()
+
+    with caplog.at_level("WARNING"):
+        result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+
+    assert result.status == "LIVE"
+    assert result.provider_room_id == "789"
+    assert result.source_kind == "reflow"
+    reader.douyin_enter.assert_awaited_once()
+    reader.douyin_reflow.assert_awaited_once()
+    assert caplog.messages == ["直播监控 enter 未确认 reason=ENTER_ROOM_MISMATCH，立即回退 reflow"]
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (PreflightBlocked("ENTER_NOT_LIVE"), "ENTER_NOT_LIVE"),
         (PreflightBlocked("ROOM_UNAVAILABLE"), "ROOM_UNAVAILABLE"),
         (PreflightBlocked("ENTER_STREAM_MISSING"), "ENTER_STREAM_MISSING"),
         (PreflightBlocked("FLV_UNAVAILABLE"), "FLV_UNAVAILABLE"),
+        (EnterUnavailable("ENTER_NAV_TIMEOUT"), "ENTER_NAV_TIMEOUT"),
+        (PollTemporary("SERVER_ERROR"), "SERVER_ERROR"),
         (EnterUnavailable("ENTER_REJECTED"), "ENTER_REJECTED"),
         (OSError("https://private.invalid/live.flv?token=do-not-log"), "OSError"),
         (ValueError("响应正文含 token=do-not-log"), "INVALID_RESPONSE"),
     ],
-    ids=["room", "stream", "flv", "rejected", "os-error", "value-error"],
+    ids=[
+        "not-live-yet",
+        "room",
+        "stream",
+        "flv",
+        "enter-nav-timeout",
+        "poll-server-error",
+        "rejected",
+        "os-error",
+        "value-error",
+    ],
 )
-def test_douyin_fast_enter_does_not_retry_nonrecoverable_or_leak_error(
+def test_douyin_fast_enter_failure_falls_back_once_without_leaking_error(
     failure: Exception, reason: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     account = Mock(spec=PlatformAccount)
@@ -347,79 +497,17 @@ def test_douyin_fast_enter_does_not_retry_nonrecoverable_or_leak_error(
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
     poller.current = AsyncMock()
-    sleeper = AsyncMock()
 
-    with patch("finintel.collection.live_poll.asyncio.sleep", sleeper), caplog.at_level("WARNING"):
+    with caplog.at_level("WARNING"):
         result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
 
     assert result.status == "LIVE"
     assert result.source_kind == "reflow"
     assert reader.douyin_enter.await_count == 1
     assert reader.douyin_reflow.await_count == 1
-    sleeper.assert_not_awaited()
-    assert caplog.messages == [f"直播监控 enter 快速确认未命中 reason={reason}，回退 reflow"]
+    assert caplog.messages == [f"直播监控 enter 未确认 reason={reason}，立即回退 reflow"]
+    assert enter_failure_code(failure) == reason
     assert "do-not-log" not in caplog.text
-
-
-def test_douyin_fast_enter_stops_after_two_retries_and_falls_back(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    account = Mock(spec=PlatformAccount)
-    account.platform = "douyin"
-    account.external_uid = "sec-fixture"
-    account.platform_user_id = "12345"
-    account.web_rid = "123"
-    account.room_binding_state = "VERIFIED"
-    account.room_binding_revision = 7
-    reader = Mock()
-    reader.douyin_status = AsyncMock(
-        return_value={
-            "status_code": 0,
-            "data": [{"user_live": [{"user_id": "12345", "live_status": 1, "room_id": "789"}]}],
-        }
-    )
-    failure = EnterUnavailable("ENTER_NO_RESPONSE")
-    reader.douyin_enter = AsyncMock(side_effect=[failure, failure, failure])
-    reader.douyin_reflow = AsyncMock(
-        return_value={
-            "status_code": 0,
-            "data": {
-                "room": {
-                    "id_str": "789",
-                    "status": 2,
-                    "title": "重试耗尽后回退",
-                    "owner": {"sec_uid": "sec-fixture", "web_rid": "123"},
-                }
-            },
-        }
-    )
-    sessions = Mock()
-
-    async def request(
-        platform: str, lease: SessionLease, operation: Any, *, guard: Any = None
-    ) -> object:
-        if guard:
-            await guard()
-        return await operation(b"fixture")
-
-    sessions.request = AsyncMock(side_effect=request)
-    poller = LivePoll(Mock(), sessions, reader, "douyin")
-    poller.current = AsyncMock()
-    sleeper = AsyncMock()
-
-    with patch("finintel.collection.live_poll.asyncio.sleep", sleeper), caplog.at_level("WARNING"):
-        result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
-
-    assert result.status == "LIVE"
-    assert result.source_kind == "reflow"
-    assert reader.douyin_enter.await_count == 3
-    assert reader.douyin_reflow.await_count == 1
-    assert [item.args for item in sleeper.await_args_list] == [(0.25,), (0.5,)]
-    assert caplog.messages == [
-        "直播监控 enter 快速确认瞬时未命中 reason=ENTER_NO_RESPONSE retry=1",
-        "直播监控 enter 快速确认瞬时未命中 reason=ENTER_NO_RESPONSE retry=2",
-        "直播监控 enter 快速确认未命中 reason=ENTER_NO_RESPONSE，回退 reflow",
-    ]
 
 
 @pytest.mark.parametrize(
@@ -430,8 +518,13 @@ def test_douyin_fast_enter_stops_after_two_retries_and_falls_back(
     ],
     ids=["rate-limited", "verification-required"],
 )
+@pytest.mark.parametrize(
+    "status_live",
+    [True, False],
+    ids=["uid-live", "uid-offline"],
+)
 def test_douyin_fast_enter_propagates_rate_limit_and_verification(
-    pause: Exception, caplog: pytest.LogCaptureFixture
+    pause: Exception, status_live: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
     account = Mock(spec=PlatformAccount)
     account.platform = "douyin"
@@ -444,7 +537,17 @@ def test_douyin_fast_enter_propagates_rate_limit_and_verification(
     reader.douyin_status = AsyncMock(
         return_value={
             "status_code": 0,
-            "data": [{"user_live": [{"user_id": "12345", "live_status": 1, "room_id": "789"}]}],
+            "data": [
+                {
+                    "user_live": [
+                        {
+                            "user_id": "12345",
+                            "live_status": int(status_live),
+                            **({"room_id": "789"} if status_live else {}),
+                        }
+                    ]
+                }
+            ],
         }
     )
     reader.douyin_enter = AsyncMock(side_effect=pause)

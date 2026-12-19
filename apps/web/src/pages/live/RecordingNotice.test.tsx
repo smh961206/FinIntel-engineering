@@ -131,6 +131,21 @@ it("直播中的流结束先显示等待自动重试，不闪成终态已停止"
   );
 });
 
+it("已录到媒体后流结束且无重试时显示等待下播确认，不误报直播中未录制", () => {
+  const session: ApiSchemas["LiveSession"] = {
+    ...sample,
+    recording_state: "STOPPED",
+    recording_stop_reason: "STREAM_ENDED",
+    reconnect_attempt: 0,
+    recorded_ms: 215986,
+  };
+  render(<SessionStatusBadge session={session} />);
+  expect(screen.getByText("等待下播确认 · 已停止")).toBeVisible();
+  expect(screen.queryByText(/直播中但未录制/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent(/^媒体流已结束$/);
+});
+
 it("结束事件后完成可信尾片恢复的场次显示已恢复，不误报失败", () => {
   render(
     <SessionStatusBadge

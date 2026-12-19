@@ -59,8 +59,11 @@ async def notify_session(
     elif version is None:
         topic = EventTopic.LIVE_STARTED
     else:
-        await db.flush()
-        return
+        # 已打开场次的平台状态变化（ACTIVE → SUSPECT_END/UNKNOWN）也必须
+        # 推动详情刷新。此前只在资源版本加一而不发布事件，页面持有旧的
+        # platform=LIVE/session=ACTIVE，却已收到运行 STOPPED，造成下播确认
+        # 期间误显“直播中但未录制”。事件只承载既定投影，不修改原始事实。
+        topic = EventTopic.LIVE_RECORDING_UPDATED
     recording_state = (
         await db.scalar(
             select(RecordingRun.state)

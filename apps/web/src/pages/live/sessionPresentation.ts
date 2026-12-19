@@ -30,7 +30,21 @@ const recordingLabels: Record<string, string> = {
   PERMISSION_REVIEW: "需核查权限",
 };
 
+export function awaitingEndConfirmation(s: Session) {
+  return (
+    s.session_state === "ACTIVE" &&
+    s.platform_state === "LIVE" &&
+    s.recording_state === "STOPPED" &&
+    s.recording_stop_reason === "STREAM_ENDED" &&
+    (s.reconnect_attempt ?? 0) === 0 &&
+    s.recorded_ms > 0
+  );
+}
+
 export function sessionStatus(s: Session) {
+  // 运行已因流结束封存，而场次监控响应尚未到达时，不能继续显示
+  // “直播中 · 已停止”或“直播中但未录制”；首片至尾片已经成功录下。
+  if (awaitingEndConfirmation(s)) return { state: "SUSPECT_END", label: "等待下播确认" };
   const state =
     s.session_state === "ACTIVE" && !s.ended_at && s.platform_state === "LIVE"
       ? "LIVE"

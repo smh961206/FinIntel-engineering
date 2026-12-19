@@ -14,7 +14,6 @@ from sqlalchemy import select
 from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
 from finintel.auth.poll_errors import (
-    ENTER_RECOVERABLE,
     POLL_TEMPORARY_REASONS,
     EnterUnavailable,
     Limited,
@@ -26,7 +25,6 @@ from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
 from finintel.collection.rooms import (
     Observation,
-    _title,
     bilibili_room,
     douyin_reflow,
     douyin_status,
@@ -41,7 +39,7 @@ from finintel.db.models import (
 )
 from finintel.db.models import PlatformAccount as Account
 from finintel.db.session import Database
-from finintel.recording.douyin import douyin_flvs
+from finintel.recording.douyin import douyin_enter_live
 from finintel.recording.preflight import PreflightBlocked
 from finintel.recording.retry import automatic_retry
 
@@ -94,21 +92,20 @@ def transient_probe(platform: Platform, diagnostic: str | None) -> bool:
     return platform in ("bilibili", "douyin") and diagnostic in POLL_TEMPORARY_REASONS
 
 
-def fast_enter_failure(exc: Exception) -> tuple[str, bool]:
-    """快速 enter 只记录固定分类，并判断是否值得在当前检查内短重试。"""
+def enter_failure_code(exc: Exception) -> str:
+    """快速 enter 只记录固定分类，不把外部异常正文写入日志。"""
     if isinstance(exc, PollTemporary):
-        return exc.reason, transient_probe("douyin", exc.reason)
+        return exc.reason
     if isinstance(exc, PreflightBlocked):
-        reason = str(exc)
-        return reason, reason in ENTER_RECOVERABLE
+        return str(exc)
     if isinstance(exc, EnterUnavailable):
-        return exc.reason, exc.reason in ENTER_RECOVERABLE
+        return exc.reason
     if isinstance(exc, OSError):
         # 外部 OSError 文本可能包含地址或平台正文，只允许固定分类进入日志。
-        return type(exc).__name__, False
+        return type(exc).__name__
     if isinstance(exc, ValueError):
-        return "INVALID_RESPONSE", False
-    return type(exc).__name__, False
+        return "INVALID_RESPONSE"
+    return type(exc).__name__
 
 
 class LivePoll:
@@ -223,59 +220,51 @@ class LivePoll:
         )
         result = douyin_status(payload, uid)
         single = result.provider_room_id
-        if not single or self.confirmed.get(a.id) == (a.room_binding_revision, single):
+        if single and self.confirmed.get(a.id) == (a.room_binding_revision, single):
             return result
-        # 已经核验长期 web_rid 的账号可直接用固定官方 web/enter 同时确认当次
-        # 房间、主播、访问限制并取得媒体候选。它绕开会阻塞在身份页的 reflow
-        # 回退；失败仍走原 reflow 路径，不能用未核验结果建场。
+        # 已核验长期 web_rid 的房间直接检查固定官方 web/enter，不等待数字 UID
+        # 状态传播。真实平台状态接口可能滞后超过一分钟；enter 自身通过主播、
+        # 当次房间、绑定、访问限制与媒体候选门禁后即可发现 LIVE。状态已 LIVE
+        # 而 enter 未就绪时立即回退 reflow，不再串行等待或重复请求 enter。
         enter = getattr(self.reader, "douyin_enter", None)
         if a.room_binding_state == "VERIFIED" and a.web_rid and callable(enter):
             failure = "UNKNOWN"
-            for attempt in range(3):
-                try:
-                    enter_payload = await self.sessions.request(
-                        self.platform,
-                        lease,
-                        lambda state: enter(a.web_rid, state),
-                        guard=guard,
-                    )
-                    douyin_flvs(
-                        enter_payload,
-                        a.external_uid,
-                        single,
-                        a.web_rid,
-                        automatic=True,
-                    )
-                except (Limited, VerificationStopped):
-                    # 限流、冷却和本人验证必须交给 poll 的统一暂停逻辑，
-                    # 不能降级成 enter 未命中后回退到另一个平台请求。
-                    raise
-                except (OSError, PollTemporary, PreflightBlocked, ValueError) as exc:
-                    failure, retryable = fast_enter_failure(exc)
-                    if not retryable or attempt == 2:
-                        break
-                    # 开播状态传播通常只需数百毫秒。仅在原 5 秒检查内短等，
-                    # 不改变下一次平台轮询计划，也不放宽任何目标或访问门禁。
-                    logging.getLogger(__name__).warning(
-                        "直播监控 enter 快速确认瞬时未命中 reason=%s retry=%d",
-                        failure,
-                        attempt + 1,
-                    )
-                    await asyncio.sleep(0.25 if attempt == 0 else 0.5)
-                else:
-                    rooms = enter_payload.get("data", {}).get("data")
-                    title = _title(rooms[0].get("title")) if isinstance(rooms, list) else None
+            try:
+                enter_payload = await self.sessions.request(
+                    self.platform,
+                    lease,
+                    lambda state: enter(a.web_rid, state),
+                    guard=guard,
+                )
+                entered, title, _ = douyin_enter_live(
+                    enter_payload,
+                    a.external_uid,
+                    a.web_rid,
+                    automatic=True,
+                )
+            except (Limited, VerificationStopped):
+                # 限流、冷却和本人验证必须交给 poll 的统一暂停逻辑，
+                # 不能降级成 enter 未命中后回退到另一个平台请求。
+                raise
+            except (OSError, PollTemporary, PreflightBlocked, ValueError) as exc:
+                failure = enter_failure_code(exc)
+            else:
+                if single is None or entered == single:
                     return Observation(
                         "LIVE",
-                        single,
+                        entered,
                         a.web_rid,
                         title=title,
                         source=enter_payload,
                         source_kind="enter",
                     )
-            logging.getLogger(__name__).warning(
-                "直播监控 enter 快速确认未命中 reason=%s，回退 reflow", failure
-            )
+                failure = "ENTER_ROOM_MISMATCH"
+            if result.status == "LIVE":
+                logging.getLogger(__name__).warning(
+                    "直播监控 enter 未确认 reason=%s，立即回退 reflow", failure
+                )
+        if result.status != "LIVE" or not single:
+            return result
         data = await self.sessions.request(
             self.platform,
             lease,

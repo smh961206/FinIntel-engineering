@@ -641,6 +641,19 @@ def test_account_binding() -> None:
                             assert latest.state == "CLOSED"
                         else:
                             assert latest.state == "SUSPECT_END"
+                            if seconds == 0:
+                                events = (
+                                    await db.scalars(
+                                        select(DomainEvent).where(
+                                            DomainEvent.object_id == latest.id,
+                                            DomainEvent.topic == "live.recording.updated",
+                                        )
+                                    )
+                                ).all()
+                                assert any(
+                                    event.payload["session_state"] == "SUSPECT_END"
+                                    for event in events
+                                )
                             if seconds == 119:
                                 await release_monitor(db, creator)
                                 assert latest.state == "INTERRUPTED"
@@ -1003,6 +1016,104 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> 
                 assert item.reason == "AUTH_CHECKING"
                 assert cursor
                 assert cursor.state == "OFFLINE"
+        finally:
+            await context.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.usefixtures("collector_env")
+def test_verified_douyin_enter_discovers_live_before_uid_status() -> None:
+    class EnterFirstProfiles(Profiles):
+        owner = "sec-enter-first"
+        provider_room_id = 111
+        web_rid = "220"
+        enters = 0
+
+        async def profile_identity(
+            self, platform: Platform, external_uid: str, state: bytes
+        ) -> ProfileIdentity:
+            assert platform == "douyin"
+            assert external_uid == self.owner
+            return ProfileIdentity("702", {"nickname": "房间先开播", "unique_id": "enter-first"})
+
+        async def douyin_enter(self, room: str, state: bytes) -> dict[str, object]:
+            assert room == self.web_rid
+            self.enters += 1
+            return {
+                "status_code": 0,
+                "data": {
+                    "user": {"sec_uid": self.owner},
+                    "data": [
+                        {
+                            "id_str": str(self.provider_room_id),
+                            "status": 2,
+                            "title": "官方房间先确认",
+                            "owner": {"sec_uid": self.owner, "web_rid": self.web_rid},
+                            "stream_url": {
+                                "flv_pull_url": {
+                                    "SD1": "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=1"
+                                }
+                            },
+                        }
+                    ],
+                },
+            }
+
+    async def exercise() -> None:
+        from sqlalchemy import select
+
+        from finintel.collection.live_poll import LivePoll
+        from finintel.db.models import LiveSession, MonitorCursor
+
+        context = await RuntimeContext.build(Role.COLLECTOR)
+        try:
+            sessions = await context.platform_sessions(FixtureAdapter())
+            profiles = EnterFirstProfiles()
+            accounts = AccountStore(context.database, sessions, profiles)
+            old = await sessions.store.active("douyin")
+            assert await sessions.store.save_verified("douyin", b"verified-fixture", expected=old)
+            creator = await accounts.create("官方房间发现样本")
+            account_id = await accounts.attach(
+                creator,
+                "douyin",
+                "https://www.douyin.com/user/sec-enter-first",
+                live=True,
+                publications=False,
+            )
+            async with context.database.session() as db:
+                account = await db.get(PlatformAccount, account_id)
+                assert account
+                assert account.room_binding_state == "VERIFIED"
+                assert account.web_rid == "220"
+
+            # 数字 UID 状态明确为未开播；官方房间 enter 已通过完整目标与媒体
+            # 门禁。监控必须直接建立 LIVE 场次并在内存交接该响应，不等待状态
+            # 接口传播，也不调用授权页 reflow。
+            profiles.live = False
+            reflows = profiles.reflows
+            poll = LivePoll(context.database, sessions, profiles, "douyin")
+            await poll.poll(account)
+            assert profiles.enters == 1
+            assert profiles.reflows == reflows
+            async with context.database.session() as db:
+                live = (
+                    await db.scalars(
+                        select(LiveSession).where(LiveSession.account_id == account_id)
+                    )
+                ).one()
+                assert live.state == "ACTIVE"
+                assert live.platform_state == "LIVE"
+                assert live.external_session_key == "111"
+                assert live.platform_title == "官方房间先确认"
+                cursor = await db.scalar(
+                    select(MonitorCursor).where(MonitorCursor.account_id == account_id)
+                )
+                assert cursor
+                assert cursor.state == "LIVE"
+                assert cursor.cursor_data["provider_room_id"] == "111"
+            assert poll.capture_hints[live.id][0] == "enter"
+            assert poll.capture_hints[live.id][1]["status_code"] == 0
         finally:
             await context.close()
 

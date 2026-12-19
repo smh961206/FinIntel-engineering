@@ -3,7 +3,7 @@ import type { ApiSchemas } from "../../api/client";
 import { cn } from "../../lib/utils";
 import { StatusBadge, type StatusTone } from "../../components/ui/badge";
 import { LiveHint } from "./LiveHint";
-import { recordingStatus } from "./sessionPresentation";
+import { recordingStatus, sessionStatus } from "./sessionPresentation";
 
 type Session = ApiSchemas["LiveSession"];
 const reasons: Record<NonNullable<Session["recording_stop_reason"]>, string> = {
@@ -39,8 +39,7 @@ export function RecordingNotice({
   // 等待重连的运行已经封存，手停只增加标记，不再改变运行状态。
   const { manual, label } = recordingStatus(session);
   const retrying = state === "RETRY_WAIT" || (!manual && label === "等待自动重试");
-  const live =
-    session.session_state === "ACTIVE" && session.platform_state === "LIVE" && !session.ended_at;
+  const live = sessionStatus(session).state === "LIVE" && !session.ended_at;
   const warn = live && !running && !retrying && reason !== "MANUAL";
   const attention =
     warn ||
