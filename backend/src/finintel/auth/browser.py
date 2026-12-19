@@ -85,6 +85,32 @@ def identity(platform: Platform, data: Document) -> Verdict:
     return Verdict.UNKNOWN
 
 
+def identity_diagnostic(platform: Platform, data: Document) -> str:
+    """身份响应只输出固定分类，不记录响应正文、账号或动态字段值。"""
+    code = data.get("code" if platform == "bilibili" else "status_code")
+    if type(code) is not int:
+        return "status_invalid"
+    if platform == "bilibili":
+        if code == -101:
+            return "authorization_expired"
+        if code != 0:
+            return "status_nonzero"
+        profile = obj(data.get("data"))
+        if profile.get("isLogin") is not True:
+            return "login_not_confirmed"
+        return "identity_incomplete" if not decimal_id(profile.get("mid")) else "valid"
+    if code != 0:
+        return "status_nonzero"
+    user = obj(data.get("user")) or obj(obj(data.get("data")).get("user"))
+    if not user:
+        return "user_missing"
+    if not decimal_id(user.get("uid")):
+        return "uid_invalid"
+    if not isinstance(user.get("sec_uid"), str) or not user.get("sec_uid"):
+        return "sec_uid_invalid"
+    return "valid"
+
+
 async def document(response: Response | None) -> Document:
     if response is None or response.status != 200 or response.request.redirected_from:
         raise OSError("首方响应不可用")
@@ -470,6 +496,12 @@ class BrowserAdapter:
                 )
             verdict = identity(platform, data)
             if verdict is not Verdict.VALID:
+                logging.getLogger(__name__).warning(
+                    "identity_check platform=%s outcome=%s detail=%s",
+                    platform,
+                    verdict.value.lower(),
+                    identity_diagnostic(platform, data),
+                )
                 return verdict
             if platform == "bilibili":
                 raw = obj(data.get("data")).get("uname")
@@ -486,7 +518,30 @@ class BrowserAdapter:
             raise
         except (Limited, PollTemporary, VerificationStopped):
             raise
-        except OSError:
+        except OSError as exc:
+            observed = getattr(exc, "reason", None)
+            known = {
+                "无法确认抖音二维码来源或显示状态": "page_invalid",
+                "抖音未返回预期的业务响应": "response_missing",
+                "抖音响应格式不符": "response_format",
+                "抖音业务请求失败": "business_failed",
+                "抖音浏览器响应不可用": "browser_error",
+                "平台要求本人完成安全验证": "challenge_required",
+                "无法确认唯一的验证页面": "challenge_ambiguous",
+                "验证页面已变更": "challenge_changed",
+            }
+            detail = (
+                "response_unavailable"
+                if isinstance(exc, TimeoutError)
+                else f"observation_{observed}"
+                if isinstance(observed, str) and re.fullmatch(r"[a-z_]{1,32}", observed)
+                else known.get(str(exc), "identity_response_invalid")
+            )
+            logging.getLogger(__name__).warning(
+                "identity_check platform=%s outcome=unknown detail=%s",
+                platform,
+                detail,
+            )
             return Verdict.UNKNOWN
 
     async def _space(self, mid: str, state: bytes) -> Document:

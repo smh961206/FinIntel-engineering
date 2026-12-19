@@ -209,6 +209,16 @@ class WaitingForQr(Exception):
     """松手后首方出码请求已到，禁止继续交接旧验证区域。"""
 
 
+class InvalidObservation(OSError):
+    """页面观察失效；原因只能是程序内固定的短分类。"""
+
+    def __init__(self, reason: str):
+        if not re.fullmatch(r"[a-z_]{1,32}", reason):
+            reason = "unknown"
+        self.reason = reason
+        super().__init__(UNSAFE)
+
+
 class WaitForDetach(Exception):
     """定位控件期间出现临时子框架，先撤回本次定位。"""
 
@@ -790,7 +800,7 @@ class DouyinScan:
         if self.page.context.pages != [self.page]:
             self.invalidate("extra_page")
         if self.invalid:
-            raise OSError(UNSAFE)
+            raise InvalidObservation(self.first_failure or "unknown")
 
     def check_manual(self) -> None:
         self.check_page()

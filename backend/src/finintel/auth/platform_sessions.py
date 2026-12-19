@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -144,11 +145,22 @@ class PlatformSessions:
             if preserve_poll_failures:
                 raise
             return Verdict.UNKNOWN, None
+        except TimeoutError:
+            # 本地租约超时不能与平台明确响应混为一谈；只记录固定阶段，不输出异常原文。
+            logging.getLogger(__name__).warning(
+                "identity_verify platform=%s outcome=unknown detail=timeout", platform
+            )
+            return Verdict.UNKNOWN, None
         except OSError:
             return Verdict.UNKNOWN, None
         if isinstance(result, VerifiedNickname):
             return Verdict.VALID, result
-        return (result if isinstance(result, Verdict) else Verdict.UNKNOWN), None
+        verdict = result if isinstance(result, Verdict) else Verdict.UNKNOWN
+        if verdict is not Verdict.VALID:
+            logging.getLogger(__name__).warning(
+                "identity_verify_result platform=%s result=%s", platform, verdict.value.lower()
+            )
+        return verdict, None
 
     async def recheck_all(self) -> None:
         async def check(platform: Platform) -> None:

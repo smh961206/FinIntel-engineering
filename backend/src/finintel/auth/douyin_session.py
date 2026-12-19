@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.async_api import Browser, BrowserContext, Error, Response, Route, StorageState
 from playwright.async_api import TimeoutError as BrowserTimeout
 
-from finintel.auth.douyin_scan import LOGIN, DouyinScan
+from finintel.auth.douyin_scan import LOGIN, DouyinScan, InvalidObservation
 from finintel.auth.egress import allowed, avatar_url
 from finintel.auth.gateway import Request, exchange
 from finintel.auth.handoff import BusinessVerification, ManualSession, Rejected
@@ -177,9 +177,11 @@ class DouyinSession:
                     await self.account.close()
                     self.account, self.guest = self.guest, Profile()
                 profile = self.account
-                if profile.key != key:
+                if (identity and profile.context is not None) or profile.key != key:
+                    # 身份端点不再随长期页面上下文重复触发；每次从已保存凭证建立隔离上下文。
+                    # _use 全程持有 self.lock，关闭期间没有同平台业务页面在使用该上下文。
                     await profile.close()
-                    profile.key = key
+                profile.key = key
             try:
                 ctx = await profile.open(self.browser, self.path, saved)
                 if self.epoch != epoch or ctx.pages:
@@ -224,7 +226,17 @@ class DouyinSession:
             async with self._use(state, identity=identity) as ctx:
                 for attempt in range(2):
                     await self._check(epoch, identity=identity)
-                    response = await self._visit(ctx, url, endpoint, allow_home=attempt == 0)
+                    try:
+                        response = await self._visit(ctx, url, endpoint, allow_home=attempt == 0)
+                    except PollTemporary as exc:
+                        # 首页偶尔未在观察窗口内发出身份请求；已有一次只读重试预算，
+                        # 不能因主动关页改变分类而提前退出。限频、验证和业务失败不在此重试。
+                        if identity and attempt == 0 and exc.reason == "NO_RESPONSE":
+                            logging.getLogger(__name__).warning(
+                                "douyin_identity stage=retry reason=no_response"
+                            )
+                            continue
+                        raise
                     if response is not None:
                         break
                 if response is None:
@@ -325,6 +337,9 @@ class DouyinSession:
         loop = asyncio.get_running_loop()
         resumed = False
         blocked = False
+        invalid_before_close = False
+        first_failure_before_close: str | None = None
+        had_results = False
         try:
             try:
                 first = await page.goto(url, wait_until="commit")
@@ -447,6 +462,11 @@ class DouyinSession:
                         raise OSError("抖音业务请求失败")
                 await asyncio.sleep(0.15)
         finally:
+            # 主动关页也会触发 close 监听器。先保存页面真实状态，避免把本地主动关闭
+            # 误分类成平台要求验证或无法确认页面。
+            invalid_before_close = observer.invalid
+            first_failure_before_close = observer.first_failure
+            had_results = bool(results)
             await page.close()
         if blocked:
             if url == LOGIN or resumed or not allow_home:
@@ -459,9 +479,9 @@ class DouyinSession:
                 if rejected or not allow_home:
                     raise EnterUnavailable("ENTER_MISMATCH")
                 raise EnterUnavailable("ENTER_NO_RESPONSE" if sent else "ENTER_NOT_SENT")
-            if not observer.invalid and not results:
+            if not invalid_before_close and not had_results:
                 raise PollTemporary("NO_RESPONSE")
-            raise OSError("抖音未返回预期的业务响应")
+            raise InvalidObservation(first_failure_before_close or "response_pending")
         return None
 
     async def _official_challenge(self, ctx: BrowserContext) -> None:
