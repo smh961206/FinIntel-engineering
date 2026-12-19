@@ -115,3 +115,10 @@ ADR-122 的实现边界：
 - Web 新资源复制到现有挂载目录后原子替换入口，旧哈希资源保留。8080 实际入口 SHA-256 `201737bf3965…`，新 `SessionInfo-PanVP1DD.js` SHA-256 `26d522ea6600…`，HTTP 200，容器内文件与发布目录一致。
 - 发布后 B 站新 Collector 于 07:31:47.660 成功轮询，下一轮 07:31:52.660，周期 5 秒、OFFLINE/OFFLINE。申明辉抖音监控在部署前已由用户关闭，`live_enabled=false`，游标保留用户关闭前状态；本轮未擅自启用，因此 UID 仍 OFFLINE 时官方 enter 独立发现、同次立即回退与下播即时投影的真实收益尚待用户开启后的下一场自然直播验证。
 - 维持结论：`fast_enter_discovery_124` 为 `mock_only`，M1-02 为 `in_progress`。新修复消除了本次已证实的串行浪费并提供独立官方房间信号，但不能保证平台尚未向任何允许接口公布的内容零延迟可得。
+
+## 诊断增量与真实复测准备
+
+- 用户要求继续直到处理完成后，通过现有业务切换把申明辉直播监控启用为抖音；单平台约束下 B 站直播监控关闭，并留有 `creator.live_platform` 审计。抖音监控 07:37:47.701 完成首轮成功轮询，随后保持 5 秒周期、`OFFLINE / OFFLINE`。
+- 提交 `57dac49`：数字状态仍 OFFLINE/UNKNOWN 而官方 enter 独立通过时，记录固定日志“直播监控 enter 独立发现 LIVE 数字状态=OFFLINE/UNKNOWN”；离线探测失败只在 reason 变化时记录一次，避免每 5 秒刷日志。`test_auto_capture.py` 139 项和后端非集成全量 839 项通过。
+- 诊断增量发布目录 `data/releases/startlog125-0tNbCQ`，只在 `startroom124-B2mw2Y` Collector 上替换 `collection/live_poll.py`，文件 SHA-256 `f03563635225…`。门禁 protected_nonexempt/exempt/total 均为 0，只重建 Collector 为 `21590d908e8a`，健康且重启 0，其余六个实例未变。
+- 发布后真实离线检查记录一次 `直播监控 enter 离线探测未确认 reason=ENTER_NOT_LIVE`，后续同因未重复；07:39:48.388 抖音实际成功轮询，下一轮 07:39:53.388。下一场自然开播将据固定日志直接判断是否是数字状态仍 OFFLINE 时由官方 enter 独立发现。
