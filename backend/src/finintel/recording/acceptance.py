@@ -174,6 +174,8 @@ async def inspect_session(db: Database, root: Path, sid: UUID) -> dict[str, obje
                     r.process_info.get(k)
                     for k in (
                         "reviewed_redirect_run",
+                        "reviewed_spool_run",
+                        "ts_recovery",
                         "retry_precheck_run",
                         "restart_failed_run",
                         "video_backfill",
