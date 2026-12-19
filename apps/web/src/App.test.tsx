@@ -962,6 +962,27 @@ describe("application shell", () => {
     }
   });
 
+  it("桌面直播详情的工作区出口继承可用高度", async () => {
+    server.use(
+      http.get("*/api/v1/live-sessions/" + active.id, () => HttpResponse.json(active)),
+      http.get("*/api/v1/live-sessions/" + active.id + "/playback", () =>
+        HttpResponse.json({ session_id: active.id, items: [] }),
+      ),
+      http.get("*/api/v1/contents/" + active.content_id + "/transcript", () =>
+        HttpResponse.json({ items: [], next_cursor: null }),
+      ),
+      http.get(
+        "*/api/v1/contents/" + active.content_id + "/timeline",
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
+    window.history.replaceState({}, "", "/live/" + active.id);
+    render(<App />);
+    expect(await screen.findByText("暂无逐字稿")).toBeVisible();
+    const detail = document.querySelector("section[data-live-detail]");
+    expect(detail?.closest('[data-pip-outlet="active"]')).toHaveClass("@[51rem]/workspace:h-full");
+  });
+
   it("全局搜索同时查询博主、直播和任务并跳转到详情标签", async () => {
     const user = userEvent.setup();
     const creatorId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";

@@ -5409,6 +5409,15 @@ tasks:
         python apps/web/scripts/test_live_lookup.py 退出 0，沙箱 Chrome 离线验证 390 和 1440 宽度的布局顺序、
         播放器节点复用、阅读位置保持、跨片和缺口恢复，另含 320 宽度跨页定位及迟到响应检查。
         仅使用拦截响应和合成媒体，未接真实平台或问答服务。无接口与数据库变更，可回滚前端布局。
+    workspace_fill:
+      status: mock_only
+      scope: UI-005、M1-04。修复直播详情活动出口未继承工作区高度，桌面双栏阅读卡片从播放器顶部延伸至工作区底部，正文在卡片内滚动，窄屏保持自然高度。
+      evidence: [apps/web/src/components/AppShell.tsx, apps/web/src/App.test.tsx, docs/design/ui-ux.md]
+      checks: >-
+        apps/web 下 pnpm exec vitest run --maxWorkers=1 通过 20 个文件 276 项，pnpm build 与变更 TSX 的 ESLint、Prettier 退出 0。
+        Chrome 使用已构建静态资源和合成离线响应，在 1036、1120、1280、1440 宽度及 900、1116 高度验证阅读卡片底边与工作区底部误差为 0；
+        80 段逐字稿时正文 scrollHeight 为 3352 像素，在可见高度 551 至 767 像素的阅读区内滚动，卡片与页签位置不变，工作区不滚动。
+        872、1000、1024、1035 宽度保持单栏自然高度。未连接真实平台、未部署、无迁移；可回滚前端高度类。
     continuous_playback:
       status: mock_only
       scope: ADR-073，单窗口整场时钟、相邻片预载续播、缺口悬停与画面内恢复、拖动回看及末端返回直播。

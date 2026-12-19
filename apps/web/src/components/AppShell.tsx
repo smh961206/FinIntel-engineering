@@ -1078,11 +1078,11 @@ function ShellContent() {
                     data-pip-outlet={background ? "background" : "active"}
                     data-live-detail={entry.active && liveDetail ? "" : undefined}
                     aria-hidden={background || undefined}
-                    className={
+                    className={cn(
                       background
                         ? "pointer-events-none fixed top-0 left-[-200vw] select-none"
-                        : undefined
-                    }
+                        : liveDetail && "@[51rem]/workspace:h-full",
+                    )}
                     style={background ? { width: pinned?.width ?? "100vw" } : undefined}
                   >
                     <TabIdentityContext value={entry.identity}>
