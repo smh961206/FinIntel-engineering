@@ -105,3 +105,9 @@ RollingPolicy 默认保留 128 MiB 可用空间，每个合成批次的 TS 高�
 独立暂存快照的 `scripts/validate_final_design.py` 退出 0。2026-12-18 15:31（北京时间）复核原 Compose 摘要一致、无单场范围、零在录及零有效录制租约后，保留 02229e4 的原有配置，追加 `data/releases/2540ad6/collector.yaml`。仅对 collector 执行 `up --wait --no-deps --no-build --pull never -d collector`，退出 0。未重启其他服务，未移除独立审计容器。
 
 采集器实际挂载 2540ad6、配置摘要匹配、新版容量池可导入，原媒体目录可写。七个常驻服务健康，8080 的 /healthz 返回 200。发布目录下重新执行 `bash scripts/test_m1_pipeline.sh --volume-check` 退出 0，两路封存、三路拒绝，另一文件系统独立准入。复验后仍为零在录、零有效租约，未新增单场授权。回滚时在空闲窗口去掉该采集器覆盖文件，沿用部署前的 Compose 配置，仅重建 collector。
+
+## 2026-12-19 低负载限容盘复验
+
+在无活动录制和有效租约时重新执行 `bash scripts/test_m1_pipeline.sh --storage-check`，退出 0。输出确认“压力中断、拒绝开录、损坏与无摘要复核、释放占位后重新开录”，并完成“加速合成 30 分钟，300 个 TS，30 个 MKV，终点(ms) 1800064”。此前该专项曾在输出 PASS 后因正式服务健康超时未取得完整退出码，本次低负载结果的退出码与输出均完整。
+
+同轮低负载完整 `bash scripts/test_m1_pipeline.sh` 为 124 项通过；当前 HEAD 后端非集成 753 项、Web 单 Worker 全量 276 项通过。仍不把限容临时盘结果等同于宿主机硬配额、生产盘写满或真实五路平台并发。
