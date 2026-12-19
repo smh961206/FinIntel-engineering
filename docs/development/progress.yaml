@@ -4530,6 +4530,7 @@ tasks:
       deployment: 提交 488fc2b，发布 data/releases/reflow113-oz6y98/collector-src。自然下播且门禁确认无在录运行、有效租约或活动监控后只重建 Collector，实例 3d3d33f29ed4→a7a2954b04ed；其他六个常驻业务实例未变，七个服务健康，/healthz 为 ok，无数据库迁移。
       gate: 最终仅有申明辉抖音 web_rid=15600057606、场次 9f12ce47-74aa-4f72-afce-9d29ecbfb96d 的 SUSPECT_END/OFFLINE 豁免会话；无活动录制运行、有效租约或 LIVE/UNKNOWN 监控。
       next: 已部署；下一场自然抖音直播核对首次真实媒体时间、reflow 成功时是否跳过 enter、明确未就绪时是否回退 enter，以及自然下播后的最终归档。
+      limitation: 同一旧场次第 4 轮在部署前于 20:54:24 以 SpoolTimelineError 结束，登记 6 片 362123 毫秒；原始末片 video-000006.mkv 约 22.4 秒仍保留但未登记，属于独立残余恢复问题，不由 ADR-113 宣称修复。
       rollback: 无数据库或公开 API 变更；空闲时恢复上一版 Collector 源码即可，保留凭证、原始媒体、运行和固定诊断分类。
     retry_count_wording:
       status: passed
