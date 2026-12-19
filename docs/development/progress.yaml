@@ -4227,6 +4227,14 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    live_delete_media:
+      status: passed
+      scope: 删除已结束直播记录时，同时释放本场录像制品并由 Scheduler 清理对应录播文件。确认框明确告知文件永久删除；逐字稿、时间轴、任务历史、业务记录和审计保留。有效租约、在录或封存、未结束任务、固定媒体、有效 hold 和隔离媒体阻止删除；共享 Blob 有其他引用时保留文件。
+      evidence: [docs/adr/ADR-098.md, backend/src/finintel/live_media_cleanup.py, backend/src/finintel/history.py, backend/src/finintel/runtime/scheduler.py, backend/tests/integration/test_live_delete_media.py, apps/web/src/components/DeleteRecord.tsx, compose.yaml, openapi.yaml]
+      checks: 提交 1fddbf8；后端全量非集成 679 项通过、169 项集成按标记排除；前端全量 264 项通过；临时 PG17 定向 8 项通过，覆盖隐藏与释放同事务、整场目录删除、共享 Blob 保留、固定媒体阻止、删除失败重试、旧隐藏标记不追溯及重连新 Run 不被旧标记删除。Ruff 全量检查与格式通过，修改的 5 个 Python 文件 mypy strict 通过；TypeScript、ESLint、Prettier、生产构建、OpenAPI、生成契约和隔离 Compose 配置检查通过。全量 mypy 在无关的 tests/test_search_filters.py:22 有 2 项既有类型错误，未修改该文件。
+      deployment: 15:39:31～15:40:09 从 live-delete-1fddbf8 发布 API、Scheduler 与 Web；API/Web 仍只读挂载媒体，Scheduler 新增 /data/media 读写挂载。七个常驻业务服务全部健康；数据库仍为 20 个 ready 与 189 个 deleted Blob，三个保留录制目录 311 MB 未改，无活动运行或有效租约。Web 容器入口 SHA-256 与本地新构建一致，另五个服务未重建。
+      review: 临时 PG17 与真实临时文件系统验证了正常删除及故障重试；运行发布后只做只读核验、模块加载和挂载检查，没有为了验收删除用户要求保留的两场真实录像。旧版纯隐藏标记不追溯清理，删除时固定 Run 清单避免影响后续重连产生的新录像。
+      rollback: 无数据库迁移。空闲时恢复 API/Scheduler 源码到 archivefix-eqLSW5/api-src 与 persistence-jVum5h/workers，Web 恢复 finintel-web:linux-arm64；尚未完成的 deleting Blob 应先由新 Scheduler 清理。记录隐藏与审计可保留。
     offline_monitor_filter:
       status: mock_only
       scope: 直播监控状态筛选补齐「未开播」，对应已有 OFFLINE 状态，与全部、直播中、状态未知并列。无匹配账号时显示对应空状态，切换筛选保留直播记录的独立筛选逻辑。
