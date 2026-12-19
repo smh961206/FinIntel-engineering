@@ -6453,6 +6453,58 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/SettingWrite'
+  /credentials/{platform}/recheck:
+    post:
+      operationId: recheckCredential
+      tags:
+      - auth
+      summary: recheckCredential
+      parameters:
+      - name: platform
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+          - bilibili
+          - douyin
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Credential'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /credentials/{platform}/revoke:
     post:
       operationId: revokeCredential
@@ -7494,6 +7546,15 @@ components:
           anyOf:
           - type: string
           - type: 'null'
+        check_phase:
+          type: string
+          enum: [checking, retry_wait]
+        check_reason:
+          type: string
+          enum: [UNKNOWN, LIMITED, VERIFY, PERMISSION_DENIED, NAV_TIMEOUT, SERVER_ERROR, NETWORK_INTERRUPTED, NO_RESPONSE]
+        next_check_at:
+          type: string
+          format: date-time
       required:
       - platform
       - state

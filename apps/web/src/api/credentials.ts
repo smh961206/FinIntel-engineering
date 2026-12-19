@@ -43,6 +43,17 @@ export async function listCredentials(signal: AbortSignal): Promise<CredentialPa
   return data;
 }
 
+export async function recheckCredential(platform: CredentialPlatform, csrf: string) {
+  const { data } = await api.POST("/credentials/{platform}/recheck", {
+    params: {
+      path: { platform },
+      header: writeHeaders(csrf, newIdempotencyKey()),
+    },
+  });
+  if (!data) throw new Error("授权检查结果不可用");
+  return data;
+}
+
 export function leaseHeader(lease?: string) {
   return lease ? { "X-Handoff-Lease": lease } : {};
 }

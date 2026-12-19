@@ -185,6 +185,7 @@ class LivePoll:
         diagnostic = None
         delay = None
         result = Observation()
+        lease: SessionLease | None = None
         try:
             await self.current(a)
             lease = await self.sessions.acquire(self.platform)
@@ -205,15 +206,21 @@ class LivePoll:
             if str(exc) in ("LIMITED", "VERIFY"):
                 reason = str(exc)
                 delay = exc.retry_after
+                if lease is None and reason == "VERIFY":
+                    diagnostic = "SESSION_VERIFY"
             else:
                 reason = "AUTH" if exc.requires_scan else "ERROR"
-                diagnostic = exc.diagnostic or (
+                diagnostic = (
+                    "SESSION_UNKNOWN" if lease is None and str(exc) == "UNKNOWN" else exc.diagnostic
+                ) or (
                     "AUTH_BLOCKED"
                     if reason == "AUTH"
                     else "SESSION_UNKNOWN"
                     if str(exc) == "UNKNOWN"
                     else "SESSION_STALE"
                 )
+                if diagnostic == "SESSION_UNKNOWN":
+                    delay = exc.retry_after
         except Limited as exc:
             reason = "LIMITED"
             delay = exc.delay
@@ -472,16 +479,36 @@ class LivePoll:
             )
             if limited:
                 return 5
+            checked = await db.scalar(
+                select(PlatformCredential.checked_at).where(
+                    PlatformCredential.platform == self.platform,
+                    PlatformCredential.state == "VALID",
+                    PlatformCredential.revoked_at.is_(None),
+                )
+            )
+
+            def recovered(a: Account, c: MonitorCursor) -> bool:
+                return bool(
+                    checked is not None
+                    and c.cursor_data.get("revision") == a.room_binding_revision
+                    and c.cursor_data.get("diagnostic")
+                    in ("SESSION_UNKNOWN", "SESSION_VERIFY", "AUTH_BLOCKED")
+                )
+
             if self.platform == "douyin" and any(
                 c
                 and c.cursor_data.get("reason") == "VERIFY"
                 and c.cursor_data.get("revision") == a.room_binding_revision
+                and not recovered(a, c)
                 for a, c in rows
             ):
                 return 5
         due = []
         for a, c in rows:
             if c and c.cursor_data.get("revision") == a.room_binding_revision:
+                if recovered(a, c):
+                    due.append((now, a))
+                    continue
                 if c.next_poll_at is None or c.next_poll_at > now:
                     continue
                 due.append((c.next_poll_at, a))

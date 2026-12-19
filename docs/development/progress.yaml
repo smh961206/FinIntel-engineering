@@ -3951,6 +3951,13 @@ tasks:
       checks: 定向 Vitest 2 项通过，pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。独立 Chrome 沙箱在 320、390、768、1440 像素下验证四个筛选项、仅显示未开播账号、窄屏无横向溢出及总览各场景，8 个场景通过。
       deployment: 随 M0-05 web_playback_release 发布，本机 8080 入口已核验。
       rollback: 仅 Web 筛选项及空状态，无 API、数据库迁移或录制逻辑调整。
+    identity_recovery_095:
+      status: in_progress
+      scope: 双平台自动身份复核、共享冷却、WebUI 手动检查与已启用身份异常监听恢复。
+      evidence: [docs/adr/ADR-095.md, backend/tests/test_identity_recovery.py, backend/tests/integration/test_collector_credentials.py, apps/web/src/components/AuthorizationActions.test.tsx]
+      checks: 后端非集成 648 项通过；原 Unix socket 沙箱受限用例独立复跑 1 项通过。临时 PG17 授权和监听集成 10 项通过。前端授权与应用专项 37 项通过，类型与生成契约检查通过。
+      next: 空闲部署 API、Collector、Web 后复核生产状态及现有监控开关。
+      rollback: 无迁移，回退 API、Collector 源码及 Web 构建快照。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。

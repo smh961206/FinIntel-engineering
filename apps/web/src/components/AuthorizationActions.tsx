@@ -7,6 +7,7 @@ import {
   cancelAuth,
   getAuth,
   leaseHeader,
+  recheckCredential,
   revokeAuth,
   startAuth,
   type Credential,
@@ -243,7 +244,7 @@ export function AuthorizationActions({ credential }: { credential: Credential })
   );
   const action = useMutation({
     retry: false,
-    mutationFn: async (kind: "check" | "reauthorize" | "revoke" | "cancel") => {
+    mutationFn: async (kind: "check" | "scan" | "reauthorize" | "revoke" | "cancel") => {
       if (kind === "cancel" && scan) {
         active.current = undefined;
         setScan(undefined);
@@ -254,6 +255,7 @@ export function AuthorizationActions({ credential }: { credential: Credential })
         await revokeAuth(credential.platform, csrfToken);
         return "已撤销本地授权";
       }
+      if (kind === "check") return recheckCredential(credential.platform, csrfToken);
       creating.current =
         credential.platform === "douyin"
           ? Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
@@ -277,13 +279,20 @@ export function AuthorizationActions({ credential }: { credential: Credential })
         }
         active.current = pending;
         setScan(pending);
-      } else finish(result.reusable ? "连接已确认" : "请重新检查平台状态");
+      } else
+        finish(
+          result.reusable
+            ? "连接已确认"
+            : result.requires_scan
+              ? "需要重新扫码授权"
+              : "登录状态待确认，已保留原凭证",
+        );
     },
     onError: (error, kind) => {
       if (isProblemError(error)) {
         if (
           credential.platform === "douyin" &&
-          (kind === "check" || kind === "reauthorize") &&
+          (kind === "scan" || kind === "reauthorize") &&
           error.status === 409
         )
           return finish("扫码请求冲突。请回到原页面继续，若已关闭，请等 15 秒再试。");
@@ -337,11 +346,18 @@ export function AuthorizationActions({ credential }: { credential: Credential })
           <>
             <Button
               size="compact"
-              loading={action.isPending && action.variables === "check"}
-              loadingLabel="请求中"
-              onClick={() => action.mutate("check")}
+              loading={
+                action.isPending && (action.variables === "check" || action.variables === "scan")
+              }
+              loadingLabel={action.variables === "check" ? "正在检查连接" : "请求中"}
+              disabled={!credential.requires_scan && credential.check_phase === "checking"}
+              onClick={() => action.mutate(credential.requires_scan ? "scan" : "check")}
             >
-              {credential.requires_scan ? "扫码授权" : "检查连接"}
+              {credential.requires_scan
+                ? "扫码授权"
+                : credential.state === "unknown"
+                  ? "重新检查连接"
+                  : "检查连接"}
             </Button>
             {credential.reusable ? (
               <>

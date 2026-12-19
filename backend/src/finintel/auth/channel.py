@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import fcntl
+import logging
 import os
 import stat
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
@@ -64,6 +65,11 @@ class Credential(DTO):
     reusable: bool
     requires_scan: bool
     error_code: Literal["AUTH_EXPIRED", "CREDENTIAL_UNREADABLE", "AUTH_CHECK_UNKNOWN"] | None
+    check_phase: Literal["checking", "retry_wait"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    check_reason: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    next_check_at: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class CredentialPage(DTO):
@@ -75,6 +81,7 @@ class Command(DTO):
     action: Literal[
         "ready",
         "credentials",
+        "recheck",
         "start",
         "status",
         "qr",
@@ -185,6 +192,23 @@ class CollectorAuth:
         self.sessions = sessions
         self.scans = scans
 
+    async def credential(self, platform: Platform) -> Credential:
+        result = await metadata(self.db, platform, self.sessions.store)
+        if self.sessions.checking(platform):
+            return result.model_copy(update={"check_phase": "checking"})
+        record = await self.sessions.store.active(platform)
+        retry = self.sessions.retry_info(record) if record else None
+        if retry and result.state == "unknown":
+            reason, deadline = retry
+            return result.model_copy(
+                update={
+                    "check_phase": "retry_wait",
+                    "check_reason": reason,
+                    "next_check_at": deadline,
+                }
+            )
+        return result
+
     async def binding(self, cmd: Bind | Refresh) -> Reply:
         if self.accounts is None:
             return Reply(status=503)
@@ -258,11 +282,15 @@ class CollectorAuth:
                 status=200,
                 credentials=CredentialPage(
                     items=[
-                        await metadata(self.db, "bilibili", self.sessions.store),
-                        await metadata(self.db, "douyin", self.sessions.store),
+                        await self.credential("bilibili"),
+                        await self.credential("douyin"),
                     ]
                 ),
             )
+        if cmd.action == "recheck" and cmd.platform:
+            with suppress(SessionBlocked):
+                await self.sessions.acquire(cmd.platform)
+            return Reply(status=200, credential=await self.credential(cmd.platform))
         if cmd.action == "revoke" and cmd.platform:
             await self.scans.revoke(cmd.platform)
             if cmd.platform == "douyin" and self.reset_douyin:
@@ -345,7 +373,7 @@ class CollectorAuth:
     async def confirmed(self, cmd: Command | Bind | Refresh | Avatar) -> Reply:
         if not isinstance(cmd, Command) or not cmd.receipt_key:
             return await self.dispatch(cmd)
-        if cmd.action not in ("start", "cancel", "revoke") or not cmd.checksum:
+        if cmd.action not in ("start", "cancel", "revoke", "recheck") or not cmd.checksum:
             return Reply(status=409)
         identity = ("local", "auth." + cmd.action, cmd.receipt_key)
         async with self.db.session() as db:
@@ -441,10 +469,15 @@ class CollectorAuth:
             for platform in ("bilibili", "douyin"):
                 await self.runtime.release_authorized_tasks(self.sessions, platform)
 
-    async def _periodic(self) -> None:
+    async def _periodic(self, platform: Platform) -> None:
         while True:
-            await asyncio.sleep(1800)
-            await self.sessions.recheck_all()
+            await asyncio.sleep(30)
+            try:
+                await self.sessions.recheck_due(platform)
+            except Exception as exc:
+                logging.getLogger(__name__).warning(
+                    "平台授权复核暂不可用 platform=%s type=%s", platform, type(exc).__name__
+                )
 
     @asynccontextmanager
     async def serve(self, path: Path = SOCKET) -> AsyncIterator[None]:
@@ -465,12 +498,14 @@ class CollectorAuth:
                     await server.start_serving()
                     await self.sessions.recheck_all()
                     async with asyncio.TaskGroup() as tasks:
-                        periodic = tasks.create_task(self._periodic())
+                        bilibili = tasks.create_task(self._periodic("bilibili"))
+                        douyin = tasks.create_task(self._periodic("douyin"))
                         recovery = tasks.create_task(self._resume_waiters())
                         try:
                             yield
                         finally:
-                            periodic.cancel()
+                            bilibili.cancel()
+                            douyin.cancel()
                             recovery.cancel()
             finally:
                 await self.scans.close()
@@ -483,7 +518,7 @@ class CollectorAuth:
 
 def command_timeout(cmd: Command | Bind | Refresh | Avatar) -> int:
     if isinstance(cmd, (Bind, Refresh, Avatar)) or (
-        cmd.action == "start" and cmd.platform == "douyin"
+        cmd.action in ("start", "recheck") and cmd.platform == "douyin"
     ):
         return 110
     return 25

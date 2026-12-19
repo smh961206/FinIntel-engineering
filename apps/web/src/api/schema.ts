@@ -1984,6 +1984,23 @@ export interface paths {
         patch: operations["updateSetting"];
         trace?: never;
     };
+    "/credentials/{platform}/recheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** recheckCredential */
+        post: operations["recheckCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/credentials/{platform}/revoke": {
         parameters: {
             query?: never;
@@ -2373,6 +2390,12 @@ export interface components {
             reusable: boolean;
             requires_scan: boolean;
             error_code: string | null;
+            /** @enum {string} */
+            check_phase?: "checking" | "retry_wait";
+            /** @enum {string} */
+            check_reason?: "UNKNOWN" | "LIMITED" | "VERIFY" | "PERMISSION_DENIED" | "NAV_TIMEOUT" | "SERVER_ERROR" | "NETWORK_INTERRUPTED" | "NO_RESPONSE";
+            /** Format: date-time */
+            next_check_at?: string;
         };
         AuthStart: {
             /** @description 用户显式要求重新授权，省略时优先复用 */
@@ -8042,6 +8065,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Setting"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    recheckCredential: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                platform: "bilibili" | "douyin";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Credential"];
                 };
             };
             400: components["responses"]["HTTP400"];

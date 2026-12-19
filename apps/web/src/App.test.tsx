@@ -583,7 +583,7 @@ describe("application shell", () => {
         }),
       ),
       http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
-      http.post("*/api/v1/auth-sessions", ({ request }) => {
+      http.post("*/api/v1/credentials/bilibili/recheck", ({ request }) => {
         tokens.push(request.headers.get("X-CSRF-Token"));
         return tokens.length === 1
           ? HttpResponse.json({ code: "CSRF_REJECTED" }, { status: 403 })
@@ -616,10 +616,9 @@ describe("application shell", () => {
         }),
       ),
       http.get("*/api/v1/credentials", () => HttpResponse.json(credentialPageFixture)),
-      http.post("*/api/v1/auth-sessions", async ({ request }) => {
+      http.post("*/api/v1/credentials/bilibili/recheck", ({ request }) => {
         expect(request.headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
         expect(request.headers.get("Idempotency-Key")).toBeTruthy();
-        expect(await request.json()).toEqual({ platform: "bilibili", reauthorize: false });
         calls++;
         return HttpResponse.json(credentialPageFixture.items[0]);
       }),

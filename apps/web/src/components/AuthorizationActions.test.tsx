@@ -299,3 +299,48 @@ it("另一页面占用抖音扫码时提示冲突", async () => {
   await user.click(await screen.findByRole("button", { name: "扫码授权" }));
   expect(await screen.findByText(/扫码请求冲突/)).toBeVisible();
 });
+
+it("两平台未知状态显示复核计划，手动检查仅调用复核接口", async () => {
+  const user = userEvent.setup();
+  const scan = vi.fn();
+  const checked: string[] = [];
+  const unknown = credentialPageFixture.items.map((item) => ({
+    ...item,
+    state: "unknown" as const,
+    reusable: false,
+    requires_scan: false,
+    error_code: "AUTH_CHECK_UNKNOWN",
+    check_phase: "retry_wait" as const,
+    check_reason: "NO_RESPONSE" as const,
+    next_check_at: "2026-12-19T05:00:00Z",
+  }));
+  server.use(
+    http.get("*/api/v1/health", () =>
+      HttpResponse.json({
+        ...healthFixture,
+        components: [{ name: "runtime", status: "mode:auth,capture:off,paid:off,remote:off" }],
+      }),
+    ),
+    http.get("*/api/v1/credentials", () =>
+      HttpResponse.json({ items: unknown, next_cursor: null }),
+    ),
+    http.post("*/api/v1/credentials/:platform/recheck", ({ params }) => {
+      checked.push(String(params.platform));
+      return HttpResponse.json(unknown.find((item) => item.platform === params.platform));
+    }),
+    http.post("*/api/v1/auth-sessions", () => {
+      scan();
+      return HttpResponse.json({}, { status: 409 });
+    }),
+  );
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: /平台授权：B站.*抖音/ }));
+  expect(screen.getAllByText("未取得预期响应")).toHaveLength(2);
+  expect(screen.getAllByText("下次检查")).toHaveLength(2);
+  for (const button of screen.getAllByRole("button", { name: "重新检查连接" })) {
+    await user.click(button);
+    await waitFor(() => expect(button).not.toBeDisabled());
+  }
+  expect(checked).toEqual(["bilibili", "douyin"]);
+  expect(scan).not.toHaveBeenCalled();
+});

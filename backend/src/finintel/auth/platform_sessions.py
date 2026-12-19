@@ -4,8 +4,10 @@ import asyncio
 import hashlib
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
@@ -80,6 +82,15 @@ class SessionLease:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class IdentityRetry:
+    digest: bytes = field(repr=False)
+    attempts: int
+    deadline: float
+    code: str
+    diagnostic: str | None
+
+
 async def installation_id(database: Database) -> str:
     """安装标识随数据库备份，轮换密钥和容器重建均不改变它。"""
     async with database.session() as session, session.begin():
@@ -118,6 +129,8 @@ class PlatformSessions:
             "douyin": asyncio.Lock(),
         }
         self._leases: dict[Platform, SessionLease] = {}
+        self._retries: dict[Platform, IdentityRetry] = {}
+        self._checking: set[Platform] = set()
 
     async def verify(
         self, platform: Platform, state: bytes, *, preserve_poll_failures: bool = False
@@ -147,6 +160,55 @@ class PlatformSessions:
 
         await asyncio.gather(check("bilibili"), check("douyin"))
 
+    async def recheck_due(self, platform: Platform) -> None:
+        record = await self.store.active(platform)
+        if record and (
+            record.state == "UNKNOWN"
+            or (
+                record.state == "VALID"
+                and (
+                    record.checked_at is None
+                    or datetime.now(UTC) - record.checked_at >= timedelta(minutes=30)
+                )
+            )
+        ):
+            with suppress(SessionBlocked):
+                await self.acquire(platform)
+
+    def checking(self, platform: Platform) -> bool:
+        return platform in self._checking
+
+    def retry_info(self, record: ActiveCredential) -> tuple[str, datetime] | None:
+        retry = self._retries.get(record.platform)
+        if (
+            retry
+            and record.state == "UNKNOWN"
+            and retry.digest == hashlib.sha256(record.ciphertext).digest()
+        ):
+            now = datetime.now(UTC)
+            remaining = min(
+                max(0, retry.deadline - self._clock()),
+                (datetime.max.replace(tzinfo=UTC) - now).total_seconds() - 1,
+            )
+            deadline = now + timedelta(seconds=remaining)
+            return retry.diagnostic or retry.code, deadline
+        return None
+
+    def _retry(self, record: ActiveCredential, error: SessionBlocked) -> None:
+        digest = hashlib.sha256(record.ciphertext).digest()
+        previous = self._retries.get(record.platform)
+        attempts = previous.attempts + 1 if previous and previous.digest == digest else 1
+        wait = min(900, 60 * 2 ** min(attempts - 1, 4))
+        if str(error) == "VERIFY":
+            wait = 900
+        self._retries[record.platform] = IdentityRetry(
+            digest,
+            attempts,
+            self._clock() + max(wait, error.retry_after or 0),
+            str(error),
+            error.diagnostic,
+        )
+
     def invalidate(self, lease: SessionLease) -> None:
         if self._leases.get(lease.platform) is lease:
             self._leases.pop(lease.platform)
@@ -162,6 +224,22 @@ class PlatformSessions:
                 raise SessionBlocked("MISSING", platform=platform)
             if record.state in {"REVOKED", "EXPIRED"}:
                 raise SessionBlocked(record.state, platform=platform)
+            retry = self._retries.get(platform)
+            if (
+                retry
+                and record.state == "UNKNOWN"
+                and retry.digest == hashlib.sha256(record.ciphertext).digest()
+            ):
+                remaining = retry.deadline - self._clock()
+                if remaining > 0:
+                    raise SessionBlocked(
+                        retry.code,
+                        platform=platform,
+                        diagnostic=retry.diagnostic,
+                        retry_after=remaining,
+                    )
+            else:
+                self._retries.pop(platform, None)
             try:
                 state = self.store.decrypt(record)
             except CredentialDecryptionError:
@@ -169,17 +247,24 @@ class PlatformSessions:
                     raise SessionBlocked("STALE", platform=platform) from None
                 raise SessionBlocked("UNREADABLE", platform=platform) from None
             try:
-                verdict, nickname = await self.verify(platform, state, preserve_poll_failures=True)
+                self._checking.add(platform)
+                try:
+                    verdict, nickname = await self.verify(
+                        platform, state, preserve_poll_failures=True
+                    )
+                finally:
+                    self._checking.discard(platform)
             except (Limited, PollTemporary, VerificationStopped) as exc:
                 if not await self.store.record_check(record, "UNKNOWN"):
                     raise SessionBlocked("STALE", platform=platform) from None
                 if isinstance(exc, Limited):
-                    raise SessionBlocked(
-                        "LIMITED", platform=platform, retry_after=exc.delay
-                    ) from None
-                if isinstance(exc, VerificationStopped):
-                    raise SessionBlocked("VERIFY", platform=platform) from None
-                raise SessionBlocked("UNKNOWN", platform=platform, diagnostic=exc.reason) from None
+                    error = SessionBlocked("LIMITED", platform=platform, retry_after=exc.delay)
+                elif isinstance(exc, VerificationStopped):
+                    error = SessionBlocked("VERIFY", platform=platform)
+                else:
+                    error = SessionBlocked("UNKNOWN", platform=platform, diagnostic=exc.reason)
+                self._retry(record, error)
+                raise error from None
             if not await self.store.record_check(
                 record,
                 "VALID"
@@ -191,7 +276,11 @@ class PlatformSessions:
             ):
                 raise SessionBlocked("STALE", platform=platform)
             if verdict is not Verdict.VALID:
-                raise SessionBlocked(verdict.value, platform=platform)
+                error = SessionBlocked(verdict.value, platform=platform)
+                if verdict is not Verdict.EXPIRED:
+                    self._retry(record, error)
+                raise error
+            self._retries.pop(platform, None)
             now = self._clock()
             lease = SessionLease(
                 platform,

@@ -280,6 +280,15 @@ def build_platform_router(
         return Ack()
 
     @router.post(
+        "/credentials/{platform}/recheck", operation_id="recheckCredential", dependencies=writes
+    )
+    async def recheck(platform: Platform, key: WriteKey) -> Credential:
+        reply = await execute(Command(action="recheck", platform=platform), key)
+        if reply.credential is None:
+            raise HTTPException(503, "平台授权检查结果暂不可用")
+        return reply.credential
+
+    @router.post(
         "/credentials/{platform}/revoke", operation_id="revokeCredential", dependencies=writes
     )
     async def revoke(platform: Platform, key: WriteKey) -> Ack:

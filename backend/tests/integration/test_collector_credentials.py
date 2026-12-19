@@ -7,6 +7,7 @@ import multiprocessing
 import os
 import secrets
 import tempfile
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -243,12 +244,15 @@ def test_session_lifecycle() -> None:
             assert adapter.checks == checks + 1
             before = await sessions.store.active("douyin")
             assert before
+            clock = time.monotonic()
+            sessions._clock = lambda: clock
             for verdict in (Verdict.PERMISSION_DENIED, Verdict.UNKNOWN):
                 adapter.verdict = verdict
                 with pytest.raises(SessionBlocked, match=verdict.value):
                     await sessions.acquire("douyin", force=True)
                 with pytest.raises(SessionBlocked, match=verdict.value):
                     await scans.start("douyin")
+                clock += 901
             assert adapter.count == 1
             adapter.verdict = Verdict.VALID
             current = await sessions.acquire("douyin")
@@ -448,6 +452,13 @@ def test_local_channel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 assert adapter.checks == checks
                 assert reused.json()["state"] == "valid"
                 assert adapter.count == 2
+                check_headers = {**headers, "Idempotency-Key": "identity-recheck"}
+                checked = await client.post("credentials/douyin/recheck", headers=check_headers)
+                assert checked.status_code == 200
+                assert checked.json()["state"] == "valid"
+                assert adapter.count == 2
+                repeated = await client.post("credentials/douyin/recheck", headers=check_headers)
+                assert repeated.json() == checked.json()
                 response = await client.post("credentials/douyin/revoke", headers=headers)
                 assert response.json() == {"ok": True}
                 with patch(
@@ -575,6 +586,21 @@ def test_account_binding() -> None:
             await poll.poll(target)
             async with context.database.session() as db:
                 assert (await monitor_page(db)).items[0].state == "OFFLINE"
+            # 已暂停的凭证异常游标在同一密文官方复核成功后自动恢复监听。
+            record = await sessions.store.active("douyin")
+            assert record
+            assert await sessions.store.record_check(record, "UNKNOWN")
+            for _ in range(4):
+                await poll.save(target, Observation(), "ERROR", None, diagnostic="SESSION_UNKNOWN")
+            async with context.database.session() as db:
+                assert (await monitor_page(db)).items[0].reason == "PAUSED"
+            await sessions.recheck_due("douyin")
+            await poll.tick()
+            async with context.database.session() as db:
+                assert (await monitor_page(db)).items[0].state == "OFFLINE"
+            recovered = await sessions.store.active("douyin")
+            assert recovered
+            assert recovered.ciphertext == record.ciphertext
             profiles.live = True
             await poll.poll(target)
             await poll.poll(target)
@@ -738,6 +764,17 @@ def test_account_binding() -> None:
                 assert second.live_enabled
                 assert not first.live_enabled
             poll_bili = LivePoll(context.database, sessions, profiles, "bilibili")
+            record = await sessions.store.active("bilibili")
+            assert record
+            assert await sessions.store.record_check(record, "UNKNOWN")
+            for _ in range(4):
+                await poll_bili.save(
+                    second, Observation(), "ERROR", None, diagnostic="SESSION_UNKNOWN"
+                )
+            await sessions.recheck_due("bilibili")
+            await poll_bili.tick()
+            async with context.database.session() as db:
+                assert (await monitor_page(db)).items[0].state == "OFFLINE"
             with patch.object(profiles, "play_status", return_value={"code": -101}) as read:
                 await poll_bili.poll(second)
                 await poll_bili.poll(second)
@@ -774,8 +811,9 @@ def test_account_binding() -> None:
                 assert (await monitor_page(db)).items[0].reason == "AUTH"
                 assert not await db.scalar(live_rows.where(LiveSession.account_id == bili))
             await poll_bili.poll(second)
-            payload = {"code": 0, "data": {"uid": 77, "room_id": 333, "live_status": 1}}
-            metadata = {"code": 0, "data": {**payload["data"], "title": "B站直播标题"}}
+            room_data = {"uid": 77, "room_id": 333, "live_status": 1}
+            payload = {"code": 0, "data": room_data}
+            metadata = {"code": 0, "data": {**room_data, "title": "B站直播标题"}}
             with (
                 patch.object(profiles, "play_status", return_value=payload),
                 patch.object(profiles, "bilibili_room", return_value=metadata) as room_info,
@@ -1667,9 +1705,12 @@ def test_authorization_recovery_gate() -> None:
             assert isinstance(scan, Scan)
             adapter.accept.set()
             assert await finished(scans, scan) == "confirmed"
+            clock = time.monotonic()
+            sessions._clock = lambda: clock
             for verdict in (Verdict.UNKNOWN, Verdict.PERMISSION_DENIED):
                 adapter.verdict = verdict
                 assert await runtime.release_authorized_tasks(sessions, "bilibili") == 0
+                clock += 901
             adapter.verdict = Verdict.VALID
             with connect("app") as db:
                 db.execute(

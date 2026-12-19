@@ -29,6 +29,16 @@ const platformNames: Record<CredentialPlatform, string> = {
   bilibili: "B站",
   douyin: "抖音",
 };
+const checkReasons: Record<NonNullable<Credential["check_reason"]>, string> = {
+  UNKNOWN: "尚未取得有效的身份确认结果",
+  LIMITED: "平台限频，等待冷却",
+  VERIFY: "平台需要本人验证，等待再次检查",
+  PERMISSION_DENIED: "平台拒绝身份检查",
+  NAV_TIMEOUT: "连接超时",
+  SERVER_ERROR: "平台服务暂时异常",
+  NETWORK_INTERRUPTED: "网络连接中断",
+  NO_RESPONSE: "未取得预期响应",
+};
 function accountLabel({ state, display_name }: Credential, fakeMode: boolean) {
   switch (state) {
     case "valid":
@@ -428,7 +438,14 @@ export function PlatformAuthStatus({
                             </span>
                           </div>
 
-                          {credential.state === "valid" ? (
+                          {credential.check_phase === "checking" ? (
+                            <div
+                              role="status"
+                              className="mt-4 rounded-[6px] border border-border bg-surface-muted/60 px-3 py-2 text-xs text-secondary"
+                            >
+                              正在检查连接并核验登录状态
+                            </div>
+                          ) : credential.state === "valid" ? (
                             <div className="mt-4 rounded-[6px] border border-success/15 bg-success/5 px-3 py-2 text-xs text-secondary">
                               已连接，正在复用本地授权
                             </div>
@@ -441,6 +458,20 @@ export function PlatformAuthStatus({
                                 ? "尚未检查"
                                 : formatBeijingTime(credential.checked_at)}
                             </dd>
+                            {credential.check_phase === "retry_wait" && credential.next_check_at ? (
+                              <>
+                                <dt className="text-muted">检查结果</dt>
+                                <dd className="text-right text-secondary">
+                                  {credential.check_reason
+                                    ? checkReasons[credential.check_reason]
+                                    : "待确认"}
+                                </dd>
+                                <dt className="text-muted">下次检查</dt>
+                                <dd className="text-right text-secondary">
+                                  {formatBeijingTime(credential.next_check_at)}
+                                </dd>
+                              </>
+                            ) : null}
                             <dt className="text-muted">本地复用</dt>
                             <dd className="text-right text-secondary">
                               {credential.reusable ? "可复用本地授权" : "不可复用"}
@@ -493,7 +524,7 @@ export function PlatformAuthStatus({
 
                           {credential.state === "unknown" ? (
                             <div className="mt-4 rounded-[6px] border border-warning/20 bg-warning/5 px-3 py-2 text-xs leading-5 text-secondary">
-                              状态未知不会自动要求扫码。请先重新检查连接，并保留上次已知凭证。
+                              已保留上次已知凭证，系统会自动复核连接。核验有效后自动恢复因登录异常暂停的直播监控。
                             </div>
                           ) : null}
                         </article>
