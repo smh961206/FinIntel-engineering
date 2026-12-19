@@ -2349,6 +2349,39 @@ tasks:
       - UI-032 long monetary-value coverage remains for M4-04 because no monetary business UI/API exists in M0-05.
       - Playwright 1.66.0 ran with the preinstalled Chromium headless shell build 1255 through an explicit executable override.
       - linux/amd64, remote CI and 72-hour soak were not run.
+    live_playback_empty_state:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户要求优化直播详情无录像占位并单独部署前端，随后明确空状态须与正常播放器同高。
+        空状态沿用正常播放器的表面面板、16:9 比例、68vh 高度上限和 13rem 最小高度；外观改为主题
+        自适应的柔和表面、轻量聚光、叠层胶片图标及上下文说明，不改变录像索引、播放和缺口逻辑。
+      evidence:
+        - apps/web/src/pages/live/Playback.tsx
+        - docs/design/ui-ux.md
+        - data/releases/media-empty-54a08f6/published-dist
+        - data/releases/media-empty-54a08f6/inspect-before.txt
+        - data/releases/media-empty-54a08f6/inspect-after.txt
+      checks: >-
+        最终提交 54a08f6（含前置视觉提交 02a81da）。apps/web 全量 Vitest 19 文件 264 项通过，
+        pnpm typecheck、lint、format:check、api:check 和最终构建均退出 0。离线 Chrome 对最终临时构建验证
+        浅色、深色、录制中、390px 窄屏及正常播放器对照：1440 宽时空状态与正常播放器同为约
+        665.77×374.48px，390 宽时均为 356×208px，无横向溢出或脚本错误；现有 Web 优化离线回归通过。
+        构建仅保留既有大包体积提示，无错误。
+      deployment: >-
+        发布目录 data/releases/media-empty-54a08f6。仅向 apps/web/dist 同步带哈希的新静态资源并原子替换
+        index.html，未重建或重启任何容器。本机 127.0.0.1:8080 与局域网 192.168.3.14:8080 入口均为最终
+        index.html（SHA-256 28c1377092a3c131d76dfff3f2809a24ba611c3d973e48438311ae6ecc82159d），
+        29 个新资源和 56 个保留的上一版资源逐字节校验通过。七个常驻容器发布前后 ID、启动时间、重启次数
+        和健康状态一致，API health 返回 ok；已登录 Chrome 重载后加载主入口 index-iL57Hcqg.js 与样式
+        index-CGgBD_Mf.css，正常直播播放器显示正常且控制台错误为 0。
+      limits: >-
+        发布仅限本机静态 Web 前端，未改动 API、采集器、数据库、媒体或真实平台授权。真实浏览器尺寸与
+        视觉证据使用合成空索引 fixture，当前正式库列表未提供无视频场次；部署核对确认线上新资源与受验
+        构建逐字节一致。
+      rollback: >-
+        无数据库或后端迁移。恢复本任务前的原始外观时，将 data/releases/media-empty-54a08f6/before-task-index.html
+        原子替换回 apps/web/dist/index.html，并从 before-task-dist 恢复被同名新资源覆盖的旧文件；若只需回退
+        等高修正，可使用 previous-index.html 与 previous-dist。静态目录中新旧带哈希资源均保留，Web 容器无需重启。
   M0-06:
     status: passed
     evidence:
