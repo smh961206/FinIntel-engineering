@@ -60,11 +60,11 @@ const timeline: ApiSchemas["Timeline"] = {
   ],
   missing_ranges: [{ start_ms: 31250, end_ms: 61500, reason: "转写缺失" }],
 };
-function livePlayback(run_id: string): ApiSchemas["LivePlayback"] {
+function livePlayback(run_id: string, end_ms = 80_000): ApiSchemas["LivePlayback"] {
   return {
     session_id: session.id,
     items: [],
-    live: { run_id, start_ms: 0, end_ms: 80_000 },
+    live: { run_id, start_ms: 0, end_ms },
   };
 }
 it("分片按时间排序，搜索字面量并点击主题返回文字锚点，缺口及媒体限制明确展示", async () => {
@@ -937,6 +937,37 @@ it("默认跟随直播，拖动回看时保留两类缺口，录像断流处停�
     expect(screen.queryByLabelText("录像播放器")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "返回直播" }));
     expect(screen.getByLabelText("录像播放器")).toBeVisible();
+  } finally {
+    support.mockRestore();
+  }
+});
+
+it("直播进度条拖到最右端后松手，拖动期间窗口增长也进入直播跟随", () => {
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  try {
+    const page = (end_ms: number) => (
+      <LiveWorkbench
+        session={session}
+        segments={[]}
+        timeline={timeline}
+        playback={livePlayback("run", end_ms)}
+      />
+    );
+    const view = render(page(80_000));
+    const rail = () => screen.getByRole("slider", { name: "会话回放位置" });
+    fireEvent.change(rail(), { target: { value: "42000" } });
+    expect(screen.getByRole("button", { name: "返回直播" })).toBeVisible();
+
+    const input = rail();
+    Object.defineProperty(input, "setPointerCapture", { configurable: true, value: vi.fn() });
+    fireEvent.pointerDown(input, { pointerId: 1 });
+    fireEvent.change(input, { target: { value: "80000" } });
+    view.rerender(page(85_000));
+    fireEvent.pointerUp(input, { pointerId: 1 });
+
+    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "返回直播" })).toBeNull();
+    expect(rail()).toHaveValue("85000");
   } finally {
     support.mockRestore();
   }

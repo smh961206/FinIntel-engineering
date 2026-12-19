@@ -1,4 +1,4 @@
-import { useState, type Ref } from "react";
+import { useRef, useState, type Ref } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { gapDescription, offset } from "./playbackTime";
 
@@ -24,6 +24,7 @@ export function PlaybackRail({
   const [drag, setDrag] = useState<number | null>(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
+  const draggedToEnd = useRef(false);
   const value = Math.min(end, drag ?? position);
   const point = drag ?? hover;
   const topic =
@@ -100,21 +101,30 @@ export function PlaybackRail({
         onPointerDown={(e) => {
           e.currentTarget.setPointerCapture(e.pointerId);
           setDrag(value);
+          draggedToEnd.current = value >= end;
         }}
         onPointerCancel={() => {
           setDrag(null);
           setHover(null);
+          draggedToEnd.current = false;
         }}
         onPointerUp={(e) => {
           setDrag(null);
           setHover(null);
-          seek(e.currentTarget.valueAsNumber, true);
+          // 拖动期间直播窗口仍会增长；曾到达最右端时按最新边缘进入直播。
+          const edge = draggedToEnd.current || e.currentTarget.valueAsNumber >= end;
+          draggedToEnd.current = false;
+          seek(edge ? end : e.currentTarget.valueAsNumber, true);
         }}
-        onChange={(e) =>
-          drag === null
-            ? seek(e.currentTarget.valueAsNumber)
-            : setDrag(e.currentTarget.valueAsNumber)
-        }
+        onChange={(e) => {
+          const next = e.currentTarget.valueAsNumber;
+          if (drag === null) {
+            seek(next);
+            return;
+          }
+          draggedToEnd.current = next >= Number(e.currentTarget.max);
+          setDrag(next);
+        }}
         onKeyDown={(e) => {
           if (e.key === "Home" || e.key === "End") {
             e.preventDefault();
