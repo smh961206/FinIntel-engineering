@@ -111,6 +111,13 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
     asyncio.run(verify(tmp_path.resolve(), "bilibili", False, fault.startswith("orphan"), fault))
 
 
+@pytest.mark.parametrize("fault", ["precheck_retry", "partial_header"])
+def test_bili_uses_same_in_run_transient_recovery(tmp_path: Path, fault: str) -> None:
+    # 与抖音一致：监控响应已核实 LIVE 后，预检固定网络/首包瞬时故障在同一
+    # 运行内快速复验；首个合法前缀中断的候选被丢弃，剩余已核验候选可成功。
+    asyncio.run(verify(tmp_path.resolve(), "bilibili", False, False, fault))
+
+
 @pytest.mark.parametrize(
     "fault",
     [
@@ -364,7 +371,7 @@ async def verify(
                                 {"host": "https://test.media.example", "extra": "fixture=1"}
                             ],
                         }
-                        if fault in ("cdn", "backup", "denied", "redirect"):
+                        if fault in ("cdn", "backup", "denied", "redirect", "partial_header"):
                             codec["url_info"] = [
                                 {"host": "https://test.media.example", "extra": "fixture=1"},
                                 {"host": "https://edge.example", "extra": "fixture=2"},
@@ -472,22 +479,25 @@ async def verify(
                         assert relay.await_count == 1
                         return
                     if fault == "precheck_retry":
-                        room = read.return_value["data"]["data"][0]
-                        recorder.prime_reflow(
-                            session_id,
-                            {
-                                "status_code": 0,
-                                "data": {
-                                    "room": {
-                                        **room,
-                                        "owner": {
-                                            **room["owner"],
-                                            "web_rid": account.web_rid,
-                                        },
-                                    }
+                        if platform == "douyin":
+                            room = read.return_value["data"]["data"][0]
+                            recorder.prime_reflow(
+                                session_id,
+                                {
+                                    "status_code": 0,
+                                    "data": {
+                                        "room": {
+                                            **room,
+                                            "owner": {
+                                                **room["owner"],
+                                                "web_rid": account.web_rid,
+                                            },
+                                        }
+                                    },
                                 },
-                            },
-                        )
+                            )
+                        else:
+                            recorder.prime_reflow(session_id, read.return_value, "bili_play_info")
                         await recorder(account, lease, session_id)
                         async with database.session() as db:
                             history = (
@@ -505,7 +515,9 @@ async def verify(
                             assert await db.scalar(
                                 select(MediaSegment.id).where(MediaSegment.run_id == history[0].id)
                             )
-                        assert read.await_count == 0
+                        # 抖音复验复用内存响应；B 站缓存消费后重新读取同场官方
+                        # 状态响应，但仍保持同一个录制运行，不落成失败运行。
+                        assert read.await_count == (0 if platform == "douyin" else 1)
                         assert relay.await_count == 2
                         return
                     if fault == "midstream_cut":
@@ -530,6 +542,26 @@ async def verify(
                             # 首连接按字节截断时已包含约 8 秒完整媒体，续接完整
                             # 12 秒源后总时长应超过 18 秒，不能只留下第二次连接。
                             assert segment.end_ms - segment.start_ms > 18_000
+                        assert relay.await_count == 2
+                        return
+                    if platform == "bilibili" and fault == "partial_header":
+                        await recorder(account, lease, session_id)
+                        async with database.session() as db:
+                            history = (
+                                await db.scalars(
+                                    select(RecordingRun).where(
+                                        RecordingRun.session_id == session_id
+                                    )
+                                )
+                            ).all()
+                            assert len(history) == 1
+                            assert history[0].state == "STOPPED"
+                            assert history[0].process_info["media_attempts"] == 2
+                            assert "media_failure" not in history[0].process_info
+                            assert await db.scalar(
+                                select(MediaSegment.id).where(MediaSegment.run_id == history[0].id)
+                            )
+                        assert read.await_count == 1
                         assert relay.await_count == 2
                         return
                     if fault and n == 1:
@@ -693,13 +725,21 @@ async def verify(
                                     select(MediaSegment.id).where(MediaSegment.run_id == sealed.id)
                                 )
                             return
-                        backup.assert_not_awaited()
-                        doubled_douyin_redirect = douyin and fault == "redirect"
+                        if fault == "redirect" and platform == "bilibili":
+                            # 主接口全部被安全拒绝后，原官方备用接口仍仅返回
+                            # 已核验候选；重复的被拒 URL 跳过，只连接新的安全候选。
+                            backup.assert_awaited_once()
+                        else:
+                            backup.assert_not_awaited()
+                        rotated_redirect = fault == "redirect"
+                        redirect_relays = 3 if platform == "bilibili" else 2
                         assert relay.await_count == (
                             0
                             if fault.startswith("enter")
+                            else redirect_relays
+                            if rotated_redirect
                             else 2
-                            if doubled_douyin_redirect or (douyin and fault == "limit")
+                            if douyin and fault == "limit"
                             else 1
                         )
                         for _ in range(
@@ -839,8 +879,8 @@ async def verify(
                                         assert "different" not in str(failed.process_info)
                             else:
                                 relay_expected = (
-                                    2
-                                    if doubled_douyin_redirect
+                                    redirect_relays
+                                    if rotated_redirect
                                     else expected * 2
                                     if douyin and fault == "limit"
                                     else expected + 1
@@ -884,8 +924,10 @@ async def verify(
                                 assert (
                                     history[0].process_info["media_failure"] == "REDIRECT_REJECTED"
                                 )
-                                if douyin:
-                                    assert history[0].process_info["media_attempts"] == 2
+                                assert (
+                                    history[0].process_info["media_attempts"]
+                                    == redirect_relays
+                                )
                             elif fault == "denied":
                                 assert history[0].state == "PERMISSION_REVIEW"
                             elif fault in (

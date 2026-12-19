@@ -28,7 +28,7 @@ from finintel.db.session import Database
 from finintel.recording.lease import TS_VIDEO, Video
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
 from finintel.recording.reconcile import verify_prefix
-from finintel.recording.retry import automatic_retry, retryable_enter, stable_bili_run
+from finintel.recording.retry import automatic_retry, retryable_enter, stable_run
 from finintel.recording.tail import _final, verify_tail
 from finintel.runtime.models import EventTopic, LivePayload
 
@@ -194,7 +194,7 @@ def check_reconnections(
                     != (
                         previous
                         if reviewed_sealed_auth
-                        else (0 if stable_bili_run(prior) else previous) + 1 + len(skipped)
+                        else (0 if stable_run(prior) else previous) + 1 + len(skipped)
                     )
                     or prior.process_info.get("manual_stop")
                     or (

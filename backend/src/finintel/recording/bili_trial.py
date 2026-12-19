@@ -561,7 +561,9 @@ class BiliTrial:
                         failure = "REDIRECT_REJECTED"
                         rejected_urls.add(url)
                         await discard_source()
-                        if retry_douyin:
+                        # 自动录制丢弃被拒线路后继续尝试本轮其他已核验候选；
+                        # 被拒 URL 永不复用，全部拒绝时仍按原规则停止并等待复核。
+                        if switch_bili or retry_douyin:
                             continue
                         break
                     if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
@@ -573,16 +575,12 @@ class BiliTrial:
                     if status != MEDIA_OK:
                         await discard_source()
                         raise PreflightBlocked("FLV_HEADER")
-                    if self.platform == "douyin":
-                        if not await _douyin_header(reader):
-                            failure = "HEADER_INTERRUPTED"
-                            await discard_source()
-                            if retry_douyin:
-                                continue
-                            break
-                    elif await reader.readexactly(len(HEADER)) != HEADER:
+                    if not await _douyin_header(reader):
+                        failure = "HEADER_INTERRUPTED"
                         await discard_source()
-                        raise PreflightBlocked("FLV_HEADER")
+                        if switch_bili or retry_douyin:
+                            continue
+                        break
                     await guard()
                     await store.update(ticket, {})
                     return
@@ -609,13 +607,13 @@ class BiliTrial:
                         )
                     return guard
                 except PreflightBlocked as exc:
-                    # 只用监控刚核验过的同一份 reflow 候选吸收抖音首包前的
-                    # 网络抖动；限流、授权、目标、试录和普通后续预检保持原边界。
-                    transient_start = (
-                        self.platform == "douyin"
-                        and self.media_hint is not None
-                        and str(exc) in {"NETWORK", "HEADER_INTERRUPTED"}
-                    )
+                    # 两平台常态自动录制持有监控刚核验的响应时，对固定网络/
+                    # 首包瞬时失败在同一运行内快速复验；限流、授权、目标、
+                    # 试录、手停和永久格式错误仍停止。
+                    transient_start = self.media_hint is not None and str(exc) in {
+                        "NETWORK",
+                        "HEADER_INTERRUPTED",
+                    }
                     if not transient_start or retry == 2:
                         raise
                     await store.update(

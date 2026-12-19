@@ -1352,7 +1352,7 @@ def test_redirect_review_stays_bound_to_the_failure() -> None:
         del run.process_info[field]
 
 
-def test_bili_reconnect_counts_consecutive_faults_only() -> None:
+def test_reconnect_counts_consecutive_faults_only_for_both_active_policies() -> None:
     from datetime import UTC, datetime
 
     from finintel.db.models import RecordingRun
@@ -1380,11 +1380,12 @@ def test_bili_reconnect_counts_consecutive_faults_only() -> None:
     first = automatic_retry(run, "fixture", now)
     assert first
     assert first.attempt == 4
-    run.process_info["retry_policy"] = "bili_incident_v1"
-    retry = automatic_retry(run, "fixture", now)
-    assert retry
-    assert retry.attempt == 1
-    assert retry.anchor == run.id
+    for policy in ("bili_incident_v1", "douyin_enter_v1"):
+        run.process_info["retry_policy"] = policy
+        retry = automatic_retry(run, "fixture", now)
+        assert retry
+        assert retry.attempt == 1
+        assert retry.anchor == run.id
     run.process_info["gaps"].append({"end_ms": 900_001})
     assert automatic_retry(run, "fixture", now).attempt == 4
     run.process_info["gaps"] = []

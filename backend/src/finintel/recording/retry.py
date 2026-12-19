@@ -56,8 +56,11 @@ class AutoRetry:
     reviewed_auth: UUID | None = None
 
 
-def stable_bili_run(run: RecordingRun) -> bool:
-    """以本次实际封存的时间跨度解除连续故障熔断，不能把开录前的缺口计入。"""
+STABLE_RETRY_POLICIES = frozenset({"bili_incident_v1", "douyin_enter_v1"})
+
+
+def stable_run(run: RecordingRun) -> bool:
+    """两平台稳定录满五分钟后解除连续故障退避，不计开录前或分片间缺口。"""
     info = run.process_info
     start = info.get("start_ms")
     # 关场后的补登不能追溯改变当时的重试计数。
@@ -68,7 +71,7 @@ def stable_bili_run(run: RecordingRun) -> bool:
         else info.get("recovered_video_end_ms") or info.get("last_end_ms")
     )
     if not (
-        info.get("retry_policy") == "bili_incident_v1"
+        info.get("retry_policy") in STABLE_RETRY_POLICIES
         and run.state in ("STOPPED", "INTERRUPTED")
         and info.get("media_started") is True
         and type(start) is int
@@ -323,7 +326,7 @@ def automatic_retry(
             return None
         # 复核只适用于指定失败，本次从新的 LIVE 观测重新计连续故障。
         return AutoRetry(run.id, None, 0, run.ended_at, run.ended_at, reviewed_redirect)
-    if stable_bili_run(run):
+    if stable_run(run):
         attempt = 0
     reason = info.get("stop_reason")
     anchor: UUID | None = run.id
