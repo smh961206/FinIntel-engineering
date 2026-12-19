@@ -35,6 +35,14 @@
 | `backend/.venv/bin/mypy`，范围为六个变更源文件 | 退出 0 |
 | 真实 FFmpeg 生成两段 FLV，首段中途截断后同进程续接 | 自动录制专项通过；最终只有一条 `STOPPED` 运行、`stream_reconnect_count=1`、两次媒体尝试，封存片段超过 18 秒 |
 
-## 未完成与下一步
+## 发布与真实验收边界
 
-代码只完成提交，尚未发布到常驻 API 与 Collector。发布前必须按 ADR-104 只读核对实际部署目标；在途受保护直播或录制存在时退出部署。发布后下一场自然抖音和 B 站直播需核对首次媒体、持续录制、真实断流续接、自然下播、最终封存及 WebUI/回放，不能把本轮临时 PG17 和合成媒体当成真实平台通过。
+## 发布核对
+
+- 发布目录 `data/releases/capture118-2w5qaycp`。API 以 `retry116-d3e5122.oG4Sai/api-src` 为基线仅替换 `live_read.py`；Collector 以 `hotretry117-3745512.RRlxAw/collector-src` 为基线仅替换 `bili_trial.py`、新增 `flv_continuity.py` 并替换 `packet_edges.py`、`retry.py`、`supervisor.py`。
+- API 重建前与 Collector 重建前均执行 ADR-104 只读门禁，结果均为 `protected_nonexempt=0`、`exempt=0`、`total=0`。没有受保护或豁免的在途对象。
+- API 实例 `02ebc7b761a3` 更新为 `28d5230e851a`，Collector `3df9090c402d` 更新为 `0144d45ce2ae`；两者健康且重启次数为 0。其它 DB、Worker、Scheduler、Web、授权出口五个常驻实例未重建，七个服务均健康。
+- 容器内 `live_read.py` 及五个 Collector 文件 SHA-256 与本提交逐一一致；无数据库迁移。发布后旧事故场次 `CLOSED/OFFLINE`，无活动运行或有效租约，申明辉抖音监控保持开启并处于 `OFFLINE`。
+- 真实验收仍未完成：下一场自然抖音直播需验证新版本首次媒体、持续录制、真实断流续接、缺口、自然下播封存和 WebUI/回放。上述发布核对不把临时 PG17 或合成媒体提升为真实平台通过。
+
+回退时先在空闲状态确认门禁通过，恢复 API `retry116-d3e5122.oG4Sai/api-src`、Collector `hotretry117-3745512.RRlxAw/collector-src`，只重建对应服务；已登记运行、原始媒体、缺口与审计不回写。

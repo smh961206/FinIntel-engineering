@@ -4465,7 +4465,9 @@ tasks:
       evidence: [docs/adr/ADR-118.md, docs/development/M1-02/capture-continuity.md, backend/src/finintel/recording/flv_continuity.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/supervisor.py, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/live_read.py]
       incident: 真实场次 afe6834c-30a4-47e0-ab7e-3071ed012cfc 第 1～4 轮均取得媒体后异常结束，第 5 轮 PRECHECK/LEASE_STALE 后热重试停止；最终登记 184769 毫秒，存在 3 个断流缺口和首尾不可用区间。
       checks: 提交 2a42063；后端非集成全量 790 项、完整临时 PG17 127 项、自动录制矩阵 34 项通过；真实 FFmpeg 与临时 PG17 验证首连接中途截断后同进程续接为同一 STOPPED 运行并保留前后媒体。Ruff、格式与六个变更源文件 mypy 通过。
-      next: 按 ADR-104 只读门禁在无受保护直播或录制时仅发布 API 与 Collector；下一场自然直播核对持续录制、真实换线缺口、自然封存及 WebUI/回放。
+      deployment: 发布目录 data/releases/capture118-2w5qaycp。API 以 retry116 快照为基线仅替换 live_read.py；Collector 以 hotretry117 快照为基线仅替换 bili_trial.py、flv_continuity.py、packet_edges.py、retry.py 和 supervisor.py。部署前及每次服务重建前门禁均为 protected_nonexempt=0、exempt=0、total=0。API 实例 02ebc7b761a3→28d5230e851a，Collector 3df9090c402d→0144d45ce2ae，均健康且重启次数为 0；其它五个常驻服务未重建，七个服务健康，容器内六文件摘要与提交一致。无迁移。
+      review: 旧事故场次已 CLOSED/OFFLINE；发布后无活动运行或有效租约。申明辉抖音监控保持开启并处于 OFFLINE，下一次自然开播会直接进入新版本；未修改 B 站监控选择。
+      next: 下一场自然抖音直播核对首次媒体、持续录制、真实断流同进程换线、真实缺口、自然封存及 WebUI/回放；真实平台未通过前不关闭本项。
       rollback: 无数据库迁移、公开 API/DTO 或 Web 结构变更；空闲时恢复上一版 API/Collector 源码，保留已登记运行、原始媒体、缺口与审计。
     hot_retry_117:
       status: mock_only
