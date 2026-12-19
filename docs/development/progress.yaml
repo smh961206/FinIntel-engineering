@@ -4268,13 +4268,13 @@ tasks:
       next: 下一场抖音自然开播取得具体脱敏路径类别；确认属于普通安全非保留字符后再以 ADR 和测试决定是否调整路径规则，不盲重试。
       rollback: 无数据库或媒体变化；业务空闲时将 auth-egress 源码挂载恢复为 cdn091-LdfyWV/auth-egress-src 并重建出口。
     recording_duration_actual_096:
-      status: in_progress
+      status: passed
       scope: 修复 B 帧边界正常节奏误触发 SpoolTimelineError、恢复后顶部已录时长未包含实际中断跨度、后台返回后落后服务端确认值，以及归档验收器不识别封存后尾部失败重试的问题。
       evidence: [docs/adr/ADR-096.md, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/live_read.py, backend/src/finintel/recording/archive_check.py, apps/web/src/pages/live/SessionInfo.tsx, backend/tests/test_recording_prefix.py, backend/tests/test_recording_read.py, backend/tests/test_archive_check.py, apps/web/src/pages/live/RecordingNotice.test.tsx]
       checks: 提交 6cbeb42；后端全量离线 679 项、前端完整 264 项、临时 PG17 时长投影 1 项通过；Ruff、格式、mypy、TypeScript、ESLint、Prettier、生成契约与 OpenAPI 校验通过。真实样本为 CSV 重叠 5 ms、展示间隔 50 ms、末帧时长 55.556 ms，修复后 aligned=True 且 spool_bounds=(312129,318120)。归档修复后对真实结束场次只读验收通过 2 次封存、12 片、692577 ms 和恢复区间 300135～363640 ms。
-      deployment: 15:27～15:28 从 finalfix-Y0i2WM 发布 API、Collector 与 Web；只读源码挂载和入口摘要已核对。发布中修复旧 dist 缺失及 LAN IP 变更，最终本机与 192.168.3.14:8080 均 200，七服务健康，无迁移。
-      review: 已关场真实数据为真实媒体 692577 毫秒、场次跨度 756088 毫秒；新总览实际显示“已录 00:12:36”，旧口径会显示约 00:11:32。无活动场次、在录运行或租约，历史媒体未改。
-      next: 提交并发布归档验收修复；下一场真实抖音直播复核 Collector 不再因该 B 帧边界误中断、顶部时长与回放轴同步，以及自然关场后的真实媒体累计、覆盖率、缺口和回放。
+      deployment: 15:27～15:28 从 finalfix-Y0i2WM 发布 API、Collector 与 Web；15:31:41 又从 archivefix-eqLSW5/api-src 仅重建 API，加载提交 ce2879b 的归档验收修复，其他六个容器实例未变，七服务健康，无迁移。
+      review: 已关场真实数据为真实媒体 692577 毫秒、场次跨度 756088 毫秒；新详情与总览显示“已录 00:12:36”，回放点击后位置从 444136 前进到 446137 毫秒，媒体无错误。使用部署快照复验得到 ARCHIVE_DECODED、2 次封存、12 片、覆盖率 91.6001%、自动衔接 6 毫秒和断流恢复区间 300135～363640 毫秒。无活动场次、在录运行或租约，历史媒体未改。
+      next: 下一场真实抖音直播复核 Collector 不再因该 B 帧边界误中断、顶部时长与回放轴同步，以及自然关场后的真实媒体累计、覆盖率、缺口与回放；身份宽限的实际触发属于 ADR-097。
       rollback: 空闲时恢复 API 源码 webopt-ed29230-SowF7Q/api-src、Collector 源码 identity097-final-XJ7zYm/collector-src 和旧 Web 构建，保留所有原始 CSV、媒体、缺口与历史登记。
     recording_auth_grace_097:
       status: in_progress
