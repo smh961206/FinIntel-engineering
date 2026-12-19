@@ -202,8 +202,14 @@ def test_hls_tail_without_open_file_or_unverified_history(tmp_path: Path) -> Non
     ("overlap", "drift", "ok"),
     [(2, 0, True), (3, 0, True), (5, 0, True), (6, 0, False), (3, -22, False), (3, 20, False)],
 )
+@pytest.mark.parametrize("trial", [True, False])
 def test_verified_packet_overlap(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, overlap: int, drift: int, ok: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    overlap: int,
+    drift: int,
+    ok: bool,
+    trial: bool,
 ) -> None:
     from decimal import Decimal
 
@@ -228,20 +234,85 @@ def test_verified_packet_overlap(
     raw = f"spool-000000.ts,0,6\nspool-000001.ts,5.{1000 - overlap},12\n"
     csv_path = tmp_path / "spool.csv"
     csv_path.write_text(raw)
-    index = RollingIndex(tmp_path, Ticket(uuid4(), uuid4(), uuid4(), 1, 1, True), 100)
+    index = RollingIndex(tmp_path, Ticket(uuid4(), uuid4(), uuid4(), 1, 1, trial), 100)
     if ok:
         checkpoint = index.checkpoint(publish_live=True)
         assert checkpoint
         assert checkpoint["hls_tail"][1][:2] == (6100, 12100)
         assert _sealed(tmp_path, "spool", "ts", 100, allow_gap=True)[1].start_ms == 6100
+        assert _sealed(tmp_path, "spool", "ts", 100)[1].start_ms == 6100
     else:
         with pytest.raises(SpoolTimelineError):
             index.checkpoint(publish_live=True)
         with pytest.raises(SpoolTimelineError):
             _sealed(tmp_path, "spool", "ts", 100, allow_gap=True)
-    with pytest.raises(SpoolTimelineError):
-        _sealed(tmp_path, "spool", "ts", 100)
+        with pytest.raises(SpoolTimelineError):
+            _sealed(tmp_path, "spool", "ts", 100)
     assert csv_path.read_text() == raw
+
+
+def test_automatic_video_finalization_normalizes_verified_overlap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from decimal import Decimal
+
+    from finintel.recording import packet_edges
+    from finintel.recording.packet_edges import Edge
+    from finintel.recording.rolling import SpoolTimelineError
+
+    def packets(path: Path) -> dict[str, Edge]:
+        first = path.name == "video-000000.mkv"
+        value = 0 if first else 5998
+        return {
+            "video": Edge(Decimal(value), Decimal(value + 5960), Decimal(40), 0),
+            "audio": Edge(Decimal(value), Decimal(value + 5979), Decimal(21), 1),
+        }
+
+    monkeypatch.setattr(packet_edges, "edges", packets)
+    for i in range(2):
+        (tmp_path / f"video-{i:06d}.mkv").write_bytes(b"x")
+    (tmp_path / "video.csv").write_text("video-000000.mkv,0,6\nvideo-000001.mkv,5.998,12\n")
+    final = _sealed(tmp_path, "video", "mkv", 100)
+    assert [(x.start_ms, x.end_ms) for x in final] == [(100, 6100), (6100, 12100)]
+
+    def unverifiable(path: Path) -> dict[str, Edge]:
+        if path.name == "video-000001.mkv":
+            raise ValueError("音频包顺序不可信")
+        return packets(path)
+
+    monkeypatch.setattr(packet_edges, "edges", unverifiable)
+    with pytest.raises(SpoolTimelineError):
+        _sealed(tmp_path, "video", "mkv", 100)
+
+
+def test_automatic_video_finalization_preserves_real_gap(tmp_path: Path) -> None:
+    for i in range(2):
+        (tmp_path / f"video-{i:06d}.mkv").write_bytes(b"x")
+    (tmp_path / "video.csv").write_text("video-000000.mkv,0,6\nvideo-000001.mkv,6.5,12\n")
+    final = _sealed(tmp_path, "video", "mkv", 100)
+    assert [(x.start_ms, x.end_ms) for x in final] == [(100, 6100), (6600, 12100)]
+
+
+def test_continuous_finalization_omits_only_unverifiable_terminal_spool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from finintel.recording import packet_edges
+    from finintel.recording.rolling import SpoolTimelineError
+
+    def packets(path: Path) -> dict[str, object]:
+        if path.name == "spool-000001.ts":
+            raise ValueError("缺少足够的视频包")
+        return {}
+
+    monkeypatch.setattr(packet_edges, "edges", packets)
+    for i in range(2):
+        (tmp_path / f"spool-{i:06d}.ts").write_bytes(b"x" * (i + 1))
+    (tmp_path / "spool.csv").write_text("spool-000000.ts,0,6\nspool-000001.ts,6.002,12.1\n")
+    with pytest.raises(SpoolTimelineError):
+        _sealed(tmp_path, "spool", "ts", 0)
+    final = _sealed(tmp_path, "spool", "ts", 0, allow_terminal_incomplete=True)
+    assert [(x.start_ms, x.end_ms) for x in final] == [(0, 6000)]
+    assert (tmp_path / "spool-000001.ts").read_bytes() == b"xx"
 
 
 @pytest.mark.parametrize("duration", [True, False])

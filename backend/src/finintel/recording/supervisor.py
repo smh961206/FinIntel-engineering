@@ -8,7 +8,6 @@ import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, replace
-from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -110,25 +109,51 @@ def _output(kind: str, extension: str, seconds: int) -> list[str]:
 
 
 def _sealed(
-    folder: Path, kind: str, extension: str, start_ms: int, *, allow_gap: bool = False
+    folder: Path,
+    kind: str,
+    extension: str,
+    start_ms: int,
+    *,
+    allow_gap: bool = False,
+    allow_terminal_incomplete: bool = False,
 ) -> tuple[Segment, ...]:
     items: list[Segment] = []
     with (folder / f"{kind}.csv").open(encoding="utf-8") as stream:
-        for i, (name, start, end) in enumerate(csv.reader(stream)):
+        rows = list(csv.reader(stream))
+        for i, (name, start, end) in enumerate(rows):
             path = folder / f"{kind}-{i:06d}.{extension}"
             previous = items[-1].end_ms if items else start_ms
-            if kind == "spool" or allow_gap:
+            try:
                 left, right = spool_bounds(
                     start,
                     end,
                     start_ms,
                     previous if i else None,
-                    allow_gap=allow_gap,
+                    # 录像片之间的正向间隔是真实媒体缺口，由 Session.media
+                    # 登记；不能用 TS 分片的默认严格连续规则拒绝它。
+                    allow_gap=kind == "video" or allow_gap,
                     adjacent=(items[-1].path, path) if i else None,
                 )
-            else:
-                left = start_ms + round(Decimal(start) * 1000)
-                right = start_ms + round(Decimal(end) * 1000)
+            except SpoolTimelineError:
+                # 上游自然结束时，最后一片 TS 可能只剩几个包，无法独立
+                # 核验首尾时间。完整 MKV 仍由 video.csv 和后续双轨解码
+                # 门禁确认；只允许省略这个末端 TS，不影响已核验前缀。
+                if (
+                    kind == "spool"
+                    and allow_terminal_incomplete
+                    and i == len(rows) - 1
+                    and items
+                    and path.is_file()
+                    and not path.is_symlink()
+                ):
+                    from .packet_edges import edges
+
+                    try:
+                        edges(path)
+                    except ValueError as exc:
+                        if str(exc) == "缺少足够的视频包":
+                            break
+                raise
             if name != path.name or not path.stat().st_size or left >= right or left < previous:
                 raise ValueError("封存片清单不一致")
             items.append(Segment(path, left, right))
@@ -138,10 +163,23 @@ def _sealed(
 
 
 def _prepare_manifest(
-    folder: Path, ticket: Ticket, session: Session, start_ms: int, index: RollingIndex
+    folder: Path,
+    ticket: Ticket,
+    session: Session,
+    start_ms: int,
+    index: RollingIndex,
+    *,
+    continuous: bool = False,
 ) -> tuple[Capture, tuple[Video, ...], dict[str, object]]:
     videos = _sealed(folder, "video", "mkv", start_ms, allow_gap=ticket.trial)
-    spools = _sealed(folder, "spool", "ts", start_ms, allow_gap=ticket.trial)
+    spools = _sealed(
+        folder,
+        "spool",
+        "ts",
+        start_ms,
+        allow_gap=ticket.trial,
+        allow_terminal_incomplete=continuous and not ticket.trial,
+    )
     hashed = []
     gaps = []
     for video in videos:
@@ -253,6 +291,7 @@ class RecorderSupervisor:
                     replace(starting, run_no=ticket.run_no),
                     start_ms,
                     index,
+                    continuous=continuous,
                 )
                 # 摘要计算和落盘同步可能跨过租约截止时间。旧代不能继续发布清单。
                 await self.store.update(ticket, {})
