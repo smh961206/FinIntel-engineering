@@ -27,3 +27,7 @@
 2026-12-19 19:34 发布 `data/releases/direct108-8O2Eqa`，以 `direct107-jDf5wZ` 为基线分别只替换 Collector 与媒体出口的 `bili_media.py`。媒体出口实例由 `152a7b45de25` 变为 `a130fa83cc92`，Collector 由 `213df1106729` 变为 `3e8fe25fffd2`；其余 API、DB、Scheduler、Web、Worker 实例未变。两个文件摘要与提交 `eea055a` 一致，七个常驻服务健康，Collector 授权通道 `ready`。
 
 两次只读门禁均为 `protected_nonexempt=0`、`exempt=0`、`total=0`。未进行数据库迁移。回退时在业务空闲后恢复 `direct107-jDf5wZ/{auth-egress,collector}-src` 并仅重建对应服务。真实自然直播复验仍待完成。
+
+## B 站统一发布
+
+2026-12-19 19:55 发布 `data/releases/direct109-t1AqVv`，以 `direct108-8O2Eqa` 为基线仅替换 Collector 与媒体出口的 `bili_media.py`。媒体出口由 `a130fa83cc92` 变为 `5e1342c5783d`，Collector 由 `3e8fe25fffd2` 变为 `99644d145462`；其余五个常驻服务实例未变。两份文件摘要一致，七个常驻服务健康，Collector 授权通道 `ready`。部署前与 Collector 更新前门禁均为零对象，无迁移。回退时恢复 `direct108-8O2Eqa/{auth-egress,collector}-src` 并仅重建对应服务。

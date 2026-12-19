@@ -4486,8 +4486,10 @@ tasks:
       decision: docs/adr/ADR-109.md
       evidence: [docs/adr/ADR-109.md, docs/development/M1-02/trusted-host.md, backend/src/finintel/auth/bili_media.py, backend/tests/test_bili_trial.py]
       checks: test_auto_capture.py、test_bili_trial.py、test_bili_sources.py 定向 191 项通过；mypy 对 bili_media.py 通过；Ruff 与格式检查通过。新增回归验证受信 B 站标签进入 DNS 公网地址校验，同时保留 IP、非 443 端口与非公网解析拒绝。
-      next: 发布到 Collector 与媒体出口后，由下一场自然 B 站直播复核官方候选、302 跳转和实际录制；真实通过前不关闭本项。
-      rollback: 无数据库或公开 API 变更；业务空闲时恢复发布前 Collector 与媒体出口源码并仅重建对应服务，保留凭证、运行、缺口和媒体。
+      deployment: 2026-12-19 19:55 发布 data/releases/direct109-t1AqVv。以 direct108-8O2Eqa 为基线，Collector 与媒体出口分别只替换同一 bili_media.py；实例分别由 3e8fe25fffd2 更新为 99644d145462、由 a130fa83cc92 更新为 5e1342c5783d。两个容器摘要一致，七个常驻服务健康，Collector 授权通道 ready；API、DB、Scheduler、Web、Worker 实例未变，无迁移。
+      gate: 发布前及媒体出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
+      next: 已部署，由下一场自然 B 站直播复核官方候选、302 跳转和实际录制；真实通过前不关闭本项。
+      rollback: 无数据库或公开 API 变更；业务空闲时恢复 direct108-8O2Eqa/{auth-egress,collector}-src 并仅重建对应服务，保留凭证、运行、缺口和媒体。
     unlimited_live_reconnect:
       status: mock_only
       scope: >-
@@ -4795,13 +4797,19 @@ tasks:
         latest: 19:28:15 第二代录制启动，19:32:14 INTERRUPTED；19:34:24 平台仍 LIVE，无有效租约。35 个 TS 与 3 个已关闭 MKV 摘要匹配，滚动进度 210001 毫秒，可信录像前缀 180001 毫秒，尚无 MediaSegment 登记。
         observers: 19:59:52 已关场。连续离线核验退出 0，整场封存核验退出 1，详见 media_recovery。
         remaining: 新样本存在 2961 毫秒的 TS 清单跨片时差，当前守卫拒绝。需进一步区分时间映射异常和真实缺口，设计并验收真实录像可信前缀的故障恢复。一次性人工复核授权已消费，最终封存与回放尚未通过。
-    current_bili_redirect_review:
-      status: blocked
+    historical_bili_redirect_review_078:
+      status: historical_evidence_gap_closed_as_superseded
       scope: ADR-078，2026-12-18 20:20:03 检测申明辉 B 站新场次，常态首录和三次指定复核。
       evidence: docs/development/M1-02/auto-record.md
       result: 首次 PATH，第二次 AUTHORITY，第三和第四次 OUTSIDE_DOMAIN。20:26:27 仍 LIVE，四次均未进入媒体管道，实录 0 秒。常态监控已恢复。
       checks: 221 项录制单测、12 项配置及守卫复验、11 项临时 PG17 集成测试和七个文件 Ruff、mypy 通过。
-      next: 保留本场四次上限，不跟随允许范围外的目标。等待合规媒体源或授权本地录像，仍需实播验收。
+      disposition:
+        closed_at: 2026-12-19
+        outcome: not_passed_and_not_reopened
+        reason: 本场四次复核授权已经消费，0 秒实录作为不可改写的失败证据保留，不补造媒体、不标为通过，也不再重开本场。当时的固定媒体域名与整场连接次数规则已分别由 ADR-079、ADR-080 和 ADR-106 替代，本项不再作为当前 M1-02 阻塞。
+        superseded_by: [docs/adr/ADR-079.md, docs/adr/ADR-080.md, docs/adr/ADR-106.md]
+        current_blocker: false
+      next: 无。后续 B 站自然场次按现行受信来源链、备用线路和续录规则验收，不用本场历史失败替代新版本的真实证据。
     media_recovery:
       status: in_progress
       scope: ADR-077，安全跳转、取流前网络错误和常态录制进程退出后的对账。五分钟三次重连上限保持不变。
