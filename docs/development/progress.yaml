@@ -2416,6 +2416,42 @@ tasks:
         无数据库或后端迁移。恢复本次修改前的前端时，将 data/releases/muted-choice-f7caefc/previous-index.html
         原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件；其余带哈希旧资源仍保留。
         回退源码提交 f7caefc 即可恢复原静音逻辑，Web 容器无需重启。
+    live_playback_pip_keepalive:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户反馈直播详情非活动时小窗播放中断。原生画中画进入事件发生时保留该详情对应的
+        路由出口，在固定宽度的离屏容器中继续挂载同一播放器与 video；切换应用标签、侧栏页面后继续播放，
+        切回详情复用原节点，退出画中画或在其他页面关闭该标签后卸载释放。离屏页使用独立标签上下文且
+        不响应全局播放快捷键，普通未进入画中画的标签切换仍按原逻辑卸载。
+      evidence:
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/App.test.tsx
+        - docs/design/ui-ux.md
+        - data/releases/pip-keepalive-a55de36/published-dist
+        - data/releases/pip-keepalive-a55de36/inspect-before.txt
+        - data/releases/pip-keepalive-a55de36/inspect-after.txt
+      checks: >-
+        提交 a55de36。App 画中画用例验证进入画中画后切到任务中心，原 video 节点仍连接且位于 aria-hidden
+        离屏层，隐藏时按 M 不会改变静音或写入偏好；切回直播详情复用同一 video，再切走并触发退出事件后
+        节点卸载；重新进入并隐藏后关闭直播详情标签也会释放。App 与 LiveWorkbench 共 99 项通过，Web 全量
+        Vitest 19 文件 270 项通过；pnpm typecheck、lint、format:check、api:check、build 均退出 0，离线 Chrome
+        Web 优化回归通过，无横向溢出或脚本错误，仅保留既有大包提示。
+      deployment: >-
+        发布目录 data/releases/pip-keepalive-a55de36。仅同步带哈希静态资源并原子替换 index.html，未重建或
+        重启任何容器。本机 127.0.0.1:8080 与局域网 192.168.3.14:8080 入口均为最终 index.html
+        （SHA-256 a73b0a7291506b72fee5604c19956341b1fd7ac8348af8ec508416c773738814），29 个新资源和
+        108 个保留的上一版资源逐字节校验通过。七个常驻容器 ID、启动时间、重启次数和健康状态保持一致，
+        API health 返回 ok；已登录 Chrome 重载加载主入口 index-BDmFhYEP.js 与样式 index-BCCYZl4v.css，
+        控制台错误为 0。
+      limits: >-
+        本次仅改静态 Web 前端，无 API、数据库、采集器或媒体变更。自动化使用 enterpictureinpicture 与
+        leavepictureinpicture 事件验证节点保活、复用与释放，未在真实系统画中画浮窗中持续观察；换片、
+        重新定位或直播重连替换 video 元素时浏览器仍可能退出本次画中画。
+      rollback: >-
+        无数据库或后端迁移。恢复本次修改前的前端时，将 data/releases/pip-keepalive-a55de36/previous-index.html
+        原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件；其余带哈希旧资源保留。
+        回退源码提交 a55de36 即可恢复原卸载逻辑，Web 容器无需重启。
   M0-06:
     status: passed
     evidence:
