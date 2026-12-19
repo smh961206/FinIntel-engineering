@@ -916,9 +916,11 @@ describe("application shell", () => {
       Object.defineProperty(original, "paused", { configurable: true, value: false });
       leavePicture(original);
       await waitFor(() => expect(window.location.pathname).toBe("/live/" + active.id));
-      expect(screen.getByRole("tab", { name: /直播详情/ })).toHaveAttribute(
-        "aria-selected",
-        "true",
+      await waitFor(() =>
+        expect(screen.getByRole("tab", { name: /直播详情/ })).toHaveAttribute(
+          "aria-selected",
+          "true",
+        ),
       );
       expect(original.isConnected).toBe(true);
       expect(original.closest('[data-pip-outlet="active"]')).toBeInTheDocument();
