@@ -367,35 +367,39 @@ export function Playback({
     return (
       <div>
         {notice}
-        <div className="relative isolate grid min-h-44 place-items-center overflow-hidden rounded-[11px] border border-border bg-surface px-4 py-6 text-center">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface via-surface to-surface-muted/75"
-          />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute top-1/2 left-1/2 h-32 w-64 max-w-[85%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent/10 blur-3xl"
-          />
-          <div className="relative flex flex-col items-center">
+        <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-xl">
+          <div className="relative isolate grid aspect-video max-h-[68vh] min-h-52 w-full place-items-center overflow-hidden rounded-[11px] bg-surface px-4 py-6 text-center">
             <div
               aria-hidden
-              className="relative mb-3 grid h-14 w-24 place-items-center text-accent"
-            >
-              <span className="absolute inset-x-5 inset-y-1 -rotate-6 rounded-xl bg-accent/10" />
-              <span className="relative grid h-12 w-14 place-items-center rounded-xl border border-accent/20 bg-gradient-to-tr from-accent-soft to-surface shadow-sm">
-                <Film className="size-6" strokeWidth={1.6} />
-              </span>
-              <span className="absolute top-1 right-2 size-1.5 rounded-full bg-accent/30" />
-              <span className="absolute bottom-2 left-2 size-1 rounded-full bg-accent/40" />
+              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface via-surface to-surface-muted/75"
+            />
+            <div
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-1/2 h-32 w-64 max-w-[85%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent/10 blur-3xl"
+            />
+            <div className="relative flex flex-col items-center">
+              <div
+                aria-hidden
+                className="relative mb-3 grid h-14 w-24 place-items-center text-accent"
+              >
+                <span className="absolute inset-x-5 inset-y-1 -rotate-6 rounded-xl bg-accent/10" />
+                <span className="relative grid h-12 w-14 place-items-center rounded-xl border border-accent/20 bg-gradient-to-tr from-accent-soft to-surface shadow-sm">
+                  <Film className="size-6" strokeWidth={1.6} />
+                </span>
+                <span className="absolute top-1 right-2 size-1.5 rounded-full bg-accent/30" />
+                <span className="absolute bottom-2 left-2 size-1 rounded-full bg-accent/40" />
+              </div>
+              <p className="text-sm font-semibold text-ink">
+                {recording ? "正在等待首批可播放的直播片段" : "暂无可播放的本地视频"}
+              </p>
+              <p className="mt-1 max-w-64 text-xs leading-5 text-muted">
+                {recording
+                  ? "录制片段生成后，会在这里自动显示。"
+                  : "当前场次暂无可回看的本地录像。"}
+              </p>
             </div>
-            <p className="text-sm font-semibold text-ink">
-              {recording ? "正在等待首批可播放的直播片段" : "暂无可播放的本地视频"}
-            </p>
-            <p className="mt-1 max-w-64 text-xs leading-5 text-muted">
-              {recording ? "录制片段生成后，会在这里自动显示。" : "当前场次暂无可回看的本地录像。"}
-            </p>
           </div>
-        </div>
+        </section>
       </div>
     );
   // 预载与续播共用片界判定，沿用相同的 React key 提升预载视频。
