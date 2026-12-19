@@ -1781,7 +1781,8 @@ tasks:
         19 文件 263 项通过，覆盖日期边界、服务端关键词、四类筛选、监控直显及全局搜索跳转。
       limits: >-
         离线 fixture 与临时 PG17 已验证，不等同正式库大数据量索引性能或真实平台数据验收；
-        本轮未部署 API/Web，也未修改数据库迁移。真实标题、昵称和录制状态仍以正式服务返回为准。
+        该实现记录形成时尚未部署；随后按 web_optimization_release 发布 API 与 Web，未修改数据库迁移。
+        真实标题、昵称和录制状态仍以正式服务返回为准。
       rollback: >-
         回退上述可选查询参数、搜索辅助、页面筛选与对应测试即可；无数据库结构或持久数据变更。
     web_tab_state_and_resizable_detail:
@@ -1838,7 +1839,7 @@ tasks:
         导航未接入标记与全局搜索四类结果出现；1440 和 390 像素在深色及紧凑密度下逐页检查无横向溢出。
       limits: >-
         其他设置分区仍是明确说明页，不提供伪造的表单成功；市场颜色令牌已可设置，但当前 Web 尚无
-        正式行情图表使用该令牌。未部署到正式 Web 入口。
+        正式行情图表使用该令牌。该记录形成时尚未发布；随后按 web_optimization_release 发布。
       rollback: >-
         回退外观页路由与相关持久化字段、导航标记和全局搜索业务查询即可；沿用本地持久化合并策略，
         旧用户缺少新字段时采用默认值。
@@ -1897,7 +1898,7 @@ tasks:
         后重试、最近成功检测时间或处理入口，全部场景页面错误 0。
       limits: >-
         仅调整现有 Web 展示和布局，无 API、数据库迁移或状态机变化；真实浏览器视觉复验使用
-        fixture，未部署至本机 8080 或正式环境。
+        fixture。该记录形成时尚未部署；随后按 web_optimization_release 发布至本机 8080，未发布到正式外网环境。
       rollback: >-
         回退上述展示组件与测试即可；不改变任务状态接口、控制命令、监控原因字段或持久化数据。
     web_appearance_settings_cleanup:
@@ -1925,7 +1926,8 @@ tasks:
         SettingsPage 分包由 4.96 kB 降至 2.99 kB，主入口为 index-BPoKtduK.js 830.86 kB。
       limits: >-
         仅删除没有实际用途或行为意外的前端偏好，不改动全局 CSS 中既有市场涨跌语义令牌；待正式
-        行情界面立项后再按真实需求决定是否提供颜色方向设置。未提交或部署。
+        行情界面立项后再按真实需求决定是否提供颜色方向设置。该记录形成时尚未提交或部署；
+        随后按 web_optimization_release 提交并发布。
       rollback: >-
         回退设置页、布局存储字段、主题控制器、样式覆盖与对应测试即可；旧存储额外字段不会影响
         新版本，新增数据只有用户主动选择的主题与密度。
@@ -1949,9 +1951,44 @@ tasks:
         全圆角并含两条短竖杠，胶囊中心与阅读面板右边框中点对齐；从胶囊本身按下即可拖动，键盘调整继续
         通过，页面错误 0。
       limits: >-
-        仅调整分隔条视觉，不改变分栏尺寸算法、本地持久化键或回放行为；未部署。
+        仅调整分隔条视觉，不改变分栏尺寸算法、本地持久化键或回放行为；该记录形成时尚未部署，
+        随后按 web_optimization_release 发布。
       rollback: >-
         回退 LiveWorkbench 中分隔线元素的样式与对应断言即可，原拖动逻辑不变。
+    web_optimization_release:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户确认完成后提交部署。提交覆盖本轮 Web 全量搜索、日期与状态筛选、标签筛选/滚动
+        恢复、直播详情分栏与拖动把手、外观设置精简、任务列表状态融合和执行概况布局，以及支撑服务端
+        全量搜索的可选 q 参数、生成类型、测试和文档。未修改数据库结构或正式平台授权。
+      commit: ed292308e8c07263951426ebcd24c4d021564268，树 1d57ab10be9952e6ac0a79d49c033712b3218b3d。
+      evidence:
+        - data/releases/webopt-ed29230-SowF7Q/overlay.yaml
+        - data/releases/webopt-ed29230-SowF7Q/api-src
+        - data/releases/webopt-ed29230-SowF7Q/published-dist
+        - data/releases/webopt-ed29230-SowF7Q/containers-before
+        - data/releases/webopt-ed29230-SowF7Q/containers-after
+        - data/releases/webopt-ed29230-SowF7Q/db-before
+        - data/releases/webopt-ed29230-SowF7Q/db-after
+      checks: >-
+        提交前最终全量 Vitest 19 文件 263 项通过，pnpm typecheck、lint、build、api:check 均退出 0，
+        Ruff 与离线 Chrome 验收通过。最终构建主入口 index-BPoKtduK.js 为 830.86 kB（gzip 175.86 kB），
+        直播页 -dyqEq12 为 226.41 kB。Chrome 实测任务概况尾部空白 21px，分隔把手 16×32px、
+        位于阅读面板右边框中点且无额外分隔线；监控角标只显示极简原因，页面错误 0。
+      deployment: >-
+        发布目录 data/releases/webopt-ed29230-SowF7Q。API 使用提交树提取的只读 api-src 挂载并仅重建
+        api-1；新容器内成功导入 finintel.search 与直播搜索过滤器，健康状态为 healthy。发布前后
+        api 以外六个常驻容器 ID、启动时间和重启次数不变，七个服务均 healthy。数据库直播/录制运行/
+        媒体分片计数发布前后均为 17|35|197，schema 仍为 m102_0001。Web 容器直接绑定 apps/web/dist，
+        未重启；本机 8080 的 index.html、index-BPoKtduK.js、index-Cx9cgHTG.css 与发布快照逐字节一致，
+        入口 SHA-256 为 9478ca80ba7fa576b5e38a6ad5e38a9e7c5281d1a2ab538561590c827a37b9da。
+      limits: >-
+        发布为本机离线/Fake 运行环境；未访问真实平台或付费模型，未在正式外网环境部署。当前发布
+        验证仍不等同于 Safari/WebKit、真实弱网或真实长录像浏览器复验。
+      rollback: >-
+        API 从 Compose 文件移除当前 overlay，恢复 identity095-wLME0f 的 api-src 挂载并仅重建 api-1；
+        Web 可从上一提交 e302a9e 重新构建并恢复 apps/web/dist，或在保留的发布快照中替换为指定版本。
+        无数据库迁移，无需回滚数据；回退代码提交本身即可恢复源代码。
     web_playback_release:
       status: mock_only
       scope: 2026-12-19 用户确认仅提交发布本轮全部 Web 调整和回放 API 修复，ADR-093 的标题采集、昵称服务端投影、新增列及迁移代码留待另行授权。客户端可选字段契约保留缺失值兼容。
