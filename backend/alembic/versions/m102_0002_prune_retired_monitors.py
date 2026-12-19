@@ -15,7 +15,7 @@ def upgrade() -> None:
             "DELETE FROM finintel.monitor_cursors AS mc USING "
             "finintel.platform_accounts AS pa JOIN finintel.creators AS c "
             "ON c.id = pa.creator_id "
-            "WHERE mc.account_id = pa.id AND mc.kind = 'live' AND "
+            "WHERE mc.account_id = pa.id AND "
             "(pa.archived_at IS NOT NULL OR NOT pa.live_enabled OR "
             "c.archived_at IS NOT NULL OR NOT c.active)"
         )

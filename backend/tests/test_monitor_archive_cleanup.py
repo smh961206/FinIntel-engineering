@@ -19,7 +19,7 @@ class Capture:
         self.added.append(row)
 
 
-def test_archiving_account_removes_only_its_current_live_monitor() -> None:
+def test_archiving_account_removes_all_its_current_monitor_cursors() -> None:
     account = PlatformAccount(
         id=uuid4(),
         creator_id=uuid4(),
@@ -44,5 +44,6 @@ def test_archiving_account_removes_only_its_current_live_monitor() -> None:
     )
     assert sql.startswith("DELETE FROM finintel.monitor_cursors")
     assert f"monitor_cursors.account_id = '{account.id}'" in sql
-    assert "monitor_cursors.kind = 'live'" in sql
+    assert "monitor_cursors.account_id =" in sql
+    assert "kind" not in sql
     assert len(database.added) == 1

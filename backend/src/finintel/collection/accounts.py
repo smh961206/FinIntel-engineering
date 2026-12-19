@@ -68,11 +68,7 @@ async def archive_account(db: AsyncSession, row: PlatformAccount) -> None:
     row.room_binding_revision += 1
     # 当前监控状态不保留为归档账号的历史。否则界面已隐藏、轮询已停止，
     # 数据库却会永久留下最后一次 LIVE/UNKNOWN，误导运行状态检查。
-    await db.execute(
-        delete(MonitorCursor).where(
-            MonitorCursor.account_id == row.id, MonitorCursor.kind == "live"
-        )
-    )
+    await db.execute(delete(MonitorCursor).where(MonitorCursor.account_id == row.id))
     db.add(
         AuditLog(
             actor="local",
