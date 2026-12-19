@@ -4285,6 +4285,15 @@ tasks:
       review: 15:49:49 旧版首次真实触发宽限却在 15:50:04 因监控游标 76.3 秒未刷新以 STATUS_STALE 停录；修复后 Collector 于 15:54:21 自动续录为 run2，持续 378.513 秒至自然 STREAM_ENDED，未再中断。该 run2 未再次出现 no_response，修复后的宽限放宽路径仍需下一场自然触发确认。
       next: 下一场自然抖音直播中验证记录“在录授权暂缓”后同一运行保持、后台恢复 VALID 且监控重新 LIVE 后清除缓冲，再观察自然下播封存。
       rollback: 空闲时恢复 Collector 源码 finalfix-Y0i2WM/collector-src 并重建，保留凭证、媒体、任务与记录。
+    douyin_enter_not_live_retry:
+      status: passed
+      scope: 抖音监控新鲜 LIVE 与官方取流页短暂返回未开播不一致时，在不扩大临时故障分类的前提下允许同场有界预检复核。
+      evidence: [docs/adr/ADR-099.md, backend/src/finintel/auth/poll_errors.py, backend/src/finintel/recording/retry.py, backend/tests/test_auto_capture.py, docs/development/M1-02/acceptance.md]
+      checks: 提交 f4a2c7b；将 ENTER_NOT_LIVE 纳入独立 ENTER_RECOVERABLE，原 ENTER_RETRY 不变；自动录制、身份恢复与归档定向 119 项通过，Ruff、mypy 通过。验证最多首次加三次、五分钟窗口以及媒体已请求、错类、权限拒绝等不重试。
+      deployment: 16:07:20 仅重建 Collector，源码挂载 enterlive-DxFpKh/collector-src，加载提交 f4a2c7b；其他六个容器实例未变，Collector 健康，无迁移。
+      review: 李大霄真实场次 6252d207 在 16:04:22 因 ENTER_NOT_LIVE 失败；16:07:56 取得新鲜 LIVE 后自动启动 run2、attempt 1，证明预检复核通过。run2 于 16:08:10 因既有 REDIRECT_REJECTED 停止，未写媒体，不把本次计为录制成功。
+      next: 该修复已由真实重试行为验证；李大霄若需继续录制，其 REDIRECT_REJECTED 按 ADR-091 另行授权复核。下一场申明辉继续验证 ADR-097 的宽限保持路径。
+      rollback: 无数据或媒体迁移；空闲时恢复 Collector 源码 statusgrace-IgITo5/collector-src 并重建。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。
