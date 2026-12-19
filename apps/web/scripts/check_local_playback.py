@@ -128,6 +128,7 @@ async def verify(
     if prefix:
         assert prefix[0].kind == "VIDEO"
         assert prefix[0].end_ms == b.start_ms
+    continuous_hls = bool(prefix) and not short
     assert b.end_ms == gap.start_ms
     assert gap.end_ms == c.start_ms
     requested: list[str] = []
@@ -151,7 +152,7 @@ async def verify(
         elif path.startswith((api, "/api/v1/contents/")):
             headers = {k: v for k, v in req.headers.items() if k == "range"}
             res = await client.get(path, headers=headers)
-            if path.startswith(playback + "/"):
+            if path.startswith((playback + "/", api + "/archive-hls/")):
                 requested.append(path.split("/")[-1])
                 if res.status_code not in (200, 206):
                     errors.append(str(res.status_code))
@@ -172,6 +173,15 @@ async def verify(
             v.readyState>=2 && v.videoWidth>0 && v.getVideoPlaybackQuality().totalVideoFrames>1
         }""",
             arg=str(segment),
+        )
+
+    async def playing_hls() -> None:
+        await page.wait_for_function(
+            """() => {
+          const v=document.querySelector('video');
+          return v?.src.startsWith('blob:') && !v.paused && v.currentTime>0.2 &&
+            v.readyState>=2 && v.videoWidth>0 && v.getVideoPlaybackQuality().totalVideoFrames>1
+        }"""
         )
 
     if prefix and width == 1440:
@@ -205,33 +215,63 @@ async def verify(
         print("第二片视频起点(秒)", start, flush=True)
     await expect(video).not_to_have_attribute("controls", "")
     await page.get_by_role("button", name="播放视频", exact=True).click()
-    for span in [*prefix, b]:
-        await playing(span.segment_id)
+    if continuous_hls:
+        await playing_hls()
+        source = await video.get_attribute("src")
+        assert source and source.startswith("blob:")
+        await page.evaluate("window.__samePlaybackVideo=document.querySelector('video')")
+        await video.evaluate(
+            "v => {v.currentTime=Math.max(1, Math.min(59, v.duration-1))}"
+        )
         await page.wait_for_function(
-            """start => {
+            """() => {
                 const v=document.querySelector('video');
-                const rail=document.querySelector('input[type=range]');
-                return Math.abs(rail.valueAsNumber-start-v.currentTime*1000)<350
-            }""",
-            arg=span.start_ms,
+                return !v.paused && !v.seeking && v.currentTime>60.25
+            }"""
         )
-        duration = await video.evaluate("v => v.duration")
-        print(
-            "片长(ms)",
-            span.end_ms - span.start_ms if span.end_ms else None,
-            round(duration * 1000),
-            flush=True,
+        assert "0.ts" in requested and "1.ts" in requested, requested
+        assert await video.get_attribute("src") == source
+        assert await page.evaluate("window.__samePlaybackVideo===document.querySelector('video')")
+        await page.wait_for_function(
+            """() => Math.abs(document.querySelector('input[type=range]').valueAsNumber-60300)<600"""
         )
+        print("连续归档 HLS 跨过 60 秒片界，保持同一 video 与 MSE source", flush=True)
+    else:
+        for span in [*prefix, b]:
+            await playing(span.segment_id)
+            await page.wait_for_function(
+                """start => {
+                    const v=document.querySelector('video');
+                    const rail=document.querySelector('input[type=range]');
+                    return Math.abs(rail.valueAsNumber-start-v.currentTime*1000)<350
+                }""",
+                arg=span.start_ms,
+            )
+            duration = await video.evaluate("v => v.duration")
+            print(
+                "片长(ms)",
+                span.end_ms - span.start_ms if span.end_ms else None,
+                round(duration * 1000),
+                flush=True,
+            )
+            await video.evaluate("v => {v.currentTime=v.duration-0.9}")
+    if continuous_hls:
         await video.evaluate("v => {v.currentTime=v.duration-0.9}")
     await expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
     await expect(video).to_have_count(0)
     assert str(c.segment_id) not in requested
     await page.get_by_role("button", name="回看断流前").click()
-    await playing(b.segment_id)
+    if continuous_hls:
+        await playing_hls()
+        program_start = prefix[0].start_ms
+        expected = max(0, gap.start_ms - program_start) / 1000 - 3
+    else:
+        await playing(b.segment_id)
+        expected = max(0, (gap.start_ms - b.start_ms) / 1000 - 3)
     await page.wait_for_function(
         """t => {const v=document.querySelector('video');
       return v && !v.seeking && v.currentTime >= t && v.currentTime < t+1}""",
-        arg=max(0, (gap.start_ms - b.start_ms) / 1000 - 3),
+        arg=expected,
     )
     await expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
     assert str(c.segment_id) not in requested
@@ -254,12 +294,22 @@ async def verify(
     await slider.fill(str(c.start_ms))
     await expect(video).to_have_attribute("src", playback + "/" + str(c.segment_id))
     await slider.fill(str(b.start_ms + 1250))
-    await page.wait_for_function(
-        """id => {const v=document.querySelector('video');
-        return v?.src.endsWith(id) && !v.seeking && v.readyState>=2 &&
-         Math.abs(v.currentTime-1.25)<0.02}""",
-        arg=str(b.segment_id),
-    )
+    if continuous_hls:
+        program_start = prefix[0].start_ms
+        expected = (b.start_ms + 1250 - program_start) / 1000
+        await page.wait_for_function(
+            """t => {const v=document.querySelector('video');
+            return v?.src.startsWith('blob:') && !v.seeking && v.readyState>=2 &&
+             v.videoWidth>0 && Math.abs(v.currentTime-t)<0.02}""",
+            arg=expected,
+        )
+    else:
+        await page.wait_for_function(
+            """id => {const v=document.querySelector('video');
+            return v?.src.endsWith(id) && !v.seeking && v.readyState>=2 &&
+             Math.abs(v.currentTime-1.25)<0.02}""",
+            arg=str(b.segment_id),
+        )
     assert await page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     assert not errors, errors
     print(

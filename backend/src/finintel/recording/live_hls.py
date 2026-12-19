@@ -196,7 +196,8 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
     # 整次运行保持同一时间原点，避免每次出现间隔都销毁播放器。
     return (
         f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target_duration}\n"
-        "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-DISCONTINUITY-SEQUENCE:0\n" + "".join(lines)
+        "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-DISCONTINUITY-SEQUENCE:0\n"
+        "#EXT-X-PLAYLIST-TYPE:EVENT\n" + "".join(lines)
     ).encode()
 
 

@@ -1,0 +1,104 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ApiSchemas } from "../../api/client";
+import { LiveWorkbench } from "./LiveWorkbench";
+
+const engines = vi.hoisted(() => [] as { url?: string; options: unknown }[]);
+
+vi.mock("hls.js", () => {
+  class Hls {
+    static Events = { ERROR: "error" };
+    static isSupported = () => true;
+    constructor(options: unknown) {
+      engines.push({ options });
+    }
+    on() {}
+    loadSource(url: string) {
+      const engine = engines.at(-1);
+      if (engine) engine.url = url;
+    }
+    attachMedia() {}
+    destroy() {}
+  }
+  return { default: Hls };
+});
+
+const session: ApiSchemas["LiveSession"] = {
+  id: "session",
+  creator_id: "creator",
+  content_id: "content",
+  platform: "bilibili",
+  platform_state: "OFFLINE",
+  session_state: "CLOSED",
+  recording_state: "STOPPED",
+  ai_state: "IDLE",
+  started_at: null,
+  ended_at: null,
+  recorded_ms: 120_000,
+  lag_ms: null,
+  revision: 1,
+  detected_at: "2026-12-19T00:00:00Z",
+};
+
+const playback: ApiSchemas["LivePlayback"] = {
+  session_id: session.id,
+  items: [
+    { kind: "VIDEO", segment_id: "first", start_ms: 0, end_ms: 60_000 },
+    { kind: "VIDEO", segment_id: "second", start_ms: 60_000, end_ms: 120_000 },
+  ],
+};
+
+beforeEach(() => {
+  engines.length = 0;
+  vi.stubGlobal("MediaSource", { isTypeSupported: () => true });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+it("归档连续段用一条 HLS 清单，跨过 60 秒片界仍是同一个 video", async () => {
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={playback} />);
+  await waitFor(() => expect(engines).toHaveLength(1));
+  expect(engines[0]?.url).toBe("/api/v1/live-sessions/session/archive-hls/first/index.m3u8");
+  expect(engines[0]?.options).toEqual({ startPosition: 0 });
+
+  const video = screen.getByLabelText("录像播放器");
+  fireEvent.playing(video);
+  fireEvent.timeUpdate(video, { target: { currentTime: 60.5 } });
+
+  expect(screen.getAllByLabelText("录像播放器")).toHaveLength(1);
+  expect(screen.getByLabelText("录像播放器")).toBe(video);
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("60500");
+  expect(engines).toHaveLength(1);
+});
+
+it("真实断流不并入连续清单，恢复点的新连续段另起清单", async () => {
+  const withGap: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [
+      { kind: "VIDEO", segment_id: "first", start_ms: 0, end_ms: 60_000 },
+      {
+        kind: "GAP",
+        segment_id: null,
+        start_ms: 60_000,
+        end_ms: 65_000,
+        gap_cause: "DISCONNECT",
+        gap_precision: "PTS",
+      },
+      { kind: "VIDEO", segment_id: "second", start_ms: 65_000, end_ms: 125_000 },
+      { kind: "VIDEO", segment_id: "third", start_ms: 125_000, end_ms: 185_000 },
+    ],
+  };
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={withGap} />);
+  fireEvent.change(screen.getByRole("slider", { name: "会话回放位置" }), {
+    target: { value: "60000" },
+  });
+  expect(screen.getByText("此处断流，已停止回放")).toBeVisible();
+  expect(screen.queryByLabelText("录像播放器")).toBeNull();
+  fireEvent.change(screen.getByRole("slider", { name: "会话回放位置" }), {
+    target: { value: "65000" },
+  });
+  await waitFor(() => expect(engines).toHaveLength(1));
+  expect(engines[0]?.url).toBe("/api/v1/live-sessions/session/archive-hls/second/index.m3u8");
+});

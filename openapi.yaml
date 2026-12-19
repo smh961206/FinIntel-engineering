@@ -1750,6 +1750,53 @@ paths:
             Content-Range:
               schema:
                 type: string
+  /live-sessions/{session_id}/archive-hls/{program_id}/index.m3u8:
+    get:
+      operationId: readArchivePlaylist
+      tags: [live]
+      summary: 读取已封存连续可播段的只读回放清单
+      parameters:
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: program_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: 仅已授权且仍可播放的正式录像可组成连续回放段
+          content:
+            application/vnd.apple.mpegurl:
+              schema: {type: string, format: binary}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '404': {$ref: '#/components/responses/HTTP404'}
+        '409': {$ref: '#/components/responses/HTTP409'}
+        '412': {$ref: '#/components/responses/HTTP412'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
+  /live-sessions/{session_id}/archive-hls/{program_id}/{sequence}.ts:
+    get:
+      operationId: readArchivePart
+      tags: [live]
+      summary: 按需读取连续回放段的临时转封装分片
+      parameters:
+      - {name: session_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: program_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: sequence, in: path, required: true, schema: {type: integer, minimum: 0}}
+      responses:
+        '200':
+          description: 由已核验正式录像临时转封装且未改写原片的播放分片
+          content:
+            video/mp2t:
+              schema: {type: string, format: binary}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '404': {$ref: '#/components/responses/HTTP404'}
+        '409': {$ref: '#/components/responses/HTTP409'}
+        '412': {$ref: '#/components/responses/HTTP412'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
   /live-sessions/{session_id}/recording-stop:
     put:
       operationId: stopLiveRecording

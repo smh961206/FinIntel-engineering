@@ -3,6 +3,7 @@ import flvjs from "flv.js";
 
 type Props = VideoHTMLAttributes<HTMLVideoElement> & {
   active: boolean;
+  archiveHls?: boolean;
   prepare: (video: HTMLVideoElement) => void;
   url: string;
   stream: boolean;
@@ -14,6 +15,7 @@ type Props = VideoHTMLAttributes<HTMLVideoElement> & {
 
 export function MediaVideo({
   active,
+  archiveHls = false,
   prepare,
   url,
   stream,
@@ -24,11 +26,12 @@ export function MediaVideo({
   ...props
 }: Props) {
   const ref = useRef<HTMLVideoElement>(null);
+  const failRequest = useEffectEvent(onFailure);
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
     const video = element;
-    if (!stream) {
+    if (!stream && !archiveHls) {
       const player = flvjs.createPlayer({ type: "mp4", url });
       player.attachMediaElement(video);
       player.load();
@@ -37,7 +40,10 @@ export function MediaVideo({
     let disposed = false;
     let detach = () => video.removeAttribute("src");
     const fail = () => {
-      if (!disposed) report("直播源暂不可用，请重试或选择已封存的录像。");
+      if (!disposed) {
+        if (archiveHls) failRequest(video);
+        else report("直播源暂不可用，请重试或选择已封存的录像。");
+      }
     };
     if (typeof MediaSource === "undefined" && video.canPlayType("application/vnd.apple.mpegurl")) {
       video.src = url;
@@ -47,17 +53,22 @@ export function MediaVideo({
           if (disposed) return;
           if (!Hls.isSupported()) {
             if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = url;
+            else if (archiveHls) failRequest(video);
             else report("浏览器不支持 HLS 播放，请使用支持媒体扩展的浏览器。");
             return;
           }
-          const engine = new Hls({
-            startPosition: follow ? -1 : startSeconds,
-            liveSyncDuration: 36,
-            backBufferLength: 30,
-            maxBufferLength: 36,
-            // 回看时不能自动跳回最新片段。
-            liveMaxLatencyDuration: Infinity,
-          });
+          const engine = new Hls(
+            archiveHls
+              ? { startPosition: startSeconds }
+              : {
+                  startPosition: follow ? -1 : startSeconds,
+                  liveSyncDuration: 36,
+                  backBufferLength: 30,
+                  maxBufferLength: 36,
+                  // 回看时不能自动跳回最新片段。
+                  liveMaxLatencyDuration: Infinity,
+                },
+          );
           detach = () => engine.destroy();
           engine.on(Hls.Events.ERROR, (_, data) => {
             if (data.fatal) fail();
@@ -71,14 +82,13 @@ export function MediaVideo({
       disposed = true;
       detach();
     };
-  }, [url, stream, follow, startSeconds, report]);
+  }, [url, stream, archiveHls, follow, startSeconds, report]);
   // 预载片段升为当前片时，元数据可能早已就绪。
   const activate = useEffectEvent(prepare);
-  const failActive = useEffectEvent(onFailure);
   useEffect(() => {
     const video = ref.current;
     if (!video || !active) return;
-    if (video.error) failActive(video);
+    if (video.error) failRequest(video);
     else if (video.readyState >= 1) activate(video);
   }, [active, report]);
   return (

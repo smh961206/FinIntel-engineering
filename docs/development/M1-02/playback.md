@@ -79,6 +79,15 @@ M1-02、UI-006、CAP-06、AT-003。使用两份本机已保存、来源标为直
 
 本机发布目录为 `data/releases/<提交短哈希>/`，保留上述两个工具的仓库相对路径。API 通过标准输入运行封存检查，浏览器脚本由本机 Python 运行，无需重启常驻进程。b08ce75 发布副本两项均复现退出 3，结果与上文一致。独立快照运行 `PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_archive_check.py tests/test_recording*.py` 105 项通过，1 条 Starlette 弃用警告。静态设计检查首次发现 ADR-066 状态和表格索引缺失，补齐已批准决策的元数据后通过。按 backend 的 Ruff 配置调整浏览器脚本换行后 lint 与格式检查通过。
 
+### 2026-12-19 连续归档与小窗（ADR-105）
+
+归档回放新增只读连续清单 `GET /live-sessions/{session_id}/archive-hls/{program_id}/index.m3u8` 与临时分片 `{sequence}.ts`。连续段由正式已登记且可播放的相邻 MKV 组成，真实缺口不跨越；每片仍在事务外由 FFmpeg 从已核验源片流复制为 MPEG-TS，原片不变，不读取录制暂存目录作为正式来源。详情页和原生画中画继续共用 `Playback` 与同一个 `<video>`。
+
+- 后端应用 `test_archive_hls.py`、回放前缀及 OpenAPI/录像读取定向测试 89 项通过。`bash scripts/test_m1_pipeline.sh` 使用临时 PG17 的正式回放集成通过，覆盖清单鉴权、两段正式 MKV 临时转封装、ffprobe 双轨识别、稳定性与读取保护释放。
+- Web 全量 Vitest 20 文件 275 项通过；新增连续归档测试验证跨片只建一个 HLS 引擎、仍为一个 `<video>`，真实断流不并入清单。
+- `bash scripts/test_m1_pipeline.sh --local-playback /private/tmp/finintel-pip-source.mp4 /private/tmp/finintel-pip-build` 在独立临时 PG17 与沙箱 Chrome 中，以合成本地 100 秒 H.264/AAC 录像验证 1440、390 两种视口。两视口均跨过 60064 毫秒片界，前后为同一 video 对象和同一 MSE `src`，实际请求 `0.ts`、`1.ts`；真实断流 [76064,86064) 毫秒停播，回看、跳过恢复、前 1 毫秒无画面和再次定位通过。
+- 验证范围是合成媒体与浏览器媒体元素，不包含真实系统浮窗人工长时间观看、真实平台直播编码差异或部署后验收。单段和不支持 HLS 的浏览器沿用原分段路径。
+
 ## 2026-12-18 录制详情与本地直播复测
 
 M1-02、UI-006、ADR-081。本轮仅核对本机场次的详情和本地播放。既有录制继续运行，浏览器没有另行向平台取流。

@@ -4896,6 +4896,45 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    playback_pip_continuous:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户要求详情页与原生小窗复用同一播放器逻辑，并让直播和回放正常跨片时不换源。
+        直播继续以单个 video 承载滚动 HLS，清单标记 EVENT；归档由 API 将连续可播的正式 MKV
+        按需临时转封装为只读 VOD HLS，各正式录像以不连续点由同一 MSE 接续。真实断流、停录和
+        缺失不补假画面，仍在缺口停止。单段、不支持 HLS 或连续流失败时回退原分段播放。
+      evidence:
+        - docs/adr/ADR-105.md
+        - docs/development/M1-02/playback.md
+        - backend/src/finintel/recording/playback.py
+        - backend/src/finintel/recording/live_hls.py
+        - backend/tests/test_archive_hls.py
+        - backend/tests/integration/test_playback.py
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/pages/live/MediaVideo.tsx
+        - apps/web/src/pages/live/Playback.archiveHls.test.tsx
+        - apps/web/scripts/check_local_playback.py
+        - openapi.yaml
+        - apps/web/src/api/schema.ts
+      checks: >-
+        Web 全量 Vitest 20 文件 275 项通过，TypeScript、ESLint、Prettier、生成契约与构建通过。
+        后端回放清单、前缀、OpenAPI 与读取测试 89 项通过，Ruff、格式及 mypy 通过。
+        临时 PG17 正式回放集成以真实 FFmpeg 转封装两段正式 MKV，ffprobe 识别 TS 双轨，
+        鉴权、摘要、断流冲突与读取保护释放通过。Chrome 独立沙箱使用 100 秒合成录像在
+        1440、390 像素跨 60064 毫秒片界，同一 video 对象和同一 MSE src 不变，实际加载两个 TS；
+        真实断流停播、回看、跳过、恢复前 1 毫秒无画面及定位通过。
+      limits: >-
+        仅在合成媒体和沙箱 Chrome 验证，未在系统原生画中画浮窗人工长时间观察，未部署，
+        未验证真实平台长场次、直播自然结束切换或移动真机。站内人工定位仍会重建媒体源。
+      deployment: >-
+        2026-12-19T10:02:37Z 正式库只读门禁阻止更新：李大霄（抖音）存在 LIVE/ACTIVE
+        会话、ended_at 为空的 RECORDING 运行、有效租约和 LIVE 监控；财经导师大将之风（B 站）
+        及 UID:519049565（B 站）存在直播或 UNKNOWN 监控。均不满足唯一豁免，未豁免任何对象。
+        未重启、更新或部署 API、Web、Collector、Worker、Scheduler、授权出口或数据库；
+        仅临时构建与一次性测试环境验证。待上述直播自然结束、录制封存且租约失效后重新检查。
+      rollback: >-
+        无数据库迁移或原始媒体改写。回退前端播放器、生成类型及两条归档 HLS API 即可；
+        保留原录像、缺口、时间轴和采集进程。
     overview_live_layout:
       status: mock_only
       scope: 用户要求总览正在直播与历史时间流参照实时直播页统一样式。两区沿用同一面板标题、表头、场次整行链接和响应式网格，正在直播由横向卡片改为列表，历史记录在单一面板内按日期分组，复用平台筛选、加载、空状态及局部失败提示。只有监控确认而尚无会话的行标注暂无场次并跳转实时直播，既有去重、搜索、筛选及分页语义保留。

@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import math
 import os
 import re
 import stat
@@ -11,10 +12,10 @@ from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import Select, func, select, text, update
@@ -35,6 +36,7 @@ from .live_hls import LiveWindow, mount_hls, snapshot
 
 LIMIT = 64 * 1024**2
 MAX_SPANS = 8192
+MAX_JOIN_MS = 34
 
 
 class PlaybackSpan(BaseModel):
@@ -50,6 +52,81 @@ class LivePlayback(BaseModel):
     session_id: UUID
     items: list[PlaybackSpan]
     live: LiveWindow | None = None
+
+
+def archive_program(index: LivePlayback, anchor: UUID) -> tuple[PlaybackSpan, ...] | None:
+    """返回包含指定正式录像的连续可播段，忽略播放器已衔接的毫秒片界。"""
+    spans = index.items
+    joined: list[PlaybackSpan] = []
+    for position, span in enumerate(spans):
+        before = spans[position - 1] if position else None
+        after = spans[position + 1] if position + 1 < len(spans) else None
+        if (
+            span.kind == "GAP"
+            and span.gap_cause == "UNKNOWN"
+            and span.gap_precision == "PTS"
+            and span.end_ms is not None
+            and 0 < span.end_ms - span.start_ms <= MAX_JOIN_MS
+            and before is not None
+            and after is not None
+            and before.kind == "VIDEO"
+            and before.segment_id is not None
+            and before.end_ms == span.start_ms
+            and after.kind == "VIDEO"
+            and after.segment_id is not None
+            and after.start_ms == span.end_ms
+        ):
+            continue
+        joined.append(span)
+    found = next(
+        (i for i, span in enumerate(joined) if span.kind == "VIDEO" and span.segment_id == anchor),
+        None,
+    )
+    if found is None:
+        return None
+    left = right = found
+    while left > 0:
+        current, previous = joined[left], joined[left - 1]
+        if (
+            current.kind != "VIDEO"
+            or previous.kind != "VIDEO"
+            or current.start_ms - (previous.end_ms or 0) > MAX_JOIN_MS
+        ):
+            break
+        left -= 1
+    while right + 1 < len(joined):
+        current, following = joined[right], joined[right + 1]
+        if (
+            current.kind != "VIDEO"
+            or following.kind != "VIDEO"
+            or following.start_ms - (current.end_ms or 0) > MAX_JOIN_MS
+        ):
+            break
+        right += 1
+    return tuple(joined[left : right + 1])
+
+
+def archive_playlist(program: tuple[PlaybackSpan, ...]) -> bytes:
+    if not program or any(
+        span.kind != "VIDEO" or span.segment_id is None or span.end_ms is None for span in program
+    ):
+        raise ValueError("连续回放段不完整")
+    durations = [(span.end_ms or 0) - span.start_ms for span in program]
+    target = max(1, math.ceil(max(durations) / 1000))
+    lines = [
+        "#EXTM3U",
+        "#EXT-X-VERSION:3",
+        f"#EXT-X-TARGETDURATION:{target}",
+        "#EXT-X-MEDIA-SEQUENCE:0",
+        "#EXT-X-PLAYLIST-TYPE:VOD",
+    ]
+    for sequence, duration in enumerate(durations):
+        if sequence:
+            # 每个正式录像独立转封装，时间戳由播放器按不连续点归一化。
+            lines.append("#EXT-X-DISCONTINUITY")
+        lines.extend((f"#EXTINF:{duration / 1000:.3f},", f"{sequence}.ts"))
+    lines.append("#EXT-X-ENDLIST")
+    return ("\n".join(lines) + "\n").encode()
 
 
 def _videos(
@@ -148,10 +225,12 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
                 segment_id=None,
                 start_ms=g.start_ms,
                 end_ms=g.end_ms,
-                gap_cause=g.reason
+                gap_cause=cast(
+                    Literal["DISCONNECT", "CAPTURE_PAUSE", "MANUAL_STOP", "UNKNOWN"], g.reason
+                )
                 if g.reason in ("DISCONNECT", "CAPTURE_PAUSE", "MANUAL_STOP")
                 else "UNKNOWN",
-                gap_precision=g.precision
+                gap_precision=cast(Literal["PTS", "WALL_CLOCK_ESTIMATE", "UNKNOWN"], g.precision)
                 if g.precision in ("PTS", "WALL_CLOCK_ESTIMATE")
                 else "UNKNOWN",
             )
@@ -236,6 +315,59 @@ def _derive(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> Non
         raise HTTPException(409, "派生片大小无效")
 
 
+def _derive_ts(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> None:
+    """把已核验的正式 MKV 临时转封装为独立 HLS 分片，不写回原片。"""
+    if not re.fullmatch(r"[a-f0-9]{32}/video-[0-9]{6}\.mkv", blob.relative_path):
+        raise HTTPException(409, "录像位置无效")
+    path = root / blob.relative_path
+    with _folder(path.parent) as directory:
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            meta = os.fstat(fd)
+            if not stat.S_ISREG(meta.st_mode) or meta.st_size != blob.size_bytes:
+                raise HTTPException(409, "录像大小不符")
+            raw = stream.read(blob.size_bytes)
+    if hashlib.sha256(raw).hexdigest() != blob.sha256:
+        raise HTTPException(409, "录像摘要不符")
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-xerror",
+            "-n",
+            "-copyts",
+            "-itsoffset",
+            f"-{run_start_ms}ms",
+            "-protocol_whitelist",
+            "pipe",
+            "-f",
+            "matroska",
+            "-i",
+            "pipe:0",
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-map_metadata",
+            "-1",
+            "-c",
+            "copy",
+            "-f",
+            "mpegts",
+            str(output),
+        ],
+        input=raw,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=15,
+        check=True,
+    )
+    if not 0 < output.stat().st_size < 2 * LIMIT:
+        raise HTTPException(409, "派生分片大小无效")
+
+
 def build_playback_router(
     database: Database, require_session: Callable[..., Awaitable[Any]], root: Path
 ) -> APIRouter:
@@ -316,6 +448,90 @@ def build_playback_router(
                 )
         return FileResponse(
             output, media_type="video/mp4", headers={"Cache-Control": "private, no-store"}
+        )
+
+    @router.get(
+        "/live-sessions/{session_id}/archive-hls/{program_id}/index.m3u8",
+        operation_id="readArchivePlaylist",
+        response_class=Response,
+    )
+    async def archive_playlist_route(session_id: UUID, program_id: UUID) -> Response:
+        index = await playback_index(database, session_id)
+        program = archive_program(index, program_id)
+        if not program or program[0].segment_id != program_id:
+            raise HTTPException(404, "连续回放段不存在")
+        return Response(
+            archive_playlist(program),
+            media_type="application/vnd.apple.mpegurl",
+            headers={"Cache-Control": "private, no-store"},
+        )
+
+    @router.get(
+        "/live-sessions/{session_id}/archive-hls/{program_id}/{sequence}.ts",
+        operation_id="readArchivePart",
+        response_class=Response,
+    )
+    async def archive_part_route(
+        session_id: UUID,
+        program_id: UUID,
+        sequence: int,
+        output: Annotated[Path, Depends(workspace)],
+    ) -> FileResponse:
+        index = await playback_index(database, session_id)
+        program = archive_program(index, program_id)
+        if not program or program[0].segment_id != program_id:
+            raise HTTPException(404, "连续回放段不存在")
+        if not 0 <= sequence < len(program):
+            raise HTTPException(404, "该分片尚不可用")
+        segment_id = program[sequence].segment_id
+        if segment_id is None:
+            raise HTTPException(404, "录像片段不存在")
+        async with database.session_factory.begin() as db:
+            row = (
+                await db.execute(
+                    _videos(session_id)
+                    .where(MediaSegment.id == segment_id)
+                    .with_for_update(of=(MediaArtifact, MediaBlob))
+                )
+            ).one_or_none()
+            if row is None:
+                raise HTTPException(404, "录像片段不存在")
+            now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+            seg, art, blob, run, content = row
+            status = _status(seg, art, blob, run, content, now)
+            if status != 200:
+                raise HTTPException(status, "录像已过期" if status == 410 else "录像不可用")
+            if await db.scalar(
+                select(RecordingGap.id)
+                .where(
+                    RecordingGap.session_id == session_id,
+                    RecordingGap.start_ms < seg.end_ms,
+                    (RecordingGap.end_ms.is_(None)) | (RecordingGap.end_ms > seg.start_ms),
+                )
+                .limit(1)
+            ):
+                raise HTTPException(409, "录像与断流区间冲突")
+            hold = MediaHold(artifact_id=art.id, reason="playback")
+            db.add(hold)
+        try:
+            await asyncio.to_thread(
+                _derive_ts, root, blob, output, seg.start_ms - run.process_info["start_ms"]
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                503 if exc.filename == "ffmpeg" else 404, "回放资源不可用"
+            ) from None
+        except (OSError, subprocess.SubprocessError):
+            raise HTTPException(503, "无法生成连续回放分片") from None
+        finally:
+            async with database.session_factory.begin() as db:
+                await db.execute(
+                    update(MediaHold)
+                    .where(MediaHold.id == hold.id)
+                    .values(released_at=func.clock_timestamp())
+                )
+        return FileResponse(
+            output, media_type="video/mp2t", headers={"Cache-Control": "private, no-store"}
         )
 
     return router

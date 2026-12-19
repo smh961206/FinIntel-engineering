@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -87,6 +88,49 @@ async def _play(root: Path, source: bytes, tail: bytes) -> None:
             data = await client.get(clip)
             assert data.status_code == 200
             assert data.content[4:8] == b"ftyp"
+            archive = f"/live-sessions/{session}/archive-hls/{a['segment_id']}"
+            allowed = False
+            assert (await client.get(archive + "/index.m3u8")).status_code == 401
+            allowed = True
+            playlist = await client.get(archive + "/index.m3u8")
+            assert playlist.status_code == 200, playlist.text
+            assert "#EXT-X-PLAYLIST-TYPE:VOD\n" in playlist.text
+            assert playlist.text.count("#EXTINF:") == 2
+            assert "#EXT-X-DISCONTINUITY\n" in playlist.text
+            assert "#EXT-X-ENDLIST\n" in playlist.text
+            assert (
+                await client.get(url + "/archive-hls/" + b["segment_id"] + "/index.m3u8")
+            ).status_code == 404
+            assert (await client.get(archive + "/2.ts")).status_code == 404
+            for sequence in range(2):
+                part = await client.get(archive + f"/{sequence}.ts")
+                assert part.status_code == 200, part.text
+                assert part.content.startswith(b"\x47")
+                assert part.headers["content-type"].startswith("video/mp2t")
+                decoded = await asyncio.to_thread(
+                    subprocess.run,
+                    [
+                        "ffprobe",
+                        "-v",
+                        "error",
+                        "-protocol_whitelist",
+                        "pipe",
+                        "-f",
+                        "mpegts",
+                        "-i",
+                        "pipe:0",
+                        "-show_entries",
+                        "stream=codec_type",
+                        "-of",
+                        "csv=p=0",
+                    ],
+                    input=part.content,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    timeout=10,
+                    check=True,
+                )
+                assert decoded.stdout.decode().split() == ["video", "audio"]
             partial = await client.get(clip, headers={"Range": "bytes=5-16"})
             assert partial.status_code == 206
             assert partial.content == data.content[5:17]

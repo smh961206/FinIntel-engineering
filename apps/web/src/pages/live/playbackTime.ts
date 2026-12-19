@@ -25,7 +25,7 @@ export function gapLabel(span: ApiSchemas["PlaybackSpan"]) {
 
 type Span = ApiSchemas["PlaybackSpan"];
 
-const MAX_JOIN_MS = 34;
+export const MAX_JOIN_MS = 34;
 
 function isArchive(span: Span | undefined) {
   return (

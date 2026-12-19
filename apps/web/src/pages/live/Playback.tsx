@@ -19,7 +19,13 @@ import { InlineLoading } from "../../components/ui/skeleton";
 import { MediaVideo } from "./MediaVideo";
 import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
 import { PlaybackRail } from "./PlaybackRail";
-import { gapDuration, gapLabel, offset as clock, type PlaybackView } from "./playbackTime";
+import {
+  gapDuration,
+  gapLabel,
+  MAX_JOIN_MS,
+  offset as clock,
+  type PlaybackView,
+} from "./playbackTime";
 import { cn } from "../../lib/utils";
 import { ReadFailure } from "../../components/ReadFailure";
 
@@ -29,6 +35,78 @@ type Span = ApiSchemas["PlaybackSpan"];
 const rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const iconButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/20 disabled:opacity-40 [&_svg]:size-[19px]";
+
+function archiveProgramAt(items: readonly Span[], index: number, resolve: (ms: number) => number) {
+  const selected = items[index];
+  if (!selected || selected.kind !== "VIDEO" || !selected.segment_id || selected.end_ms === null) {
+    return null;
+  }
+  let first = index;
+  let last = index;
+  while (first > 0) {
+    const previous = items[first - 1];
+    const current = items[first];
+    if (
+      !previous ||
+      !current ||
+      previous.kind !== "VIDEO" ||
+      !previous.segment_id ||
+      previous.end_ms === null ||
+      (current.start_ms !== resolve(previous.end_ms) &&
+        (current.start_ms < previous.end_ms || current.start_ms - previous.end_ms > MAX_JOIN_MS))
+    ) {
+      break;
+    }
+    first -= 1;
+  }
+  while (last + 1 < items.length) {
+    const current = items[last];
+    const following = items[last + 1];
+    if (
+      !current ||
+      !following ||
+      current.end_ms === null ||
+      following.kind !== "VIDEO" ||
+      !following.segment_id ||
+      (following.start_ms !== resolve(current.end_ms) &&
+        (following.start_ms < current.end_ms || following.start_ms - current.end_ms > MAX_JOIN_MS))
+    ) {
+      break;
+    }
+    last += 1;
+  }
+  return items.slice(first, last + 1);
+}
+
+function archiveSessionMs(program: readonly Span[], mediaMs: number) {
+  let elapsed = 0;
+  for (const span of program) {
+    const duration = (span.end_ms ?? span.start_ms) - span.start_ms;
+    if (mediaMs < elapsed + duration) {
+      return span.start_ms + Math.max(0, Math.round(mediaMs - elapsed));
+    }
+    elapsed += duration;
+  }
+  const final = program.at(-1);
+  return final?.end_ms ?? final?.start_ms ?? 0;
+}
+
+function archiveMediaMs(program: readonly Span[], sessionMs: number) {
+  let elapsed = 0;
+  for (const span of program) {
+    const duration = (span.end_ms ?? span.start_ms) - span.start_ms;
+    if (sessionMs < (span.end_ms ?? span.start_ms)) {
+      return elapsed + Math.max(0, sessionMs - span.start_ms);
+    }
+    elapsed += duration;
+  }
+  return elapsed;
+}
+
+function archiveHlsAvailable() {
+  if (typeof MediaSource !== "undefined") return true;
+  return document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";
+}
 
 function mediaSessionOwner(frame: HTMLDivElement | null): HTMLVideoElement | null {
   const video = frame?.querySelector<HTMLVideoElement>("video:not([hidden])");
@@ -126,6 +204,7 @@ export function Playback({
   const timer = useRef<number | undefined>(undefined);
   const mediaDuration = useRef(0);
   const [clipRetries, setClipRetries] = useState(0);
+  const [archiveFallback, setArchiveFallback] = useState<string | null>(null);
   const canLoadAt = (ms: number) =>
     items.some(
       (span) =>
@@ -175,9 +254,26 @@ export function Playback({
   }
   const followSource = !!live && seek.follow;
   const following = followSource && !delayed;
-  const index = followSource
+  const archivedCount = live ? items.length - 1 : items.length;
+  const seekIndex = followSource
     ? items.length - 1
     : items.findIndex((s) => s.start_ms <= seek.ms && (s.end_ms === null || seek.ms < s.end_ms));
+  const candidateProgram =
+    seekIndex >= 0 && seekIndex < archivedCount
+      ? archiveProgramAt(items.slice(0, archivedCount), seekIndex, resolve)
+      : null;
+  const archiveActive =
+    !!candidateProgram &&
+    candidateProgram.length > 1 &&
+    candidateProgram[0]?.segment_id !== archiveFallback &&
+    archiveHlsAvailable();
+  const archiveProgram = archiveActive ? candidateProgram : null;
+  const lookupPosition = archiveActive ? position : seek.ms;
+  const index = followSource
+    ? items.length - 1
+    : items.findIndex(
+        (s) => s.start_ms <= lookupPosition && (s.end_ms === null || lookupPosition < s.end_ms),
+      );
   const current = items[index];
   const stream = !!live && index === items.length - 1;
   const left = items[index - 1];
@@ -193,12 +289,14 @@ export function Playback({
       : null
     : items.find((s) => s.kind === "VIDEO" && s.start_ms > (current?.start_ms ?? seek.ms));
   const playable =
-    current?.kind === "VIDEO" && current.segment_id && current.end_ms !== null && !outside;
+    archiveActive ||
+    (current?.kind === "VIDEO" && current.segment_id && current.end_ms !== null && !outside);
   const base = "/api/v1/live-sessions/" + encodeURIComponent(session_id);
   const cursor = following ? end : position;
   // 文字高亮跟随实际播放位置。直播进度条显示的直播边缘可能领先于画面。
   const readingTime =
     playable &&
+    current?.kind === "VIDEO" &&
     !error &&
     (!following || playing) &&
     position >= current.start_ms &&
@@ -280,6 +378,27 @@ export function Playback({
         setHint(blocked ? "浏览器阻止了有声自动播放，请点击播放继续。" : "请点击播放继续。");
       }
     });
+  }
+  function archiveFailure(video: HTMLVideoElement) {
+    if (!video.isConnected || video.hidden) return;
+    const programId = archiveProgram?.[0]?.segment_id;
+    if (!archiveActive || !programId) return;
+    const ms = resolve(position);
+    setArchiveFallback(programId);
+    setPlaying(false);
+    setBuffering(false);
+    setReloading(false);
+    setOutside(false);
+    setFinished(false);
+    setError("");
+    setPendingSeek(canLoadAt(ms) ? (wantsPlay ? "play" : "pause") : null);
+    setSeek((old) => ({
+      ...old,
+      ms,
+      play: wantsPlay,
+      follow: false,
+      revision: old.revision + 1,
+    }));
   }
   function clipFailure(video: HTMLVideoElement) {
     if (!video.isConnected || video.hidden) return;
@@ -506,8 +625,22 @@ export function Playback({
     right?.kind === "VIDEO" &&
     current?.end_ms != null &&
     right.start_ms === resolve(current.end_ms);
-  const warm = playing && continuous && (!live || right !== last) && !stream;
+  const warm = playing && continuous && (!live || right !== last) && !stream && !archiveActive;
   const sources = warm ? [current, right] : [current];
+  const programFirst = archiveActive ? archiveProgram?.[0] : undefined;
+  const programLast = archiveActive ? archiveProgram?.at(-1) : undefined;
+  const programRight = programLast ? items[items.indexOf(programLast) + 1] : right;
+  const renderArchive = !!programFirst?.segment_id && programLast?.end_ms != null;
+  const playerSpans: (Span | undefined)[] = renderArchive
+    ? [
+        {
+          kind: "VIDEO",
+          segment_id: programFirst.segment_id,
+          start_ms: programFirst.start_ms,
+          end_ms: programLast.end_ms,
+        },
+      ]
+    : sources;
   const action = finished ? "重新播放" : wantsPlay ? "暂停" : "播放";
   return (
     <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-xl">
@@ -525,27 +658,39 @@ export function Playback({
         }
       >
         {playable &&
-          sources.map((span, n) => {
+          playerSpans.map((span, n) => {
             if (!span?.segment_id || span.end_ms === null) return null;
             const active = n === 0;
             const id = encodeURIComponent(span.segment_id);
             const stop = span.end_ms;
-            const local = followSource ? 0 : Math.max(0, (seek.ms - span.start_ms) / 1000);
+            const local = renderArchive
+              ? archiveMediaMs(archiveProgram ?? [], seek.ms) / 1000
+              : followSource
+                ? 0
+                : Math.max(0, (seek.ms - span.start_ms) / 1000);
             return (
               <MediaVideo
                 key={
+                  (renderArchive ? "archive:" : "") +
                   span.segment_id +
                   ":" +
                   String(seek.revision) +
                   (stream ? ":" + String(span.start_ms) : "")
                 }
                 active={active}
+                archiveHls={renderArchive}
                 stream={stream}
                 follow={followSource}
                 startSeconds={local}
                 report={reportError}
-                onFailure={clipFailure}
-                url={stream ? base + "/hls/" + id + "/index.m3u8" : base + "/playback/" + id}
+                onFailure={renderArchive ? archiveFailure : clipFailure}
+                url={
+                  stream
+                    ? base + "/hls/" + id + "/index.m3u8"
+                    : renderArchive
+                      ? base + "/archive-hls/" + id + "/index.m3u8"
+                      : base + "/playback/" + id
+                }
                 hidden={!active}
                 aria-hidden={!active}
                 aria-label={active ? "录像播放器" : undefined}
@@ -557,7 +702,11 @@ export function Playback({
                   video.muted = muted;
                   video.volume = volume;
                   video.playbackRate = following ? 1 : rate;
-                  if (!stream && (!Number.isFinite(video.duration) || local >= video.duration)) {
+                  if (
+                    !stream &&
+                    !renderArchive &&
+                    (!Number.isFinite(video.duration) || local >= video.duration)
+                  ) {
                     setOutside(true);
                     setPendingSeek(null);
                     setBuffering(false);
@@ -618,11 +767,28 @@ export function Playback({
                 }}
                 onTimeUpdate={(event) => {
                   if (!active) return;
-                  const ms = span.start_ms + Math.round(event.currentTarget.currentTime * 1000);
+                  const mediaMs = Math.round(event.currentTarget.currentTime * 1000);
+                  const ms = renderArchive
+                    ? archiveSessionMs(archiveProgram ?? [], mediaMs)
+                    : span.start_ms + mediaMs;
                   setPosition(Math.min(stop, ms));
                 }}
                 onEnded={() => {
                   if (!active) return;
+                  if (renderArchive) {
+                    setPosition(stop);
+                    if (programRight) {
+                      const continues =
+                        programRight.kind === "VIDEO" && programRight.start_ms === resolve(stop);
+                      jump(stop, continues, true);
+                      return;
+                    }
+                    setPlaying(false);
+                    setPendingSeek(null);
+                    setBuffering(false);
+                    setFinished(true);
+                    return;
+                  }
                   if (right) {
                     jump(stop, continuous, true);
                     return;
