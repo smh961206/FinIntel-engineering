@@ -42,6 +42,7 @@ def test_live_room_never_becomes_long_term_id() -> None:
     assert douyin_reflow(response, "correct", "66").binding is None
     assert douyin_reflow(response, "correct", "55").binding == "88"
     assert douyin_reflow(response, "correct", "55").title == "今日市场观察"
+    assert douyin_reflow(response, "correct", "55").source is response
     assert douyin_reflow(response, "wrong", "55").title is None
     assert douyin_reflow(response, "correct", "66").title is None
 

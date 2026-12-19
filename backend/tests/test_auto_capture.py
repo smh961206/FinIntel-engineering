@@ -491,6 +491,36 @@ def test_capture_task_stays_hot_after_transient_failure_and_rechecks() -> None:
     asyncio.run(exercise())
 
 
+def test_verified_monitor_reflow_is_primed_for_same_capture_only() -> None:
+    from finintel.recording.automatic import AutoRecorder
+
+    recorder = AutoRecorder(Mock(), Mock(), Mock(), Path("/tmp/media"), Path("/tmp/s"), "douyin")
+    first, second = uuid4(), uuid4()
+    payload: dict[str, object] = {"status_code": 0, "data": {"room": {"id": 55}}}
+    recorder.prime_reflow(first, payload)
+    assert recorder._reflow_hint(first) == payload
+    assert recorder._reflow_hint(second) is None
+
+    primed = Mock()
+
+    class Capture:
+        def prime_reflow(self, session_id: Any, value: dict[str, object]) -> None:
+            primed(session_id, value)
+
+        async def __call__(self, *args: object) -> None:
+            return None
+
+    async def exercise() -> None:
+        poller = LivePoll(Mock(), Mock(), Mock(), "douyin", on_live=Capture())
+        poller.capture_hints[first] = payload
+        poller._hot_retry_delay = AsyncMock(return_value=None)
+        await poller._capture(Mock(spec=PlatformAccount), Mock(spec=SessionLease), first)
+        primed.assert_called_once_with(first, payload)
+        assert first not in poller.capture_hints
+
+    asyncio.run(exercise())
+
+
 def test_retry_is_bound_to_original_authorization_without_elapsed_cutoff() -> None:
     from datetime import UTC, datetime, timedelta
 

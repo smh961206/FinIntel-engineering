@@ -49,6 +49,30 @@ class AutoRecorder:
         self.restart_failed_run = restart_failed_run
         self.recover_interrupted_run = recover_interrupted_run
         self.retry_precheck_run = retry_precheck_run
+        self.reflow_hints: dict[UUID, tuple[datetime, dict[str, object]]] = {}
+
+    def prime_reflow(self, session_id: UUID, payload: dict[str, object]) -> None:
+        """缓存监控刚取得的官方 reflow 响应；只在内存保留，供同场启动复用。"""
+        now = datetime.now(UTC)
+        self.reflow_hints = {
+            key: value
+            for key, value in self.reflow_hints.items()
+            if now - value[0] <= timedelta(seconds=30)
+        }
+        if session_id not in self.reflow_hints:
+            self.reflow_hints[session_id] = (now, dict(payload))
+        while len(self.reflow_hints) > 32:
+            oldest = min(self.reflow_hints, key=lambda key: self.reflow_hints[key][0])
+            self.reflow_hints.pop(oldest, None)
+
+    def _reflow_hint(self, session_id: UUID) -> dict[str, object] | None:
+        entry = self.reflow_hints.get(session_id)
+        if entry is None:
+            return None
+        if datetime.now(UTC) - entry[0] > timedelta(seconds=30):
+            self.reflow_hints.pop(session_id, None)
+            return None
+        return entry[1]
 
     async def __call__(
         self, account: PlatformAccount, lease: SessionLease, session_id: UUID
@@ -158,6 +182,7 @@ class AutoRecorder:
             self.socket,
             backup=self.backup,
             douyin_reflow=self.reflow,
+            reflow_hint=self._reflow_hint(session_id),
             direct=recovery is None,
             platform=self.platform,
             provider_room_id=live.external_session_key,

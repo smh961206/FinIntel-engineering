@@ -122,6 +122,8 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
         "midstream_cut",
         "reflow_ready",
         "reflow_fallback",
+        "monitor_reflow_hint",
+        "precheck_retry",
         "orphan_enter",
         "network",
         "not_found",
@@ -196,6 +198,10 @@ async def verify(
                     writer.write(b"200\n" + source[: len(source) * 2 // 3])
                 elif fault == "midstream_cut":
                     writer.write(b"200\n" + source)
+                elif fault == "precheck_retry" and relay.await_count == 1:
+                    writer.write(b"503\n")
+                elif fault == "precheck_retry":
+                    writer.write(b"200\n" + source)
                 elif fault == "partial_header" and relay.await_count == 1:
                     writer.write(b"200\nFL")
                 elif (
@@ -243,7 +249,9 @@ async def verify(
                 platform,
                 failed_id,
                 backup=backup if fault in ("cdn", "backup", "denied", "redirect") else None,
-                reflow=reflow if fault in ("reflow_ready", "reflow_fallback") else None,
+                reflow=reflow
+                if fault in ("reflow_ready", "reflow_fallback", "monitor_reflow_hint")
+                else None,
             )
             async with await serve_media(
                 path, AsyncMock(), None, platform=platform, continuous=True
@@ -322,6 +330,12 @@ async def verify(
                                     "SD1": "https://a.edge.example/live/a.flv?fixture=1"
                                 }
                             }
+                        if fault == "precheck_retry":
+                            room["stream_url"] = {
+                                "flv_pull_url": {
+                                    "SD1": "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=1"
+                                }
+                            }
                         if fault in ("enter", "partial_header", "enter_conflict"):
                             if fault != "enter_conflict":
                                 del room["owner"]
@@ -367,7 +381,7 @@ async def verify(
                                 "playurl_info": {"playurl": {"stream": [stream]}},
                             },
                         }
-                    if fault in ("reflow_ready", "reflow_fallback"):
+                    if fault in ("reflow_ready", "reflow_fallback", "monitor_reflow_hint"):
                         # 真实事故：状态监控与 reflow 已确认本场 LIVE 且有媒体，
                         # web/enter 仍短暂返回 status=4。录制应直接使用 reflow 候选。
                         reflow_payload: dict[str, object] = {
@@ -382,7 +396,7 @@ async def verify(
                                 }
                             },
                         }
-                        if fault == "reflow_ready":
+                        if fault in ("reflow_ready", "monitor_reflow_hint"):
                             reflow.return_value = reflow_payload
                             read.return_value = {
                                 "status_code": 0,
@@ -395,6 +409,8 @@ async def verify(
                                 "status_code": 0,
                                 "data": {"room": {**room, "status": 4}},
                             }
+                        if fault == "monitor_reflow_hint":
+                            recorder.prime_reflow(session_id, reflow_payload)
                         await recorder(account, lease, session_id)
                         async with database.session() as db:
                             history = (
@@ -419,9 +435,52 @@ async def verify(
                             assert await db.scalar(
                                 select(MediaSegment.id).where(MediaSegment.run_id == history[0].id)
                             )
-                        assert reflow.await_count == 1
-                        assert read.await_count == (1 if fault == "reflow_fallback" else 0)
+                        assert reflow.await_count == (0 if fault == "monitor_reflow_hint" else 1)
+                        assert read.await_count == (
+                            0
+                            if fault == "monitor_reflow_hint"
+                            else 1
+                            if fault == "reflow_fallback"
+                            else 0
+                        )
                         assert relay.await_count == 1
+                        return
+                    if fault == "precheck_retry":
+                        room = read.return_value["data"]["data"][0]
+                        recorder.prime_reflow(
+                            session_id,
+                            {
+                                "status_code": 0,
+                                "data": {
+                                    "room": {
+                                        **room,
+                                        "owner": {
+                                            **room["owner"],
+                                            "web_rid": account.web_rid,
+                                        },
+                                    }
+                                },
+                            },
+                        )
+                        await recorder(account, lease, session_id)
+                        async with database.session() as db:
+                            history = (
+                                await db.scalars(
+                                    select(RecordingRun).where(
+                                        RecordingRun.session_id == session_id
+                                    )
+                                )
+                            ).all()
+                            assert len(history) == 1
+                            assert history[0].state == "STOPPED"
+                            assert history[0].process_info["precheck_retry_count"] == 1
+                            assert history[0].process_info["precheck_recovered"] is True
+                            assert history[0].process_info["media_attempts"] == 2
+                            assert await db.scalar(
+                                select(MediaSegment.id).where(MediaSegment.run_id == history[0].id)
+                            )
+                        assert read.await_count == 0
+                        assert relay.await_count == 2
                         return
                     if fault == "midstream_cut":
                         await recorder(account, lease, session_id)

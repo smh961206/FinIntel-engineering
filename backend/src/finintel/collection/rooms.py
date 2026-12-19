@@ -1,7 +1,7 @@
 """首方响应解析。短号和单次直播标识均不能作为长期房间号。"""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 type Live = Literal["LIVE", "OFFLINE", "UNKNOWN"]
@@ -14,6 +14,9 @@ class Observation:
     binding: str | None = None
     error: str | None = None
     title: str | None = None
+    # 监控已取得的官方 reflow 原始响应只在内存中传给同一轮自动录制，不持久化、
+    # 不参与日志或相等性比较；它避免发现直播后再次请求同一个只读接口。
+    source: dict[str, object] | None = field(default=None, repr=False, compare=False)
 
 
 def _title(value: object) -> str | None:
@@ -93,7 +96,7 @@ def douyin_reflow(payload: dict[str, object], sec_uid: str, room_id: str) -> Obs
     rid = decimal_id(owner.get("web_rid"))
     if not rid or type(room.get("status")) is not int or room["status"] != 2:
         return bad
-    return Observation("LIVE", room_id, rid, title=_title(room.get("title")))
+    return Observation("LIVE", room_id, rid, title=_title(room.get("title")), source=payload)
 
 
 def bilibili_room(

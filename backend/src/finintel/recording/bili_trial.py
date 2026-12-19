@@ -52,6 +52,23 @@ from .supervisor import (
 
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
 STATUS_REFRESH_AFTER_GRACE_SECONDS = 45
+TRANSIENT_CAPTURE_CODES = frozenset(
+    {
+        "STATUS_STALE",
+        "STATUS_UNAVAILABLE",
+        "TARGET_STALE",
+        "LEASE_STALE",
+        "NETWORK",
+        "NOT_FOUND",
+        "HEADER_INTERRUPTED",
+        "REFLOW_UNAVAILABLE",
+        "REFLOW_NOT_LIVE",
+        "REFLOW_STREAM_MISSING",
+        "ENTER_STREAM_MISSING",
+        "ENTER_NOT_LIVE",
+        "FLV_UNAVAILABLE",
+    }
+)
 
 
 async def _douyin_header(reader: asyncio.StreamReader) -> bool:
@@ -153,6 +170,7 @@ class BiliTrial:
         *,
         backup: PlayReader | None = None,
         douyin_reflow: DouyinReflowReader | None = None,
+        reflow_hint: dict[str, object] | None = None,
         direct: bool = False,
         platform: Platform = "bilibili",
         provider_room_id: str | None = None,
@@ -169,6 +187,7 @@ class BiliTrial:
         self.platform = platform
         self.provider_room_id = provider_room_id
         self.douyin_reflow = douyin_reflow
+        self.reflow_hint = reflow_hint
         if platform == "douyin" and ((not direct and not resume) or not provider_room_id):
             raise ValueError("抖音持续录制需绑定本场标识")
         if restart_failed_run and (
@@ -331,17 +350,20 @@ class BiliTrial:
                 # 监控确认 LIVE 后，reflow 可能先携带完整房间与媒体轨道。
                 # 这里只接受同一主播、场次、长期房间和访问门禁全部通过的结果；
                 # 明确的未就绪或无可用候选仍回退 web/enter。
-                if self.douyin_reflow is not None:
-                    reflow = self.douyin_reflow
+                if self.reflow_hint is not None or self.douyin_reflow is not None:
                     try:
-                        reflow_payload = await self.sessions.request(
-                            self.platform,
-                            lease,
-                            lambda state: reflow(
-                                self.provider_room_id or "", a.external_uid, state
-                            ),
-                            guard=guard,
-                        )
+                        reflow_payload = self.reflow_hint
+                        if reflow_payload is None:
+                            reflow = self.douyin_reflow
+                            assert reflow is not None
+                            reflow_payload = await self.sessions.request(
+                                self.platform,
+                                lease,
+                                lambda state: reflow(
+                                    self.provider_room_id or "", a.external_uid, state
+                                ),
+                                guard=guard,
+                            )
                         await guard()
                         normalized = douyin_reflow_as_enter(
                             reflow_payload, a.external_uid, self.provider_room_id, room
@@ -543,8 +565,37 @@ class BiliTrial:
             ticket = active
             attempted_ticket = active
             await store.update(ticket, {"reconnect_attempt": self.restarts})
-            await open_source(prefer_cache=False)
-            return guard
+            # 预检失败时仍处于同一已发现直播的启动阶段。参考持续尝试策略，
+            # 对无终止结论的连接、租约和线路瞬时失败在本轮内快速复验，避免
+            # 让一次短抖动先落成 FAILED，再靠新代重建而扩大首录空档。
+            for retry in range(3):
+                try:
+                    await open_source(prefer_cache=False)
+                    if retry:
+                        await store.update(
+                            ticket,
+                            {"precheck_retry_count": retry, "precheck_recovered": True},
+                        )
+                    return guard
+                except PreflightBlocked as exc:
+                    # 只用监控刚核验过的同一份 reflow 候选吸收抖音首包前的
+                    # 网络抖动；限流、授权、目标、试录和普通后续预检保持原边界。
+                    transient_start = (
+                        self.platform == "douyin"
+                        and self.reflow_hint is not None
+                        and str(exc) in {"NETWORK", "HEADER_INTERRUPTED"}
+                    )
+                    if not transient_start or retry == 2:
+                        raise
+                    await store.update(
+                        ticket,
+                        {
+                            "precheck_retry_count": retry + 1,
+                            "precheck_retry_reason": str(exc),
+                        },
+                    )
+                    await asyncio.sleep(0.25 if retry == 0 else 0.5)
+            raise AssertionError("precheck retry loop exhausted")
 
         def reconnectable(exc: BaseException) -> bool:
             if isinstance(exc, (asyncio.IncompleteReadError, ConnectionError, TimeoutError)):
@@ -552,21 +603,7 @@ class BiliTrial:
             if isinstance(exc, SessionBlocked) and str(exc) == "UNKNOWN":
                 # 在录宽限由 ongoing() 续租；只有宽限已经耗尽后才允许结束当前运行。
                 return status_grace_until is not None and datetime.now(UTC) < status_grace_until
-            return isinstance(exc, PreflightBlocked) and str(exc) in {
-                "STATUS_STALE",
-                "STATUS_UNAVAILABLE",
-                "TARGET_STALE",
-                "LEASE_STALE",
-                "NETWORK",
-                "NOT_FOUND",
-                "HEADER_INTERRUPTED",
-                "REFLOW_UNAVAILABLE",
-                "REFLOW_NOT_LIVE",
-                "REFLOW_STREAM_MISSING",
-                "ENTER_STREAM_MISSING",
-                "ENTER_NOT_LIVE",
-                "FLV_UNAVAILABLE",
-            }
+            return isinstance(exc, PreflightBlocked) and str(exc) in TRANSIENT_CAPTURE_CODES
 
         async def chunks() -> AsyncIterator[bytes]:
             nonlocal disconnected, stream_reconnects, writer

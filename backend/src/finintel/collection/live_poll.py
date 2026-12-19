@@ -103,6 +103,7 @@ class LivePoll:
         self.on_live = on_live
         self.background = background
         self.captures: dict[UUID, asyncio.Task[None]] = {}
+        self.capture_hints: dict[UUID, dict[str, object]] = {}
         self.confirmed: dict[UUID, tuple[int, str]] = {}
         self.title_checks: dict[UUID, tuple[int, datetime]] = {}
 
@@ -270,12 +271,21 @@ class LivePoll:
         session_id = await self.save(
             a, result, reason, delay, verified=verified, started=started, diagnostic=diagnostic
         )
+        if session_id and result.source is not None:
+            # 官方 reflow 已由监控在同一租约和门禁下取得；只保存在内存，供
+            # 本次自动录制优先使用，不能写入日志、游标或数据库。
+            self.capture_hints[session_id] = result.source
         if session_id and self.on_live and verified:
             if self.background:
                 if session_id not in self.captures:
                     task = self.background.create_task(self._capture(a, verified[0], session_id))
                     self.captures[session_id] = task
-                    task.add_done_callback(lambda _: self.captures.pop(session_id, None))
+
+                    def finished(_: asyncio.Task[None]) -> None:
+                        self.captures.pop(session_id, None)
+                        self.capture_hints.pop(session_id, None)
+
+                    task.add_done_callback(finished)
                 else:
                     return a, verified[0], session_id
             else:
@@ -304,6 +314,10 @@ class LivePoll:
         assert self.on_live
         while True:
             stop_hot = False
+            hint = self.capture_hints.get(session_id)
+            prime = getattr(self.on_live, "prime_reflow", None)
+            if hint is not None and callable(prime):
+                prime(session_id, hint)
             try:
                 await self.on_live(a, lease, session_id)
             except Limited as exc:
@@ -318,13 +332,16 @@ class LivePoll:
                 )
                 stop_hot = True
             if stop_hot:
+                self.capture_hints.pop(session_id, None)
                 return
             delay = await self._hot_retry_delay(session_id)
             if delay is None:
+                self.capture_hints.pop(session_id, None)
                 return
             await asyncio.sleep(delay)
             handoff = await self.poll(a)
             if handoff is None or handoff[2] != session_id:
+                self.capture_hints.pop(session_id, None)
                 return
             a, lease, session_id = handoff
 
