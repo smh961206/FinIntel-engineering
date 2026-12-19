@@ -403,6 +403,7 @@ class LiveSession(Base):
     creator_id: Mapped[uuid.UUID] = mapped_column(UUIDType, nullable=False)
     account_id: Mapped[uuid.UUID] = mapped_column(UUIDType, nullable=False)
     external_session_key: Mapped[str | None] = mapped_column(Text)
+    platform_title: Mapped[str | None] = mapped_column(Text)
     room_id: Mapped[str] = mapped_column(Text, nullable=False)
     platform_state: Mapped[str] = mapped_column(Text, nullable=False)
     state: Mapped[str] = mapped_column(Text, nullable=False)

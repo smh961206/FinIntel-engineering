@@ -4,6 +4,7 @@ import asyncio
 import logging
 import random
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
@@ -17,7 +18,7 @@ from finintel.collection.accounts import bump_creator
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
 from finintel.collection.rooms import Observation, bilibili_room, douyin_reflow, douyin_status
-from finintel.db.models import AuditLog, Creator, MonitorCursor, PlatformCredential
+from finintel.db.models import AuditLog, Creator, LiveSession, MonitorCursor, PlatformCredential
 from finintel.db.models import PlatformAccount as Account
 from finintel.db.session import Database
 
@@ -26,6 +27,7 @@ PERIOD = 30
 
 class Reader(Protocol):
     async def play_status(self, room_id: str, state: bytes) -> dict[str, object]: ...
+    async def bilibili_room(self, room_id: str, state: bytes) -> dict[str, object]: ...
     async def douyin_status(self, uid: str, state: bytes) -> dict[str, object]: ...
     async def douyin_reflow(
         self, room_id: str, sec_uid: str, state: bytes
@@ -81,6 +83,7 @@ class LivePoll:
         self.background = background
         self.captures: dict[UUID, asyncio.Task[None]] = {}
         self.confirmed: dict[UUID, tuple[int, str]] = {}
+        self.title_checks: dict[UUID, tuple[int, datetime]] = {}
 
     async def current(self, target: Account) -> None:
         async with self.db.session() as db:
@@ -115,7 +118,48 @@ class LivePoll:
             payload = await self.sessions.request(self.platform, lease, read_status, guard=guard)
             if payload.get("code") in (-412, -509):
                 raise Limited()
-            return bilibili_room(payload, a.external_uid, expected_room_id=room)
+            result = bilibili_room(payload, a.external_uid, expected_room_id=room)
+            if result.status == "OFFLINE":
+                self.title_checks.pop(a.id, None)
+            if result.status == "LIVE" and result.title is None:
+                # getRoomPlayInfo 通常没有标题。仅在本场缺少标题时补读现有房间信息接口。
+                now = datetime.now(UTC)
+                check = self.title_checks.get(a.id)
+                if (
+                    check
+                    and check[0] == a.room_binding_revision
+                    and now - check[1] < timedelta(minutes=5)
+                ):
+                    return result
+                async with self.db.session() as db:
+                    known = await db.scalar(
+                        select(LiveSession.platform_title).where(
+                            LiveSession.account_id == a.id,
+                            LiveSession.state == "ACTIVE",
+                            LiveSession.room_id == room,
+                        )
+                    )
+                if known:
+                    self.title_checks[a.id] = (a.room_binding_revision, now)
+                    return result
+                self.title_checks[a.id] = (a.room_binding_revision, now)
+                try:
+                    async with asyncio.timeout(5):
+                        metadata = await self.sessions.request(
+                            self.platform,
+                            lease,
+                            lambda state: self.reader.bilibili_room(room, state),
+                            guard=guard,
+                        )
+                except (ValueError, OSError):
+                    return result
+                if metadata.get("code") in (-412, -509):
+                    raise Limited()
+                info = bilibili_room(metadata, a.external_uid, expected_room_id=room)
+                if info.status == "LIVE" and info.title:
+                    self.title_checks.pop(a.id, None)
+                    result = replace(result, title=info.title)
+            return result
         uid = a.platform_user_id
         if not uid:
             return Observation(error="BINDING")

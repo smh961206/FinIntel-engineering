@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.after_live import apply_after_live
@@ -26,6 +26,20 @@ from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
 NOT_RECORDED = "NOT_RECORDED"
+
+
+async def fill_title(
+    db: AsyncSession, live: LiveSession, owner: Creator, title: str | None
+) -> None:
+    if not title or live.platform_title is not None:
+        return
+    live.platform_title = title
+    # 只替换本任务生成的旧占位标题，保留已有内容标题的其他编辑。
+    await db.execute(
+        update(Content)
+        .where(Content.id == live.content_id, Content.title == f"{owner.name}的直播")
+        .values(title=title)
+    )
 
 
 async def notify_session(
@@ -130,6 +144,19 @@ async def observe_session(
     single = result.provider_room_id
     if live:
         if (
+            result.status == "LIVE"
+            and result.title
+            and live.platform_title is None
+            and live.account_id == account.id
+            and prior.get("session_id") == str(live.id)
+            and live.state == "ACTIVE"
+            and live.ended_at is None
+            and live.external_session_key == single
+            and live.room_id == room
+        ):
+            await fill_title(db, live, owner, result.title)
+            await notify_session(db, live, now, control=True)
+        if (
             live.account_id == account.id
             and prior.get("session_id") == str(live.id)
             and await db.scalar(
@@ -220,6 +247,7 @@ async def observe_session(
             previous_live.platform_state = "LIVE"
             previous_live.ended_at = None
             previous_live.room_id = room
+            await fill_title(db, previous_live, owner, result.title)
             db.add(
                 AuditLog(
                     actor="collector", operation="live.monitor_resumed", object_id=previous_live.id
@@ -228,7 +256,11 @@ async def observe_session(
             await notify_session(db, previous_live, now, control=True)
             return {"session_id": str(previous_live.id)}
     content = Content(
-        id=uuid4(), creator_id=owner.id, kind="live", state="active", title=f"{owner.name}的直播"
+        id=uuid4(),
+        creator_id=owner.id,
+        kind="live",
+        state="active",
+        title=result.title or f"{owner.name}的直播",
     )
     db.add(content)
     await db.flush()
@@ -241,6 +273,7 @@ async def observe_session(
         account_id=account.id,
         room_id=room,
         external_session_key=single,
+        platform_title=result.title,
         platform_state="LIVE",
         state="ACTIVE",
         detected_at=now,

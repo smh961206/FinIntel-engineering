@@ -7,6 +7,7 @@ ADR-025、029、030 修订为仅自动绑定。M1-01 通过 `m101_0002` 增加�
 活动扫码会话唯一性，已在临时 PG17 验证。`schema.sql` 保留 73 张基础表设计，
 `runtime-extension-v0.5.sql` 保留 POC 历史，正式 Runtime 扩展及 DDL 修复由
 `runtime-extension-v0.6.sql`、`integrity-v0.6.sql` 和 Alembic Revision 表达。
+M1-02 的 `m102_0001` 增加 `live_sessions.platform_title` 可空字段，保存本场平台标题，历史缺失值为空，见 ADR-093。2026-12-19 用户批准正式环境增量迁移。
 `data-dictionary.md`、`er-model.md`、`er-full.dot` 已同步为 80 张业务表。
 Procrastinate 3.12.0 内部 4 张表由官方迁移管理，不手写或混入业务表。所有模块共享
 一个数据库 `finintel` schema；不引入多租户、分片、Redis、对象存储。

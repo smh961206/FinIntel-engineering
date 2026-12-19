@@ -386,7 +386,7 @@ cat >"$evidence_dir/compose-summary.json" <<EOF
   "web_bind": "127.0.0.1:$port",
   "status": "passed",
   "services": ["db", "migrate", "recover", "api", "collector", "worker", "scheduler", "web"],
-  "migration": "m101_0004",
+  "migration": "m102_0001",
   "business_tables": 82,
   "session_modes": ["local_no_password", "argon2id_password"],
   "host_secret_files": "0400",

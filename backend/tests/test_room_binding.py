@@ -34,13 +34,16 @@ def test_live_room_never_becomes_long_term_id() -> None:
     assert live.provider_room_id == "55"
     assert live.binding is None
     owner = {"sec_uid": "correct"}
-    room = {"id": 55, "status": 2, "owner": owner}
+    room = {"id": 55, "status": 2, "owner": owner, "title": " 今日市场观察 "}
     response = {"status_code": 0, "data": {"room": room}}
     assert douyin_reflow(response, "correct", "55").binding is None
     owner["web_rid"] = "88"
     assert douyin_reflow(response, "wrong", "55").error == "TARGET_MISMATCH"
     assert douyin_reflow(response, "correct", "66").binding is None
     assert douyin_reflow(response, "correct", "55").binding == "88"
+    assert douyin_reflow(response, "correct", "55").title == "今日市场观察"
+    assert douyin_reflow(response, "wrong", "55").title is None
+    assert douyin_reflow(response, "correct", "66").title is None
 
 
 def test_bilibili_ignores_short_id_and_rejects_other_owner() -> None:
@@ -62,13 +65,25 @@ def test_bilibili_ignores_short_id_and_rejects_other_owner() -> None:
 def test_bili_direct_requires_saved_number_and_owner(live: int | None, status: str) -> None:
     payload: dict[str, object] = {
         "code": 0,
-        "data": {"uid": "42", "room_id": 99, "live_status": live},
+        "data": {"uid": "42", "room_id": 99, "live_status": live, "title": " B站市场观察 "},
     }
     result = bilibili_room(payload, "42", expected_room_id="99")
     assert result.status == status
     assert result.binding == "99"
+    assert result.title == ("B站市场观察" if live == 1 else None)
     for uid, number in (("42", "98"), ("43", "99")):
         bad = bilibili_room(payload, uid, expected_room_id=number)
         assert bad.status == "UNKNOWN"
         assert bad.binding is None
         assert bad.error == "TARGET_MISMATCH"
+        assert bad.title is None
+
+
+@pytest.mark.parametrize("title", [None, "", "  ", 123, "bad\x00title", "\ud800"])
+def test_invalid_title_does_not_invalidate_confirmed_live(title: object) -> None:
+    result = bilibili_room(
+        {"code": 0, "data": {"uid": 42, "room_id": 99, "live_status": 1, "title": title}},
+        "42",
+    )
+    assert result.status == "LIVE"
+    assert result.title is None

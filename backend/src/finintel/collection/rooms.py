@@ -13,6 +13,17 @@ class Observation:
     provider_room_id: str | None = None
     binding: str | None = None
     error: str | None = None
+    title: str | None = None
+
+
+def _title(value: object) -> str | None:
+    if not isinstance(value, str) or "\x00" in value:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value.strip() or None
 
 
 def decimal_id(value: object) -> str | None:
@@ -82,7 +93,7 @@ def douyin_reflow(payload: dict[str, object], sec_uid: str, room_id: str) -> Obs
     rid = decimal_id(owner.get("web_rid"))
     if not rid or type(room.get("status")) is not int or room["status"] != 2:
         return bad
-    return Observation("LIVE", room_id, rid)
+    return Observation("LIVE", room_id, rid, title=_title(room.get("title")))
 
 
 def bilibili_room(
@@ -101,4 +112,8 @@ def bilibili_room(
     live = data.get("live_status")
     if type(live) is not int or live not in (0, 1, 2):
         return Observation(binding=number, error="STATUS_UNKNOWN")
-    return Observation("LIVE" if live == 1 else "OFFLINE", binding=number)
+    return Observation(
+        "LIVE" if live == 1 else "OFFLINE",
+        binding=number,
+        title=_title(data.get("title")) if live == 1 else None,
+    )

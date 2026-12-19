@@ -6,10 +6,11 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import AwareDatetime, BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field
 from sqlalchemy import Select, Text, and_, case, cast, func, select, true, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.collection.binding import public_nickname
 from finintel.collection.live_sessions import NOT_RECORDED
 from finintel.db.models import (
     Creator,
@@ -32,6 +33,7 @@ class LiveMonitor(BaseModel):
     account_id: UUID
     creator_id: UUID
     name: str
+    platform_nickname: Annotated[str | None, BeforeValidator(public_nickname)] = None
     platform: Literal["bilibili", "douyin"]
     state: Literal["LIVE", "OFFLINE", "UNKNOWN"]
     reason: (
@@ -78,6 +80,7 @@ async def monitor_page(db: AsyncSession) -> LiveMonitorPage:
                     account_id=account.id,
                     creator_id=account.creator_id,
                     name=name,
+                    platform_nickname=(account.profile or {}).get("nickname"),
                     platform=account.platform,
                     state=cursor.state if cursor and not reason else "UNKNOWN",
                     reason=reason,
@@ -94,6 +97,8 @@ class SessionView(BaseModel):
     id: UUID
     creator_id: UUID
     creator_name: str
+    platform_nickname: Annotated[str | None, BeforeValidator(public_nickname)] = None
+    title: str | None = None
     avatar_account_id: UUID | None
     content_id: UUID
     platform: Literal["bilibili", "douyin"]
@@ -185,6 +190,8 @@ def session_query() -> Select[*tuple[Any, ...]]:
             LiveSession.id,
             LiveSession.creator_id,
             Creator.name.label("creator_name"),
+            PlatformAccount.profile["nickname"].label("platform_nickname"),
+            LiveSession.platform_title.label("title"),
             # 历史场次只认原绑定，关闭监控本身不解除绑定。
             case(
                 (

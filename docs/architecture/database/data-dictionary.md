@@ -206,6 +206,7 @@ ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按
 | `creator_id` | `uuid NOT NULL` | 博主 |
 | `account_id` | `uuid NOT NULL` | 实际直播平台账号 |
 | `external_session_key` | `text` | 可靠平台会话标识 |
+| `platform_title` | `text` | 本场首次核验取得的平台直播标题，历史缺失为空；ADR-093、m102_0001 |
 | `room_id` | `text NOT NULL` | 当时 B站标准房间号或抖音长期 `web_rid` 快照 |
 | `provider_room_id` | `text` | 抖音单次开播房间 ID，例如 `data.data[0].id_str` |
 | `platform_state` | `text NOT NULL` | LIVE/OFFLINE/UNKNOWN |

@@ -127,6 +127,7 @@ def test_detail_unknown_and_video_duration_only() -> None:
     db.execute.return_value.mappings.return_value = [row(1)]
     data = client.get(f"/live-sessions/{UUID(int=1)}").json()
     assert data["creator_name"] == "测试博主"
+    assert data["platform_nickname"] is None
     assert data["avatar_account_id"] is None
     assert data["started_at"] is None
     assert data["recorded_ms"] == 0
@@ -135,6 +136,21 @@ def test_detail_unknown_and_video_duration_only() -> None:
     assert f"live_sessions.id = '{UUID(int=1)}'" in query
     assert "recording_runs.run_no DESC LIMIT 1" in query
     assert "media_segments.track = 'video'" in query
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(" 平台财经昵称 ", "平台财经昵称"), ("", None), (123, None), ("异常\n值", None)],
+)
+def test_session_nickname_normalizes_original_account_profile(
+    raw: object, expected: str | None
+) -> None:
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [{**row(1), "platform_nickname": raw}]
+    data = client.get("/live-sessions").json()["items"][0]
+    assert data["creator_name"] == "测试博主"
+    assert data["platform_nickname"] == expected
+    assert "platform_accounts.id = finintel.live_sessions.account_id" in sql(db)
 
 
 def test_transcript_requires_session_and_evidence() -> None:

@@ -3993,7 +3993,7 @@ tasks:
       scope: 2026-12-19 按用户要求，总览、直播监控、直播记录及详情的 Logo 前显示原平台账号公开昵称。缺失时明确显示「平台昵称未获取」，搜索兼容平台昵称和本地档案名，换绑后的旧场次保留原账号昵称归属。
       evidence: [backend/src/finintel/live_read.py, openapi.yaml, apps/web/src/pages/live/sessionTitle.ts, apps/web/src/pages/OverviewPage.tsx, backend/tests/integration/test_collector_credentials.py]
       checks: pnpm test 230 项通过，补充原平台昵称标签及筛选入口后 App.test.tsx 与 LivePage.test.tsx 54 项复验通过；TypeScript、ESLint、构建、Prettier 及 api:check 通过。pytest -q tests/test_recording_read.py 25 项，bash scripts/test_m101_db.sh 临时 PG17 集成 10 项通过，覆盖换绑历史昵称归属，定向 Ruff、mypy 与运行契约检查退出 0。
-      strict_nickname: 去除本地博主名的显示回退，保留本地博主名搜索。全量 pnpm test 首次有一项异步文稿读取等待超时，专项复跑通过；pnpm test --maxWorkers=2 240 项通过，pnpm typecheck、pnpm lint、pnpm build 与定向 Prettier 退出 0。backend 下 .venv/bin/python -m pytest -q tests/test_recording_read.py 25 项通过。尚未部署，真实场次昵称待一并验收。
+      strict_nickname: 去除本地博主名的显示回退，保留本地博主名搜索。全量 pnpm test 首次有一项异步文稿读取等待超时，专项复跑通过；pnpm test --maxWorkers=2 240 项通过，pnpm typecheck、pnpm lint、pnpm build 与定向 Prettier 退出 0。backend 下 .venv/bin/python -m pytest -q tests/test_recording_read.py 25 项通过。随后随 ADR-093 发布，正式 API 已核对可见场次及三路监控的昵称投影。
       rollback: 本项复用现有账号资料字段，无新增数据库迁移，需同步发布 API 与 Web。
     live_record_rows:
       status: mock_only
@@ -4015,7 +4015,7 @@ tasks:
       header_rows: 2026-12-19 用户要求场次 ID 移至首行状态标签后，以普通文字展示并附独立复制按钮；第二行统一排列平台昵称及 Logo、起止时间、时长和必要 AI 提示。专项 51 项及 pnpm test --maxWorkers=2 全量 242 项通过，pnpm typecheck、pnpm lint、pnpm build、定向 Prettier 退出 0。Chrome 独立沙箱合成数据验证 1440 像素两行对齐，768 与 390 像素均无横向溢出，短 ID 文字和独立复制按钮存在。尚未部署。
       rollback: 仅 Web 布局及复制交互，无数据库迁移。
     live_title_093:
-      status: blocked
+      status: in_progress
       scope: 2026-12-19 用户要求修正直播列表、详情、总览及应用标签的主标题；本场实际平台标题持久化、标题搜索及历史空值兼容。
       decision: docs/adr/ADR-093.md
       offline: passed
@@ -4023,8 +4023,11 @@ tasks:
       tabs: 2026-12-19 标签标题修正后 pnpm test 225 项通过，覆盖恢复多场标签、真实标题、历史日期与博主回退、平台及场次提示和独立关闭；pnpm typecheck、pnpm lint、pnpm build 及定向 Prettier 通过。
       tab_style: 用户进一步确认直播详情标签移除平台 Logo，统一显示「直播详情 · 标题」，历史缺失沿用日期时间和博主回退。pnpm test 225 项、TypeScript、ESLint、构建和定向 Prettier 通过。
       tab_fallback: 2026-12-19 根据用户反馈，缺少历史标题时改为「直播详情 · 平台简称 月/日 时:分」，博主昵称保留于悬停信息，实际标题优先。pnpm exec vitest run src/App.test.tsx src/pages/LivePage.test.tsx 55 项通过，pnpm build 与定向 Prettier 退出 0，尚未部署。
-      migration: m102_0001 新增可空平台标题列，临时 PG17 升降级和 Alembic check 通过。正式数据库未迁移，历史真实标题缺失。
-      next: 审核 ADR-093 和增量迁移，空闲后备份并部署，再核验两平台自然开播的真实标题与页面一致性。
+      migration: m102_0001 新增可空平台标题列，临时 PG17 升降级和 Alembic check 通过。正式库已由 m101_0004 升级到 m102_0001，17 条历史场次标题仍为空。
+      release_checks: 2026-12-19 再执行 bash scripts/test_m101_db.sh（临时 PG17，10 项集成通过，升降级、Alembic check 和权限验证退出 0），pytest -q tests/test_recording_read.py tests/test_room_binding.py 46 项通过，定向 Ruff 退出 0。暂存树 b1734aa06124a56554affdaa5f30c334ab623994 独立快照的正式 OpenAPI、运行契约及设计 lint 通过。
+      deployment: 用户批准剩余 ADR-093 采集、昵称投影及增量迁移。正式库空闲检查无活动场次、录制、任务、有效租约、扫码，B 站监控离线、两路抖音未知。发布目录 data/releases/title093-dFvrk0，私有 PG17 备份 pre-m102_0001.dump 经 pg_restore -l 和全量解码校验，保留校验和。首次 Compose run 参数不兼容，迁移未执行且原服务恢复，修正后项目 migrate 入口成功升级。17 场次、197 媒体记录、17 内容、19 账号迁移前后数量一致，项目 recover 入口更新旧版本恢复标记，恢复统计全部为零，七个服务健康；DB 和 Web 未重启。API、Collector、Worker、Scheduler 和授权出口各自保留原源码挂载，更新相关模块及版本检查，发布前文件保存在 before 目录。正式 API 只读投影验证 1 条可见直播列表及详情和 3 路监控，原账号昵称与数据库一致。真实平台标题仍待自然开播核验。
+      rollback: 当前迁移新增可空列；回退需等待空闲，备份新保存标题并经审核后协调代码、迁移及恢复标记。不得直接用旧数据库或丢弃新录制，发布前版本与备份保留于本次发布目录。
+      next: 下一次两平台自然开播后核验实际页面标题、持久化值和客户端显示一致性。
     recording_acceptance:
       status: in_progress
       evidence: docs/development/M1-02/acceptance.md

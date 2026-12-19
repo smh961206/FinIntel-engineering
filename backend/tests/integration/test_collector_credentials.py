@@ -510,6 +510,7 @@ class Profiles:
                 "room": {
                     "id": room_id,
                     "status": 2,
+                    "title": f"抖音直播 {room_id}",
                     "owner": {"sec_uid": self.owner, "web_rid": self.web_rid},
                 }
             },
@@ -621,6 +622,7 @@ def test_account_binding() -> None:
 
             async with context.database.session() as db:
                 assert (await monitor_page(db)).items[0].state == "LIVE"
+                assert (await monitor_page(db)).items[0].platform_nickname == "海风"
                 changes = (
                     await db.scalars(
                         select(AuditLog).where(
@@ -647,6 +649,8 @@ def test_account_binding() -> None:
                 )
                 assert views[0].recording_state == "NOT_RECORDED"
                 assert views[0].revision == 1
+                assert views[0].title == "抖音直播 111"
+                assert views[0].platform_nickname == "海风"
             async with context.database.session() as db:
                 await release_monitor(db, creator, bili)
                 assert (await db.scalars(live_rows)).one().state == "ACTIVE"
@@ -678,6 +682,7 @@ def test_account_binding() -> None:
                     ("111", "CLOSED"),
                     ("112", "ACTIVE"),
                 ]
+                assert [s.platform_title for s in history] == ["抖音直播 111", "抖音直播 112"]
             # 重启后重新核验到已结束的旧场，不能回写旧地址或挤掉当前场。
             profiles.provider_room_id, profiles.web_rid = 111, "220"
             await LivePoll(context.database, sessions, profiles, "douyin").poll(updated)
@@ -770,7 +775,11 @@ def test_account_binding() -> None:
                 assert not await db.scalar(live_rows.where(LiveSession.account_id == bili))
             await poll_bili.poll(second)
             payload = {"code": 0, "data": {"uid": 77, "room_id": 333, "live_status": 1}}
-            with patch.object(profiles, "play_status", return_value=payload):
+            metadata = {"code": 0, "data": {**payload["data"], "title": "B站直播标题"}}
+            with (
+                patch.object(profiles, "play_status", return_value=payload),
+                patch.object(profiles, "bilibili_room", return_value=metadata) as room_info,
+            ):
                 with (
                     patch(
                         "finintel.collection.live_sessions.DomainEventWriter.append",
@@ -782,7 +791,13 @@ def test_account_binding() -> None:
                 async with context.database.session() as db:
                     assert (await monitor_page(db)).items[0].state == "OFFLINE"
                     assert not await db.scalar(live_rows.where(LiveSession.account_id == bili))
+                room_info.return_value = payload
                 await asyncio.gather(poll_bili.poll(second), poll_bili.poll(second))
+                async with context.database.session() as db:
+                    scene = await db.scalar(live_rows.where(LiveSession.account_id == bili))
+                    assert scene
+                    assert scene.platform_title is None
+                room_info.return_value = metadata
                 await LivePoll(context.database, sessions, profiles, "bilibili").poll(second)
             async with context.database.session() as db:
                 rows_live = (await db.scalars(live_rows)).all()
@@ -790,6 +805,14 @@ def test_account_binding() -> None:
                 current = next(s for s in rows_live if s.account_id == bili)
                 assert current.room_id == "333"
                 assert current.external_session_key is None
+                assert current.platform_title == "B站直播标题"
+                assert (
+                    await db.scalar(select(Content.title).where(Content.id == current.content_id))
+                    == "B站直播标题"
+                )
+                views = await read_sessions(db, session_query().where(LiveSession.id == current.id))
+                assert views[0].title == "B站直播标题"
+                assert views[0].platform_nickname == "海风财经"
                 ids = {s.id for s in rows_live}
                 contents = await db.scalars(select(Content.id).where(Content.creator_id == creator))
                 assert set(contents) == {s.content_id for s in rows_live}
@@ -1415,6 +1438,11 @@ async def verify_binding(client: httpx.AsyncClient, csrf: str, profiles: Profile
     assert not changed.json()["publication_enabled"]
     assert (await client.post(replace, headers=headers, json=new)).json() == changed.json()
     assert (await client.get(url)).json()["items"][0]["id"] == changed.json()["id"]
+    assert changed.json()["platform_nickname"] is None
+    history = await client.get(f"live-sessions/{sid}")
+    assert history.status_code == 200
+    assert history.json()["platform_nickname"] == row["platform_nickname"] == "海风"
+    assert history.json()["avatar_account_id"] is None
     with connect("app") as db:
         assert db.execute(
             """SELECT a.web_rid FROM finintel.live_sessions s JOIN finintel.platform_accounts a

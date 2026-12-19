@@ -677,9 +677,14 @@ class BrowserAdapter:
         room = decimal_id(room_id)
         if not room:
             raise ValueError("无效 B站房间号")
-        return await self._get(
-            "bilibili", state, "https://api.live.bilibili.com/room/v1/Room/get_info?room_id=" + room
-        )
+        try:
+            return await self._get(
+                "bilibili",
+                state,
+                "https://api.live.bilibili.com/room/v1/Room/get_info?room_id=" + room,
+            )
+        except Error:
+            raise OSError("直播间信息读取失败") from None
 
     async def douyin_enter(self, room: str, state: bytes) -> Document:
         from finintel.auth.douyin_session import ENTER
