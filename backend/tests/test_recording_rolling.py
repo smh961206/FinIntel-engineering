@@ -208,3 +208,16 @@ def test_spool_limit_is_per_run_and_preserves_files(tmp_path: Path, delta: int) 
 def test_synthetic_feed_parts_are_bounded(parts: int) -> None:
     with pytest.raises(ValueError, match="分块数"):
         RollingPolicy(feed_parts=parts)
+
+
+def test_production_output_budget_includes_video_and_manifest(tmp_path: Path) -> None:
+    policy = RollingPolicy(reserve_bytes=0, max_spool_bytes=100, max_output_bytes=200)
+    (tmp_path / "spool-000000.ts").write_bytes(b"s" * 90)
+    (tmp_path / "video-000000.mkv").write_bytes(b"v" * 100)
+    manifest = tmp_path / "rolling-000001.json"
+    manifest.write_bytes(b"m" * 10)
+    policy.check(tmp_path)
+    manifest.write_bytes(b"m" * 11)
+    with pytest.raises(StoragePressure, match="磁盘保护"):
+        policy.check(tmp_path)
+    assert (tmp_path / "video-000000.mkv").stat().st_size == 100

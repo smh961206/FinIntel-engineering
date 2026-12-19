@@ -387,7 +387,7 @@ class PgLeaseStore:
             if self.auto_identity:
                 if info.get("synthetic") is not False or info.get("continuous") is not True:
                     raise LeaseConflict("常态录制类型不符")
-                info = {**info, "auto_identity": self.auto_identity}
+                info = {**info, "auto_identity": self.auto_identity, "reconnect_attempt": 0}
                 platform = await db.scalar(
                     select(PlatformAccount.platform).where(PlatformAccount.id == live.account_id)
                 )
@@ -616,7 +616,14 @@ class PgLeaseStore:
                 run.ended_at = now
                 run.state = (
                     "INTERRUPTED"
-                    if terminal == "FAILED" and run.process_info.get("audio_batches")
+                    if terminal == "FAILED"
+                    and (
+                        run.process_info.get("audio_batches")
+                        or (
+                            run.process_info.get("auto_identity")
+                            and run.process_info.get("hls_tail")
+                        )
+                    )
                     else terminal
                 )
                 if ticket.trial:

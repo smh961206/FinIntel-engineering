@@ -177,6 +177,7 @@ def check_reconnections(
                             "TIMEOUT",
                             "STREAM_ENDED",
                             "NETWORK",
+                            "STORAGE",
                         )
                         and not (
                             prior.process_info.get("orphaned_at")

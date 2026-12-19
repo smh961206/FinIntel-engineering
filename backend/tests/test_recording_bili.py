@@ -150,3 +150,34 @@ def test_live_with_expired_media_keeps_observation_only() -> None:
     assert poll.candidates.status == "EXPIRED"
     assert not poll.candidates.items
     sample.adapter.get_room_play_info.assert_awaited_once()
+
+
+@pytest.mark.parametrize("category", ["temporary", "limited", "verification"])
+def test_expired_lease_identity_failure_preserves_unknown_and_cooldown(category: str) -> None:
+    from finintel.auth.platform_sessions import SessionBlocked
+    from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStopped
+
+    async def check() -> None:
+        sample = Sample()
+        sample.store.active.return_value = replace(sample.record, platform="douyin")
+        error = {
+            "temporary": PollTemporary("NAV_TIMEOUT"),
+            "limited": Limited("90"),
+            "verification": VerificationStopped("fixture"),
+        }[category]
+        sample.identity.verify.side_effect = error
+        with pytest.raises(SessionBlocked) as caught:
+            await sample.sessions.acquire("douyin")
+        assert (
+            str(caught.value)
+            == {"temporary": "UNKNOWN", "limited": "LIMITED", "verification": "VERIFY"}[category]
+        )
+        assert caught.value.diagnostic == ("NAV_TIMEOUT" if category == "temporary" else None)
+        assert caught.value.retry_after == (90.0 if category == "limited" else None)
+        assert sample.store.record_check.await_args.args[1] == "UNKNOWN"
+        assert sample.sessions._leases.get("douyin") is None
+        # 扫码流程原有 verify 接口仍返回 UNKNOWN。
+        verdict, _ = await sample.sessions.verify("douyin", b"fixture")
+        assert verdict is Verdict.UNKNOWN
+
+    asyncio.run(check())

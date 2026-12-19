@@ -369,3 +369,103 @@ async def _backfill(root: Path, successor: str) -> None:
             )
     finally:
         await database.dispose()
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_published_first_segment_recovered_and_reclaimable(tmp_path: Path, expired: bool) -> None:
+    asyncio.run(_published_first_segment(tmp_path, expired))
+
+
+async def _published_first_segment(root: Path, expired: bool) -> None:
+    import subprocess
+
+    from finintel.recording.reconcile import recover_real_prefix
+    from finintel.recording.retry import automatic_retry
+    from finintel.recording.rolling import RollingIndex
+    from finintel.recording.supervisor import _claim, _output
+    from finintel.recording.tail import verify_tail
+
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator, _, session = await create_live(database)
+        store = PgLeaseStore(database, auto_identity="fixture")
+        with _claim(root, creator) as (_, lock_id):
+            ticket = await store.acquire(
+                creator,
+                session,
+                {
+                    "synthetic": False,
+                    "continuous": True,
+                    "lock_id": lock_id,
+                    "start_ms": 0,
+                    "previous_end_ms": None,
+                },
+            )
+            folder = root / ticket.run_id.hex
+            folder.mkdir()
+            await asyncio.to_thread(
+                subprocess.run,
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-f",
+                    "mpegts",
+                    "-i",
+                    "pipe:0",
+                    *_output("spool", "ts", 6),
+                ],
+                input=synthetic(18),
+                cwd=folder,
+                check=True,
+                timeout=20,
+            )
+            checkpoint = RollingIndex(folder, ticket, 0).checkpoint(publish_live=True)
+            assert checkpoint
+            assert len(checkpoint["hls_tail"]) == 2
+            await store.update(ticket, {**checkpoint, "media_requested": True})
+            if not expired:
+                await store.update(
+                    ticket,
+                    {"stop_reason": "FAILURE", "recoverable_failure": "RecorderProcessFailed"},
+                    terminal="FAILED",
+                )
+        if expired:
+            async with database.session() as db, db.begin():
+                lease = await db.scalar(
+                    select(RecordingLease).where(RecordingLease.session_id == session)
+                )
+                assert lease
+                lease.heartbeat_at = datetime.now(UTC) - timedelta(seconds=40)
+                lease.expires_at = datetime.now(UTC) - timedelta(seconds=10)
+        originals = {p: p.read_bytes() for p in folder.iterdir()}
+        await recover_real_prefix(database, root, session, ticket.run_id, expired=expired)
+        async with database.session() as db:
+            run = await db.get(RecordingRun, ticket.run_id)
+            assert run
+            assert run.state == "INTERRUPTED"
+            assert run.process_info["ts_recovery"]["automatic"] is True
+            assert run.process_info["recovered_video_end_ms"] == 12064
+            assert verify_tail(root, run).videos[0].end_ms == 12064
+            segment = await db.scalar(select(MediaSegment).where(MediaSegment.run_id == run.id))
+            assert segment
+            assert segment.end_ms == 12064
+            retry = automatic_retry(run, "fixture", datetime.now(UTC))
+            assert retry
+            assert retry.anchor == run.id
+        assert all(p.read_bytes() == raw for p, raw in originals.items())
+        # 已登记后重复对账不新增分片。
+        await recover_real_prefix(database, root, session, ticket.run_id)
+        async with database.session() as db:
+            assert (
+                len(
+                    (
+                        await db.scalars(
+                            select(MediaSegment).where(MediaSegment.run_id == ticket.run_id)
+                        )
+                    ).all()
+                )
+                == 1
+            )
+    finally:
+        await database.dispose()

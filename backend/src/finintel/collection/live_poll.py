@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
-from finintel.auth.poll_errors import Limited, VerificationStopped
+from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStopped
 from finintel.collection.accounts import bump_creator
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
@@ -49,6 +49,15 @@ def configuration(account: Account) -> tuple[object, ...]:
 
 def backoff(errors: int) -> float:
     return min(900.0, float(PERIOD * (1 << min(errors, 5))) * random.uniform(0.9, 1.1))
+
+
+def transient_probe(platform: Platform, diagnostic: str | None) -> bool:
+    return platform == "douyin" and diagnostic in (
+        "NAV_TIMEOUT",
+        "SERVER_ERROR",
+        "NETWORK_INTERRUPTED",
+        "NO_RESPONSE",
+    )
 
 
 class LivePoll:
@@ -129,6 +138,7 @@ class LivePoll:
         started = datetime.now(UTC)
         verified: tuple[SessionLease, ActiveCredential] | None = None
         reason = None
+        diagnostic = None
         delay = None
         result = Observation()
         try:
@@ -140,19 +150,49 @@ class LivePoll:
                 raise SessionBlocked("STALE")
             verified = lease, record
             if result.error:
+                diagnostic = (
+                    result.error
+                    if result.error
+                    in ("STATUS_UNKNOWN", "REFLOW_UNKNOWN", "TARGET_MISMATCH", "BINDING")
+                    else "INVALID_RESPONSE"
+                )
                 reason = "BINDING" if result.error in ("TARGET_MISMATCH", "BINDING") else "ERROR"
         except SessionBlocked as exc:
-            reason = "AUTH" if exc.requires_scan else "ERROR"
+            if str(exc) in ("LIMITED", "VERIFY"):
+                reason = str(exc)
+                delay = exc.retry_after
+            else:
+                reason = "AUTH" if exc.requires_scan else "ERROR"
+                diagnostic = exc.diagnostic or (
+                    "AUTH_BLOCKED"
+                    if reason == "AUTH"
+                    else "SESSION_UNKNOWN"
+                    if str(exc) == "UNKNOWN"
+                    else "SESSION_STALE"
+                )
         except Limited as exc:
             reason = "LIMITED"
             delay = exc.delay
         except VerificationStopped:
             reason = "VERIFY"
-        except (ValueError, OSError):
+        except PollTemporary as exc:
             reason = "ERROR"
+            diagnostic = exc.reason
+        except (ValueError, OSError) as exc:
+            reason = "ERROR"
+            diagnostic = "READ_INVALID" if isinstance(exc, ValueError) else "READ_FAILED"
         if reason:
             result = Observation()
-        session_id = await self.save(a, result, reason, delay, verified=verified, started=started)
+            logging.getLogger(__name__).warning(
+                "直播监控失败 platform=%s account=%s reason=%s detail=%s",
+                self.platform,
+                a.id,
+                reason,
+                diagnostic or reason,
+            )
+        session_id = await self.save(
+            a, result, reason, delay, verified=verified, started=started, diagnostic=diagnostic
+        )
         if session_id and self.on_live and verified:
             if self.background:
                 if session_id not in self.captures:
@@ -184,6 +224,7 @@ class LivePoll:
         *,
         verified: tuple[SessionLease, ActiveCredential] | None = None,
         started: datetime | None = None,
+        diagnostic: str | None = None,
     ) -> UUID | None:
         now = datetime.now(UTC)
         async with self.db.session() as db, db.begin():
@@ -295,7 +336,11 @@ class LivePoll:
                 )
                 wait = max(PERIOD, delay) if delay is not None and delay > 0 else backoff(errors)
                 if reason == "ERROR" and errors >= 4:
-                    reason = "PAUSED"
+                    # 仅明确临时故障进入 15 分钟冷却后低频探测。其他拒绝仍需人工处理。
+                    if transient_probe(self.platform, diagnostic):
+                        wait = 900.0
+                    else:
+                        reason = "PAUSED"
             cursor.next_poll_at = (
                 None
                 if reason in ("PAUSED", "VERIFY", "BINDING")
@@ -336,6 +381,7 @@ class LivePoll:
                 "checked": now.isoformat(),
                 "last_known": last,
                 "reason": reason,
+                "diagnostic": diagnostic,
                 "errors": errors,
             }
         if result.provider_room_id:
@@ -381,6 +427,13 @@ class LivePoll:
                 .limit(1)
             )
             if limited:
+                return 5
+            if self.platform == "douyin" and any(
+                c
+                and c.cursor_data.get("reason") == "VERIFY"
+                and c.cursor_data.get("revision") == a.room_binding_revision
+                for a, c in rows
+            ):
                 return 5
         due = []
         for a, c in rows:

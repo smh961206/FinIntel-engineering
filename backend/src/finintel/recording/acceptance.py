@@ -43,6 +43,7 @@ _REASONS = frozenset(
         "MANUAL_STOP",
         "DISK_FULL",
         "STORAGE_PRESSURE",
+        "STORAGE",
         "SpoolTimelineError",
         "RecorderProcessFailed",
     ]
@@ -175,12 +176,15 @@ async def inspect_session(db: Database, root: Path, sid: UUID) -> dict[str, obje
                     for k in (
                         "reviewed_redirect_run",
                         "reviewed_spool_run",
-                        "ts_recovery",
                         "retry_precheck_run",
                         "restart_failed_run",
                         "video_backfill",
                         "manual_stop",
                     )
+                )
+                or bool(
+                    r.process_info.get("ts_recovery")
+                    and not r.process_info["ts_recovery"].get("automatic")
                 )
                 for r in runs
             ),

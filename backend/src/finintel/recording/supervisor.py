@@ -2,6 +2,7 @@
 
 import asyncio
 import csv
+import errno
 import fcntl
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
@@ -269,7 +270,13 @@ class RecorderSupervisor:
                 with suppress(LeaseConflict):
                     reason = (
                         "STORAGE"
-                        if isinstance(exc, StoragePressure)
+                        if (
+                            isinstance(exc, StoragePressure)
+                            or (
+                                isinstance(exc, OSError)
+                                and exc.errno in (errno.ENOSPC, errno.EDQUOT)
+                            )
+                        )
                         else ("PRECHECK" if not folder.exists() else "FAILURE")
                     )
                     info: dict[str, object] = {"stop_reason": reason} if trial else {}
@@ -407,6 +414,7 @@ class RecorderSupervisor:
                     worker.cancel()
                     await asyncio.gather(worker, return_exceptions=True)
                 if process.returncode:
+                    await asyncio.to_thread(self.policy.check, folder)
                     raise RecorderProcessFailed("FFmpeg 录制失败")
         finally:
             # 只操作本次实际创建的直接子进程，不按数据库里的裸 PID 发信号。

@@ -1,7 +1,9 @@
 """每次新 LIVE 从数据库重建同场重连状态。跨进程排重由 PgLeaseStore 在事务内完成。"""
 
+import logging
 import os
-from datetime import UTC, datetime
+import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -14,8 +16,10 @@ from finintel.db.session import Database
 
 from .bili_sources import PlayReader
 from .bili_trial import BiliTrial
+from .lease import LeaseConflict
 from .reconcile import recover_real_prefix
 from .retry import automatic_retry, capture_identity
+from .rolling import StoragePressure
 
 
 class AutoRecorder:
@@ -76,6 +80,40 @@ class AutoRecorder:
             )
         restart = recovery = retry = resume = None
         if last:
+            # 上一次对账可能因磁盘压力或事务中断失败。只对最新、已释放的同场运行再次核验。
+            info = last.process_info
+            if (
+                last.state == "INTERRUPTED"
+                and last.ended_at
+                and datetime.now(UTC) - last.ended_at <= timedelta(minutes=5)
+                and info.get("auto_identity") == identity
+                and not info.get("manual_stop")
+                and not info.get("recovered_video_end_ms")
+                and (
+                    info.get("stop_reason") == "STORAGE"
+                    or info.get("recoverable_failure")
+                    in ("RecorderProcessFailed", "SpoolTimelineError")
+                )
+            ):
+                try:
+                    await recover_real_prefix(self.db, self.root, session_id, last.id)
+                except (
+                    LeaseConflict,
+                    StoragePressure,
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    subprocess.SubprocessError,
+                ) as exc:
+                    logging.getLogger(__name__).warning(
+                        "首段待恢复 run=%s error=%s", last.id, type(exc).__name__
+                    )
+                    return
+                async with self.db.session() as db:
+                    last = await db.get(RecordingRun, last.id)
+                if not last:
+                    return
             if self.platform == "bilibili" and last.id == self.restart_failed_run:
                 restart = last.id
             elif self.platform == "bilibili" and last.id == self.recover_interrupted_run:

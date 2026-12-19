@@ -220,7 +220,20 @@ def automatic_retry(
     anchor: UUID | None = run.id
     since = run.ended_at
     try:
-        if run.state == "FAILED" and reason == "PRECHECK":
+        if (
+            run.state == "FAILED"
+            and reason == "FAILURE"
+            and run.run_no == 1
+            and info.get("orphaned_at")
+            and info.get("recovered_videos") == 0
+            and not info.get("manifest")
+            and not info.get("hls_tail")
+            and not info.get("pending_final_sha256")
+        ):
+            # 原进程已由对账确认退出，原文件保留且没有已确认录像。
+            anchor = None
+            since = datetime.fromisoformat(str(info["orphaned_at"]))
+        elif run.state == "FAILED" and reason == "PRECHECK":
             if (not enter and info.get("media_failure") != "NETWORK") or any(
                 k in info for k in ("pid", "media_started", "manifest", "pending_final_sha256")
             ):
@@ -238,9 +251,13 @@ def automatic_retry(
             if "disconnected_at" in info:
                 since = datetime.fromisoformat(str(info["disconnected_at"]))
         elif run.state == "INTERRUPTED":
-            if not info.get("recovered_video_end_ms") or info.get("recoverable_failure") not in (
-                "RecorderProcessFailed",
-                "SpoolTimelineError",
+            if not info.get("recovered_video_end_ms") or (
+                reason != "STORAGE"
+                and info.get("recoverable_failure")
+                not in (
+                    "RecorderProcessFailed",
+                    "SpoolTimelineError",
+                )
             ):
                 return None
         else:

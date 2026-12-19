@@ -14,6 +14,7 @@ from sqlalchemy import text
 
 from finintel.auth.nickname import VerifiedNickname
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
+from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStopped
 from finintel.db.session import Database
 from finintel.secret_store.crypto import CredentialDecryptionError
 
@@ -43,9 +44,18 @@ class Unauthorized(Exception):
 class SessionBlocked(RuntimeError):
     """只携带安全状态码，禁止透传平台错误与凭据。"""
 
-    def __init__(self, code: str, *, platform: Platform | None = None):
+    def __init__(
+        self,
+        code: str,
+        *,
+        platform: Platform | None = None,
+        diagnostic: str | None = None,
+        retry_after: float | None = None,
+    ):
         super().__init__(code)
         self.platform = platform
+        self.diagnostic = diagnostic
+        self.retry_after = retry_after
 
     @property
     def requires_scan(self) -> bool:
@@ -110,13 +120,17 @@ class PlatformSessions:
         self._leases: dict[Platform, SessionLease] = {}
 
     async def verify(
-        self, platform: Platform, state: bytes
+        self, platform: Platform, state: bytes, *, preserve_poll_failures: bool = False
     ) -> tuple[Verdict, VerifiedNickname | None]:
         try:
             async with asyncio.timeout(100 if platform == "douyin" else 20):
                 result = await self._adapter.verify(platform, state)
         except Unauthorized:
             return Verdict.EXPIRED, None
+        except (Limited, PollTemporary, VerificationStopped):
+            if preserve_poll_failures:
+                raise
+            return Verdict.UNKNOWN, None
         except OSError:
             return Verdict.UNKNOWN, None
         if isinstance(result, VerifiedNickname):
@@ -154,7 +168,18 @@ class PlatformSessions:
                 if not await self.store.record_check(record, "UNREADABLE"):
                     raise SessionBlocked("STALE", platform=platform) from None
                 raise SessionBlocked("UNREADABLE", platform=platform) from None
-            verdict, nickname = await self.verify(platform, state)
+            try:
+                verdict, nickname = await self.verify(platform, state, preserve_poll_failures=True)
+            except (Limited, PollTemporary, VerificationStopped) as exc:
+                if not await self.store.record_check(record, "UNKNOWN"):
+                    raise SessionBlocked("STALE", platform=platform) from None
+                if isinstance(exc, Limited):
+                    raise SessionBlocked(
+                        "LIMITED", platform=platform, retry_after=exc.delay
+                    ) from None
+                if isinstance(exc, VerificationStopped):
+                    raise SessionBlocked("VERIFY", platform=platform) from None
+                raise SessionBlocked("UNKNOWN", platform=platform, diagnostic=exc.reason) from None
             if not await self.store.record_check(
                 record,
                 "VALID"

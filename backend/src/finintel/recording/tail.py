@@ -79,7 +79,7 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
         ):
             raise ValueError("首段恢复与已有录像冲突")
         video = Video(**recovery["video"])
-        if video.end_ms != info["recovered_video_end_ms"] or video.start_ms != 0:
+        if video.end_ms != info["recovered_video_end_ms"] or video.start_ms != info["start_ms"]:
             raise ValueError("首段恢复边界不符")
         videos = (video,)
     if supplement:

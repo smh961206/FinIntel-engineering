@@ -700,3 +700,48 @@ def test_douyin_redirect_review_preserves_budget_and_rejects_stale_run() -> None
     run.run_no = 4
     run.process_info = {**base, "reconnect_attempt": 3}
     assert automatic_retry(run, "fixture", now, reviewed_douyin=run.id) is None
+
+
+def test_poll_temporary_failure_keeps_unknown_and_passes_fixed_diagnostic() -> None:
+    from unittest.mock import patch
+
+    from finintel.auth.poll_errors import PollTemporary
+
+    async def check() -> None:
+        poller = LivePoll(Mock(), Mock(), Mock(), "douyin")
+        sessions = Mock()
+        sessions.acquire = AsyncMock()
+        poller.sessions = sessions
+        account = Mock(spec=PlatformAccount)
+        account.id = uuid4()
+        with (
+            patch.object(poller, "current", AsyncMock()),
+            patch.object(poller, "observe", AsyncMock(side_effect=PollTemporary("SERVER_ERROR"))),
+            patch.object(poller, "save", AsyncMock(return_value=None)) as save,
+        ):
+            await poller.poll(account)
+            assert save.await_args
+            assert save.await_args.args[1].status == "UNKNOWN"
+            assert save.await_args.args[2] == "ERROR"
+            assert save.await_args.kwargs["diagnostic"] == "SERVER_ERROR"
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    "diagnostic", ["NAV_TIMEOUT", "SERVER_ERROR", "NETWORK_INTERRUPTED", "NO_RESPONSE"]
+)
+def test_temporary_probe_scope(diagnostic: str) -> None:
+    from finintel.collection.live_poll import transient_probe
+
+    assert transient_probe("douyin", diagnostic)
+    assert not transient_probe("bilibili", diagnostic)
+    for denied in (
+        "AUTH_BLOCKED",
+        "READ_INVALID",
+        "TARGET_MISMATCH",
+        "STATUS_UNKNOWN",
+        "VERIFY",
+        None,
+    ):
+        assert not transient_probe("douyin", denied)

@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import subprocess
 from dataclasses import asdict
 from pathlib import Path
 from uuid import UUID
@@ -24,7 +25,7 @@ from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
 from .lease import LeaseConflict, Ticket, register_capture
-from .rolling import sealed_digest, spool_gaps
+from .rolling import StoragePressure, sealed_digest, spool_gaps
 from .supervisor import _claim
 from .tail import Tail, verify_tail
 
@@ -174,7 +175,15 @@ async def reconcile_page(
                 terminal = await asyncio.to_thread(verify_prefix, root, run)
                 tail = await asyncio.to_thread(verify_tail, root, run)
                 await _finish(database, creator, run, terminal, tail)
-        except (LeaseConflict, OSError, ValueError, TypeError, KeyError) as exc:
+        except (
+            LeaseConflict,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            StoragePressure,
+            subprocess.SubprocessError,
+        ) as exc:
             logger.warning("录制待对账 run=%s error=%s", run.id, type(exc).__name__)
     return page[-1][0].id if len(page) == limit else None
 
@@ -199,6 +208,19 @@ async def recover_real_prefix(
     if not lock.is_file() or lock.is_symlink() or lock.stat().st_size != 32:
         raise LeaseConflict("缺少原录制锁")
     with _claim(root, creator_id) as (_, lock_id):
+        async with database.session() as db:
+            lease = await db.scalar(
+                select(RecordingLease).where(RecordingLease.creator_id == creator_id)
+            )
+            now = await db.scalar(select(func.clock_timestamp()))
+            if (
+                not lease
+                or not now
+                or lease.expires_at > now
+                or lease.owner_id != str(run_id)
+                or lease.fence != snapshot.fence
+            ):
+                raise LeaseConflict("录制租约未释放或代次已更新")
         if (
             snapshot.process_info.get("synthetic") is not False
             or snapshot.process_info.get("continuous") is not True
@@ -220,6 +242,7 @@ async def recover_real_prefix(
             raise LeaseConflict("非异常结束的录制")
         await asyncio.to_thread(verify_prefix, root, snapshot)
         tail = await asyncio.to_thread(verify_tail, root, snapshot)
+        spool_evidence: dict[str, object] | None = None
         if reviewed_spool is not None:
             from .spool_recovery import recover_spool
 
@@ -227,6 +250,39 @@ async def recover_real_prefix(
                 raise LeaseConflict("不是待核验的首段中断")
             video = await asyncio.to_thread(recover_spool, root, snapshot, reviewed_spool)
             tail = Tail((video,), [], {})
+            spool_evidence = {"sha256": reviewed_spool, "video": asdict(video)}
+        elif (
+            not tail.videos
+            and not tail.final
+            and (
+                expired
+                or snapshot.process_info.get("stop_reason") == "STORAGE"
+                or snapshot.process_info.get("recoverable_failure")
+                in ("RecorderProcessFailed", "SpoolTimelineError")
+            )
+        ):
+            from .spool_recovery import recover_published_spool
+
+            restored = await asyncio.to_thread(recover_published_spool, root, snapshot)
+            if restored:
+                video, digest = restored
+                # 续录首段也须登记上一运行的真实缺口。
+                from .session import Session
+
+                session = Session(
+                    snapshot.session_id,
+                    snapshot.started_at,
+                    run_no=snapshot.run_no,
+                    recorder="STARTING",
+                    last_end_ms=snapshot.process_info.get("previous_end_ms"),
+                    gap_reason=snapshot.process_info.get("gap_reason"),
+                    gap_precision=snapshot.process_info.get("gap_precision"),
+                )
+                _, gap = session.media(
+                    snapshot.run_no, video.start_ms, video.end_ms, precision="PTS"
+                )
+                tail = Tail((video,), [asdict(gap)] if gap else [], {})
+                spool_evidence = {"sha256": digest, "video": asdict(video), "automatic": True}
         if not expired and (not tail.videos or tail.final):
             raise LeaseConflict("缺少已核验滚动录像前缀")
         async with database.session() as db, db.begin():
@@ -274,17 +330,15 @@ async def recover_real_prefix(
             ticket = Ticket(creator_id, session_id, run_id, run.run_no, run.fence, True)
             if tail.videos:
                 await register_capture(
-                    db, ticket, tail.videos, tail.gaps, now, from_spool=reviewed_spool is not None
+                    db, ticket, tail.videos, tail.gaps, now, from_spool=spool_evidence is not None
                 )
             info = dict(run.process_info)
-            if reviewed_spool is not None:
-                if (
-                    current.state != "ACTIVE"
-                    or current.platform_state != "LIVE"
-                    or current.ended_at
-                ):
-                    raise LeaseConflict("仅允许复核本场直播中断")
-                info["ts_recovery"] = {"sha256": reviewed_spool, "video": asdict(tail.videos[0])}
+            if reviewed_spool is not None and (
+                current.state != "ACTIVE" or current.platform_state != "LIVE" or current.ended_at
+            ):
+                raise LeaseConflict("仅允许复核本场直播中断")
+            if spool_evidence:
+                info["ts_recovery"] = spool_evidence
             if expired:
                 run.ended_at = now
                 run.state = (
@@ -292,6 +346,8 @@ async def recover_real_prefix(
                 )
                 info["orphaned_at"] = lease.heartbeat_at.isoformat()
                 info.setdefault("stop_reason", "FAILURE")
+                if run.run_no == 1 and info.get("auto_identity"):
+                    info.setdefault("reconnect_attempt", 0)
                 if tail.final:
                     info.pop("pending_final_sha256", None)
                     info.pop("sealed_videos", None)
@@ -342,7 +398,15 @@ async def reconcile_expired(database: Database, root: Path) -> None:
     for session_id, run_id in candidates:
         try:
             await recover_real_prefix(database, root, session_id, run_id, expired=True)
-        except (LeaseConflict, OSError, ValueError, TypeError, KeyError) as exc:
+        except (
+            LeaseConflict,
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            StoragePressure,
+            subprocess.SubprocessError,
+        ) as exc:
             logger.warning("常态录制待对账 run=%s error=%s", run_id, type(exc).__name__)
 
 

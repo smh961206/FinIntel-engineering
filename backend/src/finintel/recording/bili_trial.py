@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import subprocess
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -33,7 +34,7 @@ from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .reconcile import recover_real_prefix
 from .retry import AutoRetry
-from .rolling import RollingPolicy, SpoolTimelineError
+from .rolling import RollingPolicy, SpoolTimelineError, StoragePressure
 from .session import Session
 from .supervisor import (
     FeedGuard,
@@ -476,7 +477,11 @@ class BiliTrial:
                     gap_precision="WALL_CLOCK_ESTIMATE",
                 )
             if continuous:
-                policy = RollingPolicy(reserve_bytes=5 * 1024**3, max_spool_bytes=8 * 1024**3)
+                policy = RollingPolicy(
+                    reserve_bytes=5 * 1024**3,
+                    max_spool_bytes=8 * 1024**3,
+                    max_output_bytes=16 * 1024**3,
+                )
             async with asyncio.timeout(None if continuous else 55):
                 result = await RecorderSupervisor(self.root, store, rolling=policy).capture(
                     session,
@@ -504,7 +509,15 @@ class BiliTrial:
                     await recover_real_prefix(
                         self.db, self.root, session_id, attempted_ticket.run_id
                     )
-                except (LeaseConflict, OSError, ValueError, TypeError, KeyError) as recovery_error:
+                except (
+                    LeaseConflict,
+                    OSError,
+                    ValueError,
+                    TypeError,
+                    KeyError,
+                    StoragePressure,
+                    subprocess.SubprocessError,
+                ) as recovery_error:
                     log.warning("录制前缀待复核 %s", type(recovery_error).__name__)
                 else:
                     if (

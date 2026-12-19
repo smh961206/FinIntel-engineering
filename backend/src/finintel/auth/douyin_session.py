@@ -18,7 +18,7 @@ from finintel.auth.egress import allowed, avatar_url
 from finintel.auth.gateway import Request, exchange
 from finintel.auth.handoff import BusinessVerification, ManualSession, Rejected
 from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, douyin_guard
-from finintel.auth.poll_errors import EnterUnavailable, Limited, VerificationStopped
+from finintel.auth.poll_errors import EnterUnavailable, Limited, PollTemporary, VerificationStopped
 from finintel.auth.scan_network import browser_proxy
 
 type Document = dict[str, object]
@@ -331,8 +331,10 @@ class DouyinSession:
             except BrowserTimeout:
                 if enter and allow_home and not results and not rejected and not observer.invalid:
                     raise EnterUnavailable("ENTER_NAV_TIMEOUT") from None
+                if not enter and not results and not observer.invalid:
+                    raise PollTemporary("NAV_TIMEOUT") from None
                 raise
-            except Error:
+            except Error as exc:
                 # Chromium 对空正文的错误页可能在收到响应头后中止导航。
                 if (
                     results
@@ -342,6 +344,22 @@ class DouyinSession:
                     raise Unauthorized from None
                 if results and results[-1].status == 429:
                     raise Limited(results[-1].headers.get("retry-after")) from None
+                if (
+                    not enter
+                    and not results
+                    and not observer.invalid
+                    and any(
+                        code in str(exc)
+                        for code in (
+                            "net::ERR_CONNECTION_RESET",
+                            "net::ERR_CONNECTION_CLOSED",
+                            "net::ERR_CONNECTION_TIMED_OUT",
+                            "net::ERR_NETWORK_CHANGED",
+                            "net::ERR_TIMED_OUT",
+                        )
+                    )
+                ):
+                    raise PollTemporary("NETWORK_INTERRUPTED") from None
                 raise
             if first and first.status == 429:
                 raise Limited(first.headers.get("retry-after"))
@@ -380,6 +398,13 @@ class DouyinSession:
                         continue
                     if current.status == 401:
                         raise Unauthorized
+                    if (
+                        not enter
+                        and not blocked
+                        and not resumed
+                        and current.status in (502, 503, 504)
+                    ):
+                        raise PollTemporary("SERVER_ERROR")
                     if (
                         enter
                         and not blocked
@@ -434,6 +459,8 @@ class DouyinSession:
                 if rejected or not allow_home:
                     raise EnterUnavailable("ENTER_MISMATCH")
                 raise EnterUnavailable("ENTER_NO_RESPONSE" if sent else "ENTER_NOT_SENT")
+            if not observer.invalid and not results:
+                raise PollTemporary("NO_RESPONSE")
             raise OSError("抖音未返回预期的业务响应")
         return None
 

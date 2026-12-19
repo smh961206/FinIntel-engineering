@@ -22,6 +22,16 @@ class Limited(OSError):
                 pass
 
 
+class PollTemporary(OSError):
+    """已识别的临时网络/服务故障，禁止携带响应正文或地址。"""
+
+    def __init__(self, reason: str):
+        if reason not in ("NAV_TIMEOUT", "SERVER_ERROR", "NETWORK_INTERRUPTED", "NO_RESPONSE"):
+            raise ValueError("临时故障分类无效")
+        self.reason = reason
+        super().__init__(reason)
+
+
 class EnterUnavailable(OSError):
     """仅用于已绑定的抖音直播页，异常消息不包含平台数据。"""
 

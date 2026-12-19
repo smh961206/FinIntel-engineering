@@ -29,10 +29,13 @@ class RollingPolicy:
     max_spool_bytes: int = 128 * 1024**2
     readrate: int = 0
     feed_parts: int = 40
+    max_output_bytes: int | None = None
 
     def __post_init__(self) -> None:
         if type(self.feed_parts) is not int or not 1 <= self.feed_parts <= 3600:
             raise ValueError("合成流分块数必须在 1 到 3600 之间")
+        if self.max_output_bytes is not None and self.max_output_bytes < self.max_spool_bytes:
+            raise ValueError("总输出上限小于 TS 上限")
         if self.reserve_bytes < 0 or self.max_spool_bytes <= 0 or not 0 <= self.readrate <= 100:
             raise ValueError("磁盘保护或合成回放参数无效")
 
@@ -49,7 +52,17 @@ class RollingPolicy:
 
     def check(self, folder: Path) -> None:
         used = sum(p.stat().st_size for p in folder.glob("spool-*.ts"))
-        if used > self.max_spool_bytes or shutil.disk_usage(folder).free < self.reserve_bytes:
+        # 生产双输出，MKV 与 TS 同时占用空间。只计本运行的普通文件。
+        total = used
+        if self.max_output_bytes is not None:
+            total = sum(
+                p.stat().st_size for p in folder.iterdir() if p.is_file() and not p.is_symlink()
+            )
+        if (
+            used > self.max_spool_bytes
+            or (self.max_output_bytes is not None and total > self.max_output_bytes)
+            or shutil.disk_usage(folder).free < self.reserve_bytes
+        ):
             raise StoragePressure("录制磁盘保护已触发")
 
 

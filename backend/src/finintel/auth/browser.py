@@ -34,7 +34,7 @@ from finintel.auth.handoff import ManualSession, Rejected
 from finintel.auth.nickname import VerifiedNickname, mask_nickname
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, Verdict
-from finintel.auth.poll_errors import Limited
+from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStopped
 from finintel.auth.scan_network import browser_proxy
 from finintel.auth.scan_sessions import ScanOutput, ScanSessions
 from finintel.auth.verification_followup import (
@@ -483,6 +483,8 @@ class BrowserAdapter:
         except SessionBlocked as exc:
             if str(exc) == "EXPIRED" and exc.platform == platform:
                 return Verdict.EXPIRED
+            raise
+        except (Limited, PollTemporary, VerificationStopped):
             raise
         except OSError:
             return Verdict.UNKNOWN

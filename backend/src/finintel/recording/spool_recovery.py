@@ -1,9 +1,10 @@
-"""ADR-092 仅人工复核首段中断。原 MKV 和未关闭 TS 均不作为恢复输入。"""
+"""从核验的已关闭 TS 恢复首段。原 MKV 和未关闭 TS 均不作为恢复输入。"""
 
 import csv as csv_reader
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 from decimal import Decimal
 from itertools import pairwise
@@ -14,8 +15,8 @@ from finintel.db.models import RecordingRun
 
 from .lease import TS_VIDEO, Video
 from .packet_edges import aligned, edges
-from .rolling import sealed_digest
-from .supervisor import _sealed
+from .rolling import StoragePressure, sealed_digest, spool_bounds
+from .supervisor import Segment, _sealed
 
 
 def _probe(path: Path) -> tuple[Decimal, dict[str, list[Decimal]]]:
@@ -83,7 +84,95 @@ def recover_spool(root: Path, run: RecordingRun, approved: str) -> Video:
     ends = edges(pieces[-1].path)["video"]
     if abs(ends.last + ends.duration - 1400 - pieces[-1].end_ms) > 5:
         raise ValueError("末片终点不符")
+    return _remux(folder, pieces, 0)
+
+
+def recover_published_spool(root: Path, run: RecordingRun) -> tuple[Video, str] | None:
+    """调用方已核验滚动清单及原录制锁。只采用数据库已公布摘要的连续前缀。"""
+    from .live_hls import published_tail
+
+    info = run.process_info
+    offset = info.get("start_ms")
+    if (
+        type(offset) is not int
+        or offset < 0
+        or info.get("manual_stop")
+        or info.get("synthetic") is not False
+        or info.get("continuous") is not True
+        or not info.get("auto_identity")
+        or info.get("sealed_videos")
+        or info.get("pending_final_sha256")
+        or info.get("stop_reason") not in (None, "FAILURE", "STORAGE")
+        or info.get("recoverable_failure")
+        not in (None, "RecorderProcessFailed", "SpoolTimelineError")
+    ):
+        return None
+    folder = root / run.id.hex
+    csv = folder / "spool.csv"
+    if folder.is_symlink() or csv.is_symlink() or not csv.is_file() or csv.stat().st_size > 4096:
+        return None
+    batches = info.get("audio_batches", 0)
+    end = info.get("last_end_ms", offset)
+    if type(batches) is not int or not 0 <= batches <= 3 or type(end) is not int:
+        return None
+    known: list[tuple[int, int, int, str]] = []
+    if batches:
+        data = json.loads((folder / f"rolling-{batches:06d}.json").read_bytes())
+        known.extend(
+            (*part[1:], digest)
+            for part, digest in zip(data["segments"], data["spool_sha256"], strict=True)
+        )
+    tail = published_tail(info.get("hls_tail", []), end, offset)
+    if tail is None:
+        raise ValueError("已公布尾片元数据无效")
+    known.extend(tail)
+    if not known or len(known) > 16:
+        return None
+    rows = list(csv_reader.reader(csv.read_text().splitlines()))
+    pieces: list[Segment] = []
+    evidence = hashlib.sha256()
+    for i, (left, right, size, digest) in enumerate(known):
+        path = folder / f"spool-{i:06d}.ts"
+        if i >= len(rows) or rows[i][0] != path.name:
+            raise ValueError("已公布 TS 与 CSV 不一致")
+        if sealed_digest(path) != digest or path.stat().st_size != size:
+            raise ValueError("已公布 TS 摘要不一致")
+        previous = pieces[-1].end_ms if pieces else offset
+        if left != previous or right - offset > 90000:
+            break
+        _, raw_start, raw_end = rows[i]
+        adjacent = (pieces[-1].path, path) if pieces else None
+        if spool_bounds(
+            raw_start,
+            raw_end,
+            offset,
+            previous if pieces else None,
+            allow_gap=True,
+            adjacent=adjacent,
+        ) != (left, right):
+            raise ValueError("已公布 TS 边界不一致")
+        if pieces and not aligned(
+            pieces[-1].path, path, round(Decimal(raw_start) * 1000), previous - offset
+        ):
+            break
+        # 完整双轨，末帧 PTS 需与 CSV 末端相符。
+        edge = edges(path)["video"]
+        if abs(edge.last + edge.duration - 1400 - (right - offset)) > 5:
+            break
+        evidence.update(bytes.fromhex(digest))
+        evidence.update(f"{left}:{right}:{size}\n".encode())
+        pieces.append(Segment(path, left, right))
+    if not pieces:
+        return None
+    return _remux(folder, tuple(pieces), offset), evidence.hexdigest()
+
+
+def _remux(folder: Path, pieces: tuple[Segment, ...], offset: int) -> Video:
     target = folder / TS_VIDEO
+    # 恢复写入也必须保留业务盘安全余量，原录像与未验证尾片均保留。
+    size = sum(piece.path.stat().st_size for piece in pieces)
+    if shutil.disk_usage(folder).free < 5 * 1024**3 + 2 * size:
+        raise StoragePressure("恢复录像空间不足")
     origin = Decimal("1.4")
     expected: dict[str, list[Decimal]] = {"video": [], "audio": []}
     with TemporaryDirectory(dir=folder) as tmp:
@@ -114,8 +203,8 @@ def recover_spool(root: Path, run: RecordingRun, approved: str) -> Video:
             "file",
         ]
         tracks = ["-map", "0:v:0", "-map", "0:a:0"]
-        if target.exists() or target.is_symlink():
-            raise ValueError("恢复文件已存在，禁止覆盖")
+        if target.is_symlink():
+            raise ValueError("恢复文件路径异常")
         subprocess.run(
             [
                 *base,
@@ -135,6 +224,8 @@ def recover_spool(root: Path, run: RecordingRun, approved: str) -> Video:
                 str(starts[0] - origin),
                 "-avoid_negative_ts",
                 "disabled",
+                "-fflags",
+                "+bitexact",
                 str(out),
             ],
             check=True,
@@ -163,6 +254,16 @@ def recover_spool(root: Path, run: RecordingRun, approved: str) -> Video:
             timeout=90,
             stderr=subprocess.DEVNULL,
         )
-        video = Video(TS_VIDEO, sealed_digest(out), out.stat().st_size, 0, pieces[-1].end_ms)
-        os.link(out, target)
+        video = Video(TS_VIDEO, sealed_digest(out), out.stat().st_size, offset, pieces[-1].end_ms)
+        # DB 事务失败后可重复核验，绝不覆盖原有目标。
+        if target.exists():
+            if sealed_digest(target) != video.digest or target.stat().st_size != video.size:
+                raise ValueError("既有恢复文件与核验结果不同")
+        else:
+            os.link(out, target)
+            directory = os.open(folder, os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     return video

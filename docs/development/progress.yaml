@@ -3862,6 +3862,11 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    reliability_094:
+      status: in_progress
+      scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。
+      checks: 最终后端非集成 635 项、mypy 20 文件、Ruff 及结构校验通过。真实历史副本 6 个已公布 TS 重封装 36213 毫秒，重复执行摘要一致。临时 PG17 定向 4 项通过，含首次分片恢复和过期接管、原两项超时用例；隔离跨容器录制恢复退出 0。限容盘测试打印 PASS 后因正式健康超时而中止，最终完整 PG17 回归因主机资源竞争停止，待低负载复跑。
+      next: 空闲及核心服务健康时切换采集器，确认抖音授权及自然轮询恢复，下一场复验自动首段续录及计时。宿主机硬配额待独立环境验收。
     recording_acceptance:
       status: in_progress
       evidence: docs/development/M1-02/acceptance.md
