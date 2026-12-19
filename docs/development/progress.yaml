@@ -2452,6 +2452,38 @@ tasks:
         无数据库或后端迁移。恢复本次修改前的前端时，将 data/releases/pip-keepalive-a55de36/previous-index.html
         原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件；其余带哈希旧资源保留。
         回退源码提交 a55de36 即可恢复原卸载逻辑，Web 容器无需重启。
+    live_playback_edge_follow:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户要求直播中进度条拉到最右即进入直播。进度条拖动期间单独锁定已到达最右端的意图；
+        即使松手前直播窗口 end 继续增长，也按最新直播边缘进入跟随，而不是落到增长前的近实时回放位置。
+        未拖到最右的普通回看、缺口停止、End 键与返回直播按钮行为保持不变。
+      evidence:
+        - apps/web/src/pages/live/PlaybackRail.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - docs/design/ui-ux.md
+        - data/releases/live-edge-c698692/published-dist
+        - data/releases/live-edge-c698692/inspect-before.txt
+        - data/releases/live-edge-c698692/inspect-after.txt
+      checks: >-
+        提交 c698692。新增用例先回到 42000ms 回看，再按下进度条拖到 80000ms；松手前将直播窗口增长至
+        85000ms，确认松手后显示直播中、隐藏返回直播按钮且位置为 85000ms。定向 Vitest 71 项中的新用例
+        通过，Web 全量 Vitest 19 文件 271 项通过；pnpm typecheck、lint、format:check、api:check、build 均退出 0，
+        离线 Chrome Web 优化回归通过，仅保留既有大包提示。
+      deployment: >-
+        发布目录 data/releases/live-edge-c698692。仅同步带哈希静态资源并原子替换 index.html，未重建或
+        重启任何容器。本机 127.0.0.1:8080 与局域网 192.168.3.14:8080 入口均为最终 index.html
+        （SHA-256 c0514cc2ecde8be64442a9f74f72f5ae8a85906e141c79a3b602f8202a1b6ea0），29 个新资源和
+        135 个保留的上一版资源逐字节校验通过。七个常驻容器 ID、启动时间、重启次数和健康状态保持一致，
+        API health 返回 ok。
+      limits: >-
+        本次仅改静态 Web 前端，无 API、数据库、采集器或媒体变更。窗口增长竞争使用组件内真实指针事件
+        顺序模拟，未等待真实直播在手动拖动瞬间恰好跨越一次轮询刷新；普通浏览器拖动仍由现有离线 Chrome
+        回归覆盖页面布局和交互。
+      rollback: >-
+        无数据库或后端迁移。恢复本次修改前的前端时，将 data/releases/live-edge-c698692/previous-index.html
+        原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件；其余带哈希旧资源保留。
+        回退源码提交 c698692 即可恢复原进度条松手逻辑，Web 容器无需重启。
   M0-06:
     status: passed
     evidence:
