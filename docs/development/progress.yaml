@@ -2748,6 +2748,14 @@ tasks:
       rollback: >-
         备份为 monitor-cursors-before.jsonl，但归档账号游标不应恢复为当前监控；回退代码保留已清理数据。
         数据迁移只删除已停止轮询的瞬时状态，降级不重建。
+      residue_scan: >-
+        随后扫描正式库所有已归档/停用对象：停用账号的任何 monitor_cursor、活动直播、未结束录制、
+        有效录制租约、未结束授权会话、绑定停用博主的活动定时任务、待执行任务、未释放媒体 hold、
+        未发布 Outbox、活动工作流及凭证撤销不一致均为 0。仅发现 Collector 仍保留两个已完成的一次性
+        人工复核环境变量 AUTO_RECORD_REVIEW_DOUYIN_RUN 与 AUTO_RECORD_REVIEW_DOUYIN_AUTH_RUN。
+        以空值覆盖后只重建 Collector，运行环境确认二者均为 absent；同时将旧 Collector 快照仅同步到
+        m102_0002 版本常量，保持其原有模块兼容。最终 API、Collector 等七个容器均健康，API schema
+        ok:m102_0002；未移动、删除或改写任何历史业务记录或原始媒体。
     creator_account_padding:
       status: mock_only
       scope: 2026-12-19 修正博主管理平台账号行左右 12px 内边距，表头及未绑定行同步对齐。
