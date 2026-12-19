@@ -46,11 +46,16 @@ def direct_capture(scope: UUID, env: Mapping[str, str]) -> bool:
     return True
 
 
-def _flv_path(path: str, platform: Platform) -> bool:
-    if re.fullmatch(r"/[a-zA-Z0-9/_-]+[.]flv", path):
+def _flv_path(path: str, platform: Platform, *, trusted_cdn: bool = False) -> bool:
+    strict = re.fullmatch(r"/[a-zA-Z0-9/_-]+[.]flv", path)
+    if platform == "bilibili" and strict:
         return True
-    # 仅允许段内的点及非保留字符。禁止路径穿越或任何二次解码。
-    if platform != "bilibili" or not path.startswith("/") or not path.lower().endswith(".flv"):
+    if platform == "douyin" and not trusted_cdn:
+        return strict is not None
+    # 受信 B 站及常态抖音 CDN 跳转仅允许段内点与非保留字符。禁止路径穿越或二次解码。
+    if not path.startswith("/") or not path.lower().endswith(".flv"):
+        return False
+    if platform == "douyin" and not path.endswith(".flv"):
         return False
     return all(
         re.fullmatch(r"[A-Za-z0-9_~-]+(?:[.][A-Za-z0-9_~-]+)*", segment)
@@ -115,7 +120,7 @@ def media_host(url: str, platform: Platform = "bilibili", *, trusted_cdn: bool =
         if platform == "douyin":
             raise DouyinHostRejected(_authority_reason(parts.netloc, platform, False))
         raise ValueError("仅允许官方 FLV")
-    if not _flv_path(parts.path, platform) or not parts.query:
+    if not _flv_path(parts.path, platform, trusted_cdn=trusted_cdn) or not parts.query:
         raise ValueError("仅允许官方 FLV")
     return parts.netloc
 
@@ -213,7 +218,7 @@ def _redirect(
         target = f"https://{authority}{parts.path}?{parts.query}"
     if not parts.query:
         raise RedirectRejected("QUERY")
-    if not _flv_path(parts.path, platform):
+    if not _flv_path(parts.path, platform, trusted_cdn=trusted_cdn):
         raise RedirectRejected(_path_reason(parts.path))
     if len(target) > 8192:
         raise RedirectRejected("LENGTH")

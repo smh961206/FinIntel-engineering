@@ -292,6 +292,28 @@ def test_douyin_redirect_refuses_invalid_targets(location: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "path",
+    ["/live.1/a.flv", "/live/a~1.flv", "/live.1/a~1.flv"],
+)
+def test_douyin_trusted_redirect_accepts_unreserved_path_characters(path: str) -> None:
+    secret = "secret-signature"
+    reply = h11.Response(
+        status_code=302,
+        headers=[(b"location", f"{path}?token={secret}".encode())],
+    )
+    url = _redirect(
+        reply,
+        "pull-flv-x.douyincdn.com",
+        "douyin",
+        trusted_cdn=True,
+    )
+    assert url == f"https://pull-flv-x.douyincdn.com{path}?token={secret}"
+    assert media_host(url, "douyin", trusted_cdn=True) == "pull-flv-x.douyincdn.com"
+    with pytest.raises(ValueError, match="官方 FLV"):
+        media_host(url, "douyin")
+
+
+@pytest.mark.parametrize(
     ("path", "reason"),
     [
         ("/live.1/a.flv", "PATH_DOT_INSIDE"),
@@ -313,10 +335,37 @@ def test_douyin_redirect_path_reason_is_specific_and_redacted(path: str, reason:
             reply,
             "pull-flv-x.douyincdn.com",
             "douyin",
-            trusted_cdn=True,
         )
     assert str(rejected.value) == reason
     assert secret not in str(rejected.value)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/live/../a.flv",
+        "/live/%2e%2e/a.flv",
+        "/live./a.flv",
+        "/live//a.flv",
+        "/live/.hidden.flv",
+        "/live/a..b.flv",
+        "/live/a$b.flv",
+        "/live/a.FLV",
+    ],
+)
+def test_douyin_trusted_redirect_still_rejects_unsafe_paths(path: str) -> None:
+    reply = h11.Response(
+        status_code=302,
+        headers=[(b"location", f"{path}?token=secret".encode())],
+    )
+    with pytest.raises(RedirectRejected) as rejected:
+        _redirect(
+            reply,
+            "pull-flv-x.douyincdn.com",
+            "douyin",
+            trusted_cdn=True,
+        )
+    assert "secret" not in str(rejected.value)
 
 
 def test_douyin_skips_expired_and_rejected_candidates() -> None:
