@@ -3154,7 +3154,7 @@ export interface components {
             platform: "bilibili" | "douyin";
             /** @enum {string} */
             state: "LIVE" | "OFFLINE" | "UNKNOWN";
-            reason: ("PENDING" | "STALE" | "AUTH" | "BINDING" | "LIMITED" | "VERIFY" | "ERROR" | "PAUSED") | null;
+            reason: ("PENDING" | "STALE" | "AUTH" | "AUTH_CHECKING" | "BINDING" | "LIMITED" | "VERIFY" | "ERROR" | "PAUSED") | null;
             checked_at: string | null;
             last_success_at: string | null;
             next_poll_at: string | null;

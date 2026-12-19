@@ -1452,6 +1452,18 @@ it("状态未知时右上角角标只显示极简原因，不显示独立提示�
             last_success_at: "2026-12-17T00:00:00Z",
             next_poll_at: "2026-12-17T00:05:00Z",
           },
+          {
+            account_id: "checking-account",
+            creator_id: "creator-checking",
+            name: "复核博主",
+            platform_nickname: "复核账号",
+            platform: "douyin",
+            state: "UNKNOWN",
+            reason: "AUTH_CHECKING",
+            checked_at: "2026-12-19T08:36:26Z",
+            last_success_at: "2026-12-19T08:35:24Z",
+            next_poll_at: "2026-12-19T08:37:26Z",
+          },
         ],
       }),
     ),
@@ -1462,6 +1474,10 @@ it("状态未知时右上角角标只显示极简原因，不显示独立提示�
   expect(screen.getByTestId("monitor-status-binding-account")).toHaveTextContent("待核验");
   expect(screen.getByTestId("monitor-status-paused-account")).toHaveTextContent("检测暂停");
   expect(screen.getByTestId("monitor-status-paused-account")).not.toHaveTextContent("状态未知");
+  expect(screen.getByTestId("monitor-status-checking-account")).toHaveTextContent("授权复核中");
+  expect(screen.getByTestId("monitor-status-checking-account")).not.toHaveTextContent(
+    /检测失败|结果过期/,
+  );
   expect(screen.queryByTestId(/^monitor-details-/)).toBeNull();
   expect(screen.queryByText(/最近成功检测|检查连接|重新开启|检查监控设置|后重试/)).toBeNull();
   expect(screen.queryByRole("button", { name: "处理授权" })).toBeNull();
