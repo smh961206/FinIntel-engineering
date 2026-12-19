@@ -20,6 +20,7 @@ from finintel.collection.live_sessions import notify_session, observe_session
 from finintel.collection.rooms import Observation
 from finintel.db.models import (
     Creator,
+    DomainEvent,
     LiveSession,
     MediaSegment,
     MonitorCursor,
@@ -603,6 +604,24 @@ async def verify(
                         else:
                             await recorder(account, lease, session_id)
                         await recorder(account, lease, session_id)
+                        if not fault and not process_failure and not restart:
+                            async with database.session() as db:
+                                events = (
+                                    await db.scalars(
+                                        select(DomainEvent)
+                                        .where(
+                                            DomainEvent.topic == "live.recording.updated",
+                                            DomainEvent.object_id == session_id,
+                                        )
+                                        .order_by(DomainEvent.event_id)
+                                    )
+                                ).all()
+                            # 页面先收到建场事件后，真正开始录制必须立即收到更新；
+                            # 否则新场详情会停留在“启动中”直到下一次手工刷新或轮询。
+                            assert [event.payload["recording_state"] for event in events] == [
+                                "RECORDING",
+                                "STOPPED",
+                            ]
                         if fault in ("cdn", "backup", "douyin_redirect_next"):
                             expected_attempts = 3 if fault == "backup" else 2
                             assert read.await_count == 1

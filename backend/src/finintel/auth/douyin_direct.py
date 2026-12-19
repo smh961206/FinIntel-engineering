@@ -20,7 +20,7 @@ from finintel.auth.gateway import (
     Request,
 )
 from finintel.auth.gateway import exchange as gateway_exchange
-from finintel.auth.poll_errors import Limited, PollTemporary
+from finintel.auth.poll_errors import Limited, temporary_http_error
 
 type Document = dict[str, object]
 type Signer = Callable[[str, str], str]
@@ -178,8 +178,8 @@ class DouyinDirect:
             raise DirectFallback("status") from None
         if status == 429:
             raise Limited(reply.get("retry-after"))
-        if status in (408, 500, 502, 503, 504):
-            raise PollTemporary("NETWORK_INTERRUPTED" if status == 408 else "SERVER_ERROR")
+        if temporary := temporary_http_error(status):
+            raise temporary
         if reply.get(DIRECT_CHALLENGE_HEADER) == "1":
             raise DirectFallback("challenge")
         if status in (401, 403):

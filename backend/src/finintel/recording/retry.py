@@ -8,7 +8,7 @@ from uuid import UUID
 
 from finintel.auth.bili_media import MAX_RECONNECTS
 from finintel.auth.platform_sessions import SessionLease
-from finintel.auth.poll_errors import ENTER_RECOVERABLE
+from finintel.auth.poll_errors import ENTER_RECOVERABLE, POLL_TEMPORARY_REASONS
 from finintel.db.models import LiveSession, PlatformAccount, RecordingRun
 
 _TRANSIENT_REFLOW = frozenset(
@@ -287,10 +287,18 @@ def automatic_retry(
         ):
             return None
         return AutoRetry(run.id, None, 1, run.ended_at, run.ended_at, reviewed_douyin=run.id)
+    poll_temporary = (
+        info.get("retry_policy") == "bili_incident_v1"
+        and info.get("media_failure") == "NETWORK"
+        and info.get("media_failure_detail") in POLL_TEMPORARY_REASONS
+    )
     if (
         not enter
         and not reflow
-        and (info.get("media_requested") is not True or "douyin_enter_failure" in info)
+        and (
+            (info.get("media_requested") is not True and not poll_temporary)
+            or "douyin_enter_failure" in info
+        )
     ):
         return None
     if reviewed_redirect is not None:

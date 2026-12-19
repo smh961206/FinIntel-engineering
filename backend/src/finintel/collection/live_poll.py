@@ -15,6 +15,7 @@ from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
 from finintel.auth.poll_errors import (
     ENTER_RECOVERABLE,
+    POLL_TEMPORARY_REASONS,
     EnterUnavailable,
     Limited,
     PollTemporary,
@@ -44,8 +45,7 @@ from finintel.recording.douyin import douyin_flvs
 from finintel.recording.preflight import PreflightBlocked
 from finintel.recording.retry import automatic_retry
 
-PERIOD = 30
-DOUYIN_PERIOD = 5.0
+PERIOD = 5
 HOT_RETRY_MAX = 30.0
 
 
@@ -90,12 +90,8 @@ def hot_retry_delay(run: RecordingRun, now: datetime) -> float | None:
 
 
 def transient_probe(platform: Platform, diagnostic: str | None) -> bool:
-    return platform == "douyin" and diagnostic in (
-        "NAV_TIMEOUT",
-        "SERVER_ERROR",
-        "NETWORK_INTERRUPTED",
-        "NO_RESPONSE",
-    )
+    """两种平台共用固定临时故障分类；不把未知或权限错误当作临时故障。"""
+    return platform in ("bilibili", "douyin") and diagnostic in POLL_TEMPORARY_REASONS
 
 
 def fast_enter_failure(exc: Exception) -> tuple[str, bool]:
@@ -131,7 +127,7 @@ class LivePoll:
         self.sessions = sessions
         self.reader = reader
         self.platform = platform
-        self.period = DOUYIN_PERIOD if platform == "douyin" else float(PERIOD)
+        self.period = float(PERIOD)
         self.reservation = reservation
         self.on_live = on_live
         self.background = background

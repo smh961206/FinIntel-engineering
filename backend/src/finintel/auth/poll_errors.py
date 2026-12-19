@@ -8,6 +8,11 @@ class VerificationStopped(OSError):
     pass
 
 
+POLL_TEMPORARY_REASONS = frozenset(
+    {"NAV_TIMEOUT", "SERVER_ERROR", "NETWORK_INTERRUPTED", "NO_RESPONSE"}
+)
+
+
 class Limited(OSError):
     def __init__(self, value: str | None = None):
         super().__init__("平台限频")
@@ -26,7 +31,7 @@ class PollTemporary(OSError):
     """已识别的临时网络/服务故障，禁止携带响应正文或地址。"""
 
     def __init__(self, reason: str):
-        if reason not in ("NAV_TIMEOUT", "SERVER_ERROR", "NETWORK_INTERRUPTED", "NO_RESPONSE"):
+        if reason not in POLL_TEMPORARY_REASONS:
             raise ValueError("临时故障分类无效")
         self.reason = reason
         super().__init__(reason)
@@ -44,6 +49,15 @@ class EnterUnavailable(OSError):
             raise ValueError("未定义的直播页诊断分类")
         self.reason = reason
         super().__init__(reason)
+
+
+def temporary_http_error(status: int) -> PollTemporary | None:
+    """把两端共有的只读 HTTP 瞬时状态映射为固定分类，不传播响应内容。"""
+    if status == 408:
+        return PollTemporary("NETWORK_INTERRUPTED")
+    if status in (500, 502, 503, 504):
+        return PollTemporary("SERVER_ERROR")
+    return None
 
 
 ENTER_RETRY = frozenset(

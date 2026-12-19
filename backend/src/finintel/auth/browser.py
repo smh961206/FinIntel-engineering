@@ -12,6 +12,7 @@ from pathlib import Path
 
 from playwright.async_api import Browser, BrowserContext, Error, Response, Route, StorageState
 from playwright.async_api import Request as BrowserRequest
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from finintel.app_runtime import RuntimeContext
 from finintel.auth.avatars import Avatars
@@ -35,7 +36,12 @@ from finintel.auth.handoff import ManualSession, Rejected
 from finintel.auth.nickname import VerifiedNickname, mask_nickname
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, Verdict
-from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStopped
+from finintel.auth.poll_errors import (
+    Limited,
+    PollTemporary,
+    VerificationStopped,
+    temporary_http_error,
+)
 from finintel.auth.scan_network import browser_proxy
 from finintel.auth.scan_sessions import ScanOutput, ScanSessions
 from finintel.auth.verification_followup import (
@@ -735,7 +741,9 @@ class BrowserAdapter:
                         raise SessionBlocked("PERMISSION_DENIED", platform="bilibili")
                     if response.status in (412, 429):
                         raise Limited(response.headers.get("retry-after"))
-                    if response.status in (404, 410, 408, 500, 502, 503, 504):
+                    if temporary := temporary_http_error(response.status):
+                        raise temporary
+                    if response.status in (404, 410):
                         raise ConnectionError("播放接口暂不可用")
                     if response.status != 200:
                         raise OSError("直播状态请求失败")
@@ -745,7 +753,22 @@ class BrowserAdapter:
                     return data
                 finally:
                     await ctx.close()
-        except (Error, ValueError, TypeError):
+        except PlaywrightTimeoutError:
+            raise PollTemporary("NO_RESPONSE") from None
+        except Error as exc:
+            if any(
+                code in str(exc)
+                for code in (
+                    "net::ERR_CONNECTION_RESET",
+                    "net::ERR_CONNECTION_CLOSED",
+                    "net::ERR_CONNECTION_TIMED_OUT",
+                    "net::ERR_NETWORK_CHANGED",
+                    "net::ERR_TIMED_OUT",
+                )
+            ):
+                raise PollTemporary("NETWORK_INTERRUPTED") from None
+            raise OSError("直播状态读取失败") from None
+        except (ValueError, TypeError):
             raise OSError("直播状态读取失败") from None
 
     async def bilibili_room(self, room_id: str, state: bytes) -> Document:

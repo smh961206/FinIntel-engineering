@@ -135,6 +135,8 @@ def stop_reason(exc: Exception) -> tuple[str, bool]:
     if isinstance(exc, PreflightBlocked):
         if str(exc) == "STATUS_STALE":
             return "STATUS_STALE", True
+        if str(exc) == "NETWORK":
+            return "NETWORK", True
         if str(exc) == "OFFLINE":
             return "OFFLINE", False
         return "TARGET_CHANGED", False
@@ -436,20 +438,29 @@ class BiliTrial:
                 for url in urls:
                     yield "DOUYIN", url
                 return
-            payload = await fetch(self.read)
+            try:
+                payload = await fetch(self.read)
 
-            async def alternate() -> dict[str, object]:
-                assert self.backup
-                return await fetch(self.backup)
+                async def alternate() -> dict[str, object]:
+                    assert self.backup
+                    return await fetch(self.backup)
 
-            async for item in bili_routes(
-                payload,
-                a.external_uid,
-                room,
-                automatic=self.auto_identity is not None,
-                backup=alternate if self.backup else None,
-            ):
-                yield item
+                async for item in bili_routes(
+                    payload,
+                    a.external_uid,
+                    room,
+                    automatic=self.auto_identity is not None,
+                    backup=alternate if self.backup else None,
+                ):
+                    yield item
+            except PollTemporary as exc:
+                # 与抖音共用固定临时分类：监控恢复节奏、预检热重试和同进程换线
+                # 都只把已识别的网络/服务故障视为可重试，不扩大授权或权限边界。
+                await store.update(
+                    ticket,
+                    {"media_failure": "NETWORK", "media_failure_detail": exc.reason},
+                )
+                raise PreflightBlocked("NETWORK") from None
 
         async def discard_source() -> None:
             nonlocal writer

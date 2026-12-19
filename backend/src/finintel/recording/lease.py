@@ -611,6 +611,7 @@ class PgLeaseStore:
             lease.expires_at = now if terminal else now + self.ttl
             info = dict(info)
             videos = info.pop("videos", ())
+            previous_state = run.state
             run.process_info = {**run.process_info, **info}
             if (
                 terminal == "FAILED"
@@ -664,3 +665,27 @@ class PgLeaseStore:
                     )
             elif info.get("media_started") and not run.process_info.get("manual_stop"):
                 run.state = "RECORDING"
+                if previous_state != "RECORDING" and ticket.trial:
+                    # 页面先收到 live.started 时运行尚可能处于 STARTING；进入真实
+                    # 媒体录制时提交一次更新，不能等下一次 30 秒详情轮询或手工刷新。
+                    version = await db.get(
+                        ResourceRevision,
+                        ("live_session", str(ticket.session_id)),
+                        with_for_update=True,
+                    )
+                    if version:
+                        version.revision += 1
+                        version.updated_at = now
+                    await DomainEventWriter().append(
+                        db,
+                        topic=EventTopic.LIVE_RECORDING_UPDATED,
+                        object_id=ticket.session_id,
+                        payload={
+                            "session_id": ticket.session_id,
+                            "recording_state": run.state,
+                            "session_state": await db.scalar(
+                                select(LiveSession.state).where(LiveSession.id == ticket.session_id)
+                            ),
+                            "recorded_ms": 0,
+                        },
+                    )

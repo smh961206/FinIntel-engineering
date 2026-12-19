@@ -1191,6 +1191,7 @@ it("已停止跟踪且无待处理事项时停止轮询，封存或任务未完�
     false,
   );
   expect(liveDetailInterval({ ...session, recording_state: "RECORDING" })).toBe(5000);
+  expect(liveDetailInterval({ ...session, recording_state: "STARTING" })).toBe(5000);
 });
 
 it("整场搜索查到游标末尾，遇到已有命中仍查后页，不受引用查找五页限制", async () => {

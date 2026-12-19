@@ -12,7 +12,13 @@ import pytest
 
 from finintel.auth.bili_media import RedirectRejected, _redirect, media_host
 from finintel.auth.platform_sessions import SessionLease
-from finintel.auth.poll_errors import EnterUnavailable, Limited, PollTemporary, VerificationStopped
+from finintel.auth.poll_errors import (
+    EnterUnavailable,
+    Limited,
+    PollTemporary,
+    VerificationStopped,
+    temporary_http_error,
+)
 from finintel.collection.live_poll import LivePoll, fast_enter_failure, hot_retry_delay
 from finintel.collection.rooms import Observation
 from finintel.config.loader import ConfigLoadError, load_effective_settings
@@ -140,6 +146,24 @@ def test_douyin_monitor_uses_verified_enter_for_fast_first_media() -> None:
     assert fallback.source_kind == "reflow"
     assert reader.douyin_enter.await_count == 1
     assert reader.douyin_reflow.await_count == 1
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_live_monitors_share_five_second_period(platform: Any) -> None:
+    poller = LivePoll(Mock(), Mock(), Mock(), platform)
+    assert poller.period == 5.0
+
+
+@pytest.mark.parametrize("status", [408, 500, 502, 503, 504])
+def test_shared_temporary_http_statuses_have_fixed_categories(status: int) -> None:
+    error = temporary_http_error(status)
+    assert error is not None
+    assert error.reason == ("NETWORK_INTERRUPTED" if status == 408 else "SERVER_ERROR")
+
+
+@pytest.mark.parametrize("status", [200, 400, 401, 403, 404, 410, 412, 429, 501])
+def test_shared_temporary_http_statuses_exclude_terminal_and_permission(status: int) -> None:
+    assert temporary_http_error(status) is None
 
 
 @pytest.mark.parametrize(
@@ -1489,13 +1513,16 @@ def test_douyin_redirect_review_preserves_budget_and_rejects_stale_run() -> None
     assert automatic_retry(run, "fixture", now, reviewed_douyin=run.id) is None
 
 
-def test_poll_temporary_failure_keeps_unknown_and_passes_fixed_diagnostic() -> None:
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_poll_temporary_failure_keeps_unknown_and_passes_fixed_diagnostic(
+    platform: Any,
+) -> None:
     from unittest.mock import patch
 
     from finintel.auth.poll_errors import PollTemporary
 
     async def check() -> None:
-        poller = LivePoll(Mock(), Mock(), Mock(), "douyin")
+        poller = LivePoll(Mock(), Mock(), Mock(), platform)
         sessions = Mock()
         sessions.acquire = AsyncMock()
         poller.sessions = sessions
@@ -1554,7 +1581,7 @@ def test_temporary_probe_scope(diagnostic: str) -> None:
     from finintel.collection.live_poll import transient_probe
 
     assert transient_probe("douyin", diagnostic)
-    assert not transient_probe("bilibili", diagnostic)
+    assert transient_probe("bilibili", diagnostic)
     for denied in (
         "AUTH_BLOCKED",
         "READ_INVALID",
@@ -1564,3 +1591,35 @@ def test_temporary_probe_scope(diagnostic: str) -> None:
         None,
     ):
         assert not transient_probe("douyin", denied)
+        assert not transient_probe("bilibili", denied)
+
+
+def test_bilibili_temporary_media_failure_uses_shared_hot_retry_policy() -> None:
+    from finintel.recording.bili_trial import stop_reason
+
+    now = datetime.now(UTC)
+    run = RecordingRun(
+        id=uuid4(),
+        session_id=uuid4(),
+        run_no=1,
+        fence=1,
+        state="FAILED",
+        started_at=now,
+        ended_at=now,
+        process_info={
+            "auto_identity": "a" * 64,
+            "synthetic": False,
+            "continuous": True,
+            "retry_policy": "bili_incident_v1",
+            "stop_reason": "PRECHECK",
+            "reconnect_attempt": 0,
+            "media_failure": "NETWORK",
+            "media_failure_detail": "SERVER_ERROR",
+        },
+    )
+    assert hot_retry_delay(run, now) == 1
+    assert stop_reason(PreflightBlocked("NETWORK")) == ("NETWORK", True)
+    run.process_info = {**run.process_info, "media_failure_detail": "RAW_UPSTREAM_BODY"}
+    assert hot_retry_delay(run, now) is None
+    run.process_info = {**run.process_info, "media_failure": "PERMISSION_DENIED"}
+    assert hot_retry_delay(run, now) is None
