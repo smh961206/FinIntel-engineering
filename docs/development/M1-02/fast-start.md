@@ -32,3 +32,9 @@
 - 发布目录 `data/releases/faststart120-th9v0c_u`，以 capture119 Collector 为基线仅替换 `collection/rooms.py`、`collection/live_poll.py`、`recording/automatic.py`、`recording/bili_trial.py`。
 - 部署前只读门禁为 `protected_nonexempt=0`、`exempt=0`、`total=0`。只重建 Collector，实例 `369690dde1ac` 更新为 `ff8046088b69`，健康且重启次数 0；API、DB、Worker、Scheduler、Web、授权出口均未重建，七个服务健康。
 - 容器内四个文件摘要与提交一致，无迁移。上一场已关闭且无有效租约；申明辉抖音监控保持开启并处于 OFFLINE。真实开播时刻到首份媒体的收益仍待下一场实测。
+
+## 2026-12-19 23:14 真实开播复测
+
+- 5 秒监控周期生效，23:14:05 的周期进入确认；本次快速 `enter` 未命中后回退 reflow，23:14:08.621 建场，23:14:08.652 创建运行，确认链约 3 秒，未再出现上一版的 34 秒身份阻塞。
+- 快速 enter 直接成功分支仍未在自然场命中，因此本项继续保留 `in_progress`。
+- 同一运行在开播后真实发生一次上游换线并成功续接，记录 238 毫秒跨度；自然结束附近暴露的另一时间边界由 ADR-121 修复并从已关闭 TS 恢复，最终 4 片归档通过。

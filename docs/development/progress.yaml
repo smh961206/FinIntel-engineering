@@ -4467,6 +4467,7 @@ tasks:
       checks: 提交70a6cf6；后端非集成全量792项、完整临时 PG17 130项通过；已核验账号快速 enter、enter/reflow响应交接、同轮预检恢复、半截 FLV 续接及权限限流边界通过。Ruff、格式与四个变更源文件 mypy 通过。
       deployment: 发布目录 data/releases/faststart120-th9v0c_u。以 capture119 Collector 快照为基线替换 collection/rooms.py、collection/live_poll.py、recording/automatic.py、recording/bili_trial.py；部署前门禁 protected_nonexempt=0、exempt=0、total=0。Collector 实例 369690dde1ac→ff8046088b69，健康且重启次数0；API、DB、Worker、Scheduler、Web、授权出口均未重建，七个服务健康。四文件摘要与提交一致，无迁移。
       review: 上一场38bfb067已CLOSED/OFFLINE且无有效租约；申明辉抖音监控保持开启并处于OFFLINE，未改变监控选择。
+      real_review: 2026-12-19 23:14:05 的5秒周期检查触发；本次快速 enter 未命中后回退 reflow，23:14:08 建场，检查到建场约3秒，上一版34秒身份阻塞未复现。快速 enter 直接成功的真实分支仍待下一场；本项保持 in_progress。
       next: 下一场自然抖音直播从用户实际开播时刻核对5秒轮询、快速 enter、建场、首份媒体和最终封存。
       rollback: 无数据库迁移或公开 API/Web 变更；空闲时恢复上一版 Collector 源码与30秒抖音周期，原运行、媒体、缺口和审计不回写。
     capture_start_handoff_119:
@@ -4481,8 +4482,16 @@ tasks:
       review: WebUI 直播阶段直接显示“直播中·录制中”，没有失败闪屏或累计自动重试；授权角标短暂未知后自动恢复已授权。下播确认期间显示等待下播确认·已停止，关闭后显示已结束和 00:05:06。归档回放入口 readyState=4，可从 0 播放并定位到 00:04:56。
       next: 专项关闭；继续观察后续真实直播中半截 FLV 同进程换线样本，归 capture_continuity_118。
       rollback: 无数据库迁移或公开 API 变更；空闲时恢复上一版 Collector 源码及 Web 入口 e6af244bfadc，原运行、媒体、缺口和审计不回写。
+    reconnect_tail_121:
+      status: passed
+      scope: ADR-121，换线后的亚帧边界、已关闭完整TS尾段独立恢复、恢复尾片审计和重复输入DTS的仅派生回退。
+      decision: docs/adr/ADR-121.md
+      evidence: [docs/adr/ADR-121.md, docs/development/M1-02/reconnect-tail.md, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/recording/rolling.py, backend/src/finintel/recording/spool_recovery.py, backend/src/finintel/recording/reconcile.py, backend/src/finintel/recording/playback.py]
+      checks: 提交87e112e、58950db、41108c8；后端非集成全量800项、完整临时PG17 130项通过。真实24毫秒边界aligned=True；真实已关闭TS副本重封装为199,594毫秒独立尾片；真实运行追加第4片并保留原INTERRUPTED与审计。归档验收通过4片199516毫秒，回放索引含4视频段与17/31/30毫秒真实缺口。
+      deployment: 发布目录 data/releases/tailrecover121-j1koklz4。Collector 369690dde1ac→dcae93966116，API 28d5230e851a→8702b96a465b；门禁均为0且只更新目标服务，七个服务健康、重启次数0，无迁移。
+      rollback: 保留恢复文件、媒体登记与审计；空闲时可回退源码，但旧归档器不能识别recovered-tail名称。
     capture_continuity_118:
-      status: in_progress
+      status: passed
       scope: ADR-118，真实直播 FLV 容错输入、固定 FFmpeg 诊断、同进程上游换线与时间戳续接、真实 B 帧展示前跳、无媒体瞬时 reflow 热重试及等待重试状态投影。
       decision: docs/adr/ADR-118.md
       evidence: [docs/adr/ADR-118.md, docs/development/M1-02/capture-continuity.md, backend/src/finintel/recording/flv_continuity.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/supervisor.py, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/live_read.py]
@@ -4492,7 +4501,8 @@ tasks:
       review: 旧事故场次已 CLOSED/OFFLINE；发布后无活动运行或有效租约。申明辉抖音监控保持开启并处于 OFFLINE，下一次自然开播会直接进入新版本；未修改 B 站监控选择。
       real_validation: 2026-12-19 22:31:52 自动发现申明辉抖音新场 9703cc9d-0684-456c-b5dc-2b4c7b2d61be。首轮因瞬时直连 transport/business 回退后 PRECHECK/NETWORK 失败、无媒体；热重试于 22:31:56 创建第 2 轮并持续至 22:38:33，以 STREAM_ENDED 正常封存，实录 394750 毫秒、7 个 MKV、66 个 TS、登记断流缺口 0、未触发同进程换线、无 FFmpeg 错误。场次于 22:40:44 CLOSED/OFFLINE。只读归档验收退出 0，7 片摘要、时间轴和音视频完整解码通过；WebUI 下播显示已结束和 00:06:34，回放可播放并定位至 00:06:19，媒体 readyState=4。
       review_live: 本场实时录制期间 WebUI 顶部持续正确显示直播中和录制中，时长与租约更新。用户确认约 3 分钟处播放器回到开头是其主动操作，不是播放器缺陷。首次 reflow 瞬时回退仍带来约 5 秒发现到首份媒体的启动延迟，另由 capture_start_handoff_119 处理。
-      next: 保留本项 in_progress，后续真实验证半截 FLV 同进程换线；下一次自然直播继续检查直连瞬时失败是否缩短。
+      real_revalidation: 真实场次27372c83-e73c-45b4-8370-0e39d9259edf在开播后同进程换线一次，记录238毫秒真实跨度，同一FFmpeg、同一运行继续并进入滚动清单；自然结束边界的24毫秒清单重叠由ADR-121接纳、恢复已关闭尾段并完成4片归档。
+      next: 专项关闭；后续自然直播继续观察换线次数、真实时间跨度和恢复情况。
       rollback: 无数据库迁移、公开 API/DTO 或 Web 结构变更；空闲时恢复上一版 API/Collector 源码，保留已登记运行、原始媒体、缺口与审计。
     hot_retry_117:
       status: mock_only
