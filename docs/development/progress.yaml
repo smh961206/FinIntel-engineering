@@ -4458,6 +4458,44 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    unlimited_live_reconnect:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户明确取消自动重连次数限制：只要平台仍新鲜确认本场 LIVE、授权与目标有效、
+        没有手动停录或明确下播，录制临时中断后继续封存可信前缀并重试，不再受三次、运行代次、
+        五分钟等待窗口或出口每场连接次数限制。权限拒绝、需重新扫码的明确失效、身份或绑定变化、
+        离线、格式错误、存储不足和手停仍停止。续录次数保留为审计计数，界面不再显示 /3。
+      decision: docs/adr/ADR-106.md
+      evidence:
+        - backend/src/finintel/recording/retry.py
+        - backend/src/finintel/recording/bili_trial.py
+        - backend/src/finintel/recording/archive_check.py
+        - backend/src/finintel/auth/bili_media.py
+        - backend/src/finintel/live_read.py
+        - apps/web/src/pages/live/RecordingNotice.tsx
+        - backend/tests/test_auto_capture.py
+        - backend/tests/test_archive_check.py
+        - backend/tests/integration/test_bili_start.py
+        - backend/tests/integration/test_auto_record.py
+        - openapi.yaml
+      checks: >-
+        Web 全量 Vitest 20 文件 275 项通过，RecordingNotice 18 项、TypeScript、ESLint、Prettier、
+        OpenAPI 生成一致性和生产构建通过。OpenAPI 官方校验、后端定向及运行时契约 171 项通过，
+        Ruff、格式与 mypy 通过。出口 Unix 套接字回归 61 项通过。
+        一次性临时 PG17 的 30 项自动录制恢复矩阵通过；B 站 direct_continuous 五场景通过，
+        临时中断持续创建 attempt 0～6 共 7 个运行，出口实际连接 7 次；旧上限后的继续录制、
+        临时状态过期后恢复、最终弃流后仍可重试均通过，明确离线、权限拒绝和凭证变化仍停止。
+        严格归档核验接受超过三次和两小时真实间隔，拒绝次数跳变、非整数、手停和永久失效。
+      deployment: >-
+        提交 888305f。发布目录 retry-unlimited-888305f：API、Collector 源码按各自现有快照仅覆盖
+        本提交模块；Collector 的旧归档核验快照仅应用移除次数与窗口限制的等价增量，未夹带其他修改。
+        部署前检查无活动场次、未结束录制或有效租约；仅重建 API 与 Collector，新 ID 分别
+        f976b8bf1734 与 5ec6446283d6，均健康；其余五个容器 ID、启动时间、重启次数不变且健康。
+        静态 Web 新入口 SHA-256 13923c7873b2，本机实际服务入口逐字节一致，主 JS、LivePage、HLS、
+        CSS 均返回 200；API health 返回 ok:m102_0002。无数据库迁移，无一次性人工开关。
+      rollback: >-
+        恢复上一版 API、Collector 与 Web 入口即可；原录像、缺口、尝试计数和历史运行不回写。
+        新入口失败可原子恢复 previous-index.html，旧静态资源保留。
     live_delete_media:
       status: passed
       scope: 删除已结束直播记录时，同时释放本场录像制品并由 Scheduler 清理对应录播文件。确认框明确告知文件永久删除；逐字稿、时间轴、任务历史、业务记录和审计保留。有效租约、在录或封存、未结束任务、固定媒体、有效 hold 和隔离媒体阻止删除；共享 Blob 有其他引用时保留文件。
