@@ -109,13 +109,13 @@ def spool_bounds(
     if (
         previous is not None
         and adjacent is not None
-        and 2 <= previous - left <= 5
+        and 2 <= previous - left <= 40
         and right > previous
         and aligned(*adjacent, left - offset, previous - offset)
     ):
-        # 常态自动录制也会遇到 TS 包装边界 2～5 毫秒的正常重叠。重叠本身
-        # 不形成缺口，只要两片已关闭文件的包时间、音轨和帧节奏互相吻合，
-        # 就沿用前一可信终点。逐片核验仍然拒绝重播、倒序和更大偏差。
+        # 常态自动录制会遇到 TS 包装边界的小重叠；换线后的参考帧可落在
+        # 相邻帧周期中间，实测24毫秒。只有两片已关闭文件的包时间、音轨和
+        # 帧节奏全部吻合时才沿用前一可信终点，仍拒绝重播、倒序和更大偏差。
         return previous, right
     if (
         left < expected - tolerance

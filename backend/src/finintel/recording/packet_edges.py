@@ -214,7 +214,10 @@ def aligned(previous: Path, current: Path, left: int, prior_end: int) -> bool:
             # B 帧展示顺序的相邻 PTS 可因重排出现一个帧节奏的偏差，DTS 仍须保持
             # 连续。以帧时长的有界比例判断，不能把真实重复或大段缺失当成抖动。
             tolerance = (
-                max(Decimal(5), min(Decimal(12), prev.duration / 4))
+                # 换线后的首个参考帧可能落在相邻帧周期的中间。允许到约
+                # 2/3 帧周期的偏差，覆盖真实 28～30 毫秒边界，同时仍拒绝
+                # 重复帧、整帧缺失和更大的播放时间跳变。
+                max(Decimal(5), min(Decimal(35), prev.duration * Decimal(2) / Decimal(3)))
                 if kind == "video"
                 else Decimal(5)
             )

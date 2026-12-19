@@ -200,7 +200,15 @@ def test_hls_tail_without_open_file_or_unverified_history(tmp_path: Path) -> Non
 
 @pytest.mark.parametrize(
     ("overlap", "drift", "ok"),
-    [(2, 0, True), (3, 0, True), (5, 0, True), (6, 0, False), (3, -22, False), (3, 20, False)],
+    [
+        (2, 0, True),
+        (3, 0, True),
+        (5, 0, True),
+        (24, 0, True),
+        (30, 0, False),
+        (3, -22, False),
+        (3, 20, False),
+    ],
 )
 @pytest.mark.parametrize("trial", [True, False])
 def test_verified_packet_overlap(
@@ -375,7 +383,7 @@ def test_ts_b_frame_boundaries(
             if case == "no_key":
                 packets[0]["flags"] = "_"
             if case in ("jitter", "excess"):
-                packets[0]["dts_time"] = "2.130" if case == "jitter" else "2.131"
+                packets[0]["dts_time"] = "2.130" if case == "jitter" else "2.148"
             if case == "jump":
                 packets[0]["dts_time"] = "2.090"
             if case == "unstable":
@@ -440,6 +448,66 @@ def test_ts_b_frame_display_cadence_tolerance(
     }
     monkeypatch.setattr(packet_edges, "edges", data.__getitem__)
     assert aligned(previous, current, 312124, 312129) is True
+
+
+def test_reconnected_subframe_boundary_accepts_verified_24ms_overlap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """真实换线后边界：24 毫秒清单重叠、视频帧落在相邻周期中间。"""
+    from decimal import Decimal
+
+    from finintel.recording import packet_edges
+    from finintel.recording.packet_edges import Edge, aligned
+    from finintel.recording.rolling import spool_bounds
+
+    previous = tmp_path / "spool-000031.ts"
+    current = tmp_path / "spool-000032.ts"
+    for path in (previous, current):
+        path.write_bytes(b"fixture")
+    data = {
+        previous: {
+            "video": Edge(
+                Decimal("188376"),
+                Decimal("194852"),
+                Decimal("52.678"),
+                0,
+                Decimal("188211"),
+                Decimal("194687"),
+            ),
+            "audio": Edge(
+                Decimal("188253.333"),
+                Decimal("194738.667"),
+                Decimal("42.667"),
+                1,
+            ),
+        },
+        current: {
+            "video": Edge(
+                Decimal("194880"),
+                Decimal("200942"),
+                Decimal("52.678"),
+                0,
+                Decimal("194770"),
+                Decimal("200832"),
+            ),
+            "audio": Edge(
+                Decimal("194781.333"),
+                Decimal("200882.667"),
+                Decimal("42.667"),
+                1,
+            ),
+        },
+    }
+    monkeypatch.setattr(packet_edges, "edges", data.__getitem__)
+    assert aligned(previous, current, 193480, 193504) is True
+    assert spool_bounds(
+        "193.480000",
+        "199.594000",
+        0,
+        193504,
+        allow_gap=True,
+        adjacent=(previous, current),
+    ) == (193504, 199594)
 
 
 def test_video_b_frame_reorder_window_can_span_a_real_pts_gap() -> None:
