@@ -4747,6 +4747,7 @@ tasks:
     recording_acceptance:
       status: in_progress
       evidence: docs/development/M1-02/acceptance.md
+      audit: docs/development/M1-02/completion-audit.md
       checks: 2026-12-18 录制相关单测 330 项、临时 PG17 集成 107 项、Ruff 和 mypy 通过。五路各 30 分钟加速合成流、跨容器恢复、限容盘与五进程准入专项退出 0。
       douyin: 离线验证取流、跳转、两场自动封存、权限拒绝、网络及进程恢复和损坏样本。2026-12-19 00:37 真实开播检测与建场成功，首录预检失败，0 秒，未请求媒体。首场已关场，NO_PLAYABLE_VIDEO。
       douyin_085: 2026-12-19 抖音页面等待、嵌套 FLV 与同场有界预检重试已部署。555 项后端单测、111 项临时 PG17 集成、8 项断网浏览器场景和授权联测通过。01:02 实播复验未通过。开播建场成功，web/enter 校验报 TARGET_MISMATCH，未请求媒体，关场 0 秒，NO_PLAYABLE_VIDEO。10 组离线对照复现主播字段兼容差异，本场具体失败字段未确定。
