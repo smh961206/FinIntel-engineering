@@ -25,6 +25,12 @@ from finintel.db.models import (
     UsageReservation,
 )
 from finintel.db.session import Database
+from finintel.live_media_cleanup import (
+    LiveMediaCleanupBlocked,
+    LiveMediaCleanupPlan,
+    prepare_live_media_cleanup,
+    recording_media_delete_blocker,
+)
 from finintel.runtime.states import TASK_TERMINAL_STATES, is_terminal_task_state
 
 type Kind = Literal["task", "live"]
@@ -133,6 +139,11 @@ async def live_delete_blocker(
         .limit(1)
     ):
         return "本场还有未结束的转写、分析或媒体处理等任务，请到任务中心查看。"
+    live = await db.get(LiveSession, session_id)
+    if live is None:
+        return None
+    if reason := await recording_media_delete_blocker(db, live):
+        return reason
     return None
 
 
@@ -173,11 +184,21 @@ async def delete_record(database: Database, kind: Kind, identifier: UUID, match:
         )
         if blocker:
             raise HTTPException(409, blocker)
-        value: dict[str, str | int] = {"revision": revision}
+        value: dict[str, str | int | list[str]] = {"revision": revision}
+        media_plan: LiveMediaCleanupPlan | None = None
         if isinstance(record, LiveSession) and record.state == "INTERRUPTED":
             if record.ended_at is None:
                 raise HTTPException(409, "缺少停止跟踪时间，请核查场次状态。")
             value["interrupted_at"] = record.ended_at.isoformat()
+        if isinstance(record, LiveSession):
+            value["delete_recording_files"] = True
+            try:
+                media_plan = await prepare_live_media_cleanup(db, record)
+            except LiveMediaCleanupBlocked as error:
+                raise HTTPException(409, str(error)) from error
+            value["recording_run_directories"] = (
+                list(media_plan.run_directories) if media_plan is not None else []
+            )
         if marker is None:
             db.add(Setting(key=key, value=value))
         else:
@@ -188,6 +209,9 @@ async def delete_record(database: Database, kind: Kind, identifier: UUID, match:
                 actor="local",
                 operation=f"delete_{kind}_record",
                 object_id=identifier,
-                changes={"revision": revision},
+                changes={
+                    "revision": revision,
+                    **({"media_blob_count": len(media_plan.deleting_blobs)} if media_plan else {}),
+                },
             )
         )

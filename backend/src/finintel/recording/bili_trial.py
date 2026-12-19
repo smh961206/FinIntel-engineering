@@ -173,7 +173,10 @@ class BiliTrial:
         self.resume = resume
         self.disconnected_at: datetime | None = (
             resume.since
-            if resume and not resume.reviewed_redirect and not resume.reviewed_douyin
+            if resume
+            and not resume.reviewed_redirect
+            and not resume.reviewed_douyin
+            and not resume.reviewed_auth
             else None
         )
         self.original: tuple[BiliBinding, UUID, bytes] | None = None
@@ -214,11 +217,7 @@ class BiliTrial:
                 and timedelta(0) <= now - cursor.last_success_at <= timedelta(seconds=75)
                 and (not self.resume or cursor.last_success_at > self.resume.observed_after)
                 and (
-                    self.disconnected_at is None
-                    or (
-                        cursor.last_success_at > self.disconnected_at
-                        and now - self.disconnected_at <= timedelta(minutes=5)
-                    )
+                    self.disconnected_at is None or (cursor.last_success_at > self.disconnected_at)
                 )
             )
 

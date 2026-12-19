@@ -139,6 +139,10 @@ class AutoRecorder:
                     if self.platform == "douyin"
                     and os.getenv("AUTO_RECORD_REVIEW_DOUYIN_RUN") == str(last.id)
                     else None,
+                    reviewed_auth=last.id
+                    if self.platform == "douyin"
+                    and os.getenv("AUTO_RECORD_REVIEW_DOUYIN_AUTH_RUN") == str(last.id)
+                    else None,
                 )
                 if not resume:
                     return

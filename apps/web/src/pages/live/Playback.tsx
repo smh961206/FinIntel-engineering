@@ -17,17 +17,27 @@ import type { ApiSchemas } from "../../api/client";
 import { Button } from "../../components/ui/button";
 import { InlineLoading } from "../../components/ui/skeleton";
 import { MediaVideo } from "./MediaVideo";
+import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
 import { PlaybackRail } from "./PlaybackRail";
 import { gapDuration, gapLabel, offset as clock, type PlaybackView } from "./playbackTime";
 import { cn } from "../../lib/utils";
 import { ReadFailure } from "../../components/ReadFailure";
 
-import { recall, remember } from "./preferences";
+import { recall, recallMutedChoice, remember, rememberMutedChoice } from "./preferences";
 
 type Span = ApiSchemas["PlaybackSpan"];
 const rates = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const iconButton =
   "inline-flex size-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/20 disabled:opacity-40 [&_svg]:size-[19px]";
+
+function mediaSessionOwner(frame: HTMLDivElement | null): HTMLVideoElement | null {
+  const video = frame?.querySelector<HTMLVideoElement>("video:not([hidden])");
+  if (!video) return null;
+  const background = frame?.closest('[data-pip-outlet="background"]');
+  const picture = document.pictureInPictureElement;
+  if (picture) return picture === video ? video : null;
+  return background ? null : video;
+}
 
 export function Playback({
   playback,
@@ -85,7 +95,8 @@ export function Playback({
   });
   const [position, setPosition] = useState(seek.ms);
   const [playing, setPlaying] = useState(false);
-  const [muted, setMuted] = useState(!!live && start === null);
+  const [mutedChoice, setMutedChoice] = useState<boolean | null>(() => recallMutedChoice());
+  const [muted, setMuted] = useState(() => mutedChoice ?? (!!live && start === null));
   const [volume, setVolume] = useState(() => Math.max(0, Math.min(1, recall("volume", 1))));
   const [rate, setRate] = useState(() => recall("rate", 1, rates));
   const [buffering, setBuffering] = useState(false);
@@ -109,9 +120,11 @@ export function Playback({
   const [idle, setIdle] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [delayed, setDelayed] = useState(false);
+  const [pipEpoch, setPipEpoch] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLInputElement>(null);
   const timer = useRef<number | undefined>(undefined);
+  const mediaDuration = useRef(0);
   const [clipRetries, setClipRetries] = useState(0);
   const canLoadAt = (ms: number) =>
     items.some(
@@ -122,6 +135,16 @@ export function Playback({
         span.start_ms <= ms &&
         ms < span.end_ms,
     );
+  function chooseMuted(next: boolean) {
+    setMuted(next);
+    if (mutedChoice !== next) {
+      setMutedChoice(next);
+      rememberMutedChoice(next);
+    }
+  }
+  function toggleMuted() {
+    chooseMuted(!muted);
+  }
   // HLS 退场后用最后播放的会话时间落到归档，避免退回首片或之前的拖动起点。
   const [run, setRun] = useState(live?.run_id);
   if (run !== live?.run_id) {
@@ -141,7 +164,8 @@ export function Playback({
       setBuffering(false);
       setPlaying(false);
     } else if (live && seek.follow) {
-      setMuted(true);
+      // 默认静音只用于尚未选择过的用户；手动取消静音后重连不覆盖。
+      if (mutedChoice !== false) setMuted(true);
       setFinished(false);
       setError("");
       setPlaying(false);
@@ -243,6 +267,7 @@ export function Playback({
   }
   function playVideo(video: HTMLVideoElement) {
     void Promise.resolve(video.play()).catch((error: unknown) => {
+      const blocked = !muted && error instanceof DOMException && error.name === "NotAllowedError";
       if (
         video.isConnected &&
         !video.hidden &&
@@ -252,7 +277,7 @@ export function Playback({
         setPendingSeek(null);
         setBuffering(false);
         setReloading(false);
-        setHint("请点击播放继续。");
+        setHint(blocked ? "浏览器阻止了有声自动播放，请点击播放继续。" : "请点击播放继续。");
       }
     });
   }
@@ -318,6 +343,7 @@ export function Playback({
   const keydown = useEffectEvent((e: KeyboardEvent) => {
     if (
       !frame.current ||
+      frame.current.closest('[data-pip-outlet="background"]') ||
       e.defaultPrevented ||
       e.ctrlKey ||
       e.altKey ||
@@ -342,7 +368,7 @@ export function Playback({
       jump(cursor + (key === "arrowright" ? 5000 : -5000));
     else if (!e.repeat && key === " " && playable) toggle();
     else if (!e.repeat && key === "f") expand();
-    else if (!e.repeat && key === "m") setMuted((v) => !v);
+    else if (!e.repeat && key === "m") toggleMuted();
     else return;
     e.preventDefault();
     wake();
@@ -352,12 +378,85 @@ export function Playback({
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
   }, []);
+  useEffect(() => {
+    const sync = () => setPipEpoch((value) => value + 1);
+    document.addEventListener("enterpictureinpicture", sync, true);
+    document.addEventListener("leavepictureinpicture", sync, true);
+    return () => {
+      document.removeEventListener("enterpictureinpicture", sync, true);
+      document.removeEventListener("leavepictureinpicture", sync, true);
+    };
+  }, []);
+  const mediaSeek = useEffectEvent((seekTime: number, fastSeek: boolean) => {
+    const advertised = mediaDuration.current;
+    const edge = !!live && advertised > 0 && seekTime >= advertised - 0.25;
+    if (edge && following && cursor >= end) return;
+    if (!edge && fastSeek) return;
+    const requested = Math.round(seekTime * 1000);
+    jump(edge ? end : Math.max(0, Math.min(requested, end)), true);
+  });
+  const hasLiveWindow = !!live && end > 0;
+  useEffect(() => {
+    const session = navigator.mediaSession as MediaSession | undefined;
+    if (!session || !hasLiveWindow) return;
+    const video = mediaSessionOwner(frame.current);
+    if (!video) return;
+    const seek = (details: MediaSessionActionDetails) => {
+      if (
+        details.action === "seekto" &&
+        typeof details.seekTime === "number" &&
+        Number.isFinite(details.seekTime)
+      ) {
+        mediaSeek(details.seekTime, details.fastSeek === true);
+      }
+    };
+    try {
+      session.setActionHandler("seekto", seek);
+    } catch {
+      return;
+    }
+    return () => {
+      const current = document.pictureInPictureElement;
+      if (current && current !== video) return;
+      try {
+        session.setActionHandler("seekto", null);
+        session.setPositionState();
+      } catch {
+        /* 浏览器不支持完整 Media Session 时不影响页面播放。 */
+      }
+      mediaDuration.current = 0;
+    };
+  }, [hasLiveWindow, pipEpoch]);
+  useEffect(() => {
+    const session = navigator.mediaSession as MediaSession | undefined;
+    if (!session?.setPositionState || !hasLiveWindow || !mediaSessionOwner(frame.current)) return;
+    const duration = end / 1000;
+    try {
+      session.setPositionState({
+        duration,
+        position: Math.min(duration, Math.max(0, cursor / 1000)),
+        playbackRate: following ? 1 : rate,
+      });
+      mediaDuration.current = duration;
+    } catch {
+      mediaDuration.current = 0;
+    }
+  }, [cursor, end, following, hasLiveWindow, pipEpoch, rate]);
   async function picture() {
     const video = frame.current?.querySelector<HTMLVideoElement>("video:not([hidden])");
     if (!video) return;
     try {
-      if (document.pictureInPictureElement === video) await document.exitPictureInPicture();
-      else await video.requestPictureInPicture();
+      if (document.pictureInPictureElement === video) {
+        markIntentionalPictureInPictureExit(video);
+        await document.exitPictureInPicture();
+        return;
+      }
+      const previous = document.pictureInPictureElement;
+      if (previous) {
+        if (previous instanceof HTMLVideoElement) markIntentionalPictureInPictureExit(previous);
+        await document.exitPictureInPicture().catch(() => undefined);
+      }
+      await video.requestPictureInPicture();
     } catch {
       setHint("暂时无法打开画中画，请先播放视频或检查浏览器权限。");
     }
@@ -367,12 +466,39 @@ export function Playback({
     return (
       <div>
         {notice}
-        <div className="grid min-h-44 place-items-center rounded-xl bg-zinc-950 px-4 text-center text-sm text-zinc-300">
-          <div>
-            <Film aria-hidden className="mx-auto mb-2 size-7" />
-            {recording ? "正在等待首批可播放的直播片段" : "暂无可播放的本地视频"}
+        <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-xl">
+          <div className="relative isolate grid aspect-video max-h-[68vh] min-h-52 w-full place-items-center overflow-hidden rounded-[11px] bg-surface px-4 py-6 text-center">
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-0 bg-gradient-to-b from-surface via-surface to-surface-muted/75"
+            />
+            <div
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-1/2 h-32 w-64 max-w-[85%] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent/10 blur-3xl"
+            />
+            <div className="relative flex flex-col items-center">
+              <div
+                aria-hidden
+                className="relative mb-3 grid h-14 w-24 place-items-center text-accent"
+              >
+                <span className="absolute inset-x-5 inset-y-1 -rotate-6 rounded-xl bg-accent/10" />
+                <span className="relative grid h-12 w-14 place-items-center rounded-xl border border-accent/20 bg-gradient-to-tr from-accent-soft to-surface shadow-sm">
+                  <Film className="size-6" strokeWidth={1.6} />
+                </span>
+                <span className="absolute top-1 right-2 size-1.5 rounded-full bg-accent/30" />
+                <span className="absolute bottom-2 left-2 size-1 rounded-full bg-accent/40" />
+              </div>
+              <p className="text-sm font-semibold text-ink">
+                {recording ? "正在等待首批可播放的直播片段" : "暂无可播放的本地视频"}
+              </p>
+              <p className="mt-1 max-w-64 text-xs leading-5 text-muted">
+                {recording
+                  ? "录制片段生成后，会在这里自动显示。"
+                  : "当前场次暂无可回看的本地录像。"}
+              </p>
+            </div>
           </div>
-        </div>
+        </section>
       </div>
     );
   // 预载与续播共用片界判定，沿用相同的 React key 提升预载视频。
@@ -703,7 +829,7 @@ export function Playback({
                   className={iconButton}
                   title="静音 / 取消静音（M）"
                   aria-label={muted ? "取消静音" : "静音"}
-                  onClick={() => setMuted(!muted)}
+                  onClick={toggleMuted}
                 >
                   {muted ? <VolumeX /> : <Volume2 />}
                 </button>
@@ -717,7 +843,7 @@ export function Playback({
                   value={muted ? 0 : volume}
                   onChange={(event) => {
                     const value = event.currentTarget.valueAsNumber;
-                    setMuted(value === 0);
+                    chooseMuted(value === 0);
                     if (value > 0) {
                       setVolume(value);
                       remember("volume", value);

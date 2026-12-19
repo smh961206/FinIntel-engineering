@@ -1,0 +1,371 @@
+"""删除直播记录时清理本场录播文件的临时 PG17 回归。"""
+
+import asyncio
+import hashlib
+import os
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from live_fixture import create_live
+from sqlalchemy import select
+
+from finintel import live_media_cleanup
+from finintel.db.models import (
+    AuditLog,
+    Content,
+    LiveSession,
+    MediaArtifact,
+    MediaBlob,
+    MediaSegment,
+    RecordingRun,
+    Setting,
+)
+from finintel.db.session import Database, DatabaseSettings
+from finintel.live_media_cleanup import resume_live_media_cleanup
+from finintel.live_read import build_live_router
+from finintel.runtime.api import build_task_router
+from finintel.runtime.config import load_runtime_config
+from finintel.runtime.service import TaskRuntime
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
+]
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+async def _allow() -> None:
+    pass
+
+
+def _app(database: Database) -> FastAPI:
+    config = load_runtime_config(ROOT)
+    runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
+    app = FastAPI()
+    app.include_router(build_task_router(runtime, require_session=_allow, require_csrf=_allow))
+    app.include_router(build_live_router(database, _allow))
+    return app
+
+
+async def _seed_recording(
+    database: Database,
+    media_root: Path,
+    *,
+    pinned: bool = False,
+    shared: bool = False,
+) -> tuple[UUID, UUID, UUID, UUID, Path]:
+    creator, content, session = await create_live(database)
+    run_id = uuid4()
+    now = datetime.now(UTC)
+    raw = f"video-{run_id.hex}".encode()
+    relative = f"{run_id.hex}/video-000000.mkv"
+    digest = hashlib.sha256(raw).hexdigest()
+    async with database.session() as db, db.begin():
+        live = await db.get(LiveSession, session)
+        assert live
+        live.state = "CLOSED"
+        live.ended_at = now
+        db.add(
+            RecordingRun(
+                id=run_id,
+                session_id=session,
+                run_no=1,
+                fence=1,
+                state="STOPPED",
+                started_at=now,
+                ended_at=now,
+            )
+        )
+        blob = MediaBlob(
+            sha256=digest,
+            relative_path=relative,
+            size_bytes=len(raw),
+            mime_type="video/x-matroska",
+            state="ready",
+            sealed_at=now,
+        )
+        db.add(blob)
+        await db.flush()
+        artifact = MediaArtifact(
+            content_id=content,
+            blob_id=blob.id,
+            kind="video",
+            part_no=1,
+            duration_ms=1000,
+            retention_class="seven_days",
+            pinned=pinned,
+        )
+        db.add(artifact)
+        await db.flush()
+        db.add(
+            MediaSegment(
+                run_id=run_id,
+                artifact_id=artifact.id,
+                track="video",
+                sequence_no=0,
+                start_ms=0,
+                end_ms=1000,
+                precision="PTS",
+            )
+        )
+        if shared:
+            _, other_content, _ = await create_live(database)
+            db.add(
+                MediaArtifact(
+                    content_id=other_content,
+                    blob_id=blob.id,
+                    kind="video",
+                    part_no=1,
+                    duration_ms=1000,
+                    retention_class="seven_days",
+                )
+            )
+    folder = media_root / run_id.hex
+    folder.mkdir(parents=True)
+    (folder / "video-000000.mkv").write_bytes(raw)
+    (folder / "spool-000000.ts").write_bytes(b"raw-spool")
+    (folder / "rolling-000001.json").write_text("{}", encoding="utf-8")
+    return creator, content, session, run_id, folder
+
+
+async def _delete(app: FastAPI, session: UUID) -> httpx.Response:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://fixture"
+    ) as client:
+        return await client.delete(
+            f"/live-sessions/{session}", headers={"If-Match": '"live-revision-0"'}
+        )
+
+
+def test_delete_live_queues_and_removes_recording_files(tmp_path: Path) -> None:
+    asyncio.run(_delete_and_remove(tmp_path))
+
+
+async def _delete_and_remove(tmp_path: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator, content, session, run_id, folder = await _seed_recording(database, tmp_path)
+        unrelated = tmp_path / "unrelated"
+        unrelated.mkdir()
+        (unrelated / "keep.bin").write_bytes(b"keep")
+        response = await _delete(_app(database), session)
+        assert response.status_code == 204
+        async with database.session() as db:
+            marker = await db.scalar(
+                select(Setting).where(Setting.key == f"history.deleted.live.{session}")
+            )
+            assert marker
+            assert marker.value["delete_recording_files"] is True
+            assert marker.value["recording_run_directories"] == [run_id.hex]
+            artifact = await db.scalar(
+                select(MediaArtifact).where(MediaArtifact.content_id == content)
+            )
+            blob = await db.scalar(
+                select(MediaBlob).where(MediaBlob.relative_path.like(f"{run_id.hex}/%"))
+            )
+            assert artifact
+            assert artifact.released_at is not None
+            assert blob
+            assert blob.state == "deleting"
+            assert await db.get(LiveSession, session)
+            assert await db.get(Content, content)
+        assert folder.is_dir()
+        assert await resume_live_media_cleanup(database, tmp_path) == 1
+        assert not folder.exists()
+        assert (unrelated / "keep.bin").read_bytes() == b"keep"
+        async with database.session() as db:
+            stored = await db.get(MediaBlob, blob.id)
+            assert stored
+            assert stored.state == "deleted"
+            audit = await db.scalar(
+                select(AuditLog).where(
+                    AuditLog.operation == "delete_live_media_files", AuditLog.object_id == session
+                )
+            )
+            assert audit
+        assert await resume_live_media_cleanup(database, tmp_path) == 0
+        assert creator
+    finally:
+        await database.dispose()
+
+
+def test_delete_keeps_shared_blob_and_removes_only_unreferenced_raw_files(tmp_path: Path) -> None:
+    asyncio.run(_shared(tmp_path))
+
+
+async def _shared(tmp_path: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, session, run_id, folder = await _seed_recording(database, tmp_path, shared=True)
+        assert (await _delete(_app(database), session)).status_code == 204
+        await resume_live_media_cleanup(database, tmp_path)
+        assert (folder / "video-000000.mkv").is_file()
+        assert not (folder / "spool-000000.ts").exists()
+        async with database.session() as db:
+            blob = await db.scalar(
+                select(MediaBlob).where(MediaBlob.relative_path.like(f"{run_id.hex}/%"))
+            )
+            assert blob
+            assert blob.state == "ready"
+            active = list(
+                await db.scalars(
+                    select(MediaArtifact).where(
+                        MediaArtifact.blob_id == blob.id, MediaArtifact.released_at.is_(None)
+                    )
+                )
+            )
+            assert len(active) == 1
+    finally:
+        await database.dispose()
+
+
+def test_pinned_recording_blocks_delete(tmp_path: Path) -> None:
+    asyncio.run(_pinned(tmp_path))
+
+
+async def _pinned(tmp_path: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, session, run_id, folder = await _seed_recording(database, tmp_path, pinned=True)
+        response = await _delete(_app(database), session)
+        assert response.status_code == 409
+        assert "已锁定" in response.json()["detail"]
+        assert (folder / "video-000000.mkv").is_file()
+        async with database.session() as db:
+            blob = await db.scalar(
+                select(MediaBlob).where(MediaBlob.relative_path.like(f"{run_id.hex}/%"))
+            )
+            assert blob
+            assert blob.state == "ready"
+            assert (
+                await db.scalar(
+                    select(Setting.id).where(Setting.key == f"history.deleted.live.{session}")
+                )
+                is None
+            )
+    finally:
+        await database.dispose()
+
+
+def test_failed_file_removal_is_retried_by_scheduler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asyncio.run(_retry(tmp_path, monkeypatch))
+
+
+async def _retry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    original = live_media_cleanup._remove_plan_files
+    calls = 0
+    target_session: UUID | None = None
+
+    def fail_once(root: Path, plan: live_media_cleanup.LiveMediaCleanupPlan) -> bool:
+        nonlocal calls
+        if plan.session_id != target_session:
+            return original(root, plan)
+        calls += 1
+        if calls == 1:
+            raise OSError("busy")
+        return original(root, plan)
+
+    monkeypatch.setattr(live_media_cleanup, "_remove_plan_files", fail_once)
+    try:
+        _, _, session, run_id, folder = await _seed_recording(database, tmp_path)
+        target_session = session
+        assert (await _delete(_app(database), session)).status_code == 204
+        assert await resume_live_media_cleanup(database, tmp_path) == 0
+        assert folder.is_dir()
+        async with database.session() as db:
+            blob = await db.scalar(
+                select(MediaBlob).where(MediaBlob.relative_path.like(f"{run_id.hex}/%"))
+            )
+            assert blob
+            assert blob.state == "deleting"
+        assert await resume_live_media_cleanup(database, tmp_path) == 1
+        assert not folder.exists()
+        async with database.session() as db:
+            stored = await db.get(MediaBlob, blob.id)
+            assert stored
+            assert stored.state == "deleted"
+    finally:
+        await database.dispose()
+
+
+def test_legacy_hide_only_marker_does_not_delete_media(tmp_path: Path) -> None:
+    asyncio.run(_legacy(tmp_path))
+
+
+async def _legacy(tmp_path: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, session, run_id, folder = await _seed_recording(database, tmp_path)
+        async with database.session() as db, db.begin():
+            db.add(
+                Setting(
+                    key=f"history.deleted.live.{session}",
+                    value={"revision": 0},
+                )
+            )
+        assert await resume_live_media_cleanup(database, tmp_path) == 0
+        assert (folder / "video-000000.mkv").is_file()
+        async with database.session() as db:
+            blob = await db.scalar(
+                select(MediaBlob).where(MediaBlob.relative_path.like(f"{run_id.hex}/%"))
+            )
+            assert blob
+            assert blob.state == "ready"
+    finally:
+        await database.dispose()
+
+
+def test_old_delete_marker_does_not_remove_a_later_reconnected_run(tmp_path: Path) -> None:
+    asyncio.run(_later_run(tmp_path))
+
+
+async def _later_run(tmp_path: Path) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, session, old_run, old_folder = await _seed_recording(database, tmp_path)
+        now = datetime.now(UTC)
+        async with database.session() as db, db.begin():
+            live = await db.get(LiveSession, session)
+            assert live
+            live.state = "INTERRUPTED"
+            live.ended_at = now
+        assert (await _delete(_app(database), session)).status_code == 204
+        new_run = uuid4()
+        new_folder = tmp_path / new_run.hex
+        new_folder.mkdir()
+        (new_folder / "video-000000.mkv").write_bytes(b"new-recording")
+        async with database.session() as db, db.begin():
+            live = await db.get(LiveSession, session)
+            assert live
+            live.state = "ACTIVE"
+            live.ended_at = None
+            db.add(
+                RecordingRun(
+                    id=new_run,
+                    session_id=session,
+                    run_no=2,
+                    fence=2,
+                    state="STOPPED",
+                    started_at=now,
+                    ended_at=now,
+                )
+            )
+        assert await resume_live_media_cleanup(database, tmp_path) == 1
+        assert not old_folder.exists()
+        assert (new_folder / "video-000000.mkv").read_bytes() == b"new-recording"
+        async with database.session() as db:
+            stored = await db.scalar(
+                select(MediaBlob).where(MediaBlob.relative_path.like(f"{old_run.hex}/%"))
+            )
+            assert stored
+            assert stored.state == "deleted"
+    finally:
+        await database.dispose()

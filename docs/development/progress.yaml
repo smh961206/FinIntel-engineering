@@ -2349,6 +2349,185 @@ tasks:
       - UI-032 long monetary-value coverage remains for M4-04 because no monetary business UI/API exists in M0-05.
       - Playwright 1.66.0 ran with the preinstalled Chromium headless shell build 1255 through an explicit executable override.
       - linux/amd64, remote CI and 72-hour soak were not run.
+    live_playback_empty_state:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户要求优化直播详情无录像占位并单独部署前端，随后明确空状态须与正常播放器同高。
+        空状态沿用正常播放器的表面面板、16:9 比例、68vh 高度上限和 13rem 最小高度；外观改为主题
+        自适应的柔和表面、轻量聚光、叠层胶片图标及上下文说明，不改变录像索引、播放和缺口逻辑。
+      evidence:
+        - apps/web/src/pages/live/Playback.tsx
+        - docs/design/ui-ux.md
+        - data/releases/media-empty-54a08f6/published-dist
+        - data/releases/media-empty-54a08f6/inspect-before.txt
+        - data/releases/media-empty-54a08f6/inspect-after.txt
+      checks: >-
+        最终提交 54a08f6（含前置视觉提交 02a81da）。apps/web 全量 Vitest 19 文件 264 项通过，
+        pnpm typecheck、lint、format:check、api:check 和最终构建均退出 0。离线 Chrome 对最终临时构建验证
+        浅色、深色、录制中、390px 窄屏及正常播放器对照：1440 宽时空状态与正常播放器同为约
+        665.77×374.48px，390 宽时均为 356×208px，无横向溢出或脚本错误；现有 Web 优化离线回归通过。
+        构建仅保留既有大包体积提示，无错误。
+      deployment: >-
+        发布目录 data/releases/media-empty-54a08f6。仅向 apps/web/dist 同步带哈希的新静态资源并原子替换
+        index.html，未重建或重启任何容器。本机 127.0.0.1:8080 与局域网 192.168.3.14:8080 入口均为最终
+        index.html（SHA-256 28c1377092a3c131d76dfff3f2809a24ba611c3d973e48438311ae6ecc82159d），
+        29 个新资源和 56 个保留的上一版资源逐字节校验通过。七个常驻容器发布前后 ID、启动时间、重启次数
+        和健康状态一致，API health 返回 ok；已登录 Chrome 重载后加载主入口 index-iL57Hcqg.js 与样式
+        index-CGgBD_Mf.css，正常直播播放器显示正常且控制台错误为 0。
+      limits: >-
+        发布仅限本机静态 Web 前端，未改动 API、采集器、数据库、媒体或真实平台授权。真实浏览器尺寸与
+        视觉证据使用合成空索引 fixture，当前正式库列表未提供无视频场次；部署核对确认线上新资源与受验
+        构建逐字节一致。
+      rollback: >-
+        无数据库或后端迁移。恢复本任务前的原始外观时，将 data/releases/media-empty-54a08f6/before-task-index.html
+        原子替换回 apps/web/dist/index.html，并从 before-task-dist 恢复被同名新资源覆盖的旧文件；若只需回退
+        等高修正，可使用 previous-index.html 与 previous-dist。静态目录中新旧带哈希资源均保留，Web 容器无需重启。
+    live_playback_muted_choice:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户确认修复直播播放器反复自动静音。新增浏览器级三态静音偏好：未选择、用户静音、
+        用户未静音；只有主动点击音量、按 M 或调整音量滑块才写入偏好，直播默认静音不写入用户选择。
+        手动取消静音后，直播源首次出现、录制重连产生新 run_id 或页面重新挂载均不再覆盖；浏览器拒绝
+        有声自动播放时保持未静音状态并提示点击播放。
+      evidence:
+        - apps/web/src/pages/live/preferences.ts
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - docs/design/ui-ux.md
+        - data/releases/muted-choice-f7caefc/published-dist
+        - data/releases/muted-choice-f7caefc/inspect-before.txt
+        - data/releases/muted-choice-f7caefc/inspect-after.txt
+      checks: >-
+        提交 f7caefc。LiveWorkbench 定向 Vitest 70 项通过，新增覆盖默认静音不持久化、取消静音跨
+        run_id 切换与重新挂载、稍后出现直播窗口的默认静音、用户主动静音持久化、音量滑块 0／正数、
+        浏览器 NotAllowedError 不改静音状态。Web 全量 Vitest 19 文件 269 项通过，pnpm typecheck、lint、
+        format:check、api:check、build 均退出 0；离线 Chrome 既有 Web 优化回归通过，仅保留既有大包提示。
+      deployment: >-
+        发布目录 data/releases/muted-choice-f7caefc。仅同步带哈希静态资源并原子替换 index.html，未重建或
+        重启任何容器。本机 127.0.0.1:8080 与局域网 192.168.3.14:8080 入口均为最终 index.html
+        （SHA-256 02965df16de08889920676b9347b0e3772a59e33a62c9e09aba53671610efd22），29 个新资源和
+        82 个保留的上一版资源逐字节校验通过。七个常驻容器 ID、启动时间、重启次数和健康状态保持一致，
+        API health 返回 ok；已登录 Chrome 重载加载主入口 index-BKYkpMKe.js，控制台错误为 0。
+      limits: >-
+        本次只改静态 Web 前端，无 API、数据库、采集器或媒体变更。跨 run_id 的保留行为由组件重渲染和
+        重新挂载测试验证，未等待真实录制自动重连制造一次新的运行；自动播放拒绝使用 NotAllowedError
+        模拟，真实 Chrome 硬刷新后仍可能按浏览器策略要求用户点击一次播放。
+      rollback: >-
+        无数据库或后端迁移。恢复本次修改前的前端时，将 data/releases/muted-choice-f7caefc/previous-index.html
+        原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件；其余带哈希旧资源仍保留。
+        回退源码提交 f7caefc 即可恢复原静音逻辑，Web 容器无需重启。
+    live_playback_pip_keepalive:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户反馈直播详情非活动时小窗播放中断。原生画中画进入事件发生时保留该详情对应的
+        路由出口，在固定宽度的离屏容器中继续挂载同一播放器与 video；切换应用标签、侧栏页面后继续播放，
+        切回详情复用原节点，退出画中画或在其他页面关闭该标签后卸载释放。离屏页使用独立标签上下文且
+        不响应全局播放快捷键，普通未进入画中画的标签切换仍按原逻辑卸载。
+      evidence:
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/App.test.tsx
+        - docs/design/ui-ux.md
+        - data/releases/pip-keepalive-a55de36/published-dist
+        - data/releases/pip-keepalive-a55de36/inspect-before.txt
+        - data/releases/pip-keepalive-a55de36/inspect-after.txt
+      checks: >-
+        提交 a55de36。App 画中画用例验证进入画中画后切到任务中心，原 video 节点仍连接且位于 aria-hidden
+        离屏层，隐藏时按 M 不会改变静音或写入偏好；切回直播详情复用同一 video，再切走并触发退出事件后
+        节点卸载；重新进入并隐藏后关闭直播详情标签也会释放。App 与 LiveWorkbench 共 99 项通过，Web 全量
+        Vitest 19 文件 270 项通过；pnpm typecheck、lint、format:check、api:check、build 均退出 0，离线 Chrome
+        Web 优化回归通过，无横向溢出或脚本错误，仅保留既有大包提示。
+      deployment: >-
+        发布目录 data/releases/pip-keepalive-a55de36。仅同步带哈希静态资源并原子替换 index.html，未重建或
+        重启任何容器。本机 127.0.0.1:8080 与局域网 192.168.3.14:8080 入口均为最终 index.html
+        （SHA-256 a73b0a7291506b72fee5604c19956341b1fd7ac8348af8ec508416c773738814），29 个新资源和
+        108 个保留的上一版资源逐字节校验通过。七个常驻容器 ID、启动时间、重启次数和健康状态保持一致，
+        API health 返回 ok；已登录 Chrome 重载加载主入口 index-BDmFhYEP.js 与样式 index-BCCYZl4v.css，
+        控制台错误为 0。
+      limits: >-
+        本次仅改静态 Web 前端，无 API、数据库、采集器或媒体变更。自动化使用 enterpictureinpicture 与
+        leavepictureinpicture 事件验证节点保活、复用与释放，未在真实系统画中画浮窗中持续观察；换片、
+        重新定位或直播重连替换 video 元素时浏览器仍可能退出本次画中画。
+      rollback: >-
+        无数据库或后端迁移。恢复本次修改前的前端时，将 data/releases/pip-keepalive-a55de36/previous-index.html
+        原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件；其余带哈希旧资源保留。
+        回退源码提交 a55de36 即可恢复原卸载逻辑，Web 容器无需重启。
+    live_playback_edge_follow:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户要求直播中进度条拉到最右即进入直播。进度条拖动期间单独锁定已到达最右端的意图；
+        即使松手前直播窗口 end 继续增长，也按最新直播边缘进入跟随，而不是落到增长前的近实时回放位置。
+        未拖到最右的普通回看、缺口停止、End 键与返回直播按钮行为保持不变。
+      evidence:
+        - apps/web/src/pages/live/PlaybackRail.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - docs/design/ui-ux.md
+        - data/releases/live-edge-c698692/published-dist
+        - data/releases/live-edge-c698692/inspect-before.txt
+        - data/releases/live-edge-c698692/inspect-after.txt
+      checks: >-
+        提交 c698692。新增用例先回到 42000ms 回看，再按下进度条拖到 80000ms；松手前将直播窗口增长至
+        85000ms，确认松手后显示直播中、隐藏返回直播按钮且位置为 85000ms。定向 Vitest 71 项中的新用例
+        通过，Web 全量 Vitest 19 文件 271 项通过；pnpm typecheck、lint、format:check、api:check、build 均退出 0，
+        离线 Chrome Web 优化回归通过，仅保留既有大包提示。
+      deployment: >-
+        发布目录 data/releases/live-edge-c698692。仅同步带哈希静态资源并原子替换 index.html，未重建或
+        重启任何容器。本机 127.0.0.1:8080 与局域网 192.168.3.14:8080 入口均为最终 index.html
+        （SHA-256 c0514cc2ecde8be64442a9f74f72f5ae8a85906e141c79a3b602f8202a1b6ea0），29 个新资源和
+        135 个保留的上一版资源逐字节校验通过。七个常驻容器 ID、启动时间、重启次数和健康状态保持一致，
+        API health 返回 ok。
+      limits: >-
+        本次仅改静态 Web 前端，无 API、数据库、采集器或媒体变更。窗口增长竞争使用组件内真实指针事件
+        顺序模拟，未等待真实直播在手动拖动瞬间恰好跨越一次轮询刷新；普通浏览器拖动仍由现有离线 Chrome
+        回归覆盖页面布局和交互。
+      rollback: >-
+        无数据库或后端迁移。恢复本次修改前的前端时，将 data/releases/live-edge-c698692/previous-index.html
+        原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件；其余带哈希旧资源保留。
+        回退源码提交 c698692 即可恢复原进度条松手逻辑，Web 容器无需重启。
+    live_playback_pip_controls:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户明确画中画完整交互：始终最多一个小窗；已有小窗时在另一场直播详情点击画中画，
+        先退出旧小窗并等待完成再请求当前源；关闭对应直播详情标签时主动退出小窗。播放中的小窗点击
+        返回标签页或最小化触发退出时，按原详情路径激活目标应用标签，复用原播放器节点；原生关闭按钮
+        暂停视频时只释放离屏页，不切换当前页面。直播播放器向 Media Session 同步整场位置并处理 seekto，
+        小窗进度条拖到最右端立即进入直播跟随；站内进度条在拖动到达最右端时立即进入直播，不等待松手。
+      evidence:
+        - apps/web/src/pages/live/pictureInPicture.ts
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/pages/live/PlaybackRail.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - apps/web/src/App.test.tsx
+        - docs/design/ui-ux.md
+        - data/releases/pip-controls-a50ead0/published-dist
+        - data/releases/pip-controls-a50ead0/inspect-before.txt
+        - data/releases/pip-controls-a50ead0/inspect-after.txt
+      checks: >-
+        提交 4d61c16、bf3e907、a50ead0。新增用例覆盖：站内指针拖到最右立即进入直播并抵抗窗口增长；
+        Media Session positionState 同步及 fastSeek 中间值不扰动、seekto 到右端立即进入直播；已有其他
+        小窗时严格按 exit→request 顺序切换；播放中的小窗退出后激活原直播详情同一 video；暂停关闭只释放
+        不切页；关闭隐藏详情标签主动调用 exitPictureInPicture。App 与 LiveWorkbench 定向 102 项通过，
+        Web 全量 Vitest 19 文件 273 项通过；pnpm typecheck、lint、format:check、api:check、build 退出 0，
+        离线 Chrome Web 优化回归通过，仅保留既有大包提示。
+      deployment: >-
+        发布前发现线上前端已由主分支同步授权复核中状态，先合入 9fc76ed 的 Web 及 OpenAPI 枚举改动，
+        最终 LivePage 构建同时包含 AUTH_CHECKING 与本次画中画能力。发布目录 data/releases/pip-controls-a50ead0，
+        仅同步带哈希静态资源并原子替换 index.html，未重建或重启任何容器。本机 127.0.0.1:8080 与局域网
+        192.168.3.14:8080 入口均为最终 index.html（SHA-256
+        9da71af426647f90146c70e7ab81c74975fa426031136ab81b78e2159802ffab），主入口 index-CGLAhUhk.js、
+        LivePage-CGsnxX3M.js、index-BCCYZl4v.css。29 个新资源和 187 个保留资源逐字节校验通过，同名旧
+        hls source map 保存在 previous-dist 快照。七个常驻容器发布前后 ID、启动时间、重启次数和健康状态一致，
+        API health 返回 ok；已登录 Chrome 重载加载最终主入口且控制台错误为 0。
+      limits: >-
+        本次仅改静态 Web 前端，无 API、数据库、采集器或媒体变更。自动化以原生 enter/leavepictureinpicture、
+        Media Session 和指针事件验证行为，未在系统原生画中画浮窗中逐个人工点击操作系统按钮；浏览器若不
+        提供小窗最小化事件或最小化不退出小窗，网页无法感知该原生按钮。模拟器对 Media Session 的 seekto
+        与 exit→request 顺序进行了验证，真实 Chrome 对 PiP 控制条按钮仍有平台实现差异。
+      rollback: >-
+        无数据库或后端迁移。恢复发布前合并版前端时，将 data/releases/pip-controls-a50ead0/previous-index.html
+        原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件（含旧 hls source map）；
+        其余带哈希旧资源保留。回退源码需同时回退 4d61c16、bf3e907、a50ead0；Web 容器无需重启。
   M0-06:
     status: passed
     evidence:
@@ -4227,6 +4406,14 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    live_delete_media:
+      status: passed
+      scope: 删除已结束直播记录时，同时释放本场录像制品并由 Scheduler 清理对应录播文件。确认框明确告知文件永久删除；逐字稿、时间轴、任务历史、业务记录和审计保留。有效租约、在录或封存、未结束任务、固定媒体、有效 hold 和隔离媒体阻止删除；共享 Blob 有其他引用时保留文件。
+      evidence: [docs/adr/ADR-098.md, backend/src/finintel/live_media_cleanup.py, backend/src/finintel/history.py, backend/src/finintel/runtime/scheduler.py, backend/tests/integration/test_live_delete_media.py, apps/web/src/components/DeleteRecord.tsx, compose.yaml, openapi.yaml]
+      checks: 提交 1fddbf8；后端全量非集成 679 项通过、169 项集成按标记排除；前端全量 264 项通过；临时 PG17 定向 8 项通过，覆盖隐藏与释放同事务、整场目录删除、共享 Blob 保留、固定媒体阻止、删除失败重试、旧隐藏标记不追溯及重连新 Run 不被旧标记删除。Ruff 全量检查与格式通过，修改的 5 个 Python 文件 mypy strict 通过；TypeScript、ESLint、Prettier、生产构建、OpenAPI、生成契约和隔离 Compose 配置检查通过。全量 mypy 在无关的 tests/test_search_filters.py:22 有 2 项既有类型错误，未修改该文件。
+      deployment: 15:39:31～15:40:09 从 live-delete-1fddbf8 发布 API、Scheduler 与 Web；API/Web 仍只读挂载媒体，Scheduler 新增 /data/media 读写挂载。七个常驻业务服务全部健康；数据库仍为 20 个 ready 与 189 个 deleted Blob，三个保留录制目录 311 MB 未改，无活动运行或有效租约。Web 容器入口 SHA-256 与本地新构建一致，另五个服务未重建。
+      review: 临时 PG17 与真实临时文件系统验证了正常删除及故障重试；运行发布后只做只读核验、模块加载和挂载检查，没有为了验收删除用户要求保留的两场真实录像。旧版纯隐藏标记不追溯清理，删除时固定 Run 清单避免影响后续重连产生的新录像。
+      rollback: 无数据库迁移。空闲时恢复 API/Scheduler 源码到 archivefix-eqLSW5/api-src 与 persistence-jVum5h/workers，Web 恢复 finintel-web:linux-arm64；尚未完成的 deleting Blob 应先由新 Scheduler 清理。记录隐藏与审计可保留。
     offline_monitor_filter:
       status: mock_only
       scope: 直播监控状态筛选补齐「未开播」，对应已有 OFFLINE 状态，与全部、直播中、状态未知并列。无匹配账号时显示对应空状态，切换筛选保留直播记录的独立筛选逻辑。

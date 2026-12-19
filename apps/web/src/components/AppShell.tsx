@@ -29,8 +29,9 @@ import {
   useState,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
 } from "react";
-import { Outlet, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useOutlet } from "react-router-dom";
 
 import { queryKeys } from "../api/queryKeys";
 import { creatorDetail } from "../api/creators";
@@ -48,6 +49,10 @@ import {
   type ThemePreference,
 } from "../stores/layoutStore";
 import { liveTabTitle } from "../pages/live/sessionTitle";
+import {
+  markIntentionalPictureInPictureExit,
+  takeIntentionalPictureInPictureExit,
+} from "../pages/live/pictureInPicture";
 import { taskTitle } from "../pages/taskPresentation";
 import { root as creatorRoot } from "../pages/creatorConfig";
 import { cn } from "../lib/utils";
@@ -756,6 +761,17 @@ function ShellContent() {
   const workspace = useRef<HTMLDivElement>(null);
   const scrollTimer = useRef<number | null>(null);
   const pendingScroll = useRef<{ identity: string; top: number } | null>(null);
+  const currentOutlet = useOutlet();
+  const currentOutletRef = useRef(currentOutlet);
+  const [pinned, setPinned] = useState<{
+    identity: string;
+    path: string;
+    node: ReactNode;
+    video: HTMLVideoElement;
+    width: number | null;
+    active: boolean;
+  } | null>(null);
+  const pipOwner = pinned?.identity ?? null;
   const currentTabIndex = Math.max(
     0,
     tabs.findIndex((tab) => tabIdentity(tab.path) === tabIdentity(currentPath)),
@@ -765,6 +781,71 @@ function ShellContent() {
     queryFn: ({ signal }) => getHealth(signal),
     refetchInterval: 30_000,
   });
+
+  useEffect(() => {
+    currentOutletRef.current = currentOutlet;
+  }, [currentOutlet]);
+
+  useEffect(() => {
+    const enter = (event: Event) => {
+      if (!(event.target instanceof HTMLVideoElement)) return;
+      const video = event.target;
+      const active = workspace.current?.querySelector<HTMLElement>('[data-pip-outlet="active"]');
+      const width = active?.getBoundingClientRect().width ?? 0;
+      setPinned({
+        identity: currentIdentity,
+        path: currentPath,
+        node: currentOutletRef.current,
+        video,
+        width: width > 0 ? width : null,
+        active: true,
+      });
+    };
+    const leave = (event: Event) => {
+      if (!(event.target instanceof HTMLVideoElement)) return;
+      const video = event.target;
+      if (takeIntentionalPictureInPictureExit(video)) {
+        setPinned((current) => (current?.video === video ? null : current));
+        return;
+      }
+      const owner = pinned;
+      if (!owner) return;
+      window.setTimeout(() => {
+        if (document.pictureInPictureElement && document.pictureInPictureElement !== video) {
+          return;
+        }
+        if (!video.paused && !video.ended) {
+          setPinned((current) =>
+            current?.video === video ? { ...current, active: false } : current,
+          );
+          if (owner.identity !== currentIdentity) void navigate(owner.path);
+        } else {
+          setPinned((current) => (current?.video === video ? null : current));
+        }
+      }, 0);
+    };
+    document.addEventListener("enterpictureinpicture", enter, true);
+    document.addEventListener("leavepictureinpicture", leave, true);
+    return () => {
+      document.removeEventListener("enterpictureinpicture", enter, true);
+      document.removeEventListener("leavepictureinpicture", leave, true);
+    };
+  }, [currentIdentity, currentPath, navigate, pinned]);
+
+  useEffect(() => {
+    if (pinned && !pinned.active && pinned.identity === currentIdentity) setPinned(null);
+  }, [currentIdentity, pinned]);
+
+  useEffect(() => {
+    if (pipOwner !== null && !tabs.some((tab) => tabIdentity(tab.path) === pipOwner)) {
+      const picture = document.pictureInPictureElement;
+      if (picture instanceof HTMLVideoElement) markIntentionalPictureInPictureExit(picture);
+      if (picture && typeof document.exitPictureInPicture === "function") {
+        void document.exitPictureInPicture().catch(() => undefined);
+      }
+      setPinned(null);
+    }
+  }, [pipOwner, tabs]);
 
   useEffect(() => {
     const label = navigationLabelForPath(tabIdentity(location.pathname));
@@ -837,6 +918,17 @@ function ShellContent() {
     healthQuery.data !== undefined &&
     healthQuery.data.status === "ok" &&
     runtimeMode(healthQuery.data) === "fake";
+  const liveDetail = /^\/live\/[^/]+$/.test(currentIdentity);
+  const outletEntries: { identity: string; node: ReactNode; active: boolean }[] = [];
+  if (
+    pinned !== null &&
+    pinned.identity !== currentIdentity &&
+    pinned.node !== null &&
+    pinned.node !== undefined
+  ) {
+    outletEntries.push({ identity: pinned.identity, node: pinned.node, active: false });
+  }
+  outletEntries.push({ identity: currentIdentity, node: currentOutlet, active: true });
 
   return (
     <div className="grid h-screen grid-rows-[56px_minmax(0,1fr)_40px] pb-[env(safe-area-inset-bottom)] supports-[height:100dvh]:h-dvh bg-canvas text-ink">
@@ -975,25 +1067,43 @@ function ShellContent() {
             aria-labelledby={`app-tab-${currentTabIndex}`}
             tabIndex={0}
             onScroll={(event) => rememberWorkspaceScroll(event.currentTarget.scrollTop)}
-            className="@container/workspace app-scrollbar min-h-0 flex-1 overflow-y-auto bg-canvas"
+            className="@container/workspace app-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto bg-canvas"
           >
-            <TabIdentityContext value={currentIdentity}>
-              <div className="mx-auto min-h-full w-full max-w-[1600px] p-4 sm:p-6 @[51rem]/workspace:has-[>[data-live-detail]]:h-full">
-                <Suspense
-                  fallback={
-                    <div
-                      role="status"
-                      className="surface-panel flex min-h-56 items-center justify-center gap-2 text-sm text-secondary"
-                    >
-                      <Skeleton className="size-4" />
-                      正在加载页面…
-                    </div>
-                  }
-                >
-                  <Outlet />
-                </Suspense>
-              </div>
-            </TabIdentityContext>
+            <div className="mx-auto min-h-full w-full max-w-[1600px] p-4 sm:p-6 @[51rem]/workspace:has-[>[data-live-detail]]:h-full">
+              {outletEntries.map((entry) => {
+                const background = !entry.active;
+                return (
+                  <div
+                    key={entry.identity}
+                    data-pip-outlet={background ? "background" : "active"}
+                    data-live-detail={entry.active && liveDetail ? "" : undefined}
+                    aria-hidden={background || undefined}
+                    className={
+                      background
+                        ? "pointer-events-none fixed top-0 left-[-200vw] select-none"
+                        : undefined
+                    }
+                    style={background ? { width: pinned?.width ?? "100vw" } : undefined}
+                  >
+                    <TabIdentityContext value={entry.identity}>
+                      <Suspense
+                        fallback={
+                          <div
+                            role="status"
+                            className="surface-panel flex min-h-56 items-center justify-center gap-2 text-sm text-secondary"
+                          >
+                            <Skeleton className="size-4" />
+                            正在加载页面…
+                          </div>
+                        }
+                      >
+                        {entry.node}
+                      </Suspense>
+                    </TabIdentityContext>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </main>
       </div>

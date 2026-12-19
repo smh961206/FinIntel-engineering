@@ -1,4 +1,4 @@
-import { within, fireEvent, render, screen } from "@testing-library/react";
+import { act, within, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
@@ -60,6 +60,13 @@ const timeline: ApiSchemas["Timeline"] = {
   ],
   missing_ranges: [{ start_ms: 31250, end_ms: 61500, reason: "转写缺失" }],
 };
+function livePlayback(run_id: string, end_ms = 80_000): ApiSchemas["LivePlayback"] {
+  return {
+    session_id: session.id,
+    items: [],
+    live: { run_id, start_ms: 0, end_ms },
+  };
+}
 it("分片按时间排序，搜索字面量并点击主题返回文字锚点，缺口及媒体限制明确展示", async () => {
   const user = userEvent.setup();
   render(<LiveWorkbench session={session} segments={[last, first]} timeline={timeline} />);
@@ -935,6 +942,103 @@ it("默认跟随直播，拖动回看时保留两类缺口，录像断流处停�
   }
 });
 
+it("直播进度条拖到最右端时立即进入直播，窗口继续增长也保持跟随", () => {
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  try {
+    const page = (end_ms: number) => (
+      <LiveWorkbench
+        session={session}
+        segments={[]}
+        timeline={timeline}
+        playback={livePlayback("run", end_ms)}
+      />
+    );
+    const view = render(page(80_000));
+    const rail = () => screen.getByRole("slider", { name: "会话回放位置" });
+    fireEvent.change(rail(), { target: { value: "42000" } });
+    expect(screen.getByRole("button", { name: "返回直播" })).toBeVisible();
+
+    const input = rail();
+    Object.defineProperty(input, "setPointerCapture", { configurable: true, value: vi.fn() });
+    fireEvent.pointerDown(input, { pointerId: 1 });
+    fireEvent.change(input, { target: { value: "80000" } });
+    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "返回直播" })).toBeNull();
+
+    view.rerender(page(85_000));
+    fireEvent.pointerUp(input, { pointerId: 1 });
+
+    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "返回直播" })).toBeNull();
+    expect(rail()).toHaveValue("85000");
+  } finally {
+    support.mockRestore();
+  }
+});
+
+it("小窗进度条拖到最右端时立即进入直播并同步 Media Session 位置", async () => {
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  type SeekHandler = (details: { action: "seekto"; seekTime?: number; fastSeek?: boolean }) => void;
+  const handlers = new Map<string, SeekHandler | null>();
+  const mediaSession = {
+    setActionHandler: vi.fn((action: string, handler: SeekHandler | null) => {
+      handlers.set(action, handler);
+    }),
+    setPositionState: vi.fn(),
+  };
+  const mediaDescriptor = Object.getOwnPropertyDescriptor(navigator, "mediaSession");
+  const pipDescriptor = Object.getOwnPropertyDescriptor(document, "pictureInPictureElement");
+  try {
+    Object.defineProperty(navigator, "mediaSession", { configurable: true, value: mediaSession });
+    Object.defineProperty(document, "pictureInPictureElement", {
+      configurable: true,
+      value: null,
+      writable: true,
+    });
+    render(
+      <LiveWorkbench
+        session={session}
+        segments={[]}
+        timeline={timeline}
+        playback={livePlayback("run")}
+      />,
+    );
+    const rail = () => screen.getByRole("slider", { name: "会话回放位置" });
+    fireEvent.change(rail(), { target: { value: "42000" } });
+    expect(screen.getByRole("button", { name: "返回直播" })).toBeVisible();
+
+    const video = screen.getByLabelText("录像播放器");
+    Object.defineProperty(document, "pictureInPictureElement", {
+      configurable: true,
+      value: video,
+      writable: true,
+    });
+    fireEvent(video, new Event("enterpictureinpicture"));
+    await waitFor(() =>
+      expect(mediaSession.setPositionState).toHaveBeenLastCalledWith(
+        expect.objectContaining({ duration: 80, position: 42, playbackRate: 1 }),
+      ),
+    );
+    const seek = handlers.get("seekto");
+    expect(seek).toBeTypeOf("function");
+    act(() => seek?.({ action: "seekto", seekTime: 60, fastSeek: true }));
+    expect(screen.getByRole("button", { name: "返回直播" })).toBeVisible();
+    expect(rail()).toHaveValue("42000");
+
+    act(() => seek?.({ action: "seekto", seekTime: 80, fastSeek: true }));
+
+    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "返回直播" })).toBeNull();
+    expect(rail()).toHaveValue("80000");
+  } finally {
+    support.mockRestore();
+    if (mediaDescriptor) Object.defineProperty(navigator, "mediaSession", mediaDescriptor);
+    else Reflect.deleteProperty(navigator, "mediaSession");
+    if (pipDescriptor) Object.defineProperty(document, "pictureInPictureElement", pipDescriptor);
+    else Reflect.deleteProperty(document, "pictureInPictureElement");
+  }
+});
+
 it("双栏按时间插入缺口，合并同段原因，不将分析缺失当作丢稿", async () => {
   const user = userEvent.setup();
   const entry = timeline.entries[0];
@@ -1335,6 +1439,147 @@ it("播放器快捷键避开搜索框，记住本场有效位置、倍速与音�
   expect(screen.getByLabelText("音量")).toHaveValue("0.45");
 });
 
+it("直播默认静音不写入用户选择，手动取消后跨重连和重新挂载仍保持未静音", () => {
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  try {
+    const page = (run_id: string) => (
+      <LiveWorkbench
+        session={session}
+        segments={[first]}
+        timeline={timeline}
+        playback={livePlayback(run_id)}
+      />
+    );
+    const view = render(page("run-a"));
+    expect(screen.getByLabelText("取消静音")).toBeVisible();
+    expect(screen.getByLabelText("录像播放器")).toHaveProperty("muted", true);
+    expect(window.localStorage.getItem("finintel.live.muted")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("取消静音"));
+    expect(screen.getByLabelText("静音")).toBeVisible();
+    expect(screen.getByLabelText("录像播放器")).toHaveProperty("muted", false);
+    expect(window.localStorage.getItem("finintel.live.muted")).toBe("0");
+
+    view.rerender(page("run-b"));
+    expect(screen.getByLabelText("静音")).toBeVisible();
+    expect(screen.getByLabelText("录像播放器")).toHaveProperty("muted", false);
+    expect(window.localStorage.getItem("finintel.live.muted")).toBe("0");
+
+    view.unmount();
+    render(page("run-c"));
+    expect(screen.getByLabelText("静音")).toBeVisible();
+    expect(screen.getByLabelText("录像播放器")).toHaveProperty("muted", false);
+  } finally {
+    support.mockRestore();
+  }
+});
+
+it("尚无用户选择时，稍后出现的直播窗口仍默认静音", () => {
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  try {
+    const archived: ApiSchemas["LivePlayback"] = {
+      session_id: session.id,
+      items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 40_000 }],
+    };
+    const page = (available: boolean) => (
+      <LiveWorkbench
+        session={session}
+        segments={[first]}
+        timeline={timeline}
+        playback={
+          available
+            ? {
+                ...archived,
+                live: { run_id: "run", start_ms: 40_000, end_ms: 80_000 },
+              }
+            : archived
+        }
+      />
+    );
+    const view = render(page(false));
+    expect(screen.getByLabelText("静音")).toBeVisible();
+    view.rerender(page(true));
+    expect(screen.getByLabelText("取消静音")).toBeVisible();
+    expect(screen.getByLabelText("录像播放器")).toHaveProperty("muted", true);
+    expect(window.localStorage.getItem("finintel.live.muted")).toBeNull();
+  } finally {
+    support.mockRestore();
+  }
+});
+
+it("用户主动静音会持久化，并覆盖历史回放的默认未静音", () => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 60_000 }],
+  };
+  const page = (
+    <LiveWorkbench
+      session={{ ...session, recording_state: "STOPPED", ended_at: session.detected_at }}
+      segments={[first]}
+      timeline={timeline}
+      playback={playback}
+    />
+  );
+  const view = render(page);
+  expect(screen.getByLabelText("静音")).toBeVisible();
+  fireEvent.click(screen.getByLabelText("静音"));
+  expect(screen.getByLabelText("取消静音")).toBeVisible();
+  expect(window.localStorage.getItem("finintel.live.muted")).toBe("1");
+
+  view.unmount();
+  render(page);
+  expect(screen.getByLabelText("取消静音")).toBeVisible();
+});
+
+it("音量滑块到零保存静音选择，调回正数保存未静音", () => {
+  render(
+    <LiveWorkbench
+      session={{ ...session, recording_state: "STOPPED", ended_at: session.detected_at }}
+      segments={[first]}
+      timeline={timeline}
+      playback={{
+        session_id: session.id,
+        items: [{ kind: "VIDEO", segment_id: "rec", start_ms: 0, end_ms: 60_000 }],
+      }}
+    />,
+  );
+  const volume = screen.getByLabelText("音量");
+  fireEvent.change(volume, { target: { value: "0" } });
+  expect(screen.getByLabelText("取消静音")).toBeVisible();
+  expect(window.localStorage.getItem("finintel.live.muted")).toBe("1");
+
+  fireEvent.change(volume, { target: { value: "0.6" } });
+  expect(screen.getByLabelText("静音")).toBeVisible();
+  expect(window.localStorage.getItem("finintel.live.muted")).toBe("0");
+  expect(window.localStorage.getItem("finintel.live.volume")).toBe("0.6");
+});
+
+it("浏览器阻止有声自动播放时保持未静音并提示点击播放", async () => {
+  window.localStorage.setItem("finintel.live.muted", "0");
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  try {
+    render(
+      <LiveWorkbench
+        session={session}
+        segments={[]}
+        timeline={null}
+        playback={livePlayback("run")}
+      />,
+    );
+    const video = screen.getByLabelText("录像播放器");
+    Object.defineProperty(video, "play", {
+      configurable: true,
+      value: vi.fn(() => Promise.reject(new DOMException("Autoplay blocked", "NotAllowedError"))),
+    });
+    fireEvent.loadedMetadata(video);
+    expect(await screen.findByText("浏览器阻止了有声自动播放，请点击播放继续。")).toBeVisible();
+    expect(screen.getByLabelText("静音")).toBeVisible();
+    expect(window.localStorage.getItem("finintel.live.muted")).toBe("0");
+  } finally {
+    support.mockRestore();
+  }
+});
+
 it("从选区复制原文和带分片起点的场次引用", async () => {
   const user = userEvent.setup();
   render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
@@ -1414,6 +1659,50 @@ it("画中画只操作正在显示的录像，退出调用浏览器接口", asyn
     await user.click(screen.getByLabelText("画中画"));
     expect(exit).toHaveBeenCalledOnce();
   } finally {
+    keys.forEach((key, i) => {
+      const descriptor = previous[i];
+      if (descriptor) Object.defineProperty(document, key, descriptor);
+      else Reflect.deleteProperty(document, key);
+    });
+  }
+});
+
+it("已有其他画中画时先关闭旧小窗再切换到当前直播源", async () => {
+  const user = userEvent.setup();
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [],
+    live: { run_id: "run", start_ms: 0, end_ms: 60_000 },
+  };
+  const calls: string[] = [];
+  const exit = vi.fn(() => {
+    calls.push("exit");
+    return Promise.resolve();
+  });
+  const enter = vi.fn(() => {
+    calls.push("enter");
+    return Promise.resolve({});
+  });
+  const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+  const keys = ["pictureInPictureEnabled", "pictureInPictureElement", "exitPictureInPicture"];
+  const previous = keys.map((key) => Object.getOwnPropertyDescriptor(document, key));
+  try {
+    const other = document.createElement("video");
+    Object.defineProperty(document, "pictureInPictureEnabled", { value: true, configurable: true });
+    Object.defineProperty(document, "pictureInPictureElement", {
+      value: other,
+      configurable: true,
+    });
+    Object.defineProperty(document, "exitPictureInPicture", { value: exit, configurable: true });
+    render(
+      <LiveWorkbench session={session} segments={[]} timeline={timeline} playback={playback} />,
+    );
+    const video = screen.getByLabelText("录像播放器");
+    Object.defineProperty(video, "requestPictureInPicture", { value: enter, configurable: true });
+    await user.click(screen.getByLabelText("画中画"));
+    expect(calls).toEqual(["exit", "enter"]);
+  } finally {
+    support.mockRestore();
     keys.forEach((key, i) => {
       const descriptor = previous[i];
       if (descriptor) Object.defineProperty(document, key, descriptor);

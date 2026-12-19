@@ -61,7 +61,11 @@ async def run_scheduler_service() -> None:
     heartbeat_task = asyncio.create_task(heartbeat_loop())
     try:
         while not stop.is_set():
-            await scheduler_tick(runtime=runtime, dispatcher=dispatcher)
+            await scheduler_tick(
+                runtime=runtime,
+                dispatcher=dispatcher,
+                media_root=context.settings.deployment.media_dir,
+            )
             try:
                 await asyncio.wait_for(
                     stop.wait(),

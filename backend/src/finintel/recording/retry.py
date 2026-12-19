@@ -37,6 +37,7 @@ class AutoRetry:
     observed_after: datetime
     reviewed_redirect: UUID | None = None
     reviewed_douyin: UUID | None = None
+    reviewed_auth: UUID | None = None
 
 
 def stable_bili_run(run: RecordingRun) -> bool:
@@ -110,6 +111,7 @@ def automatic_retry(
     *,
     reviewed_redirect: UUID | None = None,
     reviewed_douyin: UUID | None = None,
+    reviewed_auth: UUID | None = None,
 ) -> AutoRetry | None:
     info = run.process_info
     enter = retryable_enter(run)
@@ -125,6 +127,46 @@ def automatic_retry(
         or not 0 <= attempt <= MAX_RECONNECTS
     ):
         return None
+    if reviewed_auth is not None:
+        # 临时身份复核故障可能耗尽自动重连预算。人工确认当前在播场次后，
+        # 只能复核最新一条已耗尽预算、尚未发出媒体请求的抖音预检失败。
+        try:
+            prior_anchor = UUID(str(info.get("continued_from")))
+            prior_since = datetime.fromisoformat(str(info.get("retry_since")))
+        except (TypeError, ValueError):
+            return None
+        if (
+            reviewed_auth != run.id
+            or run.state != "FAILED"
+            or run.ended_at > now
+            or prior_since.tzinfo is None
+            or not prior_since <= run.ended_at <= now
+            or info.get("retry_policy") != "douyin_enter_v1"
+            or info.get("stop_reason") != "PRECHECK"
+            or attempt != MAX_RECONNECTS
+            or prior_anchor == run.id
+            or any(
+                key in info
+                for key in (
+                    "pid",
+                    "media_requested",
+                    "media_started",
+                    "manifest",
+                    "pending_final_sha256",
+                    "manual_stop",
+                    "error_code",
+                )
+            )
+        ):
+            return None
+        return AutoRetry(
+            run.id,
+            prior_anchor,
+            attempt,
+            prior_since,
+            run.ended_at,
+            reviewed_auth=run.id,
+        )
     if reviewed_douyin is not None:
         if (
             reviewed_redirect is None
