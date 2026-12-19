@@ -4458,6 +4458,15 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    fast_douyin_start_120:
+      status: in_progress
+      scope: ADR-120，抖音数字 UID 状态 LIVE 且长期 web_rid 已核验时直接以固定官方 web/enter 完成目标与媒体候选确认，enter/reflow 响应只在内存交接录制；抖音监控5秒周期并保留共享限流、429冷却、本人验证、PAUSED和错误退避。
+      decision: docs/adr/ADR-120.md
+      evidence: [docs/adr/ADR-120.md, docs/development/M1-02/fast-start.md, backend/src/finintel/collection/rooms.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/recording/bili_trial.py]
+      incident: 真实开播确认中，22:57:45 检查开始后因直接 reflow business 与身份 no_response 延迟到 22:58:19 才建场，实际开播后的开头未录到；此前仅从 detected_at 起计算的0.52秒不能代表用户真实开播等待。
+      checks: 提交70a6cf6；后端非集成全量792项、完整临时 PG17 130项通过；已核验账号快速 enter、enter/reflow响应交接、同轮预检恢复、半截 FLV 续接及权限限流边界通过。Ruff、格式与四个变更源文件 mypy 通过。
+      next: 在无受保护对象时仅发布 Collector；下一场自然抖音直播从用户实际开播时刻核对5秒轮询、快速 enter、建场、首份媒体和最终封存。
+      rollback: 无数据库迁移或公开 API/Web 变更；空闲时恢复上一版 Collector 源码与30秒抖音周期，原运行、媒体、缺口和审计不回写。
     capture_start_handoff_119:
       status: passed
       scope: ADR-119，监控已核验抖音 reflow 响应在内存交接同场录制，录制侧仍执行当前租约与全部门禁；首份媒体前的瞬时网络/首包失败在同一运行快速复验，消除可避免的启动失败运行与状态闪退。
