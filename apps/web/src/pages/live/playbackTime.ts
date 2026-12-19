@@ -25,7 +25,7 @@ export function gapLabel(span: ApiSchemas["PlaybackSpan"]) {
 
 type Span = ApiSchemas["PlaybackSpan"];
 
-const MAX_JOIN_MS = 5;
+const MAX_JOIN_MS = 34;
 
 function isArchive(span: Span | undefined) {
   return (
@@ -58,7 +58,7 @@ export function playbackView(source: ApiSchemas["LivePlayback"]) {
       !isArchive(after)
     )
       return true;
-    // 会话位置为整数毫秒，每处最多五个键，预载、续播和手动定位共用同一映射。
+    // 会话位置为整数毫秒，预载、续播和手动定位共用同一映射。
     for (let ms = start; ms < end; ms++) joins.set(ms, end);
     return false;
   });

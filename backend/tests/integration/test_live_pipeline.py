@@ -622,6 +622,37 @@ async def _progress() -> None:
             await db.flush()
             (view,) = await sessions(db, query)
             assert view.recording_estimate_ms is None
+            # 预检耗时不计入进流；发布到单片的进度不改变已确认批次或上一代偏移。
+            run.process_info = {"continuous": True, "start_ms": 20000}
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.recording_estimate_ms is None
+            part = [20000, 26068, 1234, "a" * 64]
+            run.process_info = {**run.process_info, "hls_tail": [part]}
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert (view.recorded_ms, view.recording_estimate_ms) == (0, 6068)
+            run.process_info = {
+                **run.process_info,
+                "last_end_ms": 80000,
+                "hls_tail": [[80033, 86000, 123, "b" * 64]],
+            }
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert (view.recorded_ms, view.recording_estimate_ms) == (60000, 66000)
+            lease.heartbeat_at = now - timedelta(seconds=16)
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.recording_estimate_ms is None
+            lease.heartbeat_at = now
+            run.process_info = {**run.process_info, "hls_tail": [part]}
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.recording_estimate_ms is None
+            run.process_info = {**run.process_info, "hls_tail": []}
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert (view.recorded_ms, view.recording_estimate_ms) == (60000, 60000)
             run.state = "STOPPING"
             await db.flush()
             (view,) = await sessions(db, query)

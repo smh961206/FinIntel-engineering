@@ -173,6 +173,28 @@ it("检查点跃进、估算重复和轮询提前时，顶部逐秒走且不会�
   }
 });
 
+it("首片迟到和 04:07 冻结后恢复，下一次轮询不会整批跳秒", async () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(recording(0, null));
+    await act(() => vi.advanceTimersByTime(25000));
+    view.rerender(recording(0, 6068));
+    expect(screen.getByText("00:00:00")).toBeVisible();
+    await act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText("00:00:01")).toBeVisible();
+    view.unmount();
+    const resumed = render(recording(212000, 247000));
+    resumed.rerender(recording(212000, null));
+    await act(() => vi.advanceTimersByTime(17000));
+    resumed.rerender(recording(242000, 264000));
+    expect(screen.getByText("00:04:07")).toBeVisible();
+    await act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText("00:04:08")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("相同估值不能续期，心跳缺失立即冻结，恢复后仍受确认值加 35 秒限制", async () => {
   vi.useFakeTimers();
   try {
@@ -188,6 +210,10 @@ it("相同估值不能续期，心跳缺失立即冻结，恢复后仍受确认�
     await act(() => vi.advanceTimersByTime(12000));
     expect(view.container.textContent).toBe(frozen);
     view.rerender(recording(51000, 85000));
+    await act(() => vi.advanceTimersByTime(12000));
+    expect(screen.queryByText("00:01:26")).toBeNull();
+    view.unmount();
+    render(recording(51000, 85000));
     await act(() => vi.advanceTimersByTime(12000));
     expect(screen.getByText("00:01:26")).toBeVisible();
   } finally {
@@ -232,35 +258,44 @@ it("正常结束只保留时间范围和已录时长，跨日保留结束日期"
   expect(screen.getByRole("button", { name: "手动停录" })).toBeVisible();
 });
 
-it("直播心跳暂缺时保留估算，不倒退成上一批时长，切场后重新计时", () => {
-  const session = {
-    ...sample,
-    recording_state: "RECORDING",
-    recorded_ms: 1441000,
-    recording_estimate_ms: 1476000,
-  };
-  const view = render(<SessionInfo session={session} name="博主" detail />);
-  expect(screen.getByText("00:24:36")).toBeVisible();
-  view.rerender(
-    <SessionInfo session={{ ...session, recording_estimate_ms: null }} name="博主" detail />,
-  );
-  expect(screen.getByText("00:24:36")).toBeVisible();
-  expect(screen.getByText("约")).toBeVisible();
-  view.rerender(
-    <SessionInfo
-      session={{ ...session, recorded_ms: 1478000, recording_estimate_ms: null }}
-      name="博主"
-      detail
-    />,
-  );
-  expect(screen.getByText("00:24:38")).toBeVisible();
-  expect(screen.queryByText("约")).toBeNull();
-  view.rerender(
-    <SessionInfo
-      session={{ ...session, id: "next", recorded_ms: 0, recording_estimate_ms: 2000 }}
-      name="博主"
-      detail
-    />,
-  );
-  expect(screen.getByText("00:00:02")).toBeVisible();
+it("直播心跳暂缺时保留估算，不倒退成上一批时长，切场后重新计时", async () => {
+  vi.useFakeTimers();
+  try {
+    const session = {
+      ...sample,
+      recording_state: "RECORDING",
+      recorded_ms: 1441000,
+      recording_estimate_ms: 1476000,
+    };
+    const view = render(<SessionInfo session={session} name="博主" detail />);
+    expect(screen.getByText("00:24:36")).toBeVisible();
+    view.rerender(
+      <SessionInfo session={{ ...session, recording_estimate_ms: null }} name="博主" detail />,
+    );
+    expect(screen.getByText("00:24:36")).toBeVisible();
+    expect(screen.getByText("约")).toBeVisible();
+    view.rerender(
+      <SessionInfo
+        session={{ ...session, recorded_ms: 1478000, recording_estimate_ms: null }}
+        name="博主"
+        detail
+      />,
+    );
+    expect(screen.getByText("00:24:36")).toBeVisible();
+    await act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText("00:24:37")).toBeVisible();
+    await act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByText("00:24:38")).toBeVisible();
+    expect(screen.queryByText("约")).toBeNull();
+    view.rerender(
+      <SessionInfo
+        session={{ ...session, id: "next", recorded_ms: 0, recording_estimate_ms: 2000 }}
+        name="博主"
+        detail
+      />,
+    );
+    expect(screen.getByText("00:00:02")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });

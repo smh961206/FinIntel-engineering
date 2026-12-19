@@ -106,3 +106,17 @@
 - backend 下 Ruff 检查 9 个文件、mypy 检查 13 个文件。锁定环境执行 `uv run --offline --frozen --isolated --extra browser python -B -m pytest -q tests --ignore=tests/integration --tb=short`，596 项通过，1 条测试客户端弃用告警。仓库根目录 `bash scripts/test_m1_pipeline.sh`，临时 PG17、合成平台与真实 FFmpeg 共 114 项通过。以上退出码均为 0。
 - 关场后复核直播、运行、有效租约、扫码均为零。持久化 stack.yaml 后仅叠加 `-f data/releases/douyin088-87PHGk/collector.yaml`，不再加载人工复核参数。01:34:53 执行 `up -d --no-deps --no-build --pull never --wait --wait-timeout 95 collector`，01:35:11 就绪。七个服务健康，其余六个实例编号不变，持久挂载复核通过，双平台授权有效，监控选择不变。回退时空闲后仅把源码挂载切回 douyin087-ykV53b/collector-src，不复用其一次性环境参数。无迁移。新独立只读验收 finintel-m102-douyin-088 等待下一场，待复验 AT-054、实际连续录制、回看和正常关场。
 - 追加离线验证。把两份已恢复 MP4 分别循环封装为 FLV 管道输入，在不同临时目录使用录制器的 FFmpeg 分段参数。首次测试驱动遗漏 begin_run，被会话代次校验正确拒绝。修正驱动后两组均通过 RollingIndex.checkpoint、_sealed 和 _prepare_manifest，退出 0。各生成 27 个 TS 和 3 个 MKV，末端分别为 159941 和 162143 毫秒。仅检验媒体边界与封存逻辑，未写入业务库或延长本场时长。
+
+### 2026-12-19 01:41 申明辉抖音正常下播封存验收
+
+- 01:41:22 自动建场及开录，首次 HTTPS 媒体连接成功。01:49:30 媒体流结束并封存，01:51:49 连续离线确认后场次 CLOSED。只读数据库核对 1 次运行、0 次重连、8 个已登记 MKV、76 个已关闭 TS、16 批音频及 manifest.json。原录像共 55585963 字节。
+- `docker logs --tail 4 finintel-m102-douyin-088` 与容器退出码核对为 ARCHIVE_DECODED、退出 0。独立封存验收确认 454479 毫秒视频、454616 毫秒索引时间轴、99.9699% 覆盖率，无断流续录区间。逐个闭合 MKV 本地 FFprobe 检查双轨、首关键帧与包损坏标志，并以 FFmpeg `-xerror -map 0:v:0 -map 0:a:0 -fps_mode:v passthrough -enc_time_base:v 1/90000 -f null -` 解码八段，全部退出 0 且无错误。
+- Chrome 实播验证直播跟随、回退回看、跨首段及后续录像边界和返回直播均可用。录制中顶部停在 04:07，随后跳至 04:24，实际媒体连续增长。下播后、关场确认前详情正确显示等待下播确认、已停止、媒体流已结束、已录 00:07:34。封存索引存在 34、33、33、33 毫秒四处 UNKNOWN/PTS 缺口，另有 4 毫秒自动衔接。实际回放抵达 120070 毫秒处停止，点击跳过缺口及播放后继续至 02:06。关场状态已由数据库和独立验收确认，应用更新中断了后续 Chrome 检查，未再次观察最终已结束徽标或自然播放到尾端。
+- 本次真实自动录制及自然下播封存通过。顶部录制中计时与封存回放跨微小间隔仍需修复及复验。保留原文件，本轮只检查和更新验收证据。
+
+### ADR-089 计时与归档回放修复
+
+- 采用逐片发布的 TS 尾片进度校准估算，复用播放快照的尾片校验。批次确认、租约及状态门禁继续有效，进度失效冻结，恢复时逐秒推进。实测最大 34 毫秒 UNKNOWN/PTS 紧邻归档间隔自动衔接，明确断流和停录、墙钟估算及超限间隔仍提示。未调整索引和原始媒体时序。
+- Web `pnpm exec vitest run --maxWorkers 4` 224 项通过，首次并发全套 PageHeader 超时一项，单独重跑 16 项通过，全套重跑通过。lint、format:check、TypeScript/Vite 构建通过。后端 `uv run --offline --frozen --isolated --extra browser python -B -m pytest -q tests --ignore=tests/integration --tb=short` 602 项通过，`bash scripts/test_m1_pipeline.sh` 114 项通过。合并共享尾片校验后再次执行 Ruff、mypy、录制前缀与验收统计 53 项，以及临时 PG17 定向计时投影 1 项，均退出 0。
+- 08:09:06 首次部署通过，Chrome 打开本场已结束详情，已录 07:34。分别定位 118000、180000、300000、360000 毫秒并播放，实际播放位置越过四处原停顿边界 120104、182093、302105、362091，均未显示缺口。最后从 451000 毫秒播放至 454616 毫秒，播放器显示重新播放视频。不是从头连续播放的验收。
+- 08:12:44 在无活动场次、租约、录制及扫码时完成共享校验合并后的 API 发布。持久化配置在原采集器 overlay 后叠加 `-f data/releases/ui089-final-P5qtA7/api.yaml`。API 与原生产快照仅 live_read.py 和 recording/live_hls.py 两处差异，Web 入口和静态资源来自 ui089-zXj6qs/web-new，旧 Web 入口与文件保留于 web-before。七个服务健康，其他六个容器编号不变。最终 API 只读复查 CLOSED、454479 毫秒、共享尾片校验及两平台轮询成功。回退可恢复原 API overlay 和 web-before/index.html，旧资源仍在，不迁移数据库。真实直播逐秒计时待下一场验证。

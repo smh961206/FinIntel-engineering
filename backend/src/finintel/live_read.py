@@ -25,6 +25,7 @@ from finintel.db.models import (
 from finintel.db.session import Database
 from finintel.history import live_delete_blocker, visible
 from finintel.live_documents import mount_documents
+from finintel.recording.live_hls import published_tail
 
 
 class LiveMonitor(BaseModel):
@@ -148,6 +149,8 @@ def session_query() -> Select[*tuple[Any, ...]]:
             RecordingRun.ended_at,
             RecordingRun.process_info["start_ms"].astext.label("origin"),
             RecordingRun.process_info["last_end_ms"].astext.label("checkpoint"),
+            RecordingRun.process_info["continuous"].label("continuous"),
+            RecordingRun.process_info["hls_tail"].label("hls_tail"),
             RecordingLease.heartbeat_at,
             RecordingLease.expires_at,
             select(MediaSegment.id)
@@ -229,6 +232,8 @@ def session_query() -> Select[*tuple[Any, ...]]:
             latest.c.ended_at.label("run_ended"),
             latest.c.origin,
             latest.c.checkpoint,
+            latest.c.continuous,
+            latest.c.hls_tail,
             latest.c.registered,
             latest.c.heartbeat_at,
             latest.c.expires_at,
@@ -315,6 +320,8 @@ async def sessions(db: AsyncSession, query: Select[*tuple[Any, ...]]) -> list[Se
                 heartbeat=row["heartbeat_at"],
                 expires=row["expires_at"],
                 sampled=row["sampled"],
+                continuous=row["continuous"] is True,
+                tail=row["hls_tail"],
             )
         result.append(view)
     return result
@@ -329,6 +336,8 @@ def apply_progress(
     heartbeat: datetime | None,
     expires: datetime | None,
     sampled: datetime,
+    continuous: bool = False,
+    tail: object = None,
 ) -> None:
     """滚动清单的端点是场次偏移。只加本次进流部分，不能把断流或上次录制算进去。"""
     if not origin or not origin.isdecimal() or len(origin) > 18:
@@ -349,7 +358,21 @@ def apply_progress(
         or sampled - heartbeat > timedelta(seconds=12)
     ):
         return
-    # 5 个约 6 秒的片段形成一个检查点。心跳并不证明媒体仍在增长。
+    if continuous:
+        # 连续录制采用逐片发布的真实媒体边界，不把取流预检耗时计入估算。
+        # 批量确认值仍以不可变清单为准，尾片仅为播放器和计时提供进度。
+        end = int(origin) + confirmed
+        parts = published_tail(tail, end, int(origin))
+        if parts is None:
+            return
+        if parts:
+            end = parts[-1][1]
+        if end > int(origin):
+            view.recording_estimate_ms = view.recorded_ms + min(
+                35_000, end - int(origin) - confirmed
+            )
+        return
+    # 兼容旧试录。心跳并不证明媒体仍在增长。
     elapsed = int((sampled - started).total_seconds() * 1000)
     if 0 <= elapsed < confirmed + 35_000:
         view.recording_estimate_ms = view.recorded_ms + max(0, elapsed - confirmed)

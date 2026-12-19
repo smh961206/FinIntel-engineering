@@ -74,7 +74,7 @@ def _joins(items: list[PlaybackSpan], i: int) -> bool:
         and gap.gap_cause == "UNKNOWN"
         and gap.gap_precision == "PTS"
         and gap.end_ms is not None
-        and 0 < gap.end_ms - gap.start_ms <= 5
+        and 0 < gap.end_ms - gap.start_ms <= 34
     ):
         return False
     left, right = items[i - 1], items[i + 1]

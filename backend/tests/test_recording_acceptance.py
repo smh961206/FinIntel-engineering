@@ -33,18 +33,19 @@ def sample(duration: int) -> LivePlayback:
     )
 
 
-@pytest.mark.parametrize("ms", [1, 5, 6, 250])
+@pytest.mark.parametrize("ms", [1, 4, 5, 6, 33, 34, 35, 250])
 def test_coverage(ms: int) -> None:
     report = acceptance.metrics(sample(ms))
     assert report["indexed_coverage_pct"] == (1000 - ms) / 10
     assert report["videos"] == 2
-    assert report["joins"] == int(ms <= 5)
-    assert report["join_ms"] == (ms if ms <= 5 else 0)
-    assert bool(report["gaps"]) == (ms > 5)
+    assert report["joins"] == int(ms <= 34)
+    assert report["join_ms"] == (ms if ms <= 34 else 0)
+    assert bool(report["gaps"]) == (ms > 34)
 
 
-def test_small_real_gaps() -> None:
-    data = sample(1)
+@pytest.mark.parametrize("ms", [1, 33, 34])
+def test_small_real_gaps(ms: int) -> None:
+    data = sample(ms)
     gap = data.items[1]
     for reason in ("DISCONNECT", "MANUAL_STOP", "CAPTURE_PAUSE"):
         gap.gap_cause = reason

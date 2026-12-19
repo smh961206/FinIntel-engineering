@@ -155,36 +155,30 @@ function useRecordingDuration(estimate: number | null, confirmed: number) {
   useEffect(() => {
     const state = clock.current;
     const now = performance.now();
-    if (estimate === null) {
-      state.sample = null;
-      state.value = Math.max(state.value, confirmed);
-      setShown(state.value);
-      return;
-    }
-
-    // 保留下一秒的截止时间。只有首次加载或长时间挂起后才重新对时。
-    if (!state.next || now - state.next > ESTIMATE_WINDOW) {
-      state.next = now + 1000;
-      state.value = Math.max(state.value, initial);
-      setShown(state.value);
-    }
+    // 轮询保留下一秒的截止时间。首片到达、失联恢复都从已显示值继续。
+    if (!state.next || now - state.next >= 1000) state.next = now + 1000;
     if (state.sample !== estimate) {
       state.sample = estimate;
       state.sampledAt = now;
     }
     const expires = state.sampledAt + ESTIMATE_WINDOW;
-    const limit = Math.min(confirmed + MAX_LEAD, estimate + ESTIMATE_WINDOW);
+    // 暂无新样本时只向已确认时长靠拢，不能在确认一批时直接跳秒。
+    const limit =
+      estimate === null ? confirmed : Math.min(confirmed + MAX_LEAD, estimate + ESTIMATE_WINDOW);
     let timer: number;
     function schedule() {
-      if (state.value >= limit || state.next > expires) return;
+      if (state.value >= limit || (state.value >= confirmed && state.next > expires)) return;
       timer = window.setTimeout(
         () => {
           const time = performance.now();
-          if (time >= expires + 1000) return;
+          if (state.value >= confirmed && time >= expires + 1000) return;
           state.value = Math.min(state.value + 1000, limit);
           setShown(state.value);
           // 批量确认可能领先墙钟数秒。每次只走一秒，微调节拍以消化偏差。
-          const target = initial + (time - state.sampledAt);
+          const target =
+            estimate === null
+              ? confirmed
+              : initial + Math.min(ESTIMATE_WINDOW, time - state.sampledAt);
           const correction = Math.max(-100, Math.min(100, (state.value - target) / 20));
           state.next = time + 1000 + correction;
           schedule();

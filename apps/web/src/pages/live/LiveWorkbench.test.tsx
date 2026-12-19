@@ -384,29 +384,35 @@ function splitPlayback(
   };
 }
 
-it.each([1, 2, 3, 4, 5])("相邻归档间 %i 毫秒 PTS 间隔预载续播，拖入间隔落到后片真实起点", (ms) => {
-  const playback = splitPlayback(ms);
-  render(
-    <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
-  );
-  const video = () => screen.getByLabelText("录像播放器");
-  const rail = screen.getByLabelText("会话回放位置");
-  expect(rail).toHaveAttribute("max", "122999");
-  expect(screen.queryByRole("button", { name: /处录像缺口|录像缺口 ·/ })).toBeNull();
-  fireEvent.playing(video());
-  const warm = document.querySelector("video[hidden]");
-  expect(warm).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/b");
-  fireEvent.ended(video());
-  expect(video()).toBe(warm);
-  expect(rail).toHaveValue(String(62999 + ms));
-  fireEvent.change(rail, { target: { value: String(62999 + ms - 1) } });
-  expect(rail).toHaveValue(String(62999 + ms));
-  expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/b");
-  expect(playback).toEqual(splitPlayback(ms));
-});
+it.each([1, 2, 3, 4, 5, 6, 33, 34])(
+  "相邻归档间 %i 毫秒 PTS 间隔预载续播，拖入间隔落到后片真实起点",
+  (ms) => {
+    const playback = splitPlayback(ms);
+    render(
+      <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
+    );
+    const video = () => screen.getByLabelText("录像播放器");
+    const rail = screen.getByLabelText("会话回放位置");
+    expect(rail).toHaveAttribute("max", "122999");
+    expect(screen.queryByRole("button", { name: /处录像缺口|录像缺口 ·/ })).toBeNull();
+    fireEvent.playing(video());
+    const warm = document.querySelector("video[hidden]");
+    expect(warm).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/b");
+    fireEvent.ended(video());
+    expect(video()).toBe(warm);
+    expect(rail).toHaveValue(String(62999 + ms));
+    fireEvent.change(rail, { target: { value: String(62999 + ms - 1) } });
+    expect(rail).toHaveValue(String(62999 + ms));
+    expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/b");
+    expect(playback).toEqual(splitPlayback(ms));
+  },
+);
 
 it.each([
-  [6, "UNKNOWN", "PTS", "录像缺口"],
+  [35, "UNKNOWN", "PTS", "录像缺口"],
+  [34, "DISCONNECT", "PTS", "断流"],
+  [33, "CAPTURE_PAUSE", "PTS", "录制暂停"],
+  [34, "MANUAL_STOP", "PTS", "手动停录"],
   [1, "DISCONNECT", "PTS", "断流"],
   [1, "CAPTURE_PAUSE", "PTS", "录制暂停"],
   [1, "MANUAL_STOP", "PTS", "手动停录"],

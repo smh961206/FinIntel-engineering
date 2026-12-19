@@ -43,6 +43,36 @@ class Snapshot:
     tail: tuple[tuple[int, int, int, str], ...] = ()
 
 
+def published_tail(
+    raw: object, end: int, origin: int
+) -> tuple[tuple[int, int, int, str], ...] | None:
+    """仅接受本轮检查点之后的已关闭分片元数据。播放时仍独立验证原文件。"""
+    first_batch = end == origin
+    if not isinstance(raw, list) or len(raw) > 4:
+        return None
+    tail = []
+    for part in raw:
+        if not isinstance(part, list) or len(part) != 4:
+            return None
+        left, right, size, sha = part
+        if (
+            type(left) is not int
+            or type(right) is not int
+            or type(size) is not int
+            or left < end
+            or not 0 < right - left <= 12000
+            or not 0 < size <= _PART_LIMIT
+            or not isinstance(sha, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", sha)
+        ):
+            return None
+        tail.append((left, right, size, sha))
+        end = right
+    if first_batch and tail and tail[0][0] != origin:
+        return None
+    return tuple(tail)
+
+
 async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
     run = await db.scalar(
         select(RecordingRun)
@@ -79,36 +109,18 @@ async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
             return None
     elif name or digest:
         return None
-    raw = info.get("hls_tail", [])
-    if not isinstance(raw, list) or len(raw) > 4:
+    tail = published_tail(info.get("hls_tail", []), end, origin)
+    if tail is None or (end == origin and not tail):
         return None
-    tail = []
-    for part in raw:
-        if not isinstance(part, list) or len(part) != 4:
-            return None
-        left, right, size, sha = part
-        if (
-            type(left) is not int
-            or type(right) is not int
-            or type(size) is not int
-            or left < end
-            or not 0 < right - left <= 12000
-            or not 0 < size <= _PART_LIMIT
-            or not isinstance(sha, str)
-            or not re.fullmatch(r"[0-9a-f]{64}", sha)
-        ):
-            return None
-        tail.append((left, right, size, sha))
-        end = right
-    if end == origin or (not name and tail and tail[0][0] != origin):
-        return None
+    if tail:
+        end = tail[-1][1]
     return Snapshot(
         LiveWindow(run_id=run.id, start_ms=origin, end_ms=end),
         session_id,
         run.fence,
         name,
         digest,
-        tuple(tail),
+        tail,
     )
 
 
