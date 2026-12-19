@@ -3983,6 +3983,14 @@ tasks:
       deployment: 2026-12-19 12:52:26～12:53:13 API、Collector 与 Web 发布到 identity095-wLME0f，七个常驻服务健康，发布前后媒体登记计数一致，无迁移。
       review: 13:03:58 两路抖音仍因 SESSION_UNKNOWN 处于 ERROR；13:04:13 原凭证自动复核回到 VALID，两路随后恢复 OFFLINE 且失败计数清零。截至 13:06:38 三条已启用监控均 OFFLINE，B 站及两路抖音最近成功为 13:06:26、13:06:35、13:06:11，无活动场次、在录运行或有效租约。线上入口和脚本包含重新检查连接及 recheck 接口。
       rollback: 无迁移，回退 API、Collector 源码及 Web 构建快照。
+    identity_response_retry_095:
+      status: passed
+      scope: 修复抖音官方身份页偶发漏发 profile/self 或页面观察短暂失效时被误记为未知的问题；复用原有两次只读预算，在单次自动复核内重试一次并保留固定脱敏分类。
+      evidence: [backend/src/finintel/auth/browser.py, backend/src/finintel/auth/douyin_scan.py, backend/src/finintel/auth/douyin_session.py, backend/src/finintel/auth/platform_sessions.py, backend/tests/test_douyin_identity.py, docs/development/M1-02/acceptance.md]
+      checks: 最终提交 658 项后端非集成测试通过；定向 Ruff、格式与 mypy 5 个文件通过；bash scripts/test_m101_db.sh 临时 PG17 与合成凭证授权集成 10 项通过，升降级、Alembic check 和角色权限验证通过。
+      deployment: 提交 a91a2fa、75ee03d；13:59:48 仅重建 Collector 并使用 identity096-final-hULbY7/collector-src，其余六个容器实例编号未变，七个常驻服务健康，Collector 角色与授权通道健康检查 ready，无数据库迁移。
+      review: 最终快照 13:59:59 首次复核 VALID；14:01:16 真实命中 reason=no_response 并在 14:01:23 同轮复核成功，未写 UNKNOWN。此前等价隔离运行 13:45～13:59 处理 13:46:39、13:52:06、13:56:58 三次漏响应，期间凭据持续 VALID、两路监控未再因 SESSION_UNKNOWN 中断；长时稳定性和平台主动验证仍未宣称通过。
+      rollback: 无数据或迁移影响；业务空闲时把 Collector 源码挂载恢复为 identity095-wLME0f/collector-src 并重建容器。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。
