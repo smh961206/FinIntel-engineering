@@ -4465,7 +4465,10 @@ tasks:
       evidence: [docs/adr/ADR-107.md, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/auth/bili_media.py, backend/src/finintel/recording/douyin.py, backend/src/finintel/recording/bili_trial.py, backend/tests/test_douyin_direct.py, backend/tests/test_auto_capture.py, backend/tests/test_bili_trial.py, backend/tests/integration/test_auto_record.py]
       review: 真实申明辉抖音场次中，正常授权状态含 61 个 Cookie，其中 1 个空名称无关 Cookie使 status/reflow/enter 全部回退 reason=state；回退路径随后进入媒体请求并在出口以 REDIRECT_REJECTED / HOST_LABEL 结束。未输出任何 Cookie 名称、值、域名或密钥。
       checks: backend/.venv/bin/pytest -q backend/tests --ignore=backend/tests/integration 通过 737 项；bash scripts/test_m1_pipeline.sh 临时 PG17 集成通过 124 项，其中包括抖音首候选 302 被拒后同运行使用第二已核验候选成功录制，以及所有候选失败仍按 REDIRECT_REJECTED 停止；定向 Ruff、格式及 mypy 通过。
-      next: 提交后在保护门禁通过时只更新媒体出口与 Collector，下一场自然抖音直播只读验证直连不再回退 state、遇到单候选 HOST_LABEL 时能够切换候选并持续录制。
+      deployment: 2026-12-19 19:27 发布 data/releases/direct107-jDf5wZ。授权出口以 direct102-Vz2LL9/auth-egress-src 为基线仅叠加 bili_media.py，实例由 2216bcf441dc 更新为 152a7b45de25；Collector 以 direct102-Vz2LL9/collector-src 为基线叠加 douyin_direct.py、bili_media.py、recording/douyin.py 和 recording/bili_trial.py，实例由 9d9695f00b2c 更新为 213df1106729。API、DB、Scheduler、Web、Worker 五个常驻实例未变，七个常驻服务健康，Collector 授权通道 ready；无数据库迁移或公开 API 变更。
+      gate: 发布前及出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
+      deployment_review: 新 Collector 对真实授权状态做只读脱敏检查得到 direct_state=ok、60 个安全 Cookie 对；部署后自然监控轮询于 19:27:12 成功返回 OFFLINE，未出现 fallback reason=state 警告。未主动触发真实平台请求。
+      next: 已部署，待下一场自然抖音直播只读验证 status/reflow/enter 真实直连接受、单候选被拒后的同运行切换、持续长时录制、自然关场和归档回放。
       rollback: 无数据库或公开 API 变更；空闲时恢复当前 direct102-Vz2LL9 的 auth-egress-src 与 collector-src 并仅重建对应服务，保留授权状态、原始媒体、运行和缺口。
     unlimited_live_reconnect:
       status: mock_only
