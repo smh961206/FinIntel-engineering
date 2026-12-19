@@ -505,6 +505,60 @@ def test_reviewed_auth_resume_is_bound_to_exhausted_douyin_precheck() -> None:
         assert automatic_retry(run, "one", now, reviewed_auth=run.id) is None
 
 
+def test_reviewed_auth_resume_is_bound_to_exhausted_sealed_douyin_run() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from finintel.db.models import RecordingRun
+    from finintel.recording.retry import automatic_retry
+
+    now = datetime.now(UTC)
+    prior = uuid4()
+    since = now - timedelta(hours=2)
+    run = RecordingRun(
+        id=uuid4(),
+        run_no=5,
+        state="STOPPED",
+        ended_at=now - timedelta(minutes=10),
+        process_info={
+            "auto_identity": "one",
+            "synthetic": False,
+            "continuous": True,
+            "retry_policy": "douyin_enter_v1",
+            "stop_reason": "AUTH_UNKNOWN",
+            "reconnect_attempt": 3,
+            "continued_from": str(prior),
+            "retry_since": since.isoformat(),
+            "media_started": True,
+            "manifest": "manifest.json",
+            "start_ms": 3_000_000,
+            "last_end_ms": 8_000_000,
+        },
+    )
+    retry = automatic_retry(run, "one", now, reviewed_auth=run.id)
+    assert retry
+    assert retry.anchor == run.id
+    assert retry.attempt == 3
+    assert retry.since == since
+    assert retry.observed_after == run.ended_at
+    assert retry.reviewed_auth == run.id
+    assert automatic_retry(run, "one", now, reviewed_auth=uuid4()) is None
+    original = dict(run.process_info)
+    for change in (
+        {"stop_reason": "NETWORK"},
+        {"reconnect_attempt": 2},
+        {"media_started": False},
+        {"manifest": None},
+        {"last_end_ms": 3_000_000},
+        {"manual_stop": True},
+        {"error_code": "AUTH_BLOCKED"},
+        {"retry_policy": "bili_incident_v1"},
+        {"continued_from": str(run.id)},
+        {"retry_since": (now + timedelta(seconds=1)).isoformat()},
+    ):
+        run.process_info = {**original, **change}
+        assert automatic_retry(run, "one", now, reviewed_auth=run.id) is None
+
+
 def test_admitted_resume_is_not_expired_again_during_preflight() -> None:
     import asyncio
     from datetime import UTC, datetime, timedelta
@@ -923,9 +977,7 @@ def test_douyin_poll_uses_direct_transport_lease_without_identity_acquire() -> N
         account.id = uuid4()
         with (
             patch.object(poller, "current", AsyncMock()),
-            patch.object(
-                poller, "observe", AsyncMock(return_value=Observation("OFFLINE"))
-            ),
+            patch.object(poller, "observe", AsyncMock(return_value=Observation("OFFLINE"))),
             patch.object(poller, "save", AsyncMock(return_value=None)) as save,
         ):
             await poller.poll(account)

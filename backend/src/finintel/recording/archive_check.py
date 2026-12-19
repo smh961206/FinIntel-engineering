@@ -170,14 +170,22 @@ def check_reconnections(
                 previous = prior.process_info.get("reconnect_attempt")
                 attempt = info.get("reconnect_attempt")
                 reason = prior.process_info.get("stop_reason")
-                reviewed_auth = bool(skipped) and info.get("reviewed_auth_run") == str(
-                    skipped[-1].id
+                reviewed_auth = (
+                    info.get("reviewed_auth_run") == str(skipped[-1].id)
+                    if skipped
+                    else info.get("reviewed_auth_run") == str(prior.id)
                 )
+                reviewed_sealed_auth = reviewed_auth and not skipped
                 if (
                     type(previous) is not int
                     or type(attempt) is not int
                     or previous < 0
-                    or attempt != (0 if stable_bili_run(prior) else previous) + 1 + len(skipped)
+                    or attempt
+                    != (
+                        previous
+                        if reviewed_sealed_auth
+                        else (0 if stable_bili_run(prior) else previous) + 1 + len(skipped)
+                    )
                     or attempt > MAX_RECONNECTS
                     or prior.process_info.get("manual_stop")
                     or (

@@ -158,7 +158,43 @@ def automatic_retry(
                 )
             )
         ):
-            return None
+            # 身份临时不可用也可能在长时间正常录制后终止当前运行。此时不再
+            # 追加自动预算，只允许对播放器已持有、已封存且耗尽预算的本次运行
+            # 做一次绑定其标识的人工续录，从它的可信终点继续。
+            if (
+                reviewed_auth != run.id
+                or run.state != "STOPPED"
+                or info.get("retry_policy") != "douyin_enter_v1"
+                or info.get("stop_reason") != "AUTH_UNKNOWN"
+                or attempt != MAX_RECONNECTS
+                or info.get("media_started") is not True
+                or not isinstance(info.get("manifest"), str)
+                or type(info.get("start_ms")) is not int
+                or type(info.get("last_end_ms")) is not int
+                or info["last_end_ms"] <= info["start_ms"]
+                or info.get("manual_stop")
+                or info.get("error_code")
+            ):
+                return None
+            try:
+                prior_since = datetime.fromisoformat(str(info.get("retry_since")))
+                continued_from = UUID(str(info.get("continued_from")))
+            except (TypeError, ValueError):
+                return None
+            if (
+                prior_since.tzinfo is None
+                or not prior_since <= run.ended_at <= now
+                or continued_from == run.id
+            ):
+                return None
+            return AutoRetry(
+                run.id,
+                run.id,
+                attempt,
+                prior_since,
+                run.ended_at,
+                reviewed_auth=run.id,
+            )
         return AutoRetry(
             run.id,
             prior_anchor,
