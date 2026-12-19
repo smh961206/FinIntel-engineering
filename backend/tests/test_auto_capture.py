@@ -1,6 +1,7 @@
 """双平台自动录制的开关、房间归属和媒体边界。"""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, Mock
@@ -11,11 +12,11 @@ import pytest
 
 from finintel.auth.bili_media import RedirectRejected, _redirect, media_host
 from finintel.auth.platform_sessions import SessionLease
-from finintel.collection.live_poll import LivePoll
+from finintel.collection.live_poll import LivePoll, hot_retry_delay
 from finintel.collection.rooms import Observation
 from finintel.config.loader import ConfigLoadError, load_effective_settings
 from finintel.config.models import Role
-from finintel.db.models import PlatformAccount
+from finintel.db.models import PlatformAccount, RecordingRun
 from finintel.recording.douyin import douyin_flv, douyin_flvs, douyin_reflow_as_enter
 from finintel.recording.preflight import PreflightBlocked
 from test_config import CONFIG_DIR, environment
@@ -399,6 +400,7 @@ def test_same_platform_parallel() -> None:
             poller = LivePoll(
                 Mock(), sessions, Mock(), "bilibili", background=group, on_live=callback
             )
+            poller._hot_retry_delay = AsyncMock(return_value=None)
             from unittest.mock import patch
 
             with (
@@ -413,6 +415,54 @@ def test_same_platform_parallel() -> None:
         assert not poller.captures
 
     asyncio.run(run())
+
+
+def test_hot_retry_uses_immediate_exponential_backoff_only_for_recoverable_runs() -> None:
+    now = datetime(2026, 12, 19, 13, 20, tzinfo=UTC)
+
+    def run(attempt: int, *, failure: str = "NETWORK") -> RecordingRun:
+        return RecordingRun(
+            id=uuid4(),
+            session_id=uuid4(),
+            run_no=attempt + 1,
+            fence=attempt + 1,
+            state="FAILED",
+            started_at=now - timedelta(seconds=2),
+            ended_at=now - timedelta(seconds=1),
+            process_info={
+                "auto_identity": "a" * 64,
+                "synthetic": False,
+                "continuous": True,
+                "retry_policy": "douyin_enter_v1",
+                "stop_reason": "PRECHECK",
+                "reconnect_attempt": attempt,
+                "media_requested": True,
+                "media_failure": failure,
+            },
+        )
+
+    assert [hot_retry_delay(run(i), now) for i in range(7)] == [1, 2, 4, 8, 16, 30, 30]
+    assert hot_retry_delay(run(0, failure="REDIRECT_REJECTED"), now) is None
+    closed = run(0)
+    closed.state = "STOPPED"
+    closed.process_info = {**closed.process_info, "stop_reason": "OFFLINE"}
+    assert hot_retry_delay(closed, now) is None
+
+
+def test_capture_task_stays_hot_after_transient_failure_and_rechecks() -> None:
+    async def exercise() -> None:
+        account = Mock(spec=PlatformAccount)
+        lease = Mock(spec=SessionLease)
+        session = uuid4()
+        callback = AsyncMock()
+        poller = LivePoll(Mock(), Mock(), Mock(), "douyin", on_live=callback)
+        poller._hot_retry_delay = AsyncMock(side_effect=[0, None])
+        poller.poll = AsyncMock(return_value=(account, lease, session))
+        await poller._capture(account, lease, session)
+        assert callback.await_count == 2
+        poller.poll.assert_awaited_once_with(account)
+
+    asyncio.run(exercise())
 
 
 def test_retry_is_bound_to_original_authorization_without_elapsed_cutoff() -> None:

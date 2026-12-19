@@ -4458,6 +4458,14 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    hot_retry_117:
+      status: in_progress
+      scope: ADR-117，已发现直播的捕获任务在可恢复失败后保持存活，主动重新走正常 LIVE/租约/限流复核，按 1～30 秒上限指数退避立即续录，不再等普通 30 秒监控周期；已收到媒体完整保留，物理不可用期间不伪造连续。
+      decision: docs/adr/ADR-117.md
+      evidence: [docs/adr/ADR-117.md, docs/development/M1-02/hot-retry.md, backend/src/finintel/collection/live_poll.py, backend/tests/test_auto_capture.py]
+      checks: test_auto_capture 98 项、后端非集成 772 项及沙箱外 Unix 套接字 1 项、完整临时 PG17 126 项通过；Ruff、格式与 live_poll.py mypy 通过。
+      next: 提交后再次只读门禁并只更新 Collector，核对挂载摘要和健康；用户重新开启监控并自然开播后，核对可恢复失败到同场再次录制的真实等待和缺口。
+      rollback: 无迁移；空闲时恢复上一版 Collector 源码，保留已登记运行、媒体、缺口和审计。
     retry_state_candidate_117:
       status: mock_only
       scope: ADR-116，参照 DouyinLiveRecorder 的持续尝试与备选线路思路，把仍可自动恢复的临时失败投影为等待自动重试，抖音自动录制在同一次预检内轮换全部已核验 AVC FLV 候选；重试次数只留在说明，不再冒充录制状态后缀；归档核验默认识别会话实际平台。

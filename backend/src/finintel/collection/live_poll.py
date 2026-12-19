@@ -18,11 +18,20 @@ from finintel.collection.accounts import bump_creator
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
 from finintel.collection.rooms import Observation, bilibili_room, douyin_reflow, douyin_status
-from finintel.db.models import AuditLog, Creator, LiveSession, MonitorCursor, PlatformCredential
+from finintel.db.models import (
+    AuditLog,
+    Creator,
+    LiveSession,
+    MonitorCursor,
+    PlatformCredential,
+    RecordingRun,
+)
 from finintel.db.models import PlatformAccount as Account
 from finintel.db.session import Database
+from finintel.recording.retry import automatic_retry
 
 PERIOD = 30
+HOT_RETRY_MAX = 30.0
 
 
 class Reader(Protocol):
@@ -51,6 +60,18 @@ def configuration(account: Account) -> tuple[object, ...]:
 
 def backoff(errors: int) -> float:
     return min(900.0, float(PERIOD * (1 << min(errors, 5))) * random.uniform(0.9, 1.1))
+
+
+def hot_retry_delay(run: RecordingRun, now: datetime) -> float | None:
+    """发现后仍可自动续录时，Collector 立即保持热重试并指数退避。"""
+    info = run.process_info
+    identity = info.get("auto_identity")
+    if not isinstance(identity, str) or not identity:
+        return None
+    retry = automatic_retry(run, identity, now)
+    if retry is None:
+        return None
+    return min(HOT_RETRY_MAX, float(1 << min(max(retry.attempt - 1, 0), 5)))
 
 
 def transient_probe(platform: Platform, diagnostic: str | None) -> bool:
@@ -178,7 +199,7 @@ class LivePoll:
         )
         return douyin_reflow(data, a.external_uid, single)
 
-    async def poll(self, a: Account) -> None:
+    async def poll(self, a: Account) -> tuple[Account, SessionLease, UUID] | None:
         started = datetime.now(UTC)
         verified: tuple[SessionLease, ActiveCredential] | None = None
         reason = None
@@ -255,21 +276,57 @@ class LivePoll:
                     task = self.background.create_task(self._capture(a, verified[0], session_id))
                     self.captures[session_id] = task
                     task.add_done_callback(lambda _: self.captures.pop(session_id, None))
+                else:
+                    return a, verified[0], session_id
             else:
                 await self._capture(a, verified[0], session_id)
+        return None
+
+    async def _hot_retry_delay(self, session_id: UUID) -> float | None:
+        async with self.db.session() as db:
+            live = await db.get(LiveSession, session_id)
+            run = await db.scalar(
+                select(RecordingRun)
+                .where(RecordingRun.session_id == session_id)
+                .order_by(RecordingRun.run_no.desc())
+                .limit(1)
+            )
+        if (
+            live is None
+            or run is None
+            or live.ended_at is not None
+            or live.state not in ("ACTIVE", "SUSPECT_END", "FINALIZING")
+        ):
+            return None
+        return hot_retry_delay(run, datetime.now(UTC))
 
     async def _capture(self, a: Account, lease: SessionLease, session_id: UUID) -> None:
         assert self.on_live
-        try:
-            await self.on_live(a, lease, session_id)
-        except Limited as exc:
-            await self.save(a, Observation(), "LIMITED", exc.delay)
-        except VerificationStopped:
-            await self.save(a, Observation(), "VERIFY", None)
-        except Exception as exc:
-            logging.getLogger(__name__).error(
-                "录制调度失败 session=%s type=%s", session_id, type(exc).__name__
-            )
+        while True:
+            stop_hot = False
+            try:
+                await self.on_live(a, lease, session_id)
+            except Limited as exc:
+                await self.save(a, Observation(), "LIMITED", exc.delay)
+                stop_hot = True
+            except VerificationStopped:
+                await self.save(a, Observation(), "VERIFY", None)
+                stop_hot = True
+            except Exception as exc:
+                logging.getLogger(__name__).error(
+                    "录制调度失败 session=%s type=%s", session_id, type(exc).__name__
+                )
+                stop_hot = True
+            if stop_hot:
+                return
+            delay = await self._hot_retry_delay(session_id)
+            if delay is None:
+                return
+            await asyncio.sleep(delay)
+            handoff = await self.poll(a)
+            if handoff is None or handoff[2] != session_id:
+                return
+            a, lease, session_id = handoff
 
     async def save(
         self,
