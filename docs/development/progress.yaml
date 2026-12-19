@@ -4511,6 +4511,14 @@ tasks:
       gate: 发布前及媒体出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
       next: 已部署，下一场自然开播确认 reflow 直连成功且不再出现 reason=business；失败时仍回退官方授权页。
       rollback: 无数据库或公开 API 变更；空闲时恢复 direct109-t1AqVv/{auth-egress,collector}-src 并仅重建 Collector 与媒体出口。
+    initial_wait_reflow_112:
+      status: in_progress
+      scope: ADR-112，修复首次抖音直连 reflow 瞬时业务拒绝和首次无媒体预检自动重试被错误登记为首录前录制暂停；历史场次只读兼容，真实中断与录像后暂停保持原语义。
+      decision: docs/adr/ADR-112.md
+      evidence: [docs/adr/ADR-112.md, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/lease.py, backend/src/finintel/recording/playback.py, apps/web/src/pages/live/playbackTime.ts, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/PlaybackRail.tsx, apps/web/src/pages/live/InlineGaps.tsx, openapi.yaml]
+      checks: 真实场次 8aa447e6-98e1-4157-8f78-f2535b4138e4 首次 reflow reason=business 后 ENTER_NOT_LIVE，31 秒后自动重试成功；旧回放错误显示首段 0～31382 毫秒录制暂停。定向后端 115 项、前端工作台 75 项、Ruff、格式、TypeScript 通过；临时 PG17 自动进入恢复矩阵 6 项通过。
+      next: 完成全量回归后提交；按部署门禁更新 API、Collector、媒体出口与 Web，使用真实旧场次核对回放从首段媒体计零且无错误暂停，下一场自然抖音直播验证瞬时业务重试和首段从零开始。
+      rollback: 无数据库迁移；空闲时恢复发布前源码与 Web 入口，保留历史缺口、录像、运行与归档时间，不执行数据回写。
     retry_count_wording:
       status: passed
       scope: 将录制链路累计尝试的统一文案由“自动重连”改为“累计自动重试”，并说明包含启动预检和录制中断后的自动尝试；真实 RECONNECT_WAIT 状态仍显示“等待重连”。仅改 WebUI 文案，不改变采集、重试次数或恢复规则。

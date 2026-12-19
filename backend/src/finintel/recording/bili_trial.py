@@ -489,7 +489,7 @@ class BiliTrial:
             session = Session(session_id, now)
             start = 0
             policy = None
-            if self.restart_failed_run or (self.resume and not self.continue_from):
+            if self.restart_failed_run:
                 start = await store.failed_restart_offset(session_id)
                 session = replace(
                     session,
@@ -497,6 +497,25 @@ class BiliTrial:
                     gap_reason="CAPTURE_PAUSE",
                     gap_precision="WALL_CLOCK_ESTIMATE",
                 )
+            elif self.resume and not self.continue_from:
+                if (
+                    self.resume.reviewed_redirect
+                    or self.resume.reviewed_douyin
+                    or self.resume.reviewed_auth
+                ):
+                    # 显式人工复核仍需保留从原场次原点经过的时间。
+                    start = await store.failed_restart_offset(session_id)
+                    session = replace(
+                        session,
+                        last_end_ms=0,
+                        gap_reason="CAPTURE_PAUSE",
+                        gap_precision="WALL_CLOCK_ESTIMATE",
+                    )
+                else:
+                    # 自动重试通常来自尚未产生媒体的首次预检失败。它没有可恢复
+                    # 的录像终点，也没有被中断的录像；从第一份真实媒体重新计零，
+                    # 不能把开录前等待登记为“录制暂停”。
+                    start = 0
             elif self.continue_from:
                 prior_end, start = await store.continuation(session_id)
                 session = replace(

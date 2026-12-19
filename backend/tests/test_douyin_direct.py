@@ -215,6 +215,67 @@ def test_status_and_reflow_use_their_official_hosts_and_user_agents() -> None:
     asyncio.run(check())
 
 
+def test_reflow_retries_one_transient_business_rejection_then_falls_back(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def check() -> None:
+        replies = iter(
+            [
+                response({"status_code": 5}),
+                response({"status_code": 0, "data": {"room": {}}}),
+            ]
+        )
+        signatures: list[str] = []
+        sleeps = AsyncMock()
+
+        def signer(query: str, _: str) -> str:
+            signatures.append(query)
+            return SIGNATURE
+
+        async def send(_: Request) -> tuple[dict[str, str], bytes]:
+            return next(replies)
+
+        direct = DouyinDirect(
+            Path("/private/tmp/egress.sock"), signer=signer, send=send, sleep=sleeps
+        )
+        assert await direct.reflow("55", "sec-fixture", STATE) == {
+            "status_code": 0,
+            "data": {"room": {}},
+        }
+        assert len(signatures) == 2
+        sleeps.assert_awaited_once_with(2.0)
+
+        # 第二次仍为业务拒绝时只回退，不继续重放；其他固定失败也不重试。
+        for payload, reason, retry in (
+            ({"status_code": 5}, "business", True),
+            ({"status_code": 0, "verify_required": True}, "challenge", False),
+        ):
+            calls = 0
+            sleeps = AsyncMock()
+
+            async def reject(
+                _: Request, current: dict[str, object] = payload
+            ) -> tuple[dict[str, str], bytes]:
+                nonlocal calls
+                calls += 1
+                return response(current)
+
+            failing = DouyinDirect(
+                Path("/private/tmp/egress.sock"),
+                signer=lambda _q, _u: SIGNATURE,
+                send=reject,
+                sleep=sleeps,
+            )
+            with pytest.raises(DirectFallback, match=r"^" + reason + r"$"):
+                await failing.reflow("55", "sec-fixture", STATE)
+            assert calls == (2 if retry else 1)
+            assert sleeps.await_count == (1 if retry else 0)
+
+    asyncio.run(check())
+    assert "kind=reflow retry=1" in caplog.text
+    assert SIGNATURE not in caplog.text
+
+
 @pytest.mark.parametrize(
     ("headers", "body", "expected"),
     [

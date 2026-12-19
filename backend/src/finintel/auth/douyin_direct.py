@@ -4,7 +4,9 @@
 查询串、Cookie、签名和媒体地址均不写日志，也不进入业务表。
 """
 
+import asyncio
 import json
+import logging
 import re
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -23,6 +25,7 @@ from finintel.auth.poll_errors import Limited, PollTemporary
 type Document = dict[str, object]
 type Signer = Callable[[str, str], str]
 type Sender = Callable[[Request], Awaitable[tuple[dict[str, str], bytes]]]
+type Sleeper = Callable[[float], Awaitable[None]]
 
 WEB_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 "
@@ -37,6 +40,9 @@ STATUS_ENDPOINT = "https://live.douyin.com/webcast/distribution/check_user_live_
 ENTER_ENDPOINT = "https://live.douyin.com/webcast/room/web/enter/"
 REFLOW_ENDPOINT = "https://webcast.amemv.com/webcast/room/reflow/info/"
 REFERER = "https://live.douyin.com/"
+# 真实平台偶发在状态已为 LIVE 后让首次 reflow 返回瞬时业务拒绝；同一监控
+# 观测最多等待两秒再复核一次。其他失败和第二次业务拒绝仍立即回退。
+REFLOW_RETRY_SECONDS = 2.0
 
 # Cookie 名使用 RFC 6265 引用的 HTTP token 字符；值必须是可直接放进请求头的
 # 可打印 ASCII，且不能包含分隔 Cookie 的分号。
@@ -118,10 +124,12 @@ class DouyinDirect:
         *,
         signer: Signer = a_bogus_sign,
         send: Sender | None = None,
+        sleep: Sleeper = asyncio.sleep,
     ) -> None:
         self.path = path
         self.signer = signer
         self.send = send
+        self.sleep = sleep
 
     async def _send(self, request: Request) -> tuple[dict[str, str], bytes]:
         try:
@@ -221,12 +229,21 @@ class DouyinDirect:
             ("verifyFp", "verify_hwj52020_7szNlAB7_pxNY_48Vh_ALKF_GA1Uf3yteoOY"),
             ("version_code", "99.99.99"),
         ]
-        return await self._call(
-            self._signed_url(REFLOW_ENDPOINT, params, APP_USER_AGENT),
-            state=state,
-            user_agent=APP_USER_AGENT,
-            referer=REFERER,
-        )
+        for attempt in range(2):
+            try:
+                return await self._call(
+                    self._signed_url(REFLOW_ENDPOINT, params, APP_USER_AGENT),
+                    state=state,
+                    user_agent=APP_USER_AGENT,
+                    referer=REFERER,
+                )
+            except DirectFallback as exc:
+                if exc.reason != "business" or attempt:
+                    raise
+                # 只记录固定类别；查询、Cookie、签名和响应正文均不进入日志。
+                logging.getLogger(__name__).warning("抖音直连瞬时业务拒绝 kind=reflow retry=1")
+                await self.sleep(REFLOW_RETRY_SECONDS)
+        raise AssertionError("reflow retry loop exhausted")
 
     async def enter(self, web_rid: str, state: bytes) -> Document:
         if not _decimal(web_rid):

@@ -9,6 +9,7 @@ export function PlaybackRail({
   topics,
   items,
   end,
+  origin = 0,
   position,
   live,
   seek,
@@ -17,6 +18,7 @@ export function PlaybackRail({
   ref: Ref<HTMLInputElement>;
   items: Span[];
   end: number;
+  origin?: number;
   position: number;
   live: boolean;
   seek: (ms: number, play?: boolean) => void;
@@ -26,7 +28,7 @@ export function PlaybackRail({
   const [hover, setHover] = useState<number | null>(null);
   const draggedToEnd = useRef(false);
   const edgeFollowRequested = useRef(false);
-  const value = Math.min(end, drag ?? position);
+  const value = Math.max(origin, Math.min(end, drag ?? position));
   const point = drag ?? hover;
   const topic =
     point === null
@@ -36,8 +38,9 @@ export function PlaybackRail({
             t.start_ms !== null && t.end_ms !== null && point >= t.start_ms && point < t.end_ms,
         );
   const gaps = items.filter((item) => item.kind !== "VIDEO");
-  const pct = (ms: number) => String((100 * ms) / Math.max(end, 1)) + "%";
-  const tolerance = width > 0 ? (end * 3) / width : 0;
+  const span = Math.max(end - origin, 1);
+  const pct = (ms: number) => String((100 * (ms - origin)) / span) + "%";
+  const tolerance = width > 0 ? (span * 3) / width : 0;
   const hit =
     point === null
       ? null
@@ -55,8 +58,9 @@ export function PlaybackRail({
         setWidth(Math.max(1, box.width - 14));
         setHover(
           Math.round(
-            end *
-              Math.min(1, Math.max(0, (e.clientX - box.left - 7) / Math.max(1, box.width - 14))),
+            origin +
+              span *
+                Math.min(1, Math.max(0, (e.clientX - box.left - 7) / Math.max(1, box.width - 14))),
           ),
         );
       }}
@@ -67,7 +71,11 @@ export function PlaybackRail({
           className="pointer-events-none absolute bottom-full z-20 w-max max-w-full rounded-md bg-zinc-950/95 px-3 py-2 text-center text-xs leading-5 tabular-nums text-white shadow-lg"
           style={{ left: pct(point), transform: "translateX(-" + pct(point) + ")" }}
         >
-          {hit ? gapDescription(hit) : live && point === end ? "直播" : offset(point)}
+          {hit
+            ? gapDescription(hit, origin)
+            : live && point === end
+              ? "直播"
+              : offset(Math.max(0, point - origin))}
           {!hit && topic && <span className="block max-w-56 truncate">{topic.heading}</span>}
         </div>
       )}
@@ -77,7 +85,7 @@ export function PlaybackRail({
           <button
             type="button"
             key={g.start_ms}
-            aria-label={gapDescription(g)}
+            aria-label={gapDescription(g, origin)}
             className="absolute inset-y-0 min-w-[3px] bg-orange-400 focus-visible:outline-2 focus-visible:outline-white"
             style={{
               left: g.end_ms === null ? "calc(100% - 3px)" : pct(g.start_ms),
@@ -93,8 +101,8 @@ export function PlaybackRail({
         ref={ref}
         type="range"
         aria-label="会话回放位置"
-        aria-valuetext={live && value === end ? "直播" : offset(value, true)}
-        min={0}
+        aria-valuetext={live && value === end ? "直播" : offset(value - origin, true)}
+        min={origin}
         max={end}
         step={1}
         value={value}
@@ -141,13 +149,13 @@ export function PlaybackRail({
         onKeyDown={(e) => {
           if (e.key === "Home" || e.key === "End") {
             e.preventDefault();
-            seek(e.key === "End" ? end : 0);
+            seek(e.key === "End" ? end : origin);
             return;
           }
           if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
           e.preventDefault();
           const delta = e.shiftKey ? 1000 : 5000;
-          seek(Math.min(end, Math.max(0, value + (e.key === "ArrowLeft" ? -delta : delta))));
+          seek(Math.min(end, Math.max(origin, value + (e.key === "ArrowLeft" ? -delta : delta))));
         }}
       />
     </div>

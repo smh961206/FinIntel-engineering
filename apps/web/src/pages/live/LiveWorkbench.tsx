@@ -1051,6 +1051,7 @@ export function LiveWorkbench({
                       onSeek={hasVideoAt(playback, line.start_ms) ? showPlayback : undefined}
                     />
                   ),
+                  playback?.origin_ms,
                 )}
               </TranscriptPanel>
               {nextPageFailed && failures?.transcript && (
@@ -1139,17 +1140,22 @@ export function LiveWorkbench({
                     </Button>
                   </ReadingPlaceholder>
                 )}
-                {withGaps(filtered, term ? [] : gaps.topics, (topic) => (
-                  <TimelineRow
-                    keyword={term}
-                    key={topic.entry_key}
-                    topic={topic}
-                    selected={topic === active}
-                    playing={!!playback && !active && topic.entry_key === playingTopic}
-                    onSeek={hasVideoAt(playback, topic.start_ms) ? showPlayback : undefined}
-                    onLocate={() => locate(topic, references(topic, lines).available[0])}
-                  />
-                ))}
+                {withGaps(
+                  filtered,
+                  term ? [] : gaps.topics,
+                  (topic) => (
+                    <TimelineRow
+                      keyword={term}
+                      key={topic.entry_key}
+                      topic={topic}
+                      selected={topic === active}
+                      playing={!!playback && !active && topic.entry_key === playingTopic}
+                      onSeek={hasVideoAt(playback, topic.start_ms) ? showPlayback : undefined}
+                      onLocate={() => locate(topic, references(topic, lines).available[0])}
+                    />
+                  ),
+                  playback?.origin_ms,
+                )}
               </div>
             </section>
           </div>

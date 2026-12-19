@@ -38,8 +38,24 @@ function isArchive(span: Span | undefined) {
 
 // 仅在回放视图中衔接两段归档。保留真实片界，定位到间隔内时从后片零点播放。
 export function playbackView(source: ApiSchemas["LivePlayback"]) {
+  const leading = source.items[0];
+  const firstVideo = source.items[1];
+  const origin =
+    leading?.kind === "GAP" &&
+    leading.gap_cause === "CAPTURE_PAUSE" &&
+    leading.start_ms === 0 &&
+    leading.end_ms !== null &&
+    isArchive(firstVideo) &&
+    firstVideo?.start_ms === leading.end_ms &&
+    source.playback_origin_ms === leading.end_ms
+      ? leading.end_ms
+      : 0;
   const joins = new Map<number, number>();
-  const items = source.items.filter((span, i, spans) => {
+  // 首次预检尚未产生媒体就自动重试时，过去会把等待记成 CAPTURE_PAUSE。
+  // 它没有中断任何已开始的录像，回放从第一份真实媒体计零；历史场次也按
+  // 同一口径兼容。已经出现录像之后的 CAPTURE_PAUSE 仍是真实录制暂停。
+  const withoutLeadingWait = origin ? source.items.slice(1) : source.items;
+  const items = withoutLeadingWait.filter((span, i, spans) => {
     const before = spans[i - 1];
     const after = spans[i + 1];
     const { start_ms: start, end_ms: end } = span;
@@ -62,7 +78,12 @@ export function playbackView(source: ApiSchemas["LivePlayback"]) {
     for (let ms = start; ms < end; ms++) joins.set(ms, end);
     return false;
   });
-  return { ...source, items, resolve: (ms: number) => joins.get(ms) ?? ms };
+  return {
+    ...source,
+    items,
+    origin_ms: origin,
+    resolve: (ms: number) => joins.get(ms) ?? ms,
+  };
 }
 
 export type PlaybackView = ReturnType<typeof playbackView>;
@@ -81,11 +102,11 @@ export function gapDuration(span: Span) {
     .join(" ");
 }
 
-export function gapDescription(span: Span) {
-  const end = span.end_ms === null ? "尚未恢复" : offset(span.end_ms, true);
+export function gapDescription(span: Span, origin = 0) {
+  const end = span.end_ms === null ? "尚未恢复" : offset(span.end_ms - origin, true);
   const length =
     span.end_ms === null
       ? ""
       : " · " + (span.gap_precision === "WALL_CLOCK_ESTIMATE" ? "约 " : "") + gapDuration(span);
-  return gapLabel(span) + " · " + offset(span.start_ms, true) + " – " + end + length;
+  return gapLabel(span) + " · " + offset(span.start_ms - origin, true) + " – " + end + length;
 }

@@ -2607,6 +2607,8 @@ export interface components {
             /** Format: uuid */
             session_id: string;
             items: components["schemas"]["PlaybackSpan"][];
+            /** @description 历史首录前等待应从回放计零的会话偏移；仅当运行记录证明此前只有无媒体预检失败时非零。 */
+            playback_origin_ms?: number;
         };
         PlaybackSpan: {
             /** @enum {string} */

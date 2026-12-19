@@ -448,18 +448,23 @@ class PgLeaseStore:
                     if last.state == "FAILED":
                         info["network_retry_run"] = str(last.id)
             if self.resume and not self.continue_from:
-                if (
-                    info.get("gap_reason") != "CAPTURE_PAUSE"
-                    or info.get("gap_precision") != "WALL_CLOCK_ESTIMATE"
-                    or await db.scalar(
-                        select(MediaSegment.id)
-                        .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
-                        .where(RecordingRun.session_id == session_id)
-                        .limit(1)
-                    )
+                if (info.get("gap_reason"), info.get("gap_precision")) not in (
+                    (None, None),
+                    # 已登记的旧运行可能带有首录前墙钟暂停；保留读取兼容。
+                    ("CAPTURE_PAUSE", "WALL_CLOCK_ESTIMATE"),
+                ) or await db.scalar(
+                    select(MediaSegment.id)
+                    .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
+                    .where(RecordingRun.session_id == session_id)
+                    .limit(1)
                 ):
                     raise LeaseConflict("首次取流故障不得越过已有录像")
-                previous = 0
+                previous = (
+                    0
+                    if info.get("gap_reason") == "CAPTURE_PAUSE"
+                    and info.get("gap_precision") == "WALL_CLOCK_ESTIMATE"
+                    else None
+                )
             elif self.restart_failed_run:
                 if (
                     self.continue_from

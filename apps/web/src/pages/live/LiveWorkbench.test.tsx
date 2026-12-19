@@ -585,6 +585,80 @@ it("毫秒间隔只有在两侧都有紧邻的可播放归档时才衔接", () =
   }
 });
 
+it("首录前等待不进入回放，录像开始后的真实暂停仍保留", () => {
+  const source: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    playback_origin_ms: 31382,
+    items: [
+      {
+        kind: "GAP",
+        segment_id: null,
+        start_ms: 0,
+        end_ms: 31382,
+        gap_cause: "CAPTURE_PAUSE",
+        gap_precision: "WALL_CLOCK_ESTIMATE",
+      },
+      { kind: "VIDEO", segment_id: "a", start_ms: 31382, end_ms: 100000 },
+      {
+        kind: "GAP",
+        segment_id: null,
+        start_ms: 100000,
+        end_ms: 105000,
+        gap_cause: "CAPTURE_PAUSE",
+        gap_precision: "WALL_CLOCK_ESTIMATE",
+      },
+      { kind: "VIDEO", segment_id: "b", start_ms: 105000, end_ms: 473639 },
+    ],
+  };
+  const view = playbackView(source);
+  expect(view.origin_ms).toBe(31382);
+  expect(view.items).toEqual(source.items.slice(1));
+  expect(view.items.filter((item) => item.kind === "GAP")).toHaveLength(1);
+
+  // 没有紧邻的首段媒体时不能猜测为等待，也不能把真实断流删掉。
+  const leading = source.items[0];
+  const video = source.items[1];
+  if (!leading || !video) throw new Error("缺少测试片段");
+  for (const first of [
+    { ...leading, gap_cause: "DISCONNECT" as const },
+    { ...leading, end_ms: null },
+    leading,
+  ]) {
+    const items =
+      first.end_ms === 31382 && first.gap_cause === "CAPTURE_PAUSE" ? [first] : [first, video];
+    const unchanged = playbackView({ ...source, items });
+    expect(unchanged.origin_ms).toBe(0);
+    expect(unchanged.items).toEqual(items);
+  }
+});
+
+it("历史场次从首份真实媒体开始计时，不把首录前等待标成录制暂停", () => {
+  const playback: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    playback_origin_ms: 31382,
+    items: [
+      {
+        kind: "GAP",
+        segment_id: null,
+        start_ms: 0,
+        end_ms: 31382,
+        gap_cause: "CAPTURE_PAUSE",
+        gap_precision: "WALL_CLOCK_ESTIMATE",
+      },
+      { kind: "VIDEO", segment_id: "a", start_ms: 31382, end_ms: 473639 },
+    ],
+  };
+  render(
+    <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
+  );
+  const rail = screen.getByLabelText("会话回放位置");
+  expect(rail).toHaveAttribute("min", "31382");
+  expect(rail).toHaveAttribute("max", "473639");
+  expect(rail).toHaveValue("31382");
+  expect(screen.queryByText(/录制暂停/)).toBeNull();
+  expect(screen.getByLabelText("媒体回放")).toHaveTextContent("00:00:00 / 00:07:22");
+});
+
 it("断流保留毫秒边界，越过可解码尾部不误放片头", async () => {
   const user = userEvent.setup();
   const playback: ApiSchemas["LivePlayback"] = {

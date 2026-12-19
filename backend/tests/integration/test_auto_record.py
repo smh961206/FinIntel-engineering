@@ -362,7 +362,7 @@ async def verify(
                         if fault == "enter_review":
                             entry_room = read.return_value["data"]["data"][0]
                             entry_room["stream_url"] = {}
-                        if fault in ("enter", "enter_rejected", "enter_limit", "orphan_enter"):
+                        if fault in ("enter_rejected", "enter_limit", "orphan_enter"):
                             temporary = EnterUnavailable("ENTER_NOT_SENT")
                             if fault == "enter_limit":
                                 read.side_effect = temporary
@@ -372,6 +372,13 @@ async def verify(
                                 read.side_effect = [read.return_value, temporary, read.return_value]
                             else:
                                 read.side_effect = [temporary, read.return_value]
+                        elif fault == "enter":
+                            # 新鲜 LIVE 与授权取流页短暂不一致：首轮 read 返回 status≠2，
+                            # 下一轮新 LIVE 观测返回正常房间。
+                            read.side_effect = [
+                                {"status_code": 0, "data": {"data": [{**room, "status": 4}]}},
+                                read.return_value,
+                            ]
 
                         async def observe_again(session_id: UUID = session_id) -> None:
                             async with database.session_factory.begin() as db:
@@ -588,6 +595,7 @@ async def verify(
                                     if failed.state == "FAILED":
                                         assert "media_requested" not in failed.process_info
                                         assert failed.process_info["douyin_enter_failure"] == {
+                                            "enter": "ENTER_NOT_LIVE",
                                             "enter_rejected": "ENTER_MISMATCH",
                                             "enter_conflict": "ENTER_ANCHOR_MISMATCH",
                                             "enter_review": "FLV_UNAVAILABLE",
@@ -651,8 +659,14 @@ async def verify(
                                         RecordingGap.session_id == session_id
                                     )
                                 )
-                                assert gap_row
-                                assert gap_row.start_ms == (20000 if process_failure else 0)
+                                if douyin and fault == "enter":
+                                    # 首轮没有产生媒体，自动重试的首段必须从零计，
+                                    # 不能把开录前等待登记成录制暂停。
+                                    assert gap_row is None
+                                    assert history[-1].process_info["start_ms"] == 0
+                                else:
+                                    assert gap_row
+                                    assert gap_row.start_ms == (20000 if process_failure else 0)
                             if process_failure:
                                 assert history[0].process_info["recovered_video_end_ms"] == 20000
                                 assert history[-1].process_info["continued_from"] == str(

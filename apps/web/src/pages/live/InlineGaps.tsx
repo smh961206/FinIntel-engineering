@@ -16,15 +16,19 @@ const reasons: Record<string, string> = {
 
 export function documentGaps(
   timeline: ApiSchemas["Timeline"] | undefined,
-  playback?: ApiSchemas["LivePlayback"],
+  playback?: ApiSchemas["LivePlayback"] & { origin_ms?: number },
 ) {
   const transcript = new Map<string, Gap>();
   const topics = new Map<string, Gap>();
   const key = (g: Pick<Gap, "start_ms" | "end_ms">) => [g.start_ms, g.end_ms].join("/");
+  const origin = playback?.origin_ms ?? 0;
   for (const span of playback?.items ?? []) {
     if (span.kind === "GAP") transcript.set(key(span), { ...span, reason: gapLabel(span) });
   }
   for (const gap of timeline?.missing_ranges ?? []) {
+    // 回放视图已经去掉首录前的等待区间；时间轴里的同一区间也不能重新
+    // 以“录制暂停”出现在阅读区。
+    if (gap.end_ms <= origin) continue;
     const id = key(gap);
     const reason = reasons[gap.reason] ?? gap.reason;
     const previous = topics.get(id);
@@ -44,6 +48,7 @@ export function withGaps<T extends { start_ms: number | null }>(
   rows: readonly T[],
   gaps: Gap[],
   render: (row: T) => ReactNode,
+  origin = 0,
 ) {
   if (!gaps.length) return rows.map(render);
   const entries = rows.map((row) => ({ time: row.start_ms ?? Infinity, node: render(row) }));
@@ -59,12 +64,13 @@ export function withGaps<T extends { start_ms: number | null }>(
           <span
             className="tabular-nums"
             title={
-              offset(gap.start_ms, true) +
+              offset(gap.start_ms - origin, true) +
               " – " +
-              (gap.end_ms === null ? "尚未恢复" : offset(gap.end_ms, true))
+              (gap.end_ms === null ? "尚未恢复" : offset(gap.end_ms - origin, true))
             }
           >
-            {offset(gap.start_ms)} – {gap.end_ms === null ? "尚未恢复" : offset(gap.end_ms)}
+            {offset(gap.start_ms - origin)} –{" "}
+            {gap.end_ms === null ? "尚未恢复" : offset(gap.end_ms - origin)}
           </span>
           <span className="break-words">{gap.reason}</span>
         </div>

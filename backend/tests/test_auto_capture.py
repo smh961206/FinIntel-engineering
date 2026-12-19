@@ -794,6 +794,46 @@ def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
         assert automatic_retry(run, "fixture", now) is None
 
 
+def test_playback_origin_only_skips_a_leading_no_media_precheck_retry() -> None:
+    from finintel.db.models import RecordingRun
+    from finintel.recording.playback import PlaybackSpan, playback_origin
+
+    spans = [
+        PlaybackSpan(
+            kind="GAP",
+            segment_id=None,
+            start_ms=0,
+            end_ms=31382,
+            gap_cause="CAPTURE_PAUSE",
+            gap_precision="WALL_CLOCK_ESTIMATE",
+        ),
+        PlaybackSpan(kind="VIDEO", segment_id=uuid4(), start_ms=31382, end_ms=473639),
+    ]
+    failed = RecordingRun(
+        id=uuid4(),
+        run_no=1,
+        state="FAILED",
+        process_info={"stop_reason": "PRECHECK", "douyin_enter_failure": "ENTER_NOT_LIVE"},
+    )
+    recorded = RecordingRun(
+        id=uuid4(), run_no=2, state="STOPPED", process_info={"media_started": True}
+    )
+    assert playback_origin(spans, [failed, recorded]) == 31382
+
+    # 首次运行已有媒体失败、没有运行证据，或首段不是紧邻可播录像时，不能
+    # 把真实录制暂停（例如正常录像开始后的暂停）从回放隐藏。
+    touched_media = RecordingRun(
+        id=uuid4(),
+        run_no=1,
+        state="FAILED",
+        process_info={"stop_reason": "PRECHECK", "media_requested": True},
+    )
+    assert playback_origin(spans, [touched_media, recorded]) == 0
+    assert playback_origin(spans, [recorded]) == 0
+    assert playback_origin(spans, []) == 0
+    assert playback_origin([spans[1]], [failed, recorded]) == 0
+
+
 @pytest.mark.parametrize("host", ["pull-cold-f5.douyincdn.com", "pull-cold-l26.douyincdn.com"])
 def test_cold_cdn_from_enter_to_egress_and_redirect(host: str) -> None:
     signed = "/live/track_1.flv?b=%2F&a=1&b=2"

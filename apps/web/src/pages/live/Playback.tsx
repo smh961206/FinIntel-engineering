@@ -137,6 +137,8 @@ export function Playback({
   recording: boolean;
 }) {
   const { live, session_id, resolve } = playback;
+  const origin = playback.origin_ms;
+  const shown = (ms: number, precise = false) => clock(Math.max(0, ms - origin), precise);
   const items: Span[] = live
     ? [
         ...playback.items,
@@ -856,8 +858,8 @@ export function Playback({
             </p>
             {current && !outside && (
               <p className="leading-4 text-zinc-300 @md:text-sm">
-                {clock(current.start_ms, true)} –{" "}
-                {current.end_ms === null ? "尚未恢复" : clock(current.end_ms, true)}
+                {shown(current.start_ms, true)} –{" "}
+                {current.end_ms === null ? "尚未恢复" : shown(current.end_ms, true)}
               </p>
             )}
             {gap && gap.end_ms !== null && (
@@ -892,12 +894,12 @@ export function Playback({
                   size="compact"
                   className="bg-white text-zinc-900 hover:bg-zinc-200"
                   aria-label={
-                    (gap ? "跳过缺口" : "下一可播放片段") + " · " + clock(resume.start_ms, true)
+                    (gap ? "跳过缺口" : "下一可播放片段") + " · " + shown(resume.start_ms, true)
                   }
-                  title={clock(resume.start_ms, true)}
+                  title={shown(resume.start_ms, true)}
                   onClick={() => jump(resume.start_ms, true)}
                 >
-                  {gap ? "跳过缺口" : "下一可播放片段 · " + clock(resume.start_ms, true)}
+                  {gap ? "跳过缺口" : "下一可播放片段 · " + shown(resume.start_ms, true)}
                 </Button>
               )}
             </div>
@@ -921,6 +923,7 @@ export function Playback({
             ref={rail}
             items={items}
             end={end}
+            origin={origin}
             position={cursor}
             live={!!live}
             seek={jump}
@@ -971,10 +974,10 @@ export function Playback({
                 ) : (
                   <>
                     <span className="sr-only">会话位置 </span>
-                    {clock(position)}
+                    {shown(position)}
                     <span className={cn("text-white/65", live && "@max-[21rem]:hidden")}>
                       {" "}
-                      / {clock(end)}
+                      / {shown(end)}
                     </span>
                   </>
                 )}

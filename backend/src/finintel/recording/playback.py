@@ -17,7 +17,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import Select, func, select, text, update
 
 from finintel.db.models import (
@@ -52,6 +52,41 @@ class LivePlayback(BaseModel):
     session_id: UUID
     items: list[PlaybackSpan]
     live: LiveWindow | None = None
+    # 历史自动重试曾把首录前等待登记成从零开始的 CAPTURE_PAUSE。仅当录像
+    # 运行证明之前只有未请求媒体的预检失败时，前端才把该段作为回放前等待
+    # 隐藏并从首个真实媒体计零；真实录制暂停始终保留。
+    playback_origin_ms: int = Field(default=0, ge=0)
+
+
+def playback_origin(spans: list[PlaybackSpan], runs: list[RecordingRun]) -> int:
+    """识别历史首录前等待；只有确有“无媒体预检失败→后续开录”才返回偏移。"""
+    if (
+        len(spans) < 2
+        or spans[0].kind != "GAP"
+        or spans[0].gap_cause != "CAPTURE_PAUSE"
+        or spans[0].start_ms != 0
+        or spans[0].end_ms is None
+        or spans[1].kind != "VIDEO"
+        or spans[1].segment_id is None
+        or spans[1].start_ms != spans[0].end_ms
+    ):
+        return 0
+    retried = False
+    for run in runs:
+        info = run.process_info
+        if info.get("media_started") is True or info.get("media_requested") is True:
+            return spans[0].end_ms if retried else 0
+        if not (
+            run.state == "FAILED"
+            and info.get("stop_reason") == "PRECHECK"
+            and not any(
+                key in info
+                for key in ("pid", "media_started", "manifest", "error_code", "manual_stop")
+            )
+        ):
+            return 0
+        retried = True
+    return 0
 
 
 def archive_program(index: LivePlayback, anchor: UUID) -> tuple[PlaybackSpan, ...] | None:
@@ -219,6 +254,13 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
         gaps = await db.scalars(
             select(RecordingGap).where(RecordingGap.session_id == session_id).limit(MAX_SPANS + 1)
         )
+        runs = (
+            await db.scalars(
+                select(RecordingRun)
+                .where(RecordingRun.session_id == session_id)
+                .order_by(RecordingRun.run_no)
+            )
+        ).all()
         spans.extend(
             PlaybackSpan(
                 kind="GAP",
@@ -257,7 +299,12 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
                     gap_cause="UNKNOWN",
                 )
             )
-    return LivePlayback(session_id=session_id, items=spans, live=window)
+    return LivePlayback(
+        session_id=session_id,
+        items=spans,
+        live=window,
+        playback_origin_ms=playback_origin(spans, list(runs)),
+    )
 
 
 def _derive(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> None:
