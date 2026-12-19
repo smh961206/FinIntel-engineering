@@ -4485,12 +4485,13 @@ tasks:
       status: mock_only
       scope: ADR-123，B站与抖音正常直播监控周期统一为5秒，共用固定临时故障分类、5秒退避、四次后低频探测及自动录制热重试；从发现、开录、滚动、换线、封存到回放共用同一业务链。录制首次进入RECORDING立即提交状态事件，详情对STARTING与RECORDING均5秒刷新兜底。
       decision: docs/adr/ADR-123.md
-      evidence: [docs/adr/ADR-123.md, docs/development/M1-02/platform-parity.md, backend/src/finintel/collection/live_poll.py, backend/src/finintel/auth/poll_errors.py, backend/src/finintel/auth/browser.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/lease.py, apps/web/src/api/live.ts, backend/tests/test_auto_capture.py, backend/tests/integration/test_auto_record.py]
-      checks: 提交170820c；后端非集成全量831项通过，Web单Worker20文件281项通过，完整临时PG17 130项通过；定向自动录制/抖音直连/B站录制171项、直播详情39项通过；Ruff、格式、mypy、TypeScript、ESLint、Prettier和生产构建通过。临时PG17实际断言双平台自动录制事件为RECORDING→STOPPED，并验证B站固定临时故障热重试与不重试边界。
+      evidence: [docs/adr/ADR-123.md, docs/development/M1-02/platform-parity.md, backend/src/finintel/collection/rooms.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/auth/poll_errors.py, backend/src/finintel/auth/browser.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/lease.py, apps/web/src/api/live.ts, backend/tests/test_auto_capture.py, backend/tests/integration/test_auto_record.py]
+      checks: 提交170820c、2416b5b；最终后端非集成全量832项通过，Web单Worker20文件281项通过，完整临时PG17 131项通过；test_auto_capture 132项、直播详情39项通过；Ruff、格式、mypy、TypeScript、ESLint、Prettier和生产构建通过。临时PG17实际断言双平台自动录制事件为RECORDING→STOPPED，验证B站固定临时故障热重试与不重试边界；monitor_bili_hint场景验证录制器read.await_count=0并直接使用监控官方响应通过全部门禁。
       deployment: 发布 data/releases/parity123-j4FnCN，以fastenter122 Collector快照为基线替换auth/browser.py、auth/douyin_direct.py、auth/poll_errors.py、collection/live_poll.py、recording/bili_trial.py、recording/lease.py、recording/retry.py。部署前后保护门禁 protected_nonexempt=0、exempt=0、total=0；只重建Collector，1abee426e8de→3149b8ad7668，健康且重启0，其余六个常驻实例未变，七个服务健康，无迁移。Web挂载apps/web/dist，新入口摘要922f9f24c9fb…、主JS 036745caa574…，8080实际入口与JS和构建产物一致，Web实例未重建。
       review: 新Collector于07:23:54启动；B站旧计划07:24:16首轮后，新写入last_success_at=07:24:23.063、next_poll_at=07:24:28.063，随后实际成功07:24:29.012、下一轮07:24:34.012；周期5秒、OFFLINE/OFFLINE、错误0、授权VALID。申明辉抖音监控保持用户关闭状态，未擅自改变。
+      handoff: 补充发布data/releases/handoff124-ECSRd2，在parity123-j4FnCN上只替换collection/rooms.py、collection/live_poll.py、recording/automatic.py、recording/bili_trial.py。提交2416b5b；最终Collector 3149b8ad7668→1f8679bdc479，健康且重启0，其余六个实例未变，七个服务健康；四文件容器内摘要与提交一致。新实例07:28:58启动，07:29:03.686成功B站轮询、下一轮07:29:08.686，周期5秒、OFFLINE/OFFLINE、错误0、VALID，无迁移。
       next: 下一场B站自然开播核对正常检查周期、从真实开播到确认的剩余平台传播时间、预检临时故障同轮/热重试、自动弹出页立即显示录制中；下一场抖音开播核对相同状态事件与固定5秒周期。未获真实新场验证前本项保持mock_only，M1-02仍in_progress。
-      rollback: 无数据库迁移、公开API/DTO变更；门禁通过后恢复fastenter122-voYtMB的Collector源码和上一版Web静态入口，保留本次运行、媒体、缺口和审计。
+      rollback: 无数据库迁移、公开API/DTO变更；门禁通过后恢复parity123-j4FnCN的Collector源码可回退B站交接，回到统一前则使用fastenter122-voYtMB并恢复上一版Web静态入口；保留运行、媒体、缺口和审计。
     capture_start_handoff_119:
       status: passed
       scope: ADR-119，监控已核验抖音 reflow 响应在内存交接同场录制，录制侧仍执行当前租约与全部门禁；首份媒体前的瞬时网络/首包失败在同一运行快速复验，消除可避免的启动失败运行与状态闪退。
