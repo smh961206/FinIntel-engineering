@@ -4313,11 +4313,13 @@ tasks:
       next: 专项已关闭；继续观察该场自然下播封存，后续按真实失败分类补充兼容规则，不把真实权限、目标或安全拒绝放宽。
       rollback: 空闲时恢复出口 pathdiag-y7chFG/auth-egress-src 与 Collector enterlive-DxFpKh/collector-src 并重建，保留凭证、运行和媒体。
     monitor_auth_checking_projection_101:
-      status: in_progress
+      status: passed
       scope: 临时平台凭据未知且监控原因仅为空、过期或错误时，WebUI 显示“授权复核中”，不显示“检测失败/结果过期”，不伪造授权成功。
       evidence: [docs/adr/ADR-101.md, backend/src/finintel/live_read.py, backend/tests/test_recording_read.py, apps/web/src/pages/LiveMonitors.tsx, apps/web/src/pages/LivePage.test.tsx]
       checks: 后端监控投影与录播读取 40 项通过；前端 LivePage 39 项、TypeScript、Prettier 通过。保留真实错误、限频、验证、暂停及明确授权失效分类。
-      next: 提交并发布 API 与 Web，使用真实临时未知样本复核角标为“授权复核中”，恢复后自动回到正常状态。
+      deployment: 提交 9fc76ed；16:56:25 API 切换到 monitorcheck-3awCpc/api-final-src，Web 原子替换入口为 index-CVEonls_.js/index-CXGNw4Os.css；8080 入口及主包与发布构建逐字节一致，七个常驻服务健康，无迁移。
+      review: 线上脚本实际包含“授权复核中”和“平台正在复核身份”；本次发布时三个活动监控凭据均为 VALID，未等到线上自然临时 UNKNOWN，真实展示由下一场自然复核触发确认。后端参数化测试已确认 UNKNOWN 凭据下 ERROR/STALE/空原因投影为 AUTH_CHECKING，而 VALID 真实错误和显式异常分类保持不变。
+      next: 专项已关闭；下一次自然身份复核未知时只读确认角标与恢复后的自动回退。
       rollback: 恢复旧 API 源码与 Web 构建，保留真实凭据状态、冷却与监控记录；无数据库或媒体变更。
     reliability_094:
       status: in_progress
