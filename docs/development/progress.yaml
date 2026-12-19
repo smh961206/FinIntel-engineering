@@ -4481,6 +4481,16 @@ tasks:
       review: 发布后监控成功轮询，申明辉抖音游标为 OFFLINE/OFFLINE，last_success_at=2026-12-19 15:50:21.238128+00，next_poll_at=15:50:26.238128+00，策略与下一次检查计划正常；未改变监控选择。
       next: 下一场自然开播核对 enter 瞬时未命中的固定 reason、同轮复验是否直接在 enter 建场、首份媒体延迟及最终封存；若真实平台返回429或本人验证，核对统一冷却/暂停及不回退。真实成功分支验收前保持 mock_only。
       rollback: 无迁移、公开API或Web变更；空闲门禁通过后只恢复上一版Collector源码并重建Collector，既有运行、媒体、缺口与审计不回写。
+    platform_parity_123:
+      status: mock_only
+      scope: ADR-123，B站与抖音正常直播监控周期统一为5秒，共用固定临时故障分类、5秒退避、四次后低频探测及自动录制热重试；从发现、开录、滚动、换线、封存到回放共用同一业务链。录制首次进入RECORDING立即提交状态事件，详情对STARTING与RECORDING均5秒刷新兜底。
+      decision: docs/adr/ADR-123.md
+      evidence: [docs/adr/ADR-123.md, docs/development/M1-02/platform-parity.md, backend/src/finintel/collection/live_poll.py, backend/src/finintel/auth/poll_errors.py, backend/src/finintel/auth/browser.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/lease.py, apps/web/src/api/live.ts, backend/tests/test_auto_capture.py, backend/tests/integration/test_auto_record.py]
+      checks: 提交170820c；后端非集成全量831项通过，Web单Worker20文件281项通过，完整临时PG17 130项通过；定向自动录制/抖音直连/B站录制171项、直播详情39项通过；Ruff、格式、mypy、TypeScript、ESLint、Prettier和生产构建通过。临时PG17实际断言双平台自动录制事件为RECORDING→STOPPED，并验证B站固定临时故障热重试与不重试边界。
+      deployment: 发布 data/releases/parity123-j4FnCN，以fastenter122 Collector快照为基线替换auth/browser.py、auth/douyin_direct.py、auth/poll_errors.py、collection/live_poll.py、recording/bili_trial.py、recording/lease.py、recording/retry.py。部署前后保护门禁 protected_nonexempt=0、exempt=0、total=0；只重建Collector，1abee426e8de→3149b8ad7668，健康且重启0，其余六个常驻实例未变，七个服务健康，无迁移。Web挂载apps/web/dist，新入口摘要922f9f24c9fb…、主JS 036745caa574…，8080实际入口与JS和构建产物一致，Web实例未重建。
+      review: 新Collector于07:23:54启动；B站旧计划07:24:16首轮后，新写入last_success_at=07:24:23.063、next_poll_at=07:24:28.063，随后实际成功07:24:29.012、下一轮07:24:34.012；周期5秒、OFFLINE/OFFLINE、错误0、授权VALID。申明辉抖音监控保持用户关闭状态，未擅自改变。
+      next: 下一场B站自然开播核对正常检查周期、从真实开播到确认的剩余平台传播时间、预检临时故障同轮/热重试、自动弹出页立即显示录制中；下一场抖音开播核对相同状态事件与固定5秒周期。未获真实新场验证前本项保持mock_only，M1-02仍in_progress。
+      rollback: 无数据库迁移、公开API/DTO变更；门禁通过后恢复fastenter122-voYtMB的Collector源码和上一版Web静态入口，保留本次运行、媒体、缺口和审计。
     capture_start_handoff_119:
       status: passed
       scope: ADR-119，监控已核验抖音 reflow 响应在内存交接同场录制，录制侧仍执行当前租约与全部门禁；首份媒体前的瞬时网络/首包失败在同一运行快速复验，消除可避免的启动失败运行与状态闪退。
@@ -4889,8 +4899,8 @@ tasks:
         archive: 00:08:27.713 场次 CLOSED/OFFLINE，监控授权 VALID、游标错误 0、无有效租约。只读归档验收退出 0：封存验收通过 1 次 4 片 223481 ms，已登记断流续录区间 []，摘要、时间轴、逐片派生与音视频完整解码通过。
         webui: 直播中手动刷新后顶部为直播中·录制中且时长推进，播放器 readyState=4、paused=false、无媒体错误；停录过渡显示直播中·已停止，首次离线确认后显示等待下播确认·已停止，最终已结束、00:03:43。归档回放可从头播放并定位到 120 秒后继续播放，readyState=4、无错误。关闭期间一次身份 unknown/browser_error 已自动恢复，无录制影响。
         pending:
-          - 用户告知已开播后，00:01:05.797 和 00:01:36.323 两次官方状态检查仍 OFFLINE，直到 00:02:08.387 才确认；需核对实际开播秒数、平台传播和 B 站 30 秒轮询，不能把本场认定为真实开播零丢失。
-          - 新场详情初次自动打开时顶部暂显直播中·启动中，而数据库已 RECORDING；手动刷新后恢复。录制未中断，需后续带时间戳确认事件刷新或轮询显示滞后并一并处理。
+          - 本场用户告知已开播后，00:01:05.797 和 00:01:36.323 两次官方状态检查仍 OFFLINE，直到 00:02:08.387 才确认；不能把本场认定为真实开播零丢失。ADR-123 已把 B 站监控周期统一为 5 秒并部署，平台状态传播与真实新场发现收益仍待复验。
+          - 本场新场详情初次自动打开时顶部暂显直播中·启动中，而数据库已 RECORDING；手动刷新后恢复。录制未中断。ADR-123 已增加进入 RECORDING 的即时事件和 STARTING 的 5 秒刷新兜底，已通过临时 PG17 及前端回归，待下一场自然开播核对页面即时更新。
         rollback: 本次只读观察与文档记录，无代码、配置、服务或数据库变更。
       api_recovery: 2026-12-19 见 M0-03 的 API 挂载复核。采集器未重启，自动录制保持开启，切换前后监控正常，2366 个媒体和索引文件与保护副本一致。
       next: 下一场复验计时，完整观察窗口后复核运行样本。另验双平台各连续两场、真实并发与生产容量。
