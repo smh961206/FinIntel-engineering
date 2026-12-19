@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
+import pytest
 from playwright.async_api import Browser
 
 from finintel.auth.browser import identity_diagnostic
@@ -83,7 +84,16 @@ def test_identity_diagnostic_uses_fixed_codes() -> None:
     assert InvalidObservation("secret value").reason == "unknown"
 
 
-def test_identity_read_retries_one_missing_response() -> None:
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (PollTemporary("NO_RESPONSE"), "no_response"),
+        (InvalidObservation("extra_page"), "extra_page"),
+    ],
+)
+def test_identity_read_retries_one_missing_response(
+    failure: OSError, reason: str, caplog: pytest.LogCaptureFixture
+) -> None:
     async def exercise() -> None:
         class Context:
             async def __aenter__(self) -> object:
@@ -106,11 +116,12 @@ def test_identity_read_retries_one_missing_response() -> None:
         ) -> dict[str, object]:
             calls.append(allow_home)
             if len(calls) == 1:
-                raise PollTemporary("NO_RESPONSE")
+                raise failure
             return {"status_code": 0}
 
         setattr(session, "_visit", visit)  # noqa: B010
         assert await session.read(state, LOGIN, SELF) == {"status_code": 0}
         assert calls == [True, False]
+        assert f"douyin_identity stage=retry reason={reason}" in caplog.text
 
     asyncio.run(exercise())

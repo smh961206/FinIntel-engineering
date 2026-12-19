@@ -228,12 +228,20 @@ class DouyinSession:
                     await self._check(epoch, identity=identity)
                     try:
                         response = await self._visit(ctx, url, endpoint, allow_home=attempt == 0)
-                    except PollTemporary as exc:
-                        # 首页偶尔未在观察窗口内发出身份请求；已有一次只读重试预算，
-                        # 不能因主动关页改变分类而提前退出。限频、验证和业务失败不在此重试。
-                        if identity and attempt == 0 and exc.reason == "NO_RESPONSE":
+                    except (PollTemporary, InvalidObservation) as exc:
+                        # 首页偶尔未在观察窗口内发出身份请求或页面状态短暂漂移；使用已有的
+                        # 一次只读重试预算。限频、验证和业务失败不在此重试。
+                        no_response = isinstance(exc, PollTemporary) and exc.reason == "NO_RESPONSE"
+                        if (
+                            identity
+                            and attempt == 0
+                            and (no_response or isinstance(exc, InvalidObservation))
+                        ):
+                            reason = (
+                                exc.reason.lower() if isinstance(exc, PollTemporary) else exc.reason
+                            )
                             logging.getLogger(__name__).warning(
-                                "douyin_identity stage=retry reason=no_response"
+                                "douyin_identity stage=retry reason=%s", reason
                             )
                             continue
                         raise
