@@ -23,6 +23,9 @@
 - `backend/.venv/bin/pytest -q backend/tests --ignore=backend/tests/integration --tb=short`：756 项通过。变更源文件 mypy、全量 Ruff、格式和差异检查通过。
 - 原抖音恢复矩阵共 17 项，14 项通过；`partial_header`、`network`、`not_found` 首次媒体失败后的缺口断言失败。对未修改提交 `11a7e13` 的独立快照复跑 `partial_header` 结果相同，确认不是本修复引入；未把该 3 项记作通过。
 
-## 待发布与真实复验
+## 发布与真实复验
 
-尚未在运行中的 Collector 部署。当前直播正在录制，不能为上线中断剩余内容；待本场自然下播并确认无受保护对象后发布 Collector，下一场自然抖音直播核对首次媒体时间、`web/enter` 是否仍被跳过以及最终归档。
+- 提交 `488fc2b` 发布到 `data/releases/reflow113-oz6y98`。首次门禁发现当前场次仍在录制的 `SUSPECT_END` 申请，等待其自然下播并确认没有在录运行和有效租约后才继续，没有截断剩余录像。
+- 最终门禁只剩申明辉抖音 `web_rid=15600057606` 的 `SUSPECT_END / OFFLINE` 豁免会话；没有活动录制运行、有效租约或 LIVE/UNKNOWN 监控。
+- 只重建 Collector，实例 `3d3d33f29ed4` 更新为 `a7a2954b04ed`，健康检查通过并挂载新快照；其余六个常驻业务实例未变，七个服务健康，`/healthz` 返回 `ok`。无数据库迁移。
+- 下一次自然抖音直播需核对：监控确认 LIVE 后首次真实媒体时间、reflow 成功时是否跳过 enter、reflow 明确未就绪时是否回退 enter，以及自然下播后的最终归档。
