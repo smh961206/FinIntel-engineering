@@ -184,7 +184,7 @@ async def verify(
                 assert kwargs["continuous"]
                 assert kwargs.get("platform", "bilibili") == platform
                 if fault == "enter_review":
-                    assert url == "https://pull-flv-x.douyincdn.com/live/test.flv?fixture=1"
+                    assert url == "https://pull-cold-f5.douyincdn.com/live/test.flv?fixture=1"
                 if fault == "partial_header":
                     assert url.endswith(f"fixture={relay.await_count}")
                 if fault == "partial_header" and relay.await_count == 1:
@@ -464,7 +464,7 @@ async def verify(
                                     review_id = str(first.id)
                                 entry_room["stream_url"] = {
                                     "flv_pull_url": {
-                                        "SD1": "http://pull-flv-x.douyincdn.com/live/test.flv?fixture=1"
+                                        "SD1": "http://pull-cold-f5.douyincdn.com/live/test.flv?fixture=1"
                                     }
                                 }
                                 await observe_again()

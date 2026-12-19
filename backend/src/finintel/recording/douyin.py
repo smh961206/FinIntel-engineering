@@ -1,11 +1,12 @@
 """仅接受当前房间授权页面的 web/enter 数据，媒体地址只在内存使用。"""
 
 import json
+import logging
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from urllib.parse import parse_qsl, urlsplit
 
-from finintel.auth.bili_media import media_host
+from finintel.auth.bili_media import DouyinHostRejected, media_host
 from finintel.collection.rooms import _paired, _success, decimal_id
 
 from .candidates import _expiry
@@ -134,6 +135,7 @@ def douyin_flv(
     if _blocked(stream):
         raise PreflightBlocked("ACCESS_UNAVAILABLE")
     # 同一地址可能同时在直链和 SDK 主轨中。保留原签名，合并编码提示后再轮换。
+    rejected_hosts: set[str] = set()
     verified: dict[str, bool] = {}
     now = datetime.now(UTC)
     for url, hevc in _urls(stream):
@@ -145,6 +147,9 @@ def douyin_flv(
         try:
             media_host(url, "douyin")
             params = parse_qsl(urlsplit(url).query, max_num_fields=128)
+        except DouyinHostRejected as exc:
+            rejected_hosts.add(str(exc))
+            continue
         except ValueError:
             continue
         expiry = _expiry(url)
@@ -158,5 +163,9 @@ def douyin_flv(
     if not candidates:
         if verified:
             raise PreflightBlocked("ENTER_HEVC_ONLY")
+        if rejected_hosts:
+            logging.getLogger(__name__).warning(
+                "抖音 FLV 主机拒绝 reason=%s", ",".join(sorted(rejected_hosts))
+            )
         raise PreflightBlocked("FLV_UNAVAILABLE")
     return candidates[attempt % len(candidates)]

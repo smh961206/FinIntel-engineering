@@ -72,6 +72,17 @@ def _path_reason(path: str) -> str:
     return "PATH_OTHER"
 
 
+class DouyinHostRejected(ValueError):
+    """只传固定分类，不保留媒体 URL。"""
+
+
+# 只允许受信根域下的单层拉流节点。首个 DNS 标签最长 63 字节。
+_DOUYIN_CDN = (
+    r"pull-flv-[a-z0-9-]{1,54}\.(?:douyinliving|douyincdn)\.com"
+    r"|pull-cold-[a-z0-9](?:[a-z0-9-]{0,51}[a-z0-9])?\.douyincdn\.com"
+)
+
+
 def media_host(url: str, platform: Platform = "bilibili", *, trusted_bili: bool = False) -> str:
     if len(url) > 8192 or not re.fullmatch(r"https://[!-~]+", url) or any(c in url for c in "#\\"):
         raise ValueError("媒体地址不符合要求")
@@ -79,17 +90,16 @@ def media_host(url: str, platform: Platform = "bilibili", *, trusted_bili: bool 
     pattern = (
         r"[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.bilivideo\.com"
         if platform == "bilibili"
-        else r"pull-flv-[a-z0-9-]{1,54}\.(?:douyinliving|douyincdn)\.com"
+        else _DOUYIN_CDN
     )
     # 仅常态录制的私有套接字接收平台 adapter 选出的非 DRM FLV，试录仍按旧约束。
     if trusted_bili and platform == "bilibili":
         pattern = r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}"
-    if (
-        len(parts.netloc) > 253
-        or not re.fullmatch(pattern, parts.netloc)
-        or not _flv_path(parts.path, platform)
-        or not parts.query
-    ):
+    if len(parts.netloc) > 253 or not re.fullmatch(pattern, parts.netloc):
+        if platform == "douyin":
+            raise DouyinHostRejected(_authority_reason(parts.netloc, platform, False))
+        raise ValueError("仅允许官方 FLV")
+    if not _flv_path(parts.path, platform) or not parts.query:
         raise ValueError("仅允许官方 FLV")
     return parts.netloc
 
@@ -144,7 +154,9 @@ def _authority_reason(authority: str, platform: Platform, trusted_bili: bool) ->
         if authority.count(".") != 2:
             return "SUBDOMAIN_DEPTH"
         return "HOST_LABEL"
-    return "AUTHORITY"
+    if not authority.endswith((".douyincdn.com", ".douyinliving.com")):
+        return "OUTSIDE_DOMAIN"
+    return "SUBDOMAIN_DEPTH" if authority.count(".") != 2 else "HOST_LABEL"
 
 
 def _redirect(
