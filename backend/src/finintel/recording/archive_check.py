@@ -25,7 +25,7 @@ from finintel.db.models import (
     RecordingRun,
 )
 from finintel.db.session import Database
-from finintel.recording.lease import Video
+from finintel.recording.lease import TS_VIDEO, Video
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
 from finintel.recording.reconcile import verify_prefix
 from finintel.recording.retry import automatic_retry, retryable_enter, stable_bili_run
@@ -384,7 +384,11 @@ async def audit(
         rows = await tx.execute(_videos(sid))
         for seg, _, blob, run, _ in sorted(rows, key=lambda row: row[0].start_ms):
             group = groups[run.id]
-            name = f"video-{len(group):06d}.mkv"
+            name = (
+                TS_VIDEO
+                if run.process_info.get("ts_recovery") and not group
+                else f"video-{len(group):06d}.mkv"
+            )
             if blob.relative_path != f"{run.id.hex}/{name}":
                 raise ValueError("录像路径不符")
             group.append(

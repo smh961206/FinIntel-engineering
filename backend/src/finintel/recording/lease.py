@@ -59,6 +59,10 @@ class Video:
     end_ms: int
 
 
+# 首个 MKV 尚未封存时，人工恢复使用独立文件，保留原 video-000000.mkv。
+TS_VIDEO = "video-999999.mkv"
+
+
 async def _register_video(
     db: AsyncSession,
     ticket: Ticket,
@@ -66,12 +70,13 @@ async def _register_video(
     now: datetime,
     *,
     registered: int = 0,
+    from_spool: bool = False,
 ) -> None:
     live = await db.get(LiveSession, ticket.session_id)
     if not live or live.creator_id != ticket.creator_id:
         raise LeaseConflict("缺少录制场次")
     for seq, video in enumerate(items[registered:], start=registered):
-        if video.name != f"video-{seq:06d}.mkv":
+        if video.name != (TS_VIDEO if from_spool and seq == 0 else f"video-{seq:06d}.mkv"):
             raise ValueError("封存片序号不匹配")
         await db.execute(
             insert(MediaBlob)
@@ -130,10 +135,12 @@ async def register_capture(
     videos: tuple[Video, ...],
     gaps: list[dict[str, Any]],
     now: datetime,
+    *,
+    from_spool: bool = False,
 ) -> None:
     if not videos:
         raise ValueError("缺少封存录像")
-    await _register_video(db, ticket, videos, now)
+    await _register_video(db, ticket, videos, now, from_spool=from_spool)
     for gap in gaps:
         db.add(RecordingGap(session_id=ticket.session_id, **gap))
 
@@ -422,7 +429,9 @@ class PgLeaseStore:
                 elif self.resume.reviewed_douyin:
                     if info.get("retry_policy") != "douyin_enter_v1":
                         raise LeaseConflict("抖音首录复核不能用于其他平台")
-                    if last.process_info.get("media_failure") == "REDIRECT_REJECTED":
+                    if self.resume.anchor:
+                        info["reviewed_spool_run"] = str(last.id)
+                    elif last.process_info.get("media_failure") == "REDIRECT_REJECTED":
                         info["reviewed_redirect_run"] = str(last.id)
                     else:
                         info["restart_failed_run"] = str(last.id)

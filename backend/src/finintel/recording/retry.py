@@ -126,6 +126,21 @@ def automatic_retry(
     ):
         return None
     if reviewed_douyin is not None:
+        if (
+            reviewed_redirect is None
+            and reviewed_douyin == run.id
+            and run.state == "INTERRUPTED"
+            and run.ended_at <= now
+            and run.run_no == 1
+            and attempt == 0
+            and info.get("retry_policy") == "douyin_enter_v1"
+            and info.get("recoverable_failure") == "SpoolTimelineError"
+            and info.get("stop_reason") == "FAILURE"
+            and info.get("media_requested") is True
+            and info.get("recovered_video_end_ms")
+            and info.get("ts_recovery")
+        ):
+            return AutoRetry(run.id, run.id, 1, run.ended_at, run.ended_at, reviewed_douyin=run.id)
         # ADR-091。人工复核仅授权最新未进流的跳转拒绝，不重置本场连接预算。
         if (
             reviewed_redirect is None

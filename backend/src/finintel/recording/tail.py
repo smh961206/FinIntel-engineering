@@ -8,7 +8,7 @@ from typing import Any
 
 from finintel.db.models import RecordingRun
 
-from .lease import Video
+from .lease import TS_VIDEO, Video
 from .rolling import sealed_digest, spool_gaps
 from .session import Session
 
@@ -68,6 +68,20 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
     prefix = tuple(Video(**v) for v in info.get("sealed_videos", []))
     supplement = info.get("video_backfill")
     videos = prefix
+    recovery = info.get("ts_recovery")
+    if recovery:
+        if (
+            prefix
+            or supplement
+            or info.get("pending_final_sha256")
+            or run.state != "INTERRUPTED"
+            or not run.ended_at
+        ):
+            raise ValueError("首段恢复与已有录像冲突")
+        video = Video(**recovery["video"])
+        if video.end_ms != info["recovered_video_end_ms"] or video.start_ms != 0:
+            raise ValueError("首段恢复边界不符")
+        videos = (video,)
     if supplement:
         if (
             run.state != "INTERRUPTED"
@@ -112,7 +126,7 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
         path = folder / video.name
         if (
             folder.is_symlink()
-            or video.name != f"video-{i:06d}.mkv"
+            or video.name != (TS_VIDEO if recovery else f"video-{i:06d}.mkv")
             or (i == 0 and video.start_ms != info["start_ms"])
             or (not final and i < len(prefix) and video.end_ms > info["last_end_ms"])
             or sealed_digest(path) != video.digest

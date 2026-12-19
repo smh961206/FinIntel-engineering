@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+from dataclasses import asdict
 from pathlib import Path
 from uuid import UUID
 
@@ -179,7 +180,13 @@ async def reconcile_page(
 
 
 async def recover_real_prefix(
-    database: Database, root: Path, session_id: UUID, run_id: UUID, *, expired: bool = False
+    database: Database,
+    root: Path,
+    session_id: UUID,
+    run_id: UUID,
+    *,
+    expired: bool = False,
+    reviewed_spool: str | None = None,
 ) -> None:
     """持原博主锁核对已结束的真实运行，或过期且原进程已退出的常态录制。"""
     async with database.session() as db:
@@ -213,6 +220,13 @@ async def recover_real_prefix(
             raise LeaseConflict("非异常结束的录制")
         await asyncio.to_thread(verify_prefix, root, snapshot)
         tail = await asyncio.to_thread(verify_tail, root, snapshot)
+        if reviewed_spool is not None:
+            from .spool_recovery import recover_spool
+
+            if expired or tail.videos or tail.final:
+                raise LeaseConflict("不是待核验的首段中断")
+            video = await asyncio.to_thread(recover_spool, root, snapshot, reviewed_spool)
+            tail = Tail((video,), [], {})
         if not expired and (not tail.videos or tail.final):
             raise LeaseConflict("缺少已核验滚动录像前缀")
         async with database.session() as db, db.begin():
@@ -259,8 +273,18 @@ async def recover_real_prefix(
                 raise LeaseConflict("已有未对账的录像登记")
             ticket = Ticket(creator_id, session_id, run_id, run.run_no, run.fence, True)
             if tail.videos:
-                await register_capture(db, ticket, tail.videos, tail.gaps, now)
+                await register_capture(
+                    db, ticket, tail.videos, tail.gaps, now, from_spool=reviewed_spool is not None
+                )
             info = dict(run.process_info)
+            if reviewed_spool is not None:
+                if (
+                    current.state != "ACTIVE"
+                    or current.platform_state != "LIVE"
+                    or current.ended_at
+                ):
+                    raise LeaseConflict("仅允许复核本场直播中断")
+                info["ts_recovery"] = {"sha256": reviewed_spool, "video": asdict(tail.videos[0])}
             if expired:
                 run.ended_at = now
                 run.state = (

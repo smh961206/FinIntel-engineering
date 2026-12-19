@@ -245,7 +245,20 @@ def test_verified_packet_overlap(
 
 @pytest.mark.parametrize("duration", [True, False])
 @pytest.mark.parametrize(
-    "case", ["ok", "replay", "dts", "audio", "wrong_start", "corrupt", "no_key", "jump", "unstable"]
+    "case",
+    [
+        "ok",
+        "jitter",
+        "excess",
+        "replay",
+        "dts",
+        "audio",
+        "wrong_start",
+        "corrupt",
+        "no_key",
+        "jump",
+        "unstable",
+    ],
 )
 def test_ts_b_frame_boundaries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, duration: bool, case: str
@@ -289,6 +302,8 @@ def test_ts_b_frame_boundaries(
                 packets[0]["flags"] = "KC"
             if case == "no_key":
                 packets[0]["flags"] = "_"
+            if case in ("jitter", "excess"):
+                packets[0]["dts_time"] = "2.130" if case == "jitter" else "2.131"
             if case == "jump":
                 packets[0]["dts_time"] = "2.090"
             if case == "unstable":
@@ -311,4 +326,60 @@ def test_ts_b_frame_boundaries(
         return subprocess.CompletedProcess(cmd, 0, json.dumps(body).encode(), b"")
 
     monkeypatch.setattr(subprocess, "run", probe)
-    assert aligned(previous, current, 797, 800) is (case == "ok")
+    assert aligned(previous, current, 797, 800) is (case in ("ok", "jitter"))
+
+
+def test_reviewed_ts_prefix_only_resumes_authorized_interruption(tmp_path: Path) -> None:
+    from datetime import UTC, datetime, timedelta
+    from uuid import uuid4
+
+    from finintel.db.models import RecordingRun
+    from finintel.recording.lease import TS_VIDEO
+    from finintel.recording.retry import automatic_retry
+    from finintel.recording.rolling import sealed_digest
+    from finintel.recording.tail import verify_tail
+
+    now = datetime.now(UTC)
+    run = RecordingRun(
+        id=uuid4(),
+        session_id=uuid4(),
+        started_at=now - timedelta(minutes=15),
+        ended_at=now - timedelta(minutes=10),
+        state="INTERRUPTED",
+        run_no=1,
+    )
+    folder = tmp_path / run.id.hex
+    folder.mkdir()
+    original = folder / "video-000000.mkv"
+    original.write_bytes(b"unsealed")
+    recovered = folder / TS_VIDEO
+    recovered.write_bytes(b"verified")
+    video = dict(name=TS_VIDEO, digest=sealed_digest(recovered), size=8, start_ms=0, end_ms=48204)
+    info = dict(
+        continuous=True,
+        synthetic=False,
+        media_requested=True,
+        auto_identity="fixture",
+        reconnect_attempt=0,
+        start_ms=0,
+        stop_reason="FAILURE",
+        recoverable_failure="SpoolTimelineError",
+        retry_policy="douyin_enter_v1",
+        recovered_video_end_ms=48204,
+        ts_recovery={"video": video},
+    )
+    run.process_info = info
+    assert verify_tail(tmp_path, run).videos[0].name == TS_VIDEO
+    assert automatic_retry(run, "fixture", now) is None
+    assert automatic_retry(run, "fixture", now, reviewed_douyin=uuid4()) is None
+    assert automatic_retry(run, "other", now, reviewed_douyin=run.id) is None
+    review = automatic_retry(run, "fixture", now, reviewed_douyin=run.id)
+    assert review
+    assert review.anchor == run.id
+    assert review.attempt == 1
+    run.process_info = {**info, "manual_stop": True}
+    assert automatic_retry(run, "fixture", now, reviewed_douyin=run.id) is None
+    recovered.write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="摘要"):
+        verify_tail(tmp_path, run)
+    assert original.read_bytes() == b"unsealed"

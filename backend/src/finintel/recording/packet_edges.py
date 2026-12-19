@@ -136,7 +136,9 @@ def aligned(previous: Path, current: Path, left: int, prior_end: int) -> bool:
                 if first_dts is None or prev.last_dts is None:
                     return False
                 elapsed = first_dts - prev.last_dts
-                if elapsed <= 0 or abs(elapsed - prev.duration) > 5:
+                # 仅带 B 帧的 TS 可出现解码调度抖动。两轨 PTS 和 CSV 仍须通过原校验。
+                tolerance = max(Decimal(5), min(Decimal(12), prev.duration / 4))
+                if elapsed <= 0 or abs(elapsed - prev.duration) > tolerance:
                     return False
         return True
     except (OSError, ValueError, KeyError, TypeError, ArithmeticError, subprocess.SubprocessError):

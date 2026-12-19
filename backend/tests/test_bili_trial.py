@@ -303,9 +303,14 @@ def test_platform_cdn_chain(platform: Platform, status: int, private: bool) -> N
 
     async def check() -> None:
         folder = "live.1" if platform == "bilibili" else "live"
+        first_host = "first.media.example" if platform == "bilibili" else "stream.node.example"
+        edge_host = "a.edge.example" if platform == "bilibili" else "b.cdn.example"
+        origin = (
+            "https://live.bilibili.com" if platform == "bilibili" else "https://live.douyin.com"
+        )
         first, second = asyncio.StreamReader(), asyncio.StreamReader()
         first.feed_data(
-            f"HTTP/1.1 {status} Found\r\nLocation: //a.edge.example/{folder}/test.flv?new=1\r\n"
+            f"HTTP/1.1 {status} Found\r\nLocation: //{edge_host}/{folder}/test.flv?new=1\r\n"
             "Content-Length: 0\r\n\r\n".encode()
         )
         second.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nFLV")
@@ -321,7 +326,7 @@ def test_platform_cdn_chain(platform: Platform, status: int, private: bool) -> N
             "asyncio.open_connection", side_effect=[(first, upstream), (second, edge)]
         ) as connect:
             task = relay(
-                "https://first.media.example/live.flv?initial=secret",
+                f"https://{first_host}/live.flv?initial=secret",
                 resolve,
                 client,
                 room="123",
@@ -339,9 +344,14 @@ def test_platform_cdn_chain(platform: Platform, status: int, private: bool) -> N
             assert connect.await_count == 2
             assert connect.await_args
             assert connect.await_args.args == ("1.1.1.1", 443)
-            assert connect.await_args.kwargs["server_hostname"] == "a.edge.example"
+            assert connect.await_args.kwargs["server_hostname"] == edge_host
+            assert [call.args[0] for call in resolve.await_args_list] == [first_host, edge_host]
             sent = b"".join(c.args[0] for c in edge.write.call_args_list)
             assert f"GET /{folder}/test.flv?new=1 HTTP/1.1".encode() in sent
+            assert f"Host: {edge_host}\r\n".encode() in sent
+            assert f"Origin: {origin}\r\n".encode() in sent
+            assert f"Referer: {origin}/123\r\n".encode() in sent
+            assert first_host.encode() not in sent
             assert all(k not in sent.lower() for k in (b"secret", b"cookie:", b"authorization:"))
             assert b"".join(c.args[0] for c in client.write.call_args_list) == b"200\nFLV"
 
