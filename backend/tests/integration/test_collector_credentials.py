@@ -945,9 +945,7 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> 
             profiles.live = False
             accounts = AccountStore(context.database, sessions, profiles)
             old = await sessions.store.active("douyin")
-            assert await sessions.store.save_verified(
-                "douyin", b"direct-fixture", expected=old
-            )
+            assert await sessions.store.save_verified("douyin", b"direct-fixture", expected=old)
             creator = await accounts.create("直连监控样本")
             account_id = await accounts.attach(
                 creator,
@@ -969,9 +967,7 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> 
             assert adapter.checks == checks
             async with context.database.session() as db:
                 item = next(
-                    row
-                    for row in (await monitor_page(db)).items
-                    if row.account_id == account_id
+                    row for row in (await monitor_page(db)).items if row.account_id == account_id
                 )
                 cursor = await db.scalar(
                     select(MonitorCursor).where(MonitorCursor.account_id == account_id)
@@ -998,9 +994,7 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> 
             assert adapter.checks == checks
             async with context.database.session() as db:
                 item = next(
-                    row
-                    for row in (await monitor_page(db)).items
-                    if row.account_id == account_id
+                    row for row in (await monitor_page(db)).items if row.account_id == account_id
                 )
                 cursor = await db.scalar(
                     select(MonitorCursor).where(MonitorCursor.account_id == account_id)

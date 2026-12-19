@@ -441,10 +441,7 @@ class PlatformSessions:
             if lease.direct
             else self._leases.get(lease.platform)
         )
-        return bool(
-            (issued is lease or grace is lease)
-            and lease.matches(record, now)
-        )
+        return bool((issued is lease or grace is lease) and lease.matches(record, now))
 
     async def maintain_recording(self, platform: Platform, lease: SessionLease) -> SessionLease:
         """在录媒体每约 2 秒调用；临时未知只延续已有流的有界宽限。"""
@@ -482,16 +479,8 @@ class PlatformSessions:
     ) -> T:
         """每次外发前核验当前凭证，数据库事务结束后才交给平台适配器。"""
         record = await self.store.active(platform)
-        issued = (
-            self._direct_leases.get(platform)
-            if lease.direct
-            else self._leases.get(platform)
-        )
-        if (
-            issued is not lease
-            or record is None
-            or not lease.matches(record, self._clock())
-        ):
+        issued = self._direct_leases.get(platform) if lease.direct else self._leases.get(platform)
+        if issued is not lease or record is None or not lease.matches(record, self._clock()):
             raise SessionBlocked("STALE", platform=platform)
         try:
             state = self.store.decrypt(record)

@@ -79,9 +79,7 @@ async def authorization_service(
                     if douyin_direct and isinstance(intercept, Path)
                     else None,
                 )
-                server = await browser_collector(
-                    runtime, adapter, douyin_direct=douyin_direct
-                )
+                server = await browser_collector(runtime, adapter, douyin_direct=douyin_direct)
                 async with asyncio.TaskGroup() as group:
                     watcher = group.create_task(watch_browser())
                     try:
