@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from finintel.auth.nickname import VerifiedNickname
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import (
     IdentityAdapter,
@@ -16,6 +17,55 @@ from finintel.auth.platform_sessions import (
     Verdict,
 )
 from finintel.auth.poll_errors import Limited
+
+
+def test_bilibili_unknown_retried_once_in_same_verification(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def exercise() -> None:
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(side_effect=[Verdict.UNKNOWN, VerifiedNickname("小***明")])
+        sessions = PlatformSessions(Mock(spec=PlatformCredentialStore), adapter)
+        verdict, nickname = await sessions.verify(
+            "bilibili", b"fixture", preserve_poll_failures=True
+        )
+        assert verdict is Verdict.VALID
+        assert nickname == VerifiedNickname("小***明")
+        assert adapter.verify.await_count == 2
+        assert "identity_retry platform=bilibili attempt=1 reason=unknown" in caplog.text
+
+    asyncio.run(exercise())
+
+
+def test_bilibili_unknown_stops_after_bounded_retry() -> None:
+    async def exercise() -> None:
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(return_value=Verdict.UNKNOWN)
+        sessions = PlatformSessions(Mock(spec=PlatformCredentialStore), adapter)
+        verdict, nickname = await sessions.verify(
+            "bilibili", b"fixture", preserve_poll_failures=True
+        )
+        assert verdict is Verdict.UNKNOWN
+        assert nickname is None
+        assert adapter.verify.await_count == 2
+
+    asyncio.run(exercise())
+
+
+def test_bilibili_expired_and_limited_are_not_retried() -> None:
+    async def exercise() -> None:
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(return_value=Verdict.EXPIRED)
+        sessions = PlatformSessions(Mock(spec=PlatformCredentialStore), adapter)
+        assert await sessions.verify("bilibili", b"fixture") == (Verdict.EXPIRED, None)
+        assert adapter.verify.await_count == 1
+
+        adapter.verify = AsyncMock(side_effect=Limited("120"))
+        with pytest.raises(Limited):
+            await sessions.verify("bilibili", b"fixture", preserve_poll_failures=True)
+        assert adapter.verify.await_count == 1
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
@@ -37,13 +87,22 @@ def test_shared_identity_recovery(platform: Platform, limited: bool) -> None:
 
         store.record_check = AsyncMock(side_effect=save)
         adapter = Mock(spec=IdentityAdapter)
+        bilibili_unknown = platform == "bilibili" and not limited
         adapter.verify = AsyncMock(
-            side_effect=[Limited("120") if limited else Verdict.UNKNOWN, Verdict.VALID]
+            side_effect=(
+                [Limited("120"), Verdict.VALID]
+                if limited
+                else [Verdict.UNKNOWN, Verdict.UNKNOWN, Verdict.VALID]
+                if bilibili_unknown
+                else [Verdict.UNKNOWN, Verdict.VALID]
+            )
         )
         sessions = PlatformSessions(store, adapter, clock=clock)
         await sessions.recheck_due(platform)
         assert record.state == "UNKNOWN"
         assert record.ciphertext == original.ciphertext
+        first_checks = 2 if bilibili_unknown else 1
+        assert adapter.verify.await_count == first_checks
         info = sessions.retry_info(record)
         assert info
         assert info[0] == ("LIMITED" if limited else "UNKNOWN")
@@ -52,7 +111,7 @@ def test_shared_identity_recovery(platform: Platform, limited: bool) -> None:
             with pytest.raises(SessionBlocked):
                 await sessions.acquire(platform, force=True)
         await sessions.recheck_due(platform)
-        assert adapter.verify.await_count == 1
+        assert adapter.verify.await_count == first_checks
         clock.return_value = 1120.0
         await sessions.recheck_due(platform)
         lease = await sessions.acquire(platform)
@@ -60,6 +119,6 @@ def test_shared_identity_recovery(platform: Platform, limited: bool) -> None:
         assert record.state == "VALID"
         assert record.ciphertext == original.ciphertext
         assert sessions.retry_info(record) is None
-        assert adapter.verify.await_count == 2
+        assert adapter.verify.await_count == first_checks + 1
 
     asyncio.run(exercise())

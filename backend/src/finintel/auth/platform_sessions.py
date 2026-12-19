@@ -136,31 +136,58 @@ class PlatformSessions:
     async def verify(
         self, platform: Platform, state: bytes, *, preserve_poll_failures: bool = False
     ) -> tuple[Verdict, VerifiedNickname | None]:
-        try:
-            async with asyncio.timeout(100 if platform == "douyin" else 20):
-                result = await self._adapter.verify(platform, state)
-        except Unauthorized:
-            return Verdict.EXPIRED, None
-        except (Limited, PollTemporary, VerificationStopped):
-            if preserve_poll_failures:
-                raise
-            return Verdict.UNKNOWN, None
-        except TimeoutError:
-            # 本地租约超时不能与平台明确响应混为一谈；只记录固定阶段，不输出异常原文。
-            logging.getLogger(__name__).warning(
-                "identity_verify platform=%s outcome=unknown detail=timeout", platform
-            )
-            return Verdict.UNKNOWN, None
-        except OSError:
-            return Verdict.UNKNOWN, None
-        if isinstance(result, VerifiedNickname):
-            return Verdict.VALID, result
-        verdict = result if isinstance(result, Verdict) else Verdict.UNKNOWN
-        if verdict is not Verdict.VALID:
-            logging.getLogger(__name__).warning(
+        # 抖音在会话内部复用两次只读预算；B 站是直接导航官方身份接口，在一次复核内同样
+        # 最多再试一次。明确的失效、限频和本人验证分支不会进入这里重试。
+        attempts = 2 if platform == "bilibili" else 1
+        logger = logging.getLogger(__name__)
+        for attempt in range(attempts):
+            retry = attempt + 1 < attempts
+            try:
+                async with asyncio.timeout(100 if platform == "douyin" else 20):
+                    result = await self._adapter.verify(platform, state)
+            except Unauthorized:
+                return Verdict.EXPIRED, None
+            except (Limited, PollTemporary, VerificationStopped):
+                if preserve_poll_failures:
+                    raise
+                return Verdict.UNKNOWN, None
+            except TimeoutError:
+                # 本地租约超时不能与平台明确响应混为一谈；只记录固定阶段，不输出异常原文。
+                logger.warning(
+                    "identity_verify platform=%s outcome=unknown detail=timeout", platform
+                )
+                if retry:
+                    logger.warning(
+                        "identity_retry platform=%s attempt=%d reason=timeout",
+                        platform,
+                        attempt + 1,
+                    )
+                    continue
+                return Verdict.UNKNOWN, None
+            except OSError:
+                if retry:
+                    logger.warning(
+                        "identity_retry platform=%s attempt=%d reason=transport",
+                        platform,
+                        attempt + 1,
+                    )
+                    continue
+                return Verdict.UNKNOWN, None
+            if isinstance(result, VerifiedNickname):
+                return Verdict.VALID, result
+            verdict = result if isinstance(result, Verdict) else Verdict.UNKNOWN
+            if verdict is Verdict.VALID:
+                return verdict, None
+            if platform == "bilibili" and verdict is Verdict.UNKNOWN and retry:
+                logger.warning(
+                    "identity_retry platform=%s attempt=%d reason=unknown", platform, attempt + 1
+                )
+                continue
+            logger.warning(
                 "identity_verify_result platform=%s result=%s", platform, verdict.value.lower()
             )
-        return verdict, None
+            return verdict, None
+        raise AssertionError("身份复核尝试次数无效")
 
     async def recheck_all(self) -> None:
         async def check(platform: Platform) -> None:
