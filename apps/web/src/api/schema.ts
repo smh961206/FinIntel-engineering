@@ -2648,6 +2648,7 @@ export interface components {
             /** @enum {string} */
             platform_state: "LIVE" | "OFFLINE" | "UNKNOWN";
             session_state: string;
+            /** @description 运行状态的只读投影；可自动重试的临时失败显示为 RETRY_WAIT，不回写录制运行表。 */
             recording_state: string;
             ai_state: string;
             started_at: string | null;

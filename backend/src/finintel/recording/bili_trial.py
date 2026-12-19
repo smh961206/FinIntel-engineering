@@ -1,6 +1,7 @@
 """双平台单场录制及按在播状态重连，兼容 ADR-064、065 试录。"""
 
 import asyncio
+import contextlib
 import logging
 import subprocess
 from collections.abc import AsyncIterator
@@ -414,8 +415,23 @@ class BiliTrial:
             attempted_ticket = active
             await store.update(ticket, {"reconnect_attempt": self.restarts})
             switch = self.platform == "bilibili" and self.auto_identity is not None
+            # 参考 DouyinLiveRecorder 的候选回退思路：同一官方响应中的候选都是
+            # 独立线路。临时网络错误、首包中断或单候选失效不能代表整场无法录制，
+            # 自动录制应在同一次预检内尝试其余已核验候选。权限、限流和格式错误
+            # 仍按原规则停止。
+            retry_douyin = self.platform == "douyin" and self.auto_identity is not None
             failure = "FLV_UNAVAILABLE"
             count = 0
+
+            async def discard_probe() -> None:
+                nonlocal writer
+                if writer is None:
+                    return
+                writer.close()
+                with contextlib.suppress(OSError):
+                    await writer.wait_closed()
+                writer = None
+
             try:
                 async with asyncio.timeout(55 if self.platform == "douyin" else 23):
                     async for source, url in routes():
@@ -430,38 +446,46 @@ class BiliTrial:
                             },
                         )
                         await guard()
-                        reader, writer = await asyncio.open_unix_connection(self.socket)
-                        writer.write(f"{self.scope} {room} {url}\n".encode())
-                        await writer.drain()
-                        status = await reader.readexactly(4)
+                        try:
+                            reader, writer = await asyncio.open_unix_connection(self.socket)
+                            writer.write(f"{self.scope} {room} {url}\n".encode())
+                            await writer.drain()
+                            status = await reader.readexactly(4)
+                        except (ConnectionError, TimeoutError):
+                            failure = "NETWORK"
+                            await discard_probe()
+                            if retry_douyin:
+                                continue
+                            raise
                         if status == MEDIA_DENIED:
+                            await discard_probe()
                             raise MediaPermissionDenied("PERMISSION_DENIED")
                         if status == MEDIA_LIMITED:
+                            await discard_probe()
                             await store.update(ticket, {"media_failure": "LIMITED"})
                             raise Limited()
                         if status == MEDIA_REDIRECT_REJECTED:
                             failure = "REDIRECT_REJECTED"
-                            writer.close()
-                            await writer.wait_closed()
-                            writer = None
-                            if self.platform == "douyin" and self.auto_identity is not None:
+                            await discard_probe()
+                            if retry_douyin:
                                 continue
                             break
                         if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
                             failure = "NETWORK" if status == MEDIA_TEMPORARY else "NOT_FOUND"
-                            writer.close()
-                            await writer.wait_closed()
-                            writer = None
-                            if switch:
+                            await discard_probe()
+                            if switch or retry_douyin:
                                 continue
                             break
                         if status != MEDIA_OK:
+                            await discard_probe()
                             raise PreflightBlocked("FLV_HEADER")
-                        if self.platform == "douyin" and self.auto_identity:
+                        if retry_douyin:
                             if not await _douyin_header(reader):
                                 failure = "HEADER_INTERRUPTED"
-                                break
+                                await discard_probe()
+                                continue
                         elif await reader.readexactly(len(HEADER)) != HEADER:
+                            await discard_probe()
                             raise PreflightBlocked("FLV_HEADER")
                         await guard()
                         await store.update(ticket, {})

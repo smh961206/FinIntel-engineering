@@ -28,6 +28,7 @@ from finintel.db.session import Database
 from finintel.history import live_delete_blocker, visible
 from finintel.live_documents import mount_documents
 from finintel.recording.live_hls import published_tail
+from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
 
 SESSION_STATE_LABELS = {
@@ -44,6 +45,7 @@ RECORDING_STATE_LABELS = {
     "STARTING": "启动中",
     "RECORDING": "录制中",
     "RECONNECT_WAIT": "等待重连",
+    "RETRY_WAIT": "等待自动重试",
     "STOPPING": "封存中",
     "STOPPED": "已停止",
     "FAILED": "录制失败",
@@ -207,6 +209,8 @@ class SessionPage(BaseModel):
 def _latest_run_query() -> Any:
     return (
         select(
+            RecordingRun.id.label("run_id"),
+            RecordingRun.run_no,
             RecordingRun.state,
             RecordingRun.process_info["stop_reason"].astext.label("stop_reason"),
             RecordingRun.process_info["manual_stop"].astext.label("manual_stop"),
@@ -217,6 +221,7 @@ def _latest_run_query() -> Any:
             RecordingRun.process_info["last_end_ms"].astext.label("checkpoint"),
             RecordingRun.process_info["continuous"].label("continuous"),
             RecordingRun.process_info["hls_tail"].label("hls_tail"),
+            RecordingRun.process_info.label("run_info"),
             RecordingLease.heartbeat_at,
             RecordingLease.expires_at,
             select(MediaSegment.id)
@@ -478,10 +483,43 @@ def document_state(states: list[str]) -> str:
     return "UNKNOWN"
 
 
+def _automatic_retry_pending(view: SessionView, row: Any) -> bool:
+    """把仍可自动续录的临时失败投影为等待重试，不改写原始运行事实。"""
+    info = row.get("run_info")
+    identity = info.get("auto_identity") if isinstance(info, dict) else None
+    if (
+        view.recording_state != "FAILED"
+        or view.session_state not in ("ACTIVE", "SUSPECT_END", "FINALIZING")
+        or view.ended_at is not None
+        or not isinstance(info, dict)
+        or not isinstance(identity, str)
+        or not identity
+        or row.get("run_id") is None
+        or row.get("run_no") is None
+        or row.get("run_started") is None
+        or row.get("run_ended") is None
+        or row.get("sampled") is None
+    ):
+        return False
+    run = RecordingRun(
+        id=row["run_id"],
+        session_id=view.id,
+        run_no=row["run_no"],
+        fence=0,
+        state="FAILED",
+        started_at=row["run_started"],
+        ended_at=row["run_ended"],
+        process_info=info,
+    )
+    return automatic_retry(run, identity, row["sampled"]) is not None
+
+
 async def sessions(db: AsyncSession, query: Select[*tuple[Any, ...]]) -> list[SessionView]:
     result = []
     for row in (await db.execute(query)).mappings():
         view = SessionView.model_validate(row)
+        if _automatic_retry_pending(view, row):
+            view.recording_state = "RETRY_WAIT"
         if row.get("document_states"):
             view.ai_state = document_state(row["document_states"])
         if (

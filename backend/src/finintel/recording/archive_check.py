@@ -7,6 +7,7 @@ from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import func, select, text
@@ -30,6 +31,16 @@ from finintel.recording.reconcile import verify_prefix
 from finintel.recording.retry import automatic_retry, retryable_enter, stable_bili_run
 from finintel.recording.tail import _final, verify_tail
 from finintel.runtime.models import EventTopic, LivePayload
+
+
+def archive_platform(requested: Platform | None, detected: str) -> Platform:
+    """默认按会话实际归属选择平台，显式参数只用于防止核验错对象。"""
+    actual = cast(Platform, detected)
+    if actual not in ("bilibili", "douyin"):
+        raise ValueError("会话平台无效")
+    if requested is not None and requested != actual:
+        raise ValueError("会话平台不符")
+    return actual
 
 
 def check_timeline(index: LivePlayback, events: list[LivePayload]) -> int:
@@ -332,17 +343,19 @@ async def audit(
     sid: UUID,
     *,
     require_disconnect: bool = False,
-    platform: Platform = "bilibili",
+    platform: Platform | None = None,
 ) -> int:
     async with db.session_factory.begin() as tx:
         await tx.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
-        live = (
-            await tx.scalars(
-                select(LiveSession)
+        live_row = (
+            await tx.execute(
+                select(LiveSession, PlatformAccount.platform)
                 .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
-                .where(LiveSession.id == sid, PlatformAccount.platform == platform)
+                .where(LiveSession.id == sid)
             )
         ).one()
+        live, detected = live_row
+        platform = archive_platform(platform, detected)
         runs = (
             await tx.scalars(
                 select(RecordingRun)

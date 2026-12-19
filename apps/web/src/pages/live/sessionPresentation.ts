@@ -21,6 +21,7 @@ const recordingLabels: Record<string, string> = {
   STARTING: "启动中",
   RECORDING: "录制中",
   RECONNECT_WAIT: "等待重连",
+  RETRY_WAIT: "等待自动重试",
   STOPPING: "封存中",
   STOPPED: "已停止",
   FAILED: "录制失败",

@@ -521,10 +521,35 @@ async def verify(
                                     select(MediaSegment.id).where(MediaSegment.run_id == sealed.id)
                                 )
                             return
+                        if douyin and fault in ("network", "not_found", "partial_header"):
+                            # 同一官方响应中的首候选临时失败后，应在本轮立即尝试
+                            # 下一候选并成功录制，不再等下一次 LIVE 轮询。
+                            assert relay.await_count == 2
+                            assert read.await_count == 1
+                            async with database.session() as db:
+                                sealed = (
+                                    await db.scalars(
+                                        select(RecordingRun).where(
+                                            RecordingRun.session_id == session_id
+                                        )
+                                    )
+                                ).one()
+                                assert sealed.state == "STOPPED"
+                                assert sealed.process_info["media_attempts"] == 2
+                                assert sealed.process_info["media_source"] == "DOUYIN"
+                                assert "media_failure" not in sealed.process_info
+                                assert await db.scalar(
+                                    select(MediaSegment.id).where(MediaSegment.run_id == sealed.id)
+                                )
+                            return
                         backup.assert_not_awaited()
                         doubled_douyin_redirect = douyin and fault == "redirect"
                         assert relay.await_count == (
-                            0 if fault.startswith("enter") else 2 if doubled_douyin_redirect else 1
+                            0
+                            if fault.startswith("enter")
+                            else 2
+                            if doubled_douyin_redirect or (douyin and fault == "limit")
+                            else 1
                         )
                         for _ in range(
                             5
@@ -662,9 +687,16 @@ async def verify(
                                         }.get(fault, "ENTER_NOT_SENT")
                                         assert "different" not in str(failed.process_info)
                             else:
-                                assert relay.await_count == (
-                                    2 if doubled_douyin_redirect else expected
+                                relay_expected = (
+                                    2
+                                    if doubled_douyin_redirect
+                                    else expected * 2
+                                    if douyin and fault == "limit"
+                                    else expected + 1
+                                    if douyin and fault == "orphan_network"
+                                    else expected
                                 )
+                                assert relay.await_count == relay_expected
                             assert len(history) == (5 if fault == "review" else expected)
                             assert [r.process_info["reconnect_attempt"] for r in history] == (
                                 [0, 1, 2, 3, 0] if fault == "review" else list(range(expected))
@@ -712,6 +744,10 @@ async def verify(
                                 "enter_conflict",
                             ):
                                 assert all(r.state == "FAILED" for r in history)
+                                if douyin and fault == "limit":
+                                    assert all(
+                                        r.process_info["media_attempts"] == 2 for r in history
+                                    )
                             else:
                                 assert history[-1].state == "STOPPED"
                                 gap_row = await db.scalar(
@@ -719,7 +755,9 @@ async def verify(
                                         RecordingGap.session_id == session_id
                                     )
                                 )
-                                if douyin and fault == "enter":
+                                if (douyin and fault == "enter") or (
+                                    not douyin and fault in ("network", "not_found")
+                                ):
                                     # 首轮没有产生媒体，自动重试的首段必须从零计，
                                     # 不能把开录前等待登记成录制暂停。
                                     assert gap_row is None
@@ -729,19 +767,36 @@ async def verify(
                                     assert gap_row.start_ms == (20000 if process_failure else 0)
                             if process_failure:
                                 assert history[0].process_info["recovered_video_end_ms"] == 20000
-                                assert history[-1].process_info["continued_from"] == str(
-                                    history[0].id
-                                )
+                                if douyin and fault == "orphan_network":
+                                    # 新候选轮换让第一次接管直接成功，随后再自然
+                                    # 形成一条连续的第三段，不再制造中间失败运行。
+                                    assert [r.state for r in history] == [
+                                        "INTERRUPTED",
+                                        "STOPPED",
+                                        "STOPPED",
+                                    ]
+                                    assert history[1].process_info["continued_from"] == str(
+                                        history[0].id
+                                    )
+                                    assert history[1].process_info["media_attempts"] == 2
+                                    assert history[-1].process_info["continued_from"] == str(
+                                        history[1].id
+                                    )
+                                else:
+                                    assert history[-1].process_info["continued_from"] == str(
+                                        history[0].id
+                                    )
                                 assert (
                                     root / history[0].id.hex / "video-000001.mkv"
                                 ).read_bytes() == b"unverified"
                         if process_failure:
                             index = await playback_index(database, session_id)
+                            chained = douyin and fault == "orphan_network"
                             assert check_reconnections(
                                 index,
-                                [history[0], history[-1]],
+                                list(history) if chained else [history[0], history[-1]],
                                 require_automatic=True,
-                                failed_runs=tuple(history[1:-1]),
+                                failed_runs=() if chained else tuple(history[1:-1]),
                             )
                         return
                     if process_failure and n == 1:

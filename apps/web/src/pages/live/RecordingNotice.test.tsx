@@ -77,6 +77,41 @@ it("直播中未录制可悬停查看原因和次数，恢复后不再提示旧�
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
+it("可自动恢复的临时失败显示等待自动重试，不把重试次数贴在录制徽标上", async () => {
+  const user = userEvent.setup();
+  const { rerender } = render(
+    <RecordingNotice
+      session={{
+        ...sample,
+        recording_state: "RETRY_WAIT",
+        recording_stop_reason: "PRECHECK",
+        reconnect_attempt: 1,
+      }}
+      detail
+    />,
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "直播中，等待自动重试，上次启动预检未通过；系统会在下一轮确认仍在直播后继续自动尝试，不需要手动操作。，累计自动重试 1 次",
+  );
+  const retry = screen.getByRole("button", { name: "等待自动重试" });
+  await user.hover(retry);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(
+    /直播中，等待自动重试.*系统会在下一轮确认仍在直播后继续自动尝试.*累计自动重试 1 次/,
+  );
+  expect(retry).not.toHaveTextContent("1次");
+
+  rerender(
+    <RecordingNotice
+      session={{ ...sample, recording_state: "RECORDING", reconnect_attempt: 2 }}
+      detail
+    />,
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "录制中" })).not.toHaveTextContent("2次");
+  expect(screen.getByRole("status")).toHaveTextContent("累计自动重试 2 次");
+});
+
 it("手动停录只说明本场影响，聚焦可读，失焦关闭", async () => {
   const user = userEvent.setup();
   render(<RecordingNotice session={{ ...sample, recording_stop_reason: "MANUAL" }} detail />);

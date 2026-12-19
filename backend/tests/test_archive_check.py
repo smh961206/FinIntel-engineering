@@ -5,8 +5,14 @@ from uuid import uuid4
 
 import pytest
 
+from finintel.auth.platform_credentials import Platform
 from finintel.db.models import RecordingRun
-from finintel.recording.archive_check import check_reconnections, check_timeline, retry_launch
+from finintel.recording.archive_check import (
+    archive_platform,
+    check_reconnections,
+    check_timeline,
+    retry_launch,
+)
 from finintel.recording.playback import LivePlayback, PlaybackSpan
 from finintel.runtime.models import LivePayload
 
@@ -31,6 +37,14 @@ def timeline() -> tuple[LivePlayback, LivePayload]:
     return index, LivePayload(
         session_id=sid, recording_state="STOPPED", session_state="CLOSED", recorded_ms=80066
     )
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_archive_platform_defaults_to_the_session_owner(platform: Platform) -> None:
+    assert archive_platform(None, platform) == platform
+    assert archive_platform(platform, platform) == platform
+    with pytest.raises(ValueError, match="会话平台"):
+        archive_platform("douyin" if platform == "bilibili" else "bilibili", platform)
 
 
 def test_duration_excludes_pause() -> None:

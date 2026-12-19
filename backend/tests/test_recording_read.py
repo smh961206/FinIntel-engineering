@@ -141,6 +141,70 @@ def test_detail_unknown_and_video_duration_only() -> None:
     assert "media_segments.track = 'video'" in query
 
 
+def retryable_row() -> dict[str, object]:
+    now = datetime(2026, 12, 19, 13, 17, 10, tzinfo=UTC)
+    identity = "a" * 64
+    return {
+        **row(1),
+        "platform_state": "LIVE",
+        "session_state": "ACTIVE",
+        "recording_state": "FAILED",
+        "recording_stop_reason": "PRECHECK",
+        "run_id": uuid4(),
+        "run_no": 1,
+        "run_started": now - timedelta(seconds=2),
+        "run_ended": now - timedelta(seconds=1),
+        "sampled": now,
+        "run_info": {
+            "auto_identity": identity,
+            "synthetic": False,
+            "continuous": True,
+            "retry_policy": "douyin_enter_v1",
+            "stop_reason": "PRECHECK",
+            "reconnect_attempt": 0,
+            "media_requested": True,
+            "media_failure": "NETWORK",
+            "media_attempts": 1,
+        },
+    }
+
+
+def test_retryable_failed_projection_waits_instead_of_terminal_failure() -> None:
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [retryable_row()]
+    data = client.get("/live-sessions").json()["items"][0]
+    assert data["recording_state"] == "RETRY_WAIT"
+    assert data["recording_stop_reason"] == "PRECHECK"
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"session_state": "CLOSED", "ended_at": DETECTED}, "FAILED"),
+        (
+            {
+                "run_info": {
+                    **retryable_row()["run_info"],
+                    "media_failure": "FLV_UNAVAILABLE",
+                }
+            },
+            "FAILED",
+        ),
+    ],
+)
+def test_terminal_or_closed_failure_is_not_projected_as_retry_wait(
+    changes: dict[str, object], expected: str
+) -> None:
+    client, db = api()
+    data = retryable_row()
+    info = changes.get("run_info")
+    data.update({key: value for key, value in changes.items() if key != "run_info"})
+    if isinstance(info, dict):
+        data["run_info"] = info
+    db.execute.return_value.mappings.return_value = [data]
+    assert client.get("/live-sessions").json()["items"][0]["recording_state"] == expected
+
+
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [(" 平台财经昵称 ", "平台财经昵称"), ("", None), (123, None), ("异常\n值", None)],

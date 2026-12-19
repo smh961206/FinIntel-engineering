@@ -8018,6 +8018,7 @@ components:
           type: string
         recording_state:
           type: string
+          description: 运行状态的只读投影；可自动重试的临时失败显示为 RETRY_WAIT，不回写录制运行表。
         ai_state:
           type: string
         started_at:

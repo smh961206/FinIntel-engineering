@@ -35,23 +35,37 @@ export function RecordingNotice({
 }) {
   const { recording_state: state, reconnect_attempt: attempt = 0 } = session;
   const running = ["RECORDING", "STARTING", "STOPPING"].includes(state);
+  const retrying = state === "RETRY_WAIT";
   const reason = running ? null : session.recording_stop_reason;
   // 等待重连的运行已经封存，手停只增加标记，不再改变运行状态。
   const { manual, label } = recordingStatus(session);
   const live =
     session.session_state === "ACTIVE" && session.platform_state === "LIVE" && !session.ended_at;
-  const warn = live && !running && reason !== "MANUAL";
+  const warn = live && !running && !retrying && reason !== "MANUAL";
   const attention =
     warn ||
     (!manual && ["FAILED", "INTERRUPTED", "PERMISSION_REVIEW", "RECONNECT_WAIT"].includes(state));
   const message = manual ? "已手动停止本场录制" : reason ? reasons[reason] : "";
   const count = attempt > 0 ? `累计自动重试 ${attempt} 次` : "";
   const countExplanation = count ? "包含启动预检和录制中断后的自动尝试。" : "";
-  const heading = warn ? "直播中但未录制" : message;
-  const explanation = manual ? "本场不会自动重录，监控设置不变。" : warn && message;
-  const Icon = attention ? CircleAlert : attempt && !manual ? RefreshCw : Info;
+  const retryReason = reason === "PRECHECK" ? "上次启动预检未通过" : message || "上次尝试未成功";
+  const retryExplanation = `${retryReason}；系统会在下一轮确认仍在直播后继续自动尝试，不需要手动操作。`;
+  const heading = retrying
+    ? live
+      ? "直播中，等待自动重试"
+      : "等待平台确认直播后自动重试"
+    : warn
+      ? "直播中但未录制"
+      : message;
+  const explanation = manual
+    ? "本场不会自动重录，监控设置不变。"
+    : retrying
+      ? retryExplanation
+      : warn && message;
+  const Icon = attention ? CircleAlert : retrying || (attempt && !manual) ? RefreshCw : Info;
   const color = cn(
     state === "RECORDING" && "text-accent",
+    retrying && "text-accent",
     attention && "text-warning",
     manual && "text-secondary",
   );
@@ -60,16 +74,12 @@ export function RecordingNotice({
     (detail || badge) && state === "RECORDING" ? (
       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-red-500" />
     ) : null;
-  const attemptIndicator = (detail || badge) &&
-    attempt > 0 &&
-    !manual &&
-    (running || state === "RECONNECT_WAIT") && (
-      <span className="hidden @[42rem]:inline tabular-nums">{attempt}次</span>
-    );
   const combinedBadge = badge ? (
-    <StatusBadge tone={attention ? "warning" : badge.sessionTone} recording={state === "RECORDING"}>
+    <StatusBadge
+      tone={attention ? "warning" : retrying ? "accent" : badge.sessionTone}
+      recording={state === "RECORDING"}
+    >
       <span>{badge.sessionLabel ? `${badge.sessionLabel} · ${label}` : label}</span>
-      {attemptIndicator}
     </StatusBadge>
   ) : null;
   if (summaryOnly) {
@@ -132,7 +142,6 @@ export function RecordingNotice({
           <>
             {dot ?? <Icon aria-hidden className="size-3.5 shrink-0" />}
             {label}
-            {attemptIndicator}
           </>
         )}
       </LiveHint>
