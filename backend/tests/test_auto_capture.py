@@ -53,6 +53,64 @@ def test_auto_configuration(tmp_path: Path) -> None:
             )
 
 
+def test_douyin_monitor_uses_verified_enter_for_fast_first_media() -> None:
+    account = Mock(spec=PlatformAccount)
+    account.platform = "douyin"
+    account.external_uid = "sec-fixture"
+    account.platform_user_id = "12345"
+    account.web_rid = "123"
+    account.room_binding_state = "VERIFIED"
+    account.room_binding_revision = 7
+    payload: dict[str, object] = {
+        "status_code": 0,
+        "data": {
+            "user": {"sec_uid": "sec-fixture"},
+            "data": [
+                {
+                    "id_str": "789",
+                    "status": 2,
+                    "title": " 快速开播 ",
+                    "owner": {"sec_uid": "sec-fixture", "web_rid": "123"},
+                    "stream_url": {
+                        "flv_pull_url": {
+                            "SD1": "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=1"
+                        }
+                    },
+                }
+            ],
+        },
+    }
+    reader = Mock()
+    reader.douyin_status = AsyncMock(
+        return_value={
+            "status_code": 0,
+            "data": [{"user_live": [{"user_id": "12345", "live_status": 1, "room_id": "789"}]}],
+        }
+    )
+    reader.douyin_enter = AsyncMock(return_value=payload)
+    reader.douyin_reflow = AsyncMock(side_effect=AssertionError("不应等待 reflow"))
+    sessions = Mock()
+
+    async def request(
+        platform: str, lease: SessionLease, operation: Any, *, guard: Any = None
+    ) -> object:
+        if guard:
+            await guard()
+        return await operation(b"fixture")
+
+    sessions.request = AsyncMock(side_effect=request)
+    poller = LivePoll(Mock(), sessions, reader, "douyin")
+    assert poller.period == 5.0
+    poller.current = AsyncMock()
+    result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+    assert result.status == "LIVE"
+    assert result.provider_room_id == "789"
+    assert result.binding == "123"
+    assert result.title == "快速开播"
+    assert result.source is payload
+    assert result.source_kind == "enter"
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -498,24 +556,24 @@ def test_verified_monitor_reflow_is_primed_for_same_capture_only() -> None:
     first, second = uuid4(), uuid4()
     payload: dict[str, object] = {"status_code": 0, "data": {"room": {"id": 55}}}
     recorder.prime_reflow(first, payload)
-    assert recorder._reflow_hint(first) == payload
+    assert recorder._reflow_hint(first) == ("reflow", payload)
     assert recorder._reflow_hint(second) is None
 
     primed = Mock()
 
     class Capture:
-        def prime_reflow(self, session_id: Any, value: dict[str, object]) -> None:
-            primed(session_id, value)
+        def prime_reflow(self, session_id: Any, value: dict[str, object], kind: str) -> None:
+            primed(session_id, value, kind)
 
         async def __call__(self, *args: object) -> None:
             return None
 
     async def exercise() -> None:
         poller = LivePoll(Mock(), Mock(), Mock(), "douyin", on_live=Capture())
-        poller.capture_hints[first] = payload
+        poller.capture_hints[first] = ("enter", payload)
         poller._hot_retry_delay = AsyncMock(return_value=None)
         await poller._capture(Mock(spec=PlatformAccount), Mock(spec=SessionLease), first)
-        primed.assert_called_once_with(first, payload)
+        primed.assert_called_once_with(first, payload, "enter")
         assert first not in poller.capture_hints
 
     asyncio.run(exercise())

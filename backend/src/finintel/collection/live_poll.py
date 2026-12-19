@@ -17,7 +17,13 @@ from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStoppe
 from finintel.collection.accounts import bump_creator
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_sessions import observe_session, reject_old_session
-from finintel.collection.rooms import Observation, bilibili_room, douyin_reflow, douyin_status
+from finintel.collection.rooms import (
+    Observation,
+    _title,
+    bilibili_room,
+    douyin_reflow,
+    douyin_status,
+)
 from finintel.db.models import (
     AuditLog,
     Creator,
@@ -28,9 +34,12 @@ from finintel.db.models import (
 )
 from finintel.db.models import PlatformAccount as Account
 from finintel.db.session import Database
+from finintel.recording.douyin import douyin_flvs
+from finintel.recording.preflight import PreflightBlocked
 from finintel.recording.retry import automatic_retry
 
 PERIOD = 30
+DOUYIN_PERIOD = 5.0
 HOT_RETRY_MAX = 30.0
 
 
@@ -58,8 +67,8 @@ def configuration(account: Account) -> tuple[object, ...]:
     )
 
 
-def backoff(errors: int) -> float:
-    return min(900.0, float(PERIOD * (1 << min(errors, 5))) * random.uniform(0.9, 1.1))
+def backoff(errors: int, *, base: float = PERIOD) -> float:
+    return min(900.0, base * (1 << min(errors, 5)) * random.uniform(0.9, 1.1))
 
 
 def hot_retry_delay(run: RecordingRun, now: datetime) -> float | None:
@@ -99,11 +108,12 @@ class LivePoll:
         self.sessions = sessions
         self.reader = reader
         self.platform = platform
+        self.period = DOUYIN_PERIOD if platform == "douyin" else float(PERIOD)
         self.reservation = reservation
         self.on_live = on_live
         self.background = background
         self.captures: dict[UUID, asyncio.Task[None]] = {}
-        self.capture_hints: dict[UUID, dict[str, object]] = {}
+        self.capture_hints: dict[UUID, tuple[str, dict[str, object]]] = {}
         self.confirmed: dict[UUID, tuple[int, str]] = {}
         self.title_checks: dict[UUID, tuple[int, datetime]] = {}
 
@@ -192,6 +202,38 @@ class LivePoll:
         single = result.provider_room_id
         if not single or self.confirmed.get(a.id) == (a.room_binding_revision, single):
             return result
+        # 已经核验长期 web_rid 的账号可直接用固定官方 web/enter 同时确认当次
+        # 房间、主播、访问限制并取得媒体候选。它绕开会阻塞在身份页的 reflow
+        # 回退；失败仍走原 reflow 路径，不能用未核验结果建场。
+        enter = getattr(self.reader, "douyin_enter", None)
+        if a.room_binding_state == "VERIFIED" and a.web_rid and callable(enter):
+            try:
+                enter_payload = await self.sessions.request(
+                    self.platform,
+                    lease,
+                    lambda state: enter(a.web_rid, state),
+                    guard=guard,
+                )
+                douyin_flvs(
+                    enter_payload,
+                    a.external_uid,
+                    single,
+                    a.web_rid,
+                    automatic=True,
+                )
+            except (OSError, PollTemporary, PreflightBlocked, ValueError):
+                logging.getLogger(__name__).warning("直播监控 enter 快速确认未命中，回退 reflow")
+            else:
+                rooms = enter_payload.get("data", {}).get("data")
+                title = _title(rooms[0].get("title")) if isinstance(rooms, list) else None
+                return Observation(
+                    "LIVE",
+                    single,
+                    a.web_rid,
+                    title=title,
+                    source=enter_payload,
+                    source_kind="enter",
+                )
         data = await self.sessions.request(
             self.platform,
             lease,
@@ -274,7 +316,7 @@ class LivePoll:
         if session_id and result.source is not None:
             # 官方 reflow 已由监控在同一租约和门禁下取得；只保存在内存，供
             # 本次自动录制优先使用，不能写入日志、游标或数据库。
-            self.capture_hints[session_id] = result.source
+            self.capture_hints[session_id] = (result.source_kind or "reflow", result.source)
         if session_id and self.on_live and verified:
             if self.background:
                 if session_id not in self.captures:
@@ -317,7 +359,7 @@ class LivePoll:
             hint = self.capture_hints.get(session_id)
             prime = getattr(self.on_live, "prime_reflow", None)
             if hint is not None and callable(prime):
-                prime(session_id, hint)
+                prime(session_id, hint[1], hint[0])
             try:
                 await self.on_live(a, lease, session_id)
             except Limited as exc:
@@ -461,12 +503,16 @@ class LivePoll:
                 else {k: prior[k] for k in ("session_id",) if k in prior}
             )
             errors = 0
-            wait = float(PERIOD)
+            wait = self.period
             if reason in ("LIMITED", "ERROR"):
                 errors = 1 + (
                     int(str(prior.get("errors", 0))) if prior.get("revision") == revision else 0
                 )
-                wait = max(PERIOD, delay) if delay is not None and delay > 0 else backoff(errors)
+                wait = (
+                    max(self.period, delay)
+                    if delay is not None and delay > 0
+                    else backoff(errors, base=self.period)
+                )
                 if reason == "ERROR" and errors >= 4:
                     # 仅明确临时故障进入 15 分钟冷却后低频探测。其他拒绝仍需人工处理。
                     if transient_probe(self.platform, diagnostic):
@@ -606,7 +652,7 @@ class LivePoll:
             return 1
         target = min(due, key=lambda item: item[0])[1]
         await self.poll(target)
-        return max(1, PERIOD / len(rows) - (datetime.now(UTC) - now).total_seconds())
+        return max(1, self.period / len(rows) - (datetime.now(UTC) - now).total_seconds())
 
     async def run(self) -> None:
         while True:
@@ -618,5 +664,5 @@ class LivePoll:
                 logging.getLogger(__name__).warning(
                     "直播检测暂停 %s %s", self.platform, type(exc).__name__
                 )
-                wait = PERIOD
+                wait = self.period
             await asyncio.sleep(wait)

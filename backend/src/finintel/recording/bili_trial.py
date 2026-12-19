@@ -170,7 +170,7 @@ class BiliTrial:
         *,
         backup: PlayReader | None = None,
         douyin_reflow: DouyinReflowReader | None = None,
-        reflow_hint: dict[str, object] | None = None,
+        media_hint: tuple[str, dict[str, object]] | None = None,
         direct: bool = False,
         platform: Platform = "bilibili",
         provider_room_id: str | None = None,
@@ -187,7 +187,7 @@ class BiliTrial:
         self.platform = platform
         self.provider_room_id = provider_room_id
         self.douyin_reflow = douyin_reflow
-        self.reflow_hint = reflow_hint
+        self.media_hint = media_hint
         if platform == "douyin" and ((not direct and not resume) or not provider_room_id):
             raise ValueError("抖音持续录制需绑定本场标识")
         if restart_failed_run and (
@@ -350,13 +350,16 @@ class BiliTrial:
                 # 监控确认 LIVE 后，reflow 可能先携带完整房间与媒体轨道。
                 # 这里只接受同一主播、场次、长期房间和访问门禁全部通过的结果；
                 # 明确的未就绪或无可用候选仍回退 web/enter。
-                if self.reflow_hint is not None or self.douyin_reflow is not None:
+                if self.media_hint is not None or self.douyin_reflow is not None:
                     try:
-                        reflow_payload = self.reflow_hint
-                        if reflow_payload is None:
+                        if self.media_hint is not None:
+                            kind, media_payload = self.media_hint
+                        else:
+                            kind, media_payload = "reflow", None
+                        if media_payload is None:
                             reflow = self.douyin_reflow
                             assert reflow is not None
-                            reflow_payload = await self.sessions.request(
+                            media_payload = await self.sessions.request(
                                 self.platform,
                                 lease,
                                 lambda state: reflow(
@@ -365,11 +368,15 @@ class BiliTrial:
                                 guard=guard,
                             )
                         await guard()
-                        normalized = douyin_reflow_as_enter(
-                            reflow_payload, a.external_uid, self.provider_room_id, room
+                        candidate_payload = (
+                            media_payload
+                            if kind == "enter"
+                            else douyin_reflow_as_enter(
+                                media_payload, a.external_uid, self.provider_room_id, room
+                            )
                         )
-                        reflow_urls = douyin_flvs(
-                            normalized,
+                        media_urls = douyin_flvs(
+                            candidate_payload,
                             a.external_uid,
                             self.provider_room_id,
                             room,
@@ -391,7 +398,7 @@ class BiliTrial:
                     except PollTemporary as exc:
                         await store.update(ticket, {"douyin_reflow_failure": exc.reason})
                     else:
-                        for url in reflow_urls:
+                        for url in media_urls:
                             yield "DOUYIN", url
                         return
                 # 页面加载可能跨过一次录制租约。等待时只复核和续租，不发布媒体进度。
@@ -582,7 +589,7 @@ class BiliTrial:
                     # 网络抖动；限流、授权、目标、试录和普通后续预检保持原边界。
                     transient_start = (
                         self.platform == "douyin"
-                        and self.reflow_hint is not None
+                        and self.media_hint is not None
                         and str(exc) in {"NETWORK", "HEADER_INTERRUPTED"}
                     )
                     if not transient_start or retry == 2:

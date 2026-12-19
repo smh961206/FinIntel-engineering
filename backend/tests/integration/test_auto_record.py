@@ -123,6 +123,7 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
         "reflow_ready",
         "reflow_fallback",
         "monitor_reflow_hint",
+        "monitor_enter_hint",
         "precheck_retry",
         "orphan_enter",
         "network",
@@ -250,7 +251,8 @@ async def verify(
                 failed_id,
                 backup=backup if fault in ("cdn", "backup", "denied", "redirect") else None,
                 reflow=reflow
-                if fault in ("reflow_ready", "reflow_fallback", "monitor_reflow_hint")
+                if fault
+                in ("reflow_ready", "reflow_fallback", "monitor_reflow_hint", "monitor_enter_hint")
                 else None,
             )
             async with await serve_media(
@@ -381,7 +383,12 @@ async def verify(
                                 "playurl_info": {"playurl": {"stream": [stream]}},
                             },
                         }
-                    if fault in ("reflow_ready", "reflow_fallback", "monitor_reflow_hint"):
+                    if fault in (
+                        "reflow_ready",
+                        "reflow_fallback",
+                        "monitor_reflow_hint",
+                        "monitor_enter_hint",
+                    ):
                         # 真实事故：状态监控与 reflow 已确认本场 LIVE 且有媒体，
                         # web/enter 仍短暂返回 status=4。录制应直接使用 reflow 候选。
                         reflow_payload: dict[str, object] = {
@@ -396,7 +403,7 @@ async def verify(
                                 }
                             },
                         }
-                        if fault in ("reflow_ready", "monitor_reflow_hint"):
+                        if fault in ("reflow_ready", "monitor_reflow_hint", "monitor_enter_hint"):
                             reflow.return_value = reflow_payload
                             read.return_value = {
                                 "status_code": 0,
@@ -409,8 +416,26 @@ async def verify(
                                 "status_code": 0,
                                 "data": {"room": {**room, "status": 4}},
                             }
-                        if fault == "monitor_reflow_hint":
-                            recorder.prime_reflow(session_id, reflow_payload)
+                        if fault in ("monitor_reflow_hint", "monitor_enter_hint"):
+                            if fault == "monitor_enter_hint":
+                                hint = {
+                                    "status_code": 0,
+                                    "data": {
+                                        "user": {"sec_uid": account.external_uid},
+                                        "data": [
+                                            {
+                                                **room,
+                                                "owner": {
+                                                    **room["owner"],
+                                                    "web_rid": account.web_rid,
+                                                },
+                                            }
+                                        ],
+                                    },
+                                }
+                                recorder.prime_reflow(session_id, hint, "enter")
+                            else:
+                                recorder.prime_reflow(session_id, reflow_payload)
                         await recorder(account, lease, session_id)
                         async with database.session() as db:
                             history = (
@@ -435,13 +460,10 @@ async def verify(
                             assert await db.scalar(
                                 select(MediaSegment.id).where(MediaSegment.run_id == history[0].id)
                             )
-                        assert reflow.await_count == (0 if fault == "monitor_reflow_hint" else 1)
+                        hint_only = fault in ("monitor_reflow_hint", "monitor_enter_hint")
+                        assert reflow.await_count == (0 if hint_only else 1)
                         assert read.await_count == (
-                            0
-                            if fault == "monitor_reflow_hint"
-                            else 1
-                            if fault == "reflow_fallback"
-                            else 0
+                            0 if hint_only else 1 if fault == "reflow_fallback" else 0
                         )
                         assert relay.await_count == 1
                         return
