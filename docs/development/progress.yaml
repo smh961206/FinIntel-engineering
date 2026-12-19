@@ -4459,14 +4459,16 @@ tasks:
   M1-02:
     status: in_progress
     retry_state_candidate_117:
-      status: in_progress
+      status: mock_only
       scope: ADR-116，参照 DouyinLiveRecorder 的持续尝试与备选线路思路，把仍可自动恢复的临时失败投影为等待自动重试，抖音自动录制在同一次预检内轮换全部已核验 AVC FLV 候选；重试次数只留在说明，不再冒充录制状态后缀；归档核验默认识别会话实际平台。
       decision: docs/adr/ADR-116.md
       evidence: [docs/adr/ADR-116.md, docs/development/M1-02/retry-state.md, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/live_read.py, backend/src/finintel/recording/archive_check.py, apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/live/sessionPresentation.ts]
       incident: 真实抖音场次 9e109a77-b55b-4b09-8458-75f3fff04f3a 前两轮均因 PRECHECK/NETWORK 只尝试首候选而失败，界面两次闪成录制失败；第 3 轮自动恢复并完整录制 5 片 262459 毫秒。
-      checks: 自动录制临时 PG17 矩阵 33 项通过；完整临时 PG17 126 项通过；后端非集成 770 项通过，唯一 Unix 套接字权限用例在沙箱外单独通过；Web 单 Worker 全量 20 文件 279 项通过；定向 Ruff、格式、mypy、TypeScript、ESLint、Prettier、OpenAPI 生成检查和生产构建退出 0。
-      next: 提交并完成只读部署门禁后更新 API、Collector 与 Web；用真实旧场次核对归档命令自动识别平台，下一场自然抖音直播核对首候选临时失败时同轮切线和等待重试状态。
-      rollback: 无数据库迁移；空闲时恢复 API、Collector 与 Web 发布前快照，保留原始运行、失败、媒体与审计记录。
+      checks: 自动录制临时 PG17 矩阵 33 项通过；完整临时 PG17 126 项通过；后端非集成 770 项通过，唯一 Unix 套接字权限用例在沙箱外单独通过；Web 单 Worker 全量 20 文件 279 项通过；全量 mypy 195 源文件、Ruff、格式、TypeScript、ESLint、Prettier、OpenAPI 生成检查和生产构建退出 0。
+      deployment: 提交 d3e5122，发布 data/releases/retry116-d3e5122.oG4Sai。部署前及最终门禁 protected_nonexempt=0、exempt=0；只重建 API 与 Collector，无迁移。API bd9b09991284→02ebc7b761a3（21:43:29 健康）、Collector 3b56440b5a57→3a175a389360（21:43:21 健康），容器内 live_read.py、archive_check.py、bili_trial.py 摘要与提交一致；DB、Worker、Scheduler、授权出口和 Web 容器实例未变，七个常驻服务健康。Web 新入口 SHA-256 e6af244bfadc9b332db7e8f3401d8b61f18662762f63ff651307a4e619b112c7，8080 实际响应一致。
+      review: 21:26 删除前归档显式平台核验本场 1 次封存 5 片 262459 毫秒通过；发布后通用归档已自动识别抖音并进入回放索引。21:44:04、21:44:07 审计记录出现 local/delete_live_record，Scheduler 清除两场录像，21:44:31 有 local/creator.live_platform 更新；这些写操作不是本轮命令发出，且与本轮只读归档核验重叠，原媒体已按删除流程移除。当前申明辉 B 站与抖音 live_enabled 均为 false、活动场次 0，不修改用户监控选择。
+      next: 用户重新开启监控并自然开播后，真实核对首候选临时失败时同轮切线、等待自动重试展示和正常录制；不再使用已删除场次做媒体审计。
+      rollback: 无数据库迁移；空闲时恢复 API、Collector 与 Web 发布前快照，保留原始运行、失败、已删除对象、媒体与审计记录。
     direct_cookie_candidate_107:
       status: in_progress
       scope: ADR-107，修复抖音直连因单个空名称 Cookie 触发 reason=state 的序列化问题，并让自动录制在同一运行内轮换同次授权响应的全部已核验 AVC FLV 候选；受信跳转仅安全规范化单个 DNS 根点并细化脱敏诊断，不放宽域名、路径、端口或证书门禁。

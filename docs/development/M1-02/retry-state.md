@@ -37,4 +37,12 @@ FinIntel 只采用“同一场保持在播尝试”和“备选线路轮换”�
 
 ## 发布与回滚
 
-发布和真实只读复验结果在本轮门禁通过后补记。回滚恢复 API、Collector 与 Web 构建即可；原始运行、失败记录、媒体和审计不回写。
+提交 `d3e5122`，发布目录 `data/releases/retry116-d3e5122.oG4Sai`。部署前及最终门禁均为 `protected_nonexempt=0`、`exempt=0`；本轮只重建 API 与 Collector，未重启 DB、Worker、Scheduler、授权出口或 Web 容器，无数据库迁移。
+
+- API：`bd9b09991284 → 02ebc7b761a3`，21:43:29 就绪并健康；挂载本次 `api-src`。`/app/src/finintel/live_read.py` 与 `/app/src/finintel/recording/archive_check.py` 的 SHA-256 分别为 `0a42defd…7631b`、`b5fbf01b…797b`，与提交一致。
+- Collector：`3b56440b5a57 → 3a175a389360`，21:43:21 就绪并健康；挂载本次 `collector-src`。`/app/src/finintel/recording/bili_trial.py` 的 SHA-256 为 `de3e4054…c056`，与提交一致。
+- Web：新入口 `index-CbZxRcwM.css` / `index-DnQjGvst.js`，入口 SHA-256 `e6af244b…12c7`；本机 8080 实际响应摘要与构建产物一致，`/healthz` 返回 200，旧哈希资源保留供旧页面使用。Web 容器实例未变。
+- 发布后第一次通用归档调用期间，21:44:04 与 21:44:07 出现两条 `local / delete_live_record` 审计，随后 Scheduler 按删除标记清理两场（含本场 `9e109a77…`）的录像；21:44:31 另有 `local / creator.live_platform` 更新。它们不是本轮任何命令或归档审计发出的写操作。清理发生时归档核验正在读取媒体，因此中途报错；数据库随后明确为 5 个 Blob `deleted`、5 个 Artifact 已释放。此前 21:26 已用显式抖音平台核验本场 1 次封存、5 片、262,459 毫秒通过；删除后无法再对原对象完整解码，也不能用当前已删除场次宣称发布后归档通过。工具自动平台识别的单元测试通过，发布后调用已越过平台查询进入回放索引，未再错按 B 站查询。
+- 当前申明辉的 B 站和抖音 `live_enabled` 均为 false，活动场次为 0。下一场自然直播真实复验须在用户重新开启对应监控后进行，本轮不修改用户监控选择。
+
+回滚在业务空闲时恢复 API 到 `startwait112-5nefZt/api-src`、Collector 到 `naturalboundary115-wm14qJ/collector-src`，Web 恢复 `startwait112-5nefZt/web-dist/index.html`；原始运行、失败记录、已删除对象、媒体和审计不回写。
