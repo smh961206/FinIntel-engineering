@@ -4506,6 +4506,16 @@ tasks:
       title_deployment: 最终提交91124d3随并发主线修复data/releases/parityfix125-jIx7hk上线，生产Collector bf48d1902b91健康且重启0，挂载该源码；容器内live_poll.py SHA-256 c22816252301…与提交及候选快照titlelag125b-nd94DF一致。七个常驻服务最终均健康，无迁移。实例07:49:00启动后抖音成功轮询07:49:21.922、下一轮07:49:26.922，周期5秒、OFFLINE/OFFLINE、错误0、VALID；B站保持用户关闭状态。
       next: 下一场B站自然开播核对正常检查周期、从真实开播到确认的剩余平台传播时间、预检临时故障同轮/热重试、自动弹出页立即显示录制中；下一场抖音开播核对相同状态事件与固定5秒周期。未获真实新场验证前本项保持mock_only，M1-02仍in_progress。
       rollback: 无数据库迁移、公开API/DTO变更；门禁通过后恢复parity123-j4FnCN的Collector源码可回退B站交接，回到统一前则使用fastenter122-voYtMB并恢复上一版Web静态入口；保留运行、媒体、缺口和审计。
+    parity_recovery_125:
+      status: mock_only
+      scope: ADR-125，B站与抖音持有已核验监控响应时对预检固定NETWORK/HEADER_INTERRUPTED在同一运行内最多快速复验三次；稳定有效录满五分钟共用连续故障退避重置；合法FLV头部分前缀中断后轮换候选，安全拒绝的URL永不复用并继续尝试本轮其他安全候选，主备全部拒绝仍停止。
+      decision: docs/adr/ADR-125.md
+      evidence: [docs/adr/ADR-125.md, docs/development/M1-02/parity-recovery.md, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/archive_check.py, backend/tests/test_auto_capture.py, backend/tests/integration/test_auto_record.py]
+      checks: 提交d8d059b，基于含B站首开标题延后修复的91124d3。最终test_auto_capture与test_archive_check定向169项通过；后端非集成840项全部通过（839项沙箱内通过，唯一临时Unix套接字用例受控环境单跑通过）；临时PG17与真实FFmpeg集成scripts/test_m1_pipeline.sh 133项通过退出0；三份变更源码Ruff、格式与mypy通过。新增B站同运行预检恢复、首包半截后第二候选成功、主备302后只连新安全候选且全部拒绝停止，抖音既有矩阵继续通过。
+      deployment: 发布data/releases/parityfix125-jIx7hk。API以tailrecover121的旧快照增量加auth/poll_errors.py、recording/retry.py、recording/archive_check.py，实例96353e354fee→f725a8e6dc1f健康且重启0。与另一并行Collector发布短暂冲突期间确认在途直播、运行、租约均为0；清理未启动临时容器后仅创建Collector为bf48d1902b91，健康且重启0。最终七个常驻服务健康，DB/Worker/Scheduler/Web/授权出口实例未变。Collector live_poll摘要c22816252301…包含最终标题修复；bili_trial23b2dd09a417…、retry ee7eab11568d…、archive_check6b5f1fb7bff0…与发布目录一致；API三文件一致。
+      review: 最终保护门禁protected_nonexempt=0、exempt=0、total=0。恢复后抖音监控保持live_enabled=true，07:49:16.162成功轮询、07:49:21.162下一轮，5秒周期、OFFLINE/OFFLINE、无错误计数；日志只有一次离线探测固定分类。B站直播监控仍按用户单平台选择关闭。
+      next: 下一场自然直播继续核对B站同运行快速预检恢复、长时间稳定后的退避重置、首包中断/候选被拒后换线能否保住录像，以及同时待验的抖音官方房间独立发现与下播确认即时显示。未获真实新场验证前保持mock_only，M1-02仍in_progress。
+      rollback: 无数据库迁移或公开API/DTO变更；空闲门禁通过后恢复API旧快照tailrecover121-j1koklz4/api-src与Collector当前前置快照，保留全部运行、媒体、事件、重连计数与审计不回写。
     capture_start_handoff_119:
       status: passed
       scope: ADR-119，监控已核验抖音 reflow 响应在内存交接同场录制，录制侧仍执行当前租约与全部门禁；首份媒体前的瞬时网络/首包失败在同一运行快速复验，消除可避免的启动失败运行与状态闪退。
