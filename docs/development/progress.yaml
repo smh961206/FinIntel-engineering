@@ -2484,6 +2484,50 @@ tasks:
         无数据库或后端迁移。恢复本次修改前的前端时，将 data/releases/live-edge-c698692/previous-index.html
         原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件；其余带哈希旧资源保留。
         回退源码提交 c698692 即可恢复原进度条松手逻辑，Web 容器无需重启。
+    live_playback_pip_controls:
+      status: mock_only
+      scope: >-
+        2026-12-19 用户明确画中画完整交互：始终最多一个小窗；已有小窗时在另一场直播详情点击画中画，
+        先退出旧小窗并等待完成再请求当前源；关闭对应直播详情标签时主动退出小窗。播放中的小窗点击
+        返回标签页或最小化触发退出时，按原详情路径激活目标应用标签，复用原播放器节点；原生关闭按钮
+        暂停视频时只释放离屏页，不切换当前页面。直播播放器向 Media Session 同步整场位置并处理 seekto，
+        小窗进度条拖到最右端立即进入直播跟随；站内进度条在拖动到达最右端时立即进入直播，不等待松手。
+      evidence:
+        - apps/web/src/pages/live/pictureInPicture.ts
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/src/pages/live/Playback.tsx
+        - apps/web/src/pages/live/PlaybackRail.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - apps/web/src/App.test.tsx
+        - docs/design/ui-ux.md
+        - data/releases/pip-controls-a50ead0/published-dist
+        - data/releases/pip-controls-a50ead0/inspect-before.txt
+        - data/releases/pip-controls-a50ead0/inspect-after.txt
+      checks: >-
+        提交 4d61c16、bf3e907、a50ead0。新增用例覆盖：站内指针拖到最右立即进入直播并抵抗窗口增长；
+        Media Session positionState 同步及 fastSeek 中间值不扰动、seekto 到右端立即进入直播；已有其他
+        小窗时严格按 exit→request 顺序切换；播放中的小窗退出后激活原直播详情同一 video；暂停关闭只释放
+        不切页；关闭隐藏详情标签主动调用 exitPictureInPicture。App 与 LiveWorkbench 定向 102 项通过，
+        Web 全量 Vitest 19 文件 273 项通过；pnpm typecheck、lint、format:check、api:check、build 退出 0，
+        离线 Chrome Web 优化回归通过，仅保留既有大包提示。
+      deployment: >-
+        发布前发现线上前端已由主分支同步授权复核中状态，先合入 9fc76ed 的 Web 及 OpenAPI 枚举改动，
+        最终 LivePage 构建同时包含 AUTH_CHECKING 与本次画中画能力。发布目录 data/releases/pip-controls-a50ead0，
+        仅同步带哈希静态资源并原子替换 index.html，未重建或重启任何容器。本机 127.0.0.1:8080 与局域网
+        192.168.3.14:8080 入口均为最终 index.html（SHA-256
+        9da71af426647f90146c70e7ab81c74975fa426031136ab81b78e2159802ffab），主入口 index-CGLAhUhk.js、
+        LivePage-CGsnxX3M.js、index-BCCYZl4v.css。29 个新资源和 187 个保留资源逐字节校验通过，同名旧
+        hls source map 保存在 previous-dist 快照。七个常驻容器发布前后 ID、启动时间、重启次数和健康状态一致，
+        API health 返回 ok；已登录 Chrome 重载加载最终主入口且控制台错误为 0。
+      limits: >-
+        本次仅改静态 Web 前端，无 API、数据库、采集器或媒体变更。自动化以原生 enter/leavepictureinpicture、
+        Media Session 和指针事件验证行为，未在系统原生画中画浮窗中逐个人工点击操作系统按钮；浏览器若不
+        提供小窗最小化事件或最小化不退出小窗，网页无法感知该原生按钮。模拟器对 Media Session 的 seekto
+        与 exit→request 顺序进行了验证，真实 Chrome 对 PiP 控制条按钮仍有平台实现差异。
+      rollback: >-
+        无数据库或后端迁移。恢复发布前合并版前端时，将 data/releases/pip-controls-a50ead0/previous-index.html
+        原子替换回 apps/web/dist/index.html，并从 previous-dist 恢复同名旧文件（含旧 hls source map）；
+        其余带哈希旧资源保留。回退源码需同时回退 4d61c16、bf3e907、a50ead0；Web 容器无需重启。
   M0-06:
     status: passed
     evidence:
