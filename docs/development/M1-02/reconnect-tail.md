@@ -10,6 +10,7 @@
 - 恢复追加后共 4 个视频段，媒体登记总时长 199,516 毫秒，真实缺口为 17、31、30 毫秒。原始失败运行仍为 `INTERRUPTED`，写入 `video_tail_recovery` 和结束事件后的更正审计。
 - 回放索引：VIDEO 0–61,255、GAP 17ms、VIDEO 61,272–121,933、GAP 31ms、VIDEO 121,964–180,444、GAP 30ms、VIDEO 180,474–199,594。
 - 只读归档退出 0：`封存验收通过 1 次 4 片 199516 ms`。
+- WebUI 刷新后显示“已结束 · 已恢复”、时长 00:03:19，回放字节与定位可用，不再误报“录制或封存失败”。原始数据库运行仍保持 `INTERRUPTED / FAILURE`。
 
 ## 修复与验证
 
@@ -20,4 +21,4 @@
 ## 发布
 
 - 发布目录 `data/releases/tailrecover121-j1koklz4`。Collector 在 faststart120 基础上加载亚帧边界、尾段恢复、登记和审计代码；API 加载归档、恢复审计识别与回放派生回退。
-- 门禁均为 `protected_nonexempt=0`、`exempt=0`、`total=0`。最终 Collector 实例 `dcae93966116`、API 实例 `8702b96a465b`，七个常驻服务健康且重启次数 0；无迁移。
+- 门禁均为 `protected_nonexempt=0`、`exempt=0`、`total=0`。最终 Collector 实例 `dcae93966116`、API 实例 `96353e354fee`，Web 静态入口 SHA-256 `689f9e9061dd`；七个常驻服务健康且重启次数 0，无迁移。

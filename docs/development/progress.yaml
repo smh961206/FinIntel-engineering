@@ -4487,8 +4487,9 @@ tasks:
       scope: ADR-121，换线后的亚帧边界、已关闭完整TS尾段独立恢复、恢复尾片审计和重复输入DTS的仅派生回退。
       decision: docs/adr/ADR-121.md
       evidence: [docs/adr/ADR-121.md, docs/development/M1-02/reconnect-tail.md, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/recording/rolling.py, backend/src/finintel/recording/spool_recovery.py, backend/src/finintel/recording/reconcile.py, backend/src/finintel/recording/playback.py]
-      checks: 提交87e112e、58950db、41108c8；后端非集成全量800项、完整临时PG17 130项通过。真实24毫秒边界aligned=True；真实已关闭TS副本重封装为199,594毫秒独立尾片；真实运行追加第4片并保留原INTERRUPTED与审计。归档验收通过4片199516毫秒，回放索引含4视频段与17/31/30毫秒真实缺口。
-      deployment: 发布目录 data/releases/tailrecover121-j1koklz4。Collector 369690dde1ac→dcae93966116，API 28d5230e851a→8702b96a465b；门禁均为0且只更新目标服务，七个服务健康、重启次数0，无迁移。
+      checks: 提交87e112e、58950db、41108c8、9c7322d、6ebd864；后端非集成全量800项、完整临时PG17 130项通过。真实24毫秒边界aligned=True；真实已关闭TS副本重封装为199,594毫秒独立尾片；真实运行追加第4片并保留原INTERRUPTED与审计。归档验收通过4片199516毫秒，回放索引含4视频段与17/31/30毫秒真实缺口。Web新增已恢复状态，21项定向组件、TypeScript、ESLint、Prettier与生产构建通过。
+      deployment: 发布目录 data/releases/tailrecover121-j1koklz4。Collector 369690dde1ac→dcae93966116，API最终96353e354fee，Web静态入口689f9e9061dd；门禁均为0且只更新目标服务，七个服务健康、重启次数0，无迁移。
+      review: 真实API详情返回CLOSED/RECOVERED/null，WebUI显示已结束·已恢复、00:03:19，原始运行仍保留INTERRUPTED/FAILURE及恢复审计。
       rollback: 保留恢复文件、媒体登记与审计；空闲时可回退源码，但旧归档器不能识别recovered-tail名称。
     capture_continuity_118:
       status: passed
