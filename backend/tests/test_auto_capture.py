@@ -410,6 +410,92 @@ def test_retry_is_bound_to_original_window_and_authorization() -> None:
         assert automatic_retry(run, "one", now) is None
 
 
+def test_reviewed_auth_resume_is_bound_to_exhausted_douyin_precheck() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from finintel.db.models import RecordingRun
+    from finintel.recording.retry import automatic_retry
+
+    now = datetime.now(UTC)
+    prior = uuid4()
+    disconnect = now - timedelta(minutes=6)
+    run = RecordingRun(
+        id=uuid4(),
+        run_no=4,
+        state="FAILED",
+        ended_at=now,
+        process_info={
+            "auto_identity": "one",
+            "synthetic": False,
+            "continuous": True,
+            "retry_policy": "douyin_enter_v1",
+            "stop_reason": "PRECHECK",
+            "reconnect_attempt": 3,
+            "continued_from": str(prior),
+            "retry_since": disconnect.isoformat(),
+        },
+    )
+    retry = automatic_retry(run, "one", now + timedelta(minutes=10), reviewed_auth=run.id)
+    assert retry
+    assert retry.prior_id == run.id
+    assert retry.anchor == prior
+    assert retry.attempt == 3
+    assert retry.since == disconnect
+    assert retry.observed_after == now
+    assert automatic_retry(run, "one", now, reviewed_auth=uuid4()) is None
+    original = dict(run.process_info)
+    for change in (
+        {"reconnect_attempt": 2},
+        {"media_requested": True},
+        {"manual_stop": True},
+        {"retry_policy": "bili_incident_v1"},
+        {"continued_from": "invalid"},
+        {"retry_since": (now + timedelta(seconds=1)).isoformat()},
+    ):
+        run.process_info = {**original, **change}
+        assert automatic_retry(run, "one", now, reviewed_auth=run.id) is None
+
+
+def test_admitted_resume_is_not_expired_again_during_preflight() -> None:
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from finintel.recording.bili_trial import BiliTrial
+
+    now = datetime.now(UTC)
+    session_id = uuid4()
+    account_id = uuid4()
+    cursor = SimpleNamespace(
+        state="LIVE",
+        cursor_data={
+            "session_id": str(session_id),
+            "provider_room_id": "provider",
+            "revision": 7,
+        },
+        last_success_at=now,
+    )
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def scalar(self, _statement):
+            return cursor
+
+    trial = object.__new__(BiliTrial)
+    trial.db = SimpleNamespace(session=lambda: Session())
+    trial.provider_room_id = "provider"
+    trial.scope = session_id
+    trial.resume = SimpleNamespace(observed_after=now - timedelta(minutes=7))
+    trial.disconnected_at = now - timedelta(minutes=6)
+    binding = SimpleNamespace(account_id=account_id, revision=7)
+    assert asyncio.run(trial._live(binding)) is True
+
+
 def test_redirect_review_stays_bound_to_the_failure() -> None:
     from datetime import UTC, datetime, timedelta
 

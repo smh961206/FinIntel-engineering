@@ -2,7 +2,7 @@
 
 import asyncio
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -273,3 +273,17 @@ def test_definitive_credential_failure_ends_recording_grace(state: str) -> None:
             await sessions.maintain_recording("douyin", grace)
 
     asyncio.run(exercise())
+
+
+def test_recording_grace_covers_monitor_status_refresh(caplog: pytest.LogCaptureFixture) -> None:
+    from finintel.recording.bili_trial import status_fresh
+
+    now = datetime(2026, 12, 19, 7, 50, 4, tzinfo=UTC)
+    last_success = now - timedelta(seconds=76, milliseconds=300)
+    grace_until = now + timedelta(seconds=40)
+    assert not status_fresh(last_success, now, None)
+    assert status_fresh(last_success, now, grace_until)
+    assert status_fresh(now - timedelta(seconds=75), now, None)
+    assert not status_fresh(last_success, grace_until, grace_until)
+    assert not status_fresh(now + timedelta(seconds=1), now, None)
+    assert "在录授权暂缓" not in caplog.text

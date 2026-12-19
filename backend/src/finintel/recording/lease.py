@@ -417,6 +417,7 @@ class PgLeaseStore:
                         now,
                         reviewed_redirect=self.resume.reviewed_redirect,
                         reviewed_douyin=self.resume.reviewed_douyin,
+                        reviewed_auth=self.resume.reviewed_auth,
                     )
                     != self.resume
                 ):
@@ -435,6 +436,12 @@ class PgLeaseStore:
                         info["reviewed_redirect_run"] = str(last.id)
                     else:
                         info["restart_failed_run"] = str(last.id)
+                elif self.resume.reviewed_auth:
+                    if info.get("retry_policy") != "douyin_enter_v1":
+                        raise LeaseConflict("抖音身份恢复复核仅限抖音")
+                    info["reviewed_auth_run"] = str(last.id)
+                    info["retry_since"] = self.resume.since.isoformat()
+                    info["network_retry_run"] = str(last.id)
                 else:
                     info["retry_since"] = self.resume.since.isoformat()
                     if last.state == "FAILED":

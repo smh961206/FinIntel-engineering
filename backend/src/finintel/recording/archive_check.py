@@ -91,7 +91,14 @@ def check_reconnections(
             chain = [prior, *skipped, current]
             for source, dest in pairwise(chain):
                 identity = dest.process_info.get("auto_identity")
-                retry = automatic_retry(source, str(identity), dest.started_at)
+                retry = automatic_retry(
+                    source,
+                    str(identity),
+                    dest.started_at,
+                    reviewed_auth=source.id
+                    if dest.process_info.get("reviewed_auth_run") == str(source.id)
+                    else None,
+                )
                 if (
                     not retry
                     or retry.anchor != prior.id
@@ -163,6 +170,9 @@ def check_reconnections(
                 previous = prior.process_info.get("reconnect_attempt")
                 attempt = info.get("reconnect_attempt")
                 reason = prior.process_info.get("stop_reason")
+                reviewed_auth = bool(skipped) and info.get("reviewed_auth_run") == str(
+                    skipped[-1].id
+                )
                 if (
                     type(previous) is not int
                     or type(attempt) is not int
@@ -192,7 +202,10 @@ def check_reconnections(
                             in ("RecorderProcessFailed", "SpoolTimelineError")
                         )
                     )
-                    or current.started_at - prior.ended_at > timedelta(minutes=5)
+                    or (
+                        not reviewed_auth
+                        and current.started_at - prior.ended_at > timedelta(minutes=5)
+                    )
                 ):
                     raise ValueError("缺少新版自动续录证据")
             found.append((left, right))
@@ -219,12 +232,18 @@ def retry_launch(previous: RecordingRun, failed: RecordingRun) -> bool:
         and str(previous.id) in (info.get("reviewed_spool_run"), info.get("reviewed_redirect_run"))
         else None
     )
+    reviewed_auth = (
+        previous.id
+        if policy == "douyin_enter_v1" and info.get("reviewed_auth_run") == str(previous.id)
+        else None
+    )
     resume = automatic_retry(
         previous,
         identity,
         failed.started_at,
         reviewed_redirect=reviewed_redirect,
         reviewed_douyin=reviewed_douyin,
+        reviewed_auth=reviewed_auth,
     )
     if not resume or info.get("reconnect_attempt") != resume.attempt:
         return False

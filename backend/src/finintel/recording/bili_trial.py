@@ -21,7 +21,12 @@ from finintel.auth.bili_media import (
     MEDIA_TEMPORARY,
 )
 from finintel.auth.platform_credentials import Platform
-from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
+from finintel.auth.platform_sessions import (
+    RECORDING_GRACE_SECONDS,
+    PlatformSessions,
+    SessionBlocked,
+    SessionLease,
+)
 from finintel.auth.poll_errors import EnterUnavailable, Limited, VerificationStopped
 from finintel.collection.rooms import Observation
 from finintel.db.models import MonitorCursor, PlatformAccount
@@ -45,6 +50,7 @@ from .supervisor import (
 )
 
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
+STATUS_REFRESH_AFTER_GRACE_SECONDS = 45
 
 
 async def _douyin_header(reader: asyncio.StreamReader) -> bool:
@@ -115,6 +121,17 @@ def stop_reason(exc: Exception) -> tuple[str, bool]:
     return "FAILURE", False
 
 
+def status_fresh(
+    last_success_at: datetime | None, now: datetime, grace_until: datetime | None
+) -> bool:
+    """身份宽限期间不能把监控未刷新误判成目标失联；只宽限到独立截止时间。"""
+    if last_success_at is not None and timedelta(0) <= now - last_success_at <= timedelta(
+        seconds=75
+    ):
+        return True
+    return grace_until is not None and now < grace_until
+
+
 class BiliTrial:
     def __init__(
         self,
@@ -156,7 +173,10 @@ class BiliTrial:
         self.resume = resume
         self.disconnected_at: datetime | None = (
             resume.since
-            if resume and not resume.reviewed_redirect and not resume.reviewed_douyin
+            if resume
+            and not resume.reviewed_redirect
+            and not resume.reviewed_douyin
+            and not resume.reviewed_auth
             else None
         )
         self.original: tuple[BiliBinding, UUID, bytes] | None = None
@@ -197,11 +217,7 @@ class BiliTrial:
                 and timedelta(0) <= now - cursor.last_success_at <= timedelta(seconds=75)
                 and (not self.resume or cursor.last_success_at > self.resume.observed_after)
                 and (
-                    self.disconnected_at is None
-                    or (
-                        cursor.last_success_at > self.disconnected_at
-                        and now - self.disconnected_at <= timedelta(minutes=5)
-                    )
+                    self.disconnected_at is None or (cursor.last_success_at > self.disconnected_at)
                 )
             )
 
@@ -234,6 +250,7 @@ class BiliTrial:
         )
         continuous = self.continuous
         disconnected = False
+        status_grace_until: datetime | None = None
         writer: asyncio.StreamWriter | None = None
         reader: asyncio.StreamReader
         ticket: Ticket
@@ -248,11 +265,17 @@ class BiliTrial:
                 raise PreflightBlocked("LEASE_STALE")
 
         async def ongoing() -> None:
-            nonlocal lease, previous
+            nonlocal lease, previous, status_grace_until
             # 仅续期同一份授权，重新扫码或更换账号均终止。
+            was_grace = lease.grace
             current = await self.sessions.maintain_recording(self.platform, lease)
             if current.credential_id != lease.credential_id or current.digest != lease.digest:
                 raise PreflightBlocked("LEASE_STALE")
+            now = datetime.now(UTC)
+            if current.grace and not was_grace:
+                status_grace_until = now + timedelta(
+                    seconds=RECORDING_GRACE_SECONDS + STATUS_REFRESH_AFTER_GRACE_SECONDS
+                )
             lease = current
             previous = replace(previous, lease=current)
             await _target(self.db, ticket, previous, feeding=True)
@@ -275,9 +298,10 @@ class BiliTrial:
                     or cursor.cursor_data.get("reason") in ("AUTH", "BINDING", "VERIFY", "PAUSED")
                 ):
                     raise PreflightBlocked("TARGET_STALE")
-                if not cursor.last_success_at or datetime.now(
-                    UTC
-                ) - cursor.last_success_at > timedelta(seconds=75):
+                fresh = status_fresh(cursor.last_success_at, now, status_grace_until)
+                if not current.grace and cursor.state == "LIVE" and fresh:
+                    status_grace_until = None
+                if not fresh:
                     raise PreflightBlocked("STATUS_STALE")
 
         async def routes() -> AsyncIterator[tuple[str, str]]:
