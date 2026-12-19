@@ -2756,6 +2756,25 @@ tasks:
         以空值覆盖后只重建 Collector，运行环境确认二者均为 absent；同时将旧 Collector 快照仅同步到
         m102_0002 版本常量，保持其原有模块兼容。最终 API、Collector 等七个容器均健康，API schema
         ok:m102_0002；未移动、删除或改写任何历史业务记录或原始媒体。
+      project_audit: >-
+        2026-12-19 用户要求扩大到整个项目。逐表检查全部状态字段：仅保留文档 active/published、
+        agent VALIDATED、task SUCCESS/CANCELLED、attempt SUCCEEDED/LOST（所属任务已终态）、
+        tool SUCCEEDED、reservation settled 等正常历史或业务终态；无 PENDING、QUEUED、RUNNING、
+        RETRY_WAIT 等后台待执行状态，无未释放 hold/barrier、无未发布 Outbox，无活动 schedule、
+        workflow、workflow barrier 或授权会话。供应商 9 项均为显式 Fake 能力，不是真实付费调用残留。
+      file_audit: >-
+        137 个 ready 媒体 blob 在磁盘全部存在，缺失 0。原 1,770 个磁盘文件中，未单独登记项
+        经核对全部属于 5 个有真实 RecordingRun 的录制目录（1,626 个）、容量槽或创建者锁。
+        旧 v1 `.capacity/` 已无代码引用、Collector 无打开描述符，备份后删除 1 个旧槽及空目录；
+        最终保留 1,769 个文件，其中未登记 1,632 个：录制目录 1,626 个、当前 v2 容量槽 3 个、锁 3 个。
+        原始 TS、CSV、清单是证据/恢复输入，锁与容量文件由内核锁决定占用，不能删除。
+        无无主录制目录。data/releases 是保留的发布与回滚快照，不当作临时垃圾。
+      config_audit: >-
+        移除 Active Compose 对 review-douyin-toBP2U、authresume-8xTHU3 和旧 douyinauth 覆盖的引用，
+        以 collector-runtime.yaml 仅声明当前已修复源码挂载。无活动录制或租约时只重建 Collector；
+        Config.Env 已无任何 AUTO/REVIEW/OVERRIDE/FORCE/MANUAL 一次性开关，容器健康。
+        代码进一步改为账号归档时删除全部 kind 的当前游标，提交 2661acb；45 项定向测试通过，
+        Ruff、格式、mypy 通过。仅重启 API 加载该加固逻辑，API 返回 ok:m102_0002，其他服务未重建。
     creator_account_padding:
       status: mock_only
       scope: 2026-12-19 修正博主管理平台账号行左右 12px 内边距，表头及未绑定行同步对齐。
