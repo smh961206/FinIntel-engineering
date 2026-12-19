@@ -178,6 +178,53 @@ def test_retryable_failed_projection_waits_instead_of_terminal_failure() -> None
 
 
 @pytest.mark.parametrize(
+    ("state", "reason", "extra"),
+    [
+        (
+            "INTERRUPTED",
+            "FAILURE",
+            {
+                "stop_reason": "FAILURE",
+                "media_requested": True,
+                "recovered_video_end_ms": 60000,
+                "recoverable_failure": "RecorderProcessFailed",
+            },
+        ),
+        (
+            "STOPPED",
+            "STREAM_ENDED",
+            {"stop_reason": "STREAM_ENDED", "media_requested": True},
+        ),
+        (
+            "FAILED",
+            "PRECHECK",
+            {"stop_reason": "PRECHECK", "douyin_reflow_failure": "LEASE_STALE"},
+        ),
+    ],
+)
+def test_retryable_interrupted_stopped_and_reflow_projection(
+    state: str, reason: str, extra: dict[str, object]
+) -> None:
+    row = retryable_row()
+    raw = row["run_info"]
+    assert isinstance(raw, dict)
+    info = dict(raw)
+    for key in ("media_requested", "media_failure", "media_attempts"):
+        info.pop(key, None)
+    info.update(extra)
+    row.update(
+        recording_state=state,
+        recording_stop_reason=reason,
+        run_info=info,
+    )
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [row]
+    data = client.get("/live-sessions").json()["items"][0]
+    assert data["recording_state"] == "RETRY_WAIT"
+    assert data["recording_stop_reason"] == reason
+
+
+@pytest.mark.parametrize(
     ("changes", "expected"),
     [
         ({"session_state": "CLOSED", "ended_at": DETECTED}, "FAILED"),

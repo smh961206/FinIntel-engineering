@@ -442,6 +442,30 @@ def test_ts_b_frame_display_cadence_tolerance(
     assert aligned(previous, current, 312124, 312129) is True
 
 
+def test_video_b_frame_reorder_window_can_span_a_real_pts_gap() -> None:
+    """真实抖音 TS：DTS 连续，下一参考帧的 PTS 前跳 1.266 秒仍可核验。"""
+    from finintel.recording.packet_edges import _reordered_video
+
+    packets: list[dict[str, object]] = [
+        {"pts_time": "0.100", "dts_time": "0.000", "duration_time": "0.055", "flags": "K"},
+        {"pts_time": "0.210", "dts_time": "0.055", "duration_time": "0.055", "flags": "_"},
+        {"pts_time": "0.155", "dts_time": "0.110", "duration_time": "0.055", "flags": "_"},
+        {"pts_time": "1.848", "dts_time": "0.165", "duration_time": "0.055", "flags": "_"},
+        {"pts_time": "1.738", "dts_time": "0.220", "duration_time": "0.055", "flags": "_"},
+    ]
+    for packet in packets:
+        packet["stream_index"] = 0
+    result = _reordered_video(packets, 0)
+    assert result.first == 100
+    assert result.last == 1848
+    assert result.first_dts == 0
+    assert result.last_dts == 220
+
+    packets[3]["pts_time"] = "0.150"
+    with pytest.raises(ValueError, match="视频包顺序不可信"):
+        _reordered_video(packets, 0)
+
+
 def test_mkv_b_frame_edges_allow_only_missing_prefix_dts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

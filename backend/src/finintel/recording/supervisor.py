@@ -33,7 +33,14 @@ class MediaPermissionDenied(RuntimeError):
 
 
 class RecorderProcessFailed(RuntimeError):
-    """直接录制子进程异常退出。"""
+    """直接录制子进程异常退出；只携带固定诊断，不保存 stderr 原文。"""
+
+    def __init__(
+        self, message: str, *, exit_code: int | None = None, category: str = "UNKNOWN"
+    ) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+        self.category = category
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,8 +95,9 @@ def _identity(pid: int, marker: str) -> dict[str, str | int]:
     return info
 
 
-def _output(kind: str, extension: str, seconds: int) -> list[str]:
+def _output(kind: str, extension: str, seconds: int, *, resilient: bool = False) -> list[str]:
     return [
+        *(["-max_muxing_queue_size", "1024"] if resilient else []),
         "-map",
         "0:v:0",
         "-map",
@@ -106,6 +114,26 @@ def _output(kind: str, extension: str, seconds: int) -> list[str]:
         "csv",
         f"{kind}-%06d.{extension}",
     ]
+
+
+def ffmpeg_failure_code(raw: bytes, return_code: int, *, early_exit: bool) -> str:
+    """把 FFmpeg 诊断压成固定分类；原始 stderr 不进入日志、数据库或错误响应。"""
+    text = raw.decode("utf-8", "replace").lower()
+    if "no space left on device" in text or "disk quota exceeded" in text:
+        return "STORAGE"
+    if "permission denied" in text:
+        return "OUTPUT_PERMISSION"
+    if "non monotonically increasing dts" in text or "non-monotonous dts" in text:
+        return "TIMESTAMP"
+    if "invalid data found" in text or "corrupt" in text or "error while decoding" in text:
+        return "INPUT"
+    if "could not find codec parameters" in text or "invalid argument" in text:
+        return "FORMAT"
+    if early_exit:
+        return "EARLY_EXIT"
+    if return_code < 0:
+        return "SIGNAL"
+    return "EXIT"
 
 
 def _sealed(
@@ -321,6 +349,9 @@ class RecorderSupervisor:
                     info: dict[str, object] = {"stop_reason": reason} if trial else {}
                     if trial and isinstance(exc, (RecorderProcessFailed, SpoolTimelineError)):
                         info["recoverable_failure"] = type(exc).__name__
+                    if isinstance(exc, RecorderProcessFailed):
+                        info["ffmpeg_exit_code"] = exc.exit_code
+                        info["ffmpeg_error_code"] = exc.category
                     await self.store.update(ticket, info, terminal="FAILED")
                 raise
             # 先在旧代租约下确认已封存清单摘要，事务失败时仅凭磁盘文件不得补登。
@@ -368,28 +399,42 @@ class RecorderSupervisor:
         index: RollingIndex,
         before_feed: FeedGuard | None,
     ) -> None:
+        live = isinstance(source, TrialStream)
         process = await asyncio.create_subprocess_exec(
             "ffmpeg",
             "-nostdin",
             "-v",
             "error",
-            "-xerror",
+            # 参考 DouyinLiveRecorder 对真实直播的容错：丢弃损坏包并保留能解开
+            # 的后续媒体，不再用 -xerror 把输入中的单次异常升级为整场退出。
+            *(["-fflags", "+discardcorrupt"] if live else ["-xerror"]),
             "-n",
             "-protocol_whitelist",
             "pipe",
             "-f",
-            "flv" if isinstance(source, TrialStream) else "mpegts",
+            "flv" if live else "mpegts",
             "-i",
             "pipe:0",
-            *_output("video", "mkv", 60),
-            *_output("spool", "ts", 6),
+            *_output("video", "mkv", 60, resilient=live),
+            *_output("spool", "ts", 6, resilient=live),
             cwd=folder,
             pass_fds=fds,
             start_new_session=True,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE if live else asyncio.subprocess.DEVNULL,
         )
+        stderr_tail = bytearray()
+
+        async def drain_stderr() -> None:
+            assert process.stderr is not None
+            while chunk := await process.stderr.read(4096):
+                stderr_tail.extend(chunk)
+                if len(stderr_tail) > 8192:
+                    del stderr_tail[:-8192]
+
+        diagnostics = asyncio.create_task(drain_stderr()) if live else None
+        early_exit = False
         try:
             timeout: float | None = 60
             if isinstance(source, TrialStream):
@@ -404,6 +449,7 @@ class RecorderSupervisor:
                 )
 
                 async def feed() -> None:
+                    nonlocal early_exit
                     # FFmpeg 仅从管道读入。复核与首次写入在同一协程中连续执行。
                     if before_feed is not None:
                         await before_feed()
@@ -417,8 +463,11 @@ class RecorderSupervisor:
                                 try:
                                     stream.write(piece)
                                     await stream.drain()
-                                except (BrokenPipeError, ConnectionResetError) as exc:
-                                    raise RecorderProcessFailed("FFmpeg 输入管道已断开") from exc
+                                except (BrokenPipeError, ConnectionResetError):
+                                    # 子进程先退出时由 returncode 与 stderr 固定分类
+                                    # 说明原因；不把管道断开的表象误报成根因。
+                                    early_exit = True
+                                    return
                         finally:
                             stream.close()
                         await process.wait()
@@ -454,10 +503,26 @@ class RecorderSupervisor:
                     await asyncio.gather(worker, return_exceptions=True)
                 if process.returncode:
                     await asyncio.to_thread(self.policy.check, folder)
-                    raise RecorderProcessFailed("FFmpeg 录制失败")
+                    raise RecorderProcessFailed(
+                        "FFmpeg 录制失败",
+                        exit_code=process.returncode,
+                        category=ffmpeg_failure_code(
+                            bytes(stderr_tail), process.returncode, early_exit=early_exit
+                        ),
+                    )
+                if early_exit:
+                    raise RecorderProcessFailed(
+                        "FFmpeg 提前退出",
+                        exit_code=0,
+                        category=ffmpeg_failure_code(bytes(stderr_tail), 0, early_exit=True),
+                    )
         finally:
             # 只操作本次实际创建的直接子进程，不按数据库里的裸 PID 发信号。
             if process.returncode is None:
                 with suppress(ProcessLookupError):
                     process.kill()
                 await process.wait()
+            if diagnostics is not None:
+                if not diagnostics.done():
+                    diagnostics.cancel()
+                await asyncio.gather(diagnostics, return_exceptions=True)

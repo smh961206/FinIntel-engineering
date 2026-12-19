@@ -11,6 +11,22 @@ from finintel.auth.platform_sessions import SessionLease
 from finintel.auth.poll_errors import ENTER_RECOVERABLE
 from finintel.db.models import LiveSession, PlatformAccount, RecordingRun
 
+_TRANSIENT_REFLOW = frozenset(
+    {
+        "LEASE_STALE",
+        "STATUS_STALE",
+        "STATUS_UNAVAILABLE",
+        "TARGET_STALE",
+        "NETWORK",
+        "REFLOW_UNAVAILABLE",
+        "REFLOW_NOT_LIVE",
+        "REFLOW_STREAM_MISSING",
+        "ENTER_STREAM_MISSING",
+        "ENTER_NOT_LIVE",
+        "FLV_UNAVAILABLE",
+    }
+)
+
 
 def capture_identity(account: PlatformAccount, live: LiveSession, lease: SessionLease) -> str:
     """场次隔离的不可重放指纹，重登、换绑或切换场次后自动失配。"""
@@ -104,6 +120,12 @@ def retryable_enter(run: RecordingRun) -> bool:
     return _enter_precheck(run) and isinstance(failure, str) and failure in ENTER_RECOVERABLE
 
 
+def retryable_reflow(run: RecordingRun) -> bool:
+    """没有请求媒体的瞬时租约、状态或线路失败仍由已发现直播的热任务续试。"""
+    failure = run.process_info.get("douyin_reflow_failure")
+    return _enter_precheck(run) and isinstance(failure, str) and failure in _TRANSIENT_REFLOW
+
+
 def automatic_retry(
     run: RecordingRun,
     identity: str,
@@ -115,6 +137,7 @@ def automatic_retry(
 ) -> AutoRetry | None:
     info = run.process_info
     enter = retryable_enter(run)
+    reflow = retryable_reflow(run)
     attempt = info.get("reconnect_attempt")
     if (
         not run.ended_at
@@ -264,7 +287,11 @@ def automatic_retry(
         ):
             return None
         return AutoRetry(run.id, None, 1, run.ended_at, run.ended_at, reviewed_douyin=run.id)
-    if not enter and (info.get("media_requested") is not True or "douyin_enter_failure" in info):
+    if (
+        not enter
+        and not reflow
+        and (info.get("media_requested") is not True or "douyin_enter_failure" in info)
+    ):
         return None
     if reviewed_redirect is not None:
         if (
@@ -308,7 +335,7 @@ def automatic_retry(
             anchor = None
             since = datetime.fromisoformat(str(info["orphaned_at"]))
         elif run.state == "FAILED" and reason == "PRECHECK":
-            if (not enter and info.get("media_failure") != "NETWORK") or any(
+            if (not enter and not reflow and info.get("media_failure") != "NETWORK") or any(
                 k in info for k in ("pid", "media_started", "manifest", "pending_final_sha256")
             ):
                 return None

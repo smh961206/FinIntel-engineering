@@ -488,7 +488,7 @@ def _automatic_retry_pending(view: SessionView, row: Any) -> bool:
     info = row.get("run_info")
     identity = info.get("auto_identity") if isinstance(info, dict) else None
     if (
-        view.recording_state != "FAILED"
+        view.recording_state not in ("FAILED", "INTERRUPTED", "STOPPED")
         or view.session_state not in ("ACTIVE", "SUSPECT_END", "FINALIZING")
         or view.ended_at is not None
         or not isinstance(info, dict)
@@ -506,7 +506,7 @@ def _automatic_retry_pending(view: SessionView, row: Any) -> bool:
         session_id=view.id,
         run_no=row["run_no"],
         fence=0,
-        state="FAILED",
+        state=view.recording_state,
         started_at=row["run_started"],
         ended_at=row["run_ended"],
         process_info=info,

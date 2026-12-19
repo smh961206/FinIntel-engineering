@@ -35,6 +35,7 @@ from finintel.db.session import Database
 from .bili import BiliBinding, BiliPoll
 from .bili_sources import DouyinReflowReader, PlayReader, bili_routes
 from .douyin import douyin_flvs, douyin_reflow_as_enter
+from .flv_continuity import FlvContinuity, FlvContinuityError
 from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .reconcile import recover_real_prefix
@@ -69,11 +70,10 @@ async def _douyin_header(reader: asyncio.StreamReader) -> bool:
     return True
 
 
-async def flv_chunks(
+async def flv_tags(
     reader: asyncio.StreamReader, guard: FeedGuard, *, continuous: bool = False
 ) -> AsyncIterator[bytes]:
-    """只传完整标签，不按字节截断帧。拒绝加密、超大或格式异常的标签。"""
-    yield HEADER
+    """逐枚读取完整 FLV 标签；不自行补头，供首连和同进程换线共用。"""
     first = None
     loop = asyncio.get_running_loop()
     check = loop.time() + 2
@@ -94,12 +94,21 @@ async def flv_chunks(
         if int.from_bytes(payload[-4:]) != size + 11:
             raise ValueError("FLV 长度无效")
         if loop.time() >= check:
-            try:
-                await guard()
-            except ManualStop:
-                return
+            await guard()
             check = loop.time() + 2
         yield tag + payload
+
+
+async def flv_chunks(
+    reader: asyncio.StreamReader, guard: FeedGuard, *, continuous: bool = False
+) -> AsyncIterator[bytes]:
+    """相容入口：首连接写 FLV 头，标签仍按完整帧交付。"""
+    yield HEADER
+    try:
+        async for tag in flv_tags(reader, guard, continuous=continuous):
+            yield tag
+    except ManualStop:
+        return
 
 
 def stop_reason(exc: Exception) -> tuple[str, bool]:
@@ -257,6 +266,10 @@ class BiliTrial:
         reader: asyncio.StreamReader
         ticket: Ticket
         attempted_ticket: Ticket | None = None
+        route_cache: list[tuple[str, str]] | None = None
+        connect_round = -1
+        media_connections = 0
+        stream_reconnects = 0
 
         async def guard() -> None:
             record = await _require_current(self.sessions, previous)
@@ -338,7 +351,7 @@ class BiliTrial:
                             a.external_uid,
                             self.provider_room_id,
                             room,
-                            attempt=self.restarts,
+                            attempt=self.restarts + connect_round,
                             automatic=self.auto_identity is not None,
                         )
                     except PreflightBlocked as exc:
@@ -382,7 +395,7 @@ class BiliTrial:
                         a.external_uid,
                         self.provider_room_id,
                         room,
-                        attempt=self.restarts,
+                        attempt=self.restarts + connect_round,
                         automatic=self.auto_identity is not None,
                     )
                 except PreflightBlocked as exc:
@@ -409,130 +422,280 @@ class BiliTrial:
             ):
                 yield item
 
-        async def prepare(active: Ticket) -> FeedGuard:
-            nonlocal writer, reader, ticket, attempted_ticket
-            ticket = active
-            attempted_ticket = active
-            await store.update(ticket, {"reconnect_attempt": self.restarts})
-            switch = self.platform == "bilibili" and self.auto_identity is not None
-            # 参考 DouyinLiveRecorder 的候选回退思路：同一官方响应中的候选都是
-            # 独立线路。临时网络错误、首包中断或单候选失效不能代表整场无法录制，
-            # 自动录制应在同一次预检内尝试其余已核验候选。权限、限流和格式错误
-            # 仍按原规则停止。
+        async def discard_source() -> None:
+            nonlocal writer
+            if writer is None:
+                return
+            writer.close()
+            with contextlib.suppress(OSError):
+                await writer.wait_closed()
+            # 让出口侧处理协程完成关闭和计数，避免紧邻的下一候选读到旧状态。
+            await asyncio.sleep(0.01)
+            writer = None
+
+        rejected_urls: set[str] = set()
+
+        async def open_source(*, prefer_cache: bool) -> None:
+            """打开一条已核验媒体线路；同进程重连先复用本次已发布的候选。"""
+            nonlocal reader, writer, route_cache, connect_round, media_connections
+            connect_round += 1
+            # 自动录制只把当前已读取的官方响应候选保存在内存。首连成功即开始
+            # 录制，不为了预热未来线路而额外调用备用接口；同进程断线先复用本次
+            # 已确认线路，临时失败才继续读取候选项，缓存不可用再重新查询授权。
+            # 被明确拒绝的 URL 立即失效，绝不在后续轮次复用。
+            switch_bili = self.platform == "bilibili" and self.auto_identity is not None
             retry_douyin = self.platform == "douyin" and self.auto_identity is not None
             failure = "FLV_UNAVAILABLE"
-            count = 0
+            passes = 2 if prefer_cache and route_cache else 1
+            tried_urls: set[str] = set()
 
-            async def discard_probe() -> None:
-                nonlocal writer
-                if writer is None:
-                    return
-                writer.close()
-                with contextlib.suppress(OSError):
-                    await writer.wait_closed()
-                writer = None
+            async def cached_items(values: list[tuple[str, str]]) -> AsyncIterator[tuple[str, str]]:
+                for item in values:
+                    yield item
 
-            try:
-                async with asyncio.timeout(55 if self.platform == "douyin" else 23):
-                    async for source, url in routes():
-                        await guard()
-                        count += 1
-                        await store.update(
-                            ticket,
-                            {
-                                "media_requested": True,
-                                "media_source": source,
-                                "media_attempts": count,
-                            },
-                        )
-                        await guard()
-                        try:
-                            reader, writer = await asyncio.open_unix_connection(self.socket)
-                            writer.write(f"{self.scope} {room} {url}\n".encode())
-                            await writer.drain()
-                            status = await reader.readexactly(4)
-                        except (ConnectionError, TimeoutError):
-                            failure = "NETWORK"
-                            await discard_probe()
-                            if retry_douyin:
-                                continue
-                            raise
-                        if status == MEDIA_DENIED:
-                            await discard_probe()
-                            raise MediaPermissionDenied("PERMISSION_DENIED")
-                        if status == MEDIA_LIMITED:
-                            await discard_probe()
-                            await store.update(ticket, {"media_failure": "LIMITED"})
-                            raise Limited()
-                        if status == MEDIA_REDIRECT_REJECTED:
-                            failure = "REDIRECT_REJECTED"
-                            await discard_probe()
-                            if retry_douyin:
-                                continue
-                            break
-                        if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
-                            failure = "NETWORK" if status == MEDIA_TEMPORARY else "NOT_FOUND"
-                            await discard_probe()
-                            if switch or retry_douyin:
-                                continue
-                            break
-                        if status != MEDIA_OK:
-                            await discard_probe()
-                            raise PreflightBlocked("FLV_HEADER")
+            async def fresh_items() -> AsyncIterator[tuple[str, str]]:
+                nonlocal route_cache
+                route_cache = []
+                async for item in routes():
+                    assert route_cache is not None
+                    route_cache.append(item)
+                    yield item
+
+            for pass_no in range(passes):
+                if pass_no == 0 and prefer_cache and route_cache:
+                    cached = [
+                        *route_cache[stream_reconnects + 1 :],
+                        *route_cache[: stream_reconnects + 1],
+                    ]
+                    items = cached_items(cached)
+                else:
+                    items = fresh_items()
+
+                async for source, url in items:
+                    if url in rejected_urls or url in tried_urls:
+                        continue
+                    tried_urls.add(url)
+                    await guard()
+                    media_connections += 1
+                    await store.update(
+                        ticket,
+                        {
+                            "media_requested": True,
+                            "media_source": source,
+                            "media_attempts": media_connections,
+                        },
+                    )
+                    await guard()
+                    try:
+                        reader, writer = await asyncio.open_unix_connection(self.socket)
+                        writer.write(f"{self.scope} {room} {url}\n".encode())
+                        await writer.drain()
+                        status = await reader.readexactly(4)
+                    except (ConnectionError, TimeoutError):
+                        failure = "NETWORK"
+                        await discard_source()
                         if retry_douyin:
-                            if not await _douyin_header(reader):
-                                failure = "HEADER_INTERRUPTED"
-                                await discard_probe()
+                            continue
+                        raise
+                    if status == MEDIA_DENIED:
+                        await discard_source()
+                        raise MediaPermissionDenied("PERMISSION_DENIED")
+                    if status == MEDIA_LIMITED:
+                        await discard_source()
+                        await store.update(ticket, {"media_failure": "LIMITED"})
+                        raise Limited()
+                    if status == MEDIA_REDIRECT_REJECTED:
+                        failure = "REDIRECT_REJECTED"
+                        rejected_urls.add(url)
+                        await discard_source()
+                        if retry_douyin:
+                            continue
+                        break
+                    if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
+                        failure = "NETWORK" if status == MEDIA_TEMPORARY else "NOT_FOUND"
+                        await discard_source()
+                        if switch_bili or retry_douyin:
+                            continue
+                        break
+                    if status != MEDIA_OK:
+                        await discard_source()
+                        raise PreflightBlocked("FLV_HEADER")
+                    if self.platform == "douyin":
+                        if not await _douyin_header(reader):
+                            failure = "HEADER_INTERRUPTED"
+                            await discard_source()
+                            if retry_douyin:
                                 continue
-                        elif await reader.readexactly(len(HEADER)) != HEADER:
-                            await discard_probe()
-                            raise PreflightBlocked("FLV_HEADER")
-                        await guard()
-                        await store.update(ticket, {})
-                        return guard
-            except (ConnectionError, TimeoutError):
-                if not switch or not count:
-                    raise
-                failure = "NETWORK"
-            # 保持已部署的停录和重连协议。细分原因只用于诊断，不存放播放地址。
+                            break
+                    elif await reader.readexactly(len(HEADER)) != HEADER:
+                        await discard_source()
+                        raise PreflightBlocked("FLV_HEADER")
+                    await guard()
+                    await store.update(ticket, {})
+                    return
+            # 细分原因只用于固定诊断，不存放或输出播放地址。
             category = "NETWORK" if failure in ("NOT_FOUND", "HEADER_INTERRUPTED") else failure
             await store.update(ticket, {"media_failure": category, "media_failure_detail": failure})
             raise PreflightBlocked(failure)
 
+        async def prepare(active: Ticket) -> FeedGuard:
+            nonlocal ticket, attempted_ticket
+            ticket = active
+            attempted_ticket = active
+            await store.update(ticket, {"reconnect_attempt": self.restarts})
+            await open_source(prefer_cache=False)
+            return guard
+
+        def reconnectable(exc: BaseException) -> bool:
+            if isinstance(exc, (asyncio.IncompleteReadError, ConnectionError, TimeoutError)):
+                return True
+            if isinstance(exc, SessionBlocked) and str(exc) == "UNKNOWN":
+                # 在录宽限由 ongoing() 续租；只有宽限已经耗尽后才允许结束当前运行。
+                return status_grace_until is not None and datetime.now(UTC) < status_grace_until
+            return isinstance(exc, PreflightBlocked) and str(exc) in {
+                "STATUS_STALE",
+                "STATUS_UNAVAILABLE",
+                "TARGET_STALE",
+                "LEASE_STALE",
+                "NETWORK",
+                "NOT_FOUND",
+                "HEADER_INTERRUPTED",
+                "REFLOW_UNAVAILABLE",
+                "REFLOW_NOT_LIVE",
+                "REFLOW_STREAM_MISSING",
+                "ENTER_STREAM_MISSING",
+                "ENTER_NOT_LIVE",
+                "FLV_UNAVAILABLE",
+            }
+
         async def chunks() -> AsyncIterator[bytes]:
-            nonlocal disconnected
+            nonlocal disconnected, stream_reconnects, writer
+            # 单场试录与手工指定续录保持原有一次连接语义；常态自动录制才启用
+            # 同一 FFmpeg 进程内的自动上游续接。
+            if not continuous or self.auto_identity is None:
+                try:
+                    async with asyncio.timeout(None if continuous else 25):
+                        async for piece in flv_chunks(
+                            reader, ongoing if continuous else guard, continuous=continuous
+                        ):
+                            yield piece
+                except (
+                    asyncio.IncompleteReadError,
+                    ConnectionError,
+                    TimeoutError,
+                    SessionBlocked,
+                    PreflightBlocked,
+                ) as exc:
+                    if not continuous:
+                        raise
+                    reason, retryable = stop_reason(exc)
+                    disconnected = retryable
+                    if disconnected:
+                        self.disconnected_at = datetime.now(UTC)
+                    log.warning(
+                        "持续录制中断 reason=%s attempt=%d retry=%s",
+                        reason,
+                        self.restarts,
+                        disconnected,
+                    )
+                    await store.update(
+                        ticket,
+                        {"stop_reason": reason, "disconnected_at": datetime.now(UTC).isoformat()},
+                    )
+                    return
+                return
+
+            loop = asyncio.get_running_loop()
+            continuity = FlvContinuity()
+            continuity.begin(resumed=False, now=loop.time())
+            first = True
+            resume_at = loop.time()
             try:
-                async with asyncio.timeout(None if continuous else 25):
-                    async for piece in flv_chunks(
-                        reader, ongoing if continuous else guard, continuous=continuous
-                    ):
-                        yield piece
-            except (
-                asyncio.IncompleteReadError,
-                ConnectionError,
-                TimeoutError,
-                SessionBlocked,
-                PreflightBlocked,
-            ) as exc:
-                if not continuous:
-                    raise
-                reason, retryable = stop_reason(exc)
-                disconnected = retryable
-                if disconnected:
-                    self.disconnected_at = datetime.now(UTC)
-                log.warning(
-                    "持续录制中断 reason=%s attempt=%d retry=%s",
-                    reason,
-                    self.restarts,
-                    disconnected,
-                )
-                await store.update(
-                    ticket,
-                    {"stop_reason": reason, "disconnected_at": datetime.now(UTC).isoformat()},
-                )
+                while True:
+                    if first:
+                        yield HEADER
+                        first = False
+                    else:
+                        gap = continuity.begin(resumed=True, now=resume_at)
+                        await store.update(
+                            ticket,
+                            {
+                                "stream_reconnect_count": stream_reconnects,
+                                "last_stream_gap_ms": gap,
+                            },
+                        )
+                    reason = "STREAM_ENDED"
+                    retryable = True
+                    try:
+                        async for tag in flv_tags(reader, ongoing, continuous=True):
+                            try:
+                                normalized = continuity.accept(tag, now=loop.time())
+                            except FlvContinuityError as exc:
+                                log.warning("媒体上游续接失败 reason=%s", exc)
+                                await store.update(ticket, {"source_continuity_failure": str(exc)})
+                                raise RecorderProcessFailed(
+                                    "FLV 同流续接失败", category="FLV_CONTINUITY"
+                                ) from exc
+                            if normalized is not None:
+                                yield normalized
+                    except ManualStop:
+                        return
+                    except (
+                        asyncio.IncompleteReadError,
+                        ConnectionError,
+                        TimeoutError,
+                        SessionBlocked,
+                        PreflightBlocked,
+                    ) as exc:
+                        reason, _ = stop_reason(exc)
+                        # 对端在完整标签边界正常结束流时先正常封存本段，再由已发现
+                        # 直播的热任务快速建立下一段；只有半截标签、连接异常或
+                        # 读超时才判定为可在同一个 FFmpeg 进程中续接的断流。
+                        retryable = reconnectable(exc) and not (
+                            isinstance(exc, asyncio.IncompleteReadError) and not exc.partial
+                        )
+                    if not retryable:
+                        disconnected = False
+                        await store.update(ticket, {"stop_reason": reason})
+                        return
+
+                    # 参考 DouyinLiveRecorder 的持续尝试：上游 HTTP 连接结束并不结束
+                    # 录制进程。保留当前 FFmpeg 与已写标签，立即用内存候选换线；缓存
+                    # 全部失效才重新查询授权，并把整个恢复时间如实写进 FLV 时间戳。
+                    log.warning("媒体上游重连 reason=%s count=%d", reason, stream_reconnects + 1)
+                    await discard_source()
+                    delay = 0.25
+                    while True:
+                        try:
+                            await ongoing()
+                            await open_source(prefer_cache=True)
+                            stream_reconnects += 1
+                            resume_at = loop.time()
+                            break
+                        except ManualStop:
+                            return
+                        except (
+                            ConnectionError,
+                            TimeoutError,
+                            SessionBlocked,
+                            PreflightBlocked,
+                        ) as exc:
+                            next_reason, _ = stop_reason(exc)
+                            if not reconnectable(exc):
+                                disconnected = False
+                                await store.update(ticket, {"stop_reason": next_reason})
+                                return
+                            await store.update(
+                                ticket,
+                                {
+                                    "source_reconnect_attempt": stream_reconnects + 1,
+                                    "source_reconnect_reason": next_reason,
+                                },
+                            )
+                            await asyncio.sleep(delay)
+                            delay = min(2.0, delay * 2)
             finally:
-                if writer:
-                    writer.close()
+                await discard_source()
 
         store = PgLeaseStore(
             self.db,

@@ -14,7 +14,7 @@ import pytest
 from finintel.recording.audio import decode_spools
 from finintel.recording.lease import LeaseConflict, Ticket
 from finintel.recording.session import Session
-from finintel.recording.supervisor import RecorderSupervisor
+from finintel.recording.supervisor import RecorderSupervisor, ffmpeg_failure_code
 
 
 class Store:
@@ -204,3 +204,22 @@ def test_five_creators_independent(tmp_path: Path, source: bytes) -> None:
         assert all(len(result.spools) == 2 for result in results)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("raw", "return_code", "early", "expected"),
+    [
+        (b"No space left on device", 1, False, "STORAGE"),
+        (b"Permission denied", 1, False, "OUTPUT_PERMISSION"),
+        (b"Non monotonically increasing dts to muxer", -1, False, "TIMESTAMP"),
+        (b"Invalid data found when processing input", 1, False, "INPUT"),
+        (b"could not find codec parameters", 1, False, "FORMAT"),
+        (b"", 0, True, "EARLY_EXIT"),
+        (b"", -9, False, "SIGNAL"),
+        (b"", 77, False, "EXIT"),
+    ],
+)
+def test_ffmpeg_failure_is_reduced_to_a_fixed_code(
+    raw: bytes, return_code: int, early: bool, expected: str
+) -> None:
+    assert ffmpeg_failure_code(raw, return_code, early_exit=early) == expected

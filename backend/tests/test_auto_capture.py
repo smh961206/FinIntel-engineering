@@ -449,6 +449,32 @@ def test_hot_retry_uses_immediate_exponential_backoff_only_for_recoverable_runs(
     assert hot_retry_delay(closed, now) is None
 
 
+def test_hot_retry_survives_no_media_reflow_lease_race_but_not_target_change() -> None:
+    now = datetime(2026, 12, 19, 14, 0, tzinfo=UTC)
+    run = RecordingRun(
+        id=uuid4(),
+        session_id=uuid4(),
+        run_no=5,
+        fence=5,
+        state="FAILED",
+        started_at=now - timedelta(seconds=3),
+        ended_at=now - timedelta(seconds=2),
+        process_info={
+            "auto_identity": "a" * 64,
+            "synthetic": False,
+            "continuous": True,
+            "retry_policy": "douyin_enter_v1",
+            "stop_reason": "PRECHECK",
+            "reconnect_attempt": 4,
+            "douyin_reflow_failure": "LEASE_STALE",
+        },
+    )
+    assert hot_retry_delay(run, now) == 16
+    for terminal in ("TARGET_CHANGED", "ENTER_ANCHOR_MISMATCH", "ACCESS_UNAVAILABLE"):
+        run.process_info = {**run.process_info, "douyin_reflow_failure": terminal}
+        assert hot_retry_delay(run, now) is None
+
+
 def test_capture_task_stays_hot_after_transient_failure_and_rechecks() -> None:
     async def exercise() -> None:
         account = Mock(spec=PlatformAccount)

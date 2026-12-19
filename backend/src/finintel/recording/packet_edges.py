@@ -38,7 +38,9 @@ def _reordered_video(
         duration = Decimal(packet["duration_time"]) * 1000 if "duration_time" in packet else None
         if (
             not pts.is_finite()
-            or (dts is not None and (not dts.is_finite() or not 0 <= pts - dts <= 1000))
+            # B 帧只要求展示时间不早于解码时间。直播编码器在重排窗口边界
+            # 可以出现大于一秒的 PTS 前跳；这属于真实展示间隔，不是倒序。
+            or (dts is not None and (not dts.is_finite() or pts < dts))
             or (duration is not None and not 0 < duration <= 1000)
             or packet["stream_index"] != stream
             or "C" in packet["flags"]

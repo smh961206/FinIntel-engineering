@@ -119,6 +119,7 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
         "enter_review",
         "douyin_redirect_review",
         "partial_header",
+        "midstream_cut",
         "reflow_ready",
         "reflow_fallback",
         "orphan_enter",
@@ -191,7 +192,11 @@ async def verify(
                     assert url == "https://pull-cold-f5.douyincdn.com/live/test.flv?fixture=1"
                 if fault == "partial_header":
                     assert url.endswith(f"fixture={relay.await_count}")
-                if fault == "partial_header" and relay.await_count == 1:
+                if fault == "midstream_cut" and relay.await_count == 1:
+                    writer.write(b"200\n" + source[: len(source) * 2 // 3])
+                elif fault == "midstream_cut":
+                    writer.write(b"200\n" + source)
+                elif fault == "partial_header" and relay.await_count == 1:
                     writer.write(b"200\nFL")
                 elif (
                     (fault == "network" and relay.await_count == 1)
@@ -417,6 +422,30 @@ async def verify(
                         assert reflow.await_count == 1
                         assert read.await_count == (1 if fault == "reflow_fallback" else 0)
                         assert relay.await_count == 1
+                        return
+                    if fault == "midstream_cut":
+                        await recorder(account, lease, session_id)
+                        async with database.session() as db:
+                            history = (
+                                await db.scalars(
+                                    select(RecordingRun).where(
+                                        RecordingRun.session_id == session_id
+                                    )
+                                )
+                            ).all()
+                            assert len(history) == 1
+                            assert history[0].state == "STOPPED"
+                            assert history[0].process_info["stream_reconnect_count"] == 1
+                            assert history[0].process_info["media_attempts"] == 2
+                            assert "media_failure" not in history[0].process_info
+                            segment = await db.scalar(
+                                select(MediaSegment).where(MediaSegment.run_id == history[0].id)
+                            )
+                            assert segment
+                            # 首连接按字节截断时已包含约 8 秒完整媒体，续接完整
+                            # 12 秒源后总时长应超过 18 秒，不能只留下第二次连接。
+                            assert segment.end_ms - segment.start_ms > 18_000
+                        assert relay.await_count == 2
                         return
                     if fault and n == 1:
                         if fault == "enter_review":
