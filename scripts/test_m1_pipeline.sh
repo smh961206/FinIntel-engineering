@@ -41,6 +41,7 @@ entry=
 capacity=32m
 case "${1:-}" in
   --container-restart|--auto-restart) entry=container_restart.py ;;
+  --container-recreate) entry=container_restart.py ;;
   --capacity-check|--volume-check) entry=container_capacity.py ;;
   --concurrent-check) entry=container_concurrent.py; capacity=128m ;;
   --soak-check) entry=container_concurrent.py; capacity=1024m ;;
@@ -48,14 +49,25 @@ case "${1:-}" in
 esac
 if [[ -n "$entry" ]]; then
   test "$#" -eq 1
+  mount_args=(--tmpfs /pressure:rw,noexec,nosuid,size=$capacity,mode=1777)
+  root_env=(-e M102_ROOT=)
+  recovery_dir=
+  if [[ "$1" == --container-recreate ]]; then
+    recovery_dir=$(mktemp -d "${TMPDIR:-/tmp}/finintel-m102-recreate.XXXXXX")
+    chmod 0777 "$recovery_dir"
+    mount_args=(--mount "type=bind,src=$recovery_dir,dst=/pressure")
+    root_env=(-e M102_ROOT=/pressure/recovery)
+  fi
   export M102_TEMP_DSN="postgresql+psycopg://finintel_app@127.0.0.1:5432/finintel"
   runner=$(docker create --pull=never --network "container:$container" --cap-drop ALL \
+    --user "$(id -u):$(id -g)" \
     --security-opt=no-new-privileges -e M102_TEMP_DSN -e PGPASSWORD -e PYTHONDONTWRITEBYTECODE=1 \
     -e M102_CASE="$1" -e FININTEL_MEDIA_DIR=/pressure \
+    "${root_env[@]}" \
     -e PYTHONPATH=/app/src:/case -v "$PWD/src:/app/src:ro" -v "$PWD/tests/integration:/case:ro" \
-    --tmpfs /pressure:rw,noexec,nosuid,size=$capacity,mode=1777 \
+    "${mount_args[@]}" \
     --entrypoint python "finintel-collector:${FININTEL_IMAGE_TAG:-linux-arm64}" "/case/$entry")
-  trap 'docker rm -f "$runner" >/dev/null; docker stop "$container" >/dev/null' EXIT
+  trap 'docker rm -f "$runner" >/dev/null 2>&1 || true; docker stop "$container" >/dev/null; if [[ -n "$recovery_dir" ]]; then rm -r -- "$recovery_dir"; fi' EXIT
   docker start "$runner" >/dev/null
   if [[ "$entry" != container_restart.py ]]; then
     result=$(docker wait "$runner")
@@ -72,7 +84,19 @@ if [[ -n "$entry" ]]; then
   docker logs "$runner" 2>&1 | grep -qx READY
   docker kill --signal KILL "$runner" >/dev/null
   test "$(docker wait "$runner")" = 137
-  docker start "$runner" >/dev/null
+  if [[ "$1" == --container-recreate ]]; then
+    docker rm -f "$runner" >/dev/null
+    runner=$(docker create --pull=never --network "container:$container" --cap-drop ALL \
+      --user "$(id -u):$(id -g)" \
+      --security-opt=no-new-privileges -e M102_TEMP_DSN -e PGPASSWORD -e PYTHONDONTWRITEBYTECODE=1 \
+      -e M102_CASE="$1" -e FININTEL_MEDIA_DIR=/pressure "${root_env[@]}" \
+      -e PYTHONPATH=/app/src:/case -v "$PWD/src:/app/src:ro" -v "$PWD/tests/integration:/case:ro" \
+      "${mount_args[@]}" \
+      --entrypoint python "finintel-collector:${FININTEL_IMAGE_TAG:-linux-arm64}" "/case/$entry")
+    docker start "$runner" >/dev/null
+  else
+    docker start "$runner" >/dev/null
+  fi
   result=$(docker wait "$runner")
   docker logs "$runner"
   test "$result" = 0

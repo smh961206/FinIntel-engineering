@@ -21,11 +21,11 @@ from finintel.recording.retry import automatic_retry
 from finintel.recording.session import Session
 from finintel.recording.supervisor import RecorderSupervisor, TrialStream
 
-ROOT = Path("/tmp/m102-restart")
+ROOT = Path(os.getenv("M102_ROOT") or "/tmp/m102-restart")
 MARKER = ROOT / "checkpoint"
 
 
-AUTO = os.getenv("M102_CASE") == "--auto-restart"
+AUTO = os.getenv("M102_CASE") in ("--auto-restart", "--container-recreate")
 
 
 async def fixture_stream(seconds: int, *, block: bool = False) -> AsyncIterator[bytes]:
@@ -250,7 +250,8 @@ async def recover_auto(db: Database, creator: UUID, sid: UUID, rid: UUID) -> Non
             check_clip, ROOT, blob, segment.start_ms - run.process_info["start_ms"]
         )
     assert await asyncio.to_thread((ROOT / rid.hex / "video-000001.mkv").exists)
-    print("PASS: 常态录制合成 FLV 跨容器恢复并解码通过，原尾片保留，缺口(ms)", end, start)
+    action = "容器重建" if os.getenv("M102_CASE") == "--container-recreate" else "容器重启"
+    print(f"PASS: 常态录制合成 FLV 跨{action}自动接管并解码通过，原尾片保留，缺口(ms)", end, start)
 
 
 async def main() -> None:

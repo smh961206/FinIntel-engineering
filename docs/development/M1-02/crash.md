@@ -33,3 +33,11 @@
 ### b7fb9e3 本机部署复验
 
 从提交归档将后端、测试入口、临时数据库配置和本文档发布到 `data/releases/b7fb9e3/`，复用本机已安装的后端虚拟环境。进入发布目录执行 `bash scripts/test_m1_pipeline.sh --container-restart` 退出 0，原容器重启、租约保护、续录与双片解码通过，缺口仍为 [60064, 65064) 毫秒。独立提交快照运行 `bash scripts/test_m1_pipeline.sh` 退出 0，73 项通过。后端 `PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_archive_check.py tests/test_recording*.py` 退出 0，105 项通过，1 条 Starlette 弃用警告。四个 Python 文件 Ruff 检查、格式检查和 mypy 通过，静态设计检查通过。部署复核时本机 7 个业务服务健康，8080 健康检查返回 200。本次未重启常驻服务，未操作真实录制。
+
+## 2026-12-19 容器删除重建自动接管
+
+执行 `bash scripts/test_m1_pipeline.sh --container-recreate`，退出 0。演练继续使用临时 PG17、已有 Collector 镜像、只读源码挂载和本地合成 TS，但媒体及检查点改放独立临时绑定目录。第一容器提交前片并保持供流后收到 SIGKILL，退出码 137；脚本随后删除整个第一容器，以相同镜像、网络、源挂载和媒体目录创建第二容器。
+
+第二容器仅凭数据库和持久媒体恢复，不持有第一容器的内存票据。旧租约有效期间不能接管；等待其自然到期后，对账保留未核验尾片，登记可信前缀，递增运行序号、fence 并更换监管器 epoch。自动续录 8 秒后再次核对原片与续录片摘要并完成双轨解码，缺口为 60064～112792 毫秒。脚本输出 `PASS: 常态录制合成 FLV 跨容器重建自动接管并解码通过，原尾片保留`。
+
+同一脚本的原有 `bash scripts/test_m1_pipeline.sh --auto-restart` 回归退出 0，缺口为 60064～112718 毫秒，确认新增容器创建逻辑没有破坏原同容器重启路径。Python 测试入口 Ruff、格式检查与 mypy 通过，Shell `bash -n` 和差异检查通过。本项只证明一次性采集容器的删除重建与合成媒体自动接管，不替代生产常驻服务在业务空闲窗口的实际重建、真实平台录制、跨卷恢复或整机掉电验收。无数据库迁移或生产配置变更。
