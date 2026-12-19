@@ -1,4 +1,4 @@
-"""双平台单场录制及有界重连，兼容 ADR-064、065 试录。"""
+"""双平台单场录制及按在播状态重连，兼容 ADR-064、065 试录。"""
 
 import asyncio
 import logging
@@ -12,7 +12,6 @@ from uuid import UUID
 from sqlalchemy import select
 
 from finintel.auth.bili_media import (
-    MAX_RECONNECTS,
     MEDIA_DENIED,
     MEDIA_LIMITED,
     MEDIA_NOT_FOUND,
@@ -440,7 +439,7 @@ class BiliTrial:
                 if not continuous:
                     raise
                 reason, retryable = stop_reason(exc)
-                disconnected = retryable and self.restarts < MAX_RECONNECTS
+                disconnected = retryable
                 if disconnected:
                     self.disconnected_at = datetime.now(UTC)
                 log.warning(
@@ -473,9 +472,6 @@ class BiliTrial:
             if self.continuous:
                 if self.original is not None and identity != self.original:
                     log.warning("取消续录 reason=TARGET_CHANGED attempt=%d", self.restarts)
-                    return
-                if self.disconnected_at and now - self.disconnected_at > timedelta(minutes=5):
-                    log.warning("取消续录 reason=WINDOW_EXPIRED attempt=%d", self.restarts)
                     return
                 if not await self._live(binding):
                     # 旧回调或尚无断流后的新观测。不消耗录制机会，也不发起取流。
@@ -516,7 +512,7 @@ class BiliTrial:
                     before_start=prepare,
                 )
             log.warning("录制已封存 segments=%d", len(result.videos))
-            if continuous and disconnected and self.restarts < MAX_RECONNECTS:
+            if continuous and disconnected:
                 self.restarts += 1
                 self.reviewed_run = None
                 self.restart_failed_run = None
@@ -545,10 +541,7 @@ class BiliTrial:
                 ) as recovery_error:
                     log.warning("录制前缀待复核 %s", type(recovery_error).__name__)
                 else:
-                    if (
-                        isinstance(exc, (RecorderProcessFailed, SpoolTimelineError))
-                        and self.restarts < MAX_RECONNECTS
-                    ):
+                    if isinstance(exc, (RecorderProcessFailed, SpoolTimelineError)):
                         self.disconnected_at = datetime.now(UTC)
                         self.restarts += 1
                         self.reviewed_run = None

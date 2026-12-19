@@ -466,7 +466,7 @@ def test_mkv_b_frame_alignment_uses_reordered_display_and_audio_tracks(
     assert aligned(previous, current, 301845, 301848) is True
 
 
-def test_reviewed_ts_prefix_only_resumes_authorized_interruption(tmp_path: Path) -> None:
+def test_verified_ts_prefix_resumes_without_manual_window_or_budget(tmp_path: Path) -> None:
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4
 
@@ -507,15 +507,14 @@ def test_reviewed_ts_prefix_only_resumes_authorized_interruption(tmp_path: Path)
     )
     run.process_info = info
     assert verify_tail(tmp_path, run).videos[0].name == TS_VIDEO
-    assert automatic_retry(run, "fixture", now) is None
+    retry = automatic_retry(run, "fixture", now + timedelta(hours=2))
+    assert retry
+    assert retry.anchor == run.id
+    assert retry.attempt == 1
+    assert automatic_retry(run, "other", now) is None
     assert automatic_retry(run, "fixture", now, reviewed_douyin=uuid4()) is None
-    assert automatic_retry(run, "other", now, reviewed_douyin=run.id) is None
-    review = automatic_retry(run, "fixture", now, reviewed_douyin=run.id)
-    assert review
-    assert review.anchor == run.id
-    assert review.attempt == 1
     run.process_info = {**info, "manual_stop": True}
-    assert automatic_retry(run, "fixture", now, reviewed_douyin=run.id) is None
+    assert automatic_retry(run, "fixture", now) is None
     recovered.write_bytes(b"tampered")
     with pytest.raises(ValueError, match="摘要"):
         verify_tail(tmp_path, run)

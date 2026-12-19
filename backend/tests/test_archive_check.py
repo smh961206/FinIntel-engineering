@@ -262,9 +262,7 @@ def test_clock_bound_and_first_continuous_run() -> None:
     assert check_reconnections(index, runs[:2]) == [(20066, 60000)]
 
 
-@pytest.mark.parametrize(
-    "fault", ["none", "manual", "denied", "missing", "jump", "late", "over", "bool"]
-)
+@pytest.mark.parametrize("fault", ["none", "manual", "denied", "missing", "jump", "bool"])
 def test_strict_automatic_evidence(fault: str) -> None:
     index, runs = chain()
     index.items.extend(
@@ -294,15 +292,32 @@ def test_strict_automatic_evidence(fault: str) -> None:
         del prior.process_info["stop_reason"]
     elif fault == "jump":
         last.process_info["reconnect_attempt"] = 2
-    elif fault == "late":
-        last.started_at += timedelta(minutes=5)
-    elif fault == "over":
-        prior.process_info["reconnect_attempt"] = 3
-        last.process_info["reconnect_attempt"] = 4
     elif fault == "bool":
         last.process_info["reconnect_attempt"] = True
     with pytest.raises(ValueError, match="自动续录"):
         check_reconnections(index, runs, require_automatic=True)
+
+
+def test_strict_automatic_evidence_allows_attempts_beyond_three_and_long_gaps() -> None:
+    index, runs = chain()
+    index.items.extend(
+        [
+            PlaybackSpan(
+                kind="GAP",
+                start_ms=120000,
+                end_ms=124000,
+                segment_id=None,
+                gap_cause="DISCONNECT",
+                gap_precision="WALL_CLOCK_ESTIMATE",
+            ),
+            PlaybackSpan(kind="VIDEO", start_ms=124000, end_ms=150000, segment_id=uuid4()),
+        ]
+    )
+    prior, last = runs[-2:]
+    prior.process_info.update(stop_reason="NETWORK", reconnect_attempt=3)
+    last.process_info.update(reconnect_attempt=4)
+    last.started_at += timedelta(hours=2)
+    assert check_reconnections(index, runs, require_automatic=True) == [(120000, 124000)]
 
 
 def test_video_correction_requires_one_matching_event() -> None:

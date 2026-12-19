@@ -26,6 +26,7 @@ MEDIA_DENIED = b"403\n"
 LIMIT = 32 * 1024**2
 
 
+# 仅用于识别旧版本已经耗尽三次手工复核预算的历史运行；不再限制常态续录。
 MAX_RECONNECTS = 3
 MAX_REDIRECTS = 3
 
@@ -381,15 +382,9 @@ async def serve_media(
                 if (session is not None and key != session) or key in busy:
                     return
                 media_host(url, platform, trusted_cdn=trusted_cdn)
-                if not trusted_cdn or platform == "douyin":
-                    if attempts.get(key, 0) >= (1 + MAX_RECONNECTS if continuous else 1):
+                if (not trusted_cdn or platform == "douyin") and not continuous:
+                    if attempts.get(key, 0) >= 1:
                         return
-                    if session is None and len(attempts) >= 4096 and key not in attempts:
-                        # 长期去重由数据库负责，出口保留最近场次。
-                        oldest = next((k for k in attempts if k not in busy), None)
-                        if oldest is None:
-                            return
-                        del attempts[oldest]
                     attempts[key] = attempts.get(key, 0) + 1
                 claimed = key
                 busy.add(key)

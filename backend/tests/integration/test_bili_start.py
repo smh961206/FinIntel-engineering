@@ -339,7 +339,8 @@ async def _verify(
                             capture_live.disconnected_at -= timedelta(minutes=6)
                         if direct == "credential":
                             direct_lease = replace(direct_lease, credential_id=uuid4())
-                        for _ in range(4):
+                        # 超过旧的三次上限后仍须继续：临时中断只计数，不熔断。
+                        for _ in range(6):
                             async with database.session_factory.begin() as db:
                                 await db.execute(
                                     update(MonitorCursor)
@@ -347,13 +348,18 @@ async def _verify(
                                     .values(last_success_at=datetime.now(UTC))
                                 )
                             await capture_live(account, direct_lease, session_id)
-                        assert capture_live.used
-                        assert direct_upstream.await_count == {"limit": 4, "denied": 2}.get(
-                            direct, 1
-                        )
-                        assert adapter.calls == {"limit": 4, "offline": 2, "denied": 2}.get(
-                            direct, 1
-                        )
+                        assert capture_live.used == (direct not in ("limit", "expired"))
+                        assert direct_upstream.await_count == {
+                            "limit": 7,
+                            "expired": 7,
+                            "denied": 2,
+                        }.get(direct, 1)
+                        assert adapter.calls == {
+                            "limit": 7,
+                            "expired": 7,
+                            "offline": 2,
+                            "denied": 2,
+                        }.get(direct, 1)
                 async with database.session() as db:
                     records = (
                         await db.scalars(
@@ -366,17 +372,25 @@ async def _verify(
                         assert records[0].state == "FAILED"
                         assert records[1].process_info["reviewed_run"] == str(review_id)
                         records = records[1:]
-                    assert len(records) == {"limit": 4, "offline": 2, "denied": 2}.get(direct, 1)
+                    assert len(records) == {
+                        "limit": 7,
+                        "expired": 7,
+                        "offline": 2,
+                        "denied": 2,
+                    }.get(direct, 1)
                     assert all(r.ended_at for r in records)
                     assert records[0].process_info["last_end_ms"] > 22000
                     assert records[0].process_info["continuous"] is True
                     assert records[0].state == "STOPPED"
                     if direct == "limit":
-                        assert capture_live.restarts == 3
+                        assert capture_live.restarts == 7
                         assert [r.process_info["stop_reason"] for r in records] == [
                             "AUTH_UNKNOWN",
                             "STATUS_STALE",
                             "NETWORK",
+                            "STREAM_ENDED",
+                            "STREAM_ENDED",
+                            "STREAM_ENDED",
                             "STREAM_ENDED",
                         ]
                         assert [r.process_info["reconnect_attempt"] for r in records] == [
@@ -384,11 +398,14 @@ async def _verify(
                             1,
                             2,
                             3,
+                            4,
+                            5,
+                            6,
                         ]
                         (view,) = await read_sessions(
                             db, session_query().where(LiveSession.id == session_id)
                         )
-                        assert view.reconnect_attempt == 3
+                        assert view.reconnect_attempt == 6
                         assert view.recording_stop_reason == "STREAM_ENDED"
                         assert all(r.state == "STOPPED" for r in records)
                         gaps = (
@@ -396,7 +413,7 @@ async def _verify(
                                 select(RecordingGap).where(RecordingGap.session_id == session_id)
                             )
                         ).all()
-                        assert len(gaps) == 3
+                        assert len(gaps) == 6
                         assert all(g.reason == "DISCONNECT" for g in gaps)
 
                     elif direct == "denied":
@@ -408,7 +425,7 @@ async def _verify(
                     timeline = await playback_index(database, session_id)
                     assert (
                         len(check_reconnections(timeline, list(records), require_automatic=True))
-                        == 3
+                        == 6
                     )
                     async with database.session_factory.begin() as db:
                         owner = await db.get(Creator, creator)

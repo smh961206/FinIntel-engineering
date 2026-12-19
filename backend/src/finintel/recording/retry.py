@@ -3,7 +3,7 @@
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from uuid import UUID
 
 from finintel.auth.bili_media import MAX_RECONNECTS
@@ -124,7 +124,7 @@ def automatic_retry(
         or info.get("manual_stop")
         or info.get("error_code")
         or type(attempt) is not int
-        or not 0 <= attempt <= MAX_RECONNECTS
+        or attempt < 0
     ):
         return None
     if reviewed_auth is not None:
@@ -288,12 +288,8 @@ def automatic_retry(
             return None
         # 复核只适用于指定失败，本次从新的 LIVE 观测重新计连续故障。
         return AutoRetry(run.id, None, 0, run.ended_at, run.ended_at, reviewed_redirect)
-    if info.get("retry_policy") != "bili_incident_v1" and run.run_no >= 1 + MAX_RECONNECTS:
-        return None
     if stable_bili_run(run):
         attempt = 0
-    if attempt >= MAX_RECONNECTS:
-        return None
     reason = info.get("stop_reason")
     anchor: UUID | None = run.id
     since = run.ended_at
@@ -340,7 +336,7 @@ def automatic_retry(
                 return None
         else:
             return None
-        if not since <= run.ended_at <= now or now - since > timedelta(minutes=5):
+        if not since <= run.ended_at <= now:
             return None
     except (ValueError, TypeError):
         return None

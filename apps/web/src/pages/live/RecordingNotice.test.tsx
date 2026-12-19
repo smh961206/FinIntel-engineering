@@ -55,20 +55,22 @@ it("博主、直播和任务状态标签共用尺寸、圆点和语义色，保�
 it("直播中未录制可悬停查看原因和次数，恢复后不再提示旧原因", async () => {
   const user = userEvent.setup();
   const { rerender } = render(<RecordingNotice session={sample} detail />);
-  expect(screen.getByRole("alert")).toHaveTextContent("直播中但未录制，媒体连接中断，自动重连 2/3");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "直播中但未录制，媒体连接中断，自动重连 2 次",
+  );
   expect(screen.queryByRole("tooltip")).toBeNull();
   const trigger = screen.getByRole("button", { name: /已停止/ });
   await user.hover(trigger);
   expect(screen.getByRole("tooltip")).toHaveTextContent(
-    /直播中但未录制.*媒体连接中断.*自动重连 2\/3/,
+    /直播中但未录制.*媒体连接中断.*自动重连 2 次/,
   );
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("tooltip")).toBeNull();
   await user.click(trigger);
   rerender(<RecordingNotice session={{ ...sample, recording_state: "RECORDING" }} detail />);
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent("自动重连 2/3");
-  expect(screen.getByRole("tooltip")).toHaveTextContent("自动重连 2/3");
+  expect(screen.getByRole("status")).toHaveTextContent("自动重连 2 次");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("自动重连 2 次");
   expect(screen.queryByText(/媒体连接中断/)).toBeNull();
   await user.unhover(trigger);
   expect(screen.queryByRole("tooltip")).toBeNull();
@@ -82,7 +84,7 @@ it("手动停录只说明本场影响，聚焦可读，失焦关闭", async () =
   const trigger = screen.getByRole("button", { name: "手动停录" });
   expect(trigger).toHaveFocus();
   expect(trigger).toHaveAccessibleDescription(/已手动停止本场录制.*监控设置不变/);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(/自动重连 2\/3/);
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/自动重连 2 次/);
   await user.tab();
   expect(screen.queryByRole("tooltip")).toBeNull();
 });

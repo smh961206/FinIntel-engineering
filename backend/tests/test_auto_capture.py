@@ -415,7 +415,7 @@ def test_same_platform_parallel() -> None:
     asyncio.run(run())
 
 
-def test_retry_is_bound_to_original_window_and_authorization() -> None:
+def test_retry_is_bound_to_original_authorization_without_elapsed_cutoff() -> None:
     from datetime import UTC, datetime, timedelta
 
     from finintel.db.models import RecordingRun
@@ -444,7 +444,12 @@ def test_retry_is_bound_to_original_window_and_authorization() -> None:
     assert retry.attempt == 2
     assert retry.since == start
     assert automatic_retry(run, "two", now) is None
-    assert automatic_retry(run, "one", now + timedelta(microseconds=1)) is None
+    later = automatic_retry(run, "one", now + timedelta(hours=2))
+    assert later
+    assert later.attempt == 2
+    assert later.since == start
+    run.process_info["reconnect_attempt"] = 3
+    assert automatic_retry(run, "one", now + timedelta(hours=2)).attempt == 4
     original = dict(run.process_info)
     for change in (
         {"manual_stop": True},
@@ -452,7 +457,7 @@ def test_retry_is_bound_to_original_window_and_authorization() -> None:
         {"media_failure": "REDIRECT_REJECTED"},
         {"stop_reason": "STORAGE"},
         {"pid": 1},
-        {"reconnect_attempt": 3},
+        {"reconnect_attempt": -1},
         {"retry_since": "invalid"},
     ):
         run.process_info = {**original, **change}
@@ -666,17 +671,19 @@ def test_bili_reconnect_counts_consecutive_faults_only() -> None:
             "gaps": [{"end_ms": 900_000}],
         },
     )
-    assert automatic_retry(run, "fixture", now) is None
+    first = automatic_retry(run, "fixture", now)
+    assert first
+    assert first.attempt == 4
     run.process_info["retry_policy"] = "bili_incident_v1"
     retry = automatic_retry(run, "fixture", now)
     assert retry
     assert retry.attempt == 1
     assert retry.anchor == run.id
     run.process_info["gaps"].append({"end_ms": 900_001})
-    assert automatic_retry(run, "fixture", now) is None
+    assert automatic_retry(run, "fixture", now).attempt == 4
     run.process_info["gaps"] = []
     run.process_info["last_end_ms"] -= 1
-    assert automatic_retry(run, "fixture", now) is None
+    assert automatic_retry(run, "fixture", now).attempt == 4
     run.process_info["reconnect_attempt"] = 1
     retry = automatic_retry(run, "fixture", now)
     assert retry
@@ -754,7 +761,7 @@ def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
         assert retry.anchor is None
         assert retry.attempt == 1
         assert automatic_retry(run, "changed", now) is None
-        assert automatic_retry(run, "fixture", now + timedelta(seconds=301)) is None
+        assert automatic_retry(run, "fixture", now + timedelta(seconds=301))
     run.process_info = {**base, "douyin_enter_failure": "ENTER_NOT_LIVE"}
     for attempt, run_no in ((0, 1), (1, 2), (2, 3)):
         run.run_no = run_no
@@ -762,9 +769,11 @@ def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
         retry = automatic_retry(run, "fixture", now)
         assert retry
         assert retry.attempt == attempt + 1
-    run.run_no = 4
+    run.run_no = 8
     run.process_info["reconnect_attempt"] = 3
-    assert automatic_retry(run, "fixture", now) is None
+    retry = automatic_retry(run, "fixture", now)
+    assert retry
+    assert retry.attempt == 4
     for change in (
         {"douyin_enter_failure": None},
         {"douyin_enter_failure": "ENTER_INVALID"},
@@ -777,7 +786,7 @@ def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
         {"manual_stop": True},
         {"pid": 1},
         {"media_started": True},
-        {"reconnect_attempt": 3},
+        {"reconnect_attempt": -1},
         {"last_end_ms": 2000},
     ):
         run.process_info = {**base, **change}

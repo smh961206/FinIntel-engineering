@@ -45,7 +45,7 @@ export function RecordingNotice({
     warn ||
     (!manual && ["FAILED", "INTERRUPTED", "PERMISSION_REVIEW", "RECONNECT_WAIT"].includes(state));
   const message = manual ? "已手动停止本场录制" : reason ? reasons[reason] : "";
-  const count = attempt > 0 ? `自动重连 ${attempt}/3` : "";
+  const count = attempt > 0 ? `自动重连 ${attempt} 次` : "";
   const heading = warn ? "直播中但未录制" : message;
   const explanation = manual ? "本场不会自动重录，监控设置不变。" : warn && message;
   const Icon = attention ? CircleAlert : attempt && !manual ? RefreshCw : Info;
@@ -63,7 +63,7 @@ export function RecordingNotice({
     attempt > 0 &&
     !manual &&
     (running || state === "RECONNECT_WAIT") && (
-      <span className="hidden @[42rem]:inline tabular-nums">{attempt}/3</span>
+      <span className="hidden @[42rem]:inline tabular-nums">{attempt}次</span>
     );
   const combinedBadge = badge ? (
     <StatusBadge tone={attention ? "warning" : badge.sessionTone} recording={state === "RECORDING"}>

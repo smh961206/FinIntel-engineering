@@ -557,11 +557,11 @@ async def verify(
                                 )
                             ).all()
                             expected = {
-                                "enter_limit": 4,
+                                "enter_limit": 6,
                                 "enter_rejected": 1,
                                 "enter_conflict": 1,
                                 "orphan_enter": 3,
-                                "limit": 4,
+                                "limit": 6,
                                 "orphan_network": 3,
                                 "redirect": 1,
                                 "denied": 1,

@@ -8034,7 +8034,6 @@ components:
         reconnect_attempt:
           type: integer
           minimum: 0
-          maximum: 3
           readOnly: true
           description: 当前录制链已发起的自动重连次数
         recording_estimate_ms:

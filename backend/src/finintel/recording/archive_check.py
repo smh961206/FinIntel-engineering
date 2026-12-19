@@ -12,7 +12,6 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 
 from finintel.app_runtime import RuntimeContext
-from finintel.auth.bili_media import MAX_RECONNECTS
 from finintel.auth.platform_credentials import Platform
 from finintel.config.models import Role
 from finintel.db.models import (
@@ -186,7 +185,6 @@ def check_reconnections(
                         if reviewed_sealed_auth
                         else (0 if stable_bili_run(prior) else previous) + 1 + len(skipped)
                     )
-                    or attempt > MAX_RECONNECTS
                     or prior.process_info.get("manual_stop")
                     or (
                         reason
@@ -209,10 +207,6 @@ def check_reconnections(
                             and prior.process_info.get("recoverable_failure")
                             in ("RecorderProcessFailed", "SpoolTimelineError")
                         )
-                    )
-                    or (
-                        not reviewed_auth
-                        and current.started_at - prior.ended_at > timedelta(minutes=5)
                     )
                 ):
                     raise ValueError("缺少新版自动续录证据")

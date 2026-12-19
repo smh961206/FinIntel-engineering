@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field
-from sqlalchemy import Select, Text, and_, case, cast, func, or_, select, true, tuple_
+from sqlalchemy import Integer, Select, Text, and_, case, cast, func, or_, select, true, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.binding import public_nickname
@@ -186,7 +186,7 @@ class SessionView(BaseModel):
         ]
         | None
     ) = None
-    reconnect_attempt: int = Field(default=0, ge=0, le=3)
+    reconnect_attempt: int = Field(default=0, ge=0)
     recording_estimate_ms: int | None = Field(default=None, ge=0)
     recording_elapsed_ms: int = Field(default=0, ge=0)
     recording_elapsed_estimate_ms: int | None = Field(default=None, ge=0)
@@ -399,7 +399,7 @@ def session_query(
                     latest.c.stop_reason,
                 ),
             ).label("recording_stop_reason"),
-            case((latest.c.attempt.in_(("1", "2", "3")), latest.c.attempt), else_="0").label(
+            func.greatest(func.coalesce(cast(latest.c.attempt, Integer), 0), 0).label(
                 "reconnect_attempt"
             ),
             latest.c.started_at.label("run_started"),
