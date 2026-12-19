@@ -4458,6 +4458,15 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    capture_start_handoff_119:
+      status: in_progress
+      scope: ADR-119，监控已核验抖音 reflow 响应在内存交接同场录制，录制侧仍执行当前租约与全部门禁；首份媒体前的瞬时网络/首包失败在同一运行快速复验，消除可避免的启动失败运行与状态闪退。
+      decision: docs/adr/ADR-119.md
+      evidence: [docs/adr/ADR-119.md, docs/development/M1-02/capture-start.md, backend/src/finintel/collection/rooms.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/recording/bili_trial.py]
+      incident: 真实新场 9703cc9d 于 22:31:52 发现，监控已经取得官方 reflow 媒体；录制重复请求 reflow 并回退，首轮 PRECHECK/NETWORK 无媒体结束，第二轮热重试后才持续录制，发现到首份媒体约 5 秒。
+      checks: 提交 c8aacc1；后端非集成全量 791 项、完整临时 PG17 129 项、自动录制矩阵 36 项通过；新增监控 reflow 内存交接与抖音同轮预检重试场景通过。Ruff、格式与四个变更源文件 mypy 通过。
+      next: 在无受保护对象时仅发布 Collector；下一场自然抖音直播核对发现到首份媒体延迟、是否仍有失败运行、状态是否平滑经过启动到录制。
+      rollback: 无数据库迁移或公开 API/Web 变更；空闲时恢复上一版 Collector 源码，原运行、媒体、缺口和审计不回写。
     capture_continuity_118:
       status: in_progress
       scope: ADR-118，真实直播 FLV 容错输入、固定 FFmpeg 诊断、同进程上游换线与时间戳续接、真实 B 帧展示前跳、无媒体瞬时 reflow 热重试及等待重试状态投影。
@@ -4468,8 +4477,8 @@ tasks:
       deployment: 发布目录 data/releases/capture118-2w5qaycp。API 以 retry116 快照为基线仅替换 live_read.py；Collector 以 hotretry117 快照为基线仅替换 bili_trial.py、flv_continuity.py、packet_edges.py、retry.py 和 supervisor.py。部署前及每次服务重建前门禁均为 protected_nonexempt=0、exempt=0、total=0。API 实例 02ebc7b761a3→28d5230e851a，Collector 3df9090c402d→0144d45ce2ae，均健康且重启次数为 0；其它五个常驻服务未重建，七个服务健康，容器内六文件摘要与提交一致。无迁移。
       review: 旧事故场次已 CLOSED/OFFLINE；发布后无活动运行或有效租约。申明辉抖音监控保持开启并处于 OFFLINE，下一次自然开播会直接进入新版本；未修改 B 站监控选择。
       real_validation: 2026-12-19 22:31:52 自动发现申明辉抖音新场 9703cc9d-0684-456c-b5dc-2b4c7b2d61be。首轮因瞬时直连 transport/business 回退后 PRECHECK/NETWORK 失败、无媒体；热重试于 22:31:56 创建第 2 轮并持续至 22:38:33，以 STREAM_ENDED 正常封存，实录 394750 毫秒、7 个 MKV、66 个 TS、登记断流缺口 0、未触发同进程换线、无 FFmpeg 错误。场次于 22:40:44 CLOSED/OFFLINE。只读归档验收退出 0，7 片摘要、时间轴和音视频完整解码通过；WebUI 下播显示已结束和 00:06:34，回放可播放并定位至 00:06:19，媒体 readyState=4。
-      review_live: 本场实时录制期间 WebUI 顶部持续正确显示直播中和录制中，时长与租约更新；约 3 分钟时播放器自行从直播尾部跳到开头并出现返回直播，手动点击后恢复直播尾部。该现象不影响采集文件，需随后修复并复验直播跟随稳定性。首次 reflow 瞬时回退仍带来约 5 秒发现到首份媒体的启动延迟。
-      next: 保留本项 in_progress，后续复验真实半截 FLV 同进程换线和播放器自动跟随不跳回；下一次自然直播继续检查直连瞬时失败是否缩短。
+      review_live: 本场实时录制期间 WebUI 顶部持续正确显示直播中和录制中，时长与租约更新。用户确认约 3 分钟处播放器回到开头是其主动操作，不是播放器缺陷。首次 reflow 瞬时回退仍带来约 5 秒发现到首份媒体的启动延迟，另由 capture_start_handoff_119 处理。
+      next: 保留本项 in_progress，后续真实验证半截 FLV 同进程换线；下一次自然直播继续检查直连瞬时失败是否缩短。
       rollback: 无数据库迁移、公开 API/DTO 或 Web 结构变更；空闲时恢复上一版 API/Collector 源码，保留已登记运行、原始媒体、缺口与审计。
     hot_retry_117:
       status: mock_only
