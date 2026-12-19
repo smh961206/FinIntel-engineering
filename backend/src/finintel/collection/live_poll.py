@@ -188,7 +188,12 @@ class LivePoll:
         lease: SessionLease | None = None
         try:
             await self.current(a)
-            lease = await self.sessions.acquire(self.platform)
+            lease = (
+                await self.sessions.acquire_direct(self.platform)
+                if self.platform == "douyin"
+                and getattr(self.sessions, "direct_enabled", False) is True
+                else await self.sessions.acquire(self.platform)
+            )
             result = await self.observe(a, lease)
             record = await self.sessions.store.active(self.platform)
             if not record or not self.sessions.current(lease, record):
@@ -318,7 +323,9 @@ class LivePoll:
                     select(PlatformCredential.id).where(
                         PlatformCredential.id == record.id,
                         PlatformCredential.platform == self.platform,
-                        PlatformCredential.state == "VALID",
+                        PlatformCredential.state.in_(
+                            ("VALID", "UNKNOWN") if lease.direct else ("VALID",)
+                        ),
                         PlatformCredential.revoked_at.is_(None),
                         PlatformCredential.checked_at == record.checked_at,
                     )
@@ -488,12 +495,19 @@ class LivePoll:
             )
 
             def recovered(a: Account, c: MonitorCursor) -> bool:
-                return bool(
+                verified = bool(
                     checked is not None
                     and c.cursor_data.get("revision") == a.room_binding_revision
                     and c.cursor_data.get("diagnostic")
                     in ("SESSION_UNKNOWN", "SESSION_VERIFY", "AUTH_BLOCKED")
                 )
+                direct_retry = bool(
+                    self.platform == "douyin"
+                    and getattr(self.sessions, "direct_enabled", False) is True
+                    and c.cursor_data.get("revision") == a.room_binding_revision
+                    and c.cursor_data.get("diagnostic") == "SESSION_UNKNOWN"
+                )
+                return verified or direct_retry
 
             if self.platform == "douyin" and any(
                 c

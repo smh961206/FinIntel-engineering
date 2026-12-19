@@ -17,6 +17,7 @@ from finintel.app_runtime import RuntimeContext
 from finintel.auth.avatars import Avatars
 from finintel.auth.challenge_images import image_candidate
 from finintel.auth.channel import CollectorAuth
+from finintel.auth.douyin_direct import DirectFallback, DouyinDirect
 from finintel.auth.douyin_scan import DouyinScan
 from finintel.auth.douyin_session import DouyinSession
 from finintel.auth.egress import (
@@ -50,6 +51,8 @@ from finintel.auth.verification_followup import (
 from finintel.collection.accounts import AccountStore, ProfileIdentity
 from finintel.collection.binding import public_profile
 from finintel.collection.rooms import decimal_id
+from finintel.collection.rooms import douyin_reflow as parse_douyin_reflow
+from finintel.collection.rooms import douyin_status as parse_douyin_status
 
 BILI = "https://api.bilibili.com"
 DY = "https://www.douyin.com"
@@ -292,6 +295,7 @@ class BrowserAdapter:
         resolve: Resolver | None,
         intercept: Intercept,
         offline_manual: ManualSource | None = None,
+        douyin_direct: DouyinDirect | None = None,
     ):
         if isinstance(intercept, Path) != (resolve is None):
             raise ValueError("出口和合成解析器不得混用")
@@ -304,6 +308,19 @@ class BrowserAdapter:
         )
         self.intercept = intercept
         self.resolve = resolve
+        self.douyin_direct = douyin_direct
+        self._direct_success: set[str] = set()
+
+    def _direct_outcome(self, kind: str, reason: str | None = None) -> None:
+        logger = logging.getLogger(__name__)
+        if reason is None:
+            if kind not in self._direct_success:
+                self._direct_success.add(kind)
+                logger.info("douyin_transport kind=%s source=direct outcome=ok", kind)
+            return
+        logger.warning(
+            "douyin_transport kind=%s source=direct outcome=fallback reason=%s", kind, reason
+        )
 
     @asynccontextmanager
     async def context(
@@ -749,11 +766,39 @@ class BrowserAdapter:
 
         if not decimal_id(room):
             raise ValueError("无效抖音直播间")
+        if self.douyin_direct is not None:
+            try:
+                data = await self.douyin_direct.enter(room, state)
+            except DirectFallback as exc:
+                self._direct_outcome("enter", exc.reason)
+            else:
+                raw = obj(data.get("data")).get("data")
+                valid = (
+                    isinstance(raw, list)
+                    and len(raw) == 1
+                    and isinstance(raw[0], dict)
+                    and type(raw[0].get("status")) is int
+                )
+                # 仅用字段形状判断是否允许交给严格解析器；主播、场次和访问限制仍由录制门禁核验。
+                if valid:
+                    self._direct_outcome("enter")
+                    return data
+                self._direct_outcome("enter", "schema")
         return await self.douyin.read(state, "https://live.douyin.com/" + room, ENTER)
 
     async def douyin_status(self, uid: str, state: bytes) -> Document:
         if not decimal_id(uid):
             raise ValueError("无效 UID")
+        if self.douyin_direct is not None:
+            try:
+                data = await self.douyin_direct.status(uid, state)
+            except DirectFallback as exc:
+                self._direct_outcome("status", exc.reason)
+            else:
+                if parse_douyin_status(data, uid).error is None:
+                    self._direct_outcome("status")
+                    return data
+                self._direct_outcome("status", "schema")
         return await self._get(
             "douyin",
             state,
@@ -764,6 +809,16 @@ class BrowserAdapter:
     async def douyin_reflow(self, room_id: str, sec_uid: str, state: bytes) -> Document:
         if not decimal_id(room_id) or not re.fullmatch("[A-Za-z0-9_-]+", sec_uid):
             raise ValueError("无效房间")
+        if self.douyin_direct is not None:
+            try:
+                data = await self.douyin_direct.reflow(room_id, sec_uid, state)
+            except DirectFallback as exc:
+                self._direct_outcome("reflow", exc.reason)
+            else:
+                if parse_douyin_reflow(data, sec_uid, room_id).error is None:
+                    self._direct_outcome("reflow")
+                    return data
+                self._direct_outcome("reflow", "schema")
         return await self._get(
             "douyin",
             state,
@@ -772,8 +827,10 @@ class BrowserAdapter:
         )
 
 
-async def browser_collector(runtime: RuntimeContext, adapter: BrowserAdapter) -> CollectorAuth:
-    sessions = await runtime.platform_sessions(adapter)
+async def browser_collector(
+    runtime: RuntimeContext, adapter: BrowserAdapter, *, douyin_direct: bool = False
+) -> CollectorAuth:
+    sessions = await runtime.platform_sessions(adapter, douyin_direct=douyin_direct)
     adapter.douyin.require_lease = True
     return CollectorAuth(
         runtime.database,

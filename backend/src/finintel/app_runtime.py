@@ -158,11 +158,13 @@ class RuntimeContext:
             self.credential_database, self.platform_cipher, installation_id
         )
 
-    async def platform_sessions(self, adapter: IdentityAdapter) -> PlatformSessions:
+    async def platform_sessions(
+        self, adapter: IdentityAdapter, *, douyin_direct: bool = False
+    ) -> PlatformSessions:
         if self.credential_database is None:
             raise RuntimeError("当前角色无平台凭证通道")
         store = self.platform_credentials(await installation_id(self.database))
-        return PlatformSessions(store, adapter)
+        return PlatformSessions(store, adapter, douyin_direct=douyin_direct)
 
     async def close(self) -> None:
         if self.credential_database is not None:

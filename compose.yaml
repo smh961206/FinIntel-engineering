@@ -183,6 +183,7 @@ services:
       <<: *app-env
       FININTEL_COLLECTOR_DB_PASSWORD_FILE: /run/secrets/db_collector
       FININTEL_PLATFORM_KEY_FILE: /run/secrets/platform_key
+      FININTEL_DOUYIN_TRANSPORT: ${FININTEL_DOUYIN_TRANSPORT:-direct}
     shm_size: 512m
     volumes:
       - auth_socket:/run/finintel-auth

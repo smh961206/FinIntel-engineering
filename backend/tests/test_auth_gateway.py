@@ -3,12 +3,21 @@
 import asyncio
 import json
 from unittest.mock import AsyncMock, Mock, patch
+from urllib.parse import urlencode
 
 import h11
 import pytest
 
 from finintel.auth.challenge_images import ImagePermissions, digest
-from finintel.auth.gateway import Request, fetch, permitted, request_bytes
+from finintel.auth.gateway import (
+    DIRECT_CHALLENGE_HEADER,
+    DIRECT_STATUS_HEADER,
+    Request,
+    direct_permitted,
+    fetch,
+    permitted,
+    request_bytes,
+)
 from finintel.auth.verification_followup import (
     CSRF_HEADER,
     FORM,
@@ -464,3 +473,141 @@ def test_douyin_nested_avatar_is_anonymous_and_path_limited() -> None:
     ):
         with pytest.raises(ValueError, match=r"^$"):
             request_bytes(Request(platform="douyin", url=bad), h11.Connection(h11.CLIENT))
+
+
+DIRECT_SIGNATURE = "S" * 80
+
+
+def direct_enter_url() -> str:
+    query = urlencode(
+        [
+            ("aid", "6383"),
+            ("app_name", "douyin_web"),
+            ("live_id", "1"),
+            ("device_platform", "web"),
+            ("language", "zh-CN"),
+            ("browser_language", "zh-CN"),
+            ("browser_platform", "Win32"),
+            ("browser_name", "Chrome"),
+            ("browser_version", "116.0.0.0"),
+            ("web_rid", "220"),
+            ("msToken", ""),
+        ]
+    )
+    return f"https://live.douyin.com/webcast/room/web/enter/?{query}&a_bogus={DIRECT_SIGNATURE}"
+
+
+def direct_request(url: str | None = None) -> Request:
+    return Request(
+        platform="douyin",
+        url=url or direct_enter_url(),
+        headers={
+            "accept": "application/json, text/plain, */*",
+            "accept-language": "zh-CN,zh;q=0.9",
+            "referer": "https://live.douyin.com/220",
+            "user-agent": "fixture-agent",
+            "cookie": "sessionid=fixture",
+        },
+        direct=True,
+    )
+
+
+def test_direct_path_is_separate_from_general_permissions() -> None:
+    url = direct_enter_url()
+    assert direct_permitted(url)
+    assert not permitted("douyin", url)
+    raw = request_bytes(direct_request(), h11.Connection(h11.CLIENT))
+    assert raw.startswith(b"GET /webcast/room/web/enter/?")
+    assert b"referer: https://live.douyin.com/220\r\n" in raw
+    assert b"cookie: sessionid=fixture\r\n" in raw
+
+    with pytest.raises(ValueError, match=r"^$"):
+        request_bytes(
+            Request(
+                platform="douyin",
+                url=url,
+                headers={"user-agent": "a", "referer": "https://live.douyin.com/220"},
+            ),
+            h11.Connection(h11.CLIENT),
+        )
+    for bad in (
+        url.replace("live.douyin.com", "live.douyin.com.example"),
+        url.replace("https://", "http://"),
+        url.replace("/enter/", "/enter/%2e/"),
+        url.replace("&a_bogus=", "&other=x&a_bogus="),
+        url + "&a_bogus=" + DIRECT_SIGNATURE,
+        url.replace("&a_bogus=" + DIRECT_SIGNATURE, ""),
+        url + "#fragment",
+        url.replace("https://live.douyin.com/", "https://user@live.douyin.com/"),
+    ):
+        assert not direct_permitted(bad)
+    base_headers = dict(direct_request().headers)
+    for headers in (
+        {**base_headers, "origin": "https://live.douyin.com"},
+        {**base_headers, "referer": "https://live.douyin.com/221"},
+        {key: value for key, value in base_headers.items() if key != "user-agent"},
+        {key: value for key, value in base_headers.items() if key != "referer"},
+    ):
+        with pytest.raises(ValueError, match=r"^$"):
+            request_bytes(
+                Request(platform="douyin", url=url, headers=headers, direct=True),
+                h11.Connection(h11.CLIENT),
+            )
+    hostile = direct_request().model_copy(
+        update={"headers": {**base_headers, "host": "evil.invalid"}}
+    )
+    assert b"evil.invalid" not in request_bytes(hostile, h11.Connection(h11.CLIENT))
+    for change in (
+        {"platform": "bilibili"},
+        {"scope": "a" * 32},
+        {"submission": "e30="},
+    ):
+        with pytest.raises(ValueError, match=r"^$"):
+            request_bytes(
+                direct_request().model_copy(update=change), h11.Connection(h11.CLIENT)
+            )
+
+
+def test_direct_fetch_keeps_only_safe_error_status_and_never_set_cookie() -> None:
+    reader = AsyncMock()
+    reader.read.side_effect = [
+        b"HTTP/1.1 429 Too Many Requests\r\n"
+        b"Content-Type: application/json; charset=utf-8\r\n"
+        b"Retry-After: 12\r\n"
+        b"Set-Cookie: private=secret\r\n"
+        b"X-Vc-Bdturing-Parameters: private-ticket\r\n"
+        b"Content-Length: 2\r\n\r\n{}",
+        b"",
+    ]
+    writer = Mock(spec=asyncio.StreamWriter)
+    writer.get_extra_info.return_value = ("1.1.1.1", 443)
+    with patch("asyncio.open_connection", return_value=(reader, writer)):
+        headers, body = asyncio.run(
+            fetch(direct_request(), AsyncMock(return_value=("1.1.1.1",)))
+        )
+    assert body == b"{}"
+    assert headers[DIRECT_STATUS_HEADER] == "429"
+    assert headers[DIRECT_CHALLENGE_HEADER] == "1"
+    assert headers["retry-after"] == "12"
+    assert headers["content-type"].startswith("application/json")
+    assert "set-cookie" not in headers
+    assert all("private" not in value for value in headers.values())
+
+
+def test_normal_gateway_still_rejects_non_success_without_status_disclosure() -> None:
+    reader = AsyncMock()
+    reader.read.side_effect = [
+        b"HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+        b"",
+    ]
+    writer = Mock(spec=asyncio.StreamWriter)
+    writer.get_extra_info.return_value = ("1.1.1.1", 443)
+    req = Request(
+        platform="douyin",
+        url="https://live.douyin.com/webcast/distribution/check_user_live_status/?user_ids=1",
+    )
+    with (
+        patch("asyncio.open_connection", return_value=(reader, writer)),
+        pytest.raises(OSError, match="平台未返回成功响应"),
+    ):
+        asyncio.run(fetch(req, AsyncMock(return_value=("1.1.1.1",))))

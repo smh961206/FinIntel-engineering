@@ -19,6 +19,7 @@ from finintel.app_runtime import (
 from finintel.auth.bili_media import direct_capture
 from finintel.auth.browser import BrowserAdapter, Intercept, ManualSource, browser_collector
 from finintel.auth.channel import SOCKET, CollectorAuth
+from finintel.auth.douyin_direct import DouyinDirect
 from finintel.auth.egress import Resolver
 from finintel.collection.bili_next import NextBili
 from finintel.collection.live_poll import LivePoll
@@ -65,10 +66,22 @@ async def authorization_service(
                 raise RuntimeError("授权浏览器已断开，停止平台核验服务")
 
             try:
+                transport = os.getenv("FININTEL_DOUYIN_TRANSPORT", "direct").strip().lower()
+                if transport not in {"direct", "browser"}:
+                    raise ValueError("FININTEL_DOUYIN_TRANSPORT 只能为 direct 或 browser")
+                douyin_direct = transport == "direct" and isinstance(intercept, Path)
                 adapter = BrowserAdapter(
-                    browser, resolve=resolve, intercept=intercept, offline_manual=offline_manual
+                    browser,
+                    resolve=resolve,
+                    intercept=intercept,
+                    offline_manual=offline_manual,
+                    douyin_direct=DouyinDirect(intercept)
+                    if douyin_direct and isinstance(intercept, Path)
+                    else None,
                 )
-                server = await browser_collector(runtime, adapter)
+                server = await browser_collector(
+                    runtime, adapter, douyin_direct=douyin_direct
+                )
                 async with asyncio.TaskGroup() as group:
                     watcher = group.create_task(watch_browser())
                     try:

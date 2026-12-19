@@ -914,6 +914,108 @@ def test_account_binding() -> None:
 
 
 @pytest.mark.usefixtures("collector_env")
+def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> None:
+    class DirectProfiles(Profiles):
+        owner = "sec-direct-fixture"
+
+        async def profile_identity(
+            self, platform: Platform, external_uid: str, state: bytes
+        ) -> ProfileIdentity:
+            assert platform == "douyin"
+            assert external_uid == "sec-direct-fixture"
+            return ProfileIdentity("701", {"nickname": "直连样本", "unique_id": "direct"})
+
+    class CountingAdapter(FixtureAdapter):
+        async def verify(self, platform: Platform, storage_state: bytes) -> Verdict:
+            self.checks += 1
+            return await super().verify(platform, storage_state)
+
+    async def exercise() -> None:
+        from sqlalchemy import select
+
+        from finintel.collection.live_poll import LivePoll
+        from finintel.db.models import LiveSession, MonitorCursor
+        from finintel.live_read import monitor_page
+
+        context = await RuntimeContext.build(Role.COLLECTOR)
+        try:
+            adapter = CountingAdapter()
+            sessions = await context.platform_sessions(adapter, douyin_direct=True)
+            profiles = DirectProfiles()
+            profiles.live = False
+            accounts = AccountStore(context.database, sessions, profiles)
+            old = await sessions.store.active("douyin")
+            assert await sessions.store.save_verified(
+                "douyin", b"direct-fixture", expected=old
+            )
+            creator = await accounts.create("直连监控样本")
+            account_id = await accounts.attach(
+                creator,
+                "douyin",
+                "https://www.douyin.com/user/sec-direct-fixture",
+                live=True,
+                publications=False,
+            )
+            record = await sessions.store.active("douyin")
+            assert record
+            assert await sessions.store.record_check(record, "UNKNOWN")
+            async with context.database.session() as db:
+                account = await db.get(PlatformAccount, account_id)
+                assert account
+            checks = adapter.checks
+            profiles.live = True
+            poll = LivePoll(context.database, sessions, profiles, "douyin")
+            await poll.poll(account)
+            assert adapter.checks == checks
+            async with context.database.session() as db:
+                item = next(
+                    row
+                    for row in (await monitor_page(db)).items
+                    if row.account_id == account_id
+                )
+                cursor = await db.scalar(
+                    select(MonitorCursor).where(MonitorCursor.account_id == account_id)
+                )
+                assert item.state == "UNKNOWN"
+                assert item.reason == "AUTH_CHECKING"
+                assert cursor
+                assert cursor.state == "LIVE"
+                current = await sessions.store.active("douyin")
+                assert current
+                assert current.state == "UNKNOWN"
+                live = (
+                    await db.scalars(
+                        select(LiveSession).where(LiveSession.account_id == account_id)
+                    )
+                ).one()
+                assert live.external_session_key == "111"
+                assert live.room_id == "222"
+                assert live.platform_state == "LIVE"
+                account = await db.get(PlatformAccount, account_id)
+                assert account
+            profiles.live = False
+            await poll.poll(account)
+            assert adapter.checks == checks
+            async with context.database.session() as db:
+                item = next(
+                    row
+                    for row in (await monitor_page(db)).items
+                    if row.account_id == account_id
+                )
+                cursor = await db.scalar(
+                    select(MonitorCursor).where(MonitorCursor.account_id == account_id)
+                )
+                assert item.state == "UNKNOWN"
+                assert item.reason == "AUTH_CHECKING"
+                assert cursor
+                assert cursor.state == "OFFLINE"
+        finally:
+            await context.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.usefixtures("collector_env")
 def test_bili_direct_and_manual_lookup() -> None:
     class Rooms(Profiles):
         spaces = 0

@@ -8,7 +8,7 @@ import os
 import socket
 from contextlib import AsyncExitStack
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID
 
 import h11
@@ -57,6 +57,32 @@ READS = {
     "live.douyin.com": {"/webcast/distribution/check_user_live_status/"},
     "webcast.amemv.com": {"/webcast/room/reflow/info/"},
 }
+DIRECT_READS = {
+    ("live.douyin.com", "/webcast/distribution/check_user_live_status/"): frozenset(
+        {"user_ids", "aid", "distribution_scenes", "channel", "a_bogus"}
+    ),
+    ("live.douyin.com", "/webcast/room/web/enter/"): frozenset(
+        {
+            "aid",
+            "app_name",
+            "live_id",
+            "device_platform",
+            "language",
+            "browser_language",
+            "browser_platform",
+            "browser_name",
+            "browser_version",
+            "web_rid",
+            "msToken",
+            "a_bogus",
+        }
+    ),
+    ("webcast.amemv.com", "/webcast/room/reflow/info/"): frozenset(
+        {"room_id", "sec_user_id", "live_id", "type_id", "app_id", "a_bogus"}
+    ),
+}
+DIRECT_STATUS_HEADER = "x-finintel-status"
+DIRECT_CHALLENGE_HEADER = "x-finintel-challenge"
 RESPONSE_HEADERS = frozenset(
     {
         "content-type",
@@ -66,6 +92,7 @@ RESPONSE_HEADERS = frozenset(
         "x-content-type-options",
         "cross-origin-resource-policy",
         "referrer-policy",
+        "retry-after",
         "set-cookie",
     }
 )
@@ -78,6 +105,7 @@ class Request(BaseModel):
     scope: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$", repr=False)
     url: str = Field(max_length=8192, repr=False)
     headers: dict[str, str] = Field(default_factory=dict, repr=False)
+    direct: bool = Field(default=False, strict=True, repr=False)
 
 
 def permitted(platform: Platform, url: str) -> bool:
@@ -99,12 +127,71 @@ def permitted(platform: Platform, url: str) -> bool:
     return False
 
 
+def direct_permitted(url: str) -> bool:
+    """抖音受控直连只允许固定官方只读路径、固定参数集合和唯一签名。"""
+    if not allowed("douyin", url):
+        return False
+    parsed = urlsplit(url)
+    expected = DIRECT_READS.get((parsed.netloc, parsed.path))
+    if (
+        expected is None
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+        or "%" in parsed.path
+        or "//" in parsed.path
+        or ".." in parsed.path
+        or not parsed.query
+    ):
+        return False
+    parts = parsed.query.split("&")
+    if len(parts) != len(expected):
+        return False
+    keys: list[str] = []
+    signature = ""
+    for part in parts:
+        key, separator, value = part.partition("=")
+        if not separator or not key or any(ord(c) <= 32 or ord(c) >= 127 for c in part):
+            return False
+        keys.append(key)
+        if key == "a_bogus":
+            signature = value
+        elif not value and not (
+            parsed.path == "/webcast/room/web/enter/" and key == "msToken"
+        ):
+            # 只有身份签名请求的 msToken 按上游约定允许为空。
+            return False
+    return (
+        len(set(keys)) == len(keys)
+        and set(keys) == expected
+        and 64 <= len(signature) <= 2048
+        and all(32 < ord(c) < 127 for c in signature)
+    )
+
+
+def direct_referer(url: str, value: str) -> bool:
+    parsed = urlsplit(url)
+    if parsed.netloc == "live.douyin.com" and parsed.path == "/webcast/room/web/enter/":
+        params = dict(parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=32))
+        web_rid = params.get("web_rid", "")
+        return bool(web_rid) and value == "https://live.douyin.com/" + web_rid
+    return value == "https://live.douyin.com/"
+
+
 async def resolve(host: str) -> tuple[str, ...]:
     results = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     return tuple(dict.fromkeys(str(item[4][0]) for item in results))
 
 
 def request_bytes(req: Request, connection: h11.Connection, *, image: bool = False) -> bytes:
+    direct = req.direct
+    if direct and (
+        req.platform != "douyin"
+        or req.submission is not None
+        or req.scope is not None
+        or not direct_permitted(req.url)
+    ):
+        raise ValueError
     avatar = avatar_url(req.platform, req.url)
     submit = challenge_submit(req.platform, req.url)
     extra = followup(req.platform, req.url)
@@ -118,7 +205,13 @@ def request_bytes(req: Request, connection: h11.Connection, *, image: bool = Fal
     default_origin = ORIGIN if extra in PAGE_SCRIPTS else ""
     if challenge and (not req.scope or req.headers.get("origin", default_origin) != ORIGIN):
         raise ValueError
-    if not image and not avatar and not challenge and not permitted(req.platform, req.url):
+    if (
+        not image
+        and not avatar
+        and not challenge
+        and not permitted(req.platform, req.url)
+        and not (direct and direct_permitted(req.url))
+    ):
         raise ValueError
     url = urlsplit(req.url)
     headers = {"host": url.netloc, "connection": "close", "accept-encoding": "identity"}
@@ -128,11 +221,21 @@ def request_bytes(req: Request, connection: h11.Connection, *, image: bool = Fal
         value = req.headers.get(key)
         if not value or (key == "cookie" and (challenge or url.netloc in ASSETS[req.platform])):
             continue
-        if key in {"origin", "referer"}:
+        if direct:
+            if key == "origin":
+                raise ValueError
+            if key == "referer":
+                if not direct_referer(req.url, value):
+                    raise ValueError
+            elif key not in {"accept", "user-agent", "accept-language", "cookie"}:
+                raise ValueError
+        elif key in {"origin", "referer"}:
             if not allowed(req.platform, value):
                 continue
             value = "https://" + urlsplit(value).netloc + ("/" if key == "referer" else "")
         headers[key] = value
+    if direct and ("referer" not in headers or "user-agent" not in headers):
+        raise ValueError
     target = url.path + ("?" + url.query if url.query else "")
     payload = b""
     if req.submission:
@@ -260,6 +363,8 @@ async def fetch(
         raise ValueError
     headers: dict[str, str] = {}
     body = bytearray()
+    status_code = 0
+    challenged = False
     async with pinned_tls(req.platform, req.url, resolver, image=image) as (reader, writer):
         writer.write(raw)
         await writer.drain()
@@ -268,7 +373,8 @@ async def fetch(
             if event is h11.NEED_DATA:
                 conn.receive_data(await reader.read(65536))
             elif isinstance(event, h11.Response):
-                if event.status_code != 200:
+                status_code = event.status_code
+                if status_code != 200 and not req.direct:
                     if submit or extra:
                         logging.getLogger(__name__).warning(
                             "douyin_exchange rejected=http_%d", event.status_code
@@ -283,6 +389,11 @@ async def fetch(
                     if image and name not in {"content-type", "access-control-allow-origin"}:
                         continue
                     if avatar and name != "content-type":
+                        continue
+                    if req.direct and name == "set-cookie":
+                        continue
+                    if req.direct and name == "x-vc-bdturing-parameters":
+                        challenged = True
                         continue
                     if name not in RESPONSE_HEADERS:
                         continue
@@ -351,6 +462,10 @@ async def fetch(
                     images.finish_submission(req.scope, bytes(body))
                 if challenge_read(req.platform, req.url) and images and req.scope:
                     images.replace(req.scope, bytes(body))
+                if req.direct:
+                    headers[DIRECT_STATUS_HEADER] = str(status_code)
+                    if challenged:
+                        headers[DIRECT_CHALLENGE_HEADER] = "1"
                 return headers, bytes(body)
             else:
                 raise OSError("响应协议不符")

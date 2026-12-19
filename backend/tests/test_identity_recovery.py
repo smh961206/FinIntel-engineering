@@ -287,3 +287,123 @@ def test_recording_grace_covers_monitor_status_refresh(caplog: pytest.LogCapture
     assert not status_fresh(last_success, grace_until, grace_until)
     assert not status_fresh(now + timedelta(seconds=1), now, None)
     assert "在录授权暂缓" not in caplog.text
+
+
+def test_direct_lease_runs_while_identity_is_temporarily_unknown() -> None:
+    async def exercise() -> None:
+        current = 100.0
+        record = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "UNKNOWN", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(side_effect=lambda _: record)
+        store.decrypt.return_value = b"fixture-state"
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(side_effect=AssertionError("identity endpoint must not run"))
+        sessions = PlatformSessions(store, adapter, clock=lambda: current, douyin_direct=True)
+
+        lease = await sessions.acquire_direct()
+        assert lease.direct
+        assert not lease.grace
+        assert lease.deadline == 160.0
+        adapter.verify.assert_not_awaited()
+        assert sessions.current(lease, record)
+
+        called: list[bytes] = []
+
+        async def operation(state: bytes) -> str:
+            called.append(state)
+            return "direct-result"
+
+        assert await sessions.request("douyin", lease, operation) == "direct-result"
+        assert called == [b"fixture-state"]
+
+        # 到期只续签传输租约，身份端点继续不参与；后台普通 acquire 的失败也不撤销它。
+        current = 161.0
+        renewed = await sessions.maintain_recording("douyin", lease)
+        assert renewed.direct
+        assert renewed.deadline == 221.0
+        adapter.verify = AsyncMock(side_effect=PollTemporary("NO_RESPONSE"))
+        store.record_check = AsyncMock(return_value=True)
+        with pytest.raises(SessionBlocked, match="UNKNOWN"):
+            await sessions.acquire("douyin")
+        assert sessions.current(renewed, record)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("state", ["EXPIRED", "REVOKED"])
+def test_direct_lease_stops_on_definitive_credential_state(state: str) -> None:
+    async def exercise() -> None:
+        record = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "VALID", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(side_effect=lambda _: record)
+        store.decrypt.return_value = b"fixture-state"
+        adapter = Mock(spec=IdentityAdapter)
+        sessions = PlatformSessions(store, adapter, douyin_direct=True)
+        lease = await sessions.acquire_direct()
+        updated = replace(record, state=state)
+        store.active = AsyncMock(return_value=updated)
+        assert not sessions.current(lease, updated)
+        with pytest.raises(SessionBlocked, match=state):
+            await sessions.maintain_recording("douyin", lease)
+        with pytest.raises(SessionBlocked, match="STALE"):
+            await sessions.request("douyin", lease, AsyncMock())
+
+    asyncio.run(exercise())
+
+
+def test_direct_mode_skips_automatic_identity_refresh_for_valid_credentials() -> None:
+    async def exercise() -> None:
+        record = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "VALID", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(
+            side_effect=lambda platform: record if platform == "douyin" else None
+        )
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(return_value=Verdict.UNKNOWN)
+        sessions = PlatformSessions(store, adapter, douyin_direct=True)
+        await sessions.recheck_due("douyin")
+        adapter.verify.assert_not_awaited()
+
+        # 旧版遗留的临时 UNKNOWN 仍允许低频官方身份复核尝试恢复；直连监控不等待它。
+        unknown = replace(record, state="UNKNOWN")
+        store.active = AsyncMock(return_value=unknown)
+        store.record_check = AsyncMock(return_value=True)
+        sessions._retries.clear()
+        await sessions.recheck_due("douyin")
+        adapter.verify.assert_awaited_once()
+
+    asyncio.run(exercise())
+
+
+def test_slow_identity_page_never_holds_direct_transport_or_startup() -> None:
+    async def exercise() -> None:
+        record = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "VALID", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(
+            side_effect=lambda platform: record if platform == "douyin" else None
+        )
+        store.decrypt.return_value = b"fixture-state"
+        store.record_check = AsyncMock(return_value=True)
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_verify(*_: object) -> Verdict:
+            entered.set()
+            await release.wait()
+            return Verdict.UNKNOWN
+
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(side_effect=slow_verify)
+        sessions = PlatformSessions(store, adapter, douyin_direct=True)
+
+        await sessions.recheck_all()
+        adapter.verify.assert_not_awaited()
+        identity = asyncio.create_task(sessions.acquire("douyin", force=True))
+        await asyncio.wait_for(entered.wait(), timeout=1)
+        lease = await asyncio.wait_for(sessions.acquire_direct(), timeout=0.2)
+        assert lease.direct
+        release.set()
+        with pytest.raises(SessionBlocked):
+            await asyncio.wait_for(identity, timeout=1)
+
+    asyncio.run(exercise())

@@ -375,14 +375,16 @@ async def get_douyin_web_stream_data(
 - `url`：仅接受 `https://live.douyin.com/<数字 web_rid>`，不得接受任意网页或非 HTTPS 地址。
 - `proxy_addr`：可选运行参数，不得持久化明文到任务 payload、普通日志或错误响应。
 - `cookies`：必须由加密平台凭证/授权会话现场取得；为空返回 `AUTH_EXPIRED`，禁止固定值。
-- `ms_token`：可选显式覆盖；否则从 Cookie 的 `msToken` 或 Collector secret/配置读取。
+- `ms_token`：正式 Collector 只从当前授权 Cookie 的 `msToken` 读取；缺失时按官方 Web 参数为空，不读取固定值、secret 或环境变量伪造。
 - 返回值：规范化后的主播 `nickname/sec_uid`、公开 `web_rid`、会话级 `provider_room_id`、
   `status`、FLV/HLS 候选和观察时间。不得把包含 Cookie、签名 query 或完整媒体 URL 的
   `room_data` 原样写入普通业务记录。
 
-ADR-023 使用固定 `ihmily/DouyinLiveRecorder@add187f8...` 的 MIT `src/ab_sign.py`，记录
-commit、文件 SHA-256、许可证、NOTICE 和 golden fixture 后改写为纯 Python 本地模块。
-不加载外部 JavaScript、不执行 Shell、不引入固定 Cookie。
+ADR-102 已批准正式 Collector 使用固定 `smh961206/DouyinLiveRecorder@f731dd28...`
+（与 ADR-023 审计的 `add187f8...` 文件相同）的 MIT `src/ab_sign.py` 审计改写版，记录
+commit、文件 SHA-256、许可证、NOTICE 和 golden fixture。实现为纯 Python 本地模块，
+不加载外部 JavaScript、不执行 Shell、不引入固定 Cookie；只对状态、reflow、`web/enter`
+三条固定官方只读端点签名，并仍由私有单跳出口完成公网 DNS、TLS 和对端核对。
 
 请求头：
 
@@ -393,8 +395,9 @@ Cookie     = 加密 Storage State 解出的 ttwid、msToken 等必要 Cookie
 ```
 
 禁止把示例 Cookie 或账号 Cookie 写入源码、固定 fixture、Git、SSE、普通日志或模型输入。
-Cookie 在内存中由加密 Storage State 解出，只用于本次 adapter 调用。Cookie 缺失或失效
-返回 `AUTH_EXPIRED`，不得退回空字符串冒充可用会话，也不得为此启动 Chromium 补抓请求。
+Cookie 在内存中由加密 Storage State 筛选同一授权下的抖音条目，只用于本次 adapter 调用。
+Cookie 缺失或结构异常时不得以空字符串冒充可用会话。直连遇到拒绝或结构不符时，可在同一
+授权传输租约内回退现有官方只读页面；不访问 `profile/self`，明确失效仍按原规则阻断。
 
 响应解析顺序：
 

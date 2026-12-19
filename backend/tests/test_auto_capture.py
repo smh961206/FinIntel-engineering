@@ -816,6 +816,40 @@ def test_poll_temporary_failure_keeps_unknown_and_passes_fixed_diagnostic() -> N
     asyncio.run(check())
 
 
+def test_douyin_poll_uses_direct_transport_lease_without_identity_acquire() -> None:
+    from unittest.mock import patch
+
+    from finintel.auth.platform_sessions import SessionLease
+    from finintel.collection.rooms import Observation
+
+    async def check() -> None:
+        sessions = Mock()
+        sessions.direct_enabled = True
+        lease = Mock(spec=SessionLease)
+        lease.direct = True
+        record = Mock()
+        sessions.acquire = AsyncMock()
+        sessions.acquire_direct = AsyncMock(return_value=lease)
+        sessions.store.active = AsyncMock(return_value=record)
+        sessions.current = Mock(return_value=True)
+        poller = LivePoll(Mock(), sessions, Mock(), "douyin")
+        account = Mock(spec=PlatformAccount)
+        account.id = uuid4()
+        with (
+            patch.object(poller, "current", AsyncMock()),
+            patch.object(
+                poller, "observe", AsyncMock(return_value=Observation("OFFLINE"))
+            ),
+            patch.object(poller, "save", AsyncMock(return_value=None)) as save,
+        ):
+            await poller.poll(account)
+        sessions.acquire_direct.assert_awaited_once_with("douyin")
+        sessions.acquire.assert_not_awaited()
+        assert save.await_args.kwargs["verified"] == (lease, record)
+
+    asyncio.run(check())
+
+
 @pytest.mark.parametrize(
     "diagnostic", ["NAV_TIMEOUT", "SERVER_ERROR", "NETWORK_INTERRUPTED", "NO_RESPONSE"]
 )

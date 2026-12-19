@@ -4321,6 +4321,14 @@ tasks:
       review: 线上脚本实际包含“授权复核中”和“平台正在复核身份”；本次发布时三个活动监控凭据均为 VALID，未等到线上自然临时 UNKNOWN，真实展示由下一场自然复核触发确认。后端参数化测试已确认 UNKNOWN 凭据下 ERROR/STALE/空原因投影为 AUTH_CHECKING，而 VALID 真实错误和显式异常分类保持不变。
       next: 专项已关闭；下一次自然身份复核未知时只读确认角标与恢复后的自动回退。
       rollback: 恢复旧 API 源码与 Web 构建，保留真实凭据状态、冷却与监控记录；无数据库或媒体变更。
+    douyin_direct_transport_102:
+      status: in_progress
+      scope: ADR-102，用受控 `a_bogus` 签名直连固定官方只读端点，并以独立短期传输租约解除抖音直播监控、重新取流和在录续租对 `profile/self` 的等待；固定分类失败回退同一授权官方页面。
+      evidence: [docs/adr/ADR-102.md, docs/development/M1-02/direct-transport.md, backend/src/finintel/auth/douyin_ab_sign.py, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/auth/gateway.py, backend/src/finintel/auth/platform_sessions.py, backend/tests/test_douyin_direct.py]
+      checks: 后端非集成 730 项通过；直连、网关、身份恢复与自动录制定向 160 项通过；一次性 PG17 集成 11 项通过，含凭证 UNKNOWN 时直连保存真实 LIVE/OFFLINE 游标且不调用身份复核。Ruff、194 文件 mypy 和 `git diff --check` 退出 0。真实平台签名接受与自然直播尚未验证。
+      deployment: 尚未部署；待确认无活动录制、有效租约和其他并行发布后更新 Collector 与 egress。
+      next: 部署后由用户自然开播，只读观察直连状态、自动建场、取流、断线续租、自然下播和归档核验；失败时先报告并保护在途媒体，不主动触发平台请求或风控。
+      rollback: 无数据库或公开 API 变更；业务空闲时将 `FININTEL_DOUYIN_TRANSPORT` 设为 `browser` 或恢复旧 Collector/egress 镜像，保留凭证、监控记录、运行和媒体。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。
