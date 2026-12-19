@@ -514,11 +514,33 @@ def _automatic_retry_pending(view: SessionView, row: Any) -> bool:
     return automatic_retry(run, identity, row["sampled"]) is not None
 
 
+def _recovered_tail(view: SessionView, row: Any) -> bool:
+    """只读把结束事件后成功恢复完整尾段的失败运行显示为已恢复。"""
+    info = row.get("run_info")
+    if (
+        view.recording_state != "INTERRUPTED"
+        or view.session_state != "CLOSED"
+        or not isinstance(info, dict)
+    ):
+        return False
+    recovery = info.get("video_tail_recovery")
+    return bool(
+        isinstance(recovery, dict)
+        and recovery.get("after_live_end") is True
+        and type(recovery.get("added")) is int
+        and recovery["added"] > 0
+        and recovery.get("end_ms") == info.get("recovered_video_end_ms")
+    )
+
+
 async def sessions(db: AsyncSession, query: Select[*tuple[Any, ...]]) -> list[SessionView]:
     result = []
     for row in (await db.execute(query)).mappings():
         view = SessionView.model_validate(row)
-        if _automatic_retry_pending(view, row):
+        if _recovered_tail(view, row):
+            view.recording_state = "RECOVERED"
+            view.recording_stop_reason = None
+        elif _automatic_retry_pending(view, row):
             view.recording_state = "RETRY_WAIT"
         if row.get("document_states"):
             view.ai_state = document_state(row["document_states"])

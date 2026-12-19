@@ -24,6 +24,7 @@ const recordingLabels: Record<string, string> = {
   RETRY_WAIT: "等待自动重试",
   STOPPING: "封存中",
   STOPPED: "已停止",
+  RECOVERED: "已恢复",
   FAILED: "录制失败",
   INTERRUPTED: "录制中断",
   PERMISSION_REVIEW: "需核查权限",

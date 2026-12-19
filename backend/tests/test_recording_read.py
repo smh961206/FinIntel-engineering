@@ -224,6 +224,33 @@ def test_retryable_interrupted_stopped_and_reflow_projection(
     assert data["recording_stop_reason"] == reason
 
 
+def test_recovered_tail_projection_hides_terminal_failure_but_keeps_raw_audit() -> None:
+    row = retryable_row()
+    row.update(
+        session_state="CLOSED",
+        ended_at=DETECTED,
+        recording_state="INTERRUPTED",
+        recording_stop_reason="FAILURE",
+        run_info={
+            **retryable_row()["run_info"],
+            "stop_reason": "FAILURE",
+            "recovered_video_end_ms": 199594,
+            "video_tail_recovery": {
+                "after_live_end": True,
+                "added": 1,
+                "end_ms": 199594,
+            },
+        },
+    )
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [row]
+    data = client.get("/live-sessions").json()["items"][0]
+    assert data["recording_state"] == "RECOVERED"
+    assert data["recording_stop_reason"] is None
+    assert row["recording_state"] == "INTERRUPTED"
+    assert row["recording_stop_reason"] == "FAILURE"
+
+
 @pytest.mark.parametrize(
     ("changes", "expected"),
     [

@@ -131,6 +131,22 @@ it("直播中的流结束先显示等待自动重试，不闪成终态已停止"
   );
 });
 
+it("结束事件后完成可信尾片恢复的场次显示已恢复，不误报失败", () => {
+  render(
+    <SessionStatusBadge
+      session={{
+        ...sample,
+        session_state: "CLOSED",
+        ended_at: "2026-12-19T15:19:36Z",
+        recording_state: "RECOVERED",
+        recording_stop_reason: null,
+      }}
+    />,
+  );
+  expect(screen.queryByText(/录制或封存失败/)).toBeNull();
+  expect(screen.getByText("已结束 · 已恢复")).toBeVisible();
+});
+
 it("手动停录只说明本场影响，聚焦可读，失焦关闭", async () => {
   const user = userEvent.setup();
   render(<RecordingNotice session={{ ...sample, recording_stop_reason: "MANUAL" }} detail />);
