@@ -4480,6 +4480,14 @@ tasks:
       gate: 发布前及媒体出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
       next: 已部署，由下一场自然抖音直播复核原 HOST_LABEL 目标能否通过 DNS/TLS 并进入媒体管道；真实通过前不关闭本项。
       rollback: 无数据库或公开 API 变更；业务空闲时恢复 direct107-jDf5wZ/{auth-egress,collector}-src 并仅重建对应服务，保留凭证、运行、缺口和媒体。
+    trusted_bilibili_host_labels_109:
+      status: in_progress
+      scope: ADR-109，与 ADR-108 对齐，取消常态 B 站受信官方候选和跳转的 DNS 标签格式限制；交给系统解析、TLS 证书和实际对端校验，首次试录及连接安全边界保持。
+      decision: docs/adr/ADR-109.md
+      evidence: [docs/adr/ADR-109.md, docs/development/M1-02/trusted-host.md, backend/src/finintel/auth/bili_media.py, backend/tests/test_bili_trial.py]
+      checks: test_auto_capture.py、test_bili_trial.py、test_bili_sources.py 定向 191 项通过；mypy 对 bili_media.py 通过；Ruff 与格式检查通过。新增回归验证受信 B 站标签进入 DNS 公网地址校验，同时保留 IP、非 443 端口与非公网解析拒绝。
+      next: 发布到 Collector 与媒体出口后，由下一场自然 B 站直播复核官方候选、302 跳转和实际录制；真实通过前不关闭本项。
+      rollback: 无数据库或公开 API 变更；业务空闲时恢复发布前 Collector 与媒体出口源码并仅重建对应服务，保留凭证、运行、缺口和媒体。
     unlimited_live_reconnect:
       status: mock_only
       scope: >-

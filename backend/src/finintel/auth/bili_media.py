@@ -109,17 +109,22 @@ def media_host(url: str, platform: Platform = "bilibili", *, trusted_cdn: bool =
     if len(url) > 8192 or not re.fullmatch(r"https://[!-~]+", url) or any(c in url for c in "#\\"):
         raise ValueError("媒体地址不符合要求")
     parts = urlsplit(url)
-    if platform == "douyin" and trusted_cdn:
+    if trusted_cdn:
         # 受信官方来源链已确定跳转来自平台响应；主机标签语法交给 DNS、证书和
         # 实际对端校验，不再用 RFC 主机名格式重复限制平台使用的 CDN 标签。
         if not parts.netloc or any(c in parts.netloc for c in "@[]:"):
-            raise DouyinHostRejected(_authority_reason(parts.netloc, platform, False))
+            reason = _authority_reason(parts.netloc, platform, False)
+            if platform == "douyin":
+                raise DouyinHostRejected(reason)
+            raise ValueError(reason)
         try:
             ip_address(parts.netloc.removesuffix("."))
         except ValueError:
             pass
         else:
-            raise DouyinHostRejected("IP_LITERAL")
+            if platform == "douyin":
+                raise DouyinHostRejected("IP_LITERAL")
+            raise ValueError("IP_LITERAL")
         if not _flv_path(parts.path, platform, trusted_cdn=True) or not parts.query:
             raise ValueError("仅允许官方 FLV")
         return parts.netloc
@@ -128,9 +133,6 @@ def media_host(url: str, platform: Platform = "bilibili", *, trusted_cdn: bool =
         if platform == "bilibili"
         else _DOUYIN_CDN
     )
-    # 仅常态录制的私有套接字接收平台 adapter 选出的非 DRM FLV，试录仍按旧约束。
-    if trusted_cdn:
-        pattern = r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}"
     if len(parts.netloc) > 253 or not re.fullmatch(pattern, parts.netloc):
         if platform == "douyin":
             raise DouyinHostRejected(_authority_reason(parts.netloc, platform, False))

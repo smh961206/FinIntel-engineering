@@ -43,17 +43,31 @@ def test_mixed_addresses() -> None:
 
 
 @pytest.mark.parametrize(
-    "host",
+    ("platform", "host"),
     [
-        "bad_host.douyincdn.com",
-        "-bad.douyincdn.com",
-        "bad-.douyincdn.com",
-        "a" * 64 + ".douyincdn.com",
-        "a..douyincdn.com",
-        "edge.123",
+        ("douyin", host)
+        for host in (
+            "bad_host.douyincdn.com",
+            "-bad.douyincdn.com",
+            "bad-.douyincdn.com",
+            "a" * 64 + ".douyincdn.com",
+            "a..douyincdn.com",
+            "edge.123",
+        )
+    ]
+    + [
+        ("bilibili", host)
+        for host in (
+            "bad_host.bilivideo.com",
+            "-bad.bilivideo.com",
+            "bad-.bilivideo.com",
+            "a" * 64 + ".bilivideo.com",
+            "a..bilivideo.com",
+            "edge.123",
+        )
     ],
 )
-def test_douyin_trusted_host_labels_reach_dns_public_guard(host: str) -> None:
+def test_trusted_host_labels_reach_dns_public_guard(platform: Platform, host: str) -> None:
     """去掉标签语法限制后，非公网解析结果仍在连接前拒绝。"""
     with patch("asyncio.open_connection") as connect, pytest.raises(OSError, match="非公网"):
         asyncio.run(
@@ -62,7 +76,7 @@ def test_douyin_trusted_host_labels_reach_dns_public_guard(host: str) -> None:
                 AsyncMock(return_value=("127.0.0.1",)),
                 AsyncMock(),
                 room="123",
-                platform="douyin",
+                platform=platform,
                 continuous=True,
                 trusted_cdn=True,
             )
@@ -82,37 +96,28 @@ def test_trusted_redirect_normalizes_root_dot_and_platform_host_rules() -> None:
         == "https://video.edge.example/live/a.flv?k=1"
     )
 
-    # 抖音官方来源链不再套用 RFC 主机名标签规则，交由 DNS 和 TLS 校验。
-    for location in (
-        b"https://bad_host.edge.example/live/a.flv?k=1",
-        b"https://-bad.edge.example/live/a.flv?k=1",
-        b"https://a..edge.example/live/a.flv?k=1",
-        b"https://edge.123/live/a.flv?k=1",
+    # 两个平台的受信来源链都交由 DNS、证书和对端校验，不再套用标签规则。
+    for platform, host in (
+        ("douyin", "pull-flv-f5.douyincdn.com"),
+        ("bilibili", "cdn.bilivideo.com"),
     ):
-        response = h11.Response(status_code=302, headers=[(b"location", location)])
-        assert _redirect(
-            response, "pull-flv-f5.douyincdn.com", "douyin", trusted_cdn=True
-        ) == location.decode().rstrip(".")
+        for location in (
+            b"https://bad_host.edge.example/live/a.flv?k=1",
+            b"https://-bad.edge.example/live/a.flv?k=1",
+            b"https://a..edge.example/live/a.flv?k=1",
+            b"https://edge.123/live/a.flv?k=1",
+        ):
+            response = h11.Response(status_code=302, headers=[(b"location", location)])
+            assert _redirect(
+                response, host, platform, trusted_cdn=True
+            ) == location.decode().rstrip(".")
 
-    # B 站和其他受信平台保持既有格式分类与拒绝行为。
-    cases = {
-        b"https://bad_host.edge.example/live/a.flv?k=1": "HOST_LABEL_CHARACTER",
-        b"https://-bad.edge.example/live/a.flv?k=1": "HOST_LABEL_HYPHEN_EDGE",
-        b"https://a..edge.example/live/a.flv?k=1": "HOST_LABEL_EMPTY",
-        b"https://edge.example:8443/live/a.flv?k=1": "PORT",
-        b"https://edge.123/live/a.flv?k=1": "HOST_LABEL_SUFFIX",
-    }
-    for location, reason in cases.items():
-        response = h11.Response(status_code=302, headers=[(b"location", location)])
-        with pytest.raises(RedirectRejected, match=f"^{reason}$"):
-            _redirect(response, "cdn.bilivideo.com", "bilibili", trusted_cdn=True)
-
-    port = h11.Response(
-        status_code=302,
-        headers=[(b"location", b"https://edge.example:8443/live/a.flv?k=1")],
-    )
-    with pytest.raises(RedirectRejected, match=r"^PORT$"):
-        _redirect(port, "pull-flv-f5.douyincdn.com", "douyin", trusted_cdn=True)
+        port = h11.Response(
+            status_code=302,
+            headers=[(b"location", b"https://edge.example:8443/live/a.flv?k=1")],
+        )
+        with pytest.raises(RedirectRejected, match=r"^PORT$"):
+            _redirect(port, host, platform, trusted_cdn=True)
 
 
 def test_encrypted_tag() -> None:
