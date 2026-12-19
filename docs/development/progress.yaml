@@ -4476,8 +4476,10 @@ tasks:
       decision: docs/adr/ADR-108.md
       evidence: [docs/adr/ADR-108.md, docs/development/M1-02/trusted-host.md, backend/src/finintel/auth/bili_media.py, backend/tests/test_auto_capture.py, backend/tests/test_bili_trial.py]
       checks: 后端非集成全量 744 项通过；定向 test_auto_capture.py 与 test_bili_trial.py 162 项通过；mypy src 195 个源文件通过；Ruff 与格式检查通过。新增回归覆盖下划线、首尾连字符、超长标签、空标签和非字母 TLD 进入 DNS 校验，同时非公网解析仍在连接前拒绝。
-      next: 发布到 Collector 与媒体出口后，由下一场自然抖音直播复核原 HOST_LABEL 目标能否通过 DNS/TLS 并进入媒体管道；真实通过前不关闭本项。
-      rollback: 无数据库或公开 API 变更；业务空闲时恢复发布前 Collector 与 auth-egress 源码快照并仅重建对应服务，保留凭证、运行、缺口和媒体。
+      deployment: 2026-12-19 19:34 发布 data/releases/direct108-8O2Eqa。以 direct107-jDf5wZ 为基线，Collector 与媒体出口分别只替换同一 bili_media.py；实例分别由 213df1106729 更新为 3e8fe25fffd2、由 152a7b45de25 更新为 a130fa83cc92。两个容器文件摘要一致，七个常驻服务健康，Collector 授权通道 ready；API、DB、Scheduler、Web、Worker 实例未变，无迁移。
+      gate: 发布前及媒体出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
+      next: 已部署，由下一场自然抖音直播复核原 HOST_LABEL 目标能否通过 DNS/TLS 并进入媒体管道；真实通过前不关闭本项。
+      rollback: 无数据库或公开 API 变更；业务空闲时恢复 direct107-jDf5wZ/{auth-egress,collector}-src 并仅重建对应服务，保留凭证、运行、缺口和媒体。
     unlimited_live_reconnect:
       status: mock_only
       scope: >-
