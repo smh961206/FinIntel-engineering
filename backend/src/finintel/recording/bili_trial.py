@@ -306,7 +306,12 @@ class BiliTrial:
                 await guard()
                 try:
                     url = douyin_flv(
-                        payload, a.external_uid, self.provider_room_id, room, attempt=self.restarts
+                        payload,
+                        a.external_uid,
+                        self.provider_room_id,
+                        room,
+                        attempt=self.restarts,
+                        automatic=self.auto_identity is not None,
                     )
                 except PreflightBlocked as exc:
                     # 解析器仅抛出固定分类。身份、权限和格式错误均不进入临时故障白名单。

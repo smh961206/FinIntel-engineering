@@ -83,7 +83,7 @@ _DOUYIN_CDN = (
 )
 
 
-def media_host(url: str, platform: Platform = "bilibili", *, trusted_bili: bool = False) -> str:
+def media_host(url: str, platform: Platform = "bilibili", *, trusted_cdn: bool = False) -> str:
     if len(url) > 8192 or not re.fullmatch(r"https://[!-~]+", url) or any(c in url for c in "#\\"):
         raise ValueError("媒体地址不符合要求")
     parts = urlsplit(url)
@@ -93,7 +93,7 @@ def media_host(url: str, platform: Platform = "bilibili", *, trusted_bili: bool 
         else _DOUYIN_CDN
     )
     # 仅常态录制的私有套接字接收平台 adapter 选出的非 DRM FLV，试录仍按旧约束。
-    if trusted_bili and platform == "bilibili":
+    if trusted_cdn:
         pattern = r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}"
     if len(parts.netloc) > 253 or not re.fullmatch(pattern, parts.netloc):
         if platform == "douyin":
@@ -112,15 +112,15 @@ async def relay(
     room: str,
     platform: Platform = "bilibili",
     continuous: bool = False,
-    trusted_bili: bool = False,
+    trusted_cdn: bool = False,
 ) -> None:
     if not decimal_id(room) or len(room) > 32:
         raise ValueError("标准房间号无效")
     seen: set[str] = set()
-    limit = 5 if trusted_bili and platform == "bilibili" else MAX_REDIRECTS
+    limit = 5 if trusted_cdn and platform == "bilibili" else MAX_REDIRECTS
     for hop in range(limit + 1):
         seen.add(url)
-        target = await _request(url, resolve, client, room, continuous, platform, trusted_bili)
+        target = await _request(url, resolve, client, room, continuous, platform, trusted_cdn)
         if target is None:
             return
         if target in seen or hop == limit:
@@ -136,7 +136,7 @@ class RedirectRejected(ValueError):
     """只传固定原因码，不保存原始响应。"""
 
 
-def _authority_reason(authority: str, platform: Platform, trusted_bili: bool) -> str:
+def _authority_reason(authority: str, platform: Platform, trusted_cdn: bool) -> str:
     """只记录错误类别，绝不输出重定向目标或查询。"""
     if not authority:
         return "EMPTY_HOST"
@@ -146,9 +146,9 @@ def _authority_reason(authority: str, platform: Platform, trusted_bili: bool) ->
         return "IP_LITERAL"
     if ":" in authority:
         return "PORT"
+    if trusted_cdn:
+        return "HOST_LABEL"
     if platform == "bilibili":
-        if trusted_bili:
-            return "HOST_LABEL"
         if not authority.endswith(".bilivideo.com"):
             return "OUTSIDE_DOMAIN"
         if authority.count(".") != 2:
@@ -165,7 +165,7 @@ def _redirect(
     platform: Platform = "bilibili",
     *,
     path: str = "/",
-    trusted_bili: bool = False,
+    trusted_cdn: bool = False,
 ) -> str:
     locations = [v for k, v in response.headers if k == b"location"]
     if len(locations) != 1:
@@ -192,7 +192,7 @@ def _redirect(
     except ValueError:
         raise RedirectRejected("AUTHORITY") from None
     authority = parts.netloc
-    if platform == "bilibili":
+    if platform == "bilibili" or trusted_cdn:
         authority = authority.lower().removesuffix(":443")
         target = f"https://{authority}{parts.path}?{parts.query}"
     if not parts.query:
@@ -202,9 +202,9 @@ def _redirect(
     if len(target) > 8192:
         raise RedirectRejected("LENGTH")
     try:
-        media_host(target, platform, trusted_bili=trusted_bili)
+        media_host(target, platform, trusted_cdn=trusted_cdn)
     except ValueError:
-        raise RedirectRejected(_authority_reason(authority, platform, trusted_bili)) from None
+        raise RedirectRejected(_authority_reason(authority, platform, trusted_cdn)) from None
     return target
 
 
@@ -215,9 +215,9 @@ async def _request(
     room: str,
     continuous: bool,
     platform: Platform,
-    trusted_bili: bool,
+    trusted_cdn: bool,
 ) -> str | None:
-    host = media_host(url, platform, trusted_bili=trusted_bili)
+    host = media_host(url, platform, trusted_cdn=trusted_cdn)
     origin = "https://live.bilibili.com" if platform == "bilibili" else "https://live.douyin.com"
     try:
         async with asyncio.timeout(6):
@@ -274,13 +274,13 @@ async def _request(
                 conn.receive_data(chunk)
             elif isinstance(event, h11.Response):
                 if event.status_code == 302 or (
-                    trusted_bili
+                    trusted_cdn
                     and platform == "bilibili"
                     and event.status_code in (301, 303, 307, 308)
                 ):
                     try:
                         return _redirect(
-                            event, host, platform, path=parts.path, trusted_bili=trusted_bili
+                            event, host, platform, path=parts.path, trusted_cdn=trusted_cdn
                         )
                     except RedirectRejected as exc:
                         logging.getLogger(__name__).warning(
@@ -289,16 +289,21 @@ async def _request(
                         client.write(MEDIA_REDIRECT_REJECTED)
                         await client.drain()
                         return None
-                if trusted_bili and event.status_code in (
-                    404,
-                    410,
-                    408,
-                    500,
-                    502,
-                    503,
-                    504,
-                    412,
-                    429,
+                if (
+                    trusted_cdn
+                    and platform == "bilibili"
+                    and event.status_code
+                    in (
+                        404,
+                        410,
+                        408,
+                        500,
+                        502,
+                        503,
+                        504,
+                        412,
+                        429,
+                    )
                 ):
                     if event.status_code in (412, 429):
                         client.write(MEDIA_LIMITED)
@@ -342,7 +347,7 @@ async def serve_media(
     if session is None and not continuous:
         raise ValueError("自动录制必须使用持续模式")
     attempts: dict[UUID, int] = {}
-    trusted_bili = session is None and platform == "bilibili"
+    trusted_cdn = session is None
     busy: set[UUID] = set()
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -354,8 +359,8 @@ async def serve_media(
                 key = UUID(scope)
                 if (session is not None and key != session) or key in busy:
                     return
-                media_host(url, platform, trusted_bili=trusted_bili)
-                if not trusted_bili:
+                media_host(url, platform, trusted_cdn=trusted_cdn)
+                if not trusted_cdn or platform == "douyin":
                     if attempts.get(key, 0) >= (1 + MAX_RECONNECTS if continuous else 1):
                         return
                     if session is None and len(attempts) >= 4096 and key not in attempts:
@@ -368,9 +373,17 @@ async def serve_media(
                 claimed = key
                 busy.add(key)
             if platform == "douyin":
-                await relay(url, resolve, writer, room=room, continuous=True, platform=platform)
-            elif trusted_bili:
-                await relay(url, resolve, writer, room=room, continuous=True, trusted_bili=True)
+                await relay(
+                    url,
+                    resolve,
+                    writer,
+                    room=room,
+                    continuous=True,
+                    platform=platform,
+                    trusted_cdn=trusted_cdn,
+                )
+            elif trusted_cdn:
+                await relay(url, resolve, writer, room=room, continuous=True, trusted_cdn=True)
             elif continuous:
                 await relay(url, resolve, writer, room=room, continuous=True)
             else:

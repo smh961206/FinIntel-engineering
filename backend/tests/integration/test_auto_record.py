@@ -117,6 +117,7 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
         "enter_rejected",
         "enter_conflict",
         "enter_review",
+        "douyin_redirect_review",
         "partial_header",
         "orphan_enter",
         "network",
@@ -199,7 +200,7 @@ async def verify(
                     writer.write(b"404\n")
                 elif fault == "backup" and relay.await_count == 2:
                     writer.write(b"503\n")
-                elif fault == "review" and relay.await_count == 1:
+                elif fault in ("review", "douyin_redirect_review") and relay.await_count == 1:
                     writer.write(b"302\n")
                 elif fault in ("redirect", "denied"):
                     writer.write(b"302\n" if fault == "redirect" else b"403\n")
@@ -302,6 +303,12 @@ async def verify(
                                 }
                             },
                         }
+                        if fault == "douyin_redirect_review":
+                            room["stream_url"] = {
+                                "flv_pull_url": {
+                                    "SD1": "https://a.edge.example/live/a.flv?fixture=1"
+                                }
+                            }
                         if fault in ("enter", "partial_header", "enter_conflict"):
                             if fault != "enter_conflict":
                                 del room["owner"]
@@ -447,7 +454,21 @@ async def verify(
                             in ("limit", "redirect", "denied", "enter_limit", "enter_rejected")
                             else (2 if fault in ("orphan_network", "orphan_enter") else 1)
                         ):
-                            if fault == "enter_review":
+                            if fault == "douyin_redirect_review":
+                                async with database.session() as db:
+                                    denied_id = await db.scalar(
+                                        select(RecordingRun.id).where(
+                                            RecordingRun.session_id == session_id
+                                        )
+                                    )
+                                await observe_again()
+                                assert relay.await_count == 1
+                                with patch.dict(
+                                    os.environ, {"AUTO_RECORD_REVIEW_DOUYIN_RUN": str(denied_id)}
+                                ):
+                                    await observe_again()
+                                    await recorder(account, lease, session_id)
+                            elif fault == "enter_review":
                                 async with database.session_factory.begin() as db:
                                     first = (
                                         await db.scalars(
@@ -574,6 +595,11 @@ async def verify(
                                 assert history[-1].fence > 4
                                 assert "retry_since" not in history[-1].process_info
                                 assert history[-1].process_info["start_ms"] >= 720_000
+                            if fault == "douyin_redirect_review":
+                                assert history[1].process_info["reviewed_redirect_run"] == str(
+                                    history[0].id
+                                )
+                                assert history[1].process_info["reconnect_attempt"] == 1
                             if fault == "enter_review":
                                 assert history[1].process_info["restart_failed_run"] == str(
                                     history[0].id

@@ -126,6 +126,39 @@ def automatic_retry(
     ):
         return None
     if reviewed_douyin is not None:
+        # ADR-091。人工复核仅授权最新未进流的跳转拒绝，不重置本场连接预算。
+        if (
+            reviewed_redirect is None
+            and reviewed_douyin == run.id
+            and run.state == "FAILED"
+            and run.ended_at <= now
+            and run.run_no == attempt + 1
+            and attempt < MAX_RECONNECTS
+            and info.get("retry_policy") == "douyin_enter_v1"
+            and info.get("stop_reason") == "PRECHECK"
+            and info.get("media_requested") is True
+            and info.get("media_source") == "DOUYIN"
+            and info.get("media_attempts") == 1
+            and info.get("media_failure") == "REDIRECT_REJECTED"
+            and info.get("media_failure_detail") == "REDIRECT_REJECTED"
+            and not any(
+                k in info
+                for k in (
+                    "pid",
+                    "media_started",
+                    "manifest",
+                    "continued_from",
+                    "pending_final_sha256",
+                    "audio_batches",
+                    "last_end_ms",
+                    "douyin_enter_failure",
+                    "reviewed_redirect_run",
+                )
+            )
+        ):
+            return AutoRetry(
+                run.id, None, attempt + 1, run.ended_at, run.ended_at, reviewed_douyin=run.id
+            )
         if (
             reviewed_redirect is not None
             or reviewed_douyin != run.id

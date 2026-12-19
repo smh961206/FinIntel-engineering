@@ -141,7 +141,7 @@ def test_egress_status(status: int, result: bytes, caplog: pytest.LogCaptureFixt
                 client,
                 room="123",
                 continuous=True,
-                trusted_bili=True,
+                trusted_cdn=True,
             )
         assert b"".join(c.args[0] for c in client.write.call_args_list) == result
         assert "private_fixture" not in caplog.text

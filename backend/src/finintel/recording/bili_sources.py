@@ -74,7 +74,7 @@ async def bili_routes(
         if url in seen:
             return False
         try:
-            media_host(url, trusted_bili=automatic)
+            media_host(url, trusted_cdn=automatic)
         except ValueError:
             return False
         expires = _expiry(url)

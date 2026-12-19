@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from finintel.auth.bili_media import media_host, relay
+from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import SessionBlocked
 from finintel.config.models import RuntimeConfig
 from finintel.recording.bili_trial import flv_chunks, stop_reason
@@ -291,16 +292,20 @@ def test_bili_auto_serial_connections() -> None:
     asyncio.run(check())
 
 
-@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize(
+    ("platform", "status"),
+    [("bilibili", code) for code in (301, 302, 303, 307, 308)] + [("douyin", 302)],
+)
 @pytest.mark.parametrize("private", [True, False])
-def test_bili_cdn_chain(status: int, private: bool) -> None:
+def test_platform_cdn_chain(platform: Platform, status: int, private: bool) -> None:
     """可信 API 和跳转都可换 CDN，每跳独立解析、固定公网连接，不转发上跳签名。"""
     from unittest.mock import Mock
 
     async def check() -> None:
+        folder = "live.1" if platform == "bilibili" else "live"
         first, second = asyncio.StreamReader(), asyncio.StreamReader()
         first.feed_data(
-            f"HTTP/1.1 {status} Found\r\nLocation: //a.edge.example/live.1/test.flv?new=1\r\n"
+            f"HTTP/1.1 {status} Found\r\nLocation: //a.edge.example/{folder}/test.flv?new=1\r\n"
             "Content-Length: 0\r\n\r\n".encode()
         )
         second.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nFLV")
@@ -321,7 +326,8 @@ def test_bili_cdn_chain(status: int, private: bool) -> None:
                 client,
                 room="123",
                 continuous=True,
-                trusted_bili=True,
+                platform=platform,
+                trusted_cdn=True,
             )
             if private:
                 with pytest.raises(OSError, match="非公网"):
@@ -335,7 +341,7 @@ def test_bili_cdn_chain(status: int, private: bool) -> None:
             assert connect.await_args.args == ("1.1.1.1", 443)
             assert connect.await_args.kwargs["server_hostname"] == "a.edge.example"
             sent = b"".join(c.args[0] for c in edge.write.call_args_list)
-            assert b"GET /live.1/test.flv?new=1 HTTP/1.1" in sent
+            assert f"GET /{folder}/test.flv?new=1 HTTP/1.1".encode() in sent
             assert all(k not in sent.lower() for k in (b"secret", b"cookie:", b"authorization:"))
             assert b"".join(c.args[0] for c in client.write.call_args_list) == b"200\nFLV"
 

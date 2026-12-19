@@ -422,7 +422,10 @@ class PgLeaseStore:
                 elif self.resume.reviewed_douyin:
                     if info.get("retry_policy") != "douyin_enter_v1":
                         raise LeaseConflict("抖音首录复核不能用于其他平台")
-                    info["restart_failed_run"] = str(last.id)
+                    if last.process_info.get("media_failure") == "REDIRECT_REJECTED":
+                        info["reviewed_redirect_run"] = str(last.id)
+                    else:
+                        info["restart_failed_run"] = str(last.id)
                 else:
                     info["retry_since"] = self.resume.since.isoformat()
                     if last.state == "FAILED":

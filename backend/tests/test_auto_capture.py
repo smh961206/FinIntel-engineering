@@ -624,3 +624,79 @@ def test_douyin_rejected_cdn_only_logs_classification(caplog: pytest.LogCaptureF
     with pytest.raises(PreflightBlocked, match=r"^FLV_UNAVAILABLE$"):
         douyin_flv(payload, "fixture", "789", "123")
     assert caplog.messages == ["抖音 FLV 主机拒绝 reason=HOST_LABEL,OUTSIDE_DOMAIN"]
+
+
+def test_douyin_automatic_requires_verified_room_and_https_dns() -> None:
+    url = "https://video.edge.example/live/a.flv?sig=fixture"
+    urls = {"SD1": url}
+    room = {"status": 2, "id_str": "789", "stream_url": {"flv_pull_url": urls}}
+    payload: dict[str, object] = {
+        "status_code": 0,
+        "data": {"user": {"sec_uid": "fixture"}, "data": [room]},
+    }
+    assert douyin_flv(payload, "fixture", "789", "123", automatic=True) == url
+    with pytest.raises(PreflightBlocked, match="FLV_UNAVAILABLE"):
+        douyin_flv(payload, "fixture", "789", "123")
+    with pytest.raises(PreflightBlocked, match="ENTER_ANCHOR_MISMATCH"):
+        douyin_flv(payload, "other", "789", "123", automatic=True)
+    for host in (
+        "localhost",
+        "127.0.0.1",
+        "[::1]",
+        "x@cdn.example",
+        "cdn.example:8443",
+        "a..example",
+    ):
+        urls["SD1"] = url.replace("video.edge.example", host)
+        with pytest.raises(PreflightBlocked, match="FLV_UNAVAILABLE"):
+            douyin_flv(payload, "fixture", "789", "123", automatic=True)
+        response = h11.Response(status_code=302, headers=[(b"location", urls["SD1"].encode())])
+        with pytest.raises(RedirectRejected):
+            _redirect(response, "video.edge.example", "douyin", trusted_cdn=True)
+
+
+def test_douyin_redirect_review_preserves_budget_and_rejects_stale_run() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from finintel.db.models import RecordingRun
+    from finintel.recording.retry import automatic_retry
+
+    now = datetime.now(UTC)
+    run = RecordingRun(id=uuid4(), run_no=2, state="FAILED", ended_at=now - timedelta(minutes=10))
+    base = {
+        "auto_identity": "fixture",
+        "continuous": True,
+        "synthetic": False,
+        "retry_policy": "douyin_enter_v1",
+        "stop_reason": "PRECHECK",
+        "reconnect_attempt": 1,
+        "media_requested": True,
+        "media_attempts": 1,
+        "media_source": "DOUYIN",
+        "media_failure": "REDIRECT_REJECTED",
+        "media_failure_detail": "REDIRECT_REJECTED",
+        "restart_failed_run": str(uuid4()),
+    }
+    run.process_info = base
+    assert automatic_retry(run, "fixture", now) is None
+    assert automatic_retry(run, "fixture", now, reviewed_douyin=uuid4()) is None
+    assert automatic_retry(run, "other", now, reviewed_douyin=run.id) is None
+    retry = automatic_retry(run, "fixture", now, reviewed_douyin=run.id)
+    assert retry
+    assert retry.attempt == 2
+    assert retry.reviewed_douyin == run.id
+    for change in (
+        {"manual_stop": True},
+        {"media_started": True},
+        {"media_attempts": 2},
+        {"media_failure": "PERMISSION_DENIED"},
+        {"pid": 1},
+        {"last_end_ms": 1},
+        {"reviewed_redirect_run": str(uuid4())},
+        {"retry_policy": "bili_incident_v1"},
+    ):
+        run.process_info = {**base, **change}
+        assert automatic_retry(run, "fixture", now, reviewed_douyin=run.id) is None
+    run.run_no = 4
+    run.process_info = {**base, "reconnect_attempt": 3}
+    assert automatic_retry(run, "fixture", now, reviewed_douyin=run.id) is None

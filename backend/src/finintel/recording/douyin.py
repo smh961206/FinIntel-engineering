@@ -118,6 +118,7 @@ def douyin_flv(
     web_rid: str,
     *,
     attempt: int = 0,
+    automatic: bool = False,
 ) -> str:
     data = payload.get("data")
     if not _success(payload, "status_code") or not isinstance(data, dict):
@@ -145,7 +146,7 @@ def douyin_flv(
         if url.startswith("http://"):
             url = "https://" + url[7:]
         try:
-            media_host(url, "douyin")
+            media_host(url, "douyin", trusted_cdn=automatic)
             params = parse_qsl(urlsplit(url).query, max_num_fields=128)
         except DouyinHostRejected as exc:
             rejected_hosts.add(str(exc))
