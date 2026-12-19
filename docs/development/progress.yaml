@@ -4458,6 +4458,15 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    capture_continuity_118:
+      status: in_progress
+      scope: ADR-118，真实直播 FLV 容错输入、固定 FFmpeg 诊断、同进程上游换线与时间戳续接、真实 B 帧展示前跳、无媒体瞬时 reflow 热重试及等待重试状态投影。
+      decision: docs/adr/ADR-118.md
+      evidence: [docs/adr/ADR-118.md, docs/development/M1-02/capture-continuity.md, backend/src/finintel/recording/flv_continuity.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/supervisor.py, backend/src/finintel/recording/retry.py, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/live_read.py]
+      incident: 真实场次 afe6834c-30a4-47e0-ab7e-3071ed012cfc 第 1～4 轮均取得媒体后异常结束，第 5 轮 PRECHECK/LEASE_STALE 后热重试停止；最终登记 184769 毫秒，存在 3 个断流缺口和首尾不可用区间。
+      checks: 提交 2a42063；后端非集成全量 790 项、完整临时 PG17 127 项、自动录制矩阵 34 项通过；真实 FFmpeg 与临时 PG17 验证首连接中途截断后同进程续接为同一 STOPPED 运行并保留前后媒体。Ruff、格式与六个变更源文件 mypy 通过。
+      next: 按 ADR-104 只读门禁在无受保护直播或录制时仅发布 API 与 Collector；下一场自然直播核对持续录制、真实换线缺口、自然封存及 WebUI/回放。
+      rollback: 无数据库迁移、公开 API/DTO 或 Web 结构变更；空闲时恢复上一版 API/Collector 源码，保留已登记运行、原始媒体、缺口与审计。
     hot_retry_117:
       status: mock_only
       scope: ADR-117，已发现直播的捕获任务在可恢复失败后保持存活，主动重新走正常 LIVE/租约/限流复核，按 1～30 秒上限指数退避立即续录，不再等普通 30 秒监控周期；已收到媒体完整保留，物理不可用期间不伪造连续。
