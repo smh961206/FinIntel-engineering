@@ -155,6 +155,9 @@ async def authorization_service(
                                             backup=adapter.play_backup
                                             if platform == "bilibili"
                                             else None,
+                                            reflow=adapter.douyin_reflow
+                                            if platform == "douyin"
+                                            else None,
                                             restart_failed_run=UUID(failed)
                                             if platform == "bilibili"
                                             and (

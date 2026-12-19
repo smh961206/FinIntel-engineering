@@ -119,6 +119,8 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
         "enter_review",
         "douyin_redirect_review",
         "partial_header",
+        "reflow_ready",
+        "reflow_fallback",
         "orphan_enter",
         "network",
         "not_found",
@@ -226,6 +228,7 @@ async def verify(
                 }
             )
             failed_id = uuid4() if restart else None
+            reflow = AsyncMock()
             recorder = AutoRecorder(
                 database,
                 sessions,
@@ -235,6 +238,7 @@ async def verify(
                 platform,
                 failed_id,
                 backup=backup if fault in ("cdn", "backup", "denied", "redirect") else None,
+                reflow=reflow if fault in ("reflow_ready", "reflow_fallback") else None,
             )
             async with await serve_media(
                 path, AsyncMock(), None, platform=platform, continuous=True
@@ -358,6 +362,62 @@ async def verify(
                                 "playurl_info": {"playurl": {"stream": [stream]}},
                             },
                         }
+                    if fault in ("reflow_ready", "reflow_fallback"):
+                        # 真实事故：状态监控与 reflow 已确认本场 LIVE 且有媒体，
+                        # web/enter 仍短暂返回 status=4。录制应直接使用 reflow 候选。
+                        reflow_payload: dict[str, object] = {
+                            "status_code": 0,
+                            "data": {
+                                "room": {
+                                    **room,
+                                    "owner": {
+                                        **room["owner"],
+                                        "web_rid": account.web_rid,
+                                    },
+                                }
+                            },
+                        }
+                        if fault == "reflow_ready":
+                            reflow.return_value = reflow_payload
+                            read.return_value = {
+                                "status_code": 0,
+                                "data": {"data": [{**room, "status": 4}]},
+                            }
+                        else:
+                            # reflow 尚未就绪时必须保留既有 web/enter 回退，不能把
+                            # 只有一个官方接口未就绪误判为永久失败。
+                            reflow.return_value = {
+                                "status_code": 0,
+                                "data": {"room": {**room, "status": 4}},
+                            }
+                        await recorder(account, lease, session_id)
+                        async with database.session() as db:
+                            history = (
+                                await db.scalars(
+                                    select(RecordingRun).where(
+                                        RecordingRun.session_id == session_id
+                                    )
+                                )
+                            ).all()
+                            assert len(history) == 1
+                            assert history[0].state == "STOPPED"
+                            assert history[0].process_info["media_source"] == "DOUYIN"
+                            assert history[0].process_info["media_requested"] is True
+                            assert "douyin_enter_failure" not in history[0].process_info
+                            if fault == "reflow_fallback":
+                                assert (
+                                    history[0].process_info["douyin_reflow_failure"]
+                                    == "REFLOW_NOT_LIVE"
+                                )
+                            else:
+                                assert "douyin_reflow_failure" not in history[0].process_info
+                            assert await db.scalar(
+                                select(MediaSegment.id).where(MediaSegment.run_id == history[0].id)
+                            )
+                        assert reflow.await_count == 1
+                        assert read.await_count == (1 if fault == "reflow_fallback" else 0)
+                        assert relay.await_count == 1
+                        return
                     if fault and n == 1:
                         if fault == "enter_review":
                             entry_room = read.return_value["data"]["data"][0]

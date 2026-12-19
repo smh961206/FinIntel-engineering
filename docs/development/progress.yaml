@@ -4520,6 +4520,15 @@ tasks:
       deployment: 2026-12-19 发布 data/releases/startwait112-5nefZt。门禁在发布前、API 重建前和 Collector 重建前均为 protected_nonexempt=0,exempt=0,total=0。API f976b8bf1734→bd9b09991284，Collector 1e437d4aa68f→3d3d33f29ed4；其余五个业务实例未变，七个服务健康。Web 入口 4eec5f9d67948283400b9ce7a7ccd5c7d94613f4b55b9c6df303f361cdce462e 与 8080 实际响应一致。无迁移。
       next: 专项关闭；首次 reflow 业务拒绝的单次 2 秒重试和未来首录从零开始由下一场自然抖音直播继续只读观察，不重复修改已完成项。
       rollback: 无数据库迁移；空闲时恢复 retry-unlimited-888305f/api-src 与 endfix110-JvyyaP/collector-src，仅重建 API 与 Collector，并恢复旧 Web 入口，保留历史缺口、录像、运行与归档时间。
+    reflow_media_first_113:
+      status: in_progress
+      scope: ADR-113，监控确认 LIVE 后优先使用同一授权和完整身份门禁通过的官方 reflow 房间媒体，避免 web/enter 状态传播滞后造成开录前丢录；enter 保留为未就绪或无可用候选时的回退。
+      decision: docs/adr/ADR-113.md
+      evidence: [docs/adr/ADR-113.md, docs/development/M1-02/reflow-media.md, backend/src/finintel/recording/douyin.py, backend/src/finintel/recording/bili_trial.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/entrypoints/auth_collector.py, backend/tests/test_auto_capture.py, backend/tests/integration/test_auto_record.py]
+      incident: 真实场次 9f12ce47-74aa-4f72-afce-9d29ecbfb96d 于 20:46:09 确认 LIVE 且 reflow 已核验本场；自动录制丢弃其媒体并等待 web/enter，前三轮均 ENTER_NOT_LIVE，20:47:42 第四轮才进入录制，丢失约 93 秒开头。
+      checks: 后端非集成全量 756 项通过；取流单测 96 项通过；临时 PG17 的 reflow 直接开录与 enter 回退 2 项通过；Ruff、全量格式、5 个变更源文件 mypy 与差异检查通过。原抖音恢复矩阵 17 项中 14 项通过；3 项首次媒体失败的缺口断言在未修改基线 11a7e13 快照同样失败，未计作本次通过。
+      next: 当前直播仍在录制，不在运行中重建 Collector；待自然下播并重新执行受保护对象门禁后发布，下一场自然抖音直播核对首次媒体时间、reflow 失败回退及最终归档。
+      rollback: 无数据库或公开 API 变更；空闲时恢复上一版 Collector 源码即可，保留凭证、原始媒体、运行和固定诊断分类。
     retry_count_wording:
       status: passed
       scope: 将录制链路累计尝试的统一文案由“自动重连”改为“累计自动重试”，并说明包含启动预检和录制中断后的自动尝试；真实 RECONNECT_WAIT 状态仍显示“等待重连”。仅改 WebUI 文案，不改变采集、重试次数或恢复规则。

@@ -26,14 +26,14 @@ from finintel.auth.platform_sessions import (
     SessionBlocked,
     SessionLease,
 )
-from finintel.auth.poll_errors import EnterUnavailable, Limited, VerificationStopped
+from finintel.auth.poll_errors import EnterUnavailable, Limited, PollTemporary, VerificationStopped
 from finintel.collection.rooms import Observation
 from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
 
 from .bili import BiliBinding, BiliPoll
-from .bili_sources import PlayReader, bili_routes
-from .douyin import douyin_flvs
+from .bili_sources import DouyinReflowReader, PlayReader, bili_routes
+from .douyin import douyin_flvs, douyin_reflow_as_enter
 from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .reconcile import recover_real_prefix
@@ -142,6 +142,7 @@ class BiliTrial:
         socket: Path,
         *,
         backup: PlayReader | None = None,
+        douyin_reflow: DouyinReflowReader | None = None,
         direct: bool = False,
         platform: Platform = "bilibili",
         provider_room_id: str | None = None,
@@ -157,6 +158,7 @@ class BiliTrial:
             raise ValueError("持续首录不能复用旧运行")
         self.platform = platform
         self.provider_room_id = provider_room_id
+        self.douyin_reflow = douyin_reflow
         if platform == "douyin" and ((not direct and not resume) or not provider_room_id):
             raise ValueError("抖音持续录制需绑定本场标识")
         if restart_failed_run and (
@@ -312,6 +314,50 @@ class BiliTrial:
 
             if self.platform == "douyin":
                 assert self.provider_room_id
+                # 监控确认 LIVE 后，reflow 可能先携带完整房间与媒体轨道。
+                # 这里只接受同一主播、场次、长期房间和访问门禁全部通过的结果；
+                # 明确的未就绪或无可用候选仍回退 web/enter。
+                if self.douyin_reflow is not None:
+                    reflow = self.douyin_reflow
+                    try:
+                        reflow_payload = await self.sessions.request(
+                            self.platform,
+                            lease,
+                            lambda state: reflow(
+                                self.provider_room_id or "", a.external_uid, state
+                            ),
+                            guard=guard,
+                        )
+                        await guard()
+                        normalized = douyin_reflow_as_enter(
+                            reflow_payload, a.external_uid, self.provider_room_id, room
+                        )
+                        reflow_urls = douyin_flvs(
+                            normalized,
+                            a.external_uid,
+                            self.provider_room_id,
+                            room,
+                            attempt=self.restarts,
+                            automatic=self.auto_identity is not None,
+                        )
+                    except PreflightBlocked as exc:
+                        category = str(exc)
+                        await store.update(ticket, {"douyin_reflow_failure": category})
+                        if category not in {
+                            "REFLOW_UNAVAILABLE",
+                            "REFLOW_NOT_LIVE",
+                            "REFLOW_STREAM_MISSING",
+                            "ENTER_STREAM_MISSING",
+                            "ENTER_HEVC_ONLY",
+                            "FLV_UNAVAILABLE",
+                        }:
+                            raise
+                    except PollTemporary as exc:
+                        await store.update(ticket, {"douyin_reflow_failure": exc.reason})
+                    else:
+                        for url in reflow_urls:
+                            yield "DOUYIN", url
+                        return
                 # 页面加载可能跨过一次录制租约。等待时只复核和续租，不发布媒体进度。
                 request = asyncio.create_task(fetch(self.read))
                 try:

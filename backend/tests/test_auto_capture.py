@@ -16,7 +16,7 @@ from finintel.collection.rooms import Observation
 from finintel.config.loader import ConfigLoadError, load_effective_settings
 from finintel.config.models import Role
 from finintel.db.models import PlatformAccount
-from finintel.recording.douyin import douyin_flv, douyin_flvs
+from finintel.recording.douyin import douyin_flv, douyin_flvs, douyin_reflow_as_enter
 from finintel.recording.preflight import PreflightBlocked
 from test_config import CONFIG_DIR, environment
 
@@ -734,6 +734,31 @@ def test_douyin_rotates_only_verified_candidates() -> None:
         second,
     ]
     assert douyin_flvs(payload, "fixture", "789", "123", attempt=1) == [second, first]
+
+
+def test_douyin_reflow_can_supply_media_only_after_full_identity_gate() -> None:
+    room = {
+        "status": 2,
+        "id_str": "789",
+        "owner": {"sec_uid": "fixture", "web_rid": "123"},
+        "stream_url": {
+            "flv_pull_url": {"SD1": "https://pull-flv-x.douyincdn.com/live/reflow.flv?fixture=1"}
+        },
+    }
+    payload: dict[str, object] = {"status_code": 0, "data": {"room": room}}
+    normalized = douyin_reflow_as_enter(payload, "fixture", "789", "123")
+    assert douyin_flvs(normalized, "fixture", "789", "123") == [
+        "https://pull-flv-x.douyincdn.com/live/reflow.flv?fixture=1"
+    ]
+    with pytest.raises(PreflightBlocked, match="REFLOW_NOT_LIVE"):
+        douyin_reflow_as_enter(
+            {"status_code": 0, "data": {"room": {**room, "status": 4}}},
+            "fixture",
+            "789",
+            "123",
+        )
+    with pytest.raises(PreflightBlocked, match="REFLOW_BINDING_MISMATCH"):
+        douyin_reflow_as_enter(payload, "fixture", "789", "124")
 
 
 def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:

@@ -14,6 +14,7 @@ from .preflight import PreflightBlocked
 from .supervisor import MediaPermissionDenied
 
 type PlayReader = Callable[[str, bytes], Awaitable[dict[str, object]]]
+type DouyinReflowReader = Callable[[str, str, bytes], Awaitable[dict[str, object]]]
 
 
 def _check_response(payload: dict[str, object]) -> None:

@@ -111,6 +111,44 @@ def _urls(stream: dict[str, object]) -> Iterator[tuple[object, bool]]:
     yield from _sdk_urls(stream)
 
 
+def douyin_reflow_as_enter(
+    payload: dict[str, object],
+    sec_uid: str,
+    provider_room_id: str,
+    web_rid: str,
+) -> dict[str, object]:
+    """把已核验的 reflow 房间用于同一条录制媒体门禁。
+
+    reflow 与 web/enter 都是官方只读接口，但开播状态传播不同步时，
+    reflow 可以先返回完整房间与媒体轨道。这里不直接信任响应：长期房间、
+    主播、当次场次、LIVE 状态、访问限制和后续 FLV 主机检查全部复用原有
+    ``douyin_flvs`` 门禁。
+    """
+    data = payload.get("data")
+    if not _success(payload, "status_code") or not isinstance(data, dict):
+        raise PreflightBlocked("REFLOW_UNAVAILABLE")
+    room = data.get("room")
+    owner = room.get("owner") if isinstance(room, dict) else None
+    if not isinstance(room, dict) or not isinstance(owner, dict):
+        raise PreflightBlocked("REFLOW_UNAVAILABLE")
+    if type(room.get("status")) is not int:
+        raise PreflightBlocked("REFLOW_UNAVAILABLE")
+    if room["status"] != 2:
+        raise PreflightBlocked("REFLOW_NOT_LIVE")
+    rid = decimal_id(owner.get("web_rid"))
+    if rid != web_rid:
+        raise PreflightBlocked("REFLOW_BINDING_MISMATCH")
+    _check_target(room, owner, sec_uid, provider_room_id, web_rid)
+    stream = room.get("stream_url")
+    if _blocked(room) or _blocked(data) or _blocked(payload):
+        raise PreflightBlocked("ACCESS_UNAVAILABLE")
+    if not isinstance(stream, dict):
+        raise PreflightBlocked("REFLOW_STREAM_MISSING")
+    if _blocked(stream):
+        raise PreflightBlocked("ACCESS_UNAVAILABLE")
+    return {"status_code": 0, "data": {"data": [room], "user": owner}}
+
+
 def douyin_flvs(
     payload: dict[str, object],
     sec_uid: str,

@@ -14,7 +14,7 @@ from finintel.auth.platform_sessions import PlatformSessions, SessionLease
 from finintel.db.models import LiveSession, PlatformAccount, RecordingRun
 from finintel.db.session import Database
 
-from .bili_sources import PlayReader
+from .bili_sources import DouyinReflowReader, PlayReader
 from .bili_trial import BiliTrial
 from .lease import LeaseConflict
 from .reconcile import recover_real_prefix
@@ -36,11 +36,13 @@ class AutoRecorder:
         retry_precheck_run: UUID | None = None,
         *,
         backup: PlayReader | None = None,
+        reflow: DouyinReflowReader | None = None,
     ):
         self.db = db
         self.sessions = sessions
         self.read = read
         self.backup = backup
+        self.reflow = reflow
         self.root = root
         self.socket = socket
         self.platform = platform
@@ -155,6 +157,7 @@ class AutoRecorder:
             self.root,
             self.socket,
             backup=self.backup,
+            douyin_reflow=self.reflow,
             direct=recovery is None,
             platform=self.platform,
             provider_room_id=live.external_session_key,
