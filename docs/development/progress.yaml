@@ -4276,6 +4276,15 @@ tasks:
       review: 已关场真实数据为真实媒体 692577 毫秒、场次跨度 756088 毫秒；新详情与总览显示“已录 00:12:36”，回放点击后位置从 444136 前进到 446137 毫秒，媒体无错误。使用部署快照复验得到 ARCHIVE_DECODED、2 次封存、12 片、覆盖率 91.6001%、自动衔接 6 毫秒和断流恢复区间 300135～363640 毫秒。后续新场 run2 又连续录制 378.513 秒并自然封存，真实媒体 600714 毫秒、场次跨度 857511 毫秒、覆盖率 70.0532%，新详情显示“已录时长 00:14:17”且回放无错误。
       next: 专项已关闭；后续自然直播继续观察偶发身份复核和长期稳定性，不重复建设已完成项。
       rollback: 空闲时恢复 API 源码 webopt-ed29230-SowF7Q/api-src、Collector 源码 identity097-final-XJ7zYm/collector-src 和旧 Web 构建，保留所有原始 CSV、媒体、缺口与历史登记。
+    mkv_b_frame_tail_finalize:
+      status: in_progress
+      scope: 修复 H.264 带 B 帧 MKV 最终封存边界误判，避免自然下播的完整末片因展示顺序重排和 Matroska 缺失前缀 DTS 被记为 SpoolTimelineError。
+      evidence: [backend/src/finintel/recording/packet_edges.py, backend/tests/test_recording_prefix.py, docs/adr/ADR-096.md, docs/development/M1-02/acceptance.md]
+      checks: 提交 2a65cd8；录制相关 67 项通过，Ruff、mypy 通过。真实尾片 video-000005.mkv 的 615 个视频包重排后首展示 PTS 301845、末 PTS 335945、帧时长 59 ms，完整解码退出 0；修复后 aligned=True，_sealed 得到 6 个 MKV 和 56 个 TS，终边 336004 ms。
+      deployment: 16:53:05 仅重建 Collector，使用 mkvbframe-DSHP0h/collector-src 加载提交 2a65cd8；其他六个容器实例未变，Collector 健康，无迁移。
+      review: 16:44:01 真实场次自然结束时旧代码把 video-000005.mkv 的 B 帧 PTS 乱序误判为视频包顺序不可信，run 被记为 INTERRUPTED / SpoolTimelineError，只登记前 5 片到 301848 ms，完整尾片 301845～336004 ms 保留未登记。修复已部署，历史运行不自动改写。
+      next: 下一场自然抖音直播验证自然结束时最终短 MKV 正常纳入最终清单、run 以 STREAM_ENDED/STOPPED 封存且完整解码；在此之前继续观察身份恢复和历史场次。
+      rollback: 空闲时恢复 Collector 源码 redirectdot-OdjYol/collector-src，保留原始文件、登记、缺口和历史清单。
     recording_auth_grace_097:
       status: passed
       scope: 防止已建立的有效录制流因到期身份复核的瞬时 no_response/UNKNOWN 立即中断；宽限期间同时容忍监控状态刷新滞后，确定失效、拒绝、明确离线或独立截止到期立即停止。
