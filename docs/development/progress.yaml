@@ -4465,7 +4465,9 @@ tasks:
       evidence: [docs/adr/ADR-119.md, docs/development/M1-02/capture-start.md, backend/src/finintel/collection/rooms.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/recording/bili_trial.py]
       incident: 真实新场 9703cc9d 于 22:31:52 发现，监控已经取得官方 reflow 媒体；录制重复请求 reflow 并回退，首轮 PRECHECK/NETWORK 无媒体结束，第二轮热重试后才持续录制，发现到首份媒体约 5 秒。
       checks: 提交 c8aacc1；后端非集成全量 791 项、完整临时 PG17 129 项、自动录制矩阵 36 项通过；新增监控 reflow 内存交接与抖音同轮预检重试场景通过。Ruff、格式与四个变更源文件 mypy 通过。
-      next: 在无受保护对象时仅发布 Collector；下一场自然抖音直播核对发现到首份媒体延迟、是否仍有失败运行、状态是否平滑经过启动到录制。
+      deployment: 发布目录 data/releases/capture119-a22g_r17。以 capture118 的 Collector 为基线仅替换 collection/rooms.py、collection/live_poll.py、recording/automatic.py 与 recording/bili_trial.py；部署前门禁 protected_nonexempt=0、exempt=0、total=0。Collector 实例 0144d45ce2ae→369690dde1ac，健康且重启次数 0；API 28d5230e851a、DB、Worker、Scheduler、Web、授权出口均未重建，七个服务健康。四个文件摘要与提交一致，无迁移。
+      review: 上一场 9703cc9d 已 CLOSED/OFFLINE，无活动运行或有效租约；抖音监控保持开启并处于 OFFLINE，未修改监控选择。
+      next: 下一场自然抖音直播核对发现到首份媒体延迟、是否仍产生 PRECHECK 失败运行、WebUI 是否平滑经过启动到录制，以及最终自然封存。
       rollback: 无数据库迁移或公开 API/Web 变更；空闲时恢复上一版 Collector 源码，原运行、媒体、缺口和审计不回写。
     capture_continuity_118:
       status: in_progress

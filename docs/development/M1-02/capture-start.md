@@ -27,3 +27,10 @@
 | Ruff、格式、mypy | 四个变更源文件和定向测试通过 |
 
 回退只恢复上一版 Collector 源码；无迁移，原运行、媒体和审计保留。真实首录时间收益和 WebUI 启动平滑度待下一场自然抖音直播验收。
+
+## 发布核对
+
+- 发布目录 `data/releases/capture119-a22g_r17`，以 `capture118-2w5qaycp/collector-src` 为基线仅替换 `collection/rooms.py`、`collection/live_poll.py`、`recording/automatic.py` 和 `recording/bili_trial.py`。
+- 部署前 ADR-104 只读门禁为 `protected_nonexempt=0`、`exempt=0`、`total=0`。只重建 Collector，实例 `0144d45ce2ae` 更新为 `369690dde1ac`，健康且重启次数 0；七个服务均健康，API、DB、Worker、Scheduler、Web、授权出口实例未重建。
+- 容器内四个文件 SHA-256 与提交逐项一致，无数据库或公开 API/Web 变更。上一场已关闭且无有效租约，申明辉抖音监控保持开启并处于 OFFLINE。
+- 真实收益仍待下一场自然抖音直播核对；不得把临时 PG17 的启动恢复样本提前写成真实通过。
