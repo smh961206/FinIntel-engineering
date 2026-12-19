@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 
 from finintel.db.models import RecordingRun
-from finintel.recording.archive_check import check_reconnections, check_timeline
+from finintel.recording.archive_check import check_reconnections, check_timeline, retry_launch
 from finintel.recording.playback import LivePlayback, PlaybackSpan
 from finintel.runtime.models import LivePayload
 
@@ -39,6 +39,99 @@ def test_duration_excludes_pause() -> None:
     for events in ([], [event, event], [event.model_copy(update={"recorded_ms": 120000})]):
         with pytest.raises(ValueError, match="下播事件"):
             check_timeline(index, events)
+
+
+def test_ended_event_may_report_failed_after_sealed_retry_exhaustion() -> None:
+    index, event = timeline()
+    failed = event.model_copy(update={"recording_state": "FAILED"})
+    assert check_timeline(index, [failed]) == 80066
+    for state in ("RECORDING", "INTERRUPTED"):
+        with pytest.raises(ValueError, match="下播事件"):
+            check_timeline(index, [event.model_copy(update={"recording_state": state})])
+
+
+def retry_runs() -> tuple[RecordingRun, RecordingRun, RecordingRun]:
+    now = datetime(2026, 12, 19, 7, 13, 31, tzinfo=UTC)
+    session = uuid4()
+    identity = "a" * 64
+    stopped_info = {
+        "auto_identity": identity,
+        "synthetic": False,
+        "continuous": True,
+        "retry_policy": "douyin_enter_v1",
+        "stop_reason": "AUTH_UNKNOWN",
+        "reconnect_attempt": 1,
+        "media_requested": True,
+        "disconnected_at": now.isoformat(),
+    }
+    sealed = RecordingRun(
+        id=uuid4(),
+        session_id=session,
+        run_no=2,
+        fence=32,
+        state="STOPPED",
+        started_at=now - timedelta(minutes=7),
+        ended_at=now,
+        process_info=stopped_info,
+    )
+    first = RecordingRun(
+        id=uuid4(),
+        session_id=session,
+        run_no=3,
+        fence=33,
+        state="FAILED",
+        started_at=now + timedelta(seconds=76),
+        ended_at=now + timedelta(seconds=97),
+        process_info={
+            "auto_identity": identity,
+            "synthetic": False,
+            "continuous": True,
+            "retry_policy": "douyin_enter_v1",
+            "stop_reason": "PRECHECK",
+            "douyin_enter_failure": "ENTER_NOT_SENT",
+            "reconnect_attempt": 2,
+            "retry_since": now.isoformat(),
+        },
+    )
+    second = RecordingRun(
+        id=uuid4(),
+        session_id=session,
+        run_no=4,
+        fence=34,
+        state="FAILED",
+        started_at=now + timedelta(seconds=117),
+        ended_at=now + timedelta(seconds=133),
+        process_info={
+            "auto_identity": identity,
+            "synthetic": False,
+            "continuous": True,
+            "retry_policy": "douyin_enter_v1",
+            "stop_reason": "PRECHECK",
+            "reconnect_attempt": 3,
+            "retry_since": now.isoformat(),
+            "network_retry_run": str(first.id),
+        },
+    )
+    return sealed, first, second
+
+
+def test_trailing_failed_retries_require_exact_launch_chain() -> None:
+    sealed, first, second = retry_runs()
+    assert retry_launch(sealed, first)
+    assert retry_launch(first, second)
+    for field, value in (
+        ("reconnect_attempt", 3),
+        ("retry_since", (sealed.started_at - timedelta(seconds=1)).isoformat()),
+        ("auto_identity", "b" * 64),
+    ):
+        original = first.process_info[field]
+        first.process_info[field] = value
+        assert not retry_launch(sealed, first)
+        first.process_info[field] = original
+    second.process_info.pop("network_retry_run")
+    assert not retry_launch(first, second)
+    second.started_at = datetime(2026, 12, 19, 7, 20, 31, tzinfo=UTC)
+    assert not retry_launch(first, second)
 
 
 @pytest.mark.parametrize("fault", ["hole", "overlap", "missing", "open"])

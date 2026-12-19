@@ -46,11 +46,12 @@ def check_timeline(index: LivePlayback, events: list[LivePayload]) -> int:
     duration = sum(
         s.end_ms - s.start_ms for s in spans if s.kind == "VIDEO" and s.end_ms is not None
     )
-    if len(events) != 1 or events[0] != LivePayload(
-        session_id=index.session_id,
-        recording_state="STOPPED",
-        session_state="CLOSED",
-        recorded_ms=duration,
+    if (
+        len(events) != 1
+        or events[0].session_id != index.session_id
+        or events[0].recording_state not in ("STOPPED", "FAILED")
+        or events[0].session_state != "CLOSED"
+        or events[0].recorded_ms != duration
     ):
         raise ValueError("下播事件或实录时长不符")
     return duration
@@ -200,6 +201,43 @@ def check_reconnections(
     return found
 
 
+def retry_launch(previous: RecordingRun, failed: RecordingRun) -> bool:
+    """尾部预检失败必须能由前一条运行按自动重试规则解释，不要求存在后继封存。"""
+    info = failed.process_info
+    identity = info.get("auto_identity")
+    if not isinstance(identity, str) or not identity or not failed.started_at:
+        return False
+    policy = info.get("retry_policy")
+    reviewed_redirect = (
+        previous.id
+        if policy == "bili_incident_v1" and info.get("reviewed_redirect_run") == str(previous.id)
+        else None
+    )
+    reviewed_douyin = (
+        previous.id
+        if policy == "douyin_enter_v1"
+        and str(previous.id) in (info.get("reviewed_spool_run"), info.get("reviewed_redirect_run"))
+        else None
+    )
+    resume = automatic_retry(
+        previous,
+        identity,
+        failed.started_at,
+        reviewed_redirect=reviewed_redirect,
+        reviewed_douyin=reviewed_douyin,
+    )
+    if not resume or info.get("reconnect_attempt") != resume.attempt:
+        return False
+    if reviewed_redirect or reviewed_douyin:
+        if info.get("retry_since") is not None:
+            return False
+    elif info.get("retry_since") != resume.since.isoformat():
+        return False
+    if previous.state == "FAILED":
+        return info.get("network_retry_run") == str(previous.id)
+    return info.get("network_retry_run") is None
+
+
 def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]) -> None:
     info = run.process_info
     if run.state == "INTERRUPTED" and info.get("recovered_video_end_ms"):
@@ -318,28 +356,37 @@ async def audit(
         if (
             not sealed
             or (len(sealed) == 1 and sealed[0].process_info.get("continuous") is not True)
-            or runs[-1] != sealed[-1]
             or any(r not in sealed and r.state != "FAILED" for r in runs)
         ):
             raise ValueError("持续录制链不完整")
         for failed in (r for r in runs if r.state == "FAILED" and r.run_no > sealed[0].run_no):
+            has_followup = any(
+                r.run_no == failed.run_no + 1
+                and (
+                    r.process_info.get("retry_precheck_run") == str(failed.id)
+                    or r.process_info.get("network_retry_run") == str(failed.id)
+                )
+                for r in runs
+            )
+            previous = next((r for r in runs if r.run_no == failed.run_no - 1), None)
             if (
                 failed.process_info.get("stop_reason") != "PRECHECK"
                 or (
-                    failed.process_info.get("media_requested") is not True
+                    has_followup
+                    and failed.process_info.get("media_requested") is not True
                     and not (platform == "douyin" and retryable_enter(failed))
                 )
                 or any(
                     key in failed.process_info
                     for key in ("pid", "media_started", "manifest", "error_code")
                 )
-                or not any(
-                    r.run_no == failed.run_no + 1
+                or (
+                    not has_followup
                     and (
-                        r.process_info.get("retry_precheck_run") == str(failed.id)
-                        or r.process_info.get("network_retry_run") == str(failed.id)
+                        failed is not runs[-1]
+                        or previous is None
+                        or not retry_launch(previous, failed)
                     )
-                    for r in runs
                 )
             ):
                 raise ValueError("中间失败运行没有明确复核关系")
