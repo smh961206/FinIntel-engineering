@@ -32,6 +32,8 @@
 
 19:40 真实申明辉抖音场次中，直连 `reflow` 以 `reason=business` 回退官方页面，`status` 与 `enter` 未报同类回退。对照 `DouyinLiveRecorder@f731dd28` 后确认 app 参数还包含固定 `verifyFp` 与 `version_code=99.99.99`；已按 [ADR-111](../../adr/ADR-111.md) 仅为该固定端点补齐并将其写入精确参数白名单。真实平台接受度仍待下一场自然开播验证。
 
+2026-12-19 19:56 随 `data/releases/endfix110-JvyyaP` 发布 Collector 与媒体出口，实例分别更新为 `1e437d4aa68f`、`f20fb7c03ec3`。离线参数与白名单回归通过，未主动触发真实平台请求。
+
 ## 回滚
 
 无迁移、无公开 API 改动。业务空闲时可将 `FININTEL_DOUYIN_TRANSPORT` 设为 `browser`，或把授权出口源码恢复为 `redirectdot-OdjYol/auth-egress-src`、Collector 源码恢复为 `retry-unlimited-888305f/collector-src` 并仅重建这两个服务；保留凭证密文、监控记录、会话与媒体。
