@@ -1,6 +1,6 @@
 """直播只读 API 离线验证。模拟数据库响应并检查 PostgreSQL 查询，不连接服务。"""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID, uuid4
 
@@ -12,7 +12,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.session import Database
-from finintel.live_read import build_live_router, confirmed_elapsed
+from finintel.live_read import _monitor_reason, build_live_router, confirmed_elapsed
 
 DETECTED = datetime(2026, 12, 17, 1, tzinfo=UTC)
 CREATOR = uuid4()
@@ -173,6 +173,32 @@ def test_recording_elapsed_includes_recovery_gap(
     expected: int,
 ) -> None:
     assert confirmed_elapsed(origin, confirmed, registered_start, registered_end) == expected
+
+
+@pytest.mark.parametrize(
+    ("reason", "age", "credential", "expected"),
+    [
+        ("ERROR", 10, "UNKNOWN", "AUTH_CHECKING"),
+        (None, 76, "UNKNOWN", "AUTH_CHECKING"),
+        (None, None, "UNKNOWN", "AUTH_CHECKING"),
+        (None, 76, "VALID", "STALE"),
+        (None, 20, "VALID", None),
+        ("ERROR", 10, "VALID", "ERROR"),
+        ("PAUSED", 120, "UNKNOWN", "PAUSED"),
+        ("VERIFY", 120, "UNKNOWN", "VERIFY"),
+        ("LIMITED", 120, "UNKNOWN", "LIMITED"),
+        ("AUTH", 120, "EXPIRED", "AUTH"),
+    ],
+)
+def test_transient_unknown_credential_has_distinct_monitor_reason(
+    reason: str | None,
+    age: int | None,
+    credential: str,
+    expected: str | None,
+) -> None:
+    now = datetime(2026, 12, 19, 8, 36, 30, tzinfo=UTC)
+    last_success = None if age is None else now - timedelta(seconds=age)
+    assert _monitor_reason(reason, last_success, now, credential) == expected
 
 
 def test_transcript_requires_session_and_evidence() -> None:

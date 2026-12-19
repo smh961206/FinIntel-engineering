@@ -4312,6 +4312,13 @@ tasks:
       review: 李大霄真实 run2 由部署的细分诊断确认为 HTTP 302 PATH_DOT_INSIDE。用户明确要求继续录制后，对 run2 做一次性人工复核；16:13:38 启动 run3、attempt 2，16:14:08 进入 RECORDING，PID 895，租约有效且 MKV/TS 持续生成，证明受信点号路径已被真实接受。
       next: 专项已关闭；继续观察该场自然下播封存，后续按真实失败分类补充兼容规则，不把真实权限、目标或安全拒绝放宽。
       rollback: 空闲时恢复出口 pathdiag-y7chFG/auth-egress-src 与 Collector enterlive-DxFpKh/collector-src 并重建，保留凭证、运行和媒体。
+    monitor_auth_checking_projection_101:
+      status: in_progress
+      scope: 临时平台凭据未知且监控原因仅为空、过期或错误时，WebUI 显示“授权复核中”，不显示“检测失败/结果过期”，不伪造授权成功。
+      evidence: [docs/adr/ADR-101.md, backend/src/finintel/live_read.py, backend/tests/test_recording_read.py, apps/web/src/pages/LiveMonitors.tsx, apps/web/src/pages/LivePage.test.tsx]
+      checks: 后端监控投影与录播读取 40 项通过；前端 LivePage 39 项、TypeScript、Prettier 通过。保留真实错误、限频、验证、暂停及明确授权失效分类。
+      next: 提交并发布 API 与 Web，使用真实临时未知样本复核角标为“授权复核中”，恢复后自动回到正常状态。
+      rollback: 恢复旧 API 源码与 Web 构建，保留真实凭据状态、冷却与监控记录；无数据库或媒体变更。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。

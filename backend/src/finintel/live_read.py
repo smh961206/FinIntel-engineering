@@ -18,6 +18,7 @@ from finintel.db.models import (
     MediaSegment,
     MonitorCursor,
     PlatformAccount,
+    PlatformCredential,
     RecordingLease,
     RecordingRun,
     ResourceRevision,
@@ -59,7 +60,17 @@ class LiveMonitor(BaseModel):
     platform: Literal["bilibili", "douyin"]
     state: Literal["LIVE", "OFFLINE", "UNKNOWN"]
     reason: (
-        Literal["PENDING", "STALE", "AUTH", "BINDING", "LIMITED", "VERIFY", "ERROR", "PAUSED"]
+        Literal[
+            "PENDING",
+            "STALE",
+            "AUTH",
+            "AUTH_CHECKING",
+            "BINDING",
+            "LIMITED",
+            "VERIFY",
+            "ERROR",
+            "PAUSED",
+        ]
         | None
     )
     checked_at: AwareDatetime | None
@@ -71,7 +82,32 @@ class LiveMonitorPage(BaseModel):
     items: list[LiveMonitor]
 
 
+def _monitor_reason(
+    reason: str | None,
+    last_success_at: datetime | None,
+    now: datetime,
+    credential_state: str | None,
+) -> str | None:
+    """临时身份未知不伪装成检测失败；明确的其他状态仍原样保留。"""
+    if reason is None and (
+        last_success_at is None or last_success_at < now - timedelta(seconds=75)
+    ):
+        reason = "STALE"
+    if credential_state == "UNKNOWN" and reason in (None, "STALE", "ERROR"):
+        return "AUTH_CHECKING"
+    return reason
+
+
 async def monitor_page(db: AsyncSession) -> LiveMonitorPage:
+    credential_states = dict(
+        (
+            await db.execute(
+                select(PlatformCredential.platform, PlatformCredential.state).where(
+                    PlatformCredential.revoked_at.is_(None)
+                )
+            )
+        ).all()
+    )
     rows = await db.execute(
         select(PlatformAccount, Creator.name, MonitorCursor)
         .join(Creator, Creator.id == PlatformAccount.creator_id)
@@ -90,12 +126,13 @@ async def monitor_page(db: AsyncSession) -> LiveMonitorPage:
             cursor = None
         data = cursor.cursor_data if cursor else {}
         reason = data.get("reason") if cursor else "PENDING"
-        if (
-            cursor
-            and not reason
-            and (not cursor.last_success_at or cursor.last_success_at < now - timedelta(seconds=75))
-        ):
-            reason = "STALE"
+        if cursor:
+            reason = _monitor_reason(
+                reason,
+                cursor.last_success_at,
+                now,
+                credential_states.get(account.platform),
+            )
         items.append(
             LiveMonitor.model_validate(
                 dict(

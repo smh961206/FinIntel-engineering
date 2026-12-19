@@ -9563,7 +9563,7 @@ components:
         state: {type: string, enum: [LIVE, OFFLINE, UNKNOWN]}
         reason:
           anyOf:
-          - {type: string, enum: [PENDING, STALE, AUTH, BINDING, LIMITED, VERIFY, ERROR, PAUSED]}
+          - {type: string, enum: [PENDING, STALE, AUTH, AUTH_CHECKING, BINDING, LIMITED, VERIFY, ERROR, PAUSED]}
           - {type: 'null'}
         checked_at:
           anyOf:
