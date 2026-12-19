@@ -45,7 +45,8 @@ export function RecordingNotice({
     warn ||
     (!manual && ["FAILED", "INTERRUPTED", "PERMISSION_REVIEW", "RECONNECT_WAIT"].includes(state));
   const message = manual ? "已手动停止本场录制" : reason ? reasons[reason] : "";
-  const count = attempt > 0 ? `自动重连 ${attempt} 次` : "";
+  const count = attempt > 0 ? `累计自动重试 ${attempt} 次` : "";
+  const countExplanation = count ? "包含启动预检和录制中断后的自动尝试。" : "";
   const heading = warn ? "直播中但未录制" : message;
   const explanation = manual ? "本场不会自动重录，监控设置不变。" : warn && message;
   const Icon = attention ? CircleAlert : attempt && !manual ? RefreshCw : Info;
@@ -72,7 +73,7 @@ export function RecordingNotice({
     </StatusBadge>
   ) : null;
   if (summaryOnly) {
-    const description = [heading, explanation, count].filter(Boolean).join("，");
+    const description = [heading, explanation, count, countExplanation].filter(Boolean).join("，");
     return (
       <span
         className={cn("inline-flex items-center gap-1 font-medium", color)}
@@ -100,7 +101,7 @@ export function RecordingNotice({
     <>
       {detail && (
         <span role={warn ? "alert" : "status"} className="sr-only">
-          {[heading, explanation, count].filter(Boolean).join("，")}
+          {[heading, explanation, count, countExplanation].filter(Boolean).join("，")}
         </span>
       )}
       <LiveHint
@@ -123,6 +124,7 @@ export function RecordingNotice({
             {heading && <span className="block font-medium text-ink">{heading}</span>}
             {explanation && <span className="block">{explanation}</span>}
             {count && <span className="block tabular-nums">{count}</span>}
+            {countExplanation && <span className="block">{countExplanation}</span>}
           </>
         }
       >
