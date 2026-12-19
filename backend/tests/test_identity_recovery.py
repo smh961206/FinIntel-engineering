@@ -52,6 +52,28 @@ def test_bilibili_unknown_stops_after_bounded_retry() -> None:
     asyncio.run(exercise())
 
 
+def test_bilibili_transient_unknown_does_not_write_unknown_state() -> None:
+    async def exercise() -> None:
+        record = ActiveCredential(
+            "bilibili", uuid4(), "fixture", b"cipher", "VALID", datetime.now(UTC)
+        )
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(return_value=record)
+        store.decrypt.return_value = b"fixture"
+        store.record_check = AsyncMock(return_value=True)
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(side_effect=[Verdict.UNKNOWN, Verdict.VALID])
+        sessions = PlatformSessions(store, adapter)
+
+        lease = await sessions.acquire("bilibili", force=True)
+
+        assert lease.credential_id == record.id
+        assert adapter.verify.await_count == 2
+        store.record_check.assert_awaited_once_with(record, "VALID", nickname=None)
+
+    asyncio.run(exercise())
+
+
 def test_bilibili_expired_and_limited_are_not_retried() -> None:
     async def exercise() -> None:
         adapter = Mock(spec=IdentityAdapter)
