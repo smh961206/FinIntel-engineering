@@ -35,10 +35,10 @@ export function RecordingNotice({
 }) {
   const { recording_state: state, reconnect_attempt: attempt = 0 } = session;
   const running = ["RECORDING", "STARTING", "STOPPING"].includes(state);
-  const retrying = state === "RETRY_WAIT";
   const reason = running ? null : session.recording_stop_reason;
   // 等待重连的运行已经封存，手停只增加标记，不再改变运行状态。
   const { manual, label } = recordingStatus(session);
+  const retrying = state === "RETRY_WAIT" || (!manual && label === "等待自动重试");
   const live =
     session.session_state === "ACTIVE" && session.platform_state === "LIVE" && !session.ended_at;
   const warn = live && !running && !retrying && reason !== "MANUAL";

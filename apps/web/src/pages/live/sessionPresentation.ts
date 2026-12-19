@@ -38,7 +38,16 @@ export function sessionStatus(s: Session) {
 }
 
 export function recordingStatus(s: Session) {
-  const state = s.recording_state;
+  const automaticContinuation =
+    s.session_state === "ACTIVE" &&
+    !s.ended_at &&
+    s.platform_state === "LIVE" &&
+    s.recording_state === "STOPPED" &&
+    s.recording_stop_reason === "STREAM_ENDED" &&
+    (s.reconnect_attempt ?? 0) > 0;
+  // 服务端通常已把仍可自动续录的运行投影为 RETRY_WAIT；这里覆盖刚收到
+  // 停止事实、下一次读取尚未完成或旧 API 响应的短暂窗口，避免直播中误显终态。
+  const state = automaticContinuation ? "RETRY_WAIT" : s.recording_state;
   const manual =
     s.recording_stop_reason === "MANUAL" && (state === "STOPPED" || state === "RECONNECT_WAIT");
   return { manual, label: manual ? "手动停录" : (recordingLabels[state] ?? state) };

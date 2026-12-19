@@ -112,6 +112,25 @@ it("可自动恢复的临时失败显示等待自动重试，不把重试次数�
   expect(screen.getByRole("status")).toHaveTextContent("累计自动重试 2 次");
 });
 
+it("直播中的流结束先显示等待自动重试，不闪成终态已停止", () => {
+  render(
+    <RecordingNotice
+      session={{
+        ...sample,
+        recording_state: "STOPPED",
+        recording_stop_reason: "STREAM_ENDED",
+        reconnect_attempt: 1,
+      }}
+      detail
+    />,
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "等待自动重试" })).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "直播中，等待自动重试，媒体流已结束；系统会在下一轮确认仍在直播后继续自动尝试",
+  );
+});
+
 it("手动停录只说明本场影响，聚焦可读，失焦关闭", async () => {
   const user = userEvent.setup();
   render(<RecordingNotice session={{ ...sample, recording_stop_reason: "MANUAL" }} detail />);
