@@ -14,6 +14,7 @@
 - 监控响应只在内存中交给同一场录制，最多 30 秒、32 场；捕获结束或取消即清理。响应不持久化、不进日志、事件、API 或错误文本。
 - 录制侧继续执行当前租约、目标、授权、房间、主播、场次、访问限制、FLV 主机、编码和期限门禁；交接响应不能用时回退原官方页面路径。
 - 抖音自动录制持有本次监控响应时，`NETWORK`／`HEADER_INTERRUPTED` 预检错误可在同一运行内快速复验两次；不创建中间失败运行，不改变权限、限流和终止错误边界。
+- Web 对直播中、已有自动重试计数的 `STOPPED/STREAM_ENDED` 短暂窗口显示等待自动重试；平台确认关闭后恢复显示已结束，防止界面闪成终态已停止。
 
 ## 验证
 
@@ -25,6 +26,7 @@
 | 监控 reflow 响应交接 | 不重复调用 reflow 或 enter，使用交接候选通过媒体门禁并封存 |
 | 抖音预检网络恢复 | 同一运行内复验成功，仅一条 `STOPPED`，记录 `precheck_retry_count=1` 和两次媒体尝试 |
 | Ruff、格式、mypy | 四个变更源文件和定向测试通过 |
+| Web | 完整 Vitest 280 项、TypeScript、ESLint、Prettier、生产构建通过；新增等待恢复状态回归 |
 
 回退只恢复上一版 Collector 源码；无迁移，原运行、媒体和审计保留。真实首录时间收益和 WebUI 启动平滑度待下一场自然抖音直播验收。
 
@@ -32,5 +34,6 @@
 
 - 发布目录 `data/releases/capture119-a22g_r17`，以 `capture118-2w5qaycp/collector-src` 为基线仅替换 `collection/rooms.py`、`collection/live_poll.py`、`recording/automatic.py` 和 `recording/bili_trial.py`。
 - 部署前 ADR-104 只读门禁为 `protected_nonexempt=0`、`exempt=0`、`total=0`。只重建 Collector，实例 `0144d45ce2ae` 更新为 `369690dde1ac`，健康且重启次数 0；七个服务均健康，API、DB、Worker、Scheduler、Web、授权出口实例未重建。
-- 容器内四个文件 SHA-256 与提交逐项一致，无数据库或公开 API/Web 变更。上一场已关闭且无有效租约，申明辉抖音监控保持开启并处于 OFFLINE。
+- 容器内四个文件 SHA-256 与提交逐项一致，无数据库或公开 API 契约变更。上一场已关闭且无有效租约，申明辉抖音监控保持开启并处于 OFFLINE。
+- Web 静态资源同时原子发布到 running Web 的绑定目录，容器未重建：入口 SHA-256 由 `e6af244bfadc…` 更新为 `d9ce797f1d72…`，旧入口与资源保留在发布目录；实际 HTTP 入口及新 `index-dQFzSU2j.js`、`LivePage-Bf94c3i7.js` 均返回 200，入口响应摘要与快照一致。Web 容器实例和重启次数不变。
 - 真实收益仍待下一场自然抖音直播核对；不得把临时 PG17 的启动恢复样本提前写成真实通过。
