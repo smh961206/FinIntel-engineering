@@ -262,3 +262,6 @@ ADR-095 专项验收通过，M1-02 整体保持 `in_progress`。后续仍观察�
 - 提交 `2a65cd8` 让 TS/MKV 共用带 B 帧重排核验；Matroska 仅允许最前参考帧缺少 DTS，出现 DTS 后仍须完整严格递增，跨片在缺失前缀时跳过仅依赖首 DTS 的连续性断言，PTS 极值、帧时长、音频连续性、流编号、损坏标记和重排顺序继续验证。
 - 对真实 `video-000005.mkv` 只读复核：615 个视频包重排后首展示 PTS `301845 ms`、末 PTS `335945 ms`、帧时长 `59 ms`，FFmpeg 双轨完整解码退出 0；修复后 `aligned=True`，`_sealed` 可得到 6 个 MKV 和 56 个 TS，预计封存终点 `336004 ms`。历史运行保留原 5 片登记与未核验尾片，不自动改写。
 - 录制相关 67 项通过，Ruff、mypy 通过，无数据库迁移。16:53:05 仅重建 Collector 使用 `mkvbframe-DSHP0h/collector-src`，其他六个容器实例未变；下一场自然直播用于确认未来结束不再误报。
+- 16:44 媒体自然结束后身份复核一度连续失败并进入 `PAUSED`，16:53 自动恢复 `VALID / OFFLINE`，16:54:03.725 场次正式转 `CLOSED / OFFLINE`，没有人工修改运行。提交 `df05ddc` 仅在归档验收中接受可信 `INTERRUPTED` 最终状态，仍要求下播事件唯一、已关闭且 `recorded_ms` 精确等于最终可播放媒体总和；定向归档测试 28 项通过。
+- 对事故场次直接执行只读归档验收退出 0，确认 1 次封存、5 片、`301848 ms` 的清单、媒体登记、时间轴与 FFmpeg 双轨完整解码一致。该结论只确认已公布前缀，301845～336004 毫秒的完整尾片仍保留在原目录且未登记，历史运行不自动补写。
+- 最终 API 挂载 `data/releases/monitorcheck-3awCpc/api-final-src`，Collector 挂载 `data/releases/mkvbframe-TQ0Yv2/collector-src`；两份关键文件分别与提交 `df05ddc`、`2a65cd8` 的 SHA-256 一致，七个常驻服务健康，无数据库迁移。下一场自然下播验证短 MKV 尾片纳入最终清单及 `STREAM_ENDED / STOPPED` 封存。
