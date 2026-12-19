@@ -288,6 +288,7 @@ class BiliTrial:
         ticket: Ticket
         attempted_ticket: Ticket | None = None
         route_cache: list[tuple[str, str]] | None = None
+        bili_hint_used = False
         connect_round = -1
         media_connections = 0
         stream_reconnects = 0
@@ -341,6 +342,8 @@ class BiliTrial:
                     raise PreflightBlocked("STATUS_STALE")
 
         async def routes() -> AsyncIterator[tuple[str, str]]:
+            nonlocal bili_hint_used
+
             async def fetch(read: PlayReader) -> dict[str, object]:
                 async def refresh(state: bytes) -> dict[str, object]:
                     return await read(room, state)
@@ -439,7 +442,17 @@ class BiliTrial:
                     yield "DOUYIN", url
                 return
             try:
-                payload = await fetch(self.read)
+                use_hint = bool(
+                    self.media_hint is not None
+                    and self.media_hint[0] == "bili_play_info"
+                    and not bili_hint_used
+                )
+                if use_hint:
+                    assert self.media_hint is not None
+                    payload = self.media_hint[1]
+                    bili_hint_used = True
+                else:
+                    payload = await fetch(self.read)
 
                 async def alternate() -> dict[str, object]:
                     assert self.backup

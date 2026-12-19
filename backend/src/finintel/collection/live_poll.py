@@ -172,6 +172,10 @@ class LivePoll:
             result = bilibili_room(payload, a.external_uid, expected_room_id=room)
             if result.status == "OFFLINE":
                 self.title_checks.pop(a.id, None)
+            elif result.status == "LIVE":
+                # 仅把已通过主播与绑定门禁的官方取流状态响应保存在内存，交给
+                # 同场自动录制再次执行完整媒体门禁，避免首开时重复请求平台。
+                result = replace(result, source=payload, source_kind="bili_play_info")
             if result.status == "LIVE" and result.title is None:
                 # getRoomPlayInfo 通常没有标题。仅在本场缺少标题时补读现有房间信息接口。
                 now = datetime.now(UTC)
@@ -352,8 +356,8 @@ class LivePoll:
             a, result, reason, delay, verified=verified, started=started, diagnostic=diagnostic
         )
         if session_id and result.source is not None:
-            # 官方 reflow 已由监控在同一租约和门禁下取得；只保存在内存，供
-            # 本次自动录制优先使用，不能写入日志、游标或数据库。
+            # 官方响应已由监控在同一租约和门禁下取得；只保存在内存，供本次
+            # 自动录制优先使用，不能写入日志、游标或数据库。
             self.capture_hints[session_id] = (result.source_kind or "reflow", result.source)
         if session_id and self.on_live and verified:
             if self.background:

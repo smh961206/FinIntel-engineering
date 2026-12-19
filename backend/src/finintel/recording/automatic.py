@@ -54,8 +54,8 @@ class AutoRecorder:
     def prime_reflow(
         self, session_id: UUID, payload: dict[str, object], kind: str = "reflow"
     ) -> None:
-        """缓存监控刚取得的官方 reflow/enter 响应；只在内存保留供同场复用。"""
-        if kind not in ("reflow", "enter"):
+        """缓存监控刚取得的官方响应；只在内存保留供同场首开复用。"""
+        if kind not in ("reflow", "enter", "bili_play_info"):
             raise ValueError("无效直播响应类型")
         now = datetime.now(UTC)
         self.reflow_hints = {

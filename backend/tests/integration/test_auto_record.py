@@ -104,6 +104,7 @@ async def fail_after_prefix(
         "orphan_network",
         "denied",
         "limit",
+        "monitor_bili_hint",
     ],
 )
 def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
@@ -276,7 +277,7 @@ async def verify(
                             "checked": now.isoformat(),
                         }
                         current.last_success_at = now
-                        if fault and n == 1:
+                        if fault and fault != "monitor_bili_hint" and n == 1:
                             live = await db.get(LiveSession, session_id)
                             assert live
                             live.clock_origin_at = now - timedelta(seconds=60)
@@ -384,6 +385,8 @@ async def verify(
                                 "playurl_info": {"playurl": {"stream": [stream]}},
                             },
                         }
+                    if fault == "monitor_bili_hint":
+                        recorder.prime_reflow(session_id, read.return_value, "bili_play_info")
                     if fault in (
                         "reflow_ready",
                         "reflow_fallback",
@@ -603,7 +606,8 @@ async def verify(
                             await reconcile_expired(database, root)
                         else:
                             await recorder(account, lease, session_id)
-                        await recorder(account, lease, session_id)
+                        if fault != "monitor_bili_hint":
+                            await recorder(account, lease, session_id)
                         if not fault and not process_failure and not restart:
                             async with database.session() as db:
                                 events = (
@@ -622,6 +626,24 @@ async def verify(
                                 "RECORDING",
                                 "STOPPED",
                             ]
+                        if fault == "monitor_bili_hint":
+                            assert read.await_count == 0
+                            assert relay.await_count == 1
+                            async with database.session() as db:
+                                sealed = (
+                                    await db.scalars(
+                                        select(RecordingRun).where(
+                                            RecordingRun.session_id == session_id
+                                        )
+                                    )
+                                ).one()
+                                assert sealed.state == "STOPPED"
+                                assert sealed.process_info["media_source"] == "PLAY_INFO"
+                                assert sealed.process_info["media_requested"] is True
+                                assert await db.scalar(
+                                    select(MediaSegment.id).where(MediaSegment.run_id == sealed.id)
+                                )
+                            return
                         if fault in ("cdn", "backup", "douyin_redirect_next"):
                             expected_attempts = 3 if fault == "backup" else 2
                             assert read.await_count == 1

@@ -154,6 +154,50 @@ def test_live_monitors_share_five_second_period(platform: Any) -> None:
     assert poller.period == 5.0
 
 
+def test_bilibili_monitor_hands_verified_response_to_same_capture_in_memory() -> None:
+    account = Mock(spec=PlatformAccount)
+    account.platform = "bilibili"
+    account.external_uid = "260295435"
+    account.room_id = "8877477"
+    account.web_rid = None
+    account.room_binding_state = "VERIFIED"
+    account.room_binding_revision = 12
+    payload: dict[str, object] = {
+        "code": 0,
+        "data": {
+            "uid": "260295435",
+            "room_id": "8877477",
+            "live_status": 1,
+            "title": "B站快速交接",
+            "stream_url": "memory-only-secret-token",
+        },
+    }
+    reader = Mock()
+    reader.play_status = AsyncMock(return_value=payload)
+    reader.bilibili_room = AsyncMock(side_effect=AssertionError("已有标题不应额外请求"))
+    sessions = Mock()
+
+    async def request(
+        platform: str, lease: SessionLease, operation: Any, *, guard: Any = None
+    ) -> object:
+        if guard:
+            await guard()
+        return await operation(b"fixture")
+
+    sessions.request = AsyncMock(side_effect=request)
+    poller = LivePoll(Mock(), sessions, reader, "bilibili")
+    poller.current = AsyncMock()
+    result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+
+    assert result.status == "LIVE"
+    assert result.binding == "8877477"
+    assert result.title == "B站快速交接"
+    assert result.source is payload
+    assert result.source_kind == "bili_play_info"
+    assert "memory-only-secret-token" not in repr(result)
+    reader.bilibili_room.assert_not_awaited()
+
+
 @pytest.mark.parametrize("status", [408, 500, 502, 503, 504])
 def test_shared_temporary_http_statuses_have_fixed_categories(status: int) -> None:
     error = temporary_http_error(status)
