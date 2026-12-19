@@ -12,7 +12,7 @@ from sqlalchemy.engine import Dialect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.session import Database
-from finintel.live_read import build_live_router
+from finintel.live_read import build_live_router, confirmed_elapsed
 
 DETECTED = datetime(2026, 12, 17, 1, tzinfo=UTC)
 CREATOR = uuid4()
@@ -132,6 +132,8 @@ def test_detail_unknown_and_video_duration_only() -> None:
     assert data["avatar_account_id"] is None
     assert data["started_at"] is None
     assert data["recorded_ms"] == 0
+    assert data["recording_elapsed_ms"] == 0
+    assert data["recording_elapsed_estimate_ms"] is None
     assert data["ai_state"] == "UNKNOWN"
     query = sql(db)
     assert f"live_sessions.id = '{UUID(int=1)}'" in query
@@ -152,6 +154,25 @@ def test_session_nickname_normalizes_original_account_profile(
     assert data["creator_name"] == "测试博主"
     assert data["platform_nickname"] == expected
     assert "platform_accounts.id = finintel.live_sessions.account_id" in sql(db)
+
+
+@pytest.mark.parametrize(
+    ("origin", "confirmed", "registered_start", "registered_end", "expected"),
+    [
+        (20_000, 60_000, None, None, 60_000),
+        (363_640, 0, 0, 300_135, 363_640),
+        (363_640, 17_985, 0, 300_135, 381_625),
+        (80_000, 10_000, 20_000, 80_000, 70_000),
+    ],
+)
+def test_recording_elapsed_includes_recovery_gap(
+    origin: int,
+    confirmed: int,
+    registered_start: int | None,
+    registered_end: int | None,
+    expected: int,
+) -> None:
+    assert confirmed_elapsed(origin, confirmed, registered_start, registered_end) == expected
 
 
 def test_transcript_requires_session_and_evidence() -> None:

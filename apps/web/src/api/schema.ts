@@ -2624,6 +2624,10 @@ export interface components {
             readonly recording_estimate_ms?: number | null;
             /** @description 已登记视频累计时长加上当前未登记运行的已确认媒体进度，排除重连间隔。 */
             recorded_ms: number;
+            /** @description 本场首次实际录制原点到最新已确认媒体端点的累计时长，包含自动恢复缺口，不包含未开始录制或下播确认等待。 */
+            readonly recording_elapsed_ms?: number;
+            /** @description 有效录制期间的场次时长短时估算，包含已确认缺口，最多领先已确认值 35 秒。 */
+            readonly recording_elapsed_estimate_ms?: number | null;
             lag_ms: number | null;
             revision: number;
             /** Format: date-time */

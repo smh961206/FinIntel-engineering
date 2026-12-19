@@ -329,6 +329,47 @@ def test_ts_b_frame_boundaries(
     assert aligned(previous, current, 797, 800) is (case in ("ok", "jitter"))
 
 
+def test_ts_b_frame_display_cadence_tolerance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """实录边界：CSV 重叠 5 ms，展示帧间隔 50 ms 与末帧时长 55.556 ms。"""
+    from decimal import Decimal
+
+    from finintel.recording import packet_edges
+    from finintel.recording.packet_edges import Edge, aligned
+
+    previous = tmp_path / "spool-000051.ts"
+    current = tmp_path / "spool-000052.ts"
+    for path in (previous, current):
+        path.write_bytes(b"fixture")
+    data = {
+        previous: {
+            "video": Edge(
+                Decimal("307530"),
+                Decimal("313474"),
+                Decimal("55.556"),
+                0,
+                Decimal("307420"),
+                Decimal("313359"),
+            ),
+            "audio": Edge(Decimal("307437"), Decimal("313410.333"), Decimal("42.667"), 1),
+        },
+        current: {
+            "video": Edge(
+                Decimal("313524"),
+                Decimal("319465"),
+                Decimal("55.556"),
+                0,
+                Decimal("313414"),
+                Decimal("319355"),
+            ),
+            "audio": Edge(Decimal("313453"), Decimal("319383.667"), Decimal("42.667"), 1),
+        },
+    }
+    monkeypatch.setattr(packet_edges, "edges", data.__getitem__)
+    assert aligned(previous, current, 312124, 312129) is True
+
+
 def test_reviewed_ts_prefix_only_resumes_authorized_interruption(tmp_path: Path) -> None:
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4

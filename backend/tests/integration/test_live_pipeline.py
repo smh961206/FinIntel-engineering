@@ -610,6 +610,8 @@ async def _progress() -> None:
             await db.flush()
             (view,) = await sessions(db, query)
             assert view.recorded_ms == 60000
+            assert view.recording_elapsed_ms == 60000
+            assert view.recording_elapsed_estimate_ms == view.recording_estimate_ms
             assert view.recording_estimate_ms is not None
             assert 65000 <= view.recording_estimate_ms <= 95000
             lease.heartbeat_at = now - timedelta(seconds=16)
@@ -617,6 +619,7 @@ async def _progress() -> None:
             (view,) = await sessions(db, query)
             assert view.recording_estimate_ms is None
             assert view.recorded_ms == 60000
+            assert view.recording_elapsed_ms == 60000
             lease.heartbeat_at = now
             run.started_at = now - timedelta(seconds=150)
             await db.flush()
@@ -632,6 +635,7 @@ async def _progress() -> None:
             await db.flush()
             (view,) = await sessions(db, query)
             assert (view.recorded_ms, view.recording_estimate_ms) == (0, 6068)
+            assert (view.recording_elapsed_ms, view.recording_elapsed_estimate_ms) == (0, 6068)
             run.process_info = {
                 **run.process_info,
                 "last_end_ms": 80000,
@@ -640,6 +644,7 @@ async def _progress() -> None:
             await db.flush()
             (view,) = await sessions(db, query)
             assert (view.recorded_ms, view.recording_estimate_ms) == (60000, 66000)
+            assert (view.recording_elapsed_ms, view.recording_elapsed_estimate_ms) == (60000, 66000)
             lease.heartbeat_at = now - timedelta(seconds=16)
             await db.flush()
             (view,) = await sessions(db, query)
@@ -653,16 +658,19 @@ async def _progress() -> None:
             await db.flush()
             (view,) = await sessions(db, query)
             assert (view.recorded_ms, view.recording_estimate_ms) == (60000, 60000)
+            assert (view.recording_elapsed_ms, view.recording_elapsed_estimate_ms) == (60000, 60000)
             run.state = "STOPPING"
             await db.flush()
             (view,) = await sessions(db, query)
             assert view.recorded_ms == 60000
+            assert view.recording_elapsed_ms == 60000
             assert view.recording_estimate_ms is None
             run.ended_at = now
             run.state = "RECONNECT_WAIT"
             await db.flush()
             (view,) = await sessions(db, query)
             assert view.recorded_ms == 0
+            assert view.recording_elapsed_ms == 0
             assert view.recording_estimate_ms is None
             await db.rollback()
     finally:

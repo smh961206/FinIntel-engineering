@@ -64,14 +64,9 @@ export function SessionAvatar({ session: s, name, large }: IdentityProps & { lar
   );
 }
 
-function SessionIdentity({
-  session: s,
-  name,
-  detail = false,
-}: IdentityProps & { detail?: boolean }) {
+function SessionIdentity({ session: s, name }: IdentityProps) {
   return (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-      {detail && <span className="shrink-0 text-muted">账号</span>}
       <span className="truncate text-xs text-secondary" title={name}>
         {name ?? "直播场次"}
       </span>
@@ -171,6 +166,12 @@ function useRecordingDuration(estimate: number | null, confirmed: number) {
   useEffect(() => {
     const state = clock.current;
     const now = performance.now();
+    // 已确认时间是服务端事实，页面从后台或其他标签返回时不能继续从旧值逐秒追赶。
+    const floor = Math.max(state.value, confirmed);
+    if (floor !== state.value) {
+      state.value = floor;
+      setShown(floor);
+    }
     // 轮询保留下一秒的截止时间。首片到达、失联恢复都从已显示值继续。
     if (!state.next || now - state.next >= 1000) state.next = now + 1000;
     if (state.sample !== estimate) {
@@ -227,7 +228,9 @@ function RecordingClock({
       description={
         <>
           <span className="block font-medium text-ink">已确认 {offset(confirmed)}</span>
-          {estimate === null ? "等待下一批录制分片确认。" : "时长按秒估算，最多领先 35 秒。"}
+          {estimate === null
+            ? "等待下一批录制分片确认。"
+            : "时长按秒估算，最多领先 35 秒；包含录制中断造成的缺口。"}
         </>
       }
     >
@@ -251,17 +254,15 @@ export function SessionInfo({
   detail?: boolean;
 }) {
   const recording = s.recording_state;
-  const estimate = s.recording_estimate_ms;
+  const elapsed = s.recording_elapsed_ms ?? s.recorded_ms;
+  const estimate =
+    s.recording_elapsed_estimate_ms ??
+    (s.recording_elapsed_ms === undefined ? (s.recording_estimate_ms ?? null) : null);
   const duration =
     recording === "RECORDING" ? (
-      <RecordingClock
-        key={s.id}
-        estimate={estimate ?? null}
-        confirmed={s.recorded_ms}
-        detail={detail}
-      />
+      <RecordingClock key={s.id} estimate={estimate ?? null} confirmed={elapsed} detail={detail} />
     ) : (
-      offset(s.recorded_ms)
+      offset(elapsed)
     );
   const showDuration = showsRecordedDuration(s);
   const ai = sessionAINotices(s).map(({ text, warning }) => (
@@ -273,7 +274,7 @@ export function SessionInfo({
   if (detail) {
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 tabular-nums text-secondary @max-[21rem]:gap-x-1.5">
-        <SessionIdentity session={s} name={name} detail />
+        <SessionIdentity session={s} name={name} />
         <SessionTimes session={s} detail />
         {showDuration && (
           <span className="inline-flex items-center gap-1 whitespace-nowrap">

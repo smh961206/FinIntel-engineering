@@ -129,7 +129,14 @@ def aligned(previous: Path, current: Path, left: int, prior_end: int) -> bool:
             return False
         for kind, prev in a.items():
             diff = b[kind].first - prev.last
-            if prev.stream != b[kind].stream or diff <= 0 or abs(diff - prev.duration) > 5:
+            # B 帧展示顺序的相邻 PTS 可因重排出现一个帧节奏的偏差，DTS 仍须保持
+            # 连续。以帧时长的有界比例判断，不能把真实重复或大段缺失当成抖动。
+            tolerance = (
+                max(Decimal(5), min(Decimal(12), prev.duration / 4))
+                if kind == "video"
+                else Decimal(5)
+            )
+            if prev.stream != b[kind].stream or diff <= 0 or abs(diff - prev.duration) > tolerance:
                 return False
             first_dts = b[kind].first_dts
             if first_dts is not None or prev.last_dts is not None:
@@ -137,7 +144,6 @@ def aligned(previous: Path, current: Path, left: int, prior_end: int) -> bool:
                     return False
                 elapsed = first_dts - prev.last_dts
                 # 仅带 B 帧的 TS 可出现解码调度抖动。两轨 PTS 和 CSV 仍须通过原校验。
-                tolerance = max(Decimal(5), min(Decimal(12), prev.duration / 4))
                 if elapsed <= 0 or abs(elapsed - prev.duration) > tolerance:
                     return False
         return True

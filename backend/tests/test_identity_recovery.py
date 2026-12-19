@@ -16,7 +16,7 @@ from finintel.auth.platform_sessions import (
     SessionBlocked,
     Verdict,
 )
-from finintel.auth.poll_errors import Limited
+from finintel.auth.poll_errors import Limited, PollTemporary
 
 
 def test_bilibili_unknown_retried_once_in_same_verification(
@@ -142,5 +142,134 @@ def test_shared_identity_recovery(platform: Platform, limited: bool) -> None:
         assert record.ciphertext == original.ciphertext
         assert sessions.retry_info(record) is None
         assert adapter.verify.await_count == first_checks + 1
+
+    asyncio.run(exercise())
+
+
+def test_active_recording_keeps_bounded_grace_but_new_requests_are_blocked(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def exercise() -> None:
+        current = 100.0
+        original = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "VALID", None)
+        record = original
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(side_effect=lambda _: record)
+        store.decrypt.return_value = b"fixture"
+
+        async def save(expected: ActiveCredential, state: str, **kwargs: object) -> bool:
+            nonlocal record
+            assert expected == record
+            record = replace(record, state=state, checked_at=datetime.now(UTC))
+            return True
+
+        store.record_check = AsyncMock(side_effect=save)
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(return_value=VerifiedNickname("小***明"))
+        sessions = PlatformSessions(store, adapter, clock=lambda: current)
+        lease = await sessions.acquire("douyin")
+
+        current = 161.0
+        adapter.verify = AsyncMock(side_effect=PollTemporary("NO_RESPONSE"))
+        with pytest.raises(SessionBlocked, match="UNKNOWN"):
+            await sessions.acquire("douyin")
+        assert record.state == "UNKNOWN"
+        # 普通 acquire 失败不会自动放宽；只有已持有租约的在录流主动续录时才授予宽限。
+        assert not sessions.current(lease, record)
+        grace = await sessions.maintain_recording("douyin", lease)
+        assert grace.grace
+        assert grace.credential_id == original.id
+        assert grace.deadline == 281.0
+        assert not sessions.current(lease, record)
+        assert sessions.current(grace, record)
+        assert "在录授权暂缓 platform=douyin" in caplog.text
+
+        called = False
+
+        async def operation(_: bytes) -> bytes:
+            nonlocal called
+            called = True
+            return b"unexpected"
+
+        with pytest.raises(SessionBlocked, match="STALE"):
+            await sessions.request("douyin", grace, operation)
+        assert not called
+
+        current = 221.0
+        adapter.verify = AsyncMock(return_value=VerifiedNickname("小***明"))
+        restored = await sessions.maintain_recording("douyin", grace)
+        assert not restored.grace
+        assert record.state == "VALID"
+        assert sessions.current(restored, record)
+        assert not sessions.current(grace, record)
+
+    asyncio.run(exercise())
+
+
+def test_recording_grace_expires_without_renewal() -> None:
+    async def exercise() -> None:
+        current = 100.0
+        record = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "VALID", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(side_effect=lambda _: record)
+        store.decrypt.return_value = b"fixture"
+
+        async def save(expected: ActiveCredential, state: str, **kwargs: object) -> bool:
+            nonlocal record
+            record = replace(record, state=state, checked_at=datetime.now(UTC))
+            return True
+
+        store.record_check = AsyncMock(side_effect=save)
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(return_value=VerifiedNickname("小***明"))
+        sessions = PlatformSessions(store, adapter, clock=lambda: current)
+        original = await sessions.acquire("douyin")
+        current = 161.0
+        adapter.verify = AsyncMock(side_effect=PollTemporary("NO_RESPONSE"))
+        with pytest.raises(SessionBlocked):
+            await sessions.acquire("douyin")
+        grace = await sessions.maintain_recording("douyin", original)
+        assert grace.deadline == 281.0
+
+        current = 282.0
+        adapter.verify = AsyncMock(side_effect=PollTemporary("NO_RESPONSE"))
+        with pytest.raises(SessionBlocked, match="UNKNOWN"):
+            await sessions.maintain_recording("douyin", grace)
+        assert not sessions.current(grace, record)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("state", ["EXPIRED", "REVOKED"])
+def test_definitive_credential_failure_ends_recording_grace(state: str) -> None:
+    async def exercise() -> None:
+        current = 100.0
+        record = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "VALID", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(side_effect=lambda _: record)
+        store.decrypt.return_value = b"fixture"
+
+        async def save(expected: ActiveCredential, value: str, **kwargs: object) -> bool:
+            nonlocal record
+            record = replace(record, state=value, checked_at=datetime.now(UTC))
+            return True
+
+        store.record_check = AsyncMock(side_effect=save)
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(return_value=VerifiedNickname("小***明"))
+        sessions = PlatformSessions(store, adapter, clock=lambda: current)
+        original = await sessions.acquire("douyin")
+        current = 161.0
+        adapter.verify = AsyncMock(side_effect=PollTemporary("NO_RESPONSE"))
+        with pytest.raises(SessionBlocked):
+            await sessions.acquire("douyin")
+        grace = await sessions.maintain_recording("douyin", original)
+        assert not sessions.current(original, record)
+        assert sessions.current(grace, record)
+
+        record = replace(record, state=state)
+        assert not sessions.current(grace, record)
+        with pytest.raises(SessionBlocked, match=state):
+            await sessions.maintain_recording("douyin", grace)
 
     asyncio.run(exercise())

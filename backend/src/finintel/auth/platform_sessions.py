@@ -21,6 +21,8 @@ from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStoppe
 from finintel.db.session import Database
 from finintel.secret_store.crypto import CredentialDecryptionError
 
+RECORDING_GRACE_SECONDS = 120
+
 # 排队和人工操作可能跨过授权变更。只传播复核函数，不传播明文凭据。
 douyin_guard: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
     "douyin_guard", default=None
@@ -72,13 +74,15 @@ class SessionLease:
     digest: bytes = field(repr=False)
     issued: float
     deadline: float
+    grace: bool = False
 
     def matches(self, record: ActiveCredential, now: float) -> bool:
+        state_valid = record.state == "VALID" or (self.grace and record.state == "UNKNOWN")
         return (
             self.issued <= now < self.deadline
             and self.platform == record.platform
             and self.credential_id == record.id
-            and record.state == "VALID"
+            and state_valid
             and self.digest == hashlib.sha256(record.ciphertext).digest()
         )
 
@@ -130,8 +134,40 @@ class PlatformSessions:
             "douyin": asyncio.Lock(),
         }
         self._leases: dict[Platform, SessionLease] = {}
+        self._grace: dict[Platform, SessionLease] = {}
         self._retries: dict[Platform, IdentityRetry] = {}
         self._checking: set[Platform] = set()
+
+    def _recording_grace(
+        self, platform: Platform, prior: SessionLease | None, now: float
+    ) -> SessionLease | None:
+        """仅为已有在录流保留有界宽限，不写库、不签发新的普通租约。"""
+        if prior is None or prior.grace:
+            return None
+        grace = self._grace.get(platform)
+        if (
+            grace
+            and grace.credential_id == prior.credential_id
+            and grace.digest == prior.digest
+            and now < grace.deadline
+        ):
+            return grace
+        if now - prior.deadline > RECORDING_GRACE_SECONDS:
+            self._grace.pop(platform, None)
+            return None
+        grace = SessionLease(
+            platform,
+            prior.credential_id,
+            prior.digest,
+            prior.issued,
+            now + RECORDING_GRACE_SECONDS,
+            grace=True,
+        )
+        self._grace[platform] = grace
+        logging.getLogger(__name__).warning(
+            "在录授权暂缓 platform=%s grace_ms=%d", platform, RECORDING_GRACE_SECONDS * 1000
+        )
+        return grace
 
     async def verify(
         self, platform: Platform, state: bytes, *, preserve_poll_failures: bool = False
@@ -251,6 +287,12 @@ class PlatformSessions:
     def invalidate(self, lease: SessionLease) -> None:
         if self._leases.get(lease.platform) is lease:
             self._leases.pop(lease.platform)
+        grace = self._grace.get(lease.platform)
+        if grace and (
+            grace is lease
+            or (grace.credential_id == lease.credential_id and grace.digest == lease.digest)
+        ):
+            self._grace.pop(lease.platform, None)
 
     async def acquire(self, platform: Platform, *, force: bool = False) -> SessionLease:
         async with self._locks[platform]:
@@ -320,6 +362,7 @@ class PlatformSessions:
                     self._retry(record, error)
                 raise error
             self._retries.pop(platform, None)
+            self._grace.pop(platform, None)
             now = self._clock()
             lease = SessionLease(
                 platform,
@@ -332,7 +375,36 @@ class PlatformSessions:
             return lease
 
     def current(self, lease: SessionLease, record: ActiveCredential) -> bool:
-        return self._leases.get(lease.platform) is lease and lease.matches(record, self._clock())
+        now = self._clock()
+        grace = self._grace.get(lease.platform)
+        return bool(
+            (self._leases.get(lease.platform) is lease or grace is lease)
+            and lease.matches(record, now)
+        )
+
+    async def maintain_recording(self, platform: Platform, lease: SessionLease) -> SessionLease:
+        """在录媒体每约 2 秒调用；临时未知只延续已有流的有界宽限。"""
+        try:
+            return await self.acquire(platform)
+        except SessionBlocked as exc:
+            if str(exc) != "UNKNOWN":
+                self._grace.pop(platform, None)
+                raise
+            record = await self.store.active(platform)
+            now = self._clock()
+            grace = self._grace.get(platform)
+            if grace is None and record and record.state == "UNKNOWN":
+                grace = self._recording_grace(platform, lease, now)
+            if (
+                record
+                and grace
+                and grace.credential_id == lease.credential_id
+                and grace.digest == lease.digest
+                and grace.matches(record, now)
+            ):
+                return grace
+            self._grace.pop(platform, None)
+            raise
 
     async def request[T](
         self,

@@ -4267,6 +4267,21 @@ tasks:
       review: 真实场次共 3 次预检失败，其中 2 次 REDIRECT_REJECTED、1 次 ENTER_NOT_SENT，无媒体或有效租约；旧日志只能确认 PATH_OTHER，新分类尚未命中真实响应。观察器等待场次终态并保留 manual_review=true 证据。
       next: 下一场抖音自然开播取得具体脱敏路径类别；确认属于普通安全非保留字符后再以 ADR 和测试决定是否调整路径规则，不盲重试。
       rollback: 无数据库或媒体变化；业务空闲时将 auth-egress 源码挂载恢复为 cdn091-LdfyWV/auth-egress-src 并重建出口。
+    recording_duration_actual_096:
+      status: in_progress
+      scope: 修复 B 帧边界正常节奏误触发 SpoolTimelineError，以及恢复后顶部已录时长未包含实际中断跨度、后台返回后落后服务端确认值的问题。
+      evidence: [docs/adr/ADR-096.md, backend/src/finintel/recording/packet_edges.py, backend/src/finintel/live_read.py, apps/web/src/pages/live/SessionInfo.tsx, backend/tests/test_recording_prefix.py, backend/tests/test_recording_read.py, apps/web/src/pages/live/RecordingNotice.test.tsx]
+      checks: 本地未提交；后端定向 73 项、临时 PG17 时长投影 1 项、后端全量非集成 673 项通过；前端 live 专项 57 项、typecheck、ESLint、Prettier、OpenAPI 与生成类型检查通过。真实样本为 CSV 重叠 5 ms、展示间隔 50 ms、末帧时长 55.556 ms。
+      next: 用户审核本地差异和 ADR-096；等待当前直播自然结束、封存后再决定是否提交及在空闲窗口发布，发布后用真实场次复核场次跨度、媒体覆盖率、缺口和回放。
+      rollback: 尚未部署；若部署后回退，恢复旧 Collector/API 源码及 Web 构建，保留所有原始 CSV、媒体、缺口与历史登记。
+    recording_auth_grace_097:
+      status: in_progress
+      scope: 防止已建立的有效录制流因到期身份复核的瞬时 no_response/UNKNOWN 立即中断；仅给在录流 120 秒只读宽限，后台保持原冷却复核，确定失效或拒绝立即停止。
+      evidence: [docs/adr/ADR-097.md, backend/src/finintel/auth/platform_sessions.py, backend/src/finintel/recording/bili_trial.py, backend/tests/test_identity_recovery.py]
+      checks: 本地未提交；后端全量离线 677 项、临时 PG17 授权回归 10 项、自动录制临时 PG17 回归 30 项通过；Ruff、格式和 mypy 通过。
+      review: 真实 15:13:31 场次因 SESSION_UNKNOWN 导致第二段以 AUTH_UNKNOWN 停止并封存；新宽限尚未部署或在真实场次触发。
+      next: 用户审核本地差异和 ADR-097；授权后在空闲窗口仅发布 Collector 并观察一次真实 no_response 宽限、后台恢复及最终封存。
+      rollback: 尚未部署；回退仅恢复 Collector 的 platform_sessions.py 与 bili_trial.py 源码并重建，保留凭证、媒体、任务与记录。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。

@@ -156,7 +156,7 @@ it("录制估算刷新时保持说明展开和键盘焦点，停止后撤下估�
   );
   expect(screen.getByRole("tooltip")).toHaveTextContent("已确认 00:00:55");
   expect(clock).toHaveFocus();
-  expect(clock).toHaveTextContent("约00:00:52");
+  expect(clock).toHaveTextContent("00:00:55");
   rerender(<SessionInfo session={sample} name="博主" detail />);
   expect(screen.queryByRole("tooltip")).toBeNull();
   expect(screen.getByText("00:00:50")).toBeVisible();
@@ -169,6 +169,8 @@ function recording(confirmed: number, estimate: number | null) {
         ...sample,
         recording_state: "RECORDING",
         recorded_ms: confirmed,
+        recording_elapsed_ms: confirmed,
+        recording_elapsed_estimate_ms: estimate,
         recording_estimate_ms: estimate,
       }}
       name="博主"
@@ -177,17 +179,16 @@ function recording(confirmed: number, estimate: number | null) {
   );
 }
 
-it("检查点跃进、估算重复和轮询提前时，顶部逐秒走且不会在每次刷新时重新等一秒", async () => {
+it("确认值跃迁时立即对齐实际时长，随后保持逐秒估算", async () => {
   vi.useFakeTimers();
   try {
     const view = render(recording(183000, 198000));
     const clock = screen.getByRole("button", { name: "00:03:18" });
     let last = 18;
     let lastChange = 0;
-    for (let ms = 100; ms <= 20000; ms += 100) {
+    for (let ms = 100; ms <= 4000; ms += 100) {
       await act(() => vi.advanceTimersByTime(100));
       if (ms < 5000 && ms % 400 === 0) view.rerender(recording(183000, 198000 + ms));
-      if (ms % 5000 === 0) view.rerender(recording(212999, Math.max(212999, 198000 + ms)));
       const current = Number(clock.textContent.slice(-2));
       if (last !== current) {
         expect(current).toBe(last + 1);
@@ -197,10 +198,33 @@ it("检查点跃进、估算重复和轮询提前时，顶部逐秒走且不会�
       }
       expect(ms - lastChange).toBeLessThan(1100);
     }
-    expect(last).toBeGreaterThanOrEqual(38);
+    expect(last).toBeGreaterThanOrEqual(21);
+    view.rerender(recording(212999, 212999));
+    expect(clock).toHaveTextContent("00:03:32");
+    await act(() => vi.advanceTimersByTime(1000));
+    expect(clock).toHaveTextContent("00:03:33");
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("已录时长包含恢复缺口，真实媒体确认值仍单独保留", () => {
+  render(
+    <SessionInfo
+      session={{
+        ...sample,
+        recording_state: "RECORDING",
+        recorded_ms: 300135,
+        recording_elapsed_ms: 363640,
+        recording_elapsed_estimate_ms: 381625,
+      }}
+      name="博主"
+      detail
+    />,
+  );
+  expect(screen.getByRole("button", { name: "00:06:21" })).toHaveTextContent("约00:06:21");
+  expect(screen.getByText("已确认 00:06:03")).toBeInTheDocument();
+  expect(screen.queryByText("00:05:00")).toBeNull();
 });
 
 it("首片迟到和 04:07 冻结后恢复，下一次轮询不会整批跳秒", async () => {
@@ -287,7 +311,7 @@ it("正常结束只保留时间范围和已录时长，跨日保留结束日期"
   };
   const view = render(<SessionInfo session={session} name="博主" detail />);
   expect(view.container).toHaveTextContent(
-    "账号博主开播2026/12/18 23:30:00→结束19 00:10:00已录时长00:00:50",
+    "博主开播2026/12/18 23:30:00→结束19 00:10:00已录时长00:00:50",
   );
   expect(view.container.querySelector(".lucide-clock-3")).toBeInTheDocument();
   expect(view.container.querySelector(".lucide-timer")).toBeInTheDocument();
@@ -303,38 +327,50 @@ it("正常结束只保留时间范围和已录时长，跨日保留结束日期"
   expect(screen.queryByText("手动停录")).toBeNull();
 });
 
-it("直播心跳暂缺时保留估算，不倒退成上一批时长，切场后重新计时", async () => {
+it("直播心跳暂缺时冻结估算，确认值到达后立即对齐且切场重新计时", async () => {
   vi.useFakeTimers();
   try {
     const session = {
       ...sample,
       recording_state: "RECORDING",
       recorded_ms: 1441000,
+      recording_elapsed_ms: 1441000,
+      recording_elapsed_estimate_ms: 1476000,
       recording_estimate_ms: 1476000,
     };
     const view = render(<SessionInfo session={session} name="博主" detail />);
     expect(screen.getByText("00:24:36")).toBeVisible();
     view.rerender(
-      <SessionInfo session={{ ...session, recording_estimate_ms: null }} name="博主" detail />,
-    );
-    expect(screen.getByText("00:24:36")).toBeVisible();
-    expect(screen.getByText("约")).toBeVisible();
-    view.rerender(
       <SessionInfo
-        session={{ ...session, recorded_ms: 1478000, recording_estimate_ms: null }}
+        session={{ ...session, recording_estimate_ms: null, recording_elapsed_estimate_ms: null }}
         name="博主"
         detail
       />,
     );
     expect(screen.getByText("00:24:36")).toBeVisible();
+    expect(screen.getByText("约")).toBeVisible();
+    view.rerender(
+      <SessionInfo
+        session={{ ...session, recording_elapsed_ms: 1478000, recording_elapsed_estimate_ms: null }}
+        name="博主"
+        detail
+      />,
+    );
+    expect(screen.getByText("00:24:38")).toBeVisible();
     await act(() => vi.advanceTimersByTime(1000));
-    expect(screen.getByText("00:24:37")).toBeVisible();
+    expect(screen.getByText("00:24:38")).toBeVisible();
     await act(() => vi.advanceTimersByTime(1000));
     expect(screen.getByText("00:24:38")).toBeVisible();
     expect(screen.queryByText("约")).toBeNull();
     view.rerender(
       <SessionInfo
-        session={{ ...session, id: "next", recorded_ms: 0, recording_estimate_ms: 2000 }}
+        session={{
+          ...session,
+          id: "next",
+          recorded_ms: 0,
+          recording_elapsed_ms: 0,
+          recording_elapsed_estimate_ms: 2000,
+        }}
         name="博主"
         detail
       />,

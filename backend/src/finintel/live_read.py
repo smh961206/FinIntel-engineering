@@ -151,6 +151,8 @@ class SessionView(BaseModel):
     ) = None
     reconnect_attempt: int = Field(default=0, ge=0, le=3)
     recording_estimate_ms: int | None = Field(default=None, ge=0)
+    recording_elapsed_ms: int = Field(default=0, ge=0)
+    recording_elapsed_estimate_ms: int | None = Field(default=None, ge=0)
     lag_ms: int | None = None
     revision: int = Field(ge=0)
     detected_at: AwareDatetime
@@ -206,6 +208,26 @@ def _recorded_duration_query() -> Any:
     # 仅统计已登记的视频段，排除并行音轨和断流等待时间。
     return (
         select(func.sum(MediaSegment.end_ms - MediaSegment.start_ms))
+        .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
+        .where(RecordingRun.session_id == LiveSession.id, MediaSegment.track == "video")
+        .scalar_subquery()
+    )
+
+
+def _recording_span_query() -> Any:
+    """首次登记视频到末次登记视频的实际场次跨度，包含中断缺口。"""
+    return (
+        select(func.coalesce(func.max(MediaSegment.end_ms) - func.min(MediaSegment.start_ms), 0))
+        .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
+        .where(RecordingRun.session_id == LiveSession.id, MediaSegment.track == "video")
+        .scalar_subquery()
+    )
+
+
+def _recording_bound_query(*, start: bool) -> Any:
+    expression = func.min(MediaSegment.start_ms) if start else func.max(MediaSegment.end_ms)
+    return (
+        select(expression)
         .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
         .where(RecordingRun.session_id == LiveSession.id, MediaSegment.track == "video")
         .scalar_subquery()
@@ -278,10 +300,21 @@ def live_search_filter(query: str | None, latest: Any, duration: Any) -> Any | N
 
 
 def session_query(
-    latest: Any | None = None, duration: Any | None = None
+    latest: Any | None = None,
+    duration: Any | None = None,
+    elapsed: Any | None = None,
+    registered_start: Any | None = None,
+    registered_end: Any | None = None,
 ) -> Select[*tuple[Any, ...]]:
     latest = latest if latest is not None else _latest_run_query()
     duration = duration if duration is not None else _recorded_duration_query()
+    elapsed = elapsed if elapsed is not None else _recording_span_query()
+    registered_start = (
+        registered_start if registered_start is not None else _recording_bound_query(start=True)
+    )
+    registered_end = (
+        registered_end if registered_end is not None else _recording_bound_query(start=False)
+    )
     return (
         select(
             LiveSession.id,
@@ -345,6 +378,9 @@ def session_query(
             LiveSession.started_at,
             LiveSession.ended_at,
             func.coalesce(duration, 0).label("recorded_ms"),
+            func.coalesce(elapsed, 0).label("recording_elapsed_ms"),
+            registered_start.label("registered_start_ms"),
+            registered_end.label("registered_end_ms"),
             func.coalesce(ResourceRevision.revision, 0).label("revision"),
             LiveSession.detected_at,
         )
@@ -426,6 +462,8 @@ async def sessions(db: AsyncSession, query: Select[*tuple[Any, ...]]) -> list[Se
                 sampled=row["sampled"],
                 continuous=row["continuous"] is True,
                 tail=row["hls_tail"],
+                registered_start=row["registered_start_ms"],
+                registered_end=row["registered_end_ms"],
             )
         result.append(view)
     return result
@@ -442,8 +480,10 @@ def apply_progress(
     sampled: datetime,
     continuous: bool = False,
     tail: object = None,
+    registered_start: int | None = None,
+    registered_end: int | None = None,
 ) -> None:
-    """滚动清单的端点是场次偏移。只加本次进流部分，不能把断流或上次录制算进去。"""
+    """分别投影真实媒体累计与含缺口的场次跨度；短时估算只延长尚未确认的尾片。"""
     if not origin or not origin.isdecimal() or len(origin) > 18:
         return
     confirmed = 0
@@ -452,6 +492,9 @@ def apply_progress(
             return
         confirmed = int(checkpoint) - int(origin)
     view.recorded_ms += confirmed
+    view.recording_elapsed_ms = confirmed_elapsed(
+        int(origin), confirmed, registered_start, registered_end
+    )
     if (
         view.recording_state != "RECORDING"
         or view.session_state != "ACTIVE"
@@ -475,11 +518,27 @@ def apply_progress(
             view.recording_estimate_ms = view.recorded_ms + min(
                 35_000, end - int(origin) - confirmed
             )
+            view.recording_elapsed_estimate_ms = view.recording_elapsed_ms + (
+                view.recording_estimate_ms - view.recorded_ms
+            )
         return
     # 兼容旧试录。心跳并不证明媒体仍在增长。
     elapsed = int((sampled - started).total_seconds() * 1000)
     if 0 <= elapsed < confirmed + 35_000:
         view.recording_estimate_ms = view.recorded_ms + max(0, elapsed - confirmed)
+        view.recording_elapsed_estimate_ms = view.recording_elapsed_ms + (
+            view.recording_estimate_ms - view.recorded_ms
+        )
+
+
+def confirmed_elapsed(
+    origin: int, confirmed: int, registered_start: int | None, registered_end: int | None
+) -> int:
+    """本次活动运行确认进度与历史登记区间合并后的场次时间跨度。"""
+    current_end = origin + confirmed
+    first = origin if registered_start is None else min(registered_start, origin)
+    last = current_end if registered_end is None else max(registered_end, current_end)
+    return max(0, last - first)
 
 
 def build_live_router(

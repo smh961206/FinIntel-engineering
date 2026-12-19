@@ -248,11 +248,12 @@ class BiliTrial:
                 raise PreflightBlocked("LEASE_STALE")
 
         async def ongoing() -> None:
-            nonlocal previous
+            nonlocal lease, previous
             # 仅续期同一份授权，重新扫码或更换账号均终止。
-            current = await self.sessions.acquire(self.platform)
+            current = await self.sessions.maintain_recording(self.platform, lease)
             if current.credential_id != lease.credential_id or current.digest != lease.digest:
                 raise PreflightBlocked("LEASE_STALE")
+            lease = current
             previous = replace(previous, lease=current)
             await _target(self.db, ticket, previous, feeding=True)
             async with self.db.session() as db:

@@ -865,7 +865,7 @@ it("直播记录与详情显示平台标题及本场原账号，历史缺失标�
   expect(secondary).toContainElement(platformLogo);
   expect(secondary).toHaveTextContent("海风财经");
   expect(secondary).toHaveTextContent("2026/12/17 08:00:00");
-  expect(secondary).toHaveTextContent("账号海风财经");
+  expect(secondary).not.toHaveTextContent("账号海风财经");
   expect(secondary).toHaveTextContent("发现2026/12/17 08:00:00");
   expect(secondary).not.toContainElement(shortNumber);
   await navigator.clipboard.writeText("原剪贴板内容");
