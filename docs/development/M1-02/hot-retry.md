@@ -22,4 +22,6 @@
 
 ## 发布与回滚
 
-发布结果在只读门禁通过后补记。回滚只需恢复上一版 Collector 源码；已登记运行、媒体、缺口和审计不回写。
+提交 `3745512`，发布目录 `data/releases/hotretry117-3745512.RRlxAw`。21:51:50 Collector 更新为实例 `3df9090c402d` 并健康；部署前后只读门禁均为 `protected_nonexempt=0`、`exempt=0`，仅重建 Collector，API、DB、Worker、Scheduler、授权出口和 Web 实例均未变化。容器挂载 `hotretry117-3745512.RRlxAw/collector-src`，`live_poll.py` SHA-256 `67086c51…d399`、`bili_trial.py` SHA-256 `de3e4054…c056` 与发布文件一致。发布后活动场次、未结束运行和有效租约均为 0。
+
+当前申明辉两个平台监控仍由用户侧关闭，尚无重新开启后的自然直播样本；热重试与即时重查的真实等待、真实断流缺口和最终封存继续等下一场验证，进度保持 `mock_only`。回滚只需恢复上一版 Collector 源码；已登记运行、媒体、缺口和审计不回写。

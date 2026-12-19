@@ -4459,12 +4459,13 @@ tasks:
   M1-02:
     status: in_progress
     hot_retry_117:
-      status: in_progress
+      status: mock_only
       scope: ADR-117，已发现直播的捕获任务在可恢复失败后保持存活，主动重新走正常 LIVE/租约/限流复核，按 1～30 秒上限指数退避立即续录，不再等普通 30 秒监控周期；已收到媒体完整保留，物理不可用期间不伪造连续。
       decision: docs/adr/ADR-117.md
       evidence: [docs/adr/ADR-117.md, docs/development/M1-02/hot-retry.md, backend/src/finintel/collection/live_poll.py, backend/tests/test_auto_capture.py]
       checks: test_auto_capture 98 项、后端非集成 772 项及沙箱外 Unix 套接字 1 项、完整临时 PG17 126 项通过；Ruff、格式与 live_poll.py mypy 通过。
-      next: 提交后再次只读门禁并只更新 Collector，核对挂载摘要和健康；用户重新开启监控并自然开播后，核对可恢复失败到同场再次录制的真实等待和缺口。
+      deployment: 提交 3745512，发布 data/releases/hotretry117-3745512.RRlxAw。门禁 protected_nonexempt=0、exempt=0，仅重建 Collector 为 3df9090c402d（21:51:50 健康），其余容器实例未变；live_poll.py SHA-256 67086c5136e70cbc133cf9d7c311c748cebc47ed4f6c860f2c39004e4b1de399，发布后活动场次、未结束运行和有效租约均为 0。
+      next: 用户重新开启监控并自然开播后，核对可恢复失败到同场再次录制的真实等待、断流缺口和最终封存。
       rollback: 无迁移；空闲时恢复上一版 Collector 源码，保留已登记运行、媒体、缺口和审计。
     retry_state_candidate_117:
       status: mock_only
