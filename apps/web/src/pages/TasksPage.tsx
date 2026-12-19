@@ -132,7 +132,7 @@ function TaskListPage() {
   const matches = uniqueItems.filter((task) => {
     const platform = taskPlatform(task.kind);
     return [
-      task.id,
+      `#${task.id}`,
       task.kind,
       taskTitle(task.kind),
       platform === "bilibili" ? "B站" : platform === "douyin" ? "抖音" : "",

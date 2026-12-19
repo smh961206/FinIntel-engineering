@@ -1778,6 +1778,30 @@ tasks:
       checks: pnpm exec vitest run src/pages/TasksPage.test.tsx --maxWorkers=1 共 8 项通过，pnpm build、定向 ESLint 和 Prettier、浏览器脚本 Ruff 退出 0。Chrome 独立沙箱 fixture 在 390、1440 像素核验头像尺寸和圆形、短编号、完整 ID 手动复制及详情交互，退出 0。
       deployment: 本机 8080 入口与新 dist 一致。仅 Web 展示，无 API、数据库迁移或真实平台访问。
       rollback: 回退 Web 页头相关组件及相应测试即可。
+    task_list_avatar:
+      status: mock_only
+      scope: 2026-12-19 用户要求任务列表图标与其他表格统一，普通任务及平台任务均采用 36 像素圆形图标，加载占位同步调整。
+      evidence: [apps/web/src/pages/TaskRow.tsx, apps/web/src/components/Loading.tsx, apps/web/src/pages/TasksPage.test.tsx, docs/design/ui-ux.md]
+      checks: pnpm exec vitest run src/pages/TasksPage.test.tsx --maxWorkers=1 8 项通过；pnpm typecheck、定向 ESLint 与 Prettier 通过。
+      rollback: 仅 Web 样式变更，无 API 或数据库影响。
+    task_list_short_id:
+      status: mock_only
+      scope: 2026-12-19 用户要求任务列表采用前八位短 ID，带 # 前缀，悬停显示完整任务编号，搜索兼容短 ID 和完整编号。
+      evidence: [apps/web/src/pages/TaskRow.tsx, apps/web/src/pages/TasksPage.tsx, apps/web/src/pages/TasksPage.test.tsx, docs/design/ui-ux.md]
+      checks: pnpm exec vitest run src/pages/TasksPage.test.tsx --maxWorkers=1 8 项通过；pnpm typecheck、定向 ESLint 和 Prettier 退出 0。
+      rollback: Web 展示及搜索匹配变更，无 API 或数据库影响。
+    task_list_progress:
+      status: mock_only
+      scope: 2026-12-19 用户要求简化任务列表进度，仅显示百分比、进度未知或暂无进度，收窄进度列，详情保留执行进度条。
+      evidence: [apps/web/src/pages/TaskRow.tsx, docs/design/ui-ux.md]
+      checks: pnpm exec vitest run src/pages/TasksPage.test.tsx --maxWorkers=1 8 项通过；pnpm typecheck、定向 ESLint 与 Prettier 退出 0。
+      rollback: 仅任务列表展示调整，无 API 或数据库影响。
+    task_list_release:
+      status: mock_only
+      scope: 2026-12-19 用户授权发布任务列表圆形图标、短 ID 搜索及精简进度。最终从同时包含 ADR-095 授权面板的当前源码重新构建，线上版本保留任务列表调整与授权入口。
+      checks: pnpm exec vitest run src/pages/TasksPage.test.tsx src/components/AuthorizationActions.test.tsx --maxWorkers=1 共 21 项通过；pnpm typecheck、定向 ESLint、Prettier --check 及 pnpm build 均退出 0。
+      deployment: 最终发布目录 data/releases/task-list-final-CfWRHFKy/published-dist，静态资源 index-CfWRHFKy.js（SHA-256 7b981348…）、index-CFGnL-aT.css（SHA-256 a63452d7…）和 hls-CYX9ichZ.js。本机 8080 入口与最终构建逐字节一致，线上脚本和样式哈希与本地一致，且脚本同时包含新版任务列布局与“重新检查连接”授权入口。此次仅替换 Web 静态资源，Web 容器无需重启；发布后七个容器健康，API 数据库版本 m102_0001。
+      rollback: 最终快照保存在发布目录；上一版授权面板入口及静态资源保存在 previous-index.html 与 previous-auth-dist，恢复时先核对当前线上哈希再替换入口及资源。
     task_control_and_time_labels:
       status: mock_only
       scope: 任务列表取消独立控制状态列，非终态任务仅在存在暂停或取消控制请求时于任务状态下方提示。清理 Web 全局时间标签中的北京及北京时间文案，保留 Asia/Shanghai 时区格式化和日期时间值。

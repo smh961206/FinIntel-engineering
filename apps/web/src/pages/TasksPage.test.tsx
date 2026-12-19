@@ -43,11 +43,21 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   expect(list.getByText("更新时间", { exact: true })).toBeInTheDocument();
   expect(list.queryByText(/控制状态|北京/)).toBeNull();
   expect(first).toHaveTextContent("35%");
+  expect(within(first).getByText(`#${bili.id.slice(0, 8)}`)).toHaveAttribute("title", bili.id);
+  expect(first).not.toHaveTextContent(bili.id);
   expect(first).toHaveTextContent("2026/12/14 08:00:00");
   expect(within(first).getByText("运行中").parentElement).toContainElement(
     within(first).getByText("已暂停"),
   );
   expect(first.querySelector("svg rect[fill='#FB7299']")).toBeInTheDocument();
+  expect(first.querySelector("svg rect[fill='#FB7299']")?.parentElement?.parentElement).toHaveClass(
+    "size-9",
+    "rounded-full",
+    "overflow-hidden",
+  );
+  await user.type(list.getByLabelText("搜索任务"), `#${bili.id.slice(0, 8)}`);
+  expect(first).toBeVisible();
+  await user.click(list.getByLabelText("清空搜索"));
   await user.type(list.getByLabelText("搜索任务"), "抖音");
   expect(list.getByText("已加载的任务中没有匹配结果")).toBeVisible();
   await user.click(list.getByRole("button", { name: "加载更多" }));
@@ -101,6 +111,10 @@ it("翻页等待时禁用重复请求，失败后保留已有任务并原地重�
   const list = within(await screen.findByTestId("tasks-page"));
   const more = await list.findByRole("button", { name: "加载更多" });
   const first = list.getByRole("link", { name: /运行时模拟任务/ });
+  expect(first.querySelector(".lucide-list-checks")?.parentElement).toHaveClass(
+    "size-9",
+    "rounded-full",
+  );
   try {
     await user.click(more);
     await waitFor(() => expect(more).toHaveAttribute("aria-busy", "true"));

@@ -6,7 +6,7 @@ import { TaskStatusBadge, terminalTaskStates } from "../components/taskStatus";
 import { cn, formatBeijingTime } from "../lib/utils";
 import { controlLabels, taskPlatform, taskTitle } from "./taskPresentation";
 
-const columns = "@[880px]:grid-cols-[minmax(12rem,2fr)_minmax(7rem,1fr)_5rem_9rem_6rem_1rem]";
+const columns = "@[880px]:grid-cols-[minmax(12rem,1fr)_5rem_5rem_9rem_6rem_1rem]";
 
 export function TaskColumns() {
   return (
@@ -29,21 +29,23 @@ export function TaskColumns() {
 export function TaskIcon({ kind, large = false }: { kind: Task["kind"]; large?: boolean }) {
   const platform = taskPlatform(kind);
   if (platform) {
-    const logo = <PlatformLogo platform={platform} />;
-    return large ? (
-      <span className="grid size-13 shrink-0 place-items-center overflow-hidden rounded-full [&>svg]:size-full [&>svg]:rounded-none">
-        {logo}
+    return (
+      <span
+        className={cn(
+          "grid shrink-0 place-items-center overflow-hidden rounded-full [&>svg]:size-full [&>svg]:rounded-none",
+          large ? "size-13" : "size-9",
+        )}
+      >
+        <PlatformLogo platform={platform} />
       </span>
-    ) : (
-      logo
     );
   }
   const Icon = kind.startsWith("ai.") ? Bot : ListChecks;
   return (
     <span
       className={cn(
-        "grid shrink-0 place-items-center bg-accent-soft text-accent",
-        large ? "size-13 rounded-full" : "size-9 rounded-lg",
+        "grid shrink-0 place-items-center rounded-full bg-accent-soft text-accent",
+        large ? "size-13" : "size-9",
       )}
     >
       <Icon aria-hidden className={cn("size-5", large && "@sm:size-7")} />
@@ -69,40 +71,13 @@ export function TaskRow({ task }: { task: Task }) {
             {taskTitle(task.kind)}
           </span>
           <span title={task.id} className="truncate font-mono text-xs text-muted">
-            {task.id}
+            #{task.id.slice(0, 8)}
           </span>
         </span>
       </span>
-      <span className="col-span-full flex items-center gap-2 text-xs tabular-nums text-secondary @[880px]:col-auto @max-[880px]:pl-12">
+      <span className="col-span-full text-xs tabular-nums text-secondary @[880px]:col-auto @max-[880px]:pl-12">
         <span className="sr-only">任务进度</span>
-        {progress === null && task.state === "RUNNING" ? (
-          <>
-            <span aria-hidden className="fi-track h-1.5 flex-1" />
-            进度未知
-          </>
-        ) : progress === null ? (
-          "暂无进度"
-        ) : (
-          <>
-            <span
-              aria-hidden
-              className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-muted"
-            >
-              <span
-                className={cn(
-                  "block h-full rounded-full",
-                  task.state === "SUCCESS"
-                    ? "bg-success"
-                    : task.state === "FAILED"
-                      ? "bg-danger"
-                      : "bg-accent",
-                )}
-                style={{ width: String(progress) + "%" }}
-              />
-            </span>
-            <span className="w-9 text-right">{progress}%</span>
-          </>
-        )}
+        {progress === null ? (task.state === "RUNNING" ? "进度未知" : "暂无进度") : `${progress}%`}
       </span>
       <span className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-secondary @[880px]:contents @max-[880px]:pl-12">
         <span className="@[880px]:pl-3">

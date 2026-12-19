@@ -39,11 +39,7 @@ export function RowSkeletons({
             layout === "creators" && "sm:px-5",
           )}
         >
-          {layout !== "history" && (
-            <Skeleton
-              className={cn("size-9 shrink-0 rounded-full", layout === "tasks" && "rounded-lg")}
-            />
-          )}
+          {layout !== "history" && <Skeleton className="size-9 shrink-0 rounded-full" />}
           <div className="grid min-w-0 flex-1 grid-cols-1 gap-2.5">
             <Skeleton className={cn("max-w-full", titleWidths[i % titleWidths.length])} />
             <Skeleton className="h-2.5 w-36 max-w-full" />
