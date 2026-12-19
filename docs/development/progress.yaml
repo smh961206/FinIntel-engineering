@@ -4490,6 +4490,23 @@ tasks:
       gate: 发布前及媒体出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
       next: 已部署，由下一场自然 B 站直播复核官方候选、302 跳转和实际录制；真实通过前不关闭本项。
       rollback: 无数据库或公开 API 变更；业务空闲时恢复 direct108-8O2Eqa/{auth-egress,collector}-src 并仅重建对应服务，保留凭证、运行、缺口和媒体。
+    mkv_audio_missing_duration_110:
+      status: in_progress
+      scope: ADR-110，自然结束最终核验允许 MKV 音频缺省 duration_time 在相邻 PTS 间隔与同轨帧节奏中位数相差不超过 5 毫秒时保守推导；TS、错序、损坏、重放和证据不足继续拒绝。
+      decision: docs/adr/ADR-110.md
+      evidence: [docs/adr/ADR-110.md, docs/development/M1-02/audio-boundary.md, backend/src/finintel/recording/packet_edges.py, backend/tests/test_recording_prefix.py]
+      review: 真实运行 c49dd434-0737-4b36-b099-5233062edb9d 最终封存失败根因是 video-000000.mkv 首个 AAC 包缺少 duration_time；不是最后短尾片。同一边界 TS 和最后 MKV 均通过。
+      checks: 修复后真实视频 0→1 边界 aligned=True，只读 _sealed 识别 7 个 MKV 和 61 个 TS，均为 62108～428311 毫秒；后端非集成全量 753 项通过，195 个源文件 mypy、Ruff 与格式检查通过。
+      next: 随 Collector 发布后，由下一场自然抖音直播验证自然结束时直接生成最终 manifest 并进入 STOPPED/STREAM_ENDED；此前不补写历史运行。
+      rollback: 无数据库迁移；恢复前一 Collector 的 packet_edges.py 即可，原始 MKV、TS、滚动清单和已登记首段不变。
+    douyin_reflow_fixed_params_111:
+      status: in_progress
+      scope: ADR-111，给抖音直连 reflow 固定只读请求补充参考实现使用的 verifyFp 与 version_code=99.99.99，并仅在私有出口该端点白名单中允许这两个固定键。
+      decision: docs/adr/ADR-111.md
+      evidence: [docs/adr/ADR-111.md, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/auth/gateway.py, backend/tests/test_douyin_direct.py, backend/tests/test_auth_gateway.py, docs/development/M1-02/direct-transport.md]
+      checks: 直连、网关与录制定向 97 项通过；后端非集成全量 753 项通过；195 个源文件 mypy、Ruff 与格式检查通过。真实申明辉场次中 reflow 以 reason=business 回退，status/enter 未报同类业务回退。
+      next: 发布 Collector 与媒体出口后，下一场自然开播确认 reflow 直连成功且不再出现 reason=business；失败时仍回退官方授权页。
+      rollback: 无数据库或公开 API 变更；空闲时恢复直接部署前两份源码快照并仅重建 Collector 与媒体出口。
     retry_count_wording:
       status: passed
       scope: 将录制链路累计尝试的统一文案由“自动重连”改为“累计自动重试”，并说明包含启动预检和录制中断后的自动尝试；真实 RECONNECT_WAIT 状态仍显示“等待重连”。仅改 WebUI 文案，不改变采集、重试次数或恢复规则。

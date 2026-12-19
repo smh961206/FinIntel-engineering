@@ -466,6 +466,66 @@ def test_mkv_b_frame_alignment_uses_reordered_display_and_audio_tracks(
     assert aligned(previous, current, 301845, 301848) is True
 
 
+@pytest.mark.parametrize("missing", [0, 2])
+def test_mkv_audio_missing_duration_uses_neighbor_cadence(missing: int) -> None:
+    from decimal import Decimal
+
+    from finintel.recording.packet_edges import _audio_edge
+
+    stamps = ["0.276", "0.319", "0.362"]
+    packets = [
+        {
+            "codec_type": "audio",
+            "stream_index": 1,
+            "pts_time": pts,
+            "dts_time": pts,
+            "duration_time": "0.042",
+            "flags": "K__",
+        }
+        for pts in stamps
+    ]
+    packets[missing].pop("duration_time")
+    edge = _audio_edge(packets, allow_missing_duration=True, require_matching_dts=False)
+    assert edge.first == Decimal("276.000")
+    assert edge.last == Decimal("362.000")
+    assert edge.duration == Decimal("42")
+
+
+def test_audio_missing_duration_requires_supported_container_and_cadence() -> None:
+    from finintel.recording.packet_edges import _audio_edge
+
+    def packets(second: str) -> list[dict[str, object]]:
+        return [
+            {"codec_type": "audio", "stream_index": 1, "pts_time": "0.276", "flags": "K__"},
+            {
+                "codec_type": "audio",
+                "stream_index": 1,
+                "pts_time": second,
+                "duration_time": "0.042",
+                "flags": "K__",
+            },
+        ]
+
+    with pytest.raises(ValueError, match="音频包缺少时长"):
+        _audio_edge(packets("0.319"), allow_missing_duration=False, require_matching_dts=False)
+    with pytest.raises(ValueError, match="音频缺失时长无法核验"):
+        _audio_edge(packets("0.500"), allow_missing_duration=True, require_matching_dts=False)
+    with pytest.raises(ValueError, match="音频包缺少可核验时长"):
+        _audio_edge(
+            [
+                {"codec_type": "audio", "stream_index": 1, "pts_time": "0.276", "flags": "K__"},
+                {
+                    "codec_type": "audio",
+                    "stream_index": 1,
+                    "pts_time": "0.319",
+                    "flags": "K__",
+                },
+            ],
+            allow_missing_duration=True,
+            require_matching_dts=False,
+        )
+
+
 def test_verified_ts_prefix_resumes_without_manual_window_or_budget(tmp_path: Path) -> None:
     from datetime import UTC, datetime, timedelta
     from uuid import uuid4

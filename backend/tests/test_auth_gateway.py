@@ -497,6 +497,21 @@ def direct_enter_url() -> str:
     return f"https://live.douyin.com/webcast/room/web/enter/?{query}&a_bogus={DIRECT_SIGNATURE}"
 
 
+def direct_reflow_url() -> str:
+    query = urlencode(
+        [
+            ("room_id", "55"),
+            ("sec_user_id", "sec-fixture"),
+            ("live_id", "1"),
+            ("type_id", "0"),
+            ("app_id", "1128"),
+            ("verifyFp", "verify_hwj52020_7szNlAB7_pxNY_48Vh_ALKF_GA1Uf3yteoOY"),
+            ("version_code", "99.99.99"),
+        ]
+    )
+    return f"https://webcast.amemv.com/webcast/room/reflow/info/?{query}&a_bogus={DIRECT_SIGNATURE}"
+
+
 def direct_request(url: str | None = None) -> Request:
     return Request(
         platform="douyin",
@@ -520,6 +535,11 @@ def test_direct_path_is_separate_from_general_permissions() -> None:
     assert raw.startswith(b"GET /webcast/room/web/enter/?")
     assert b"referer: https://live.douyin.com/220\r\n" in raw
     assert b"cookie: sessionid=fixture\r\n" in raw
+
+    reflow = direct_reflow_url()
+    assert direct_permitted(reflow)
+    assert not direct_permitted(reflow.replace("&version_code=99.99.99", ""))
+    assert not direct_permitted(reflow + "&other=x")
 
     with pytest.raises(ValueError, match=r"^$"):
         request_bytes(
@@ -563,9 +583,7 @@ def test_direct_path_is_separate_from_general_permissions() -> None:
         {"submission": "e30="},
     ):
         with pytest.raises(ValueError, match=r"^$"):
-            request_bytes(
-                direct_request().model_copy(update=change), h11.Connection(h11.CLIENT)
-            )
+            request_bytes(direct_request().model_copy(update=change), h11.Connection(h11.CLIENT))
 
 
 def test_direct_fetch_keeps_only_safe_error_status_and_never_set_cookie() -> None:
@@ -582,9 +600,7 @@ def test_direct_fetch_keeps_only_safe_error_status_and_never_set_cookie() -> Non
     writer = Mock(spec=asyncio.StreamWriter)
     writer.get_extra_info.return_value = ("1.1.1.1", 443)
     with patch("asyncio.open_connection", return_value=(reader, writer)):
-        headers, body = asyncio.run(
-            fetch(direct_request(), AsyncMock(return_value=("1.1.1.1",)))
-        )
+        headers, body = asyncio.run(fetch(direct_request(), AsyncMock(return_value=("1.1.1.1",))))
     assert body == b"{}"
     assert headers[DIRECT_STATUS_HEADER] == "429"
     assert headers[DIRECT_CHALLENGE_HEADER] == "1"

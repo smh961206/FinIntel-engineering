@@ -28,6 +28,10 @@
 - 运行挂载为 `direct102-Vz2LL9/{collector,auth-egress}-src:/app/src:ro`，Collector 实际配置 `FININTEL_DOUYIN_TRANSPORT=direct`，容器内九个发布文件摘要与快照一致。无数据库迁移、无公开 API/Web 改动、无一次性人工复核参数。
 - 本次发布只完成运行部署。下一场自然直播需只读确认直连状态、自动建场、取流、断线续租、自然下播与归档；`douyin_direct_transport_102` 继续保持 `in_progress`。
 
+## 2026-12-19 真实 reflow 业务失败修正
+
+19:40 真实申明辉抖音场次中，直连 `reflow` 以 `reason=business` 回退官方页面，`status` 与 `enter` 未报同类回退。对照 `DouyinLiveRecorder@f731dd28` 后确认 app 参数还包含固定 `verifyFp` 与 `version_code=99.99.99`；已按 [ADR-111](../../adr/ADR-111.md) 仅为该固定端点补齐并将其写入精确参数白名单。真实平台接受度仍待下一场自然开播验证。
+
 ## 回滚
 
 无迁移、无公开 API 改动。业务空闲时可将 `FININTEL_DOUYIN_TRANSPORT` 设为 `browser`，或把授权出口源码恢复为 `redirectdot-OdjYol/auth-egress-src`、Collector 源码恢复为 `retry-unlimited-888305f/collector-src` 并仅重建这两个服务；保留凭证密文、监控记录、会话与媒体。

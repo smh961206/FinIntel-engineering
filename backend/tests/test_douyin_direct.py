@@ -196,6 +196,8 @@ def test_status_and_reflow_use_their_official_hosts_and_user_agents() -> None:
                 assert request.url.startswith(REFLOW_ENDPOINT)
                 assert query["room_id"] == "55"
                 assert query["sec_user_id"] == "sec-fixture"
+                assert query["verifyFp"] == "verify_hwj52020_7szNlAB7_pxNY_48Vh_ALKF_GA1Uf3yteoOY"
+                assert query["version_code"] == "99.99.99"
                 assert seen[-1][1] == APP_USER_AGENT
             return response({"status_code": 0, "data": {}})
 
@@ -204,7 +206,11 @@ def test_status_and_reflow_use_their_official_hosts_and_user_agents() -> None:
         assert (await direct.reflow("55", "sec-fixture", STATE))["status_code"] == 0
         assert [agent for _, agent in seen] == [WEB_USER_AGENT, APP_USER_AGENT]
         assert seen[0][0] == "user_ids=123&aid=6383&distribution_scenes=254&channel=test"
-        assert seen[1][0] == ("room_id=55&sec_user_id=sec-fixture&live_id=1&type_id=0&app_id=1128")
+        assert seen[1][0] == (
+            "room_id=55&sec_user_id=sec-fixture&live_id=1&type_id=0&app_id=1128"
+            "&verifyFp=verify_hwj52020_7szNlAB7_pxNY_48Vh_ALKF_GA1Uf3yteoOY"
+            "&version_code=99.99.99"
+        )
 
     asyncio.run(check())
 

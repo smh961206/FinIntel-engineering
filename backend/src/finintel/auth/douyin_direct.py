@@ -218,6 +218,8 @@ class DouyinDirect:
             ("live_id", "1"),
             ("type_id", "0"),
             ("app_id", "1128"),
+            ("verifyFp", "verify_hwj52020_7szNlAB7_pxNY_48Vh_ALKF_GA1Uf3yteoOY"),
+            ("version_code", "99.99.99"),
         ]
         return await self._call(
             self._signed_url(REFLOW_ENDPOINT, params, APP_USER_AGENT),

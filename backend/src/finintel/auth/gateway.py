@@ -78,7 +78,16 @@ DIRECT_READS = {
         }
     ),
     ("webcast.amemv.com", "/webcast/room/reflow/info/"): frozenset(
-        {"room_id", "sec_user_id", "live_id", "type_id", "app_id", "a_bogus"}
+        {
+            "room_id",
+            "sec_user_id",
+            "live_id",
+            "type_id",
+            "app_id",
+            "verifyFp",
+            "version_code",
+            "a_bogus",
+        }
     ),
 }
 DIRECT_STATUS_HEADER = "x-finintel-status"
@@ -156,9 +165,7 @@ def direct_permitted(url: str) -> bool:
         keys.append(key)
         if key == "a_bogus":
             signature = value
-        elif not value and not (
-            parsed.path == "/webcast/room/web/enter/" and key == "msToken"
-        ):
+        elif not value and not (parsed.path == "/webcast/room/web/enter/" and key == "msToken"):
             # 只有身份签名请求的 msToken 按上游约定允许为空。
             return False
     return (

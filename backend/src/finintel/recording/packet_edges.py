@@ -80,6 +80,57 @@ def _reordered_video(
     )
 
 
+def _audio_edge(
+    packets: list[dict[str, Any]], *, allow_missing_duration: bool, require_matching_dts: bool
+) -> Edge:
+    """核验单音轨；仅 MKV 首尾缺失时长时按同轨帧节奏推导。"""
+    if not packets:
+        raise ValueError("缺少音轨")
+    stream = packets[0]["stream_index"]
+    stamps: list[Decimal] = []
+    durations: list[Decimal | None] = []
+    for packet in packets:
+        pts = Decimal(packet["pts_time"]) * 1000
+        if (
+            packet["codec_type"] != "audio"
+            or packet["stream_index"] != stream
+            or "C" in packet["flags"]
+            or not pts.is_finite()
+            or (stamps and stamps[-1] >= pts)
+            or (require_matching_dts and packet.get("dts_time") != packet.get("pts_time"))
+        ):
+            raise ValueError("音频包顺序不可信")
+        stamps.append(pts)
+        raw = packet.get("duration_time")
+        if raw is None:
+            if not allow_missing_duration:
+                raise ValueError("音频包缺少时长")
+            durations.append(None)
+            continue
+        duration = Decimal(raw) * 1000
+        if not duration.is_finite() or not 0 < duration <= 1000:
+            raise ValueError("音频包时长不可信")
+        durations.append(duration)
+    known = [duration for duration in durations if duration is not None]
+    if not known:
+        raise ValueError("音频包缺少可核验时长")
+    cadence = median(known)
+    if not cadence.is_finite() or not 0 < cadence <= 1000:
+        raise ValueError("音频帧节奏不可信")
+    for index, missing in enumerate(durations):
+        if missing is not None:
+            continue
+        gaps = []
+        if index:
+            gaps.append(stamps[index] - stamps[index - 1])
+        if index + 1 < len(stamps):
+            gaps.append(stamps[index + 1] - stamps[index])
+        if not any(abs(gap - cadence) <= 5 for gap in gaps):
+            raise ValueError("音频缺失时长无法核验")
+        durations[index] = cadence
+    return Edge(stamps[0], stamps[-1], durations[-1] or cadence, stream)
+
+
 def edges(path: Path) -> dict[str, Edge]:
     if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 128 * 1024**2:
         raise ValueError("分片不可核验")
@@ -117,6 +168,14 @@ def edges(path: Path) -> dict[str, Edge]:
             allow_missing_prefix_dts=path.suffix == ".mkv",
         )
         packets = [p for p in packets if p["codec_type"] != "video"]
+    audio = [p for p in packets if p["codec_type"] == "audio"]
+    if audio:
+        tracks["audio"] = _audio_edge(
+            audio,
+            allow_missing_duration=path.suffix == ".mkv",
+            require_matching_dts=path.suffix == ".ts",
+        )
+        packets = [p for p in packets if p["codec_type"] != "audio"]
     for packet in packets:
         kind = packet["codec_type"]
         prior = tracks.get(kind)
