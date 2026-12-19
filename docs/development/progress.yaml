@@ -4603,9 +4603,10 @@ tasks:
       scope: ADR-102，用受控 `a_bogus` 签名直连固定官方只读端点，并以独立短期传输租约解除抖音直播监控、重新取流和在录续租对 `profile/self` 的等待；固定分类失败回退同一授权官方页面。
       evidence: [docs/adr/ADR-102.md, docs/development/M1-02/direct-transport.md, backend/src/finintel/auth/douyin_ab_sign.py, backend/src/finintel/auth/douyin_direct.py, backend/src/finintel/auth/gateway.py, backend/src/finintel/auth/platform_sessions.py, backend/tests/test_douyin_direct.py]
       checks: 后端非集成 730 项通过；直连、网关、身份恢复与自动录制定向 160 项通过；一次性 PG17 集成 11 项通过，含凭证 UNKNOWN 时直连保存真实 LIVE/OFFLINE 游标且不调用身份复核。Ruff、194 文件 mypy 和 `git diff --check` 退出 0。真实平台签名接受与自然直播尚未验证。
-      deployment: 尚未部署；待确认无活动录制、有效租约和其他并行发布后更新 Collector 与 egress。
-      next: 部署后由用户自然开播，只读观察直连状态、自动建场、取流、断线续租、自然下播和归档核验；失败时先报告并保护在途媒体，不主动触发平台请求或风控。
-      rollback: 无数据库或公开 API 变更；业务空闲时将 `FININTEL_DOUYIN_TRANSPORT` 设为 `browser` 或恢复旧 Collector/egress 镜像，保留凭证、监控记录、运行和媒体。
+      deployment: 2026-12-19 19:04 发布 data/releases/direct102-Vz2LL9。Collector 以 retry-unlimited-888305f/collector-src 为基线仅叠加 ADR-102 八个运行时文件，授权出口以 redirectdot-OdjYol/auth-egress-src 为基线仅叠加 gateway.py；九个文件摘要与提交 cb34da6 一致。先出口后 Collector，均以 no-deps/no-build/pull-never 等待健康，实例分别由 3b7aad89e8c6 变为 2216bcf441dc、由 5ec6446283d6 变为 9d9695f00b2c。其余 API、DB、Scheduler、Web、Worker 五个常驻服务实例未变；七个常驻服务健康，Collector 授权通道 ready，实际 transport=direct。无数据库迁移或公开 API 变更。
+      gate: 部署前只读检查 protected_nonexempt=0、exempt=1，唯一对象为允许豁免的申明辉抖音监控（web_rid=15600057606，UNKNOWN / OFFLINE）；出口更新后、Collector 更新前复查 protected_nonexempt=0、exempt=0、total=0，无受保护会话、运行或租约。
+      next: 已部署，待下一场自然抖音直播只读观察直连状态、自动建场、取流、断线续租、自然下播和归档核验；失败时先报告并保护在途媒体，不主动触发平台请求或风控。
+      rollback: 无数据库或公开 API 变更；业务空闲时可将 FININTEL_DOUYIN_TRANSPORT 设为 browser，或恢复 redirectdot-OdjYol/auth-egress-src 与 retry-unlimited-888305f/collector-src 后仅重建对应服务；保留凭证、监控记录、运行和媒体。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。

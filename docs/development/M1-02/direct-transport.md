@@ -20,6 +20,14 @@
 
 未访问真实抖音账号，也未主动制造平台风控。真实平台是否接受三条本地签名、回退是否命中、自然开播与下播能否完成同一场录制，必须由下一场自然直播验收；在此之前不把 Mock、签名向量或离线解析当成真实平台通过。
 
+## 2026-12-19 19:04 发布
+
+- 发布目录 `data/releases/direct102-Vz2LL9`。Collector 以 `retry-unlimited-888305f/collector-src` 为基线，仅叠加 ADR-102 的 `app_runtime.py`、`auth/browser.py`、`auth/douyin_ab_sign.py`、`auth/douyin_direct.py`、`auth/gateway.py`、`auth/platform_sessions.py`、`collection/live_poll.py` 和 `entrypoints/auth_collector.py`；授权出口以 `redirectdot-OdjYol/auth-egress-src` 为基线，仅叠加 `auth/gateway.py`。快照文件摘要与提交 `cb34da6` 对应文件逐字节一致，导入检查退出 0。
+- 部署前执行只读保护门禁：第一次检查 `protected_nonexempt=0`、`exempt=1`，唯一命中为允许豁免的申明辉抖音直播监控，账号 `web_rid=15600057606`，游标 `UNKNOWN / OFFLINE`；授权出口更新后、Collector 重建前再次检查为 `protected_nonexempt=0`、`exempt=0`、`total=0`。没有受保护的直播会话、录制运行或有效租约。
+- 先更新授权出口，再更新 Collector，均使用 `up -d --no-deps --no-build --pull never --wait --wait-timeout 95`。授权出口实例由 `3b7aad89e8c6` 变为 `2216bcf441dc`，Collector 由 `5ec6446283d6` 变为 `9d9695f00b2c`；其余 API、DB、Scheduler、Web 和 Worker 五个常驻服务实例编号未变化。七个常驻服务均健康，Collector 授权通道检查返回 `ready`。
+- 运行挂载为 `direct102-Vz2LL9/{collector,auth-egress}-src:/app/src:ro`，Collector 实际配置 `FININTEL_DOUYIN_TRANSPORT=direct`，容器内九个发布文件摘要与快照一致。无数据库迁移、无公开 API/Web 改动、无一次性人工复核参数。
+- 本次发布只完成运行部署。下一场自然直播需只读确认直连状态、自动建场、取流、断线续租、自然下播与归档；`douyin_direct_transport_102` 继续保持 `in_progress`。
+
 ## 回滚
 
-无迁移、无公开 API 改动。业务空闲时把 `FININTEL_DOUYIN_TRANSPORT` 设为 `browser` 或恢复旧 Collector 镜像即可回到授权页面主路径；保留凭证密文、监控记录、会话与媒体。
+无迁移、无公开 API 改动。业务空闲时可将 `FININTEL_DOUYIN_TRANSPORT` 设为 `browser`，或把授权出口源码恢复为 `redirectdot-OdjYol/auth-egress-src`、Collector 源码恢复为 `retry-unlimited-888305f/collector-src` 并仅重建这两个服务；保留凭证密文、监控记录、会话与媒体。
