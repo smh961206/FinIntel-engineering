@@ -308,7 +308,7 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
 
 
 def _derive(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> None:
-    if not re.fullmatch(r"[a-f0-9]{32}/video-[0-9]{6}\.mkv", blob.relative_path):
+    if not re.fullmatch(r"[a-f0-9]{32}/(?:video|recovered-tail)-[0-9]{6}\.mkv", blob.relative_path):
         raise HTTPException(409, "录像位置无效")
     path = root / blob.relative_path
     with _folder(path.parent) as directory:
@@ -320,51 +320,68 @@ def _derive(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> Non
             raw = stream.read(blob.size_bytes)
     if hashlib.sha256(raw).hexdigest() != blob.sha256:
         raise HTTPException(409, "录像摘要不符")
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-nostdin",
-            "-v",
-            "error",
-            "-xerror",
-            "-n",
-            # MKV 保留运行内 PTS。按登记的分片起点平移，不能把最早音轨当成零点。
-            "-copyts",
-            "-itsoffset",
-            f"-{run_start_ms}ms",
-            "-protocol_whitelist",
-            "pipe",
-            "-f",
-            "matroska",
-            "-i",
-            "pipe:0",
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a:0",
-            "-map_metadata",
-            "-1",
-            "-c",
-            "copy",
-            "-movflags",
-            "+faststart",
-            "-fs",
-            str(2 * LIMIT),
-            str(output),
-        ],
-        input=raw,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=15,
-        check=True,
-    )
+    command = [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-xerror",
+        "-n",
+        # MKV 保留运行内 PTS。按登记的分片起点平移，不能把最早音轨当成零点。
+        "-copyts",
+        "-itsoffset",
+        f"-{run_start_ms}ms",
+        "-protocol_whitelist",
+        "pipe",
+        "-f",
+        "matroska",
+        "-i",
+        "pipe:0",
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-map_metadata",
+        "-1",
+        "-c",
+        "copy",
+        "-movflags",
+        "+faststart",
+        "-fs",
+        str(2 * LIMIT),
+        str(output),
+    ]
+    try:
+        subprocess.run(
+            command,
+            input=raw,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=True,
+        )
+    except subprocess.CalledProcessError:
+        # 真实直播编码器偶发给相邻 B 帧重复输入 DTS，MKV 可保留但不满足
+        # MP4 单调约束。仅派生副本忽略输入 DTS 并让 muxer 按现有 PTS重建；
+        # 不改原 MKV、不重新编码，随后仍由调用方逐轨完整解码。
+        retry = list(command)
+        position = retry.index("-protocol_whitelist")
+        retry[position:position] = ["-fflags", "+igndts"]
+        subprocess.run(
+            retry,
+            input=raw,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=True,
+        )
     if not 0 < output.stat().st_size < 2 * LIMIT:
         raise HTTPException(409, "派生片大小无效")
 
 
 def _derive_ts(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> None:
     """把已核验的正式 MKV 临时转封装为独立 HLS 分片，不写回原片。"""
-    if not re.fullmatch(r"[a-f0-9]{32}/video-[0-9]{6}\.mkv", blob.relative_path):
+    if not re.fullmatch(r"[a-f0-9]{32}/(?:video|recovered-tail)-[0-9]{6}\.mkv", blob.relative_path):
         raise HTTPException(409, "录像位置无效")
     path = root / blob.relative_path
     with _folder(path.parent) as directory:
@@ -376,41 +393,55 @@ def _derive_ts(root: Path, blob: MediaBlob, output: Path, run_start_ms: int) -> 
             raw = stream.read(blob.size_bytes)
     if hashlib.sha256(raw).hexdigest() != blob.sha256:
         raise HTTPException(409, "录像摘要不符")
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-nostdin",
-            "-v",
-            "error",
-            "-xerror",
-            "-n",
-            "-copyts",
-            "-itsoffset",
-            f"-{run_start_ms}ms",
-            "-protocol_whitelist",
-            "pipe",
-            "-f",
-            "matroska",
-            "-i",
-            "pipe:0",
-            "-map",
-            "0:v:0",
-            "-map",
-            "0:a:0",
-            "-map_metadata",
-            "-1",
-            "-c",
-            "copy",
-            "-f",
-            "mpegts",
-            str(output),
-        ],
-        input=raw,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=15,
-        check=True,
-    )
+    command = [
+        "ffmpeg",
+        "-nostdin",
+        "-v",
+        "error",
+        "-xerror",
+        "-n",
+        "-copyts",
+        "-itsoffset",
+        f"-{run_start_ms}ms",
+        "-protocol_whitelist",
+        "pipe",
+        "-f",
+        "matroska",
+        "-i",
+        "pipe:0",
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-map_metadata",
+        "-1",
+        "-c",
+        "copy",
+        "-f",
+        "mpegts",
+        str(output),
+    ]
+    try:
+        subprocess.run(
+            command,
+            input=raw,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=True,
+        )
+    except subprocess.CalledProcessError:
+        retry = list(command)
+        position = retry.index("-protocol_whitelist")
+        retry[position:position] = ["-fflags", "+igndts"]
+        subprocess.run(
+            retry,
+            input=raw,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=True,
+        )
     if not 0 < output.stat().st_size < 2 * LIMIT:
         raise HTTPException(409, "派生分片大小无效")
 
