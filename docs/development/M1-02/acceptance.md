@@ -190,3 +190,11 @@ ADR-095 专项验收通过，M1-02 整体保持 `in_progress`。后续仍观察�
 - 离线验证：最终 HEAD 的后端全量非集成测试 662 项通过；定向 Ruff、格式和 mypy 6 个文件通过；`bash scripts/test_m101_db.sh` 的临时 PG17 授权集成 10 项通过。`9b5ba44` 追加断言：首次瞬时 `UNKNOWN` 后第二次成功时，数据库只收到一次 `VALID`，从未写入 `UNKNOWN`。未增加迁移。
 - 14:04:49 发布 `identity097-final-XJ7zYm/collector-src`，仅重建 Collector，其余六个容器实例编号未变，七个常驻服务健康。B 站 14:04:51、14:06:11、14:07:13、14:08:15 自动复核均为 `VALID`，三路监控保持 `OFFLINE` 且失败计数为 0。本次观察窗口内未实际触发 B 站瞬时未知，因此真实重试命中仍待后续自然发生；单轮重试和“不写未知”由离线及临时 PG17 测试证明，不据此宣称平台永不返回异常。
 - 回退时在业务空闲后恢复 `identity096-final-hULbY7/collector-src`，无数据或迁移影响。
+
+### 抖音真实开播与重定向路径脱敏诊断（2026-12-19 14:37）
+
+- 14:18:16 识别申明辉抖音开播并自动建场 `72bdb8e9-41ad-4fa4-9c0f-18acced32716`，平台标题为“牛栏山正在直播”。首轮自动运行 `f4a48f0d` 于 14:18:35 以 `PRECHECK / REDIRECT_REJECTED` 失败；旧出口日志记录 HTTP 302 `reason=PATH_OTHER`，未启动 FFmpeg、未登记媒体。
+- 用户明确授权后，仅重建 Collector 加载首次失败运行的一次性复核参数。14:23:21 第二轮运行 `2b56df87` 通过新鲜 LIVE 和租约复核，记录 `reconnect_attempt=1`，于 14:23:48 以 `ENTER_NOT_SENT` 失败；14:23:56 系统按既有可重试规则自动启动第三轮 `4094d4b5`，于 14:24:14 再次以 `REDIRECT_REJECTED` 失败。本场共 3 次失败运行，均无有效租约或媒体文件；未进行第四次盲重试。
+- 提交 `af36847` 只细分脱敏诊断，不放宽路径允许范围：新增 `PATH_DOT_INSIDE`、`PATH_TILDE`、`PATH_DOT_TILDE`、`PATH_DOT_EDGE`、`PATH_SUFFIX_CASE`、`PATH_CHARACTER`、`PATH_RELATIVE`，异常中只保留固定类别，不包含地址、路径或查询。定向 `pytest` 139 项通过；Ruff、格式和 mypy 通过。
+- 14:32:25 出口切换为 `pathdiag-y7chFG/auth-egress-src`，该快照以当时线上 `cdn091` 源码为基础，仅替换 `finintel/auth/bili_media.py`；Collector 14:32:31 就绪，七个常驻服务健康。14:32:41 与 14:35:09 监控分别返回 OFFLINE，场次进入 `SUSPECT_END` 后未取得新鲜 LIVE 供第四次取流，因此本场没有新的细分日志。一次性复核参数已撤下，无数据库或媒体迁移。
+- 截至 14:37:10 场次仍未关闭，只读观察器 `finintel-m102-next-t8SQpN` 保持运行并记录 3 次运行、2 次 REDIRECT_REJECTED 和 `manual_review=true`。下一步需在下一场自然开播时取得具体路径类别，再决定是否只允许确认安全的非保留字符；不得把本次诊断当作录制恢复。

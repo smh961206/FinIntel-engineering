@@ -4258,6 +4258,15 @@ tasks:
       deployment: 提交 536b1ee、9b5ba44；14:04:49 仅重建 Collector 并使用 identity097-final-XJ7zYm/collector-src，其余六个容器实例编号未变，七个常驻服务健康，无数据库迁移。
       review: B 站 14:04:51、14:06:11、14:07:13、14:08:15 自动复核均为 VALID，三路监控 OFFLINE、错误计数 0；本次短观察未真实命中 B 站瞬时未知。历史日志已出现同类 platform=bilibili outcome=unknown，修复后的重试路径由离线及临时 PG17 测试覆盖，持续稳定性仍随 M1-02 观察。
       rollback: 无数据或迁移影响；业务空闲时把 Collector 源码挂载恢复为 identity096-final-hULbY7/collector-src 并重建容器。
+    douyin_redirect_diagnostic:
+      status: in_progress
+      scope: 抖音真实 302 路径拒绝的脱敏细分诊断；只补固定原因码和回归，不放宽安全允许范围。
+      evidence: [backend/src/finintel/auth/bili_media.py, backend/tests/test_auto_capture.py, docs/development/M1-02/acceptance.md]
+      checks: 提交 af36847；pytest test_auto_capture.py 与 test_bili_trial.py 共 139 项通过；目标文件 Ruff、格式和 mypy 通过。
+      deployment: 14:32:25 出口切换至 pathdiag-y7chFG/auth-egress-src，仅替换 bili_media.py 的脱敏分类；Collector 14:32:31 健康，七个常驻服务健康。一次性复核目标更新为第三轮失败运行，未取得新的 LIVE，未使用第四次取流；参数已撤下。
+      review: 真实场次共 3 次预检失败，其中 2 次 REDIRECT_REJECTED、1 次 ENTER_NOT_SENT，无媒体或有效租约；旧日志只能确认 PATH_OTHER，新分类尚未命中真实响应。观察器等待场次终态并保留 manual_review=true 证据。
+      next: 下一场抖音自然开播取得具体脱敏路径类别；确认属于普通安全非保留字符后再以 ADR 和测试决定是否调整路径规则，不盲重试。
+      rollback: 无数据库或媒体变化；业务空闲时将 auth-egress 源码挂载恢复为 cdn091-LdfyWV/auth-egress-src 并重建出口。
     reliability_094:
       status: in_progress
       scope: 抖音临时监听故障冷却恢复、首段已公布 TS 自动恢复、容量保护及容器接管。
