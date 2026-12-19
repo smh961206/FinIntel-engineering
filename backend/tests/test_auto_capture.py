@@ -200,6 +200,73 @@ def test_bilibili_monitor_hands_verified_response_to_same_capture_in_memory() ->
     reader.bilibili_room.assert_not_awaited()
 
 
+def test_bilibili_optional_title_lookup_never_delays_first_capture() -> None:
+    account = Mock(spec=PlatformAccount)
+    account.id = uuid4()
+    account.platform = "bilibili"
+    account.external_uid = "260295435"
+    account.room_id = "8877477"
+    account.web_rid = None
+    account.room_binding_state = "VERIFIED"
+    account.room_binding_revision = 12
+    payload: dict[str, object] = {
+        "code": 0,
+        "data": {"uid": "260295435", "room_id": "8877477", "live_status": 1},
+    }
+    metadata: dict[str, object] = {
+        "code": 0,
+        "data": {
+            "uid": "260295435",
+            "room_id": "8877477",
+            "live_status": 1,
+            "title": "录制中补取标题",
+        },
+    }
+    reader = Mock()
+    reader.play_status = AsyncMock(return_value=payload)
+    reader.bilibili_room = AsyncMock(return_value=metadata)
+    sessions = Mock()
+
+    async def request(
+        platform: str, lease: SessionLease, operation: Any, *, guard: Any = None
+    ) -> object:
+        if guard:
+            await guard()
+        return await operation(b"fixture")
+
+    sessions.request = AsyncMock(side_effect=request)
+    db = Mock()
+    db_session = Mock()
+    db_session.execute = AsyncMock(
+        side_effect=[
+            Mock(one_or_none=Mock(return_value=None)),
+            Mock(one_or_none=Mock(return_value=(None, uuid4()))),
+        ]
+    )
+    context = Mock()
+    context.__aenter__ = AsyncMock(return_value=db_session)
+    context.__aexit__ = AsyncMock(return_value=False)
+    db.session.return_value = context
+    poller = LivePoll(db, sessions, reader, "bilibili")
+    poller.current = AsyncMock()
+    lease = Mock(spec=SessionLease)
+
+    # 首次发现只依赖已经取得的官方状态，立即把 LIVE 响应交给建场和录制。
+    first = asyncio.run(poller.observe(account, lease))
+    assert first.status == "LIVE"
+    assert first.title is None
+    assert first.source is payload
+    assert first.source_kind == "bili_play_info"
+    reader.bilibili_room.assert_not_awaited()
+
+    # 场次已存在且媒体正在写入后，下一轮再补取可选标题，不影响同场录制。
+    second = asyncio.run(poller.observe(account, lease))
+    assert second.status == "LIVE"
+    assert second.title == "录制中补取标题"
+    assert second.source is payload
+    reader.bilibili_room.assert_awaited_once_with("8877477", b"fixture")
+
+
 @pytest.mark.parametrize("status", [408, 500, 502, 503, 504])
 def test_shared_temporary_http_statuses_have_fixed_categories(status: int) -> None:
     error = temporary_http_error(status)

@@ -185,13 +185,25 @@ class LivePoll:
                 ):
                     return result
                 async with self.db.session() as db:
-                    known = await db.scalar(
-                        select(LiveSession.platform_title).where(
-                            LiveSession.account_id == a.id,
-                            LiveSession.state == "ACTIVE",
-                            LiveSession.room_id == room,
+                    current = (
+                        await db.execute(
+                            select(LiveSession.platform_title, LiveSession.id)
+                            .join(RecordingRun, RecordingRun.session_id == LiveSession.id)
+                            .where(
+                                LiveSession.account_id == a.id,
+                                LiveSession.state == "ACTIVE",
+                                LiveSession.room_id == room,
+                                RecordingRun.state.in_(("STARTING", "RECORDING")),
+                                RecordingRun.ended_at.is_(None),
+                            )
+                            .limit(1)
                         )
-                    )
+                    ).one_or_none()
+                if current is None:
+                    # 首次确认 LIVE 或录制尚未进入 STARTING/RECORDING 时先不查
+                    # 可选标题；只有确认同场录制已独立运行后才补取。
+                    return result
+                known, _ = current
                 if known:
                     self.title_checks[a.id] = (a.room_binding_revision, now)
                     return result
@@ -204,6 +216,8 @@ class LivePoll:
                             lambda state: self.reader.bilibili_room(room, state),
                             guard=guard,
                         )
+                except (Limited, VerificationStopped):
+                    raise
                 except (ValueError, OSError):
                     return result
                 if metadata.get("code") in (-412, -509):

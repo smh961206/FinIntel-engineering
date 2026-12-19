@@ -605,7 +605,7 @@ def test_account_binding() -> None:
             await poll.poll(target)
             await poll.poll(target)
             assert profiles.reflows == 2
-            from sqlalchemy import select
+            from sqlalchemy import delete, select
 
             from finintel.collection.after_live import apply_after_live, configure, pending
             from finintel.collection.live_control import release_monitor
@@ -848,8 +848,27 @@ def test_account_binding() -> None:
                     scene = await db.scalar(live_rows.where(LiveSession.account_id == bili))
                     assert scene
                     assert scene.platform_title is None
+                # 首次发现不等待可选标题补取；已有活动场次后才在该轮补标题。
+                assert room_info.await_count == 0
+                run_id = uuid4()
+                async with context.database.session_factory.begin() as db:
+                    db.add(
+                        RecordingRun(
+                            id=run_id,
+                            session_id=scene.id,
+                            run_no=1,
+                            fence=1,
+                            state="RECORDING",
+                            started_at=datetime.now(UTC),
+                            process_info={"synthetic": False, "continuous": True},
+                        )
+                    )
                 room_info.return_value = metadata
                 await LivePoll(context.database, sessions, profiles, "bilibili").poll(second)
+                room_info.assert_awaited_once()
+                # 仅为本标题场景模拟已开始录制；移除后继续原有账号/后续操作断言。
+                async with context.database.session_factory.begin() as db:
+                    await db.execute(delete(RecordingRun).where(RecordingRun.id == run_id))
             async with context.database.session() as db:
                 rows_live = (await db.scalars(live_rows)).all()
                 assert len(rows_live) == 3
