@@ -4490,6 +4490,13 @@ tasks:
       gate: 发布前及媒体出口更新后、Collector 更新前均复查 protected_nonexempt=0、exempt=0、total=0，无受保护直播、监控、运行或租约。
       next: 已部署，由下一场自然 B 站直播复核官方候选、302 跳转和实际录制；真实通过前不关闭本项。
       rollback: 无数据库或公开 API 变更；业务空闲时恢复 direct108-8O2Eqa/{auth-egress,collector}-src 并仅重建对应服务，保留凭证、运行、缺口和媒体。
+    retry_count_wording:
+      status: passed
+      scope: 将录制链路累计尝试的统一文案由“自动重连”改为“累计自动重试”，并说明包含启动预检和录制中断后的自动尝试；真实 RECONNECT_WAIT 状态仍显示“等待重连”。仅改 WebUI 文案，不改变采集、重试次数或恢复规则。
+      evidence: [apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
+      checks: apps/web 定向 RecordingNotice.test.tsx 与 LivePage.test.tsx 57 项通过；pnpm typecheck、变更文件 ESLint 与 Prettier、生产构建通过。已登录 Chrome 打开真实失败场次，实际显示“录制或封存失败，累计自动重试 2 次，包含启动预检和录制中断后的自动尝试”。
+      deployment: 2026-12-19 发布 data/releases/retrycopy-nxBJVi，构建入口 SHA-256 98f5c1d05535957421641ce91843926e02e74517005bc67d6aac3df5e8236d8a。8080 实际返回入口与新构建逐字节一致，新主 JS 与 CSS 均返回 200；Web 容器 dbb68e1e0009 未重建，旧入口与旧静态资源保留。
+      rollback: 恢复发布目录 previous-index.html 为 apps/web/dist/index.html 即可；保留旧静态资源，无数据库或 API 变化。
     unlimited_live_reconnect:
       status: mock_only
       scope: >-
