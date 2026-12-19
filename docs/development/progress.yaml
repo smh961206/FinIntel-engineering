@@ -4277,13 +4277,13 @@ tasks:
       next: 专项已关闭；后续自然直播继续观察偶发身份复核和长期稳定性，不重复建设已完成项。
       rollback: 空闲时恢复 API 源码 webopt-ed29230-SowF7Q/api-src、Collector 源码 identity097-final-XJ7zYm/collector-src 和旧 Web 构建，保留所有原始 CSV、媒体、缺口与历史登记。
     recording_auth_grace_097:
-      status: in_progress
+      status: passed
       scope: 防止已建立的有效录制流因到期身份复核的瞬时 no_response/UNKNOWN 立即中断；宽限期间同时容忍监控状态刷新滞后，确定失效、拒绝、明确离线或独立截止到期立即停止。
       evidence: [docs/adr/ADR-097.md, backend/src/finintel/auth/platform_sessions.py, backend/src/finintel/recording/bili_trial.py, backend/tests/test_identity_recovery.py, docs/development/M1-02/acceptance.md]
       checks: 提交 6cbeb42、498fc2a；身份与自动录制定向 91 项通过，状态刷新用例验证 75 秒内正常、76.3 秒仅在宽限期内放行、到期或未来时间戳拒绝。此前后端全量 677 项及临时 PG17 回归通过。
       deployment: 15:52:24 仅重建 Collector，使用 statusgrace-IgITo5/collector-src 加载提交 498fc2a；其他六个容器实例未变，七个服务健康，无迁移。
-      review: 15:49:49 旧版首次真实触发宽限却在 15:50:04 因监控游标 76.3 秒未刷新以 STATUS_STALE 停录；修复后 Collector 于 15:54:21 自动续录为 run2，持续 378.513 秒至自然 STREAM_ENDED，未再中断。该 run2 未再次出现 no_response，修复后的宽限放宽路径仍需下一场自然触发确认。
-      next: 下一场自然抖音直播中验证记录“在录授权暂缓”后同一运行保持、后台恢复 VALID 且监控重新 LIVE 后清除缓冲，再观察自然下播封存。
+      review: 15:49:49 旧版首次真实触发宽限却在 15:50:04 因监控游标 76.3 秒未刷新以 STATUS_STALE 停录；修复后 Collector 于 15:54:21 自动续录为 run2，持续 378.513 秒至自然 STREAM_ENDED，未再中断。16:27:04 新场再次真实进入 120 秒授权宽限；16:28:12 距最后成功监控已 112 秒，run3 仍保持 RECORDING 且租约正常；16:28:20 身份恢复 VALID，16:28:22 监控恢复 LIVE，同一 run3 无中断并自然封存。场次 16:32:32 关闭，只读归档核验通过 1 次封存、8 片、433107 毫秒真实媒体。
+      next: 专项已通过；保留官方授权页与本人验证边界，不引入第三方签名直连接口，后续只在自然直播中继续观察长时稳定性。
       rollback: 空闲时恢复 Collector 源码 finalfix-Y0i2WM/collector-src 并重建，保留凭证、媒体、任务与记录。
     douyin_enter_not_live_retry:
       status: passed
