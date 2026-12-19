@@ -331,6 +331,7 @@ export function Playback({
   const keydown = useEffectEvent((e: KeyboardEvent) => {
     if (
       !frame.current ||
+      frame.current.closest('[data-pip-outlet="background"]') ||
       e.defaultPrevented ||
       e.ctrlKey ||
       e.altKey ||

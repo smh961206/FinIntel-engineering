@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
 import { credentialPageFixture, healthFixture, sessionFixture, taskFixture } from "./test/fixtures";
@@ -838,6 +838,72 @@ describe("application shell", () => {
 
     await user.click(nav.getByRole("button", { name: "任务中心" }));
     expect(await screen.findByLabelText("搜索任务")).toHaveValue("Fake");
+  });
+
+  it("画中画播放中的直播详情切换应用标签后保持挂载，退出画中画或关闭标签后释放", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("*/api/v1/live-sessions/" + active.id, () => HttpResponse.json(active)),
+      http.get("*/api/v1/live-sessions/" + active.id + "/playback", () =>
+        HttpResponse.json({
+          session_id: active.id,
+          items: [],
+          live: { run_id: "run-pip", start_ms: 0, end_ms: 80_000 },
+        }),
+      ),
+      http.get("*/api/v1/contents/" + active.content_id + "/transcript", () =>
+        HttpResponse.json({ items: [], next_cursor: null }),
+      ),
+      http.get(
+        "*/api/v1/contents/" + active.content_id + "/timeline",
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
+    const support = vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("probably");
+    try {
+      window.history.replaceState({}, "", "/live/" + active.id);
+      render(<App />);
+      const original = await screen.findByLabelText("录像播放器");
+      fireEvent(original, new Event("enterpictureinpicture"));
+
+      const nav = within(screen.getByRole("navigation", { name: "主导航" }));
+      await user.click(nav.getByRole("button", { name: "任务中心" }));
+      expect(await screen.findByTestId("tasks-page")).toBeVisible();
+      expect(original.isConnected).toBe(true);
+      expect(original.closest('[data-pip-outlet="background"]')).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
+      expect(screen.queryByRole("region", { name: "媒体回放" })).toBeNull();
+      expect(original).toHaveProperty("muted", true);
+      fireEvent.keyDown(window, { key: "m" });
+      expect(original).toHaveProperty("muted", true);
+      expect(window.localStorage.getItem("finintel.live.muted")).toBeNull();
+
+      await user.click(screen.getByRole("tab", { name: /直播详情/ }));
+      expect(await screen.findByLabelText("录像播放器")).toBe(original);
+      expect(original.closest('[data-pip-outlet="active"]')).toBeInTheDocument();
+      await user.click(nav.getByRole("button", { name: "任务中心" }));
+      expect(await screen.findByTestId("tasks-page")).toBeVisible();
+      expect(original.isConnected).toBe(true);
+
+      fireEvent(original, new Event("leavepictureinpicture"));
+      await waitFor(() => expect(original.isConnected).toBe(false));
+      expect(screen.getByTestId("tasks-page")).toBeVisible();
+
+      await user.click(screen.getByRole("tab", { name: /直播详情/ }));
+      const revived = await screen.findByLabelText("录像播放器");
+      expect(revived).not.toBe(original);
+      fireEvent(revived, new Event("enterpictureinpicture"));
+      await user.click(nav.getByRole("button", { name: "任务中心" }));
+      expect(await screen.findByTestId("tasks-page")).toBeVisible();
+      expect(revived.isConnected).toBe(true);
+
+      await user.click(screen.getByRole("button", { name: /关闭 直播详情/ }));
+      await waitFor(() => expect(revived.isConnected).toBe(false));
+    } finally {
+      support.mockRestore();
+    }
   });
 
   it("全局搜索同时查询博主、直播和任务并跳转到详情标签", async () => {
