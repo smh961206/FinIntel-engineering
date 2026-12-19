@@ -4465,7 +4465,9 @@ tasks:
       evidence: [docs/adr/ADR-120.md, docs/development/M1-02/fast-start.md, backend/src/finintel/collection/rooms.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/recording/automatic.py, backend/src/finintel/recording/bili_trial.py]
       incident: 真实开播确认中，22:57:45 检查开始后因直接 reflow business 与身份 no_response 延迟到 22:58:19 才建场，实际开播后的开头未录到；此前仅从 detected_at 起计算的0.52秒不能代表用户真实开播等待。
       checks: 提交70a6cf6；后端非集成全量792项、完整临时 PG17 130项通过；已核验账号快速 enter、enter/reflow响应交接、同轮预检恢复、半截 FLV 续接及权限限流边界通过。Ruff、格式与四个变更源文件 mypy 通过。
-      next: 在无受保护对象时仅发布 Collector；下一场自然抖音直播从用户实际开播时刻核对5秒轮询、快速 enter、建场、首份媒体和最终封存。
+      deployment: 发布目录 data/releases/faststart120-th9v0c_u。以 capture119 Collector 快照为基线替换 collection/rooms.py、collection/live_poll.py、recording/automatic.py、recording/bili_trial.py；部署前门禁 protected_nonexempt=0、exempt=0、total=0。Collector 实例 369690dde1ac→ff8046088b69，健康且重启次数0；API、DB、Worker、Scheduler、Web、授权出口均未重建，七个服务健康。四文件摘要与提交一致，无迁移。
+      review: 上一场38bfb067已CLOSED/OFFLINE且无有效租约；申明辉抖音监控保持开启并处于OFFLINE，未改变监控选择。
+      next: 下一场自然抖音直播从用户实际开播时刻核对5秒轮询、快速 enter、建场、首份媒体和最终封存。
       rollback: 无数据库迁移或公开 API/Web 变更；空闲时恢复上一版 Collector 源码与30秒抖音周期，原运行、媒体、缺口和审计不回写。
     capture_start_handoff_119:
       status: passed

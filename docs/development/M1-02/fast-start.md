@@ -26,3 +26,9 @@
 | Ruff、格式、mypy | 四个变更源文件通过 |
 
 回退只恢复上一版 Collector；无迁移，原运行、媒体和审计保留。下一场真实开播需记录用户实际开播时间、5秒周期检查、建场、运行和首份媒体时间；5秒轮询仍是上限，不是零延迟保证。
+
+## 发布核对
+
+- 发布目录 `data/releases/faststart120-th9v0c_u`，以 capture119 Collector 为基线仅替换 `collection/rooms.py`、`collection/live_poll.py`、`recording/automatic.py`、`recording/bili_trial.py`。
+- 部署前只读门禁为 `protected_nonexempt=0`、`exempt=0`、`total=0`。只重建 Collector，实例 `369690dde1ac` 更新为 `ff8046088b69`，健康且重启次数 0；API、DB、Worker、Scheduler、Web、授权出口均未重建，七个服务健康。
+- 容器内四个文件摘要与提交一致，无迁移。上一场已关闭且无有效租约；申明辉抖音监控保持开启并处于 OFFLINE。真实开播时刻到首份媒体的收益仍待下一场实测。
