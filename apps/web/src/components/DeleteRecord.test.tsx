@@ -114,6 +114,9 @@ it.each(cases)(
     expect(hasDetailTab()).toBe(true);
     expect(within(screen.getByRole("main")).queryByRole("link", { name: /^返回/ })).toBeNull();
     await user.click(trigger);
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      kind === "task" ? "执行历史和任务结果仍保留" : "本场录播文件将永久删除",
+    );
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "取消" }));
     expect(calls).toHaveLength(0);
     await user.click(trigger);

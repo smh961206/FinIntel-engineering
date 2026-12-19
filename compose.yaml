@@ -221,6 +221,8 @@ services:
   scheduler:
     <<: *app
     command: [python, -m, finintel.entrypoints.scheduler]
+    volumes:
+      - ${FININTEL_DATA_DIR:-./data}/media:/data/media
     healthcheck:
       test: [CMD, python, -m, finintel.healthcheck, --role, scheduler]
       interval: 5s

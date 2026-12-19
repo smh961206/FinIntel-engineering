@@ -7,8 +7,10 @@ import asyncio
 import os
 import signal
 from contextlib import suppress
+from pathlib import Path
 
 from finintel.db.session import Database, DatabaseSettings
+from finintel.live_media_cleanup import resume_live_media_cleanup
 from finintel.runtime.config import load_runtime_config
 from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.service import TaskRuntime
@@ -19,7 +21,10 @@ async def scheduler_tick(
     *,
     runtime: TaskRuntime,
     dispatcher: OutboxDispatcher,
+    media_root: Path | None = None,
 ) -> tuple[int, int]:
+    if media_root is not None:
+        await resume_live_media_cleanup(runtime.database, media_root)
     released = await runtime.release_waiting_tasks()
     dispatched = await dispatcher.dispatch_once()
     return released, dispatched.published
@@ -45,7 +50,11 @@ async def run_scheduler(*, once: bool) -> int:
             loop.add_signal_handler(event, stop.set)
     try:
         while not stop.is_set():
-            await scheduler_tick(runtime=runtime, dispatcher=dispatcher)
+            await scheduler_tick(
+                runtime=runtime,
+                dispatcher=dispatcher,
+                media_root=Path(os.environ.get("FININTEL_MEDIA_DIR", "/data/media")),
+            )
             if once:
                 return 0
             try:

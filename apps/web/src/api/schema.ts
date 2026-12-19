@@ -488,7 +488,10 @@ export interface paths {
         get: operations["getLive"];
         put?: never;
         post?: never;
-        /** 删除已关闭的直播记录，保留媒体和证据 */
+        /**
+         * 删除已关闭的直播记录，并在后台清理本场录播文件
+         * @description 记录立即从工作台隐藏；本场录播制品被释放，无其他引用的录像文件由调度器删除。逐字稿、时间轴、任务历史和审计证据保留。
+         */
         delete: operations["deleteLiveRecord"];
         options?: never;
         head?: never;
