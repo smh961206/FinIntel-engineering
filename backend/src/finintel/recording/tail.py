@@ -139,9 +139,13 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
     gaps = []
     for i, video in enumerate(videos):
         path = folder / video.name
+        expected_name = TS_VIDEO if recovery else f"video-{i:06d}.mkv"
+        recovered_tail_name = (
+            f"recovered-tail-{i:06d}.mkv" if tail_recovery and i >= len(prefix) else None
+        )
         if (
             folder.is_symlink()
-            or video.name != (TS_VIDEO if recovery else f"video-{i:06d}.mkv")
+            or video.name not in {expected_name, recovered_tail_name}
             or (i == 0 and video.start_ms != info["start_ms"])
             or (not final and i < len(prefix) and video.end_ms > info["last_end_ms"])
             or sealed_digest(path) != video.digest

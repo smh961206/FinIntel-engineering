@@ -493,7 +493,16 @@ async def audit(
                 else f"video-{len(group):06d}.mkv"
             )
             if blob.relative_path != f"{run.id.hex}/{name}":
-                raise ValueError("录像路径不符")
+                recovered_name = f"recovered-tail-{len(group):06d}.mkv"
+                evidence = run.process_info.get("video_tail_recovery", {}).get("videos", [])
+                if blob.relative_path != f"{run.id.hex}/{recovered_name}" or not any(
+                    isinstance(item, dict)
+                    and item.get("name") == recovered_name
+                    and item.get("digest") == blob.sha256
+                    for item in evidence
+                ):
+                    raise ValueError("录像路径不符")
+                name = recovered_name
             group.append(
                 (Video(name, blob.sha256, blob.size_bytes, seg.start_ms, seg.end_ms), blob)
             )

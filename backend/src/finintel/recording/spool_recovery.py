@@ -167,8 +167,15 @@ def recover_published_spool(root: Path, run: RecordingRun) -> tuple[Video, str] 
     return _remux(folder, tuple(pieces), offset), evidence.hexdigest()
 
 
-def _remux(folder: Path, pieces: tuple[Segment, ...], offset: int) -> Video:
-    target = folder / TS_VIDEO
+def _remux(
+    folder: Path,
+    pieces: tuple[Segment, ...],
+    offset: int,
+    *,
+    start_ms: int | None = None,
+    target_name: str = TS_VIDEO,
+) -> Video:
+    target = folder / target_name
     # 恢复写入也必须保留业务盘安全余量，原录像与未验证尾片均保留。
     size = sum(piece.path.stat().st_size for piece in pieces)
     if shutil.disk_usage(folder).free < 5 * 1024**3 + 2 * size:
@@ -254,7 +261,13 @@ def _remux(folder: Path, pieces: tuple[Segment, ...], offset: int) -> Video:
             timeout=90,
             stderr=subprocess.DEVNULL,
         )
-        video = Video(TS_VIDEO, sealed_digest(out), out.stat().st_size, offset, pieces[-1].end_ms)
+        video = Video(
+            target_name,
+            sealed_digest(out),
+            out.stat().st_size,
+            pieces[0].start_ms if start_ms is None else start_ms,
+            pieces[-1].end_ms,
+        )
         # DB 事务失败后可重复核验，绝不覆盖原有目标。
         if target.exists():
             if sealed_digest(target) != video.digest or target.stat().st_size != video.size:
@@ -267,3 +280,62 @@ def _remux(folder: Path, pieces: tuple[Segment, ...], offset: int) -> Video:
             finally:
                 os.close(directory)
     return video
+
+
+def recover_closed_ts_tail(
+    root: Path, run: RecordingRun, videos: tuple[Video, ...]
+) -> Video | None:
+    """从已核验视频前缀后的已关闭 TS 恢复真实尾段，保留原活动 MKV。"""
+    info = run.process_info
+    origin = info.get("start_ms")
+    batches = info.get("audio_batches")
+    folder = root / run.id.hex
+    csv = folder / "spool.csv"
+    if (
+        run.state != "INTERRUPTED"
+        or not run.ended_at
+        or info.get("synthetic") is not False
+        or info.get("continuous") is not True
+        or info.get("manual_stop")
+        or info.get("tail_unverified") is not True
+        or info.get("recoverable_failure") != "SpoolTimelineError"
+        or info.get("video_backfill")
+        or info.get("video_tail_recovery")
+        or info.get("pending_final_sha256")
+        or not videos
+        or type(origin) is not int
+        or type(batches) is not int
+        or batches <= 0
+        or folder.is_symlink()
+        or csv.is_symlink()
+        or not csv.is_file()
+        or csv.stat().st_size > 4 * 1024**2
+    ):
+        return None
+    pieces = _sealed(folder, "spool", "ts", origin, allow_gap=True)
+    published = batches * 5
+    if (
+        len(pieces) <= published
+        or pieces[published - 1].end_ms != info.get("last_end_ms")
+        or len(pieces) - published > 16
+    ):
+        return None
+    # 已公布的两片必须与数据库中的摘要和长度一致；其余仅采用 CSV 已关闭、
+    # 边界核验和完整重封装解码全部通过的文件，不读取仍在写的活动 MKV。
+    for position, (left, right, size, digest) in enumerate(info.get("hls_tail", [])):
+        piece = pieces[published + position]
+        if (
+            piece.start_ms != left
+            or piece.end_ms != right
+            or sealed_digest(piece.path) != digest
+            or piece.path.stat().st_size != size
+        ):
+            raise ValueError("已公布 TS 尾片不一致")
+    tail = tuple(pieces[published:])
+    if (
+        tail[0].start_ms < videos[-1].end_ms
+        or sum(p.path.stat().st_size for p in tail) > 512 * 1024**2
+    ):
+        raise ValueError("TS 尾段范围异常")
+    name = f"recovered-tail-{len(videos):06d}.mkv"
+    return _remux(folder, tail, origin, start_ms=tail[0].start_ms, target_name=name)

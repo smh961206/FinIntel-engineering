@@ -76,7 +76,8 @@ async def _register_video(
     if not live or live.creator_id != ticket.creator_id:
         raise LeaseConflict("缺少录制场次")
     for seq, video in enumerate(items[registered:], start=registered):
-        if video.name != (TS_VIDEO if from_spool and seq == 0 else f"video-{seq:06d}.mkv"):
+        expected = TS_VIDEO if from_spool and seq == 0 else f"video-{seq:06d}.mkv"
+        if video.name not in (expected, f"recovered-tail-{seq:06d}.mkv"):
             raise ValueError("封存片序号不匹配")
         await db.execute(
             insert(MediaBlob)

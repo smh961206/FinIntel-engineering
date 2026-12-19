@@ -233,7 +233,7 @@ def recoverable_tail_videos(
     ):
         return tail.videos, []
     rows = list(csv.reader(csv_path.read_text().splitlines()))
-    if len(rows) <= len(tail.videos):
+    if len(rows) < len(tail.videos):
         return tail.videos, []
     origin = info["start_ms"]
     videos = list(tail.videos)
@@ -313,6 +313,25 @@ def recoverable_tail_videos(
         video = Video(name, digest, size, left, right)
         videos.append(video)
         added.append(video)
+    if not added:
+        # 换线后的最后 TS 已关闭但 FFmpeg 尚未写出下一条最终 MKV 时，
+        # 从已核验视频前缀后的完整 TS 重封装独立尾片，绝不覆盖活动 MKV。
+        from .spool_recovery import recover_closed_ts_tail
+
+        tail_video = recover_closed_ts_tail(root, run, tuple(videos))
+        if tail_video is not None:
+            prior = videos[-1]
+            if tail_video.start_ms > prior.end_ms:
+                gaps.append(
+                    {
+                        "start_ms": prior.end_ms,
+                        "end_ms": tail_video.start_ms,
+                        "reason": "MEDIA_GAP",
+                        "precision": "PTS",
+                    }
+                )
+            videos.append(tail_video)
+            added.append(tail_video)
     return tuple(videos), gaps
 
 
