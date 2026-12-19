@@ -1742,6 +1742,216 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    web_full_search_and_date_filters:
+      status: mock_only
+      scope: >-
+        Web 日常使用体验优化：总览、全部直播记录、任务列表和博主档案通过服务端 q 搜索全量数据，
+        支持多关键词、# 短编号、中文平台/状态/类型显示文案及字面 %、_ 转义；总览新增开始/结束日期，
+        按 Asia/Shanghai 日界线转换为 UTC 半开区间。直播记录筛选补齐「已停止跟踪」「录制异常」，
+        并将等待下播确认、收尾中并入「进行中」。状态未知的直播监控账号直接显示具体原因、最近成功
+        检测时间及授权、绑定、设置或刷新入口。全局搜索、任务、直播和博主接口同步更新可选参数契约。
+      evidence:
+        - openapi.yaml
+        - apps/web/src/api/schema.ts
+        - apps/web/src/api/live.ts
+        - apps/web/src/api/tasks.ts
+        - apps/web/src/api/creators.ts
+        - apps/web/src/pages/OverviewPage.tsx
+        - apps/web/src/pages/LivePage.tsx
+        - apps/web/src/pages/LiveMonitors.tsx
+        - apps/web/src/pages/TasksPage.tsx
+        - apps/web/src/pages/CreatorsPage.tsx
+        - apps/web/src/pages/CreatorDirectory.tsx
+        - apps/web/src/pages/live/sessionPresentation.ts
+        - backend/src/finintel/search.py
+        - backend/src/finintel/live_read.py
+        - backend/src/finintel/runtime/service.py
+        - backend/src/finintel/runtime/api.py
+        - backend/src/finintel/collection/creator_api.py
+        - backend/tests/test_search_filters.py
+        - docs/architecture/api.md
+        - docs/design/ui-ux.md
+      checks: >-
+        backend/.venv/bin/ruff check 相关文件退出 0；backend 下 pytest
+        tests/test_search_filters.py tests/test_recording_read.py tests/test_openapi_contract.py
+        tests/test_runtime_contracts.py 共 40 项通过。一次性临时 PG17 从空库迁移到 m102_0001 后，
+        实际执行带中文平台、录制失败、日期、短编号和任务/博主关联搜索的三类编译 SQL，均退出 0。
+        pnpm --dir apps/web typecheck、lint、build 与 api:check 均退出 0，正式 OpenAPI 3.1.1
+        验证器返回 OK；最终 Web Vitest
+        19 文件 263 项通过，覆盖日期边界、服务端关键词、四类筛选、监控直显及全局搜索跳转。
+      limits: >-
+        离线 fixture 与临时 PG17 已验证，不等同正式库大数据量索引性能或真实平台数据验收；
+        本轮未部署 API/Web，也未修改数据库迁移。真实标题、昵称和录制状态仍以正式服务返回为准。
+      rollback: >-
+        回退上述可选查询参数、搜索辅助、页面筛选与对应测试即可；无数据库结构或持久数据变更。
+    web_tab_state_and_resizable_detail:
+      status: mock_only
+      scope: >-
+        一级列表按标签身份保存并恢复搜索、状态/平台/日期筛选、监控折叠；任务搜索结果和直播详情
+        当前阅读页签、逐字稿/时间轴搜索也随标签恢复。工作区外层滚动与直播详情两个阅读面板滚动分别
+        记忆，重新进入直播详情时区分继续跟随与保留阅读模式。直播详情桌面左右栏之间新增可拖动分隔条，
+        支持左右方向键、Shift 加大步长、Home 或双击恢复默认，受左右最小宽度约束并本地记住宽度；
+        窄屏保持单列且隐藏拖动条。
+      evidence:
+        - apps/web/src/stores/layoutStore.ts
+        - apps/web/src/stores/tabState.tsx
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/src/pages/live/LiveWorkbench.tsx
+        - apps/web/src/pages/TasksPage.tsx
+        - apps/web/src/pages/CreatorsPage.tsx
+        - apps/web/src/App.test.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - apps/web/src/test/setup.ts
+        - docs/design/ui-ux.md
+      checks: >-
+        最终 pnpm --dir apps/web exec vitest run --maxWorkers=1 为 19 文件 263 项通过；其中布局
+        持久化、跨标签筛选/滚动恢复、分隔条拖动/键盘/刷新恢复均有自动化覆盖。Chrome 独立沙箱
+        离线脚本 apps/web/scripts/test_web_optimizations.py 在 1440 像素验证跨标签搜索与滚动恢复、
+        分隔条拖动与键盘恢复、刷新后宽度保持；390 像素验证窄屏无横向溢出且分隔条隐藏，退出 0。
+      limits: >-
+        交互为 Chrome 合成数据验收，未进行真实长录像跨片拖动、弱网和 Safari 实机复验；
+        回放算法与已有媒体测试未因本次 UI 布局改变。
+      rollback: >-
+        移除标签视图状态持久化和直播分栏交互即可恢复旧布局；已有标签顺序与主题字段保持兼容，
+        无 API、数据库或迁移影响。
+    web_appearance_navigation_and_global_search:
+      status: mock_only
+      scope: >-
+        `/settings/appearance` 从占位页改为可用外观设置，集中管理浅色/深色/跟随系统、舒适/紧凑
+        密度、红涨绿跌/绿涨红跌市场颜色及恢复默认布局；偏好本机持久化，恢复默认会重置外观、侧栏、
+        标签筛选和位置记忆但保留打开标签与业务数据。主导航弱化未接入模块并显示「未接入」；全局搜索
+        升级为页面、博主、直播场次、任务四类结果并可跳转详情，查询失败明确提示。
+      evidence:
+        - apps/web/src/pages/SettingsPage.tsx
+        - apps/web/src/pages/SettingsPage.test.tsx
+        - apps/web/src/appRouter.tsx
+        - apps/web/src/components/themeController.tsx
+        - apps/web/src/styles.css
+        - apps/web/src/components/navigation.tsx
+        - apps/web/src/components/CommandPalette.tsx
+        - apps/web/src/stores/layoutStore.ts
+        - apps/web/src/App.test.tsx
+        - docs/design/ui-ux.md
+      checks: >-
+        pnpm --dir apps/web lint、typecheck、build 均退出 0；最终全量 Vitest 263 项通过。
+        Chrome 独立沙箱离线脚本验证外观三项即时生效并在刷新后恢复、恢复默认后回到浅色/舒适/默认颜色，
+        导航未接入标记与全局搜索四类结果出现；1440 和 390 像素在深色及紧凑密度下逐页检查无横向溢出。
+      limits: >-
+        其他设置分区仍是明确说明页，不提供伪造的表单成功；市场颜色令牌已可设置，但当前 Web 尚无
+        正式行情图表使用该令牌。未部署到正式 Web 入口。
+      rollback: >-
+        回退外观页路由与相关持久化字段、导航标记和全局搜索业务查询即可；沿用本地持久化合并策略，
+        旧用户缺少新字段时采用默认值。
+    web_lazy_loading_and_performance_sample:
+      status: mock_only
+      scope: >-
+        按路由拆包并延迟加载总览、实时直播、博主、任务和设置页；主入口仅保留应用外壳与共享依赖，
+        各页面和直播播放器按访问加载。新增可重复的离线 Chrome 性能样本，覆盖 4000 段逐字稿、
+        29 场历史列表、深色/紧凑和 390 像素窄屏。
+      evidence:
+        - apps/web/src/appRouter.tsx
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/scripts/test_web_optimizations.py
+        - apps/web/dist/index.html
+      checks: >-
+        pnpm --dir apps/web build 退出 0：主入口 index-BPoKtduK.js 为 830.86 kB（gzip 175.86 kB），
+        直播页 -dyqEq12 为 226.41 kB（gzip 62.67 kB），任务页 34.03 kB，博主页 42.78 kB，
+        总览 7.41 kB，设置 2.99 kB；相比优化前实测主入口 1161.13 kB（gzip 265.60 kB）减少约 28.4%。
+        Chrome 独立沙箱对最终 dist 执行 test_web_optimizations.py：4000 段逐字稿首屏完成 409ms，
+        DOM 108454 个元素，搜索尾段并收拢到 1 条为 186ms；29 场历史列表 185ms，页面错误 0。
+      limits: >-
+        性能样本是本机无头 Chrome 和合成接口数据，不是低端设备、真实长直播或网络条件基准；
+        4000 段仍会创建十万级 DOM，未承诺无限长逐字稿的恒定内存。HLS 库与主依赖块仍超过 Vite
+        500 kB 提示阈值，其中 HLS 已独立为按需块。Safari、真实弱网和真实录像连续拖动未在本轮验证。
+      rollback: >-
+        恢复 appRouter 静态导入并移除 AppShell Suspense 边界即可回到单入口构建，无运行时数据影响。
+    web_monitor_task_detail_polish:
+      status: mock_only
+      scope: >-
+        按用户连续反馈精简界面：直播监控的状态未知不再绘制独立提示框或第二行说明，右上角状态
+        角标只显示极简原因，不再叠加「状态未知」前缀：待检测、结果过期、待授权、待核验、平台
+        限频、待验证、检测失败或检测暂停；默认角标不附加请检查连接、稍后重试、下次重试时间、
+        最近成功检测时间或任何处理入口，较完整的简短原因与限频、失败的下次重试时间只保留在
+        悬停说明中；任务列表和
+        任务详情的非终态控制状态并入任务状态标签，采用直播详情的融合方式显示为「运行中 · 已暂停」等
+        单一标签，终态不重复显示控制状态；任务详情执行概况右侧三项事实改为自适应紧凑网格，避免固定
+        三行竖排拉高整张卡片，导致左侧进度条下方出现大块空白。
+      evidence:
+        - apps/web/src/pages/LiveMonitors.tsx
+        - apps/web/src/components/taskStatus.tsx
+        - apps/web/src/pages/TaskRow.tsx
+        - apps/web/src/pages/TasksPage.tsx
+        - apps/web/src/pages/TaskDetails.tsx
+        - apps/web/src/pages/LivePage.test.tsx
+        - apps/web/src/pages/TasksPage.test.tsx
+        - apps/web/scripts/test_web_optimizations.py
+        - docs/design/ui-ux.md
+      checks: >-
+        定向 pnpm exec vitest run src/pages/LivePage.test.tsx src/pages/TasksPage.test.tsx
+        src/pages/live/RecordingNotice.test.tsx 共 67 项通过；最终全量 Vitest 19 文件 263 项通过；
+        pnpm lint、typecheck、build 退出 0；
+        浏览器脚本 Ruff 与格式检查通过。最终 dist 的离线 Chrome 脚本新增实测：任务详情融合标签
+        「运行中 · 已暂停」可见且不再有独立「已暂停」节点，概况卡进度条下方尾部空白为 21px，
+        尝试次数、最近更新、可调度时间三项标题处于同一水平行；监控状态角标只显示「检测暂停」，
+        不包含「状态未知」前缀，不产生独立 monitor-details 提示框，不包含检查连接、重新开启、检查监控设置、
+        后重试、最近成功检测时间或处理入口，全部场景页面错误 0。
+      limits: >-
+        仅调整现有 Web 展示和布局，无 API、数据库迁移或状态机变化；真实浏览器视觉复验使用
+        fixture，未部署至本机 8080 或正式环境。
+      rollback: >-
+        回退上述展示组件与测试即可；不改变任务状态接口、控制命令、监控原因字段或持久化数据。
+    web_appearance_settings_cleanup:
+      status: mock_only
+      scope: >-
+        用户质疑外观页存在莫名设置项。核对当前功能后移除尚无正式行情界面使用的「市场颜色」，
+        并移除会顺带清空筛选、滚动和阅读位置记忆的「恢复默认布局」按钮；外观页只保留主题和
+        界面密度，标题与说明同步收敛为显示偏好。持久化层删除市场颜色字段与重置动作，恢复旧版
+        本地存储时忽略遗留 marketColors，主题、密度、标签、筛选和位置仍按原行为保留。
+      evidence:
+        - apps/web/src/pages/SettingsPage.tsx
+        - apps/web/src/pages/SettingsPage.test.tsx
+        - apps/web/src/stores/layoutStore.ts
+        - apps/web/src/stores/layoutStore.test.tsx
+        - apps/web/src/components/themeController.tsx
+        - apps/web/src/styles.css
+        - apps/web/src/test/setup.ts
+        - apps/web/scripts/test_web_optimizations.py
+        - docs/design/ui-ux.md
+      checks: >-
+        定向 Vitest SettingsPage 与 layoutStore 共 10 项通过，其中覆盖旧版 marketColors 被忽略、
+        切换密度不修改 sidebarCollapsed 或 viewStates；最终全量 Vitest 19 文件 263 项通过。
+        pnpm lint、typecheck、build 与浏览器脚本 Ruff 检查退出 0。最终构建的 Chrome 离线验收
+        确认外观页不再出现「市场颜色」「恢复默认布局」，深色和紧凑密度刷新后保持，页面错误 0；
+        SettingsPage 分包由 4.96 kB 降至 2.99 kB，主入口为 index-BPoKtduK.js 830.86 kB。
+      limits: >-
+        仅删除没有实际用途或行为意外的前端偏好，不改动全局 CSS 中既有市场涨跌语义令牌；待正式
+        行情界面立项后再按真实需求决定是否提供颜色方向设置。未提交或部署。
+      rollback: >-
+        回退设置页、布局存储字段、主题控制器、样式覆盖与对应测试即可；旧存储额外字段不会影响
+        新版本，新增数据只有用户主动选择的主题与密度。
+    web_split_divider_visual:
+      status: mock_only
+      scope: >-
+        用户继续精简拖动把手：直播详情两栏之间不再绘制额外分隔线，左侧阅读面板自身的右边框
+        就是分界；将白色圆角小胶囊缩至 16×32px，并骑跨在阅读面板右边框的垂直中点，胶囊中心线
+        与左边框重合，带 1px 浅灰边框、轻微阴影及内部两条 2×12px 短竖杠。默认不强调，悬停或
+        键盘聚焦时强调胶囊边框。原 12px 宽拖拽命中区域、
+        左右键盘调整、Home/双击复位、最小宽度约束和本地宽度记忆保持不变，窄屏继续隐藏。
+      evidence:
+        - apps/web/src/pages/live/LiveWorkbench.tsx
+        - apps/web/src/pages/live/LiveWorkbench.test.tsx
+        - apps/web/scripts/test_web_optimizations.py
+        - docs/design/ui-ux.md
+      checks: >-
+        定向 pnpm exec vitest run src/pages/live/LiveWorkbench.test.tsx 共 65 项通过；
+        pnpm typecheck、lint、build 与浏览器脚本 Ruff 检查退出 0；最终全量 Vitest 19 文件 263 项通过。
+        最终构建的离线 Chrome 实测不存在额外分隔线，小胶囊宽 16px、高 32px、白底、1px 边框、
+        全圆角并含两条短竖杠，胶囊中心与阅读面板右边框中点对齐；从胶囊本身按下即可拖动，键盘调整继续
+        通过，页面错误 0。
+      limits: >-
+        仅调整分隔条视觉，不改变分栏尺寸算法、本地持久化键或回放行为；未部署。
+      rollback: >-
+        回退 LiveWorkbench 中分隔线元素的样式与对应断言即可，原拖动逻辑不变。
     web_playback_release:
       status: mock_only
       scope: 2026-12-19 用户确认仅提交发布本轮全部 Web 调整和回放 API 修复，ADR-093 的标题采集、昵称服务端投影、新增列及迁移代码留待另行授权。客户端可选字段契约保留缺失值兼容。
@@ -1802,6 +2012,18 @@ tasks:
       checks: pnpm exec vitest run src/pages/TasksPage.test.tsx src/components/AuthorizationActions.test.tsx --maxWorkers=1 共 21 项通过；pnpm typecheck、定向 ESLint、Prettier --check 及 pnpm build 均退出 0。
       deployment: 最终发布目录 data/releases/task-list-final-CfWRHFKy/published-dist，静态资源 index-CfWRHFKy.js（SHA-256 7b981348…）、index-CFGnL-aT.css（SHA-256 a63452d7…）和 hls-CYX9ichZ.js。本机 8080 入口与最终构建逐字节一致，线上脚本和样式哈希与本地一致，且脚本同时包含新版任务列布局与“重新检查连接”授权入口。此次仅替换 Web 静态资源，Web 容器无需重启；发布后七个容器健康，API 数据库版本 m102_0001。
       rollback: 最终快照保存在发布目录；上一版授权面板入口及静态资源保存在 previous-index.html 与 previous-auth-dist，恢复时先核对当前线上哈希再替换入口及资源。
+    live_header_metadata_clarity:
+      status: mock_only
+      scope: 2026-12-19 用户反馈直播详情第二行语义不够直观。仅详情页增加“账号”标签、时钟图标及“开播／发现”和“结束／停止跟踪”标签与方向箭头、计时图标及“已录时长”；列表已有列头，不增加重复标签。
+      evidence: [apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, apps/web/src/pages/LivePage.test.tsx, docs/design/ui-ux.md]
+      checks: pnpm exec vitest run src/pages/live/RecordingNotice.test.tsx src/pages/LivePage.test.tsx --maxWorkers=1 共 53 项通过；pnpm typecheck、定向 ESLint 与 Prettier --check 退出 0。backend 下 uv run --offline --frozen --extra browser --isolated python -u ../apps/web/scripts/test_live_lookup.py 使用临时构建和合成数据完成 13 个 Chrome 离线布局场景，覆盖 320、390、768、1120、1440 像素宽度，退出 0。
+      rollback: 仅回退直播详情页头展示、对应测试和设计规范，无 API、数据库或迁移影响；尚未发布至本机 8080。
+    live_list_labels:
+      status: mock_only
+      scope: 2026-12-19 按用户确认将总览“时间流”最终改为“近期直播”，实时直播页完整列表“直播记录”改为“全部直播记录”，同步无障碍区域名称、相关测试及当前界面规范；历史进度记录保留原文。
+      evidence: [apps/web/src/pages/OverviewPage.tsx, apps/web/src/pages/LivePage.tsx, apps/web/src/App.test.tsx, apps/web/src/components/PageHeader.test.tsx, apps/web/src/pages/LivePage.test.tsx, docs/design/ui-ux.md]
+      checks: pnpm exec vitest run src/components/PageHeader.test.tsx --maxWorkers=1 22 项通过；App.test 中总览确认开播与近期直播 2 项通过；LivePage.test 中直播记录筛选及服务端搜索 2 项通过。并行改动引起的其余测试失败未计作本次通过。
+      rollback: 仅回退两个列表标题、无障碍区域名称、相关测试和设计规范，无 API、数据库或迁移影响；尚未发布至本机 8080。
     task_control_and_time_labels:
       status: mock_only
       scope: 任务列表取消独立控制状态列，非终态任务仅在存在暂停或取消控制请求时于任务状态下方提示。清理 Web 全局时间标签中的北京及北京时间文案，保留 Asia/Shanghai 时区格式化和日期时间值。

@@ -133,7 +133,7 @@ it("会话翻页后进入详情，时间轴失败仍能读稿，单独重试后�
   );
   window.history.replaceState({}, "", "/live");
   render(<App />);
-  await user.click(await screen.findByRole("button", { name: "加载更多会话" }));
+  await user.click(await screen.findByRole("button", { name: "加载更多会话" }, { timeout: 5000 }));
   const link = await screen.findByRole("link", { name: /abdcbabc/ });
   expect(screen.getByRole("link", { name: /be2a7d15/ })).toBeVisible();
   await user.click(link);
@@ -432,7 +432,10 @@ it("未生成录制会话时也显示已启用账号的直播状态", async () =
     "/api/v1/accounts/b/avatar",
   );
   expect(screen.queryByRole("tooltip")).toBeNull();
-  const issue = screen.getByRole("button", { name: "状态未知", description: "请检查平台授权" });
+  const issue = screen.getByRole("button", {
+    name: "待授权",
+    description: "请检查平台授权",
+  });
   await user.hover(issue);
   expect(screen.getByRole("tooltip")).toHaveTextContent("请检查平台授权");
   await user.unhover(issue);
@@ -534,7 +537,7 @@ it("筛选已加载的直播记录，进入直播详情再返回时保留筛选�
   expect(screen.queryByRole("link", { name: "返回实时直播" })).toBeNull();
   await user.click(screen.getByRole("tab", { name: "实时直播" }));
   expect(await screen.findByLabelText("搜索直播记录")).toHaveValue("抖音");
-  expect(screen.getByRole("link", { name: /e42c62bb/ })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole("link", { name: /e42c62bb/ })).toHaveFocus());
   expect(screen.getByRole("button", { name: "已结束" })).toHaveAttribute("aria-pressed", "true");
   await user.click(screen.getByLabelText("搜索直播记录"));
   await user.keyboard("{Escape}");
@@ -576,7 +579,7 @@ it("直播列表按详情字段合并状态，并支持标题、账号、时间�
   );
   window.history.replaceState({}, "", "/live");
   render(<App />);
-  const records = within(await screen.findByRole("region", { name: "直播记录" }));
+  const records = within(await screen.findByRole("region", { name: "全部直播记录" }));
   const row = await records.findByRole("link", { name: /夜间市场分析/ });
   const older = records.getByRole("link", { name: /晨间观察/ });
   expect(row).toHaveTextContent("已结束 · 录制失败");
@@ -656,7 +659,7 @@ it("同名博主与跨平台场次按身份筛选，折叠监控不影响结果�
   const [firstChoice] = choices;
   if (!firstChoice) throw new Error("缺少筛选入口");
   await user.click(firstChoice);
-  expect(screen.getByRole("region", { name: "直播记录" })).toHaveFocus();
+  expect(screen.getByRole("region", { name: "全部直播记录" })).toHaveFocus();
   expect(original).toBeVisible();
   expect(screen.queryByRole("link", { name: /12344321|56788765/ })).toBeNull();
   await user.click(screen.getByRole("button", { name: "收起直播监控" }));
@@ -862,7 +865,8 @@ it("直播记录与详情显示平台标题及本场原账号，历史缺失标�
   expect(secondary).toContainElement(platformLogo);
   expect(secondary).toHaveTextContent("海风财经");
   expect(secondary).toHaveTextContent("2026/12/17 08:00:00");
-  expect(secondary).not.toHaveTextContent("发现");
+  expect(secondary).toHaveTextContent("账号海风财经");
+  expect(secondary).toHaveTextContent("发现2026/12/17 08:00:00");
   expect(secondary).not.toContainElement(shortNumber);
   await navigator.clipboard.writeText("原剪贴板内容");
   await user.click(shortNumber);
@@ -1131,9 +1135,12 @@ it.each([
   expect(link).not.toHaveTextContent("发现 " + expected);
   await user.click(link);
   const header = (await screen.findByLabelText("复制场次编号")).closest("header");
-  expect(header).toHaveTextContent(expected);
-  expect(header).not.toHaveTextContent("发现 " + expected);
-  expect(header).not.toHaveTextContent("开播 " + expected);
+  const separator = expected.indexOf(" - ");
+  const expectedStart = expected.slice(0, separator);
+  const expectedEnd = expected.slice(separator + 3);
+  expect(header).toHaveTextContent(`${closed.started_at ? "开播" : "发现"}${expectedStart}`);
+  expect(header).toHaveTextContent("→");
+  expect(header).toHaveTextContent(`结束${expectedEnd}`);
 });
 
 it.each([null, "录制租约仍有效"])(
@@ -1153,7 +1160,7 @@ it.each([null, "录制租约仍有效"])(
     window.history.replaceState({}, "", "/live/" + session.id);
     render(<App />);
     expect(await screen.findByText("已停止跟踪")).toBeVisible();
-    expect(screen.queryByText("停止跟踪")).toBeNull();
+    expect(screen.getByText("停止跟踪")).toBeVisible();
     expect(screen.getByTitle("停止跟踪 2026/12/17 08:00:00")).toBeVisible();
     const button = screen.getByRole("button", { name: "删除直播记录" });
     if (blocker) {
@@ -1301,4 +1308,162 @@ it("逐字稿导出读到末页，按分片去重，重复游标时不生成残�
   expect(text).toContain("00:00:33 第二页");
   repeat = true;
   await expect(readingText(data, true, signal)).rejects.toThrow("分页重复");
+});
+
+it("直播记录筛选覆盖等待确认、收尾、停止跟踪与录制异常", async () => {
+  const user = userEvent.setup();
+  const rows: ApiSchemas["LiveSession"][] = [
+    {
+      ...session,
+      id: "active000-",
+      title: "正在直播场次",
+      platform_nickname: "直播账号",
+      platform_state: "LIVE",
+      session_state: "ACTIVE",
+      recording_state: "RECORDING",
+      recorded_ms: 1200,
+    },
+    {
+      ...session,
+      id: "suspect0-",
+      title: "等待下播场次",
+      platform_nickname: "待确认账号",
+      session_state: "SUSPECT_END",
+      recording_state: "FAILED",
+    },
+    {
+      ...session,
+      id: "final000-",
+      title: "正在收尾场次",
+      platform_nickname: "收尾账号",
+      session_state: "FINALIZING",
+      recording_state: "PERMISSION_REVIEW",
+    },
+    {
+      ...session,
+      id: "closed00-",
+      title: "已结束场次",
+      platform_nickname: "结束账号",
+      session_state: "CLOSED",
+      recording_state: "STOPPED",
+      recorded_ms: 5000,
+      ended_at: "2026-12-17T01:00:00Z",
+    },
+    {
+      ...session,
+      id: "stopped0-",
+      title: "停止跟踪场次",
+      platform_nickname: "停止账号",
+      session_state: "INTERRUPTED",
+      recording_state: "INTERRUPTED",
+      ended_at: "2026-12-17T01:00:00Z",
+    },
+  ];
+  server.use(http.get(directory, () => HttpResponse.json({ items: rows, next_cursor: null })));
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const region = within(await screen.findByRole("region", { name: "全部直播记录" }));
+  await region.findByRole("link", { name: /active00/ });
+
+  await user.click(region.getByRole("button", { name: "进行中" }));
+  expect(region.getByRole("link", { name: /active00/ })).toBeVisible();
+  expect(region.getByRole("link", { name: /suspect0/ })).toBeVisible();
+  expect(region.getByRole("link", { name: /final000/ })).toBeVisible();
+  expect(region.queryByRole("link", { name: /closed00/ })).toBeNull();
+
+  await user.click(region.getByRole("button", { name: "已停止跟踪" }));
+  expect(region.getByRole("link", { name: /stopped0/ })).toBeVisible();
+  expect(region.queryByRole("link", { name: /active00/ })).toBeNull();
+
+  await user.click(region.getByRole("button", { name: "录制异常" }));
+  expect(region.getByRole("link", { name: /suspect0/ })).toBeVisible();
+  expect(region.getByRole("link", { name: /final000/ })).toBeVisible();
+  expect(region.getByRole("link", { name: /stopped0/ })).toBeVisible();
+  expect(region.queryByRole("link", { name: /active00/ })).toBeNull();
+});
+
+it("直播记录搜索把关键词发给服务端并返回首屏之外的匹配场次", async () => {
+  const user = userEvent.setup();
+  const remote = {
+    ...session,
+    id: "remote00-",
+    title: "远端年度复盘",
+    platform_nickname: "远端账号",
+    session_state: "CLOSED",
+  };
+  const queries: string[] = [];
+  server.use(
+    http.get(directory, ({ request }) => {
+      const q = new URL(request.url).searchParams.get("q") ?? "";
+      if (q) queries.push(q);
+      return HttpResponse.json({
+        items: q === "远端年度" ? [remote] : [{ ...session, title: "首屏场次" }],
+        next_cursor: null,
+      });
+    }),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  const region = within(await screen.findByRole("region", { name: "全部直播记录" }));
+  await region.findByRole("link", { name: /abdcbabc/ });
+  await user.type(region.getByLabelText("搜索直播记录"), "远端年度");
+  await waitFor(() => expect(queries).toContain("远端年度"));
+  expect(await region.findByRole("link", { name: /远端年度复盘/ })).toBeVisible();
+});
+
+it("状态未知时右上角角标只显示极简原因，不显示独立提示框或处理入口", async () => {
+  server.use(
+    http.get("*/api/v1/live-monitors", () =>
+      HttpResponse.json({
+        items: [
+          {
+            account_id: "auth-account",
+            creator_id: "creator-auth",
+            name: "授权博主",
+            platform_nickname: "授权账号",
+            platform: "douyin",
+            state: "UNKNOWN",
+            reason: "AUTH",
+            checked_at: "2026-12-17T00:01:00Z",
+            last_success_at: "2026-12-17T00:00:00Z",
+            next_poll_at: null,
+          },
+          {
+            account_id: "binding-account",
+            creator_id: "creator-binding",
+            name: "绑定博主",
+            platform_nickname: "绑定账号",
+            platform: "bilibili",
+            state: "UNKNOWN",
+            reason: "BINDING",
+            checked_at: "2026-12-17T00:02:00Z",
+            last_success_at: null,
+            next_poll_at: null,
+          },
+          {
+            account_id: "paused-account",
+            creator_id: "creator-paused",
+            name: "暂停博主",
+            platform_nickname: "暂停账号",
+            platform: "douyin",
+            state: "UNKNOWN",
+            reason: "PAUSED",
+            checked_at: "2026-12-17T00:03:00Z",
+            last_success_at: "2026-12-17T00:00:00Z",
+            next_poll_at: "2026-12-17T00:05:00Z",
+          },
+        ],
+      }),
+    ),
+  );
+  window.history.replaceState({}, "", "/live");
+  render(<App />);
+  expect(await screen.findByTestId("monitor-status-auth-account")).toHaveTextContent("待授权");
+  expect(screen.getByTestId("monitor-status-binding-account")).toHaveTextContent("待核验");
+  expect(screen.getByTestId("monitor-status-paused-account")).toHaveTextContent("检测暂停");
+  expect(screen.getByTestId("monitor-status-paused-account")).not.toHaveTextContent("状态未知");
+  expect(screen.queryByTestId(/^monitor-details-/)).toBeNull();
+  expect(screen.queryByText(/最近成功检测|检查连接|重新开启|检查监控设置|后重试/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "处理授权" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "核验直播间" })).toBeNull();
 });

@@ -63,7 +63,7 @@ export function PanelHeader<T extends string>({
     <>
       <PanelTitle {...title} />
       {!title.collapsed && (
-        <div className="mx-4 mt-3 mb-1 flex flex-wrap items-center justify-between gap-2">
+        <div className="mx-4 mt-3 mb-1 flex flex-wrap items-center justify-between gap-3">
           <div
             role="group"
             aria-label={filterLabel}
@@ -75,7 +75,7 @@ export function PanelHeader<T extends string>({
                 key={key}
                 aria-pressed={value === key}
                 onClick={() => onChange(key)}
-                className="rounded-md px-2 py-1 text-xs font-medium text-secondary hover:text-ink aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-sm"
+                className="rounded-md px-2.5 py-1.5 text-xs font-medium text-secondary transition-colors hover:text-ink aria-pressed:bg-surface aria-pressed:text-accent aria-pressed:shadow-sm"
               >
                 {label}
               </button>

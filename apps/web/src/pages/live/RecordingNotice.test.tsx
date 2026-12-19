@@ -142,6 +142,8 @@ it("录制估算刷新时保持说明展开和键盘焦点，停止后撤下估�
     recording_estimate_ms: 52000,
   };
   const { rerender } = render(<SessionInfo session={session} name="博主" detail />);
+  expect(screen.getByText("发现")).toBeVisible();
+  expect(screen.getByText("已录时长")).toBeVisible();
   await user.tab();
   const clock = screen.getByRole("button", { name: "00:00:52" });
   expect(clock).toHaveFocus();
@@ -284,7 +286,11 @@ it("正常结束只保留时间范围和已录时长，跨日保留结束日期"
     ai_state: "SUCCESS",
   };
   const view = render(<SessionInfo session={session} name="博主" detail />);
-  expect(view.container).toHaveTextContent("2026/12/18 23:30:00 - 19 00:10:00已录 00:00:50");
+  expect(view.container).toHaveTextContent(
+    "账号博主开播2026/12/18 23:30:00→结束19 00:10:00已录时长00:00:50",
+  );
+  expect(view.container.querySelector(".lucide-clock-3")).toBeInTheDocument();
+  expect(view.container.querySelector(".lucide-timer")).toBeInTheDocument();
   expect(screen.queryByText(/已停止|AI|延迟/)).toBeNull();
   const manual = { ...session, recording_stop_reason: "MANUAL" as const };
   view.rerender(

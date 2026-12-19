@@ -9,9 +9,33 @@ function page(cursor: string | null) {
   return { limit: 100, ...(cursor ? { cursor } : {}) };
 }
 
-export async function listLive(cursor: string | null, signal: AbortSignal) {
+export interface LiveListFilters {
+  q?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+}
+
+export async function listLive(
+  cursor: string | null,
+  signal: AbortSignal,
+  filters: LiveListFilters = {},
+) {
   return required(
-    (await api.GET("/live-sessions", { params: { query: page(cursor) }, signal })).data,
+    (
+      await api.GET("/live-sessions", {
+        params: {
+          query: {
+            ...page(cursor),
+            ...(filters.limit === undefined ? {} : { limit: filters.limit }),
+            ...(filters.q ? { q: filters.q } : {}),
+            ...(filters.from ? { from: filters.from } : {}),
+            ...(filters.to ? { to: filters.to } : {}),
+          },
+        },
+        signal,
+      })
+    ).data,
   );
 }
 

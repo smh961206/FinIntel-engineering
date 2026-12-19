@@ -2,7 +2,7 @@ import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DetailPageHeader } from "../components/DetailPageHeader";
-import { Search, X, Pause, Play, RotateCcw, Square } from "lucide-react";
+import { Pause, Play, Plus, RotateCcw, Search, Square, X } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -12,26 +12,29 @@ import { queryKeys } from "../api/queryKeys";
 import { getHealth, runtimeMode } from "../api/session";
 import {
   cancelTask,
-  createFakeAITask,
-  createFakeTask,
   getTask,
   listTasks,
   pauseTask,
   rerunTask,
   resumeTask,
-  type FakeAITaskWrite,
   type Task,
 } from "../api/tasks";
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { EmptyState, ErrorState, ForbiddenState, RefreshWarning } from "../components/states";
 import { taskStateLabels, TaskStatusBadge, terminalTaskStates } from "../components/taskStatus";
-import { Badge, StatusBadge } from "../components/ui/badge";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Select } from "../components/ui/select";
 import { useSession } from "../session/SessionProvider";
 import { TaskColumns, TaskIcon, TaskRow } from "./TaskRow";
-import { TaskSummary, ExecutionHistory, TaskInfo, TaskIdentifier } from "./TaskDetails";
+import {
+  TaskSummary,
+  ExecutionHistory,
+  TaskIdentifier,
+  TaskInfo,
+  TaskOutputs,
+} from "./TaskDetails";
 import {
   Dialog,
   DialogClose,
@@ -40,9 +43,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../components/ui/dialog";
-import { controlLabels, taskTitle, taskPlatform } from "./taskPresentation";
+import { controlLabels, taskPlatform, taskStateGroups, taskTitle } from "./taskPresentation";
 import { Input } from "../components/ui/input";
 import { useLayoutStore } from "../stores/layoutStore";
+import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { useTabState } from "../stores/tabState";
+import { formatBeijingTime } from "../lib/utils";
+import { TaskCreateSheet } from "./TaskCreateSheet";
 
 const taskStates = Object.keys(taskStateLabels) as Task["state"][];
 
@@ -62,7 +69,7 @@ function TaskListPage() {
   const queryClient = useQueryClient();
   const { csrfToken } = useSession();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [aiScenario, setAiScenario] = useState<FakeAITaskWrite["scenario"]>("success");
+  const [createOpen, setCreateOpen] = useState(false);
   const persistedState = useLayoutStore((store) => store.taskStateFilter);
   const setPersistedState = useLayoutStore((store) => store.setTaskStateFilter);
   const requestedState = searchParams.get("state");
@@ -86,8 +93,11 @@ function TaskListPage() {
     queryKey: queryKeys.health,
     queryFn: ({ signal }) => getHealth(signal),
   });
+  const [search, setSearch] = useTabState("tasks.search", "");
+  const query = search.trim().toLowerCase();
+  const serverQuery = useDebouncedValue(search.trim(), 220);
   const tasksQuery = useInfiniteQuery({
-    queryKey: [...queryKeys.tasks, "list", state],
+    queryKey: [...queryKeys.tasks, "list", state, serverQuery],
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) =>
       listTasks({
@@ -95,46 +105,29 @@ function TaskListPage() {
         signal,
         ...(pageParam === null ? {} : { cursor: pageParam }),
         ...(state === "" ? {} : { state }),
+        ...(serverQuery ? { q: serverQuery } : {}),
       }),
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
-  });
-  const createMutation = useMutation({
-    mutationFn: () =>
-      createFakeTask(csrfToken, {
-        work_ms: 2_500,
-        steps: 12,
-        mode: "success",
-      }),
-    onSuccess: (accepted) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.snapshot });
-      void navigate(`/tasks/${accepted.task_id}`);
-    },
-  });
-  const createAIMutation = useMutation({
-    mutationFn: () =>
-      createFakeAITask(csrfToken, {
-        question: "总结 Fake 知识库中的示例观点。",
-        scenario: aiScenario,
-      }),
-    onSuccess: (accepted) => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.snapshot });
-      void navigate(`/tasks/${accepted.task_id}`);
-    },
   });
   const fakeMode = healthQuery.data !== undefined && runtimeMode(healthQuery.data) === "fake";
   const items = tasksQuery.data?.pages.flatMap((page) => page.items) ?? [];
   const uniqueItems = [...new Map(items.map((task) => [task.id, task])).values()];
 
-  const [search, setSearch] = useState("");
-  const query = search.trim().toLowerCase();
   const matches = uniqueItems.filter((task) => {
     const platform = taskPlatform(task.kind);
     return [
       `#${task.id}`,
       task.kind,
       taskTitle(task.kind),
+      task.state,
+      taskStateLabels[task.state],
+      controlLabels[task.control],
+      task.content_id ?? "",
+      task.reason ?? "",
+      task.available_at,
+      formatBeijingTime(task.available_at),
+      task.updated_at,
+      formatBeijingTime(task.updated_at),
       platform === "bilibili" ? "B站" : platform === "douyin" ? "抖音" : "",
     ].some((value) => value.toLowerCase().includes(query));
   });
@@ -152,92 +145,41 @@ function TaskListPage() {
         }
       >
         {fakeMode ? (
-          <>
-            <Button
-              variant="secondary"
-              loading={createMutation.isPending}
-              loadingLabel="创建中"
-              onClick={() => createMutation.mutate()}
-            >
-              <Play aria-hidden="true" />
-              创建 Fake 任务
-            </Button>
-            <Select
-              aria-label="Fake AI 场景"
-              value={aiScenario}
-              onChange={(event) => setAiScenario(event.target.value as FakeAITaskWrite["scenario"])}
-            >
-              <option value="success">AI 成功与费用结算</option>
-              <option value="budget_exhausted">AI 预算耗尽</option>
-              <option value="unknown_cost">AI 未知费用</option>
-            </Select>
-            <Button
-              variant="primary"
-              loading={createAIMutation.isPending}
-              loadingLabel="排队中"
-              onClick={() => createAIMutation.mutate()}
-            >
-              <Play aria-hidden="true" />
-              运行 Fake AI Agent
-            </Button>
-          </>
+          <Button variant="secondary" onClick={() => setCreateOpen(true)}>
+            <Plus aria-hidden="true" />
+            新建模拟任务
+          </Button>
         ) : null}
       </PageHeader>
 
-      {createMutation.error !== null || createAIMutation.error !== null ? (
-        <div
-          role="alert"
-          className="rounded-[6px] border border-danger/30 bg-danger/5 px-3 py-2 text-sm text-danger"
-        >
-          创建失败：{problemText(createMutation.error ?? createAIMutation.error)}
-        </div>
-      ) : null}
+      {fakeMode && (
+        <TaskCreateSheet
+          open={createOpen}
+          onOpenChange={setCreateOpen}
+          csrfToken={csrfToken}
+          onCreated={(taskId) => {
+            setCreateOpen(false);
+            void queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.snapshot });
+            void navigate(`/tasks/${taskId}`);
+          }}
+        />
+      )}
 
       <section className="surface-panel relative overflow-hidden">
         <RefreshLine active={tasksQuery.isRefetching} />
-        <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5">
+        <div className="p-4 sm:px-5">
           <span className="sr-only" aria-live="polite" aria-busy={tasksQuery.isPending}>
             {matches.length}
             {tasksQuery.hasNextPage && !query ? "+" : ""}项
           </span>
-          <div
-            role="group"
-            aria-label="快速筛选任务"
-            className="flex rounded-lg bg-surface-muted p-1"
-          >
-            {(["", "RUNNING", "SUCCESS", "FAILED"] as const).map((value) => (
-              <button
-                type="button"
-                key={value}
-                aria-pressed={state === value}
-                onClick={() => setStateFilter(value)}
-                className="rounded-md px-2.5 py-1.5 text-xs font-medium text-secondary transition-colors hover:text-ink aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm"
-              >
-                {value ? taskStateLabels[value] : "全部"}
-              </button>
-            ))}
-          </div>
-          <div className="flex w-full flex-wrap items-center gap-2 @[840px]:w-auto">
-            <Select
-              id="task-state-filter"
-              aria-label="状态筛选"
-              className="min-w-28"
-              value={state}
-              onChange={(event) => setStateFilter(event.target.value as Task["state"] | "")}
-            >
-              <option value="">全部状态</option>
-              {taskStates.map((value) => (
-                <option key={value} value={value}>
-                  {taskStateLabels[value]}
-                </option>
-              ))}
-            </Select>
-            <div className="relative min-w-48 flex-1 @[840px]:w-64">
-              <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search aria-hidden className="absolute top-3 left-3 size-4 text-muted" />
               <Input
                 aria-label="搜索任务"
-                placeholder="搜索任务类型或 ID"
-                className="px-9"
+                placeholder="搜索任务名称、类型、状态或编号"
+                className="h-10 pr-10 pl-10"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 onKeyDown={(event) => {
@@ -249,12 +191,32 @@ function TaskListPage() {
                   variant="ghost"
                   size="iconCompact"
                   aria-label="清空搜索"
-                  className="absolute top-0.5 right-1"
+                  className="absolute top-1 right-1"
                   onClick={() => setSearch("")}
                 >
                   <X aria-hidden />
                 </Button>
               )}
+            </div>
+            <div className="w-full [&>span]:w-full sm:w-auto sm:[&>span]:w-auto">
+              <Select
+                id="task-state-filter"
+                aria-label="状态筛选"
+                className="h-10 w-full min-w-0 sm:w-auto sm:min-w-44"
+                value={state}
+                onChange={(event) => setStateFilter(event.target.value as Task["state"] | "")}
+              >
+                <option value="">全部状态</option>
+                {taskStateGroups.map((group) => (
+                  <optgroup key={group.label} label={group.label}>
+                    {group.states.map((value) => (
+                      <option key={value} value={value}>
+                        {taskStateLabels[value]}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </Select>
             </div>
           </div>
         </div>
@@ -297,7 +259,7 @@ function TaskListPage() {
                 !matches.length && (
                   <div className="grid justify-items-center gap-3 px-4 py-14 text-center text-sm">
                     <h3 className="font-medium">
-                      {query ? "已加载的任务中没有匹配结果" : "当前筛选下没有任务"}
+                      {query ? "没有匹配的任务" : "当前筛选下没有任务"}
                     </h3>
                     <Button size="compact" onClick={reset}>
                       清除筛选
@@ -307,9 +269,9 @@ function TaskListPage() {
               )}
             </div>
             {(tasksQuery.hasNextPage || query) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted sm:px-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted sm:px-5">
                 <span>
-                  已加载 {uniqueItems.length} 项{query ? "，在已加载任务中搜索" : ""}
+                  {query ? `匹配 ${matches.length} 项` : `已加载 ${uniqueItems.length} 项`}
                 </span>
                 {tasksQuery.isFetchNextPageError && (
                   <span role="alert" className="text-danger">
@@ -415,14 +377,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
         title={taskTitle(task.kind)}
         avatar={<TaskIcon kind={task.kind} large />}
         showAvatarOnMobile
-        status={
-          <>
-            <TaskStatusBadge state={task.state} />
-            {!terminal && task.control !== "none" && (
-              <StatusBadge tone="warning">{controlLabels[task.control]}</StatusBadge>
-            )}
-          </>
-        }
+        status={<TaskStatusBadge state={task.state} control={terminal ? "none" : task.control} />}
         actions={
           <>
             {!terminal && !cancelling && (
@@ -526,7 +481,10 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
       </div>
       <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)]">
         <ExecutionHistory taskId={task.id} />
-        <TaskInfo task={task} />
+        <aside className="grid min-w-0 gap-4" aria-label="任务产出与信息">
+          <TaskOutputs task={task} />
+          <TaskInfo task={task} />
+        </aside>
       </div>
     </div>
   );

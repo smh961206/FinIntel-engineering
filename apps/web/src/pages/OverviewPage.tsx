@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { History, Radio, Search, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useLiveMonitors } from "./useLiveMonitors";
@@ -17,6 +17,8 @@ import { matchesLiveSession } from "./live/sessionPresentation";
 import { platform } from "./creatorConfig";
 import { formatBeijingTime } from "../lib/utils";
 import type { ApiSchemas } from "../api/client";
+import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { useTabState } from "../stores/tabState";
 
 type Session = ApiSchemas["LiveSession"];
 
@@ -30,17 +32,44 @@ function matches(query: string, values: (string | null | undefined)[]) {
     .every((term) => values.some((value) => value?.toLocaleLowerCase("zh-CN").includes(term)));
 }
 
+function startOfDay(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+  const time = Date.parse(value + "T00:00:00+08:00");
+  return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
+}
+
+function endOfDayExclusive(value: string) {
+  const start = startOfDay(value);
+  return start === undefined ? undefined : new Date(Date.parse(start) + 86_400_000).toISOString();
+}
+
 export function OverviewPage() {
   const monitors = useLiveMonitors();
-  const sessions = useLiveSessions();
-  const [search, setSearch] = useState("");
-  const [site, setSite] = useState<"all" | Session["platform"]>("all");
+  const [search, setSearch] = useTabState("overview.search", "");
+  const [site, setSite] = useTabState<"all" | Session["platform"]>("overview.site", "all");
+  const [fromDate, setFromDate] = useTabState("overview.fromDate", "");
+  const [toDate, setToDate] = useTabState("overview.toDate", "");
   const query = search.trim().toLocaleLowerCase("zh-CN");
+  const serverQuery = useDebouncedValue(search.trim(), 220);
+  const invalidRange = !!fromDate && !!toDate && fromDate > toDate;
+  const from = invalidRange ? undefined : startOfDay(fromDate);
+  const to = invalidRange ? undefined : endOfDayExclusive(toDate);
+  const dateFilterActive = !!fromDate || !!toDate;
+  const activeSessions = useLiveSessions();
+  const sessions = useLiveSessions({
+    q: serverQuery,
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+  });
   const rows = useMemo(() => liveSessionRows(sessions.data?.pages ?? []), [sessions.data]);
+  const activeRows = useMemo(
+    () => liveSessionRows(activeSessions.data?.pages ?? []),
+    [activeSessions.data],
+  );
   const names = new Map(monitors.data?.map((monitor) => [sourceKey(monitor), monitor.name]));
   // 当前账号的确认开播状态决定直播区，只有实际存在的有效场次才链接到详情。
   const active = new Map<string, Session>();
-  for (const row of rows) {
+  for (const row of activeRows) {
     const key = sourceKey(row);
     if (
       !active.has(key) &&
@@ -82,7 +111,8 @@ export function OverviewPage() {
   }
 
   const sentinel = useRef<HTMLDivElement>(null);
-  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = sessions;
+  const { hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
+    sessions;
   useEffect(() => {
     if (
       !sentinel.current ||
@@ -91,6 +121,7 @@ export function OverviewPage() {
       isFetchNextPageError ||
       query ||
       site !== "all" ||
+      dateFilterActive ||
       typeof IntersectionObserver === "undefined"
     )
       return;
@@ -103,7 +134,7 @@ export function OverviewPage() {
     );
     observer.observe(sentinel.current);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage, query, site]);
+  }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage, query, site, dateFilterActive]);
 
   return (
     <div className="@container space-y-5" data-testid="overview-page">
@@ -120,7 +151,7 @@ export function OverviewPage() {
           onChange={(event) => setSearch(event.target.value)}
           placeholder="搜索标题、昵称、ID、平台、时间或状态"
           title="搜索已加载的直播标题、平台昵称、博主名、场次 ID、平台、时间、状态、时长或 AI 提示"
-          className="h-11 pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
+          className="h-10 pr-10 pl-10 [&::-webkit-search-cancel-button]:hidden"
         />
         {search && (
           <button
@@ -177,11 +208,11 @@ export function OverviewPage() {
         </section>
       )}
 
-      <section aria-label="时间流" className="@container surface-panel relative min-w-0">
+      <section aria-label="近期直播" className="@container surface-panel relative min-w-0">
         <RefreshLine active={sessions.isRefetching} />
         <PanelHeader
           icon={History}
-          title="时间流"
+          title="近期直播"
           link={{ to: "/live", label: "查看全部" }}
           filterLabel="筛选直播平台"
           options={
@@ -193,8 +224,57 @@ export function OverviewPage() {
           }
           value={site}
           onChange={setSite}
-          tools={query && <span className="text-xs text-muted">已加载直播记录</span>}
+          tools={
+            <div className="flex flex-wrap items-center gap-2" aria-label="日期范围筛选">
+              <label className="flex items-center gap-1.5 text-xs text-secondary">
+                开始日期
+                <Input
+                  type="date"
+                  aria-label="开始日期"
+                  value={fromDate}
+                  max={toDate || undefined}
+                  className="h-9 w-36 text-xs"
+                  onChange={(event) => setFromDate(event.target.value)}
+                />
+              </label>
+              <span aria-hidden className="text-xs text-muted">
+                至
+              </span>
+              <label className="flex items-center gap-1.5 text-xs text-secondary">
+                结束日期
+                <Input
+                  type="date"
+                  aria-label="结束日期"
+                  value={toDate}
+                  min={fromDate || undefined}
+                  className="h-9 w-36 text-xs"
+                  onChange={(event) => setToDate(event.target.value)}
+                />
+              </label>
+              {dateFilterActive && (
+                <Button
+                  size="iconCompact"
+                  variant="ghost"
+                  aria-label="清空日期范围"
+                  onClick={() => {
+                    setFromDate("");
+                    setToDate("");
+                  }}
+                >
+                  <X aria-hidden />
+                </Button>
+              )}
+            </div>
+          }
         />
+        {invalidRange && (
+          <p
+            role="alert"
+            className="border-t border-warning/20 bg-warning/5 px-4 py-2 text-xs text-warning"
+          >
+            开始日期晚于结束日期，日期范围尚未应用。
+          </p>
+        )}
         {sessions.isError && !sessions.isFetchNextPageError && (
           <div className="border-t border-border p-4">
             <ReadFailure
@@ -215,21 +295,21 @@ export function OverviewPage() {
           groups.size === 0 && (
             <EmptyState
               title={
-                query || site !== "all"
+                query || site !== "all" || dateFilterActive
                   ? "已加载记录中没有匹配的直播"
                   : rows.length
                     ? "暂无其他直播记录"
                     : "暂无直播记录"
               }
               description={
-                query || site !== "all"
+                query || site !== "all" || dateFilterActive
                   ? "请尝试其他关键词或筛选条件。"
                   : rows.length
                     ? "开播场次已在正在直播中展示。"
                     : "发现直播并创建会话后，会在这里显示。"
               }
               action={
-                !query && site === "all" && !rows.length ? (
+                !query && site === "all" && !dateFilterActive && !rows.length ? (
                   <Link to="/creators" className="text-xs text-accent hover:underline">
                     管理关注的博主
                   </Link>
@@ -263,15 +343,22 @@ export function OverviewPage() {
           </div>
         )}
         {hasNextPage && !sessions.isFetchNextPageError && (
-          <div ref={sentinel} className="flex justify-center border-t border-border p-3">
+          <div
+            ref={sentinel}
+            className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted sm:px-5"
+          >
+            <span>
+              {query || dateFilterActive ? "继续加载更多匹配记录" : "继续加载更早的直播记录"}
+            </span>
             <Button
               variant="ghost"
               size="compact"
               disabled={isFetching}
+              loading={isFetchingNextPage}
+              loadingLabel="正在加载"
               onClick={() => void fetchNextPage({ cancelRefetch: false })}
             >
-              {" "}
-              {sessions.isFetchingNextPage ? "正在加载…" : "加载更多直播记录"}
+              加载更多直播记录
             </Button>
           </div>
         )}

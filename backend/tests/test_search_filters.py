@@ -1,0 +1,64 @@
+"""列表全量搜索的结构化条件离线验证。"""
+
+from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
+
+from finintel.collection.creator_api import creator_search_filter
+from finintel.collection.creator_query import creator_query
+from finintel.db.models import Task
+from finintel.live_read import (
+    _latest_run_query,
+    _recorded_duration_query,
+    live_search_filter,
+    session_query,
+)
+from finintel.runtime.service import task_search_filter
+from finintel.search import like_pattern, search_terms
+
+
+def postgres(query: object) -> str:
+    return " ".join(
+        str(
+            query.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+        ).split()
+    )
+
+
+def test_literal_terms_escape_like_wildcards_and_strip_short_id_marker() -> None:
+    assert search_terms("  #abdcbabc  标题  ") == ("abdcbabc", "标题")
+    assert search_terms("   ") == ()
+    assert like_pattern("100%_完成\\") == "%100\\%\\_完成\\\\%"
+
+
+def test_live_search_maps_displayed_status_platform_and_time_into_sql() -> None:
+    latest = _latest_run_query()
+    duration = _recorded_duration_query()
+    clause = live_search_filter("B站 录制失败 2026/12/17 #abcd", latest, duration)
+    assert clause is not None
+    query = postgres(session_query(latest, duration).where(clause))
+    assert "platform_accounts.platform = 'bilibili'" in query
+    assert ".state = 'FAILED'" in query
+    assert "timezone('Asia/Shanghai', finintel.live_sessions.detected_at)" in query
+    assert "LIKE '%%abcd%%'" in query
+    assert live_search_filter("   ", latest, duration) is None
+
+
+def test_task_search_maps_localized_kind_platform_state_and_short_id() -> None:
+    clause = task_search_filter("抖音 运行中 #abc")
+    assert clause is not None
+    query = postgres(select(Task).where(clause))
+    assert "LIKE '%%douyin%%'" in query
+    assert "finintel.tasks.state = 'RUNNING'" in query
+    assert "LIKE '%%abc%%'" in query
+    assert task_search_filter("  ") is None
+
+
+def test_creator_search_keeps_account_exists_correlated_to_creator() -> None:
+    clause = creator_search_filter("B站 财经")
+    assert clause is not None
+    query = postgres(creator_query().where(clause))
+    assert "EXISTS (SELECT finintel.platform_accounts.id FROM finintel.platform_accounts" in query
+    assert "finintel.platform_accounts.creator_id = finintel.creators.id" in query
+    assert "finintel.platform_accounts.platform = 'bilibili'" in query
+    assert "LIKE '%%财经%%'" in query
+    assert creator_search_filter("") is None

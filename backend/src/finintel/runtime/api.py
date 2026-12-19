@@ -82,11 +82,13 @@ def build_task_router(
     )
     async def list_tasks(
         state: TaskState | None = None,
+        q: Annotated[str | None, Query(max_length=200)] = None,
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
         cursor: str | None = None,
     ) -> TaskPage:
         rows, next_cursor = await runtime.list_tasks(
             state=state,
+            q=q,
             limit=limit,
             cursor=cursor,
         )

@@ -424,6 +424,13 @@ paths:
         required: false
         schema:
           type: string
+      - name: q
+        in: query
+        required: false
+        description: 按博主名称、编号或当前有效平台账号标识搜索全部博主。
+        schema:
+          type: string
+          maxLength: 200
       responses:
         '200':
           description: Success
@@ -1447,6 +1454,13 @@ paths:
         schema:
           type: string
           format: date-time
+      - name: q
+        in: query
+        required: false
+        description: 按直播标题、平台昵称、博主名、平台、编号、时间或状态搜索全部场次。
+        schema:
+          type: string
+          maxLength: 200
       - name: limit
         in: query
         required: false
@@ -3706,6 +3720,13 @@ paths:
           - FAILED
           - CANCELLED
           - SUCCESS
+      - name: q
+        in: query
+        required: false
+        description: 按任务编号、类型、平台、状态或显示文案搜索全部任务。
+        schema:
+          type: string
+          maxLength: 200
       - name: limit
         in: query
         required: false

@@ -63,6 +63,32 @@ describe("layout preferences", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
+  it("忽略了已移除的市场颜色偏好，同时保留主题和密度", async () => {
+    window.localStorage.setItem(
+      "finintel-layout-v1",
+      JSON.stringify({
+        state: {
+          theme: "dark",
+          density: "compact",
+          marketColors: "green-up",
+          sidebarCollapsed: true,
+          tabs: [{ path: "/", title: "总览" }],
+          viewStates: {},
+        },
+        version: 0,
+      }),
+    );
+
+    await useLayoutStore.persist.rehydrate();
+
+    expect(useLayoutStore.getState()).toMatchObject({
+      theme: "dark",
+      density: "compact",
+      sidebarCollapsed: true,
+    });
+    expect("marketColors" in useLayoutStore.getState()).toBe(false);
+  });
+
   it("closes current, other and all tabs while keeping the overview pinned", () => {
     useLayoutStore.setState({
       tabs: [

@@ -16,7 +16,7 @@ describe("application shell", () => {
     expect(await screen.findByRole("heading", { name: "总览" })).toBeVisible();
     expect(screen.getByRole("navigation", { name: "主导航" })).toBeInTheDocument();
     expect(screen.getAllByText("任务中心").length).toBeGreaterThan(0);
-    expect(await screen.findByRole("region", { name: "时间流" })).toBeVisible();
+    expect(await screen.findByRole("region", { name: "近期直播" })).toBeVisible();
     expect(await screen.findByText("暂无直播记录")).toBeVisible();
     expect(screen.queryByRole("region", { name: "任务动态" })).toBeNull();
     for (const label of ["今日简报", "每日播报", "智能推荐", "正在直播", "关键指标"]) {
@@ -31,7 +31,7 @@ describe("application shell", () => {
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toBeVisible();
     await waitFor(() => {
-      expect(screen.getByPlaceholderText("跳转到页面…")).toHaveFocus();
+      expect(screen.getByPlaceholderText("搜索页面、博主、直播或任务…")).toHaveFocus();
     });
     expect(dialog).toHaveTextContent("内容与知识库搜索 API 尚未接入");
   });
@@ -136,7 +136,7 @@ describe("application shell", () => {
     expect(live.getByText("抖音实时分析")).toBeVisible();
     expect(live.queryByText("离线账号")).toBeNull();
     expect(live.queryByText("未知账号")).toBeNull();
-    const feed = within(screen.getByRole("region", { name: "时间流" }));
+    const feed = within(screen.getByRole("region", { name: "近期直播" }));
     expect(await feed.findByRole("link", { name: /历史B站昵称/ })).toHaveAttribute(
       "href",
       "/live/archived-session",
@@ -157,7 +157,7 @@ describe("application shell", () => {
     expect(screen.getByRole("dialog", { name: "系统组件" })).not.toHaveTextContent("北京时间");
   });
 
-  it("监控接口失败时保留时间流并允许单独重试，恢复无开播时收起直播区", async () => {
+  it("监控接口失败时保留近期直播并允许单独重试，恢复无开播时收起直播区", async () => {
     const user = userEvent.setup();
     server.use(
       http.get("*/api/v1/live-monitors", () => new HttpResponse(null, { status: 503 }), {
@@ -757,5 +757,136 @@ describe("application shell", () => {
     await waitFor(() => {
       expect(credentialRequests).toBeGreaterThan(0);
     });
+  });
+
+  it("总览日期范围按 Asia/Shanghai 转成半开 UTC 区间并交给服务端", async () => {
+    const requests: URL[] = [];
+    server.use(
+      http.get("*/api/v1/live-sessions", ({ request }) => {
+        const url = new URL(request.url);
+        requests.push(url);
+        return HttpResponse.json({
+          items: url.searchParams.has("to") ? [{ ...archived, title: "范围内复盘" }] : [],
+          next_cursor: null,
+        });
+      }),
+    );
+    render(<App />);
+    const from = await screen.findByLabelText("开始日期");
+    fireEvent.change(from, { target: { value: "2026-12-17" } });
+    fireEvent.change(screen.getByLabelText("结束日期"), { target: { value: "2026-12-17" } });
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (url) =>
+            url.searchParams.get("from") === "2026-12-16T16:00:00.000Z" &&
+            url.searchParams.get("to") === "2026-12-17T16:00:00.000Z",
+        ),
+      ).toBe(true);
+    });
+    expect(await screen.findByRole("link", { name: /范围内复盘/ })).toBeVisible();
+    fireEvent.change(from, { target: { value: "2026-12-18" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("开始日期晚于结束日期");
+  });
+
+  it("总览搜索向服务端发出全量关键词并展示未加载前页的远端命中", async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get("*/api/v1/live-sessions", ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q") ?? "";
+        if (q) queries.push(q);
+        return HttpResponse.json({
+          items:
+            q === "远端年度"
+              ? [{ ...archived, title: "远端年度复盘", creator_name: "远端博主" }]
+              : [],
+          next_cursor: null,
+        });
+      }),
+    );
+    render(<App />);
+    const overview = within(await screen.findByTestId("overview-page"));
+    await userEvent.type(overview.getByRole("searchbox", { name: "搜索总览" }), "远端年度");
+    await waitFor(() => expect(queries).toContain("远端年度"));
+    expect(await overview.findByRole("link", { name: /远端年度复盘/ })).toBeVisible();
+  });
+
+  it("切换标签页恢复总览和任务筛选以及工作区滚动位置", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const overview = within(await screen.findByTestId("overview-page"));
+    await user.type(overview.getByRole("searchbox", { name: "搜索总览" }), "历史");
+    await user.click(overview.getByRole("button", { name: "B站" }));
+    const workspace = document.getElementById("app-workspace");
+    if (!workspace) throw new Error("缺少工作区滚动容器");
+    workspace.scrollTop = 460;
+    fireEvent.scroll(workspace);
+    await waitFor(() => expect(useLayoutStore.getState().viewStates["/"]?.scrollTop).toBe(460));
+
+    const nav = within(screen.getByRole("navigation", { name: "主导航" }));
+    await user.click(nav.getByRole("button", { name: "任务中心" }));
+    const tasks = within(await screen.findByTestId("tasks-page"));
+    await user.type(tasks.getByLabelText("搜索任务"), "Fake");
+    expect(useLayoutStore.getState().viewStates["/tasks"]?.values["tasks.search"]).toBe(
+      JSON.stringify("Fake"),
+    );
+
+    await user.click(nav.getByRole("button", { name: "总览" }));
+    expect(await screen.findByRole("searchbox", { name: "搜索总览" })).toHaveValue("历史");
+    expect(screen.getByRole("button", { name: "B站" })).toHaveAttribute("aria-pressed", "true");
+    expect(document.getElementById("app-workspace")?.scrollTop).toBe(460);
+
+    await user.click(nav.getByRole("button", { name: "任务中心" }));
+    expect(await screen.findByLabelText("搜索任务")).toHaveValue("Fake");
+  });
+
+  it("全局搜索同时查询博主、直播和任务并跳转到详情标签", async () => {
+    const user = userEvent.setup();
+    const creatorId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    server.use(
+      http.get("*/api/v1/creators", ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q");
+        return HttpResponse.json({
+          items: q
+            ? [
+                {
+                  id: creatorId,
+                  name: "海风说财经",
+                  active: true,
+                  created_at: "2026-12-17T00:00:00Z",
+                  revision: 1,
+                },
+              ]
+            : [],
+          accounts: [],
+          next_cursor: null,
+        });
+      }),
+      http.get("*/api/v1/live-sessions", ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q");
+        return HttpResponse.json({
+          items: q ? [{ ...archived, title: "海风年度直播", platform_nickname: "海风直播号" }] : [],
+          next_cursor: null,
+        });
+      }),
+      http.get("*/api/v1/tasks", ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q");
+        return HttpResponse.json({
+          items: q ? [{ ...taskFixture, kind: "ai.fake" }] : [taskFixture],
+          next_cursor: null,
+        });
+      }),
+    );
+    render(<App />);
+    await screen.findByRole("heading", { name: "总览" });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "全局搜索" });
+    await user.type(within(dialog).getByLabelText("全局搜索关键词"), "海风");
+    expect(await within(dialog).findByRole("button", { name: /海风说财经/ })).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: /海风年度直播/ })).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: /AI 模拟任务/ })).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: /海风说财经/ }));
+    await waitFor(() => expect(window.location.pathname).toBe("/creators/" + creatorId));
+    expect(screen.queryByRole("dialog", { name: "全局搜索" })).toBeNull();
   });
 });

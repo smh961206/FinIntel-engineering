@@ -1,4 +1,12 @@
-import { Component, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ListTree,
   AudioLines,
@@ -24,6 +32,9 @@ import { TextSkeleton } from "../../components/Loading";
 import { InlineLoading, Skeleton } from "../../components/ui/skeleton";
 import { Input } from "../../components/ui/input";
 import { cn } from "../../lib/utils";
+import { readTabValue, useTabIdentity, useTabState } from "../../stores/tabState";
+import { useLayoutStore } from "../../stores/layoutStore";
+import { recall, remember } from "./preferences";
 
 type Segment = ApiSchemas["TranscriptSegment"];
 type Topic = ApiSchemas["TimelineEntry"];
@@ -133,6 +144,17 @@ function hasVideoAt(playback: PlaybackView | undefined, ms: number | null) {
   return false;
 }
 
+function clampedSplit(percent: number, total: number) {
+  const minLeft = 18 * 16;
+  const minRight = 22 * 16;
+  const splitter = 12;
+  if (total < minLeft + minRight + splitter) return Math.min(75, Math.max(25, percent));
+  return Math.min(
+    ((total - splitter - minRight) / total) * 100,
+    Math.max((minLeft / total) * 100, percent),
+  );
+}
+
 interface TranscriptProps {
   panel: React.RefObject<HTMLDivElement | null>;
   onScroll: React.UIEventHandler<HTMLDivElement>;
@@ -230,6 +252,8 @@ export function LiveWorkbench({
   const [replaying, setReplaying] = useState(false);
   const browsing = useRef(false);
   const autoScroll = useRef<{ panel: HTMLDivElement; top: number } | null>(null);
+  const pendingReadingScroll = useRef<{ key: string; top: number } | null>(null);
+  const readingScrollTimer = useRef<number | null>(null);
   const trackPosition = useCallback(
     (ms: number | null, playing: boolean) => {
       setReplaying(playing);
@@ -238,7 +262,16 @@ export function LiveWorkbench({
     },
     [lines, topics],
   );
-  const [read, setRead] = useState<Set<string> | null>(null);
+  const tab = useTabIdentity();
+  const savedTranscriptScroll = readTabValue<number>(tab, "live.reading.transcriptScroll", 0);
+  const savedTimelineScroll = readTabValue<number>(tab, "live.reading.timelineScroll", 0);
+  const savedReadingScroll = useRef({
+    transcript: savedTranscriptScroll,
+    timeline: savedTimelineScroll,
+  });
+  const [read, setRead] = useState<Set<string> | null>(() =>
+    savedTranscriptScroll > 0 || savedTimelineScroll > 0 ? new Set() : null,
+  );
   const [request, setRequest] = useState<{ ms: number | null; revision: number; reveal?: boolean }>(
     {
       ms: null,
@@ -253,11 +286,14 @@ export function LiveWorkbench({
     },
     [playback],
   );
-  const [panelName, setPanelName] = useState<"逐字稿" | "时间轴">("逐字稿");
+  const [panelName, setPanelName] = useTabState<"逐字稿" | "时间轴">(
+    "live.reading.panel",
+    "逐字稿",
+  );
   const transcriptTab = useRef<HTMLButtonElement>(null);
   const timelineTab = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useTabState("live.reading.search", "");
   const [composing, setComposing] = useState(false);
   const restoreSearch = useRef<{ top: number; id?: string } | null>(null);
   const [resultId, setResultId] = useState<string | null>(null);
@@ -340,8 +376,20 @@ export function LiveWorkbench({
   }
 
   const root = useRef<HTMLDivElement>(null);
+  const splitLayout = useRef<HTMLDivElement>(null);
+  const splitDrag = useRef<{
+    pointerId: number;
+    startX: number;
+    startWidth: number;
+    total: number;
+  } | null>(null);
+  const [splitPercent, setSplitPercent] = useState(() => {
+    const stored = recall("split", 42);
+    return stored >= 25 && stored <= 75 ? stored : 42;
+  });
+  const splitPercentRef = useRef(splitPercent);
   const reading = useReading();
-  const [topicSearch, setTopicSearch] = useState("");
+  const [topicSearch, setTopicSearch] = useTabState("live.reading.topicSearch", "");
   const term = topicSearch.trim();
   const filtered = term
     ? topics.filter((t) =>
@@ -432,6 +480,18 @@ export function LiveWorkbench({
     setSearch("");
     setRead(null);
   }
+  function saveReadingScroll(key: string, top: number) {
+    if (tab === null) return;
+    pendingReadingScroll.current = { key, top };
+    if (readingScrollTimer.current !== null) return;
+    readingScrollTimer.current = window.setTimeout(() => {
+      readingScrollTimer.current = null;
+      const pending = pendingReadingScroll.current;
+      if (pending) {
+        useLayoutStore.getState().setTabValue(tab, pending.key, JSON.stringify(pending.top));
+      }
+    }, 160);
+  }
   function reviewScroll({ currentTarget: panel }: React.UIEvent<HTMLDivElement>) {
     const last = autoScroll.current;
     autoScroll.current = null;
@@ -448,7 +508,49 @@ export function LiveWorkbench({
       !missingRow
     )
       setRead(null);
+    saveReadingScroll(
+      panel === transcript.current
+        ? "live.reading.transcriptScroll"
+        : "live.reading.timelineScroll",
+      distance > 24 ? panel.scrollTop : 0,
+    );
   }
+
+  useEffect(
+    () => () => {
+      if (readingScrollTimer.current !== null) window.clearTimeout(readingScrollTimer.current);
+      const pending = pendingReadingScroll.current;
+      if (tab !== null && pending) {
+        useLayoutStore.getState().setTabValue(tab, pending.key, JSON.stringify(pending.top));
+      }
+    },
+    [tab],
+  );
+
+  const restoredReading = useRef({ transcript: false, timeline: false });
+  useLayoutEffect(() => {
+    if (tab === null) return;
+    const transcriptPanel = transcript.current;
+    if (
+      !restoredReading.current.transcript &&
+      savedReadingScroll.current.transcript > 0 &&
+      transcriptPanel &&
+      transcriptPanel.scrollHeight > transcriptPanel.clientHeight
+    ) {
+      transcriptPanel.scrollTop = savedReadingScroll.current.transcript;
+      restoredReading.current.transcript = true;
+    }
+    const timelinePanel = chronology.current;
+    if (
+      !restoredReading.current.timeline &&
+      savedReadingScroll.current.timeline > 0 &&
+      timelinePanel &&
+      timelinePanel.scrollHeight > timelinePanel.clientHeight
+    ) {
+      timelinePanel.scrollTop = savedReadingScroll.current.timeline;
+      restoredReading.current.timeline = true;
+    }
+  }, [tab, lines.length, topics.length, panelName]);
 
   useLayoutEffect(() => {
     if (read || session.ended_at || replaying) return;
@@ -505,12 +607,104 @@ export function LiveWorkbench({
   const compact =
     !lines.length && !topics.length && !gaps.topics.length && !selected && !missingRow;
   const hasVideo = playback?.live || playback?.items.some((span) => span.kind === "VIDEO");
+
+  const applySplit = useCallback((percent: number, total: number) => {
+    const next = clampedSplit(percent, total);
+    splitPercentRef.current = next;
+    setSplitPercent(next);
+  }, []);
+
+  function resetSplit() {
+    const total = splitLayout.current?.clientWidth ?? 0;
+    if (total > 0) applySplit(42, total);
+    else {
+      splitPercentRef.current = 42;
+      setSplitPercent(42);
+    }
+    remember("split", splitPercentRef.current);
+  }
+
+  useEffect(() => {
+    const node = splitLayout.current;
+    if (!node) return;
+    const adjust = () => {
+      if (node.clientWidth > 0) applySplit(splitPercentRef.current, node.clientWidth);
+    };
+    adjust();
+    if (typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver(adjust);
+      observer.observe(node);
+      return () => observer.disconnect();
+    }
+    window.addEventListener("resize", adjust);
+    return () => window.removeEventListener("resize", adjust);
+  }, [applySplit]);
+
+  function startSplit(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const total = splitLayout.current?.clientWidth ?? 0;
+    const left = root.current?.getBoundingClientRect().width ?? 0;
+    if (total <= 0 || left <= 0) return;
+    splitDrag.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startWidth: left,
+      total,
+    };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      /* 旧浏览器或测试 DOM 不支持指针捕获时仍可拖动。 */
+    }
+    event.preventDefault();
+  }
+
+  function moveSplit(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = splitDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const width = drag.startWidth + event.clientX - drag.startX;
+    applySplit((width / drag.total) * 100, drag.total);
+  }
+
+  function finishSplit(event: React.PointerEvent<HTMLDivElement>) {
+    const drag = splitDrag.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    splitDrag.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    } catch {
+      /* 指针已由浏览器释放。 */
+    }
+    remember("split", splitPercentRef.current);
+  }
+
+  function keyboardSplit(event: React.KeyboardEvent<HTMLDivElement>) {
+    const total = splitLayout.current?.clientWidth ?? 0;
+    if (event.key === "Home") {
+      event.preventDefault();
+      resetSplit();
+      return;
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (total <= 0) return;
+    event.preventDefault();
+    const step = event.shiftKey ? 4 : 2;
+    applySplit(splitPercentRef.current + (event.key === "ArrowRight" ? step : -step), total);
+    remember("split", splitPercentRef.current);
+  }
+
   return (
     <div className="@container min-h-0 flex-1">
-      <div className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:h-full @[48rem]:min-h-[26rem] @[48rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @[48rem]:grid-rows-[auto_minmax(0,1fr)] @[48rem]:gap-y-0">
+      <div
+        ref={splitLayout}
+        style={{ "--split-left": `${splitPercent}%` } as React.CSSProperties}
+        className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-3 @[48rem]:h-full @[48rem]:min-h-[26rem] @[48rem]:grid-cols-[minmax(18rem,var(--split-left))_0.75rem_minmax(22rem,1fr)] @[48rem]:grid-rows-[auto_minmax(0,1fr)] @[48rem]:gap-x-0 @[48rem]:gap-y-0"
+      >
         <div
           className={cn(
-            "min-w-0 @[48rem]:col-start-2",
+            "min-w-0 @[48rem]:col-start-3",
             hasVideo && "self-start [@media(min-height:620px)]:sticky top-0 z-10",
           )}
         >
@@ -960,8 +1154,40 @@ export function LiveWorkbench({
             </section>
           </div>
         </div>
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整逐字稿与播放器宽度"
+          aria-valuemin={25}
+          aria-valuemax={75}
+          aria-valuenow={Math.round(splitPercent)}
+          tabIndex={0}
+          title="拖动调整宽度；方向键微调；Home 或双击恢复默认"
+          onPointerDown={startSplit}
+          onPointerMove={moveSplit}
+          onPointerUp={finishSplit}
+          onPointerCancel={finishSplit}
+          onDoubleClick={resetSplit}
+          onKeyDown={keyboardSplit}
+          className="group relative hidden min-h-0 cursor-col-resize touch-none items-stretch justify-center select-none @[48rem]:col-start-2 @[48rem]:row-span-2 @[48rem]:row-start-1 @[48rem]:flex"
+        >
+          <span
+            aria-hidden
+            data-testid="split-divider-handle"
+            className="absolute top-1/2 left-0 z-10 flex h-8 w-4 shrink-0 -translate-x-1/2 -translate-y-1/2 touch-none cursor-col-resize items-center justify-center gap-0.5 rounded-full border border-border bg-surface shadow-sm transition-colors group-hover:border-accent/60 group-focus-visible:border-accent"
+          >
+            <span
+              data-testid="split-divider-bar"
+              className="pointer-events-none h-3 w-0.5 rounded-full bg-secondary/80"
+            />
+            <span
+              data-testid="split-divider-bar"
+              className="pointer-events-none h-3 w-0.5 rounded-full bg-secondary/80"
+            />
+          </span>
+        </div>
         {/* 保留问答区的布局位置，未接入时不渲染空卡片。 */}
-        <section aria-label="AI 问答" className="min-h-1 @[48rem]:col-start-2" />
+        <section aria-label="AI 问答" className="min-h-1 @[48rem]:col-start-3" />
       </div>
     </div>
   );

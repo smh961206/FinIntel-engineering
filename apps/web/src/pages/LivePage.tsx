@@ -33,7 +33,11 @@ import {
   SessionRecordRow,
 } from "./live/SessionInfo";
 import { liveSourceName, liveTitle } from "./live/sessionTitle";
-import { matchesLiveSession } from "./live/sessionPresentation";
+import {
+  matchesLiveSession,
+  matchesSessionStateFilter,
+  type SessionStateFilter,
+} from "./live/sessionPresentation";
 import { RowSkeletons, DetailSkeleton } from "../components/Loading";
 import { RefreshLine } from "../components/ui/skeleton";
 import { EmptyState } from "../components/states";
@@ -43,6 +47,8 @@ import { cn } from "../lib/utils";
 import { ReadFailure } from "../components/ReadFailure";
 import { CopyValue, ManualCopy } from "../components/CopyValue";
 import { LiveWorkbench } from "./live/LiveWorkbench";
+import { useDebouncedValue } from "../lib/useDebouncedValue";
+import { useTabState } from "../stores/tabState";
 
 type Session = ApiSchemas["LiveSession"];
 function StopRecording({ session }: { session: Session }) {
@@ -305,14 +311,16 @@ function sameSource(scope: Scope | null, row: Pick<Session, "creator_id" | "plat
 const sessionFilters = [
   ["all", "全部"],
   ["ACTIVE", "进行中"],
+  ["INTERRUPTED", "已停止跟踪"],
   ["CLOSED", "已结束"],
   ["recorded", "已录制"],
-] as const;
+  ["recording_error", "录制异常"],
+] as const satisfies readonly (readonly [SessionStateFilter, string])[];
 type Filters = {
   monitor: MonitorFilter;
   scope: Scope | null;
   collapsed: boolean;
-  state: (typeof sessionFilters)[number][0];
+  state: SessionStateFilter;
   search: string;
 };
 const initial: Filters = {
@@ -323,10 +331,12 @@ const initial: Filters = {
   search: "",
 };
 
+let lastVisitedSessionId: string | undefined;
+
 function Directory({ value, update }: { value: Filters; update: (value: Filters) => void }) {
   const monitors = useLiveMonitors();
-
-  const list = useLiveSessions();
+  const serverQuery = useDebouncedValue(value.search.trim(), 220);
+  const list = useLiveSessions({ q: serverQuery });
   const names = new Map(monitors.data?.map((m) => [m.creator_id + m.platform, m.name]));
   const rows = liveSessionRows(list.data?.pages ?? []);
   const records = useRef<HTMLElement>(null);
@@ -338,15 +348,10 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
     records.current?.focus({ preventScroll: true });
     records.current?.scrollIntoView({ block: "start" });
   };
-  const query = value.search;
+  const query = value.search.trim();
   const matches = rows.filter((s) => {
     if (value.scope && !sameSource(value.scope, s)) return false;
-    if (
-      value.state === "recorded"
-        ? s.recorded_ms <= 0
-        : value.state !== "all" && s.session_state !== value.state
-    )
-      return false;
+    if (!matchesSessionStateFilter(s, value.state)) return false;
     return matchesLiveSession(s, query, names.get(s.creator_id + s.platform));
   });
   const clearSearch = () => {
@@ -374,13 +379,13 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
           <section
             ref={records}
             tabIndex={-1}
-            aria-label="直播记录"
+            aria-label="全部直播记录"
             className="@container surface-panel relative min-w-0 scroll-mt-4"
           >
             <RefreshLine active={list.isRefetching} />
             <PanelHeader
               icon={History}
-              title="直播记录"
+              title="全部直播记录"
               filterLabel="筛选直播记录"
               options={sessionFilters}
               value={value.state}
@@ -388,21 +393,24 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
               summary={
                 list.data && (
                   <span role="status" className="text-xs text-secondary">
-                    已加载 {rows.length} 场
-                    {matches.length !== rows.length && <>，匹配 {matches.length} 场</>}
+                    {query ? `匹配 ${matches.length} 场` : `已加载 ${rows.length} 场`}
+                    {!query && matches.length !== rows.length && <>，匹配 {matches.length} 场</>}
                   </span>
                 )
               }
               tools={
                 <div className="relative w-full @[32rem]:w-72">
-                  <Search aria-hidden className="absolute left-3 top-2 size-4 text-muted" />
+                  <Search
+                    aria-hidden
+                    className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted"
+                  />
                   <Input
                     ref={search}
                     aria-label="搜索直播记录"
                     placeholder="搜索标题、昵称、ID、平台、时间或状态"
-                    title="搜索已加载的直播标题、平台昵称、博主名、场次 ID、平台、时间、状态、时长或 AI 提示"
+                    title="搜索全部直播记录的标题、平台昵称、博主名、场次 ID、平台、时间、状态、时长或 AI 提示"
                     value={value.search}
-                    className={cn("h-8 pl-9", value.search ? "pr-9" : "pr-3")}
+                    className={cn("h-9 pl-9", value.search ? "pr-9" : "pr-3")}
                     onChange={(event) => update({ ...value, search: event.target.value })}
                     onKeyDown={(event) => {
                       if (event.key === "Escape") clearSearch();
@@ -413,7 +421,7 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
                       size="iconCompact"
                       variant="ghost"
                       aria-label="清空直播搜索"
-                      className="absolute right-1 top-0"
+                      className="absolute top-0.5 right-1"
                       onClick={clearSearch}
                     >
                       <X aria-hidden />
@@ -453,7 +461,25 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
               </div>
             )}
             {list.isSuccess && !rows.length && (
-              <EmptyState title="暂无直播会话" description="发现直播并创建会话后，会在这里显示。" />
+              <EmptyState
+                title={
+                  query || value.state !== "all" || value.scope
+                    ? "没有匹配的直播记录"
+                    : "暂无直播会话"
+                }
+                description={
+                  query || value.state !== "all" || value.scope
+                    ? "请尝试其他关键词或筛选条件。"
+                    : "发现直播并创建会话后，会在这里显示。"
+                }
+                action={
+                  query || value.state !== "all" || value.scope ? (
+                    <Button size="compact" onClick={reset}>
+                      清除筛选
+                    </Button>
+                  ) : undefined
+                }
+              />
             )}
             {list.isSuccess && rows.length > 0 && !matches.length && (
               <EmptyState
@@ -489,7 +515,8 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
               </div>
             )}
             {list.hasNextPage && !list.isFetchNextPageError && (
-              <div className="flex justify-center border-t border-border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted sm:px-5">
+                <span>{query ? "继续加载更多匹配记录" : "继续加载更早的直播记录"}</span>
                 <Button
                   size="compact"
                   disabled={list.isFetching}
@@ -510,21 +537,54 @@ function Directory({ value, update }: { value: Filters; update: (value: Filters)
 
 export function LivePage() {
   const { sessionId } = useParams();
-  const [filters, setFilters] = useState(initial);
+  const [filters, setFilters] = useTabState<Filters>("live.filters", initial);
   const previous = useRef<string | undefined>(undefined);
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    const row =
-      !sessionId && previous.current
-        ? document.getElementById("live-row-" + previous.current)
-        : null;
-    if (row) {
-      row.focus({ preventScroll: true });
-      row.scrollIntoView({ block: "nearest" });
-    } else {
-      root.current?.scrollIntoView({ block: "start" });
+    if (sessionId) {
+      previous.current = sessionId;
+      lastVisitedSessionId = sessionId;
+      return;
     }
-    previous.current = sessionId;
+    const returningTo = previous.current ?? lastVisitedSessionId;
+    if (!returningTo) {
+      root.current?.scrollIntoView({ block: "start" });
+      return;
+    }
+    let attempts = 0;
+    let timer = 0;
+    let cancelled = false;
+    const reveal = () => {
+      if (cancelled || timer !== 0) return;
+      const row = document.getElementById("live-row-" + returningTo);
+      if (row) {
+        row.focus({ preventScroll: true });
+        row.scrollIntoView({ block: "nearest" });
+        previous.current = undefined;
+        lastVisitedSessionId = undefined;
+        window.clearTimeout(timer);
+        observer.disconnect();
+        return;
+      }
+      if (attempts++ < 40)
+        timer = window.setTimeout(() => {
+          timer = 0;
+          reveal();
+        }, 20);
+      else {
+        window.clearTimeout(timer);
+        observer.disconnect();
+        root.current?.scrollIntoView({ block: "start" });
+      }
+    };
+    const observer = new MutationObserver(reveal);
+    observer.observe(document.body, { childList: true, subtree: true });
+    reveal();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
   }, [sessionId]);
   return (
     <section

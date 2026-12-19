@@ -22,7 +22,9 @@ import {
   X,
 } from "lucide-react";
 import {
+  Suspense,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type DragEvent as ReactDragEvent,
@@ -51,12 +53,18 @@ import { root as creatorRoot } from "../pages/creatorConfig";
 import { cn } from "../lib/utils";
 import { DouyinVerification } from "./DouyinVerification";
 import { CommandPalette } from "./CommandPalette";
-import { navigationGroups, navigationItems, navigationLabelForPath } from "./navigation";
+import {
+  navigationAvailable,
+  navigationGroups,
+  navigationItems,
+  navigationLabelForPath,
+} from "./navigation";
 import { PlatformAuthContext, type AuthPanel } from "./platformAuthContext";
 import { PlatformAuthStatus } from "./PlatformAuthStatus";
 import { TabContextMenu } from "./TabContextMenu";
 import { Button } from "./ui/button";
 import { Dialog, DialogDescription, DialogSheetContent, DialogTitle } from "./ui/dialog";
+import { TabIdentityContext } from "../stores/tabState";
 
 type HealthState = "ok" | "degraded" | "pending" | "error";
 
@@ -157,6 +165,7 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
               .filter((item) => item.group === group)
               .map((item) => {
                 const Icon = item.icon;
+                const available = navigationAvailable(item.path);
                 const active =
                   item.path === "/"
                     ? pathname === "/"
@@ -165,7 +174,10 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
                   <li key={item.path}>
                     <button
                       type="button"
-                      title={isCollapsed ? item.title : undefined}
+                      title={
+                        isCollapsed ? item.title + (available ? "" : "（尚未接入）") : undefined
+                      }
+                      data-availability={available ? "available" : "planned"}
                       aria-current={active ? "page" : undefined}
                       onClick={() => {
                         void navigate(openedTabPath(item.path));
@@ -175,12 +187,26 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
                         "flex h-9 w-full items-center gap-2.5 rounded-[6px] px-2 text-left text-sm transition-colors duration-150 ease-out",
                         active
                           ? "bg-accent-soft font-medium text-accent"
-                          : "text-secondary hover:bg-surface-muted hover:text-ink",
+                          : available
+                            ? "text-secondary hover:bg-surface-muted hover:text-ink"
+                            : "text-muted hover:bg-surface-muted hover:text-secondary",
                         isCollapsed && "justify-center px-0",
                       )}
                     >
                       <Icon aria-hidden="true" className="size-4 shrink-0" />
-                      {!isCollapsed ? <span className="truncate">{item.title}</span> : null}
+                      {!isCollapsed ? (
+                        <>
+                          <span className="truncate">{item.title}</span>
+                          {!available ? (
+                            <span
+                              aria-hidden="true"
+                              className="ml-auto shrink-0 rounded-full border border-border bg-surface px-1.5 text-[10px] leading-4 text-muted"
+                            >
+                              未接入
+                            </span>
+                          ) : null}
+                        </>
+                      ) : null}
                     </button>
                   </li>
                 );
@@ -724,7 +750,12 @@ function ShellContent() {
   const mobileNavigationOpen = useLayoutStore((state) => state.mobileNavigationOpen);
   const setMobileNavigationOpen = useLayoutStore((state) => state.setMobileNavigationOpen);
   const openTab = useLayoutStore((state) => state.openTab);
+  const setTabScroll = useLayoutStore((state) => state.setTabScroll);
   const currentPath = `${location.pathname}${location.search}`;
+  const currentIdentity = tabIdentity(currentPath);
+  const workspace = useRef<HTMLDivElement>(null);
+  const scrollTimer = useRef<number | null>(null);
+  const pendingScroll = useRef<{ identity: string; top: number } | null>(null);
   const currentTabIndex = Math.max(
     0,
     tabs.findIndex((tab) => tabIdentity(tab.path) === tabIdentity(currentPath)),
@@ -740,6 +771,48 @@ function ShellContent() {
     openTab({ path: currentPath, title: label });
     document.title = `${label} · FinIntel`;
   }, [currentPath, location.pathname, openTab]);
+
+  useLayoutEffect(() => {
+    const node = workspace.current;
+    if (!node) return;
+    const saved = useLayoutStore.getState().viewStates[currentIdentity]?.scrollTop ?? 0;
+    node.scrollTop = saved;
+    if (saved <= 0) return;
+    let attempts = 0;
+    let frame = 0;
+    const retry = () => {
+      if (!workspace.current) return;
+      if (workspace.current.scrollHeight - workspace.current.clientHeight >= saved) return;
+      if (attempts >= 8) return;
+      attempts += 1;
+      frame = window.requestAnimationFrame(() => {
+        if (workspace.current) workspace.current.scrollTop = saved;
+        retry();
+      });
+    };
+    frame = window.requestAnimationFrame(retry);
+    return () => window.cancelAnimationFrame(frame);
+  }, [currentIdentity]);
+
+  useEffect(
+    () => () => {
+      if (scrollTimer.current !== null) window.clearTimeout(scrollTimer.current);
+      const pending = pendingScroll.current;
+      if (pending) setTabScroll(pending.identity, pending.top);
+    },
+    [setTabScroll],
+  );
+
+  function rememberWorkspaceScroll(top: number) {
+    const identity = currentIdentity;
+    pendingScroll.current = { identity, top };
+    if (scrollTimer.current !== null) return;
+    scrollTimer.current = window.setTimeout(() => {
+      scrollTimer.current = null;
+      const pending = pendingScroll.current;
+      if (pending) setTabScroll(pending.identity, pending.top);
+    }, 120);
+  }
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -896,15 +969,31 @@ function ShellContent() {
         <main className="flex min-h-0 min-w-0 flex-col">
           <AppTabs />
           <div
+            ref={workspace}
             id="app-workspace"
             role="tabpanel"
             aria-labelledby={`app-tab-${currentTabIndex}`}
             tabIndex={0}
+            onScroll={(event) => rememberWorkspaceScroll(event.currentTarget.scrollTop)}
             className="@container/workspace app-scrollbar min-h-0 flex-1 overflow-y-auto bg-canvas"
           >
-            <div className="mx-auto min-h-full w-full max-w-[1600px] p-4 sm:p-6 @[51rem]/workspace:has-[>[data-live-detail]]:h-full">
-              <Outlet />
-            </div>
+            <TabIdentityContext value={currentIdentity}>
+              <div className="mx-auto min-h-full w-full max-w-[1600px] p-4 sm:p-6 @[51rem]/workspace:has-[>[data-live-detail]]:h-full">
+                <Suspense
+                  fallback={
+                    <div
+                      role="status"
+                      className="surface-panel flex min-h-56 items-center justify-center gap-2 text-sm text-secondary"
+                    >
+                      <Skeleton className="size-4" />
+                      正在加载页面…
+                    </div>
+                  }
+                >
+                  <Outlet />
+                </Suspense>
+              </div>
+            </TabIdentityContext>
           </div>
         </main>
       </div>

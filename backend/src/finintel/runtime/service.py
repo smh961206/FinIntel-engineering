@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import ColumnElement, and_, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -70,6 +70,7 @@ from finintel.runtime.states import (
     ensure_task_transition,
     is_terminal_task_state,
 )
+from finintel.search import contains, label_selected, search_terms
 from finintel.transcription.capacity import asr_capacity
 
 type ResultPublisher = Callable[[AsyncSession, Task], Awaitable[dict[str, object]]]
@@ -77,6 +78,71 @@ type ResultPublisher = Callable[[AsyncSession, Task], Awaitable[dict[str, object
 ACTIVE_TASK_STATES = frozenset(TaskState) - TASK_TERMINAL_STATES
 SAFE_SIDE_EFFECT_STATES = frozenset({"none", "not_sent", "confirmed"})
 UNKNOWN_SIDE_EFFECT_REASON = "unknown_external_side_effect"
+
+TASK_KIND_LABELS = {
+    "runtime.fake": "运行时模拟任务",
+    "ai.fake": "AI 模拟任务",
+}
+
+TASK_STATE_LABELS = {
+    "PENDING": "等待登记",
+    "QUEUED": "排队中",
+    "RUNNING": "运行中",
+    "WAITING_DEPENDENCY": "等待依赖",
+    "WAITING_BUDGET": "等待预算",
+    "WAITING_AUTH": "等待授权",
+    "RETRY_WAITING": "重试等待",
+    "PARTIAL_SUCCESS": "部分完成",
+    "FAILED": "失败",
+    "CANCELLED": "已取消",
+    "SUCCESS": "成功",
+}
+
+TASK_CONTROL_LABELS = {
+    "pause_requested": "暂停中",
+    "paused": "已暂停",
+    "cancel_requested": "取消中",
+}
+
+
+def task_search_filter(query: str | None) -> ColumnElement[bool] | None:
+    """按编号、类型、状态、平台及页面显示文案搜索全量任务。"""
+    terms = search_terms(query)
+    if not terms:
+        return None
+    clauses: list[ColumnElement[bool]] = []
+    for term in terms:
+        options: list[ColumnElement[bool]] = [
+            contains(Task.id, term),
+            contains(Task.kind, term),
+            contains(Task.state, term),
+            contains(Task.control, term),
+            contains(Task.control_reason, term),
+            contains(Task.content_id, term),
+            contains(Task.updated_at, term),
+            contains(Task.available_at, term),
+            contains(
+                func.to_char(
+                    func.timezone("Asia/Shanghai", Task.updated_at), "YYYY/MM/DD HH24:MI:SS"
+                ),
+                term,
+            ),
+        ]
+        for kind, label in TASK_KIND_LABELS.items():
+            if label_selected(term, kind, label):
+                options.append(Task.kind == kind)
+        for state, label in TASK_STATE_LABELS.items():
+            if label_selected(term, label):
+                options.append(Task.state == state)
+        for control, label in TASK_CONTROL_LABELS.items():
+            if label_selected(term, label):
+                options.append(Task.control == control)
+        if label_selected(term, "bilibili", "B站"):
+            options.append(contains(Task.kind, "bilibili"))
+        if label_selected(term, "douyin", "抖音"):
+            options.append(contains(Task.kind, "douyin"))
+        clauses.append(or_(*options))
+    return and_(*clauses)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -412,6 +478,7 @@ class TaskRuntime:
         self,
         *,
         state: TaskState | None = None,
+        q: str | None = None,
         limit: int = 50,
         cursor: str | None = None,
     ) -> tuple[list[TaskView], str | None]:
@@ -421,6 +488,8 @@ class TaskRuntime:
             query = select(Task).where(visible("task", Task.id))
             if state is not None:
                 query = query.where(Task.state == state.value)
+            if search := task_search_filter(q):
+                query = query.where(search)
             if cursor is not None:
                 created_at, task_id = _decode_cursor(cursor)
                 query = query.where(

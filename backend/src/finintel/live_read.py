@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field
-from sqlalchemy import Select, Text, and_, case, cast, func, select, true, tuple_
+from sqlalchemy import Select, Text, and_, case, cast, func, or_, select, true, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.binding import public_nickname
@@ -27,6 +27,28 @@ from finintel.db.session import Database
 from finintel.history import live_delete_blocker, visible
 from finintel.live_documents import mount_documents
 from finintel.recording.live_hls import published_tail
+from finintel.search import contains, label_selected, search_terms
+
+SESSION_STATE_LABELS = {
+    "LIVE": "直播中",
+    "ACTIVE": "进行中",
+    "SUSPECT_END": "等待下播确认",
+    "FINALIZING": "收尾中",
+    "CLOSED": "已结束",
+    "INTERRUPTED": "已停止跟踪",
+}
+
+RECORDING_STATE_LABELS = {
+    "NOT_RECORDED": "未录制",
+    "STARTING": "启动中",
+    "RECORDING": "录制中",
+    "RECONNECT_WAIT": "等待重连",
+    "STOPPING": "封存中",
+    "STOPPED": "已停止",
+    "FAILED": "录制失败",
+    "INTERRUPTED": "录制中断",
+    "PERMISSION_REVIEW": "需核查权限",
+}
 
 
 class LiveMonitor(BaseModel):
@@ -143,8 +165,8 @@ class SessionPage(BaseModel):
     next_cursor: str | None
 
 
-def session_query() -> Select[*tuple[Any, ...]]:
-    latest = (
+def _latest_run_query() -> Any:
+    return (
         select(
             RecordingRun.state,
             RecordingRun.process_info["stop_reason"].astext.label("stop_reason"),
@@ -178,13 +200,88 @@ def session_query() -> Select[*tuple[Any, ...]]:
         .correlate(LiveSession)
         .lateral()
     )
+
+
+def _recorded_duration_query() -> Any:
     # 仅统计已登记的视频段，排除并行音轨和断流等待时间。
-    duration = (
+    return (
         select(func.sum(MediaSegment.end_ms - MediaSegment.start_ms))
         .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
         .where(RecordingRun.session_id == LiveSession.id, MediaSegment.track == "video")
         .scalar_subquery()
     )
+
+
+def _live_search_clause(term: str, latest: Any, duration: Any) -> Any:
+    """匹配列表实际展示及可检索的字段，保持与 Web 侧即时筛选语义一致。"""
+    clauses: list[Any] = [
+        contains(LiveSession.id, term),
+        contains(LiveSession.platform_title, term),
+        contains(Creator.name, term),
+        contains(PlatformAccount.profile["nickname"].astext, term),
+        contains(PlatformAccount.platform, term),
+        contains(LiveSession.state, term),
+        contains(LiveSession.platform_state, term),
+        contains(LiveSession.started_at, term),
+        contains(LiveSession.ended_at, term),
+        contains(LiveSession.detected_at, term),
+    ]
+    for column in (LiveSession.started_at, LiveSession.ended_at, LiveSession.detected_at):
+        clauses.append(
+            contains(
+                func.to_char(func.timezone("Asia/Shanghai", column), "YYYY/MM/DD HH24:MI:SS"), term
+            )
+        )
+    for platform, label in (("bilibili", "B站"), ("douyin", "抖音")):
+        if label_selected(term, platform, label):
+            clauses.append(PlatformAccount.platform == platform)
+    for state, label in SESSION_STATE_LABELS.items():
+        if not label_selected(term, label):
+            continue
+        if state == "LIVE":
+            clauses.append(
+                and_(
+                    LiveSession.state == "ACTIVE",
+                    LiveSession.platform_state == "LIVE",
+                    LiveSession.ended_at.is_(None),
+                )
+            )
+        else:
+            clauses.append(LiveSession.state == state)
+    if label_selected(term, "进行中"):
+        clauses.append(LiveSession.state == "ACTIVE")
+    if label_selected(term, "手动停录"):
+        clauses.append(
+            and_(
+                latest.c.state.in_(("STOPPED", "RECONNECT_WAIT")),
+                latest.c.manual_stop == "true",
+            )
+        )
+    for state, label in RECORDING_STATE_LABELS.items():
+        if label_selected(term, label):
+            clauses.append(latest.c.state == state)
+    recorded = func.coalesce(duration, 0)
+    if label_selected(term, "已录制"):
+        clauses.append(recorded > 0)
+    if label_selected(term, "直播标题未获取"):
+        clauses.append(LiveSession.platform_title.is_(None))
+    if label_selected(term, "平台昵称未获取"):
+        clauses.append(PlatformAccount.profile["nickname"].astext.is_(None))
+    return or_(*clauses)
+
+
+def live_search_filter(query: str | None, latest: Any, duration: Any) -> Any | None:
+    terms = search_terms(query)
+    if not terms:
+        return None
+    return and_(*(_live_search_clause(term, latest, duration) for term in terms))
+
+
+def session_query(
+    latest: Any | None = None, duration: Any | None = None
+) -> Select[*tuple[Any, ...]]:
+    latest = latest if latest is not None else _latest_run_query()
+    duration = duration if duration is not None else _recorded_duration_query()
     return (
         select(
             LiveSession.id,
@@ -400,10 +497,13 @@ def build_live_router(
         creator_id: UUID | None = None,
         since: Annotated[AwareDatetime | None, Query(alias="from")] = None,
         to: AwareDatetime | None = None,
+        q: Annotated[str | None, Query(max_length=200)] = None,
         limit: Annotated[int, Query(ge=1, le=100)] = 50,
         cursor: UUID | None = None,
     ) -> SessionPage:
-        query = session_query()
+        latest = _latest_run_query()
+        duration = _recorded_duration_query()
+        query = session_query(latest, duration)
         if since and to and since >= to:
             raise HTTPException(422, "时间范围无效")
         if creator_id:
@@ -412,6 +512,8 @@ def build_live_router(
             query = query.where(LiveSession.detected_at >= since)
         if to:
             query = query.where(LiveSession.detected_at < to)
+        if search := live_search_filter(q, latest, duration):
+            query = query.where(search)
         async with database.session() as db:
             if cursor:
                 detected = await db.scalar(

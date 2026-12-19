@@ -2,22 +2,33 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 export type ThemePreference = "light" | "dark" | "system";
+export type DensityPreference = "comfortable" | "compact";
 
 export interface AppTab {
   path: string;
   title: string;
 }
 
+export interface TabViewState {
+  scrollTop?: number;
+  values: Record<string, string>;
+}
+
 interface LayoutState {
   sidebarCollapsed: boolean;
   mobileNavigationOpen: boolean;
   theme: ThemePreference;
+  density: DensityPreference;
   tabs: AppTab[];
   taskStateFilter: string;
+  viewStates: Record<string, TabViewState>;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebar: () => void;
   setMobileNavigationOpen: (open: boolean) => void;
   setTheme: (theme: ThemePreference) => void;
+  setDensity: (density: DensityPreference) => void;
+  setTabValue: (tab: string, key: string, value: string) => void;
+  setTabScroll: (tab: string, scrollTop: number) => void;
   setTaskStateFilter: (state: string) => void;
   openTab: (tab: AppTab) => void;
   moveTab: (path: string, targetPath: string, side: "before" | "after") => void;
@@ -75,18 +86,65 @@ function normalizeTabs(tabs: readonly AppTab[]): AppTab[] {
   return result;
 }
 
+function normalizeViewStates(value: unknown): Record<string, TabViewState> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const result: Record<string, TabViewState> = {};
+  for (const [tab, raw] of Object.entries(value)) {
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) continue;
+    const candidate = raw as { scrollTop?: unknown; values?: unknown };
+    const values: Record<string, string> = {};
+    if (typeof candidate.values === "object" && candidate.values !== null) {
+      for (const [key, item] of Object.entries(candidate.values)) {
+        if (typeof item === "string") values[key] = item;
+      }
+    }
+    const scrollTop =
+      typeof candidate.scrollTop === "number" &&
+      Number.isFinite(candidate.scrollTop) &&
+      candidate.scrollTop >= 0
+        ? candidate.scrollTop
+        : undefined;
+    result[tab] = { values, ...(scrollTop === undefined ? {} : { scrollTop }) };
+  }
+  return result;
+}
+
 export const useLayoutStore = create<LayoutState>()(
   persist(
     (set) => ({
       sidebarCollapsed: false,
       mobileNavigationOpen: false,
       theme: "system",
+      density: "comfortable",
       tabs: [homeTab],
       taskStateFilter: "",
+      viewStates: {},
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
       toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
       setMobileNavigationOpen: (mobileNavigationOpen) => set({ mobileNavigationOpen }),
       setTheme: (theme) => set({ theme }),
+      setDensity: (density) => set({ density }),
+      setTabValue: (tab, key, value) =>
+        set((state) => ({
+          viewStates: {
+            ...state.viewStates,
+            [tab]: {
+              ...state.viewStates[tab],
+              values: { ...(state.viewStates[tab]?.values ?? {}), [key]: value },
+            },
+          },
+        })),
+      setTabScroll: (tab, scrollTop) =>
+        set((state) => ({
+          viewStates: {
+            ...state.viewStates,
+            [tab]: {
+              ...state.viewStates[tab],
+              values: state.viewStates[tab]?.values ?? {},
+              scrollTop: Math.max(0, Math.round(scrollTop)),
+            },
+          },
+        })),
       setTaskStateFilter: (taskStateFilter) => set({ taskStateFilter }),
       openTab: (tab) =>
         set((state) => {
@@ -140,19 +198,32 @@ export const useLayoutStore = create<LayoutState>()(
       name: "finintel-layout-v1",
       merge: (persistedState, currentState) => {
         const persisted = (persistedState ?? {}) as Partial<
-          Pick<LayoutState, "sidebarCollapsed" | "theme" | "taskStateFilter" | "tabs">
+          Pick<
+            LayoutState,
+            "sidebarCollapsed" | "theme" | "density" | "taskStateFilter" | "tabs" | "viewStates"
+          >
         >;
         return {
           ...currentState,
-          ...persisted,
+          ...(persisted.sidebarCollapsed === undefined
+            ? {}
+            : { sidebarCollapsed: persisted.sidebarCollapsed }),
+          ...(persisted.theme === undefined ? {} : { theme: persisted.theme }),
+          ...(persisted.density === undefined ? {} : { density: persisted.density }),
+          ...(persisted.taskStateFilter === undefined
+            ? {}
+            : { taskStateFilter: persisted.taskStateFilter }),
           tabs: normalizeTabs(stringTabs(persisted.tabs)),
+          viewStates: normalizeViewStates(persisted.viewStates),
         };
       },
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
         theme: state.theme,
+        density: state.density,
         taskStateFilter: state.taskStateFilter,
         tabs: normalizeTabs(state.tabs),
+        viewStates: state.viewStates,
       }),
     },
   ),

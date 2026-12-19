@@ -1,0 +1,670 @@
+"""Web 体验优化的离线浏览器验收：状态恢复、分栏、搜索、外观与性能样本。"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import (
+    Browser,
+    Route,
+    expect,
+    sync_playwright,
+)
+
+WEB = Path(__file__).resolve().parents[1]
+ORIGIN = "https://optimizations.invalid"
+
+
+def uuidish(prefix: str, index: int) -> str:
+    return f"{prefix}{index:04d}-0000-4000-8000-{index:012d}"
+
+
+def fixture_state() -> dict[str, object]:
+    fixtures = json.loads(
+        subprocess.check_output(
+            [
+                "node",
+                "--experimental-strip-types",
+                "-e",
+                'import("./src/test/fixtures.ts").then(x=>console.log(JSON.stringify(x)))',
+            ],
+            cwd=WEB,
+        )
+    )
+    detail_id = uuidish("d", 1)
+    content_id = uuidish("c", 1)
+    creator_id = uuidish("a", 1)
+    closed = {
+        "id": detail_id,
+        "creator_id": creator_id,
+        "creator_name": "普通博主",
+        "platform_nickname": "海风直播号",
+        "title": "年度策略复盘",
+        "avatar_account_id": None,
+        "content_id": content_id,
+        "platform": "bilibili",
+        "platform_state": "OFFLINE",
+        "session_state": "CLOSED",
+        "recording_state": "STOPPED",
+        "recording_stop_reason": "STREAM_ENDED",
+        "ai_state": "SUCCESS",
+        "started_at": "2026-12-17T00:00:00Z",
+        "ended_at": "2026-12-17T01:00:00Z",
+        "recorded_ms": 3_600_000,
+        "lag_ms": None,
+        "revision": 1,
+        "detected_at": "2026-12-17T00:00:00Z",
+    }
+    base = [
+        {
+            **closed,
+            "id": uuidish("e", 1),
+            "title": "正在直播场次",
+            "platform_nickname": "直播账号",
+            "platform_state": "LIVE",
+            "session_state": "ACTIVE",
+            "recording_state": "RECORDING",
+            "recorded_ms": 1200,
+            "ended_at": None,
+        },
+        {
+            **closed,
+            "id": uuidish("e", 2),
+            "title": "等待下播场次",
+            "platform_nickname": "待确认账号",
+            "session_state": "SUSPECT_END",
+            "recording_state": "FAILED",
+            "ended_at": None,
+        },
+        {
+            **closed,
+            "id": uuidish("e", 3),
+            "title": "正在收尾场次",
+            "platform_nickname": "收尾账号",
+            "session_state": "FINALIZING",
+            "recording_state": "PERMISSION_REVIEW",
+            "ended_at": None,
+        },
+        closed,
+        {
+            **closed,
+            "id": uuidish("e", 4),
+            "title": "停止跟踪场次",
+            "platform_nickname": "停止账号",
+            "session_state": "INTERRUPTED",
+            "recording_state": "INTERRUPTED",
+            "recording_stop_reason": None,
+        },
+    ]
+    for index in range(24):
+        base.append(
+            {
+                **closed,
+                "id": uuidish("f", index + 1),
+                "content_id": uuidish("b", index + 1),
+                "title": f"历史回放 {index + 1}",
+                "platform_nickname": f"历史账号 {index + 1}",
+                "detected_at": f"2026-12-{16 - (index % 7):02d}T{index % 24:02d}:00:00Z",
+                "started_at": f"2026-12-{16 - (index % 7):02d}T{index % 24:02d}:00:00Z",
+            }
+        )
+    remote = {
+        **closed,
+        "id": uuidish("9", 1),
+        "content_id": uuidish("8", 1),
+        "title": "远端年度复盘",
+        "platform_nickname": "远端账号",
+        "creator_name": "海风财经",
+    }
+    creator = {
+        "id": creator_id,
+        "name": "海风说财经",
+        "active": True,
+        "live_platform": "bilibili",
+        "created_at": "2026-12-15T00:00:00Z",
+        "revision": 1,
+    }
+    account = {
+        "id": uuidish("7", 1),
+        "creator_id": creator_id,
+        "platform": "bilibili",
+        "external_id": "UID-10001",
+        "platform_nickname": "海风直播号",
+        "live_enabled": True,
+        "publication_enabled": True,
+        "room_binding_state": "VERIFIED",
+        "room_id": "10001",
+        "revision": 1,
+    }
+    task = fixtures["taskFixture"]
+    running = {
+        **task,
+        "id": uuidish("6", 1),
+        "kind": "runtime.fake",
+        "state": "RUNNING",
+        "control": "paused",
+        "progress": 0.42,
+    }
+    success = {
+        **task,
+        "id": uuidish("6", 2),
+        "kind": "ai.fake",
+        "state": "SUCCESS",
+        "progress": 1,
+    }
+    monitors = [
+        {
+            "account_id": uuidish("5", 1),
+            "creator_id": creator_id,
+            "name": "海风财经",
+            "platform_nickname": "海风直播号",
+            "platform": "bilibili",
+            "state": "UNKNOWN",
+            "reason": "PAUSED",
+            "checked_at": "2026-12-17T00:01:00Z",
+            "last_success_at": "2026-12-17T00:00:00Z",
+            "next_poll_at": None,
+        }
+    ]
+    return {
+        "fixtures": fixtures,
+        "detail": closed,
+        "sessions": base,
+        "remote": remote,
+        "creator": creator,
+        "account": account,
+        "tasks": [running, success],
+        "monitors": monitors,
+        "large_history": False,
+        "performance": False,
+        "live_queries": [],
+        "task_queries": [],
+    }
+
+
+def segments(count: int, prefix: str = "普通") -> list[dict[str, object]]:
+    result = []
+    for index in range(count):
+        start = index * 1500
+        result.append(
+            {
+                "id": uuidish("3", index + 1),
+                "part_no": 1,
+                "sequence_no": index,
+                "start_ms": start,
+                "end_ms": start + 1500,
+                "precision": "SEGMENT",
+                "raw_version_id": uuidish("2", 1),
+                "corrected_version_id": None,
+                "anchor_id": uuidish("4", index + 1),
+                "text": "性能尾段"
+                if index == count - 1
+                else f"{prefix}分片 {index + 1}：市场策略与行业观察。",
+            }
+        )
+    return result
+
+
+def contains_query(item: dict[str, object], query: str) -> bool:
+    haystack = json.dumps(item, ensure_ascii=False).lower()
+    return all(term.lower() in haystack for term in query.split())
+
+
+def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
+    state = fixture_state()
+    fixtures = state["fixtures"]
+    assert isinstance(fixtures, dict)
+    context = browser.new_context(
+        viewport={"width": 1440, "height": 700}, service_workers="block"
+    )
+    errors: list[str] = []
+    page = context.new_page()
+    page.set_default_timeout(12_000)
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+
+    def intercept(route: Route) -> None:
+        parsed = urlsplit(route.request.url)
+        path = parsed.path
+        query = parse_qs(parsed.query)
+        q = query.get("q", [""])[0]
+        if parsed.netloc != "optimizations.invalid" or route.request.method != "GET":
+            errors.append(
+                "非预期请求 " + route.request.method + " " + parsed.netloc + path
+            )
+            route.abort()
+            return
+        if (
+            path in {"/", "/live", "/tasks", "/creators", "/settings/appearance"}
+            or (path.startswith("/live/") and path.count("/") == 2)
+            or (path.startswith("/tasks/") and path.count("/") == 2)
+        ):
+            route.fulfill(path=bundle / "index.html")
+            return
+        if path.startswith("/assets/"):
+            asset = (bundle / path[1:]).resolve()
+            if asset.is_relative_to(bundle) and asset.is_file():
+                route.fulfill(path=asset)
+            else:
+                errors.append("缺少资源 " + path)
+                route.fulfill(status=404)
+            return
+        if path in {"/favicon.ico", "/api/v1/stream"}:
+            route.fulfill(status=204)
+            return
+        if path == "/api/v1/session":
+            route.fulfill(json=fixtures["sessionFixture"])
+        elif path == "/api/v1/health":
+            route.fulfill(json=fixtures["healthFixture"])
+        elif path == "/api/v1/snapshot":
+            route.fulfill(json=fixtures["snapshotFixture"])
+        elif path == "/api/v1/fake/credentials":
+            route.fulfill(json=fixtures["credentialPageFixture"])
+        elif path == "/api/v1/live-monitors":
+            route.fulfill(json={"items": state["monitors"]})
+        elif path == "/api/v1/live-sessions":
+            state["live_queries"].append(parsed.query)
+            if q:
+                if q in {"远端年度", "远端"}:
+                    items = [state["remote"]]
+                else:
+                    items = [
+                        item for item in state["sessions"] if contains_query(item, q)
+                    ]
+            elif state["large_history"]:
+                items = state["sessions"]
+            else:
+                items = state["sessions"]
+            route.fulfill(json={"items": items, "next_cursor": None})
+        elif path.startswith("/api/v1/live-sessions/") and path.endswith("/playback"):
+            session_id = path.split("/")[4]
+            route.fulfill(json={"session_id": session_id, "items": []})
+        elif path.startswith("/api/v1/live-sessions/") and path.count("/") == 4:
+            session_id = path.split("/")[-1]
+            if session_id == "perf-live":
+                route.fulfill(
+                    json={
+                        **state["detail"],
+                        "id": "perf-live",
+                        "content_id": "perf-content",
+                    }
+                )
+            else:
+                route.fulfill(json=state["detail"])
+        elif path.startswith("/api/v1/contents/") and path.endswith("/transcript"):
+            content = path.split("/")[4]
+            if content == "perf-content":
+                route.fulfill(json={"items": segments(4000), "next_cursor": None})
+            else:
+                route.fulfill(json={"items": segments(80), "next_cursor": None})
+        elif path.startswith("/api/v1/contents/") and path.endswith("/timeline"):
+            route.fulfill(status=204)
+        elif path == "/api/v1/tasks":
+            state["task_queries"].append(q)
+            if not q:
+                items = state["tasks"]
+            elif q in {"运行", "运行中"}:
+                items = [state["tasks"][0]]
+            else:
+                items = [item for item in state["tasks"] if contains_query(item, q)]
+            route.fulfill(json={"items": items, "next_cursor": None})
+        elif path.startswith("/api/v1/tasks/") and path.endswith("/attempts"):
+            route.fulfill(json={"items": [], "next_cursor": None})
+        elif path.startswith("/api/v1/tasks/") and path.count("/") == 4:
+            task_id = path.split("/")[-1]
+            item = next(
+                (task for task in state["tasks"] if task["id"] == task_id), None
+            )
+            if item:
+                route.fulfill(json=item)
+            else:
+                route.fulfill(status=404)
+        elif path == "/api/v1/creators":
+            items = (
+                [state["creator"]]
+                if not q or contains_query(state["creator"], q)
+                else []
+            )
+            route.fulfill(
+                json={
+                    "items": items,
+                    "accounts": [state["account"]] if items else [],
+                    "next_cursor": None,
+                }
+            )
+        elif path.startswith("/api/v1/accounts/") and path.endswith("/avatar"):
+            route.fulfill(status=204)
+        else:
+            errors.append("未处理 GET " + path)
+            route.fulfill(status=404)
+
+    context.route("**/*", intercept)
+    metrics: dict[str, object] = {}
+
+    page.goto(ORIGIN + "/")
+    overview = page.get_by_test_id("overview-page")
+    expect(overview).to_be_visible()
+    expect(overview.get_by_role("link").first).to_be_visible()
+    page.get_by_label("开始日期").fill("2026-12-17")
+    page.get_by_label("结束日期").fill("2026-12-17")
+    page.wait_for_function(
+        """() => performance.getEntriesByType('resource').length > 0"""
+    )
+    page.wait_for_timeout(150)
+    assert any(
+        "from=2026-12-16T16%3A00%3A00.000Z" in q
+        and "to=2026-12-17T16%3A00%3A00.000Z" in q
+        for q in state["live_queries"]
+    ), state["live_queries"]
+
+    overview.get_by_role("searchbox", name="搜索总览").fill("远端年度")
+    expect(overview.get_by_role("link", name="远端年度复盘")).to_be_visible()
+    expect(overview.get_by_text("远端账号")).to_be_visible()
+    page.get_by_role("button", name="清空日期范围").click()
+    page.get_by_role("button", name="清空搜索").click()
+    overview.get_by_role("group", name="筛选直播平台").get_by_role(
+        "button", name="B站"
+    ).click()
+    overview.get_by_role("searchbox", name="搜索总览").fill("历史")
+    expect(overview.locator(f'a[href="/live/{uuidish("f", 1)}"]')).to_be_visible()
+    page.wait_for_timeout(260)
+    workspace = page.locator("#app-workspace")
+    workspace.evaluate(
+        "n => { n.scrollTop = 220; n.dispatchEvent(new Event('scroll', {bubbles:true})); }"
+    )
+    page.wait_for_timeout(180)
+    saved_top = workspace.evaluate("n => n.scrollTop")
+    assert saved_top > 0
+
+    nav = page.get_by_role("navigation", name="主导航")
+    nav.get_by_role("button", name="任务中心").click()
+    tasks = page.get_by_test_id("tasks-page")
+    expect(tasks).to_be_visible()
+    tasks.get_by_label("搜索任务").fill("运行中")
+    page.wait_for_timeout(300)
+    assert "运行中" in state["task_queries"]
+    expect(tasks.get_by_role("link").filter(has_text="运行时模拟任务")).to_be_visible()
+    nav.get_by_role("button", name="总览").click()
+    expect(
+        page.get_by_test_id("overview-page").get_by_role("searchbox", name="搜索总览")
+    ).to_have_value("历史")
+    expect(
+        page.get_by_role("group", name="筛选直播平台").get_by_role("button", name="B站")
+    ).to_have_attribute("aria-pressed", "true")
+    expect(workspace).to_have_js_property("scrollTop", saved_top)
+    nav.get_by_role("button", name="任务中心").click()
+    expect(page.get_by_test_id("tasks-page").get_by_label("搜索任务")).to_have_value(
+        "运行中"
+    )
+
+    running_task = state["tasks"][0]
+    page.goto(ORIGIN + "/tasks/" + running_task["id"])
+    detail = page.get_by_test_id("task-detail-page")
+    expect(detail).to_be_visible()
+    detail_header = detail.locator("header").first
+    expect(detail_header.get_by_text("运行中 · 已暂停")).to_be_visible()
+    expect(detail_header.get_by_text("已暂停", exact=True)).to_have_count(0)
+    summary = page.get_by_role("region", name="执行概况")
+    progress = summary.get_by_role("progressbar")
+    card_box = summary.bounding_box()
+    progress_box = progress.bounding_box()
+    assert card_box and progress_box
+    blank_below_progress = (
+        card_box["y"]
+        + card_box["height"]
+        - (progress_box["y"] + progress_box["height"])
+    )
+    assert blank_below_progress < 40, blank_below_progress
+    stat_tops = [
+        summary.get_by_text(label, exact=True).bounding_box()["y"]
+        for label in ("尝试次数", "最近更新", "可调度时间")
+    ]
+    assert max(stat_tops) - min(stat_tops) < 2, stat_tops
+    metrics["task_summary_tail_px"] = round(blank_below_progress, 1)
+
+    page.get_by_test_id("global-search-trigger").click()
+    dialog = page.get_by_role("dialog", name="全局搜索")
+    dialog.get_by_label("全局搜索关键词").fill("海风")
+    expect(dialog.get_by_role("button", name="海风说财经")).to_be_visible()
+    expect(dialog.get_by_role("button", name="年度策略复盘")).to_be_visible()
+    dialog.get_by_label("全局搜索关键词").fill("运行")
+    expect(dialog.get_by_role("button", name="运行时模拟任务")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+
+    page.goto(ORIGIN + "/live")
+    live = page.get_by_role("region", name="直播记录")
+    expect(live.get_by_role("link").filter(has_text="正在直播场次")).to_be_visible()
+    monitor_id = state["monitors"][0]["account_id"]
+    status = page.get_by_test_id("monitor-status-" + monitor_id)
+    expect(status).to_have_text("检测暂停")
+    expect(status).not_to_contain_text("状态未知")
+    expect(page.get_by_test_id("monitor-details-" + monitor_id)).to_have_count(0)
+    expect(live).not_to_contain_text("检查连接")
+    expect(live).not_to_contain_text("重新开启")
+    expect(live).not_to_contain_text("检查监控设置")
+    expect(live).not_to_contain_text("后重试")
+    expect(live).not_to_contain_text("最近成功检测")
+    expect(status).to_have_css("border-top-width", "1px")
+    expect(live.get_by_role("button", name="处理授权")).to_have_count(0)
+    live.get_by_role("button", name="录制异常", exact=True).click()
+    expect(live.get_by_role("link").filter(has_text="等待下播场次")).to_be_visible()
+    expect(live.get_by_role("link").filter(has_text="正在直播场次")).to_have_count(0)
+    live.get_by_role("button", name="已停止跟踪", exact=True).click()
+    expect(live.get_by_role("link").filter(has_text="停止跟踪场次")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+    detail_id = state["detail"]["id"]
+    page.goto(ORIGIN + "/live/" + detail_id)
+    expect(page.get_by_label("逐字稿分片")).to_be_visible()
+    expect(page.get_by_role("article")).to_have_count(80)
+    separator = page.get_by_role("separator", name="调整逐字稿与播放器宽度")
+    expect(separator).to_be_visible()
+    reading = page.locator("[data-reading-panel]")
+    before = reading.bounding_box()
+    sep_box = separator.bounding_box()
+    assert before and sep_box
+    expect(separator.get_by_test_id("split-divider-line")).to_have_count(0)
+    handle = separator.get_by_test_id("split-divider-handle")
+    expect(handle).to_have_count(1)
+    bars = handle.get_by_test_id("split-divider-bar")
+    expect(bars).to_have_count(2)
+    handle_box = handle.bounding_box()
+    assert handle_box and 15 <= handle_box["width"] <= 17, handle_box
+    assert 31 <= handle_box["height"] <= 33, handle_box
+    assert (
+        abs(handle_box["x"] + handle_box["width"] / 2 - (before["x"] + before["width"]))
+        < 1
+    )
+    assert (
+        abs(
+            handle_box["y"]
+            + handle_box["height"] / 2
+            - (before["y"] + before["height"] / 2)
+        )
+        < 1
+    )
+    handle_style = handle.evaluate(
+        "n => ({background: getComputedStyle(n).backgroundColor, border: getComputedStyle(n).borderTopWidth, radius: parseFloat(getComputedStyle(n).borderRadius)})"
+    )
+    assert handle_style["background"] == "rgb(255, 255, 255)", handle_style
+    assert handle_style["border"] == "1px", handle_style
+    assert handle_style["radius"] >= handle_box["height"] / 2, handle_style
+    for index in range(2):
+        bar_box = bars.nth(index).bounding_box()
+        assert bar_box and 1.5 <= bar_box["width"] <= 2.5, bar_box
+        assert 11 <= bar_box["height"] <= 13, bar_box
+    metrics["split_handle_px"] = [
+        round(handle_box["width"], 1),
+        round(handle_box["height"], 1),
+    ]
+    page.mouse.move(
+        handle_box["x"] + handle_box["width"] / 2,
+        handle_box["y"] + handle_box["height"] / 2,
+    )
+    page.mouse.down()
+    page.mouse.move(
+        handle_box["x"] + handle_box["width"] / 2 + 90,
+        handle_box["y"] + handle_box["height"] / 2,
+        steps=8,
+    )
+    page.mouse.up()
+    after = reading.bounding_box()
+    assert after and after["width"] > before["width"] + 45, (before, after)
+    separator.focus()
+    before_value = int(separator.get_attribute("aria-valuenow"))
+    page.keyboard.press("ArrowLeft")
+    assert int(separator.get_attribute("aria-valuenow")) == before_value - 2
+    page.keyboard.press("Home")
+    assert abs(reading.bounding_box()["width"] - before["width"]) < 3
+    separator.focus()
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("ArrowRight")
+    assert int(separator.get_attribute("aria-valuenow")) == 46
+    remembered = reading.bounding_box()["width"]
+    page.reload()
+    expect(page.get_by_label("逐字稿分片")).to_be_visible()
+    page.wait_for_timeout(100)
+    assert (
+        abs(page.locator("[data-reading-panel]").bounding_box()["width"] - remembered)
+        < 3
+    )
+
+    page.goto(ORIGIN + "/settings/appearance")
+    settings = page.get_by_test_id("settings-appearance")
+    expect(settings).to_be_visible()
+    settings.get_by_role("group", name="界面主题").get_by_role(
+        "button", name="深色"
+    ).click()
+    expect(page.locator("html")).to_have_class("dark")
+    settings.get_by_role("button", name="紧凑").click()
+    expect(page.locator("html")).to_have_attribute("data-density", "compact")
+    expect(settings.get_by_text("市场颜色", exact=True)).to_have_count(0)
+    expect(settings.get_by_role("button", name="恢复默认布局")).to_have_count(0)
+    page.reload()
+    expect(page.get_by_test_id("settings-appearance")).to_be_visible()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(page.locator("html")).to_have_attribute("data-density", "compact")
+    expect(page.locator("html")).not_to_have_attribute("data-market-colors", "green-up")
+    page.evaluate(
+        """() => {
+            const saved = JSON.parse(localStorage.getItem('finintel-layout-v1'));
+            saved.state.viewStates = {};
+            localStorage.setItem('finintel-layout-v1', JSON.stringify(saved));
+        }"""
+    )
+    page.reload()
+    expect(page.get_by_test_id("settings-appearance")).to_be_visible()
+    expect(page.locator("html")).to_have_class("dark")
+    expect(page.locator("html")).to_have_attribute("data-density", "compact")
+    loaded_chunks: set[str] = set()
+    for path in ["/", "/live", "/tasks", "/creators", "/settings/appearance"]:
+        page.goto(ORIGIN + path)
+        page.wait_for_timeout(150)
+        assert page.locator("html").evaluate("n => n.classList.contains('dark')")
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth"), (
+            path
+        )
+        resources = page.evaluate(
+            """() => performance.getEntriesByType('resource').map(e => e.name.split('/').pop())"""
+        )
+        loaded_chunks.update(
+            name for name in resources if name and name.endswith(".js")
+        )
+    metrics["lazy_chunks"] = sorted(loaded_chunks)
+
+    state["performance"] = True
+    started = time.monotonic()
+    page.goto(ORIGIN + "/live/perf-live")
+    page.wait_for_function(
+        "document.querySelectorAll('[aria-label=\"逐字稿分片\"] article').length >= 4000",
+        timeout=30_000,
+    )
+    metrics["long_transcript_ms"] = round((time.monotonic() - started) * 1000)
+    metrics["long_transcript_dom"] = page.evaluate(
+        "document.getElementsByTagName('*').length"
+    )
+    started = time.monotonic()
+    page.get_by_label("搜索整场逐字稿").fill("性能尾段")
+    expect(page.get_by_role("article")).to_have_count(1)
+    metrics["long_transcript_search_ms"] = round((time.monotonic() - started) * 1000)
+    metrics["long_transcript_marks"] = page.locator("mark").count()
+
+    state["performance"] = False
+    state["large_history"] = True
+    started = time.monotonic()
+    page.goto(ORIGIN + "/live")
+    page.wait_for_function(
+        'document.querySelectorAll(\'[aria-label="全部直播记录"] a[id^="live-row-"]\').length >= 29',
+        timeout=15_000,
+    )
+    metrics["large_history_ms"] = round((time.monotonic() - started) * 1000)
+    metrics["large_history_rows"] = page.locator('[id^="live-row-"]').count()
+
+    metrics["errors"] = errors
+    assert not errors, errors
+    context.close()
+
+    mobile = browser.new_context(
+        viewport={"width": 390, "height": 844},
+        is_mobile=True,
+        has_touch=True,
+        service_workers="block",
+    )
+    mobile.route("**/*", intercept)
+    mobile_page = mobile.new_page()
+    mobile_page.set_default_timeout(12_000)
+    mobile_page.on("pageerror", lambda exc: errors.append(str(exc)))
+    mobile_page.goto(ORIGIN + "/settings/appearance")
+    expect(mobile_page.get_by_test_id("settings-appearance")).to_be_visible()
+    mobile_page.get_by_test_id("settings-appearance").get_by_role(
+        "group", name="界面主题"
+    ).get_by_role("button", name="深色").click()
+    mobile_page.get_by_test_id("settings-appearance").get_by_role(
+        "button", name="紧凑"
+    ).click()
+    for path, ready in [
+        ("/", "overview-page"),
+        ("/live", None),
+        ("/tasks", "tasks-page"),
+        ("/creators", None),
+        ("/settings/appearance", "settings-appearance"),
+    ]:
+        mobile_page.goto(ORIGIN + path)
+        if ready:
+            expect(mobile_page.get_by_test_id(ready)).to_be_visible()
+        else:
+            mobile_page.wait_for_timeout(250)
+        assert mobile_page.evaluate(
+            "document.documentElement.scrollWidth === innerWidth"
+        ), path
+        assert mobile_page.locator("html").evaluate(
+            "n => n.classList.contains('dark')"
+        ), path
+    mobile_page.goto(ORIGIN + "/live/" + detail_id)
+    expect(mobile_page.get_by_label("逐字稿分片")).to_be_visible()
+    expect(
+        mobile_page.get_by_role("separator", name="调整逐字稿与播放器宽度")
+    ).to_be_hidden()
+    assert mobile_page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    mobile.close()
+
+    errors_out = list(errors)
+    metrics["errors"] = errors_out
+    assert not errors_out, errors_out
+    return metrics
+
+
+if __name__ == "__main__":
+    bundle = Path(sys.argv[1]).resolve()
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True)
+        try:
+            result = run_checks(browser, bundle)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+        finally:
+            browser.close()

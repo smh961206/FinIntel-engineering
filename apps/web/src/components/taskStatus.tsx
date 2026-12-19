@@ -1,4 +1,5 @@
 import type { Task } from "../api/tasks";
+import { controlLabels } from "../pages/taskPresentation";
 import { StatusBadge } from "./ui/badge";
 
 export const taskStateLabels: Record<Task["state"], string> = {
@@ -22,7 +23,13 @@ export const terminalTaskStates: readonly Task["state"][] = [
   "CANCELLED",
 ];
 
-export function TaskStatusBadge({ state }: { state: Task["state"] }) {
+export function TaskStatusBadge({
+  state,
+  control = "none",
+}: {
+  state: Task["state"];
+  control?: Task["control"];
+}) {
   const tone =
     state === "SUCCESS"
       ? "success"
@@ -31,5 +38,9 @@ export function TaskStatusBadge({ state }: { state: Task["state"] }) {
         : state === "RUNNING"
           ? "accent"
           : "neutral";
-  return <StatusBadge tone={tone}>{taskStateLabels[state]}</StatusBadge>;
+  const showControl = control !== "none" && !terminalTaskStates.includes(state);
+  const label = showControl
+    ? `${taskStateLabels[state]} · ${controlLabels[control]}`
+    : taskStateLabels[state];
+  return <StatusBadge tone={tone}>{label}</StatusBadge>;
 }

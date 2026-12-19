@@ -9,9 +9,20 @@ function required<T>(data: T | undefined): T {
   return data;
 }
 
-export async function listCreators(cursor: string | null, signal: AbortSignal) {
+export async function listCreators(
+  cursor: string | null,
+  signal: AbortSignal,
+  q?: string,
+  limit?: number,
+) {
   const { data } = await api.GET("/creators", {
-    params: { query: cursor ? { cursor } : {} },
+    params: {
+      query: {
+        ...(cursor ? { cursor } : {}),
+        ...(q ? { q } : {}),
+        ...(limit === undefined ? {} : { limit }),
+      },
+    },
     signal,
   });
   return required(data);

@@ -4,24 +4,25 @@ import type { Task } from "../api/tasks";
 import { PlatformLogo } from "../components/PlatformLogo";
 import { TaskStatusBadge, terminalTaskStates } from "../components/taskStatus";
 import { cn, formatBeijingTime } from "../lib/utils";
-import { controlLabels, taskPlatform, taskTitle } from "./taskPresentation";
+import { taskAttemptLabel, taskPlatform, taskProgressLabel, taskTitle } from "./taskPresentation";
 
-const columns = "@[880px]:grid-cols-[minmax(12rem,1fr)_5rem_5rem_9rem_6rem_1rem]";
+const desktopColumns =
+  "@[920px]:grid-cols-[minmax(15rem,1.65fr)_7rem_minmax(9.75rem,auto)_6rem_1rem]";
 
 export function TaskColumns() {
   return (
     <div
       aria-hidden
       className={cn(
-        "hidden gap-3 border-t border-border bg-surface-muted/60 px-5 py-3 text-xs font-medium text-secondary @[880px]:grid",
-        columns,
+        "hidden gap-3 border-t border-border bg-surface-muted/45 px-5 py-2.5 text-xs font-medium text-secondary @[920px]:grid",
+        desktopColumns,
       )}
     >
-      <span>任务类型 / ID</span>
-      <span>任务进度</span>
-      <span>尝试次数</span>
-      <span>更新时间</span>
-      <span>任务状态</span>
+      <span>任务</span>
+      <span>执行情况</span>
+      <span>最近更新</span>
+      <span>状态</span>
+      <span />
     </div>
   );
 }
@@ -55,48 +56,50 @@ export function TaskIcon({ kind, large = false }: { kind: Task["kind"]; large?: 
 
 export function TaskRow({ task }: { task: Task }) {
   const control = terminalTaskStates.includes(task.state) ? "none" : task.control;
-  const progress = task.progress === null ? null : Math.round(task.progress * 100);
+  const title = taskTitle(task.kind);
   return (
     <Link
       to={"/tasks/" + task.id}
       className={cn(
-        "group grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-2 p-4 text-sm transition-colors hover:bg-surface-muted/70 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-5",
-        columns,
+        "group grid grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 p-4 text-sm transition-colors hover:bg-surface-muted/65 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent sm:px-5 @[920px]:gap-x-3 @[920px]:py-3.5",
+        desktopColumns,
       )}
     >
-      <span className="flex min-w-0 items-center gap-3">
+      <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-3">
         <TaskIcon kind={task.kind} />
         <span className="grid min-w-0 gap-1">
           <span className="truncate font-semibold group-hover:text-accent" title={task.kind}>
-            {taskTitle(task.kind)}
+            {title}
           </span>
-          <span title={task.id} className="truncate font-mono text-xs text-muted">
-            #{task.id.slice(0, 8)}
+          <span className="flex min-w-0 items-center gap-1.5 truncate font-mono text-[11px] text-muted">
+            {title !== task.kind && (
+              <>
+                <span className="truncate" title={task.kind}>
+                  {task.kind}
+                </span>
+                <span aria-hidden>·</span>
+              </>
+            )}
+            <span title={task.id}>#{task.id.slice(0, 8)}</span>
           </span>
         </span>
       </span>
-      <span className="col-span-full text-xs tabular-nums text-secondary @[880px]:col-auto @max-[880px]:pl-12">
-        <span className="sr-only">任务进度</span>
-        {progress === null ? (task.state === "RUNNING" ? "进度未知" : "暂无进度") : `${progress}%`}
+      <span className="col-span-3 col-start-1 row-start-2 flex flex-wrap items-baseline gap-x-2 pl-12 tabular-nums @[920px]:col-span-1 @[920px]:col-start-2 @[920px]:row-start-1 @[920px]:grid @[920px]:gap-1 @[920px]:pl-0">
+        <span className="font-medium text-ink">{taskProgressLabel(task)}</span>
+        <span className="text-xs text-muted">{taskAttemptLabel(task.attempt_no)}</span>
       </span>
-      <span className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-secondary @[880px]:contents @max-[880px]:pl-12">
-        <span className="@[880px]:pl-3">
-          <span className="@[880px]:sr-only">尝试 </span>
-          <span className="tabular-nums">{task.attempt_no}</span> 次
-        </span>
-        <time className="text-muted" dateTime={task.updated_at}>
+      <span className="col-span-3 col-start-1 row-start-3 pl-12 text-xs tabular-nums text-secondary @[920px]:col-span-1 @[920px]:col-start-3 @[920px]:row-start-1 @[920px]:pl-0">
+        <span className="mr-2 text-muted @[920px]:sr-only">最近更新</span>
+        <time dateTime={task.updated_at} title="最近更新">
           {formatBeijingTime(task.updated_at)}
         </time>
       </span>
-      <span className="col-start-2 row-start-1 flex flex-col items-end gap-1 @[880px]:col-auto @[880px]:row-auto @[880px]:items-start">
-        <TaskStatusBadge state={task.state} />
-        {control !== "none" && (
-          <span className="text-xs text-warning">{controlLabels[control]}</span>
-        )}
+      <span className="col-start-2 row-start-1 flex flex-col items-end gap-1 @[920px]:col-start-4 @[920px]:items-start">
+        <TaskStatusBadge state={task.state} control={control} />
       </span>
       <ChevronRight
         aria-hidden
-        className="col-start-3 row-start-1 size-4 text-muted group-hover:text-accent @[880px]:col-auto @[880px]:row-auto"
+        className="col-start-3 row-start-1 size-4 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent @[920px]:col-start-5"
       />
     </Link>
   );

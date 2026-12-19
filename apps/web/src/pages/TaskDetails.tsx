@@ -1,6 +1,13 @@
 import { ReadFailure } from "../components/ReadFailure";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ChevronDown, CircleAlert, History, SlidersHorizontal } from "lucide-react";
+import {
+  ChevronDown,
+  CircleAlert,
+  ExternalLink,
+  History,
+  PackageCheck,
+  SlidersHorizontal,
+} from "lucide-react";
 import { useState } from "react";
 import { queryKeys } from "../api/queryKeys";
 import { listAttempts, type Attempt, type Task } from "../api/tasks";
@@ -9,7 +16,9 @@ import { CopyValue, ManualCopy } from "../components/CopyValue";
 import { RefreshLine } from "../components/ui/skeleton";
 import { Badge, StatusBadge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { terminalTaskStates } from "../components/taskStatus";
 import { cn, formatBeijingTime } from "../lib/utils";
+import { safeResultUrl, taskProgressLabel, taskStateDescription } from "./taskPresentation";
 
 export function TaskIdentifier({ id }: { id: string }) {
   const [manual, setManual] = useState<string | null>(null);
@@ -21,6 +30,25 @@ export function TaskIdentifier({ id }: { id: string }) {
       <CopyValue
         label="任务 ID"
         value={id}
+        compact
+        className="size-6 rounded-md [&_svg]:size-3.5"
+        onBlocked={setManual}
+      />
+      <ManualCopy text={manual} close={() => setManual(null)} />
+    </div>
+  );
+}
+
+function CopyableReference({ label, value }: { label: string; value: string }) {
+  const [manual, setManual] = useState<string | null>(null);
+  return (
+    <div className="flex min-w-0 items-center gap-1 rounded-[6px] border border-border bg-surface-muted/45 px-2 py-1.5">
+      <code className="min-w-0 flex-1 break-all font-mono text-xs leading-5 text-ink select-all">
+        {value}
+      </code>
+      <CopyValue
+        label={label}
+        value={value}
         compact
         className="size-6 rounded-md [&_svg]:size-3.5"
         onBlocked={setManual}
@@ -49,67 +77,87 @@ export function TaskSummary({ task }: { task: Task }) {
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
   const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
   return (
-    <section className="surface-panel min-w-0 p-4 @lg:p-5" aria-label="执行概况">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-medium text-secondary">执行进度</h2>
-        <div
-          className={cn(
-            "shrink-0 text-right font-semibold tabular-nums",
-            percent === null ? "text-sm text-secondary" : "text-xl",
-          )}
-        >
-          {percent === null
-            ? task.state === "RUNNING"
-              ? "进度未知"
-              : "暂无数据"
-            : String(percent) + "%"}
-        </div>
-      </div>
-      {percent === null && task.state === "RUNNING" && (
-        <div role="progressbar" aria-label="执行进度" className="fi-track mt-4 h-1.5" />
-      )}
-      {percent !== null && (
-        <div
-          role="progressbar"
-          aria-label="执行进度"
-          aria-valuenow={percent}
-          className="mt-4 h-1.5 overflow-hidden rounded-full bg-surface-muted"
-        >
-          <div
-            className={cn(
-              "h-full rounded-full transition-[width]",
-              task.state === "SUCCESS" ? "bg-success" : failed ? "bg-danger" : "bg-accent",
-            )}
-            style={{ width: String(percent) + "%" }}
-          />
-        </div>
-      )}
-      <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-xs text-secondary">
-        <div className="flex gap-2">
-          <dt>尝试次数</dt>
-          <dd className="font-medium text-ink">{task.attempt_no} 次</dd>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <dt>最近更新</dt>
-          <dd className="tabular-nums text-ink">{formatBeijingTime(task.updated_at)}</dd>
-        </div>
-      </dl>
-      {(task.reason || task.missing_inputs.length > 0) && (
-        <div
-          className={cn(
-            "mt-4 flex items-start gap-2 rounded-lg p-3 text-sm",
-            failed || task.missing_inputs.length
-              ? "bg-warning/10 text-warning"
-              : "bg-surface-muted text-secondary",
-          )}
-        >
-          <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <div className="min-w-0 space-y-1 break-all">
-            {task.reason && <p>状态说明：{reasonLabels.get(task.reason) ?? task.reason}</p>}
-            {task.missing_inputs.length > 0 && <p>缺失输入：{task.missing_inputs.join("、")}</p>}
+    <section className="surface-panel min-w-0 overflow-hidden" aria-label="执行概况">
+      <div className="grid @3xl:grid-cols-[minmax(0,1.55fr)_minmax(20rem,1fr)]">
+        <div className="min-w-0 p-4 @lg:p-5">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-ink">执行概况</h2>
+              <p className="mt-1 max-w-2xl text-sm leading-6 text-secondary">
+                {taskStateDescription(task)}
+              </p>
+            </div>
+            <div className="shrink-0 text-right tabular-nums">
+              <div
+                className={cn(
+                  "font-semibold",
+                  percent === null ? "text-lg text-secondary" : "text-3xl leading-none text-ink",
+                )}
+              >
+                {taskProgressLabel(task)}
+              </div>
+              {percent !== null && <div className="mt-1 text-[11px] text-muted">完成度</div>}
+            </div>
           </div>
+          {percent === null && task.state === "RUNNING" && (
+            <div role="progressbar" aria-label="执行进度" className="fi-track mt-4 h-1.5" />
+          )}
+          {percent !== null && (
+            <div
+              role="progressbar"
+              aria-label="执行进度"
+              aria-valuenow={percent}
+              className="mt-4 h-1.5 overflow-hidden rounded-full bg-surface-muted"
+            >
+              <div
+                className={cn(
+                  "h-full rounded-full transition-[width]",
+                  task.state === "SUCCESS" ? "bg-success" : failed ? "bg-danger" : "bg-accent",
+                )}
+                style={{ width: String(percent) + "%" }}
+              />
+            </div>
+          )}
+          {(task.reason || task.missing_inputs.length > 0) && (
+            <div
+              className={cn(
+                "mt-4 flex items-start gap-2 rounded-[6px] border px-3 py-2.5 text-sm",
+                failed || task.missing_inputs.length
+                  ? "border-warning/20 bg-warning/10 text-warning"
+                  : "border-border bg-surface-muted/60 text-secondary",
+              )}
+            >
+              <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+              <div className="min-w-0 space-y-1 break-all">
+                {task.reason && <p>状态说明：{reasonLabels.get(task.reason) ?? task.reason}</p>}
+                {task.missing_inputs.length > 0 && (
+                  <p>缺失输入：{task.missing_inputs.join("、")}</p>
+                )}
+              </div>
+            </div>
+          )}
         </div>
-      )}
+        <dl className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-x-4 gap-y-3 border-t border-border bg-surface-muted/45 p-4 text-sm @lg:p-5 @3xl:border-t-0 @3xl:border-l">
+          <div className="min-w-0">
+            <dt className="text-xs text-secondary">尝试次数</dt>
+            <dd className="mt-1 font-medium text-ink tabular-nums">
+              {task.attempt_no === 0 ? "尚未开始" : `${task.attempt_no} 次`}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-xs text-secondary">最近更新</dt>
+            <dd className="mt-1 font-medium text-ink tabular-nums">
+              <time dateTime={task.updated_at}>{formatBeijingTime(task.updated_at)}</time>
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-xs text-secondary">可调度时间</dt>
+            <dd className="mt-1 font-medium text-ink tabular-nums">
+              <time dateTime={task.available_at}>{formatBeijingTime(task.available_at)}</time>
+            </dd>
+          </div>
+        </dl>
+      </div>
     </section>
   );
 }
@@ -170,14 +218,18 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
           className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180"
         />
       </summary>
-      <dl className="mx-4 mb-4 space-y-2 rounded-md bg-surface-muted p-3 text-xs text-secondary @lg:mx-5">
-        <div>
+      <dl className="mx-4 mb-4 grid gap-3 rounded-[6px] bg-surface-muted/60 p-3 text-xs text-secondary @lg:mx-5 @sm:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0">
           <dt>执行 ID</dt>
-          <dd className="mt-1 select-all break-all font-mono">{attempt.id}</dd>
+          <dd className="mt-1.5">
+            <CopyableReference label="执行 ID" value={attempt.id} />
+          </dd>
         </div>
-        <div className="flex gap-3">
+        <div className="min-w-0">
           <dt>状态码</dt>
-          <dd className="break-all font-mono">{attempt.state}</dd>
+          <dd className="mt-1.5 break-all rounded-[6px] border border-border bg-surface px-2 py-1.5 font-mono leading-5 text-ink">
+            {attempt.state}
+          </dd>
         </div>
       </dl>
     </details>
@@ -254,32 +306,86 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
   );
 }
 
+export function TaskOutputs({ task }: { task: Task }) {
+  const terminal = terminalTaskStates.includes(task.state);
+  const resultUrl = safeResultUrl(task.result_resource_url);
+  return (
+    <section className="surface-panel min-w-0 p-4 @lg:p-5" aria-label="产出与关联">
+      <h2 className="flex items-center gap-2 font-semibold">
+        <PackageCheck className="size-4 text-accent" aria-hidden />
+        产出与关联
+      </h2>
+      <dl className="mt-4 space-y-4 text-sm">
+        <div className="min-w-0">
+          <dt className="text-xs text-secondary">关联内容</dt>
+          <dd className="mt-1.5">
+            {task.content_id ? (
+              <CopyableReference label="关联内容 ID" value={task.content_id} />
+            ) : (
+              <span className="text-muted">未关联内容</span>
+            )}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-secondary">结果版本</dt>
+          <dd className="mt-1.5">
+            {task.result_version_ids.length > 0 ? (
+              <ul className="space-y-2">
+                {task.result_version_ids.map((id, index) => (
+                  <li key={id} className="min-w-0">
+                    <span className="mb-1 block text-[11px] text-muted">版本 {index + 1}</span>
+                    <CopyableReference label={`结果版本 ${index + 1} ID`} value={id} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="rounded-[6px] border border-dashed border-border bg-surface-muted/35 px-3 py-3">
+                <p className="text-xs font-medium text-secondary">暂无结果版本</p>
+                <p className="mt-1 text-xs leading-5 text-muted">
+                  {terminal
+                    ? "该任务没有单独登记结果版本。"
+                    : "任务产出结果后，版本标识会显示在这里。"}
+                </p>
+              </div>
+            )}
+          </dd>
+        </div>
+        {resultUrl && (
+          <div className="min-w-0">
+            <dt className="text-xs text-secondary">结果入口</dt>
+            <dd className="mt-1.5">
+              <a
+                href={resultUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline"
+              >
+                打开结果资源
+                <ExternalLink aria-hidden className="size-3.5" />
+              </a>
+            </dd>
+          </div>
+        )}
+      </dl>
+    </section>
+  );
+}
+
 export function TaskInfo({ task }: { task: Task }) {
   return (
-    <section className="surface-panel min-w-0 p-4 @lg:p-5">
+    <section className="surface-panel min-w-0 p-4 @lg:p-5" aria-label="任务信息">
       <h2 className="flex items-center gap-2 font-semibold">
         <SlidersHorizontal className="size-4 text-accent" aria-hidden />
         任务信息
       </h2>
-      <dl className="mt-4 space-y-3 text-sm">
+      <dl className="mt-4 space-y-2.5 text-sm">
         {[
-          ["可用时间", formatBeijingTime(task.available_at)],
-          ["任务版本", String(task.revision)],
+          ["任务版本", `第 ${task.revision} 版`],
           ["允许取消", task.cancel_allowed ? "是" : "否"],
-          ["关联内容", task.content_id ?? "无"],
-          ["结果版本", task.result_version_ids.join("、") || "暂无"],
         ].map(([label, value]) => (
           <div key={label} className="flex flex-wrap justify-between gap-x-2 gap-y-1">
             <dt className="text-secondary">{label}</dt>
-            <dd
-              className={cn(
-                "min-w-0 break-all font-medium tabular-nums",
-                (label === "结果版本" || label === "关联内容") &&
-                  value &&
-                  value.length > 12 &&
-                  "font-mono text-xs select-all",
-              )}
-            >
+            <dd className="min-w-0 break-all text-right font-medium text-ink tabular-nums">
               {value}
             </dd>
           </div>

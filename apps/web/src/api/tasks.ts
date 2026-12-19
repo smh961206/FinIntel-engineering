@@ -12,13 +12,14 @@ export type FakeAITaskWrite = ApiSchemas["FakeAITaskWrite"];
 
 export interface TaskListQuery {
   state?: Task["state"];
+  q?: string;
   cursor?: string;
   limit?: number;
   signal?: AbortSignal;
 }
 
 export async function listTasks(query: TaskListQuery = {}): Promise<TaskPage> {
-  const params: { limit: number; state?: Task["state"]; cursor?: string } = {
+  const params: { limit: number; state?: Task["state"]; q?: string; cursor?: string } = {
     limit: query.limit ?? 25,
   };
   if (query.state !== undefined) {
@@ -26,6 +27,9 @@ export async function listTasks(query: TaskListQuery = {}): Promise<TaskPage> {
   }
   if (query.cursor !== undefined) {
     params.cursor = query.cursor;
+  }
+  if (query.q) {
+    params.q = query.q;
   }
   const { data } = await api.GET("/tasks", {
     params: { query: params },

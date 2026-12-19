@@ -111,6 +111,20 @@ export const navigationItems: NavigationItem[] = [
 
 export const navigationGroups = ["工作台", "财经研究", "管理中心"] as const;
 
+const plannedNavigationPaths = new Set([
+  "/intelligence",
+  "/contents",
+  "/research",
+  "/knowledge",
+  "/views",
+  "/reports",
+  "/prompts",
+]);
+
+export function navigationAvailable(path: string): boolean {
+  return !plannedNavigationPaths.has(path);
+}
+
 export function navigationItemForPath(pathname: string): NavigationItem {
   const direct = navigationItems.find((item) => item.path === pathname);
   if (direct !== undefined) {

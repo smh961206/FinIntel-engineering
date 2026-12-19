@@ -24,28 +24,41 @@ const reasons: Record<NonNullable<Monitor["reason"]>, string> = {
   AUTH: "请检查平台授权",
   BINDING: "请核验直播间",
   LIMITED: "平台限频",
-  VERIFY: "验证未完成，请检查授权后重新开启监控",
-  ERROR: "检测失败，稍后重试",
-  PAUSED: "检测已暂停，请检查连接后重新开启监控",
+  VERIFY: "等待授权验证",
+  ERROR: "检测失败",
+  PAUSED: "检测已暂停",
+};
+const badgeReasons: Record<NonNullable<Monitor["reason"]>, string> = {
+  PENDING: "待检测",
+  STALE: "结果过期",
+  AUTH: "待授权",
+  BINDING: "待核验",
+  LIMITED: "平台限频",
+  VERIFY: "待验证",
+  ERROR: "检测失败",
+  PAUSED: "检测暂停",
 };
 const labels = { LIVE: "直播中", OFFLINE: "未开播", UNKNOWN: "状态未知" };
 
 function MonitorStatus({ monitor: m }: { monitor: Monitor }) {
+  const detail = m.reason ? reasons[m.reason] : null;
+  const badgeText = m.reason ? badgeReasons[m.reason] : labels[m.state];
   const badge = (
     <StatusBadge
+      data-testid={`monitor-status-${m.account_id}`}
       tone={m.state === "LIVE" ? "success" : m.state === "UNKNOWN" ? "warning" : "neutral"}
     >
-      {labels[m.state]}
+      {badgeText}
     </StatusBadge>
   );
-  if (!m.reason) return badge;
+  if (!m.reason || !detail) return badge;
   const retry = m.next_poll_at && ["LIMITED", "ERROR"].includes(m.reason);
   return (
     <LiveHint
       className="rounded-full hover:bg-warning/10"
       description={
         <>
-          {reasons[m.reason]}
+          {detail}
           {retry && m.next_poll_at && " · " + formatBeijingTime(m.next_poll_at) + " 后重试"}
         </>
       }

@@ -60,6 +60,21 @@ export function showsRecordedDuration(s: Session) {
   );
 }
 
+export type SessionStateFilter =
+  "all" | "ACTIVE" | "CLOSED" | "INTERRUPTED" | "recorded" | "recording_error";
+
+export function matchesSessionStateFilter(s: Session, state: SessionStateFilter): boolean {
+  if (state === "all") return true;
+  if (state === "ACTIVE") {
+    return ["ACTIVE", "SUSPECT_END", "FINALIZING"].includes(s.session_state);
+  }
+  if (state === "recorded") return s.recorded_ms > 0;
+  if (state === "recording_error") {
+    return ["FAILED", "INTERRUPTED", "PERMISSION_REVIEW"].includes(s.recording_state);
+  }
+  return s.session_state === state;
+}
+
 export function sessionTimes(s: Session) {
   const time = s.started_at ?? s.detected_at;
   const start = formatBeijingTime(time);
@@ -110,7 +125,15 @@ export function matchesLiveSession(
     ...relatedNames,
     platform[s.platform],
     s.platform,
+    s.platform_state,
+    s.session_state,
+    s.recording_state,
+    s.ai_state,
+    s.recording_stop_reason,
     `#${s.id}`,
+    s.started_at,
+    s.ended_at,
+    s.detected_at,
     start,
     end,
     range,

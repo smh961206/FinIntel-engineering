@@ -99,6 +99,58 @@ it.each([
   expect(screen.queryByRole("button", { name: /处逐字稿缺口|处时间轴缺口/ })).toBeNull();
   expect(screen.getByRole("searchbox")).toBeVisible();
 });
+
+it("直播详情左右分栏支持键盘、拖动调整并记住用户设置", () => {
+  const view = render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
+  let separator = screen.getByRole("separator", { name: "调整逐字稿与播放器宽度" });
+  expect(separator).toHaveAttribute("aria-valuenow", "42");
+  expect(within(separator).queryByTestId("split-divider-line")).toBeNull();
+  const handle = within(separator).getByTestId("split-divider-handle");
+  expect(handle).toHaveClass(
+    "h-8",
+    "w-4",
+    "shrink-0",
+    "absolute",
+    "top-1/2",
+    "left-0",
+    "-translate-x-1/2",
+    "-translate-y-1/2",
+    "rounded-full",
+    "border",
+    "bg-surface",
+  );
+  const bars = within(handle).getAllByTestId("split-divider-bar");
+  expect(bars).toHaveLength(2);
+  for (const bar of bars) {
+    expect(bar).toHaveClass("h-3", "w-0.5", "rounded-full", "bg-secondary/80");
+  }
+  expect(separator.querySelectorAll("svg")).toHaveLength(0);
+  const layout = separator.parentElement;
+  const reading = document.querySelector<HTMLElement>("[data-reading-panel]");
+  if (!layout || !reading) throw new Error("缺少直播详情分栏");
+  Object.defineProperty(layout, "clientWidth", { configurable: true, value: 1000 });
+  Object.defineProperty(reading, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({ width: 420, left: 0, right: 420, top: 0, bottom: 500, height: 500 }),
+  });
+
+  fireEvent.keyDown(separator, { key: "ArrowRight" });
+  expect(separator).toHaveAttribute("aria-valuenow", "44");
+  expect(window.localStorage.getItem("finintel.live.split")).toBe("44");
+
+  fireEvent.pointerDown(separator, { button: 0, pointerId: 1, clientX: 500 });
+  fireEvent.pointerMove(separator, { pointerId: 1, clientX: 620 });
+  fireEvent.pointerUp(separator, { pointerId: 1, clientX: 620 });
+  expect(separator).toHaveAttribute("aria-valuenow", "54");
+  expect(window.localStorage.getItem("finintel.live.split")).toBe("54");
+
+  view.unmount();
+  render(<LiveWorkbench session={session} segments={[first]} timeline={timeline} />);
+  separator = screen.getByRole("separator", { name: "调整逐字稿与播放器宽度" });
+  expect(separator).toHaveAttribute("aria-valuenow", "54");
+  fireEvent.keyDown(separator, { key: "Home" });
+  expect(separator).toHaveAttribute("aria-valuenow", "42");
+});
 it("向上回看暂停跟随，重复事件和修订不重复计数，滚到底恢复跟随", () => {
   const view = (segments: ApiSchemas["TranscriptSegment"][]) => (
     <LiveWorkbench session={session} segments={segments} timeline={timeline} />

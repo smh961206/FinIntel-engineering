@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from sqlalchemy import and_, select
+from sqlalchemy import ColumnElement, and_, exists, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -45,10 +45,47 @@ from finintel.collection.live_control import release_monitor, request_stop
 from finintel.db.models import ApiIdempotency, AuditLog, Creator, PlatformAccount
 from finintel.db.session import Database
 from finintel.runtime.api import Dependency
+from finintel.search import contains, label_selected, search_terms
 
 Limit = Annotated[int, Query(ge=1, le=100)]
 Match = Annotated[str | None, Header(alias="If-Match")]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+
+
+def creator_search_filter(q: str | None) -> ColumnElement[bool] | None:
+    """搜索档案名、编号以及当前有效账号的公开标识。"""
+    terms = search_terms(q)
+    if not terms:
+        return None
+    clauses: list[ColumnElement[bool]] = []
+    for term in terms:
+        account_clauses: list[ColumnElement[bool]] = [
+            contains(PlatformAccount.external_uid, term),
+            contains(PlatformAccount.platform_user_id, term),
+            contains(PlatformAccount.profile["nickname"].astext, term),
+            contains(PlatformAccount.profile["unique_id"].astext, term),
+            contains(PlatformAccount.platform, term),
+        ]
+        for platform, label in (("bilibili", "B站"), ("douyin", "抖音")):
+            if label_selected(term, platform, label):
+                account_clauses.append(PlatformAccount.platform == platform)
+        binding = exists(
+            select(PlatformAccount.id)
+            .where(
+                PlatformAccount.creator_id == Creator.id,
+                PlatformAccount.archived_at.is_(None),
+                or_(*account_clauses),
+            )
+            .correlate(Creator)
+        )
+        clauses.append(
+            or_(
+                contains(Creator.id, term),
+                contains(Creator.name, term),
+                binding,
+            )
+        )
+    return and_(*clauses)
 
 
 async def detail(db: AsyncSession, creator_id: UUID, *, history: bool = False) -> CreatorView:
@@ -237,10 +274,16 @@ def build_creator_router(
         )
 
     @router.get("/creators")
-    async def list_creators(limit: Limit = 50, cursor: UUID | None = None) -> CreatorPage:
+    async def list_creators(
+        limit: Limit = 50,
+        cursor: UUID | None = None,
+        q: Annotated[str | None, Query(max_length=200)] = None,
+    ) -> CreatorPage:
         query = creator_query().order_by(Creator.id).limit(limit + 1)
         if cursor:
             query = query.where(Creator.id > cursor)
+        if search := creator_search_filter(q):
+            query = query.where(search)
         # 先按博主分页，再连接本页账号，避免双平台账号拆页或逐行读取。
         page = query.subquery()
         joined = (

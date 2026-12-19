@@ -3754,6 +3754,8 @@ export interface operations {
             query?: {
                 limit?: number;
                 cursor?: string;
+                /** @description 按博主名称、编号或当前有效平台账号标识搜索全部博主。 */
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -4539,6 +4541,8 @@ export interface operations {
                 creator_id?: string;
                 from?: string;
                 to?: string;
+                /** @description 按直播标题、平台昵称、博主名、平台、编号、时间或状态搜索全部场次。 */
+                q?: string;
                 limit?: number;
                 cursor?: string;
             };
@@ -6114,6 +6118,8 @@ export interface operations {
         parameters: {
             query?: {
                 state?: "PENDING" | "QUEUED" | "RUNNING" | "WAITING_DEPENDENCY" | "WAITING_BUDGET" | "WAITING_AUTH" | "RETRY_WAITING" | "PARTIAL_SUCCESS" | "FAILED" | "CANCELLED" | "SUCCESS";
+                /** @description 按任务编号、类型、平台、状态或显示文案搜索全部任务。 */
+                q?: string;
                 limit?: number;
                 cursor?: string;
             };

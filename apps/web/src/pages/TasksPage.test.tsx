@@ -15,6 +15,7 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
     state: "RUNNING",
     control: "paused",
     progress: 0.35,
+    attempt_no: 1,
   };
   const dy = {
     ...taskFixture,
@@ -40,15 +41,15 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   const list = within(await screen.findByTestId("tasks-page"));
   const first = await list.findByRole("link", { name: /bilibili.live/ });
   expect(list.queryByRole("button", { name: /刷新/ })).not.toBeInTheDocument();
-  expect(list.getByText("更新时间", { exact: true })).toBeInTheDocument();
+  expect(list.getAllByText("最近更新").length).toBeGreaterThan(0);
   expect(list.queryByText(/控制状态|北京/)).toBeNull();
   expect(first).toHaveTextContent("35%");
+  expect(first).toHaveTextContent("1 次尝试");
   expect(within(first).getByText(`#${bili.id.slice(0, 8)}`)).toHaveAttribute("title", bili.id);
   expect(first).not.toHaveTextContent(bili.id);
   expect(first).toHaveTextContent("2026/12/14 08:00:00");
-  expect(within(first).getByText("运行中").parentElement).toContainElement(
-    within(first).getByText("已暂停"),
-  );
+  expect(within(first).getByText("运行中 · 已暂停")).toBeVisible();
+  expect(within(first).queryByText("已暂停")).toBeNull();
   expect(first.querySelector("svg rect[fill='#FB7299']")).toBeInTheDocument();
   expect(first.querySelector("svg rect[fill='#FB7299']")?.parentElement?.parentElement).toHaveClass(
     "size-9",
@@ -59,7 +60,7 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   expect(first).toBeVisible();
   await user.click(list.getByLabelText("清空搜索"));
   await user.type(list.getByLabelText("搜索任务"), "抖音");
-  expect(list.getByText("已加载的任务中没有匹配结果")).toBeVisible();
+  expect(list.getByText("没有匹配的任务")).toBeVisible();
   await user.click(list.getByRole("button", { name: "加载更多" }));
   const second = await list.findByRole("link", { name: /douyin.live/ });
   expect(second).toHaveAttribute("href", "/tasks/" + dy.id);
@@ -68,7 +69,7 @@ it("按平台搜索已加载任务，翻页保留搜索，整行可进入详情"
   expect(second).not.toHaveTextContent("取消中");
   await user.click(list.getByLabelText("清空搜索"));
   expect(list.getAllByRole("link")).toHaveLength(2);
-  await user.click(list.getByRole("button", { name: "失败" }));
+  await user.selectOptions(list.getByLabelText("状态筛选"), "FAILED");
   expect(await list.findByText("当前筛选下没有任务")).toBeVisible();
   expect(list.getByLabelText("状态筛选")).toHaveValue("FAILED");
   await user.click(list.getByRole("button", { name: "清除筛选" }));
@@ -144,6 +145,103 @@ function renderDetail() {
   render(<App />);
 }
 
+it("任务详情把控制状态并入同一个状态标签", async () => {
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json({
+        ...taskFixture,
+        state: "RUNNING",
+        control: "paused",
+        progress: 0.42,
+      }),
+    ),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderDetail();
+  const heading = await screen.findByRole("heading", { name: "运行时模拟任务", level: 1 });
+  const header = heading.closest("header");
+  if (!header) throw new Error("任务名称应位于详情页头");
+  expect(within(header).getByText("运行中 · 已暂停")).toBeVisible();
+  expect(within(header).queryByText("已暂停")).toBeNull();
+});
+
+it("模拟任务表单可配置运行参数并提交运行时任务", async () => {
+  const user = userEvent.setup();
+  let payload: { work_ms: number; steps: number; mode: string } | null = null;
+  let csrfToken: string | null = null;
+  server.use(
+    http.post("*/api/v1/fake/tasks", async ({ request }) => {
+      payload = (await request.json()) as { work_ms: number; steps: number; mode: string };
+      csrfToken = request.headers.get("x-csrf-token");
+      return HttpResponse.json(
+        {
+          task_id: taskFixture.id,
+          state: "PENDING",
+          status_url: `/api/v1/tasks/${taskFixture.id}`,
+        },
+        { status: 202 },
+      );
+    }),
+    http.get(endpoint, () => HttpResponse.json(taskFixture)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  await user.click(await list.findByRole("button", { name: "新建模拟任务" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "新建模拟任务" }));
+  expect(dialog.getByRole("radio", { name: /运行时模拟任务/ })).toBeChecked();
+  await user.selectOptions(dialog.getByLabelText("运行结果"), "terminal_failure");
+  const workMs = dialog.getByLabelText("预计耗时（毫秒）");
+  await user.clear(workMs);
+  await user.type(workMs, "3200");
+  const steps = dialog.getByLabelText("进度步数");
+  await user.clear(steps);
+  await user.type(steps, "8");
+  await user.click(dialog.getByRole("button", { name: "开始运行" }));
+  await waitFor(() =>
+    expect(payload).toEqual({ work_ms: 3200, steps: 8, mode: "terminal_failure" }),
+  );
+  expect(csrfToken).toBe("test-csrf-token");
+  await waitFor(() => expect(window.location.pathname).toBe("/tasks/" + taskFixture.id));
+});
+
+it("模拟任务表单切换到 AI 场景后提交问题与费用场景", async () => {
+  const user = userEvent.setup();
+  let payload: { question: string; scenario: string } | null = null;
+  server.use(
+    http.post("*/api/v1/fake/ai-tasks", async ({ request }) => {
+      payload = (await request.json()) as { question: string; scenario: string };
+      return HttpResponse.json(
+        {
+          task_id: taskFixture.id,
+          state: "PENDING",
+          status_url: `/api/v1/tasks/${taskFixture.id}`,
+        },
+        { status: 202 },
+      );
+    }),
+    http.get(endpoint, () => HttpResponse.json({ ...taskFixture, kind: "ai.fake" })),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  await user.click(await list.findByRole("button", { name: "新建模拟任务" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "新建模拟任务" }));
+  await user.click(dialog.getByRole("radio", { name: /AI 模拟任务/ }));
+  expect(dialog.getByLabelText("费用场景")).toHaveValue("success");
+  await user.selectOptions(dialog.getByLabelText("费用场景"), "unknown_cost");
+  const question = dialog.getByLabelText("问题内容");
+  await user.clear(question);
+  await user.type(question, "   测试未知费用如何进入对账。   ");
+  await user.click(dialog.getByRole("button", { name: "开始运行" }));
+  await waitFor(() =>
+    expect(payload).toEqual({ question: "测试未知费用如何进入对账。", scenario: "unknown_cost" }),
+  );
+  await waitFor(() => expect(window.location.pathname).toBe("/tasks/" + taskFixture.id));
+});
+
 it("执行记录加载失败可重试，分页展开后能查看执行 ID", async () => {
   const user = userEvent.setup();
   let failed = true;
@@ -195,8 +293,15 @@ it("执行记录加载失败可重试，分页展开后能查看执行 ID", asyn
   expect(summary.queryByText("AI 模拟任务")).toBeNull();
   expect(summary.getByText("42%")).toBeVisible();
   expect(summary.getByText("最近更新", { exact: true })).toBeVisible();
-  expect(summary.getByText("2026/12/14 08:00:00")).toBeVisible();
-  expect(screen.getByText("可用时间", { exact: true })).toBeVisible();
+  expect(summary.getAllByText("2026/12/14 08:00:00")).toHaveLength(2);
+  expect(summary.getByText("可调度时间", { exact: true })).toBeVisible();
+  const metrics = summary.getByText("最近更新", { exact: true }).closest("dl");
+  expect(metrics).toHaveClass("grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]");
+  expect(metrics).not.toHaveClass("@3xl:grid-cols-1");
+  const outputs = within(screen.getByRole("region", { name: "产出与关联" }));
+  expect(outputs.getByText("未关联内容")).toBeVisible();
+  expect(outputs.getByText("暂无结果版本")).toBeVisible();
+  expect(screen.getByText("第 0 版", { exact: true })).toBeVisible();
   expect(screen.queryByText(/北京/)).toBeNull();
   expect(screen.getByRole("tab", { name: "任务详情 · AI 模拟任务 · #00000000" })).toHaveTextContent(
     "任务详情 · AI 模拟任务",

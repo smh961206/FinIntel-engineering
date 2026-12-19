@@ -1,7 +1,7 @@
 import { RecordingNotice } from "./RecordingNotice";
 import { LiveHint } from "./LiveHint";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Clock3, Timer } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
 import { StatusBadge, type StatusTone } from "../../components/ui/badge";
@@ -64,9 +64,14 @@ export function SessionAvatar({ session: s, name, large }: IdentityProps & { lar
   );
 }
 
-function SessionIdentity({ session: s, name }: IdentityProps) {
+function SessionIdentity({
+  session: s,
+  name,
+  detail = false,
+}: IdentityProps & { detail?: boolean }) {
   return (
     <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
+      {detail && <span className="shrink-0 text-muted">账号</span>}
       <span className="truncate text-xs text-secondary" title={name}>
         {name ?? "直播场次"}
       </span>
@@ -103,28 +108,49 @@ export function SessionStatusBadge({
 function SessionTimes({ session: s, detail = false }: { session: Session; detail?: boolean }) {
   const { time, start, end, endLabel, startKind, interrupted, range } = sessionTimes(s);
   const rangeLabel = `${startKind} ${range}${end && interrupted ? " 停止跟踪" : ""}`;
+  if (detail) {
+    const endKind = interrupted ? "停止跟踪" : "结束";
+    return (
+      <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs tabular-nums text-secondary">
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <Clock3 aria-hidden className="size-3.5 shrink-0 text-muted" />
+          <span className="text-muted">{startKind}</span>
+          <time dateTime={time} title={`${startKind} ${start}`}>
+            {start}
+          </time>
+        </span>
+        {s.ended_at && end && (
+          <>
+            <span aria-hidden className="text-muted">
+              →
+            </span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <span className="text-muted">{endKind}</span>
+              <time dateTime={s.ended_at} title={`${endKind} ${end}`}>
+                {endLabel}
+              </time>
+            </span>
+          </>
+        )}
+      </span>
+    );
+  }
   return (
     <span
       className={cn(
         "min-w-0 items-center gap-y-0.5 text-xs tabular-nums text-secondary",
-        detail
-          ? "inline-flex flex-wrap"
-          : "flex flex-nowrap overflow-x-auto whitespace-nowrap [scrollbar-width:none]",
+        "flex flex-nowrap overflow-x-auto whitespace-nowrap [scrollbar-width:none]",
       )}
-      title={!detail ? rangeLabel : undefined}
+      title={rangeLabel}
     >
-      <time
-        dateTime={time}
-        title={`${startKind} ${start}`}
-        className={detail ? undefined : "shrink-0"}
-      >
+      <time dateTime={time} title={`${startKind} ${start}`} className="shrink-0">
         {start}
       </time>
       {s.ended_at && end && (
         <time
           dateTime={s.ended_at}
           title={`${interrupted ? "停止跟踪" : "结束"} ${end}`}
-          className={cn("whitespace-nowrap", !detail && "shrink-0")}
+          className="shrink-0 whitespace-nowrap"
         >
           <span className="mx-1"> - </span>
           {endLabel}
@@ -247,11 +273,12 @@ export function SessionInfo({
   if (detail) {
     return (
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-5 tabular-nums text-secondary @max-[21rem]:gap-x-1.5">
-        <SessionIdentity session={s} name={name} />
+        <SessionIdentity session={s} name={name} detail />
         <SessionTimes session={s} detail />
         {showDuration && (
-          <span className="whitespace-nowrap">
-            {recording !== "RECORDING" && "已录 "}
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <Timer aria-hidden className="size-3.5 shrink-0 text-muted" />
+            <span className="text-muted">已录时长</span>
             <span>{duration}</span>
           </span>
         )}

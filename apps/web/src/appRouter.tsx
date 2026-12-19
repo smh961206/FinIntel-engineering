@@ -1,11 +1,24 @@
-import { LivePage } from "./pages/LivePage";
-import { CreatorsPage } from "./pages/CreatorsPage";
+import { lazy } from "react";
 import { Navigate, Route, Routes, useParams } from "react-router-dom";
 
 import { AppShell } from "./components/AppShell";
-import { OverviewPage } from "./pages/OverviewPage";
 import { NotFoundPage, PlaceholderPage } from "./pages/PlaceholderPage";
-import { TasksPage } from "./pages/TasksPage";
+
+const OverviewPage = lazy(() =>
+  import("./pages/OverviewPage").then((module) => ({ default: module.OverviewPage })),
+);
+const LivePage = lazy(() =>
+  import("./pages/LivePage").then((module) => ({ default: module.LivePage })),
+);
+const CreatorsPage = lazy(() =>
+  import("./pages/CreatorsPage").then((module) => ({ default: module.CreatorsPage })),
+);
+const TasksPage = lazy(() =>
+  import("./pages/TasksPage").then((module) => ({ default: module.TasksPage })),
+);
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })),
+);
 
 function DetailPlaceholder({ module, description }: { module: string; description: string }) {
   const params = useParams();
@@ -152,15 +165,7 @@ export function AppRouter() {
           }
         />
         <Route path="settings" element={<Navigate to="/settings/appearance" replace />} />
-        <Route
-          path="settings/:section"
-          element={
-            <PlaceholderPage
-              module="系统设置"
-              description="授权、供应商、预算、存储、备份与安全配置尚未接入；主题和布局偏好可使用顶部与侧栏控件调整。"
-            />
-          }
-        />
+        <Route path="settings/:section" element={<SettingsPage />} />
         <Route
           path="notifications"
           element={

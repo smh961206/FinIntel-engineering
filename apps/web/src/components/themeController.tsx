@@ -11,6 +11,11 @@ function applyTheme(theme: "light" | "dark"): void {
 
 export function ThemeController() {
   const preference = useLayoutStore((state) => state.theme);
+  const density = useLayoutStore((state) => state.density);
+
+  useEffect(() => {
+    document.documentElement.dataset.density = density;
+  }, [density]);
 
   useEffect(() => {
     if (preference !== "system") {

@@ -87,6 +87,7 @@ def test_empty_list_missing_detail_and_invalid_cursor() -> None:
         {"from": "2026-12-17T12:00:00"},
         {"from": "2026-12-17T09:00:00+08:00", "to": "2026-12-17T01:00:00Z"},
         {"from": "2026-12-18T00:00:00Z", "to": "2026-12-17T00:00:00Z"},
+        {"q": "关键词" * 70},
     ],
 )
 def test_invalid_filters(params: dict[str, str]) -> None:

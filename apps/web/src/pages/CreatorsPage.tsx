@@ -23,6 +23,7 @@ import { queryKeys } from "../api/queryKeys";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { PlatformHeader } from "./CreatorPlatform";
+import { useTabState } from "../stores/tabState";
 import {
   Dialog,
   DialogClose,
@@ -551,8 +552,8 @@ function Profile({ id }: { id: string }) {
 
 export function CreatorsPage() {
   const { id } = useParams();
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("全部");
+  const [search, setSearch] = useTabState("creators.search", "");
+  const [filter, setFilter] = useTabState("creators.filter", "全部");
   return id ? (
     <Profile key={id} id={id} />
   ) : (

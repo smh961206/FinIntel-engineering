@@ -23,6 +23,7 @@ import { useSession } from "../session/SessionProvider";
 import { accountIdentifier, platform, root } from "./creatorConfig";
 import { Avatar, StateBadge, PlatformBadge, Failure } from "./creatorUi";
 import { ReadFailure } from "../components/ReadFailure";
+import { useDebouncedValue } from "../lib/useDebouncedValue";
 
 function CreateDialog() {
   const { csrfToken } = useSession();
@@ -250,11 +251,12 @@ export function CreatorDirectory({
   setSearch: (value: string) => void;
   setFilter: (value: string) => void;
 }) {
+  const serverQuery = useDebouncedValue(search.trim(), 220);
   const list = useInfiniteQuery({
-    queryKey: [...root, "list"],
+    queryKey: [...root, "list", serverQuery],
     refetchInterval: 30000,
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => listCreators(pageParam, signal),
+    queryFn: ({ pageParam, signal }) => listCreators(pageParam, signal, serverQuery || undefined),
     getNextPageParam: (page) => page.next_cursor,
   });
   const rows =
@@ -274,12 +276,16 @@ export function CreatorDirectory({
             ? !row.active
             : accounts?.length === 0)) &&
       (row.name.toLowerCase().includes(query) ||
+        row.id.toLowerCase().includes(query) ||
         accounts?.some(
           (a) =>
             a.platform_nickname?.toLowerCase().includes(query) ||
             a.external_id.toLowerCase().includes(query) ||
             a.platform_user_id?.includes(query) ||
-            a.douyin_handle?.toLowerCase().includes(query),
+            a.douyin_handle?.toLowerCase().includes(query) ||
+            (a.platform === "bilibili" ? "B站 bilibili" : "抖音 douyin")
+              .toLowerCase()
+              .includes(query),
         )),
   );
   return (
@@ -389,7 +395,7 @@ export function CreatorDirectory({
                 {!rows.length
                   ? "还没有博主档案"
                   : list.hasNextPage
-                    ? "已加载的档案中没有匹配结果"
+                    ? "没有匹配的博主"
                     : "没有匹配的博主"}
               </p>
               {!rows.length ? (
@@ -412,13 +418,13 @@ export function CreatorDirectory({
           ))}
         </div>
         {list.hasNextPage ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-4 text-xs text-muted">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs text-muted sm:px-5">
             {list.isFetchNextPageError ? (
               <span role="alert" className="text-danger">
                 更多档案加载失败
               </span>
             ) : (
-              <>搜索和筛选仅涵盖已加载的 {rows.length} 份档案</>
+              <>状态筛选涵盖已加载的 {rows.length} 份档案</>
             )}
             <Button
               size="compact"
