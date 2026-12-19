@@ -4468,8 +4468,19 @@ tasks:
       deployment: 发布目录 data/releases/faststart120-th9v0c_u。以 capture119 Collector 快照为基线替换 collection/rooms.py、collection/live_poll.py、recording/automatic.py、recording/bili_trial.py；部署前门禁 protected_nonexempt=0、exempt=0、total=0。Collector 实例 369690dde1ac→ff8046088b69，健康且重启次数0；API、DB、Worker、Scheduler、Web、授权出口均未重建，七个服务健康。四文件摘要与提交一致，无迁移。
       review: 上一场38bfb067已CLOSED/OFFLINE且无有效租约；申明辉抖音监控保持开启并处于OFFLINE，未改变监控选择。
       real_review: 2026-12-19 23:14:05 的5秒周期检查触发；本次快速 enter 未命中后回退 reflow，23:14:08 建场，检查到建场约3秒，上一版34秒身份阻塞未复现。快速 enter 直接成功的真实分支仍待下一场；本项保持 in_progress。
-      next: 下一场自然抖音直播从用户实际开播时刻核对5秒轮询、快速 enter、建场、首份媒体和最终封存。
+      next: 下一场自然抖音直播从用户实际开播时刻核对5秒轮询、快速 enter（含 ADR-122 的瞬时复验与固定日志）、建场、首份媒体和最终封存。
       rollback: 无数据库迁移或公开 API/Web 变更；空闲时恢复上一版 Collector 源码与30秒抖音周期，原运行、媒体、缺口和审计不回写。
+    fast_enter_retry_122:
+      status: mock_only
+      scope: ADR-122，已确认 LIVE 后的快速 enter 仅对固定瞬时分类在同一次5秒检查内最多请求三次（重试等待0.25、0.5秒），耗尽后回退原reflow；429与本人验证原样交统一暂停，不回退、不短重试，其他结构、媒体、目标和格式拒绝不重试，日志不含外部异常正文。
+      decision: docs/adr/ADR-122.md
+      evidence: [docs/adr/ADR-122.md, docs/development/M1-02/fast-start.md, backend/src/finintel/collection/live_poll.py, backend/tests/test_auto_capture.py]
+      incident: 23:14:05 快速 enter 未命中时只有笼统回退日志，未记录具体固定分类；确认链约3秒后建场，存在可避免的等待。
+      checks: 提交3afa873；test_auto_capture 113项通过，定向快速enter场景12项覆盖两次重试上限、不可恢复不重试、日志脱敏及Limited/VerificationStopped传播；后端非集成813项全部通过（沙箱内812项通过，唯一临时Unix套接字用例在受控环境单跑通过）；完整临时PG17 130项通过；变更文件Ruff、格式及live_poll.py mypy通过。
+      deployment: 发布 data/releases/fastenter122-voYtMB，以 tailrecover121 Collector 快照为基线仅替换 finintel/collection/live_poll.py，提交、发布文件与容器内 SHA-256 均为 bad117560228164a8a15c0518e163800276f23d1e1e74784a47589b84ffcb69f。部署前后只读门禁 protected_nonexempt=0、exempt=0、total=0；只重建 Collector，dcae93966116→1abee426e8de，健康且重启0，其余六个常驻实例未变，七个服务健康，无迁移。
+      review: 发布后监控成功轮询，申明辉抖音游标为 OFFLINE/OFFLINE，last_success_at=2026-12-19 15:50:21.238128+00，next_poll_at=15:50:26.238128+00，策略与下一次检查计划正常；未改变监控选择。
+      next: 下一场自然开播核对 enter 瞬时未命中的固定 reason、同轮复验是否直接在 enter 建场、首份媒体延迟及最终封存；若真实平台返回429或本人验证，核对统一冷却/暂停及不回退。真实成功分支验收前保持 mock_only。
+      rollback: 无迁移、公开API或Web变更；空闲门禁通过后只恢复上一版Collector源码并重建Collector，既有运行、媒体、缺口与审计不回写。
     capture_start_handoff_119:
       status: passed
       scope: ADR-119，监控已核验抖音 reflow 响应在内存交接同场录制，录制侧仍执行当前租约与全部门禁；首份媒体前的瞬时网络/首包失败在同一运行快速复验，消除可避免的启动失败运行与状态闪退。
