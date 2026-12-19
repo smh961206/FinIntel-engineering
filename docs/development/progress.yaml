@@ -4470,6 +4470,14 @@ tasks:
       deployment_review: 新 Collector 对真实授权状态做只读脱敏检查得到 direct_state=ok、60 个安全 Cookie 对；部署后自然监控轮询于 19:27:12 成功返回 OFFLINE，未出现 fallback reason=state 警告。未主动触发真实平台请求。
       next: 已部署，待下一场自然抖音直播只读验证 status/reflow/enter 真实直连接受、单候选被拒后的同运行切换、持续长时录制、自然关场和归档回放。
       rollback: 无数据库或公开 API 变更；空闲时恢复当前 direct102-Vz2LL9 的 auth-egress-src 与 collector-src 并仅重建对应服务，保留授权状态、原始媒体、运行和缺口。
+    trusted_douyin_host_labels_108:
+      status: in_progress
+      scope: ADR-108，对照 DouyinLiveRecorder 取消受信抖音 CDN 跳转的 DNS 标签字符、首尾连字符、长度和 TLD 格式限制；交给系统 DNS、证书主机名和实际对端校验。B 站、首次试录及非受信候选保持原规则。
+      decision: docs/adr/ADR-108.md
+      evidence: [docs/adr/ADR-108.md, docs/development/M1-02/trusted-host.md, backend/src/finintel/auth/bili_media.py, backend/tests/test_auto_capture.py, backend/tests/test_bili_trial.py]
+      checks: 后端非集成全量 744 项通过；定向 test_auto_capture.py 与 test_bili_trial.py 162 项通过；mypy src 195 个源文件通过；Ruff 与格式检查通过。新增回归覆盖下划线、首尾连字符、超长标签、空标签和非字母 TLD 进入 DNS 校验，同时非公网解析仍在连接前拒绝。
+      next: 发布到 Collector 与媒体出口后，由下一场自然抖音直播复核原 HOST_LABEL 目标能否通过 DNS/TLS 并进入媒体管道；真实通过前不关闭本项。
+      rollback: 无数据库或公开 API 变更；业务空闲时恢复发布前 Collector 与 auth-egress 源码快照并仅重建对应服务，保留凭证、运行、缺口和媒体。
     unlimited_live_reconnect:
       status: mock_only
       scope: >-

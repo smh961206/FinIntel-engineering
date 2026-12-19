@@ -864,7 +864,7 @@ def test_douyin_rejected_cdn_only_logs_classification(caplog: pytest.LogCaptureF
     assert caplog.messages == ["抖音 FLV 主机拒绝 reason=HOST_LABEL,OUTSIDE_DOMAIN"]
 
 
-def test_douyin_automatic_requires_verified_room_and_https_dns() -> None:
+def test_douyin_automatic_trusted_host_labels_are_left_to_dns_and_tls() -> None:
     url = "https://video.edge.example/live/a.flv?sig=fixture"
     urls = {"SD1": url}
     room = {"status": 2, "id_str": "789", "stream_url": {"flv_pull_url": urls}}
@@ -878,12 +878,34 @@ def test_douyin_automatic_requires_verified_room_and_https_dns() -> None:
     with pytest.raises(PreflightBlocked, match="ENTER_ANCHOR_MISMATCH"):
         douyin_flv(payload, "other", "789", "123", automatic=True)
     for host in (
+        "bad_host.douyincdn.com",
+        "-bad.douyincdn.com",
+        "bad-.douyincdn.com",
+        "a" * 64 + ".douyincdn.com",
+        "a..douyincdn.com",
+        "edge.123",
         "localhost",
+    ):
+        accepted = url.replace("video.edge.example", host)
+        urls["SD1"] = accepted
+        assert douyin_flv(payload, "fixture", "789", "123", automatic=True) == accepted
+        response = h11.Response(status_code=302, headers=[(b"location", accepted.encode())])
+        assert _redirect(response, "video.edge.example", "douyin", trusted_cdn=True) == accepted
+
+
+def test_douyin_automatic_keeps_url_authority_boundaries() -> None:
+    url = "https://video.edge.example/live/a.flv?sig=fixture"
+    urls = {"SD1": url}
+    room = {"status": 2, "id_str": "789", "stream_url": {"flv_pull_url": urls}}
+    payload: dict[str, object] = {
+        "status_code": 0,
+        "data": {"user": {"sec_uid": "fixture"}, "data": [room]},
+    }
+    for host in (
         "127.0.0.1",
         "[::1]",
         "x@cdn.example",
         "cdn.example:8443",
-        "a..example",
     ):
         urls["SD1"] = url.replace("video.edge.example", host)
         with pytest.raises(PreflightBlocked, match="FLV_UNAVAILABLE"):

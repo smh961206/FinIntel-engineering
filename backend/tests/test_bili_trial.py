@@ -42,7 +42,35 @@ def test_mixed_addresses() -> None:
     connect.assert_not_called()
 
 
-def test_trusted_redirect_normalizes_dns_root_dot_and_classifies_rejects() -> None:
+@pytest.mark.parametrize(
+    "host",
+    [
+        "bad_host.douyincdn.com",
+        "-bad.douyincdn.com",
+        "bad-.douyincdn.com",
+        "a" * 64 + ".douyincdn.com",
+        "a..douyincdn.com",
+        "edge.123",
+    ],
+)
+def test_douyin_trusted_host_labels_reach_dns_public_guard(host: str) -> None:
+    """去掉标签语法限制后，非公网解析结果仍在连接前拒绝。"""
+    with patch("asyncio.open_connection") as connect, pytest.raises(OSError, match="非公网"):
+        asyncio.run(
+            relay(
+                f"https://{host}/live/a.flv?key=fixture",
+                AsyncMock(return_value=("127.0.0.1",)),
+                AsyncMock(),
+                room="123",
+                platform="douyin",
+                continuous=True,
+                trusted_cdn=True,
+            )
+        )
+    connect.assert_not_called()
+
+
+def test_trusted_redirect_normalizes_root_dot_and_platform_host_rules() -> None:
     import h11
 
     root_dot = h11.Response(
@@ -54,6 +82,19 @@ def test_trusted_redirect_normalizes_dns_root_dot_and_classifies_rejects() -> No
         == "https://video.edge.example/live/a.flv?k=1"
     )
 
+    # 抖音官方来源链不再套用 RFC 主机名标签规则，交由 DNS 和 TLS 校验。
+    for location in (
+        b"https://bad_host.edge.example/live/a.flv?k=1",
+        b"https://-bad.edge.example/live/a.flv?k=1",
+        b"https://a..edge.example/live/a.flv?k=1",
+        b"https://edge.123/live/a.flv?k=1",
+    ):
+        response = h11.Response(status_code=302, headers=[(b"location", location)])
+        assert _redirect(
+            response, "pull-flv-f5.douyincdn.com", "douyin", trusted_cdn=True
+        ) == location.decode().rstrip(".")
+
+    # B 站和其他受信平台保持既有格式分类与拒绝行为。
     cases = {
         b"https://bad_host.edge.example/live/a.flv?k=1": "HOST_LABEL_CHARACTER",
         b"https://-bad.edge.example/live/a.flv?k=1": "HOST_LABEL_HYPHEN_EDGE",
@@ -64,7 +105,14 @@ def test_trusted_redirect_normalizes_dns_root_dot_and_classifies_rejects() -> No
     for location, reason in cases.items():
         response = h11.Response(status_code=302, headers=[(b"location", location)])
         with pytest.raises(RedirectRejected, match=f"^{reason}$"):
-            _redirect(response, "pull-flv-f5.douyincdn.com", "douyin", trusted_cdn=True)
+            _redirect(response, "cdn.bilivideo.com", "bilibili", trusted_cdn=True)
+
+    port = h11.Response(
+        status_code=302,
+        headers=[(b"location", b"https://edge.example:8443/live/a.flv?k=1")],
+    )
+    with pytest.raises(RedirectRejected, match=r"^PORT$"):
+        _redirect(port, "pull-flv-f5.douyincdn.com", "douyin", trusted_cdn=True)
 
 
 def test_encrypted_tag() -> None:
