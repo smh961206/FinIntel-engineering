@@ -138,6 +138,7 @@ def test_detail_unknown_and_video_duration_only() -> None:
     query = sql(db)
     assert f"live_sessions.id = '{UUID(int=1)}'" in query
     assert "recording_runs.run_no DESC LIMIT 1" in query
+    assert "recording_runs.process_info AS run_info" in query
     assert "media_segments.track = 'video'" in query
 
 

@@ -413,6 +413,9 @@ def session_query(
             latest.c.checkpoint,
             latest.c.continuous,
             latest.c.hls_tail,
+            # 自动重试和结束事件后的恢复投影必须读取真实运行信息；仅存在于
+            # 最新运行子查询而未出现在最终 SELECT 时，row 中始终为空。
+            latest.c.run_info,
             latest.c.registered,
             latest.c.heartbeat_at,
             latest.c.expires_at,
