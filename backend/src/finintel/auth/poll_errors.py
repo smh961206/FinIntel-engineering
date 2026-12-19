@@ -49,3 +49,7 @@ class EnterUnavailable(OSError):
 ENTER_RETRY = frozenset(
     {"ENTER_NAV_TIMEOUT", "ENTER_NOT_SENT", "ENTER_NO_RESPONSE", "ENTER_SERVER_ERROR"}
 )
+
+# 在播检测可能先于官方取流页状态完成传播。只允许“同一场新鲜 LIVE 再次确认”后
+# 由常态录制器在预检阶段有界复核，不把该分类当成新请求可任意重试的临时错误。
+ENTER_RECOVERABLE = ENTER_RETRY | frozenset({"ENTER_NOT_LIVE"})

@@ -542,7 +542,7 @@ def test_douyin_rotates_only_verified_candidates() -> None:
 def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
     from datetime import UTC, datetime, timedelta
 
-    from finintel.auth.poll_errors import ENTER_RETRY
+    from finintel.auth.poll_errors import ENTER_RECOVERABLE, ENTER_RETRY
     from finintel.db.models import RecordingRun
     from finintel.recording.retry import automatic_retry
 
@@ -557,7 +557,8 @@ def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
         "reconnect_attempt": 0,
         "douyin_enter_failure": "ENTER_NO_RESPONSE",
     }
-    for code in ENTER_RETRY:
+    assert ENTER_RECOVERABLE.difference(ENTER_RETRY) == {"ENTER_NOT_LIVE"}
+    for code in ENTER_RECOVERABLE:
         run.process_info = {**base, "douyin_enter_failure": code}
         retry = automatic_retry(run, "fixture", now)
         assert retry
@@ -565,6 +566,16 @@ def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
         assert retry.attempt == 1
         assert automatic_retry(run, "changed", now) is None
         assert automatic_retry(run, "fixture", now + timedelta(seconds=301)) is None
+    run.process_info = {**base, "douyin_enter_failure": "ENTER_NOT_LIVE"}
+    for attempt, run_no in ((0, 1), (1, 2), (2, 3)):
+        run.run_no = run_no
+        run.process_info["reconnect_attempt"] = attempt
+        retry = automatic_retry(run, "fixture", now)
+        assert retry
+        assert retry.attempt == attempt + 1
+    run.run_no = 4
+    run.process_info["reconnect_attempt"] = 3
+    assert automatic_retry(run, "fixture", now) is None
     for change in (
         {"douyin_enter_failure": None},
         {"douyin_enter_failure": "ENTER_INVALID"},

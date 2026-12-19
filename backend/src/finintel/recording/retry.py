@@ -8,7 +8,7 @@ from uuid import UUID
 
 from finintel.auth.bili_media import MAX_RECONNECTS
 from finintel.auth.platform_sessions import SessionLease
-from finintel.auth.poll_errors import ENTER_RETRY
+from finintel.auth.poll_errors import ENTER_RECOVERABLE
 from finintel.db.models import LiveSession, PlatformAccount, RecordingRun
 
 
@@ -100,7 +100,7 @@ def _enter_precheck(run: RecordingRun) -> bool:
 def retryable_enter(run: RecordingRun) -> bool:
     """只有新版抖音授权页的明确临时故障可以在没有媒体请求时自动重试。"""
     failure = run.process_info.get("douyin_enter_failure")
-    return _enter_precheck(run) and isinstance(failure, str) and failure in ENTER_RETRY
+    return _enter_precheck(run) and isinstance(failure, str) and failure in ENTER_RECOVERABLE
 
 
 def automatic_retry(
