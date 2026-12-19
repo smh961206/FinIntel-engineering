@@ -61,6 +61,8 @@ def _flv_path(path: str, platform: Platform) -> bool:
 def _path_reason(path: str) -> str:
     if not path.lower().endswith(".flv"):
         return "PATH_SUFFIX" if ".flv" not in path.lower() else "PATH_FLV_TRAILING"
+    if not path.endswith(".flv"):
+        return "PATH_SUFFIX_CASE"
     if "%" in path:
         return "PATH_ESCAPE"
     if ".." in path or "/." in path:
@@ -69,6 +71,20 @@ def _path_reason(path: str) -> str:
         return "PATH_COLON"
     if any(c in path for c in "=+,;@"):
         return "PATH_DELIMITER"
+    if not path.startswith("/"):
+        return "PATH_RELATIVE"
+    stem = path[1:-4]
+    if not stem or any(not (c.isascii() and (c.isalnum() or c in "_~./-")) for c in stem):
+        return "PATH_CHARACTER"
+    if any(segment and segment.endswith(".") for segment in stem.split("/")):
+        return "PATH_DOT_EDGE"
+    # 区分普通非保留字符；这里只做脱敏分类，不放宽当前允许范围。
+    if "." in stem and "~" in stem:
+        return "PATH_DOT_TILDE"
+    if "." in stem:
+        return "PATH_DOT_INSIDE"
+    if "~" in stem:
+        return "PATH_TILDE"
     return "PATH_OTHER"
 
 

@@ -291,6 +291,34 @@ def test_douyin_redirect_refuses_invalid_targets(location: str) -> None:
         _redirect(reply, "pull-flv-x.douyincdn.com", "douyin")
 
 
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        ("/live.1/a.flv", "PATH_DOT_INSIDE"),
+        ("/live/a~1.flv", "PATH_TILDE"),
+        ("/live.1/a~1.flv", "PATH_DOT_TILDE"),
+        ("/live./a.flv", "PATH_DOT_EDGE"),
+        ("/live/a.FLV", "PATH_SUFFIX_CASE"),
+        ("/live/a$b.flv", "PATH_CHARACTER"),
+    ],
+)
+def test_douyin_redirect_path_reason_is_specific_and_redacted(path: str, reason: str) -> None:
+    secret = "secret-signature"
+    reply = h11.Response(
+        status_code=302,
+        headers=[(b"location", f"{path}?token={secret}".encode())],
+    )
+    with pytest.raises(RedirectRejected, match=f"^{reason}$") as rejected:
+        _redirect(
+            reply,
+            "pull-flv-x.douyincdn.com",
+            "douyin",
+            trusted_cdn=True,
+        )
+    assert str(rejected.value) == reason
+    assert secret not in str(rejected.value)
+
+
 def test_douyin_skips_expired_and_rejected_candidates() -> None:
     host = "https://pull-flv-x.douyincdn.com/live/"
     urls = {
