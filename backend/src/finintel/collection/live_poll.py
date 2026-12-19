@@ -132,6 +132,7 @@ class LivePoll:
         self.capture_hints: dict[UUID, tuple[str, dict[str, object]]] = {}
         self.confirmed: dict[UUID, tuple[int, str]] = {}
         self.title_checks: dict[UUID, tuple[int, datetime]] = {}
+        self.enter_probe_failures: dict[UUID, str] = {}
 
     async def current(self, target: Account) -> None:
         async with self.db.session() as db:
@@ -221,6 +222,7 @@ class LivePoll:
         result = douyin_status(payload, uid)
         single = result.provider_room_id
         if single and self.confirmed.get(a.id) == (a.room_binding_revision, single):
+            self.enter_probe_failures.pop(a.id, None)
             return result
         # 已核验长期 web_rid 的房间直接检查固定官方 web/enter，不等待数字 UID
         # 状态传播。真实平台状态接口可能滞后超过一分钟；enter 自身通过主播、
@@ -250,6 +252,12 @@ class LivePoll:
                 failure = enter_failure_code(exc)
             else:
                 if single is None or entered == single:
+                    if result.status != "LIVE":
+                        logging.getLogger(__name__).warning(
+                            "直播监控 enter 独立发现 LIVE 数字状态=%s",
+                            result.status if not result.error else result.error,
+                        )
+                    self.enter_probe_failures.pop(a.id, None)
                     return Observation(
                         "LIVE",
                         entered,
@@ -263,6 +271,13 @@ class LivePoll:
                 logging.getLogger(__name__).warning(
                     "直播监控 enter 未确认 reason=%s，立即回退 reflow", failure
                 )
+            elif result.status == "OFFLINE" and self.enter_probe_failures.get(a.id) != failure:
+                # 正常离线时 enter 通常也明确未开播。只在固定分类变化时记录
+                # 一次诊断，既保留离线探测是否工作的证据，也避免每5秒刷日志。
+                logging.getLogger(__name__).warning(
+                    "直播监控 enter 离线探测未确认 reason=%s", failure
+                )
+                self.enter_probe_failures[a.id] = failure
         if result.status != "LIVE" or not single:
             return result
         data = await self.sessions.request(

@@ -212,7 +212,9 @@ def test_shared_temporary_http_statuses_exclude_terminal_and_permission(status: 
     assert temporary_http_error(status) is None
 
 
-def test_douyin_verified_enter_discovers_live_before_uid_status() -> None:
+def test_douyin_verified_enter_discovers_live_before_uid_status(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     account = Mock(spec=PlatformAccount)
     account.platform = "douyin"
     account.external_uid = "sec-fixture"
@@ -261,7 +263,8 @@ def test_douyin_verified_enter_discovers_live_before_uid_status() -> None:
     poller = LivePoll(Mock(), sessions, reader, "douyin")
     poller.current = AsyncMock()
 
-    result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+    with caplog.at_level("WARNING"):
+        result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
 
     assert result.status == "LIVE"
     assert result.provider_room_id == "789"
@@ -272,6 +275,7 @@ def test_douyin_verified_enter_discovers_live_before_uid_status() -> None:
     reader.douyin_status.assert_awaited_once()
     reader.douyin_enter.assert_awaited_once_with("123", b"fixture")
     reader.douyin_reflow.assert_not_awaited()
+    assert caplog.messages == ["直播监控 enter 独立发现 LIVE 数字状态=OFFLINE"]
 
 
 @pytest.mark.parametrize(
@@ -283,7 +287,7 @@ def test_douyin_verified_enter_discovers_live_before_uid_status() -> None:
     ],
     ids=["not-live", "anchor-mismatch", "media-not-ready"],
 )
-def test_douyin_offline_status_quietly_keeps_probe_failure(
+def test_douyin_offline_status_keeps_probe_failure_and_logs_transition_once(
     failure: Exception, reason: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     account = Mock(spec=PlatformAccount)
@@ -317,14 +321,16 @@ def test_douyin_offline_status_quietly_keeps_probe_failure(
 
     with caplog.at_level("WARNING"):
         result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+        again = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
 
     assert result.status == "OFFLINE"
     assert result.error is None
+    assert again.status == "OFFLINE"
     assert enter_failure_code(failure) == reason
-    reader.douyin_status.assert_awaited_once()
-    reader.douyin_enter.assert_awaited_once()
+    assert reader.douyin_status.await_count == 2
+    assert reader.douyin_enter.await_count == 2
     reader.douyin_reflow.assert_not_awaited()
-    assert caplog.messages == []
+    assert caplog.messages == [f"直播监控 enter 离线探测未确认 reason={reason}"]
 
 
 def test_douyin_enter_live_rejects_conflicting_room_id_fields() -> None:
