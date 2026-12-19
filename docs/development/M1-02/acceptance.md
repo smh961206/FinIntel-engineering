@@ -198,3 +198,12 @@ ADR-095 专项验收通过，M1-02 整体保持 `in_progress`。后续仍观察�
 - 提交 `af36847` 只细分脱敏诊断，不放宽路径允许范围：新增 `PATH_DOT_INSIDE`、`PATH_TILDE`、`PATH_DOT_TILDE`、`PATH_DOT_EDGE`、`PATH_SUFFIX_CASE`、`PATH_CHARACTER`、`PATH_RELATIVE`，异常中只保留固定类别，不包含地址、路径或查询。定向 `pytest` 139 项通过；Ruff、格式和 mypy 通过。
 - 14:32:25 出口切换为 `pathdiag-y7chFG/auth-egress-src`，该快照以当时线上 `cdn091` 源码为基础，仅替换 `finintel/auth/bili_media.py`；Collector 14:32:31 就绪，七个常驻服务健康。14:32:41 与 14:35:09 监控分别返回 OFFLINE，场次进入 `SUSPECT_END` 后未取得新鲜 LIVE 供第四次取流，因此本场没有新的细分日志。一次性复核参数已撤下，无数据库或媒体迁移。
 - 截至 14:37:10 场次仍未关闭，只读观察器 `finintel-m102-next-t8SQpN` 保持运行并记录 3 次运行、2 次 REDIRECT_REJECTED 和 `manual_review=true`。下一步需在下一场自然开播时取得具体路径类别，再决定是否只允许确认安全的非保留字符；不得把本次诊断当作录制恢复。
+
+### ADR-096～097 本地修复与空闲发布（2026-12-19 15:29）
+
+- 真实场次 `299d1771-bd83-4290-8b5b-ac43855e40de` 首段在 5 分 00 秒后因 5 毫秒 TS 包装重叠与 B 帧展示节奏偏差 0.556 毫秒越过旧固定 5 毫秒界线，被误判 `SpoolTimelineError` 并自动恢复。新 `aligned()` 只读复核真实 `spool-000051.ts → spool-000052.ts` 返回 `True`，边界为 `(312129, 318120)`；PTS 使用有界帧时长容差最多 12 毫秒，DTS、音频、重放、顺序与网络校验不变。
+- 第二段于 15:13:31 因到期身份复核两次临时失败落为 `UNKNOWN` 而以 `AUTH_UNKNOWN` 停止并封存。ADR-097 只允许已持有普通租约的在录流在 `PollTemporary/UNKNOWN` 时获得最多 120 秒独立只读宽限；数据库仍记真实 `UNKNOWN`，宽限不能换新租约、不能用于新开录或平台请求，明确失效、撤销、限流、验证和到期立即停止，后台恢复 `VALID` 后回到普通租约且不中断同一运行。
+- 修复提交 `6cbeb42`。最终后端全量离线 677 项、前端全量 264 项、临时 PG17 授权与迁移 10 项、自动录制 30 项、时长投影 1 项通过；Ruff、格式、mypy、TypeScript、ESLint、Prettier、生成契约和 OpenAPI 校验通过。无数据库迁移。
+- 发布前确认无活动场次、未结束运行和有效租约。API、Collector 从只读快照 `data/releases/finalfix-Y0i2WM/{api,collector}-src` 启动，Web 使用同提交独立构建并原子替换入口；数据库、Worker、调度器、授权出口实例未变。期间发现工作区旧 `apps/web/dist` 已不存在且旧 LAN 地址 `192.168.100.151` 不再绑定，发布后曾短暂不可用；随后恢复静态目录，以当前 LAN 地址 `192.168.3.14` 覆盖绑定并重建 API/Web，入口重新健康，同时把 `deploy/lan.compose.yaml` 改为可用 `FININTEL_LAN_IP` 配置。
+- 15:29 最终七个常驻服务健康，本机与 `http://192.168.3.14:8080/` 均返回 200，Web 入口与本提交构建摘要相同。三条已启用监控凭据均 `VALID` 且 `OFFLINE`，无活动场次、在录运行或租约；历史场次仍为 12 个已登记视频、真实媒体 692577 毫秒、场次跨度 756088 毫秒。新页面在总览实际显示“已录 00:12:36”，证明新跨度字段已生效。
+- 发布后 Collector 新进程尚无真实直播承载，ADR-097 真实宽限分支未被触发；下一场自然抖音开播用于复验正常越过历史 5 分钟边界、真实 `no_response` 时同运行宽限与恢复，以及自然下播后的最终封存。
