@@ -4932,6 +4932,13 @@ tasks:
       scope: 限容临时盘实测低空间中断、拒绝新开录及释放占位后新场开录。损坏合成副本和无摘要尾片只读复核。加速 30 分钟合成流共 300 个 TS、30 个 MKV，未测生产硬配额。
       evidence: docs/development/M1-02/rolling.md
       checks: 2026-12-19 低负载 `bash scripts/test_m1_pipeline.sh --storage-check` 退出 0，压力中断、拒绝开录、损坏与无摘要复核、释放占位后重新开录两条输出均完整；加速合成 30 分钟生成 300 个 TS、30 个 MKV，终点 1800064 毫秒。
+    host_quota_capability:
+      status: blocked
+      scope: 宿主机业务卷硬配额下的真实写满、ENOSPC/EDQUOT、原片保留、拒绝新录和容量恢复验收。
+      evidence: docs/development/M1-02/rolling.md
+      blocker: 当前工作区和业务数据目录位于共享 APFS 数据卷，普通目录与 Compose 绑定不会形成独立硬配额；需要专用限额卷或支持项目/卷配额的文件系统。
+      next: 在可回退的独立限额卷或专用配额卷上接入一次性 Collector，执行实际写满与恢复演练；创建或调整宿主卷属于存储拓扑变更，须等待无在录条件和明确环境授权。
+      rollback: 本项只有文档审计，无挂载、卷、代码或数据变更。
     container_restart:
       status: mock_only
       scope: AT-012 临时采集容器 SIGKILL 后原容器重启，真实租约到期后恢复可信前缀，旧票据失效，合成同场续录及缺口两侧音视频完整解码。未验证生产调度自动接管或跨卷重建。
