@@ -112,12 +112,28 @@ def test_poll_reserves_lease_time_before_request(platform: Platform, direct: boo
         refreshed = await acquire(platform, min_remaining=20)
         assert refreshed is not original
         assert refreshed.deadline == 205.0
+        if direct:
+            # 另一轮同凭证提前续签不撤销仍在原有效期内的直连请求。
+            assert sessions.current(original, record)
+            operation = AsyncMock(return_value="complete")
+            assert await sessions.request(platform, original, operation) == "complete"
+            sessions.invalidate(original)
+            assert not sessions.current(original, record)
+            assert sessions.current(refreshed, record)
+        else:
+            assert not sessions.current(original, record)
         # 一次真实房间查询跨过原租约 160 秒终点，结果仍由新租约核验。
         clock.return_value = 163.0
         assert sessions.current(refreshed, record)
         assert not sessions.current(original, record)
         assert not sessions.current(refreshed, replace(record, state="REVOKED"))
         assert adapter.verify.await_count == (0 if direct else 2)
+        if direct:
+            third = await acquire(platform, min_remaining=60)
+            assert sessions.current(refreshed, record)
+            sessions.invalidate(refreshed, credential_invalid=True)
+            assert not sessions.current(refreshed, record)
+            assert not sessions.current(third, record)
 
     asyncio.run(exercise())
 

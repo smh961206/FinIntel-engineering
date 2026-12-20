@@ -23,6 +23,10 @@ from finintel.auth.poll_errors import Limited
 from .preflight import PreflightBlocked
 
 
+class HlsNetworkFailure(ConnectionError):
+    """固定诊断码，不携带媒体地址、签名、响应正文。"""
+
+
 @dataclass(frozen=True)
 class MediaPlaylist:
     sequence: int
@@ -147,7 +151,7 @@ async def fetch_resource(
     try:
         reader, writer = await asyncio.open_unix_connection(socket)
     except OSError as exc:
-        raise ConnectionError("HLS 出口暂不可用") from exc
+        raise HlsNetworkFailure("EGRESS_UNAVAILABLE") from exc
     try:
         async with asyncio.timeout(35):
             writer.write(f"{scope} {room} HLS {url}\n".encode("ascii"))
@@ -160,7 +164,7 @@ async def fetch_resource(
             if status == MEDIA_REDIRECT_REJECTED:
                 raise PreflightBlocked("HLS_REFERENCE_REJECTED")
             if status != MEDIA_OK:
-                raise ConnectionError("HLS 资源暂不可用")
+                raise HlsNetworkFailure("RESOURCE_UNAVAILABLE")
             address_size, size = map(int, (await reader.readline()).split())
             limit = PLAYLIST_LIMIT if url.split("?", 1)[0].endswith(".m3u8") else SEGMENT_LIMIT
             if not 0 < address_size <= 8192 or not 0 < size <= limit:
@@ -169,7 +173,7 @@ async def fetch_resource(
             hls_host(final, platform)
             return final, await reader.readexactly(size)
     except asyncio.IncompleteReadError as exc:
-        raise ConnectionError("HLS 出口响应截断") from exc
+        raise HlsNetworkFailure("RESPONSE_TRUNCATED") from exc
     finally:
         writer.close()
         # 出口按场次串行；连接结束后等待服务端释放槽位。
@@ -192,6 +196,7 @@ class HlsInput:
         self.initial: MediaPlaylist | None = None
         self.previous = previous
         self.next_sequence: int | None = None
+        self.init_digest: bytes | None = None
 
     @property
     def identity(self) -> str:
@@ -238,7 +243,19 @@ class HlsInput:
                 self.next_sequence = previous
         return playlist.format
 
-    async def chunks(self, guard: Callable[[], Awaitable[None]]) -> AsyncIterator[bytes]:
+    def continues(self, prior: "HlsInput") -> bool:
+        return bool(
+            self.initial is not None
+            and prior.initial is not None
+            and self.identity == prior.identity
+            and self.initial.format == prior.initial.format
+            and self.next_sequence == prior.next_sequence
+            and self.next_sequence not in self.initial.discontinuities
+        )
+
+    async def chunks(
+        self, guard: Callable[[], Awaitable[None]], *, prior: "HlsInput | None" = None
+    ) -> AsyncIterator[bytes]:
         playlist = self.initial
         if playlist is None:
             raise ValueError("HLS 尚未核验")
@@ -248,13 +265,20 @@ class HlsInput:
         clock = asyncio.get_running_loop().time
         last_media = clock()
         init_digest = None
-        received = False
+        received = prior is not None
+        if prior is not None and not self.continues(prior):
+            raise ValueError("HLS 续接边界不一致")
         if init:
             await guard()
             _, data = await self.fetch(init)
             await guard()
             init_digest = hashlib.sha256(data).digest()
-            yield data
+            self.init_digest = init_digest
+            if prior is not None:
+                if init_digest != prior.init_digest:
+                    raise ValueError("HLS 续接初始化配置发生变化")
+            else:
+                yield data
         while True:
             if playlist.format != initial_format:
                 raise ValueError("HLS 初始化或封装发生变化")
@@ -268,7 +292,7 @@ class HlsInput:
                     raise ValueError("HLS 初始化配置发生变化")
                 init = playlist.init
             if playlist.sequence > next_sequence:
-                raise ConnectionError("HLS 播放窗已跨过未取得分片")
+                raise HlsNetworkFailure("WINDOW_MOVED")
             for sequence, url in enumerate(playlist.urls, playlist.sequence):
                 if sequence < next_sequence:
                     continue

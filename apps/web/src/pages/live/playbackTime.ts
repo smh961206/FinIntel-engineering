@@ -26,6 +26,8 @@ export function gapLabel(span: ApiSchemas["PlaybackSpan"]) {
 type Span = ApiSchemas["PlaybackSpan"];
 
 export const MAX_JOIN_MS = 34;
+// 本地媒体分片约六秒，预留三个完整片段以跟随可信直播边界。
+export const LIVE_SYNC_SECONDS = 18;
 
 function isArchive(span: Span | undefined) {
   return (

@@ -28,7 +28,13 @@ from finintel.auth.platform_sessions import (
     SessionBlocked,
     SessionLease,
 )
-from finintel.auth.poll_errors import EnterUnavailable, Limited, PollTemporary, VerificationStopped
+from finintel.auth.poll_errors import (
+    ENTER_RECOVERABLE,
+    EnterUnavailable,
+    Limited,
+    PollTemporary,
+    VerificationStopped,
+)
 from finintel.collection.rooms import Observation
 from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
@@ -37,7 +43,7 @@ from .bili import BiliBinding, BiliPoll
 from .bili_sources import DouyinReflowReader, PlayReader, bili_routes
 from .douyin import douyin_flvs, douyin_reflow_as_enter
 from .flv_continuity import FlvContinuity, FlvContinuityError
-from .hls_input import HlsInput, fetch_resource
+from .hls_input import HlsInput, HlsNetworkFailure, fetch_resource
 from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .reconcile import recover_real_prefix
@@ -326,7 +332,7 @@ class BiliTrial:
             if not self.sessions.current(lease, record):
                 raise PreflightBlocked("LEASE_STALE")
 
-        async def ongoing(*, draining: bool = True) -> None:
+        async def ongoing(*, draining: bool = True, reverify: bool = False) -> None:
             nonlocal lease, previous, status_grace_until
             # 仅续期同一份授权，重新扫码或更换账号均终止。
             was_grace = lease.grace
@@ -378,26 +384,33 @@ class BiliTrial:
                 fresh = status_fresh(cursor.last_success_at, now, status_grace_until)
                 if not current.grace and cursor.state == "LIVE" and fresh:
                     status_grace_until = None
-                if not fresh:
+                if not fresh and not draining and not reverify:
                     raise PreflightBlocked("STATUS_STALE")
 
-        async def routes() -> AsyncIterator[tuple[str, str]]:
+        async def refresh_guard() -> None:
+            # 已知同场的官方房间复核可以自行取得新鲜 LIVE 证据；授权、账号、
+            # 场次、代次及明确离线门禁仍执行，不能用旧缓存重连。
+            await ongoing(draining=False, reverify=True)
+
+        async def routes(check: FeedGuard = guard) -> AsyncIterator[tuple[str, str]]:
             nonlocal bili_hint_used
 
             async def fetch(read: PlayReader) -> dict[str, object]:
                 async def refresh(state: bytes) -> dict[str, object]:
                     return await read(room, state)
 
-                return await self.sessions.request(self.platform, lease, refresh, guard=guard)
+                return await self.sessions.request(self.platform, lease, refresh, guard=check)
 
             if self.platform == "douyin":
                 assert self.provider_room_id
                 # 监控确认 LIVE 后，reflow 可能先携带完整房间与媒体轨道。
                 # 这里只接受同一主播、场次、长期房间和访问门禁全部通过的结果；
                 # 明确的未就绪或无可用候选仍回退 web/enter。
-                if self.media_hint is not None or self.douyin_reflow is not None:
+                use_hint = self.media_hint is not None and not source_locked
+                if use_hint or self.douyin_reflow is not None:
                     try:
-                        if self.media_hint is not None:
+                        if use_hint:
+                            assert self.media_hint is not None
                             kind, media_payload = self.media_hint
                         else:
                             kind, media_payload = "reflow", None
@@ -410,9 +423,9 @@ class BiliTrial:
                                 lambda state: reflow(
                                     self.provider_room_id or "", a.external_uid, state
                                 ),
-                                guard=guard,
+                                guard=check,
                             )
-                        await guard()
+                        await check()
                         candidate_payload = (
                             media_payload
                             if kind == "enter"
@@ -453,7 +466,7 @@ class BiliTrial:
                     while not request.done():
                         done, _ = await asyncio.wait({request}, timeout=8)
                         if not done:
-                            await guard()
+                            await check()
                             await store.update(ticket, {})
                     payload = await request
                 except EnterUnavailable as exc:
@@ -463,7 +476,7 @@ class BiliTrial:
                     if not request.done():
                         request.cancel()
                         await asyncio.gather(request, return_exceptions=True)
-                await guard()
+                await check()
                 try:
                     urls = douyin_flvs(
                         payload,
@@ -729,26 +742,103 @@ class BiliTrial:
             return isinstance(exc, PreflightBlocked) and str(exc) in TRANSIENT_CAPTURE_CODES
 
         async def chunks() -> AsyncIterator[bytes]:
-            nonlocal disconnected, stream_reconnects, writer, hls_terminal
+            nonlocal \
+                disconnected, \
+                stream_reconnects, \
+                writer, \
+                hls_terminal, \
+                source_hls, \
+                media_connections
             if source_hls is not None:
-                reason = "STREAM_ENDED"
-                try:
-                    async for piece in source_hls.chunks(ongoing):
-                        yield piece
-                except ManualStop:
-                    return
-                except Limited as exc:
-                    hls_terminal, reason = exc, "LIMITED"
-                except (ConnectionError, TimeoutError, SessionBlocked, PreflightBlocked) as exc:
-                    reason, _ = stop_reason(exc)
-                except ValueError:
-                    # 清单跳变或坏片必须独立封存已取得媒体，再从新鲜官方候选续录。
-                    reason = "STREAM_ENDED"
+                prior = None
+                for attempt in range(3):
+                    reason, retryable = "STREAM_ENDED", True
+                    try:
+                        async for piece in source_hls.chunks(ongoing, prior=prior):
+                            yield piece
+                        break
+                    except ManualStop:
+                        return
+                    except Limited as exc:
+                        hls_terminal, reason, retryable = exc, "LIMITED", False
+                        break
+                    except (ConnectionError, TimeoutError, SessionBlocked, PreflightBlocked) as exc:
+                        reason, retryable = stop_reason(exc)
+                        await store.update(
+                            ticket,
+                            {
+                                "hls_failure": str(exc)
+                                if isinstance(exc, HlsNetworkFailure)
+                                else type(exc).__name__
+                            },
+                        )
+                    except ValueError:
+                        # 清单跳变或坏片必须独立封存已取得媒体，再从新鲜官方候选续录。
+                        await store.update(ticket, {"hls_failure": "TIMELINE_OR_FORMAT"})
+                        break
+                    if not retryable or attempt == 2:
+                        break
+                    # 刷新已授权的官方媒体地址，不重复使用监控缓存或已过期签名。
+                    # 同一媒体清单、序号和初始化配置全部匹配才可在同一进程续接。
+                    candidate = None
+                    try:
+                        await refresh_guard()
+                        async with asyncio.timeout(15):
+                            async for source, url in routes(refresh_guard):
+                                if not urlsplit(url).path.endswith(".m3u8"):
+                                    continue
+                                media_connections += 1
+                                await store.update(
+                                    ticket,
+                                    {"media_source": source, "media_attempts": media_connections},
+                                )
+                                opened = HlsInput(
+                                    url, self.platform, source_hls.fetch, source_hls.boundary()
+                                )
+                                try:
+                                    await opened.probe()
+                                except (ConnectionError, TimeoutError, ValueError):
+                                    continue
+                                if opened.continues(source_hls):
+                                    candidate = opened
+                                    break
+                    except ManualStop:
+                        return
+                    except Limited as exc:
+                        hls_terminal, reason, retryable = exc, "LIMITED", False
+                        break
+                    except (PollTemporary, EnterUnavailable):
+                        break
+                    except (ConnectionError, TimeoutError, SessionBlocked, PreflightBlocked) as exc:
+                        # 续录查询若取得明确离线或权限/身份终止结论，保留该业务原因。
+                        # 暂时的取流页错误仍保留原网络故障及后续自动重试资格。
+                        if not (
+                            isinstance(exc, PreflightBlocked)
+                            and str(exc) in ENTER_RECOVERABLE | TRANSIENT_CAPTURE_CODES
+                        ):
+                            refresh_reason, refresh_retry = stop_reason(exc)
+                            if not refresh_retry:
+                                reason, retryable = refresh_reason, False
+                        break
+                    if candidate is None:
+                        break
+                    prior, source_hls = source_hls, candidate
+                    stream_reconnects += 1
+                    await store.update(ticket, {"stream_reconnect_count": stream_reconnects})
                 hls_boundary = source_hls.boundary()
+                disconnected = retryable and reason != "STREAM_ENDED"
+                if disconnected:
+                    self.disconnected_at = datetime.now(UTC)
                 await store.update(
                     ticket,
                     {
                         "stop_reason": reason,
+                        **({"next_input_protocol": "HLS"} if retryable else {}),
+                        **(
+                            {"disconnected_at": self.disconnected_at.isoformat()}
+                            if disconnected and self.disconnected_at
+                            else {}
+                        ),
                         **({"hls_boundary": hls_boundary} if hls_boundary else {}),
                     },
                 )

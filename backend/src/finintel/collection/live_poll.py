@@ -39,13 +39,15 @@ from finintel.db.models import (
 )
 from finintel.db.models import PlatformAccount as Account
 from finintel.db.session import Database
-from finintel.recording.douyin import douyin_enter_live
+from finintel.recording.douyin import douyin_enter_ended, douyin_enter_live
 from finintel.recording.preflight import PreflightBlocked
 from finintel.recording.retry import automatic_retry
 
 PERIOD = 5
 HOT_RETRY_MAX = 30.0
 POLL_CONCURRENCY = 2
+DOUYIN_PROBE_TIMEOUT = 12.0
+DOUYIN_ENTER_TIMEOUT = 28.0
 
 
 class Reader(Protocol):
@@ -93,7 +95,9 @@ def hot_retry_delay(run: RecordingRun, now: datetime) -> float | None:
 
 def transient_probe(platform: Platform, diagnostic: str | None) -> bool:
     """两种平台共用固定临时故障分类；不把未知或权限错误当作临时故障。"""
-    return platform in ("bilibili", "douyin") and diagnostic in POLL_TEMPORARY_REASONS
+    return platform in ("bilibili", "douyin") and diagnostic in (
+        POLL_TEMPORARY_REASONS | {"SESSION_STALE", "OFFLINE_UNCONFIRMED"}
+    )
 
 
 def enter_failure_code(exc: Exception) -> str:
@@ -252,17 +256,26 @@ class LivePoll:
             assert callable(enter)
             assert a.web_rid
             try:
-                enter_payload = await self.sessions.request(
-                    self.platform,
-                    lease,
-                    lambda state: enter(a.web_rid, state),
-                    guard=guard,
-                )
+                async with asyncio.timeout(DOUYIN_ENTER_TIMEOUT):
+                    enter_payload = await self.sessions.request(
+                        self.platform,
+                        lease,
+                        lambda state: enter(a.web_rid, state),
+                        guard=guard,
+                    )
+                if (
+                    confirmed
+                    and confirmed[0] == a.room_binding_revision
+                    and douyin_enter_ended(enter_payload, a.external_uid, confirmed[1], a.web_rid)
+                ):
+                    return Observation("OFFLINE"), "ENTER_NOT_LIVE"
                 entered, title, _ = douyin_enter_live(
                     enter_payload, a.external_uid, a.web_rid, automatic=True
                 )
             except (Limited, VerificationStopped):
                 raise
+            except TimeoutError:
+                return None, "ENTER_NAV_TIMEOUT"
             except (OSError, PollTemporary, PreflightBlocked, ValueError) as exc:
                 return None, enter_failure_code(exc)
             return Observation(
@@ -274,7 +287,7 @@ class LivePoll:
             # 已核验长期绑定的房间先用官方 enter。通过完整门禁即可立即交接媒体，
             # 避免等待可能滞后或慢响应的数字状态接口。
             observed, failure = await probe_enter()
-            if observed is not None:
+            if observed is not None and observed.status == "LIVE":
                 assert observed.provider_room_id
                 if not await self._old_room(a, observed.provider_room_id):
                     self.enter_probe_failures.pop(a.id, None)
@@ -283,19 +296,70 @@ class LivePoll:
                     )
                     return observed
                 failure = "ENTER_ROOM_STALE"
-        payload = await self.sessions.request(
-            self.platform, lease, lambda state: self.reader.douyin_status(uid, state), guard=guard
-        )
-        result = douyin_status(payload, uid)
+        tracked = confirmed is not None and confirmed[0] == a.room_binding_revision
+        try:
+            async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
+                payload = await self.sessions.request(
+                    self.platform,
+                    lease,
+                    lambda state: self.reader.douyin_status(uid, state),
+                    guard=guard,
+                )
+        except TimeoutError:
+            if not tracked:
+                raise PollTemporary("NAV_TIMEOUT") from None
+            result = Observation(error="STATUS_UNKNOWN")
+        except (Limited, VerificationStopped):
+            raise
+        except (OSError, ValueError):
+            if not tracked:
+                raise
+            result = Observation(error="STATUS_UNKNOWN")
+        else:
+            result = douyin_status(payload, uid)
         single = result.provider_room_id
         if single and confirmed == (a.room_binding_revision, single):
             self.enter_probe_failures.pop(a.id, None)
             return result
+        if result.status != "LIVE" and tracked:
+            assert confirmed is not None
+            # 数字 UID 状态曾在主播仍在直播时错误返回 OFFLINE，enter 此时也可能
+            # 未发出请求。先复核上次已确认的当次房间，再使用授权页作为备用。
+            try:
+                async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
+                    data = await self.sessions.request(
+                        self.platform,
+                        lease,
+                        lambda state: self.reader.douyin_reflow(
+                            confirmed[1], a.external_uid, state
+                        ),
+                        guard=guard,
+                    )
+            except (Limited, VerificationStopped):
+                raise
+            except (OSError, ValueError, TimeoutError):
+                pass
+            else:
+                checked = douyin_reflow(data, a.external_uid, confirmed[1])
+                if checked.error == "TARGET_MISMATCH" or (
+                    checked.binding is not None and checked.binding != a.web_rid
+                ):
+                    return Observation(error="TARGET_MISMATCH")
+                if checked.binding == a.web_rid and checked.status == "LIVE":
+                    return checked
+                if (
+                    checked.binding == a.web_rid
+                    and checked.status == "OFFLINE"
+                    and result.status == "OFFLINE"
+                ):
+                    return Observation("OFFLINE")
         # 已跟踪场次仍以数字状态复核；状态变更时可由 enter 独立确认，但已有
         # 明确当次房间号时必须一致。首轮失败已经检查过 enter，不重复请求。
         if can_enter and not enter_first:
             observed, failure = await probe_enter()
-            if observed is not None:
+            if observed is not None and observed.status == "OFFLINE" and result.status == "OFFLINE":
+                return observed
+            if observed is not None and observed.status == "LIVE":
                 if single is None or observed.provider_room_id == single:
                     if result.status != "LIVE":
                         logging.getLogger(__name__).warning(
@@ -315,15 +379,24 @@ class LivePoll:
                     "直播监控 enter 离线探测未确认 reason=%s", failure
                 )
                 self.enter_probe_failures[a.id] = failure
+        if result.status != "LIVE" and tracked:
+            return Observation(error="OFFLINE_UNCONFIRMED")
         if result.status != "LIVE" or not single:
             return result
-        data = await self.sessions.request(
-            self.platform,
-            lease,
-            lambda state: self.reader.douyin_reflow(single, a.external_uid, state),
-            guard=guard,
-        )
-        return douyin_reflow(data, a.external_uid, single)
+        try:
+            async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
+                data = await self.sessions.request(
+                    self.platform,
+                    lease,
+                    lambda state: self.reader.douyin_reflow(single, a.external_uid, state),
+                    guard=guard,
+                )
+        except TimeoutError:
+            raise PollTemporary("NAV_TIMEOUT") from None
+        observed = douyin_reflow(data, a.external_uid, single)
+        if observed.status == "OFFLINE":
+            return Observation(error="OFFLINE_UNCONFIRMED")
+        return observed
 
     async def poll(self, a: Account) -> tuple[Account, SessionLease, UUID] | None:
         if self.background is None:
@@ -341,10 +414,25 @@ class LivePoll:
         lease: SessionLease | None = None
         try:
             await self.current(a)
+            if (
+                self.platform == "douyin"
+                and a.id not in self.confirmed
+                and self.background is not None
+            ):
+                async with self.db.session() as db:
+                    tracked = await db.scalar(
+                        select(LiveSession.external_session_key).where(
+                            LiveSession.account_id == a.id,
+                            LiveSession.room_id == a.web_rid,
+                            LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
+                        )
+                    )
+                if tracked:
+                    self.confirmed[a.id] = (a.room_binding_revision, tracked)
             # 房间查询可等待官方响应，避免新一轮刚启动便跨过旧租约终点，
             # 将可信 OFFLINE/LIVE 错误降级为 UNKNOWN。两平台使用同一余量。
             lease = (
-                await self.sessions.acquire_direct(self.platform, min_remaining=20)
+                await self.sessions.acquire_direct(self.platform, min_remaining=55)
                 if self.platform == "douyin"
                 and getattr(self.sessions, "direct_enabled", False) is True
                 else await self.sessions.acquire(self.platform, min_remaining=20)
@@ -358,7 +446,13 @@ class LivePoll:
                 diagnostic = (
                     result.error
                     if result.error
-                    in ("STATUS_UNKNOWN", "REFLOW_UNKNOWN", "TARGET_MISMATCH", "BINDING")
+                    in (
+                        "STATUS_UNKNOWN",
+                        "REFLOW_UNKNOWN",
+                        "TARGET_MISMATCH",
+                        "BINDING",
+                        "OFFLINE_UNCONFIRMED",
+                    )
                     else "INVALID_RESPONSE"
                 )
                 reason = "BINDING" if result.error in ("TARGET_MISMATCH", "BINDING") else "ERROR"
@@ -663,9 +757,11 @@ class LivePoll:
                 "diagnostic": diagnostic,
                 "errors": errors,
             }
-        if result.provider_room_id:
+        if result.status == "LIVE" and result.provider_room_id:
             self.confirmed[a.id] = (revision, result.provider_room_id)
-        else:
+        elif not session_data.get("session_id") or (
+            self.confirmed.get(a.id) and self.confirmed[a.id][0] != revision
+        ):
             self.confirmed.pop(a.id, None)
 
         if result.status == "LIVE" and session_data.get("session_id"):

@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, type VideoHTMLAttributes } from "react";
 import flvjs from "flv.js";
+import { LIVE_SYNC_SECONDS } from "./playbackTime";
 
 type Props = VideoHTMLAttributes<HTMLVideoElement> & {
   active: boolean;
@@ -62,11 +63,12 @@ export function MediaVideo({
               ? { startPosition: startSeconds }
               : {
                   startPosition: follow ? -1 : startSeconds,
-                  liveSyncDuration: 36,
+                  liveSyncDuration: LIVE_SYNC_SECONDS,
                   backBufferLength: 30,
                   maxBufferLength: 36,
-                  // 回看时不能自动跳回最新片段。
-                  liveMaxLatencyDuration: Infinity,
+                  // 只有跟随直播时才自动追赶；手动回看保留用户选择的位置。
+                  liveMaxLatencyDuration: follow ? 2 * LIVE_SYNC_SECONDS : Infinity,
+                  maxLiveSyncPlaybackRate: follow ? 1.1 : 1,
                 },
           );
           detach = () => engine.destroy();

@@ -22,6 +22,7 @@ import { PlaybackRail } from "./PlaybackRail";
 import {
   gapDuration,
   gapLabel,
+  LIVE_SYNC_SECONDS,
   MAX_JOIN_MS,
   offset as clock,
   type PlaybackView,
@@ -716,7 +717,7 @@ export function Playback({
                     return;
                   }
                   video.currentTime = followSource
-                    ? Math.max(0, (stop - span.start_ms) / 1000 - 36)
+                    ? Math.max(0, (stop - span.start_ms) / 1000 - LIVE_SYNC_SECONDS)
                     : local;
                   if (
                     pendingSeek === "play" ||
@@ -965,7 +966,11 @@ export function Playback({
                 {following ? (
                   <span
                     className="inline-flex items-center gap-1.5"
-                    title="跟随本地可用直播片段，存在延迟"
+                    title={
+                      playing
+                        ? `距本地可播放边界约 ${Math.max(0, Math.round((end - position) / 1000))} 秒`
+                        : "跟随本地可用直播片段，存在延迟"
+                    }
                   >
                     <span className="size-2 rounded-full bg-red-500" />
                     直播中

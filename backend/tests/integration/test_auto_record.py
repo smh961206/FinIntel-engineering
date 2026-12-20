@@ -166,6 +166,13 @@ def test_transient_offline_drains_still_arriving_media(tmp_path: Path, platform:
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_stale_monitor_does_not_stop_still_arriving_media(
+    tmp_path: Path, platform: Platform
+) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "stale_drain"))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 @pytest.mark.parametrize("format_name", ["mpegts", "fmp4"])
 def test_official_hls_fallback_persists_and_archives_complete_video(
     tmp_path: Path, platform: Platform, format_name: str
@@ -178,6 +185,13 @@ def test_active_flv_can_switch_to_hls_in_same_live_session(
     tmp_path: Path, platform: Platform
 ) -> None:
     asyncio.run(verify(tmp_path.resolve(), platform, False, False, "hls_switch"))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_hls_network_interruption_refreshes_same_recording(
+    tmp_path: Path, platform: Platform
+) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "hls_refresh"))
 
 
 async def verify(
@@ -252,7 +266,9 @@ async def verify(
                         "-hls_list_size",
                         "0",
                         "-hls_segment_type",
-                        "mpegts" if fault == "hls_switch" else fault.removeprefix("hls_"),
+                        "mpegts"
+                        if fault in ("hls_switch", "hls_refresh")
+                        else fault.removeprefix("hls_"),
                         str(media / "index.m3u8"),
                     ],
                     input=source,
@@ -260,10 +276,17 @@ async def verify(
                     timeout=15,
                 )
 
+                failures = 0
+                failed_part = sorted(media.glob("*.ts"))[1] if fault == "hls_refresh" else None
+
                 async def serve_hls(url, resolve, room, source_platform):
+                    nonlocal failures
                     assert source_platform == platform
                     assert room == "123"
                     resource = media / Path(urlsplit(url).path).name
+                    if resource == failed_part and failures < 3:
+                        failures += 1
+                        return 503, url, b""
                     return 200, url, resource.read_bytes()
 
                 hls_fetch.side_effect = serve_hls
@@ -282,7 +305,7 @@ async def verify(
                     writer.write(b"200\n" + source[: len(source) * 2 // 3])
                 elif fault.startswith("hls_"):
                     writer.write(b"503\n")
-                elif fault == "offline_drain":
+                elif fault in ("offline_drain", "stale_drain"):
                     writer.write(b"200\n" + source[: len(source) // 2])
                     await writer.drain()
                     # 等已接收媒体的检查点提交，确保预检及正式录制已经开始。
@@ -297,12 +320,23 @@ async def verify(
                                 if run and run.process_info.get("input_checkpoint"):
                                     current = await db.get(MonitorCursor, cursor.id)
                                     assert current
-                                    current.state = "OFFLINE"
-                                    current.last_success_at = datetime.now(UTC)
-                                    current.cursor_data = {
-                                        **current.cursor_data,
-                                        "offline_since": current.last_success_at.isoformat(),
-                                    }
+                                    if fault == "stale_drain":
+                                        current.state = "UNKNOWN"
+                                        current.last_success_at = datetime.now(UTC) - timedelta(
+                                            seconds=120
+                                        )
+                                        current.cursor_data = {
+                                            **current.cursor_data,
+                                            "reason": "ERROR",
+                                            "diagnostic": "OFFLINE_UNCONFIRMED",
+                                        }
+                                    else:
+                                        current.state = "OFFLINE"
+                                        current.last_success_at = datetime.now(UTC)
+                                        current.cursor_data = {
+                                            **current.cursor_data,
+                                            "offline_since": current.last_success_at.isoformat(),
+                                        }
                                     break
                             await asyncio.sleep(0.05)
                     # 触发一次进流守卫，仍应接收后半段而非因单次 OFFLINE 丢弃。
@@ -735,12 +769,19 @@ async def verify(
                                 "size"
                             ]
                             assert run.process_info["last_end_ms"] >= 11000
+                            if fault == "hls_refresh":
+                                assert failures == 3
+                                assert run.process_info["stream_reconnect_count"] == 1
+                                assert read.await_count >= 2
+                                assert proof["size"] == sum(
+                                    p.stat().st_size for p in media.glob("*.ts")
+                                )
                         index = await playback_index(database, session_id)
                         assert any(item.kind == "VIDEO" for item in index.items)
                         assert relay.await_count >= 1
                         assert hls_fetch.await_count >= 2
                         return
-                    if fault == "offline_drain":
+                    if fault in ("offline_drain", "stale_drain"):
                         await recorder(account, lease, session_id)
                         async with database.session() as db:
                             run = await db.scalar(
@@ -748,7 +789,9 @@ async def verify(
                             )
                             assert run
                             assert run.state == "STOPPED"
-                            assert run.process_info["stop_reason"] == "OFFLINE"
+                            assert run.process_info["stop_reason"] == (
+                                "OFFLINE" if fault == "offline_drain" else "STATUS_STALE"
+                            )
                             assert run.process_info["input_capture"]["size"] == len(source)
                             assert (root / run.id.hex / "capture-input.flv").read_bytes() == source
                         assert relay.await_count == 1

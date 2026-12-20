@@ -97,7 +97,12 @@ def douyin_reflow(payload: dict[str, object], sec_uid: str, room_id: str) -> Obs
     if owner["sec_uid"] != sec_uid:
         return Observation(error="TARGET_MISMATCH")
     rid = decimal_id(owner.get("web_rid"))
-    if not rid or type(room.get("status")) is not int or room["status"] != 2:
+    if not rid or type(room.get("status")) is not int:
+        return bad
+    if room["status"] == 4:
+        # 当次房间、主播及长期房间均可核验时，明确结束状态才有独立离线意义。
+        return Observation("OFFLINE", room_id, rid)
+    if room["status"] != 2:
         return bad
     return Observation(
         "LIVE",

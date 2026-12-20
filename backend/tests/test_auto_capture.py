@@ -459,6 +459,56 @@ def test_douyin_offline_status_keeps_probe_failure_and_logs_transition_once(
     assert caplog.messages == [f"直播监控 enter 离线探测未确认 reason={reason}"]
 
 
+@pytest.mark.parametrize(
+    ("room_status", "expected"), [(2, "LIVE"), (4, "OFFLINE"), (None, "UNKNOWN")]
+)
+def test_tracked_douyin_offline_requires_independent_room_evidence(
+    room_status: int | None, expected: str
+) -> None:
+    account = Mock(spec=PlatformAccount)
+    account.platform = "douyin"
+    account.external_uid = "sec-fixture"
+    account.platform_user_id = "12345"
+    account.web_rid = "123"
+    account.room_binding_state = "VERIFIED"
+    account.room_binding_revision = 7
+    reader = Mock()
+    reader.douyin_status = AsyncMock(return_value={"status_code": 0, "data": [{"user_live": []}]})
+    reader.douyin_enter = AsyncMock(side_effect=EnterUnavailable("ENTER_NOT_SENT"))
+    reader.douyin_reflow = AsyncMock(
+        return_value={
+            "status_code": 0,
+            "data": {
+                "room": {
+                    "id": "789",
+                    "status": room_status,
+                    "owner": {"sec_uid": "sec-fixture", "web_rid": "123"},
+                }
+            },
+        }
+    )
+    sessions = Mock()
+
+    async def request(
+        platform: str, lease: SessionLease, operation: Any, *, guard: Any = None
+    ) -> object:
+        if guard:
+            await guard()
+        return await operation(b"fixture")
+
+    sessions.request = AsyncMock(side_effect=request)
+    poller = LivePoll(Mock(), sessions, reader, "douyin")
+    poller.current = AsyncMock()
+    poller.confirmed[account.id] = (7, "789")
+    result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+    assert result.status == expected
+    reader.douyin_reflow.assert_awaited_once_with("789", "sec-fixture", b"fixture")
+    if expected == "UNKNOWN":
+        assert result.error == "OFFLINE_UNCONFIRMED"
+    elif expected == "LIVE":
+        assert result.provider_room_id == "789"
+
+
 def test_douyin_enter_live_rejects_conflicting_room_id_fields() -> None:
     payload: dict[str, object] = {
         "status_code": 0,
@@ -1863,7 +1913,7 @@ def test_douyin_poll_uses_direct_transport_lease_without_identity_acquire() -> N
             patch.object(poller, "save", AsyncMock(return_value=None)) as save,
         ):
             await poller.poll(account)
-        sessions.acquire_direct.assert_awaited_once_with("douyin", min_remaining=20)
+        sessions.acquire_direct.assert_awaited_once_with("douyin", min_remaining=55)
         sessions.acquire.assert_not_awaited()
         assert save.await_args.kwargs["verified"] == (lease, record)
 

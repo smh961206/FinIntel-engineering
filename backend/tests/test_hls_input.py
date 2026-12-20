@@ -124,6 +124,58 @@ def test_same_playlist_resume_skips_previously_committed_segments() -> None:
     asyncio.run(exercise())
 
 
+@pytest.mark.parametrize("format_name", ["mpegts", "mp4"])
+def test_hls_same_run_refresh_preserves_sequence_and_init(format_name: str) -> None:
+    async def exercise() -> None:
+        listing = MEDIA
+        init = b"fixture-init"
+        first, second = b"G" + bytes(187), b"G" + b"b" * 187
+        prefix = []
+        if format_name == "mp4":
+            listing = listing.replace(
+                b"#EXTINF:6,", b'#EXT-X-MAP:URI="init.mp4"\n#EXTINF:6,', 1
+            ).replace(b".ts", b".m4s")
+            prefix = [init]
+        old = HlsInput(
+            BASE,
+            "bilibili",
+            AsyncMock(
+                side_effect=[
+                    (BASE, listing),
+                    *((BASE, p) for p in prefix),
+                    (BASE, first),
+                    ConnectionError(),
+                    ConnectionError(),
+                    ConnectionError(),
+                ]
+            ),
+        )
+        assert await old.probe() == format_name
+        pieces = old.chunks(AsyncMock())
+        captured = [await anext(pieces) for _ in range(len(prefix) + 1)]
+        with pytest.raises(ConnectionError):
+            await anext(pieces)
+        assert captured == [*prefix, first]
+        refreshed = BASE.replace("fixture=1", "fixture=2")
+        new = HlsInput(
+            refreshed,
+            "bilibili",
+            AsyncMock(
+                side_effect=[
+                    (refreshed, listing),
+                    *((refreshed, p) for p in prefix),
+                    (refreshed, second),
+                ]
+            ),
+            old.boundary(),
+        )
+        await new.probe()
+        assert new.continues(old)
+        assert [p async for p in new.chunks(AsyncMock(), prior=old)] == [second]
+
+    asyncio.run(exercise())
+
+
 def test_hls_discontinuity_preserves_both_sides_for_separate_recording_runs() -> None:
     async def exercise() -> None:
         listing = MEDIA.replace(b"10.ts\n", b"10.ts\n#EXT-X-DISCONTINUITY\n")

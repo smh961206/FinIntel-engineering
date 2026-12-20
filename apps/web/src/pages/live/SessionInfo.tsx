@@ -104,7 +104,7 @@ function SessionTimes({ session: s, detail = false }: { session: Session; detail
   const { time, start, end, endLabel, startKind, interrupted, range } = sessionTimes(s);
   const rangeLabel = `${startKind} ${range}${end && interrupted ? " 停止跟踪" : ""}`;
   if (detail) {
-    const endKind = interrupted ? "停止跟踪" : "结束";
+    const endKind = interrupted ? "停止跟踪" : "确认结束";
     return (
       <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs tabular-nums text-secondary">
         <span className="inline-flex items-center gap-1 whitespace-nowrap">
@@ -144,7 +144,7 @@ function SessionTimes({ session: s, detail = false }: { session: Session; detail
       {s.ended_at && end && (
         <time
           dateTime={s.ended_at}
-          title={`${interrupted ? "停止跟踪" : "结束"} ${end}`}
+          title={`${interrupted ? "停止跟踪" : "确认结束"} ${end}`}
           className="shrink-0 whitespace-nowrap"
         >
           <span className="mx-1"> - </span>

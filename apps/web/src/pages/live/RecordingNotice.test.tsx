@@ -449,7 +449,7 @@ it("正常结束只保留时间范围和已录时长，跨日保留结束日期"
   };
   const view = render(<SessionInfo session={session} name="博主" detail />);
   expect(view.container).toHaveTextContent(
-    "博主开播2026/12/18 23:30:00→结束19 00:10:00已录时长00:00:50",
+    "博主开播2026/12/18 23:30:00→确认结束19 00:10:00已录时长00:00:50",
   );
   expect(view.container.querySelector(".lucide-clock-3")).toBeInTheDocument();
   expect(view.container.querySelector(".lucide-timer")).toBeInTheDocument();

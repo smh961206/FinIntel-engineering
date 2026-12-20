@@ -143,6 +143,7 @@ class PlatformSessions:
         }
         self._leases: dict[Platform, SessionLease] = {}
         self._direct_leases: dict[Platform, SessionLease] = {}
+        self._direct_issued: dict[Platform, list[SessionLease]] = {}
         self._grace: dict[Platform, SessionLease] = {}
         self._retries: dict[Platform, IdentityRetry] = {}
         self._checking: set[Platform] = set()
@@ -303,10 +304,27 @@ class PlatformSessions:
             error.diagnostic,
         )
 
-    def invalidate(self, lease: SessionLease) -> None:
+    def invalidate(self, lease: SessionLease, *, credential_invalid: bool = False) -> None:
         leases = self._direct_leases if lease.direct else self._leases
-        if leases.get(lease.platform) is lease:
+        cached = leases.get(lease.platform)
+        if cached is lease or (
+            credential_invalid
+            and cached is not None
+            and cached.credential_id == lease.credential_id
+            and cached.digest == lease.digest
+        ):
             leases.pop(lease.platform)
+        if lease.direct:
+            self._direct_issued[lease.platform] = [
+                issued
+                for issued in self._direct_issued.get(lease.platform, [])
+                if issued is not lease
+                and not (
+                    credential_invalid
+                    and issued.credential_id == lease.credential_id
+                    and issued.digest == lease.digest
+                )
+            ]
         grace = self._grace.get(lease.platform)
         if grace and (
             grace is lease
@@ -418,6 +436,14 @@ class PlatformSessions:
             record = await self.store.active(platform)
             cached = self._direct_leases.get(platform)
             now = self._clock()
+            # 并发轮询或在录续签可提前领取新租约。已签发的同凭证直连请求在
+            # 原截止时间内仍有效，凭证变更、吊销及显式失效立即排除。
+            issued = [
+                lease
+                for lease in self._direct_issued.get(platform, [])
+                if record is not None and lease.matches(record, now)
+            ]
+            self._direct_issued[platform] = issued
             if (
                 record
                 and cached
@@ -448,17 +474,18 @@ class PlatformSessions:
                 direct=True,
             )
             self._direct_leases[platform] = lease
+            issued.append(lease)
             return lease
 
     def current(self, lease: SessionLease, record: ActiveCredential) -> bool:
         now = self._clock()
         grace = self._grace.get(lease.platform)
         issued = (
-            self._direct_leases.get(lease.platform)
+            any(candidate is lease for candidate in self._direct_issued.get(lease.platform, []))
             if lease.direct
-            else self._leases.get(lease.platform)
+            else self._leases.get(lease.platform) is lease
         )
-        return bool((issued is lease or grace is lease) and lease.matches(record, now))
+        return bool((issued or grace is lease) and lease.matches(record, now))
 
     async def maintain_recording(self, platform: Platform, lease: SessionLease) -> SessionLease:
         """在录媒体每约 2 秒调用；临时未知只延续已有流的有界宽限。"""
@@ -496,13 +523,17 @@ class PlatformSessions:
     ) -> T:
         """每次外发前核验当前凭证，数据库事务结束后才交给平台适配器。"""
         record = await self.store.active(platform)
-        issued = self._direct_leases.get(platform) if lease.direct else self._leases.get(platform)
-        if issued is not lease or record is None or not lease.matches(record, self._clock()):
+        issued = (
+            any(candidate is lease for candidate in self._direct_issued.get(platform, []))
+            if lease.direct
+            else self._leases.get(platform) is lease
+        )
+        if not issued or record is None or not lease.matches(record, self._clock()):
             raise SessionBlocked("STALE", platform=platform)
         try:
             state = self.store.decrypt(record)
         except CredentialDecryptionError:
-            self.invalidate(lease)
+            self.invalidate(lease, credential_invalid=True)
             raise SessionBlocked("UNREADABLE", platform=platform) from None
 
         async def recheck() -> None:
@@ -523,7 +554,7 @@ class PlatformSessions:
                 douyin_guard.reset(token)
                 token = None
             if lease.direct:
-                self.invalidate(lease)
+                self.invalidate(lease, credential_invalid=True)
                 if not await self.store.record_check(record, "EXPIRED"):
                     raise SessionBlocked("STALE", platform=platform) from None
                 raise SessionBlocked("EXPIRED", platform=platform) from None
@@ -537,7 +568,7 @@ class PlatformSessions:
                 async with self._locks[platform]:
                     if not self.current(lease, record):
                         raise SessionBlocked("STALE", platform=platform) from None
-                    self.invalidate(lease)
+                    self.invalidate(lease, credential_invalid=True)
                     if not await self.store.record_check(record, "EXPIRED"):
                         raise SessionBlocked("STALE", platform=platform) from None
             else:

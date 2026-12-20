@@ -38,6 +38,12 @@ def _check_target(
         raise PreflightBlocked("ENTER_STATUS_INVALID")
     if room["status"] != 2:
         raise PreflightBlocked("ENTER_NOT_LIVE")
+    _check_room_identity(room, user, sec_uid, provider_room_id, web_rid)
+
+
+def _check_room_identity(
+    room: dict[str, object], user: object, sec_uid: str, provider_room_id: str, web_rid: str
+) -> None:
     room_id = _paired(room, "id")
     if room_id is None:
         raise PreflightBlocked("ENTER_ROOM_INVALID")
@@ -61,6 +67,28 @@ def _check_target(
             raise PreflightBlocked("ENTER_BINDING_MISMATCH")
     if not matched:
         raise PreflightBlocked("ENTER_ANCHOR_MISSING")
+
+
+def douyin_enter_ended(
+    payload: dict[str, object], sec_uid: str, provider_room_id: str, web_rid: str
+) -> bool:
+    """严格确认已知当次房间的明确结束状态。"""
+    data = payload.get("data")
+    if not _success(payload, "status_code") or not isinstance(data, dict):
+        return False
+    rooms = data.get("data")
+    if not isinstance(rooms, list) or len(rooms) != 1 or not isinstance(rooms[0], dict):
+        return False
+    room = rooms[0]
+    if room.get("status") != 4 or type(room.get("status")) is not int:
+        return False
+    if _blocked(room) or _blocked(data) or _blocked(payload):
+        return False
+    try:
+        _check_room_identity(room, data.get("user"), sec_uid, provider_room_id, web_rid)
+    except PreflightBlocked:
+        return False
+    return True
 
 
 def _object(raw: object) -> dict[str, object]:
