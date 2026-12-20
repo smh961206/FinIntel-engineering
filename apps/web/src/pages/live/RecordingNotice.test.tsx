@@ -624,3 +624,12 @@ it("仅详情展示录制质量，跨运行接收间隔不折算成漏录", () =
   );
   expect(screen.queryByText(/录制质量/)).toBeNull();
 });
+
+it("平台状态未知且录像中断时明确待确认，避免误认主播仍在播", () => {
+  render(
+    <SessionStatusBadge
+      session={{ ...sample, platform_state: "UNKNOWN", recording_state: "INTERRUPTED" }}
+    />,
+  );
+  expect(screen.getByText("直播状态待确认 · 录制中断")).toBeVisible();
+});

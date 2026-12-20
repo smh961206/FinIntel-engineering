@@ -13,7 +13,12 @@ from finintel.collection.rooms import decimal_id
 
 PLAYLIST_LIMIT = 1024**2
 SEGMENT_LIMIT = 64 * 1024**2
+SEGMENT_FIRST_BYTE_SECONDS = 5.0
 _SUFFIXES = (".m3u8", ".ts", ".m4s", ".mp4")
+
+
+class SegmentFirstByteTimeout(TimeoutError):
+    """稳定短分片的第一次尝试尚未读到有效正文。"""
 
 
 def hls_host(url: str, platform: Platform) -> str:
@@ -49,7 +54,11 @@ def hls_reference(base: str, reference: str, platform: Platform) -> str:
 
 
 async def _fetch_once(
-    url: str, resolve: Resolver, room: str, platform: Platform
+    url: str,
+    resolve: Resolver,
+    room: str,
+    platform: Platform,
+    first_byte: asyncio.Timeout | None = None,
 ) -> tuple[int, bytes, str | None]:
     host = hls_host(url, platform)
     parts = urlsplit(url)
@@ -89,6 +98,10 @@ async def _fetch_once(
                     if any(k == b"content-encoding" and v != b"identity" for k, v in event.headers):
                         raise ValueError("HLS 压缩响应不受支持")
                 elif isinstance(event, h11.Data):
+                    if first_byte is not None and not body and event.data:
+                        # 响应头和跳转不算媒体。已有真实正文时保护慢下载，仍受
+                        # Collector 从上个完整分片起算的总期限与出口容量上限约束。
+                        first_byte.reschedule(None)
                     body.extend(event.data)
                     if len(body) > limit:
                         raise ValueError("HLS 响应超过容量")
@@ -105,18 +118,28 @@ async def _fetch_once(
 
 
 async def fetch_hls(
-    url: str, resolve: Resolver, room: str, platform: Platform
+    url: str, resolve: Resolver, room: str, platform: Platform, *, short_segment: bool = False
 ) -> tuple[int, str, bytes]:
     if not decimal_id(room) or len(room) > 32:
         raise ValueError("标准房间号无效")
     seen = {url}
-    for _ in range(5):
-        status, body, location = await _fetch_once(url, resolve, room, platform)
-        if location is None:
-            return status, url, body
-        target = hls_reference(url, location, platform)
-        if target in seen:
-            raise ValueError("HLS 跳转循环")
-        seen.add(target)
-        url = target
+    # 只给 Collector 明确标记的短分片首读设置此限时，所有跳转共享。
+    window = asyncio.timeout(SEGMENT_FIRST_BYTE_SECONDS if short_segment else None)
+    try:
+        async with window:
+            for _ in range(5):
+                status, body, location = await _fetch_once(
+                    url, resolve, room, platform, window if short_segment else None
+                )
+                if location is None:
+                    return status, url, body
+                target = hls_reference(url, location, platform)
+                if target in seen:
+                    raise ValueError("HLS 跳转循环")
+                seen.add(target)
+                url = target
+    except TimeoutError:
+        if window.expired():
+            raise SegmentFirstByteTimeout from None
+        raise
     raise ValueError("HLS 跳转超限")

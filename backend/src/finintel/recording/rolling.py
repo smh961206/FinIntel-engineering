@@ -168,6 +168,17 @@ def spool_gaps(records: list[Any], origin: int) -> list[list[int]]:
     return gaps
 
 
+# 超过半个常规 TS 片长的断点单独发布直播窗口，避免播放器等待没有媒体的区间。
+LIVE_WINDOW_BREAK_MS = 3000
+
+
+def window_start(gaps: list[list[int]], origin: int) -> int:
+    return next(
+        (right for left, right in reversed(gaps) if right - left > LIVE_WINDOW_BREAK_MS),
+        origin,
+    )
+
+
 class RollingIndex:
     """FFmpeg CSV 记录与后继片同时存在，才认定前一片已经关闭。"""
 
@@ -303,6 +314,8 @@ class RollingIndex:
             "manifest_sha256": digest,
             "audio_batches": target // 5,
             "last_end_ms": self.pieces[-1][2],
+            "recorded_media_ms": sum(right - left for _, left, right, _ in pieces),
+            "live_window_start_ms": window_start(gaps, self.start_ms),
             "media_started": True,
             "sealed_videos": videos,
             "live_start_ms": gaps[-1][1] if gaps else self.start_ms,

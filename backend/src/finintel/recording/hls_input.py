@@ -7,17 +7,28 @@ from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from finintel.auth.bili_media import (
     MEDIA_DENIED,
+    MEDIA_FAILURE_DETAILS,
     MEDIA_LIMITED,
+    MEDIA_NOT_FOUND,
     MEDIA_OK,
     MEDIA_REDIRECT_REJECTED,
+    MEDIA_TEMPORARY,
+    read_failure_detail,
 )
-from finintel.auth.hls_media import PLAYLIST_LIMIT, SEGMENT_LIMIT, hls_host, hls_reference
+from finintel.auth.hls_media import (
+    PLAYLIST_LIMIT,
+    SEGMENT_FIRST_BYTE_SECONDS,
+    SEGMENT_LIMIT,
+    hls_host,
+    hls_reference,
+)
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.poll_errors import Limited
 
@@ -27,6 +38,18 @@ from .preflight import PreflightBlocked
 
 class HlsNetworkFailure(ConnectionError):
     """固定诊断码，不携带媒体地址、签名、响应正文。"""
+
+    def __init__(self, reason: str):
+        if reason not in MEDIA_FAILURE_DETAILS and reason not in {
+            "EGRESS_UNAVAILABLE",
+            "NO_NEW_MEDIA",
+            "RESOURCE_NOT_FOUND",
+            "RESOURCE_UNAVAILABLE",
+            "RESPONSE_TRUNCATED",
+            "WINDOW_MOVED",
+        }:
+            reason = "NETWORK"
+        super().__init__(reason)
 
 
 @dataclass(frozen=True)
@@ -152,7 +175,13 @@ def parse_playlist(data: bytes, url: str, platform: Platform) -> MediaPlaylist |
 
 
 async def fetch_resource(
-    socket: Path, scope: UUID, room: str, url: str, platform: Platform
+    socket: Path,
+    scope: UUID,
+    room: str,
+    url: str,
+    platform: Platform,
+    *,
+    short_segment: bool = False,
 ) -> tuple[str, bytes]:
     hls_host(url, platform)
     try:
@@ -161,7 +190,8 @@ async def fetch_resource(
         raise HlsNetworkFailure("EGRESS_UNAVAILABLE") from exc
     try:
         async with asyncio.timeout(35):
-            writer.write(f"{scope} {room} HLS {url}\n".encode("ascii"))
+            mode = "HLS_SHORT" if short_segment else "HLS"
+            writer.write(f"{scope} {room} {mode} {url}\n".encode("ascii"))
             await writer.drain()
             status = await reader.readexactly(4)
             if status == MEDIA_LIMITED:
@@ -170,6 +200,11 @@ async def fetch_resource(
                 raise PreflightBlocked("ACCESS_UNAVAILABLE")
             if status == MEDIA_REDIRECT_REJECTED:
                 raise PreflightBlocked("HLS_REFERENCE_REJECTED")
+            if status == MEDIA_NOT_FOUND:
+                raise HlsNetworkFailure("RESOURCE_NOT_FOUND")
+            if status == MEDIA_TEMPORARY:
+                detail = await read_failure_detail(reader)
+                raise HlsNetworkFailure(detail if detail != "NETWORK" else "RESOURCE_UNAVAILABLE")
             if status != MEDIA_OK:
                 raise HlsNetworkFailure("RESOURCE_UNAVAILABLE")
             address_size, size = map(int, (await reader.readline()).split())
@@ -202,6 +237,8 @@ class _HlsProgress:
         self.gaps: deque[float] = deque(maxlen=8)
         self.warnings = 0
         self.playlist_retries = 0
+        self.segment_retries = 0
+        self.segment_retry_reason: str | None = None
         self.phase = "PLAYLIST"
         self.start(asyncio.get_running_loop().time(), target)
 
@@ -219,7 +256,8 @@ class _HlsProgress:
         # 至少四次有节奏的实际交付后，才允许备用 FLV 缩短清单等待。
         # 启动时批量读出的历史分片不能作为稳定到达的证据。
         self.early_at = self.deadline
-        if len(self.gaps) >= 4 and target <= 5 and min(self.gaps) >= target / 2:
+        self.stable_short = len(self.gaps) >= 4 and target <= 5 and min(self.gaps) >= target / 2
+        if self.stable_short:
             self.early_at = min(self.deadline, now + max(8.0, 2 * target, 2 * max(self.gaps)))
         # 长分片延后预取，避免在 30 秒失新期限之前就耗尽 15 秒备用地址寿命。
         self.warning_at = max(
@@ -244,10 +282,15 @@ class HlsInput:
         platform: Platform,
         fetch: Callable[[str], Awaitable[tuple[str, bytes]]],
         previous: dict[str, object] | None = None,
+        *,
+        short_fetch: Callable[[str], Awaitable[tuple[str, bytes]]] | None = None,
     ):
         self.url = url
         self.platform = platform
         self.fetch = fetch
+        self.short_fetch = short_fetch
+        self._media_seconds: Decimal | None = Decimal(0)
+        self._endlist_consumed = False
         self.initial: MediaPlaylist | None = None
         self.previous = previous
         self.next_sequence: int | None = None
@@ -275,6 +318,14 @@ class HlsInput:
                 if progress.playlist_retries
                 else {}
             ),
+            **(
+                {
+                    "hls_segment_retries": progress.segment_retries,
+                    "hls_segment_retry_reason": progress.segment_retry_reason,
+                }
+                if progress.segment_retries
+                else {}
+            ),
         }
 
     def refresh_deadline(self) -> float:
@@ -300,6 +351,13 @@ class HlsInput:
             "first_discontinuity": self.first_discontinuity,
             "next_sequence": self.next_sequence,
             "format": self.initial.format,
+            "endlist_consumed": self._endlist_consumed,
+            # 只统计已交付的 EXTINF，不能用 TARGETDURATION 推算缺失的条目。
+            **(
+                {"media_duration_ms": round(self._media_seconds * 1000)}
+                if self._media_seconds
+                else {}
+            ),
         }
 
     async def probe(self) -> str:
@@ -364,15 +422,30 @@ class HlsInput:
                 raise ValueError("HLS 续接边界不一致")
             self.first_sequence = prior.first_sequence
             self.first_discontinuity = prior.first_discontinuity
+            self._media_seconds = prior._media_seconds
             self._progress = prior._progress
         progress = self._progress or _HlsProgress(playlist.target)
         self._progress = progress
 
-        async def next_resource(url: str, phase: str) -> tuple[str, bytes]:
+        async def next_resource(
+            url: str, phase: str, *, period: float | None = None
+        ) -> tuple[str, bytes]:
             now = loop.time()
-            progress.remaining(now)
+            remaining = progress.remaining(now)
             progress.phase = phase
+            short_fetch = None
             if phase == "SEGMENT" and not progress.downloading:
+                # 仅在当前与前片都确认为短片、最近交付稳定、原预算仍能容纳
+                # 一次重读时启用。慢片、首片、初始化与同序号续签不缩短期限。
+                if (
+                    period is not None
+                    and period <= 5
+                    and progress.stable_short
+                    and min(progress.gaps) >= period / 2
+                    and max(progress.gaps) <= max(5, 2 * period)
+                    and remaining >= SEGMENT_FIRST_BYTE_SECONDS + max(3, period)
+                ):
+                    short_fetch = self.short_fetch
                 # 清单刚更新时，给已发布的下一片一次下载余量。重试同一片不能
                 # 反复追加，上一完整分片至本次完成仍最多等待 30 秒。
                 progress.downloading = True
@@ -408,6 +481,14 @@ class HlsInput:
                                 timer.reschedule(progress.deadline)
 
                         early = loop.call_at(progress.early_at, check_standby)
+                    if short_fetch is not None:
+                        try:
+                            return await short_fetch(url)
+                        except HlsNetworkFailure as exc:
+                            if str(exc) == "RESPONSE_TRUNCATED":
+                                # 旧出口不认识 HLS_SHORT 时关闭连接，本输入退回原协议。
+                                self.short_fetch = None
+                            raise
                     return await self.fetch(url)
             except TimeoutError:
                 progress.remaining(loop.time())
@@ -453,18 +534,38 @@ class HlsInput:
                     continue
                 if received and sequence in playlist.discontinuities:
                     raise ValueError("HLS 时间轴切换，需在原场次独立续录")
+                duration = (
+                    playlist.durations[sequence - playlist.sequence] if playlist.durations else None
+                )
+                period = max(playlist.target, duration) if duration is not None else None
+                rescue = False
                 for attempt in range(3):
                     await guard()
                     try:
-                        _, data = await next_resource(url, "SEGMENT")
+                        _, data = await next_resource(url, "SEGMENT", period=period)
                         break
                     except MediaStalled:
                         raise
-                    except (ConnectionError, TimeoutError):
-                        if attempt == 2:
+                    except (ConnectionError, TimeoutError) as exc:
+                        if rescue or attempt == 2:
                             raise
                         remaining = progress.remaining(loop.time())
-                        await asyncio.sleep(min(0.25 * (2**attempt), remaining))
+                        reason = (
+                            str(exc)
+                            if isinstance(exc, HlsNetworkFailure)
+                            else "TIMEOUT"
+                            if isinstance(exc, TimeoutError)
+                            else "NETWORK"
+                        )
+                        rescue = reason == "HLS_FIRST_BYTE_TIMEOUT"
+                        if rescue:
+                            # 出口已释放旧请求。立即串行重读同一序号，不为故障续期。
+                            if self.warn and not progress.warned:
+                                progress.warn(self.warn)
+                        else:
+                            await asyncio.sleep(min(0.25 * (2**attempt), remaining))
+                        progress.segment_retries += 1
+                        progress.segment_retry_reason = reason
                 if initial_format == "mpegts" and (
                     len(data) % 188 or data[::188] != b"G" * (len(data) // 188)
                 ):
@@ -476,21 +577,23 @@ class HlsInput:
                     self.first_discontinuity = sequence in playlist.discontinuities
                 next_sequence = sequence + 1
                 self.next_sequence = next_sequence
+                if duration is None:
+                    self._media_seconds = None
+                elif self._media_seconds is not None:
+                    self._media_seconds += Decimal(str(duration))
                 arrived = loop.time()
                 if received:
                     progress.gaps.append(arrived - progress.last_media)
                 warned = progress.warned
-                duration = (
-                    playlist.durations[sequence - playlist.sequence]
-                    if playlist.durations
-                    else playlist.target
-                )
-                progress.start(arrived, max(playlist.target, duration))
+                progress.start(arrived, period or playlist.target)
                 received = True
                 if warned and self.recovered is not None:
                     # 先让上层写入并推进续接边界；预取收尾失败也不能丢失新片。
                     await self.recovered()
             if playlist.ended:
+                # 读到标签并不表示已收齐分片。仅在清单正常耗尽时记录，不能
+                # 据此推断直播间 OFFLINE，也不能跨运行继承上一次结束状态。
+                self._endlist_consumed = True
                 return
             progress.phase = "PLAYLIST_UNCHANGED" if progress.repeats else "PLAYLIST"
             now = loop.time()

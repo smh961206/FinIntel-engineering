@@ -78,6 +78,92 @@ def assert_payloads(output: bytes, tags: list[bytes]) -> None:
     assert offset == len(output)
 
 
+def long_group(rewind: int = 1099) -> list[bytes]:
+    # 18:00 场：视频 83022 → 81923，音频 83060 → 81950，前 39 个标签相同。
+    video = [
+        label(
+            9,
+            81923 + round(rewind * i / 20),
+            (b"\x17" if not i else b"\x27") + b"\x01\0\0\0frame" + bytes([i]),
+        )
+        for i in range(21)
+    ]
+    audio = [
+        label(8, 81950 + round((rewind + 11) * i / 26), b"\xaf\x01sound" + bytes([i]))
+        for i in range(27)
+    ]
+    return sorted(video + audio, key=timestamp)
+
+
+@pytest.mark.parametrize("chunk_size", [1, 13, 511, 131072])
+@pytest.mark.parametrize("diverges", [True, False])
+def test_extended_dual_track_rewind_preserves_every_packet(chunk_size: int, diverges: bool) -> None:
+    group = long_group()
+    again = group.copy()
+    if diverges:
+        original = group[39]
+        again[39] = label(original[0], timestamp(original), original[11:-4] + b"-new")
+    gap = label(9, 85500, b"\x17\x01\0\0\0after-gap")
+    tags = [*group, label(18, 0, b"meta"), *again, gap]
+    raw = HEADER + b"".join(tags)
+    timeline = FlvTimeline(repair=True)
+    observed = FlvTimeline(repair=False)
+    assert observed.feed(raw) == b""
+    output = (
+        b"".join(timeline.feed(raw[i : i + chunk_size]) for i in range(0, len(raw), chunk_size))
+        + timeline.finish()
+    )
+    assert_payloads(output, tags)
+    assert observed.media_tags == timeline.media_tags == 97
+    assert timeline.duplicate_tags == 0
+    assert timeline.rebased_epochs == 1
+    assert timeline.epoch_offset == 83060 + 1 - 81923
+    offset = len(HEADER)
+    last = {8: -1, 9: -1}
+    for i, item in enumerate(tags):
+        actual = output[offset : offset + len(item)]
+        offset += len(item)
+        if item[0] in last:
+            assert timestamp(actual) > last[item[0]]
+            last[item[0]] = timestamp(actual)
+            shift = timeline.epoch_offset if i > len(group) else 0
+            assert timestamp(actual) == timestamp(item) + shift
+
+
+@pytest.mark.parametrize(
+    "case", ["no_script", "config", "audio_differs", "single_track", "ambiguous", "too_long"]
+)
+def test_extended_rewind_requires_a_unique_dual_track_anchor(case: str) -> None:
+    group = long_group(2001 if case == "too_long" else 1099)
+    if case == "single_track":
+        group = [t for t in group if t[0] == 9]
+    if case == "ambiguous":
+        group.insert(0, group[0])
+    again = group.copy()
+    if case == "audio_differs":
+        again[1] = label(8, 81950, b"\xaf\x01changed")
+    marker = [] if case == "no_script" else [label(18, 0, b"meta")]
+    if case == "config":
+        marker.append(label(9, 0, b"\x17\x00config"))
+    timeline = FlvTimeline(repair=True)
+    with pytest.raises(FlvContinuityError, match="修整超限"):
+        timeline.feed(HEADER + b"".join(group + marker + again))
+    assert timeline.duplicate_tags == 0
+    assert timeline.rebased_epochs == 0
+
+
+def test_exactly_forty_ms_rewind_needs_one_extra_tick_for_strict_dts() -> None:
+    tags = [
+        label(9, 1500, b"\x17\x01\0\0\0first"),
+        label(18, 0, b"meta"),
+        label(9, 1460, b"\x17\x01\0\0\0new"),
+    ]
+    timeline = FlvTimeline(repair=True)
+    output = timeline.feed(HEADER + b"".join(tags))
+    assert_payloads(output, tags)
+    assert timeline.last_dts == 1501
+
+
 @pytest.mark.parametrize("chunk_size", [1, 11, 127, 65536])
 def test_replayed_media_is_removed_only_from_derivative(chunk_size: int) -> None:
     group = dual_track()

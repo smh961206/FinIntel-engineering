@@ -4,8 +4,10 @@ import asyncio
 import os
 import subprocess
 import tempfile
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Never, NotRequired, TypedDict, cast
 from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -15,6 +17,7 @@ from sqlalchemy import select
 from test_bili_start import _flv
 
 from finintel.auth.bili_media import serve_media
+from finintel.auth.egress import Resolver
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, Verdict
 from finintel.auth.poll_errors import EnterUnavailable, PollTemporary
@@ -35,8 +38,10 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.recording.acceptance import inspect_session, next_session, watch
 from finintel.recording.archive_check import check_reconnections
 from finintel.recording.automatic import AutoRecorder
+from finintel.recording.bili import BiliBinding
 from finintel.recording.bili_trial import BiliTrial
 from finintel.recording.hls_input import HlsInput
+from finintel.recording.input_journal import InputJournal
 from finintel.recording.lease import PgLeaseStore, Ticket
 from finintel.recording.media_progress import MediaStalled
 from finintel.recording.observation import sample
@@ -55,6 +60,13 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
 ]
+
+
+class _DouyinRoom(TypedDict):
+    id_str: str | None
+    owner: NotRequired[dict[str, str]]
+    status: int
+    stream_url: dict[str, dict[str, str]]
 
 
 @pytest.mark.parametrize(
@@ -191,10 +203,11 @@ def test_official_hls_fallback_persists_and_archives_complete_video(
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
-def test_active_flv_can_switch_to_hls_in_same_live_session(
-    tmp_path: Path, platform: Platform
+@pytest.mark.parametrize("fault", ["hls_switch", "config_change"])
+def test_active_flv_can_switch_input_in_same_live_session(
+    tmp_path: Path, platform: Platform, fault: str
 ) -> None:
-    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "hls_switch"))
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, fault))
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
@@ -343,7 +356,14 @@ async def verify(
                 media_sequence = 0
                 failed_part = sorted(media.glob("*.ts"))[1] if fault == "hls_refresh" else None
 
-                async def serve_hls(url, resolve, room, source_platform):
+                async def serve_hls(
+                    url: str,
+                    resolve: Resolver,
+                    room: str,
+                    source_platform: Platform,
+                    *,
+                    short_segment: bool = False,
+                ) -> tuple[int, str, bytes]:
                     nonlocal failures, playlists, closed
                     assert source_platform == platform
                     assert room == "123"
@@ -393,8 +413,21 @@ async def verify(
                     assert url == "https://pull-cold-f5.douyincdn.com/live/test.flv?fixture=1"
                 if fault in ("partial_header", "partial_status"):
                     assert url.endswith(f"fixture={relay.await_count}")
-                if fault == "hls_switch" and relay.await_count == 1:
+                if fault in ("hls_switch", "config_change") and relay.await_count == 1:
                     writer.write(b"200\n" + source[: len(source) * 2 // 3])
+                elif fault == "config_change" and relay.await_count == 2:
+                    # 第二条连接只带变化的 AAC 配置，不允许拼入旧流。新运行重新拉流。
+                    pos = int.from_bytes(source[5:9]) + 4
+                    while pos < len(source):
+                        size = int.from_bytes(source[pos + 1 : pos + 4])
+                        if source[pos] == 8 and size > 2 and source[pos + 12] == 0:
+                            changed = bytearray(source[: pos + 15 + size])
+                            changed[pos + 13] ^= 1
+                            writer.write(b"200\n" + changed)
+                            break
+                        pos += size + 15
+                    else:
+                        raise AssertionError("测试流缺少 AAC 配置")
                 elif fault == "hls_reopen":
                     writer.write(b"503\nDNS_TEMPORARY_FAILURE\n")
                 elif fault == "hls_repeated":
@@ -543,7 +576,7 @@ async def verify(
                 path,
                 platform,
                 failed_id,
-                defer_archive=fault == "hls_switch",
+                defer_archive=fault in ("hls_switch", "config_change"),
                 backup=backup
                 if fault in ("cdn", "backup", "denied", "redirect", "learned_bili_route")
                 else None,
@@ -612,7 +645,7 @@ async def verify(
                             failed_folder.mkdir()
                             (failed_folder / "video-000000.mkv").write_bytes(b"unsealed")
                     if douyin:
-                        room = {
+                        room: _DouyinRoom = {
                             "id_str": single,
                             "owner": {"sec_uid": account.external_uid},
                             "status": 2,
@@ -716,7 +749,7 @@ async def verify(
                                 "SD1": "https://pull-flv-f26.douyinliving.com/index.m3u8?fixture=1"
                             }
                             hls_fetch.return_value = (503, "", b"")
-                        primary = {
+                        primary: _DouyinRoom = {
                             **room,
                             "stream_url": {
                                 **room["stream_url"],
@@ -730,7 +763,7 @@ async def verify(
                                 "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=3"
                             )
 
-                            async def refreshed(*_args):
+                            async def refreshed(*_args: object) -> object:
                                 alternate_requested.set()
                                 if fault == "fresh_flv_rejected":
                                     raise EnterUnavailable("ENTER_MISMATCH")
@@ -875,7 +908,7 @@ async def verify(
                         assert read.await_count == (2 if platform == "douyin" else 1)
                         assert relay.await_count == 2
                         return
-                    if fault == "hls_switch":
+                    if fault in ("hls_switch", "config_change"):
                         from finintel.recording.deferred_archive import finalize_deferred
 
                         await recorder(account, lease, session_id)
@@ -884,7 +917,13 @@ async def verify(
                                 select(RecordingRun).where(RecordingRun.session_id == session_id)
                             )
                             assert previous
-                            assert previous.process_info["next_input_protocol"] == "HLS"
+                            expected_protocol = "FLV" if fault == "config_change" else "HLS"
+                            assert previous.process_info["next_input_protocol"] == expected_protocol
+                            if fault == "config_change":
+                                assert (
+                                    previous.process_info["source_config_changed_track"] == "audio"
+                                )
+                                assert previous.process_info["input_capture"]
                             prior_id = previous.id
                             current = await db.get(MonitorCursor, cursor.id)
                             assert current
@@ -905,7 +944,7 @@ async def verify(
                                 ).all()
                             )
                             assert len(history) == 2
-                            assert history[1].process_info["input_protocol"] == "HLS"
+                            assert history[1].process_info["input_protocol"] == expected_protocol
                             second_id = history[1].id
                         await finalize_deferred(database, root, prior_id)
                         await finalize_deferred(database, root, second_id)
@@ -962,14 +1001,20 @@ async def verify(
                         return
                     if fault == "hls_repeated":
                         # 上场顺序，前三轮各 2、1、4 条 FLV 失败，第四轮第二条恢复。
-                        async def interrupted(self, guard, *, prior=None, original=HlsInput.chunks):
+                        async def interrupted(
+                            self: HlsInput,
+                            guard: FeedGuard,
+                            *,
+                            prior: HlsInput | None = None,
+                            original: Callable[..., AsyncGenerator[bytes, None]] = HlsInput.chunks,
+                        ) -> AsyncGenerator[bytes, None]:
                             async for piece in original(self, guard, prior=prior):
                                 yield piece
                             # 备用房间信息临时超时，不能覆盖真实媒体超时或使同场永久停录。
                             assert self.warn
                             called = asyncio.Event()
 
-                            def timeout(*_args):
+                            def timeout(*_args: object) -> Never:
                                 called.set()
                                 raise PollTemporary("NAV_TIMEOUT")
 
@@ -985,14 +1030,14 @@ async def verify(
                             raise MediaStalled("HLS_MEDIA_STALLED")
 
                         with patch.object(HlsInput, "chunks", interrupted):
-                            for index, count in enumerate((2, 1, 4, 2), 1):
+                            for run_no, count in enumerate((2, 1, 4, 2), 1):
                                 qualities = ("ORIGIN", "HD1", "SD1", "SD2")
                                 room["stream_url"]["flv_pull_url"] = {
                                     quality: f"https://pull-flv-f26.douyinliving.com/live/test.flv?fixture={k}"
                                     for k, quality in enumerate(qualities[:count])
                                 }
                                 hls_map = room["stream_url"]["hls_pull_url_map"]
-                                if index == 1:
+                                if run_no == 1:
                                     hls_map["ORIGIN"] = hls_map["SD1"].replace(
                                         "fixture=1", "fixture=0"
                                     )
@@ -1003,7 +1048,7 @@ async def verify(
                                     run = await db.scalar(
                                         select(RecordingRun).where(
                                             RecordingRun.session_id == session_id,
-                                            RecordingRun.run_no == index,
+                                            RecordingRun.run_no == run_no,
                                         )
                                     )
                                     assert run
@@ -1011,10 +1056,10 @@ async def verify(
                                     info = run.process_info
                                     assert info["input_capture"]["size"] > 0
                                     assert info["flv_attempts"] == count
-                                    if index < 4:
+                                    if run_no < 4:
                                         assert info["input_protocol"] == "HLS"
                                         assert info["stop_reason"] == "TIMEOUT"
-                                        assert info["hls_attempts"] == (2 if index == 1 else 1)
+                                        assert info["hls_attempts"] == (2 if run_no == 1 else 1)
                                         assert (
                                             info["douyin_alternate_enter_failure"] == "NAV_TIMEOUT"
                                         )
@@ -1037,14 +1082,20 @@ async def verify(
                         return
                     if fault == "hls_retry_flv":
 
-                        async def stalled(self, guard, *, prior=None, original=HlsInput.chunks):
+                        async def stalled(
+                            self: HlsInput,
+                            guard: FeedGuard,
+                            *,
+                            prior: HlsInput | None = None,
+                            original: Callable[..., AsyncGenerator[bytes, None]] = HlsInput.chunks,
+                        ) -> AsyncGenerator[bytes, None]:
                             async for piece in original(self, guard, prior=prior):
                                 yield piece
                             assert self.warn
                             connections = relay.await_count
                             requested = asyncio.Event()
 
-                            def refreshed(*_args):
+                            def refreshed(*_args: object) -> object:
                                 requested.set()
                                 return read.return_value
 
@@ -1253,13 +1304,13 @@ async def verify(
                         original_live = BiliTrial._live
 
                         async def observe_eof_wait(
-                            trial,
-                            binding,
+                            trial: BiliTrial,
+                            binding: BiliBinding,
                             *,
-                            observed_after=None,
-                            original_live=original_live,
-                            eof_waiting=eof_waiting,
-                        ):
+                            observed_after: datetime | None = None,
+                            original_live: Callable[..., Awaitable[bool]] = original_live,
+                            eof_waiting: asyncio.Event = eof_waiting,
+                        ) -> bool:
                             live = await original_live(
                                 trial, binding, observed_after=observed_after
                             )
@@ -1267,7 +1318,9 @@ async def verify(
                                 eof_waiting.set()
                             return live
 
-                        async def confirm_next_sample(eof_waiting=eof_waiting) -> None:
+                        async def confirm_next_sample(
+                            eof_waiting: asyncio.Event = eof_waiting,
+                        ) -> None:
                             await eof_waiting.wait()
                             async with database.session_factory.begin() as db:
                                 current = await db.get(MonitorCursor, cursor.id)
@@ -1321,7 +1374,7 @@ async def verify(
                             assert segment.end_ms - segment.start_ms > 18_000
                         assert relay.await_count == 2
                         if fault == "clean_eof":
-                            assert recorder.recheck.await_count >= 1
+                            assert cast(AsyncMock, recorder.recheck).await_count >= 1
                         if fault == "media_stall":
                             index = await playback_index(database, session_id)
                             assert index.media_gaps
@@ -1350,9 +1403,16 @@ async def verify(
                     if fault == "slow_processor":
                         from finintel.recording.continuous_processor import Processor
 
-                        original = Processor.start
+                        start_processor = Processor.start
 
-                        async def slow_start(folder, fds, journal, start=original):
+                        async def slow_start(
+                            folder: Path,
+                            fds: tuple[int, int],
+                            journal: InputJournal,
+                            start: Callable[
+                                [Path, tuple[int, int], InputJournal], Awaitable[Processor]
+                            ] = start_processor,
+                        ) -> Processor:
                             async with asyncio.timeout(4):
                                 while journal.first_media_at is None:
                                     journal.changed.clear()

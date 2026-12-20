@@ -359,6 +359,21 @@ def _live_gap(
     start: int, window: LiveWindow, runs: Sequence[RecordingRun], prior_id: UUID | None
 ) -> PlaybackSpan:
     """直播续录尚未封存时，用当前租约所属运行的已核验续接位置。"""
+    if any(
+        (
+            run.id == window.run_id
+            and run.process_info.get("start_ms", window.start_ms) != window.start_ms
+        )
+        or (
+            run.process_info.get("deferred_archive")
+            and run.process_info.get("start_ms", 0) < window.start_ms
+        )
+        for run in runs
+    ):
+        # 旧窗口或待封存原件暂时不能回看，不据此宣称录像缺失。
+        return PlaybackSpan(
+            kind="UNAVAILABLE", segment_id=None, start_ms=start, end_ms=window.start_ms
+        )
     gap = PlaybackSpan(
         kind="GAP", segment_id=None, start_ms=start, end_ms=window.start_ms, gap_cause="UNKNOWN"
     )
@@ -467,7 +482,10 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
         live=window,
         media_gaps=sorted(media_gaps, key=lambda gap: gap.start_ms),
         media_gap_pending=any(
-            run.process_info.get("media_gap_validation") == "PENDING" for run in runs
+            run.process_info.get("media_gap_validation") == "PENDING"
+            or run.process_info.get("media_validation_state") in ("PENDING", "PARTIAL")
+            or bool(run.process_info.get("deferred_archive"))
+            for run in runs
         ),
         playback_origin_ms=playback_origin(spans, list(runs)),
     )

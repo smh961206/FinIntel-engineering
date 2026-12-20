@@ -9,9 +9,16 @@ from uuid import uuid4
 import h11
 import pytest
 
+from finintel.auth.bili_media import serve_media
 from finintel.auth.hls_media import fetch_hls, hls_host, hls_reference
 from finintel.auth.platform_credentials import Platform
-from finintel.recording.hls_input import HlsInput, MediaPlaylist, fetch_resource, parse_playlist
+from finintel.recording.hls_input import (
+    HlsInput,
+    HlsNetworkFailure,
+    MediaPlaylist,
+    fetch_resource,
+    parse_playlist,
+)
 from finintel.recording.media_progress import MediaStalled
 from finintel.recording.preflight import PreflightBlocked
 
@@ -283,6 +290,7 @@ def test_same_playlist_resume_skips_previously_committed_segments() -> None:
         boundary = resumed.boundary()
         assert boundary is not None
         assert boundary["first_sequence"] == 11
+        assert boundary["media_duration_ms"] == 6000
         exhausted = HlsInput(
             refreshed, "bilibili", AsyncMock(return_value=(refreshed, MEDIA)), resumed.boundary()
         )
@@ -344,6 +352,7 @@ def test_hls_same_run_refresh_preserves_sequence_and_init(format_name: str) -> N
         assert boundary is not None
         assert boundary["first_sequence"] == 10
         assert boundary["next_sequence"] == 12
+        assert boundary["media_duration_ms"] == 12000
 
     asyncio.run(exercise())
 
@@ -358,6 +367,9 @@ def test_hls_discontinuity_preserves_both_sides_for_separate_recording_runs() ->
         assert await anext(pieces) == first
         with pytest.raises(ValueError, match="时间轴切换"):
             await anext(pieces)
+        interrupted = before.boundary()
+        assert interrupted is not None
+        assert interrupted["endlist_consumed"] is False
         after = HlsInput(
             BASE,
             "bilibili",
@@ -369,6 +381,7 @@ def test_hls_discontinuity_preserves_both_sides_for_separate_recording_runs() ->
         boundary = after.boundary()
         assert boundary is not None
         assert boundary["first_discontinuity"] is True
+        assert boundary["endlist_consumed"] is True
 
     asyncio.run(exercise())
 
@@ -533,5 +546,209 @@ def test_hung_playlist_reopens_once_before_handoff_without_skipping(
         assert opened == 3
         assert source.diagnostics()["hls_playlist_retries"] == 1
         source.warn.assert_called_once()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("has_data", [False, True])
+def test_short_segment_egress_releases_stuck_headers_but_keeps_slow_body(
+    platform: Platform, has_data: bool
+) -> None:
+    async def exercise() -> None:
+        scope = uuid4()
+        url = "https://edge.example/live/36.ts?sign=private_fixture"
+        origin = asyncio.StreamReader()
+        origin.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n")
+        if has_data:
+            origin.feed_data(b"a")
+            asyncio.get_running_loop().call_later(0.08, origin.feed_data, b"bc")
+        upstream = Mock(spec=asyncio.StreamWriter)
+        upstream.drain = AsyncMock()
+        request, response = asyncio.StreamReader(), asyncio.StreamReader()
+        sink = Mock(spec=asyncio.StreamWriter)
+        sink.write.side_effect = response.feed_data
+        sink.close.side_effect = response.feed_eof
+        client = Mock(spec=asyncio.StreamWriter)
+        client.write.side_effect = request.feed_data
+        with (
+            patch("asyncio.start_unix_server", return_value=AsyncMock()) as start,
+            patch("asyncio.open_unix_connection", return_value=(response, client)),
+            patch("finintel.auth.hls_media.SEGMENT_FIRST_BYTE_SECONDS", 0.03),
+            patch("finintel.auth.hls_media.connect_media_tls", return_value=(origin, upstream)),
+        ):
+            await serve_media(
+                Mock(spec=Path), AsyncMock(), None, continuous=True, platform=platform
+            )
+            assert start.await_args
+            task = asyncio.create_task(start.await_args.args[0](request, sink))
+            if has_data:
+                assert await fetch_resource(
+                    Path("fixture"), scope, "123", url, platform, short_segment=True
+                ) == (url, b"abc")
+            else:
+                with pytest.raises(HlsNetworkFailure, match=r"^HLS_FIRST_BYTE_TIMEOUT$"):
+                    await fetch_resource(
+                        Path("fixture"), scope, "123", url, platform, short_segment=True
+                    )
+                upstream.close.assert_called_once()
+            await task
+        client.write.assert_called_once_with(f"{scope} 123 HLS_SHORT {url}\n".encode())
+        upstream.close.assert_called_once()
+
+    asyncio.run(asyncio.wait_for(exercise(), timeout=1))
+
+
+@pytest.mark.parametrize(
+    ("response", "reason"),
+    [
+        (b"404\n", "RESOURCE_NOT_FOUND"),
+        (b"503\n", "RESOURCE_UNAVAILABLE"),
+        (b"503\nDNS_NAME_NOT_FOUND\n", "DNS_NAME_NOT_FOUND"),
+        (b"503\nprivate_fixture\n", "RESOURCE_UNAVAILABLE"),
+        (b"", "RESPONSE_TRUNCATED"),
+    ],
+)
+def test_hls_diagnostics_allow_only_fixed_codes(response: bytes, reason: str) -> None:
+    from finintel.recording.bili_trial import _playlist_failure
+
+    async def exercise() -> None:
+        reader = asyncio.StreamReader()
+        reader.feed_data(response)
+        reader.feed_eof()
+        writer = Mock(spec=asyncio.StreamWriter)
+        source = HlsInput(
+            BASE,
+            "bilibili",
+            lambda url: fetch_resource(Path("fixture"), uuid4(), "123", url, "bilibili"),
+        )
+        with (
+            patch("asyncio.open_unix_connection", return_value=(reader, writer)),
+            pytest.raises(HlsNetworkFailure, match=f"^{reason}$") as failure,
+        ):
+            await source.probe()
+        assert source.initial is None
+        assert _playlist_failure(failure.value) == reason
+        assert str(HlsNetworkFailure("private_fixture")) == "NETWORK"
+
+    asyncio.run(exercise())
+
+
+def short_listing(count: int) -> bytes:
+    return (
+        b"#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:1\n"
+        + b"".join(f"#EXTINF:1.9999,\n{i}.ts\n".encode() for i in range(1, count + 1))
+        + b"#EXT-X-ENDLIST\n"
+    )
+
+
+@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
+@pytest.mark.parametrize("result", ["rescued", "hung", "legacy"])
+def test_stable_short_segment_reopens_same_sequence_within_original_deadline(
+    platform: Platform, result: str
+) -> None:
+    async def exercise() -> None:
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        seen: list[tuple[int, bool]] = []
+        failed = False
+        expected = "RESPONSE_TRUNCATED" if result == "legacy" else "HLS_FIRST_BYTE_TIMEOUT"
+
+        async def advance(seconds: float) -> None:
+            nonlocal now
+            now += seconds
+
+        async def fetch(url: str, *, short: bool = False) -> tuple[str, bytes]:
+            nonlocal failed
+            if url == BASE:
+                assert not short
+                return url, short_listing(37)
+            number = int(url.rsplit("/", 1)[1].split(".")[0])
+            seen.append((number, short))
+            if number == 36 and short:
+                assert not failed
+                await advance(5)
+                failed = True
+                raise HlsNetworkFailure(expected)
+            if number == 36 and result == "hung":
+                await advance(7)
+                raise TimeoutError
+            await advance(2)
+            return url, b"G" + bytes([number]) * 187
+
+        source = HlsInput(BASE, platform, fetch, short_fetch=lambda url: fetch(url, short=True))
+        source.warn, source.recovered = Mock(), AsyncMock()
+        with patch.object(loop, "time", lambda: now), patch("asyncio.sleep", advance):
+            await source.probe()
+            stream = source.chunks(AsyncMock())
+            for number in range(1, 36):
+                assert (await anext(stream))[1] == number
+            last = now
+            if result == "hung":
+                with pytest.raises(MediaStalled):
+                    await anext(stream)
+                assert now - last == 12
+                assert source.next_sequence == 36
+                source.recovered.assert_not_awaited()
+            else:
+                assert [part[1] async for part in stream] == [36, 37]
+                assert source.next_sequence == 38
+                if result == "legacy":
+                    assert source.short_fetch is None
+                else:
+                    source.recovered.assert_awaited_once()
+            assert seen[:5] == [(n, False) for n in range(1, 6)]
+            assert seen[5:35] == [(n, True) for n in range(6, 36)]
+            assert seen[35:37] == [(36, True), (36, False)]
+            assert len(seen) == (37 if result == "hung" else 38)
+            diagnostics = source.diagnostics()
+            assert diagnostics["hls_segment_retries"] == 1
+            assert diagnostics["hls_segment_retry_reason"] == expected
+            if result != "legacy":
+                source.warn.assert_called_once()
+            boundary = source.boundary()
+            assert boundary is not None
+            assert boundary["media_duration_ms"] == (69996 if result == "hung" else 73996)
+            assert boundary["endlist_consumed"] is (result != "hung")
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("case", ["batch", "long", "late", "missing", "irregular"])
+def test_short_segment_budget_requires_stable_deliveries_duration_and_time(case: str) -> None:
+    async def exercise() -> None:
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        listing = short_listing(6)
+        if case == "long":
+            listing = listing.replace(b"1.9999,\n6.ts", b"7,\n6.ts")
+        count = 0
+
+        async def fetch(url: str) -> tuple[str, bytes]:
+            nonlocal now, count
+            if url == BASE:
+                return url, listing
+            count += 1
+            if case != "batch":
+                now += 7 if case == "irregular" and count == 3 else 2
+            return url, b"G" + bytes(187)
+
+        async def guard() -> None:
+            nonlocal now
+            if case == "late" and count == 5:
+                now += 5
+
+        short = AsyncMock()
+        source = HlsInput(BASE, "bilibili", fetch, short_fetch=short)
+        with patch.object(loop, "time", lambda: now):
+            await source.probe()
+            if case == "missing":
+                assert source.initial
+                source.initial = replace(source.initial, durations=())
+            assert len([part async for part in source.chunks(guard)]) == 6
+            short.assert_not_awaited()
+            boundary = source.boundary()
+            assert boundary is not None
+            assert ("media_duration_ms" in boundary) == (case != "missing")
 
     asyncio.run(exercise())

@@ -9,6 +9,7 @@ HEADER_SIZE = 13
 MAX_TAG_SIZE = 4 * 1024**2
 MAX_ADJUST_MS = 40
 MAX_KEYFRAME_REWIND_MS = 1000
+MAX_ANCHORED_REWIND_MS = 2000
 MAX_REPLAY_TAGS = 256
 MAX_REPLAY_BYTES = 4 * 1024**2
 
@@ -20,7 +21,9 @@ def _av_packet(tag: bytes) -> bool:
     return tag[0] == 8 and len(tag) > 17 and tag[11] >> 4 == 10 and tag[12] == 1
 
 
-def _dual_track_suffix(history: deque[bytes], first: bytes) -> tuple[bytes, ...]:
+def _dual_track_suffix(
+    history: deque[bytes], first: bytes, *, anchor_only: bool
+) -> tuple[bytes, ...]:
     # 只匹配唯一的原始关键帧和一直到当前末尾的完整后缀。不能只比较
     # 已修整的时间戳或单轨摘要，同一时刻的不同码流必须分别保留。
     starts = [i for i, item in enumerate(history) if item == first]
@@ -31,15 +34,24 @@ def _dual_track_suffix(history: deque[bytes], first: bytes) -> tuple[bytes, ...]
     counts = {8: 0, 9: 0}
     start = timestamp(first)
     first_audio: int | None = None
-    for item in suffix:
+    limit = MAX_ANCHORED_REWIND_MS if anchor_only else MAX_KEYFRAME_REWIND_MS
+    for i, item in enumerate(suffix):
         track = item[0]
         stamp = timestamp(item)
-        if stamp <= last[track] or not start <= stamp <= start + MAX_KEYFRAME_REWIND_MS:
+        if stamp <= last[track] or not start <= stamp <= start + limit:
             return ()
         if track == 8 and first_audio is None:
             first_audio = stamp
         last[track] = stamp
         counts[track] += 1
+        if anchor_only and min(counts.values()) >= 2 and first_audio is not None:
+            # 较长回拨仅允许重基。找到两轨交叠、时间和编码负载均可比的
+            # 最短前缀即可确认来源；后续可能出现不同内容，整段都要保留。
+            previous_audio = next(timestamp(t) for t in reversed(suffix) if t[0] == 8)
+            if not MAX_ADJUST_MS <= previous_audio - first_audio <= limit:
+                return ()
+            if first_audio < last[9]:
+                return suffix[: i + 1]
     if min(counts.values()) < 2 or first_audio is None or first_audio >= last[9]:
         return ()
     return suffix
@@ -70,6 +82,7 @@ class FlvTimeline:
         self._history_size = 0
         self._candidate: tuple[bytes, ...] = ()
         self._matched = 0
+        self._anchor_only = False
 
     @property
     def elapsed_ms(self) -> int | None:
@@ -120,11 +133,22 @@ class FlvTimeline:
         self._candidate = ()
         self._matched = 0
 
+    def _rebase(self, first_dts: int) -> None:
+        assert self.derived_end is not None
+        self.epoch_offset = self.derived_end + 1 - first_dts
+        self.rebased_epochs += 1
+        self._history.clear()
+        self._history_size = 0
+
     def _derive(self, tag: bytes, output: bytearray) -> None:
         if self._candidate:
             if tag == self._candidate[self._matched]:
                 self._matched += 1
                 if self._matched == len(self._candidate):
+                    if self._anchor_only:
+                        self._rebase(timestamp(self._candidate[0]))
+                        self._flush_candidate(output)
+                        return
                     self.duplicate_groups += 1
                     self.duplicate_tags += self._matched
                     self._candidate = ()
@@ -138,24 +162,25 @@ class FlvTimeline:
             and tag[0] == 9
             and _av_packet(tag)
             and tag[11] == 0x17
-            and MAX_ADJUST_MS
-            < self.last_dts - (timestamp(tag) + self.epoch_offset)
-            <= MAX_KEYFRAME_REWIND_MS
         ):
-            self._candidate = _dual_track_suffix(self._history, tag)
-            if self._candidate:
-                # 候选仅引用历史标签。完整匹配前，任何偏差均按原始顺序回放。
-                self._matched = 1
-                return
+            rewind = self.last_dts - (timestamp(tag) + self.epoch_offset)
+            if MAX_ADJUST_MS <= rewind <= MAX_ANCHORED_REWIND_MS:
+                self._anchor_only = rewind > MAX_KEYFRAME_REWIND_MS
+                self._candidate = _dual_track_suffix(
+                    self._history, tag, anchor_only=self._anchor_only
+                )
+                if self._candidate:
+                    # 候选仅引用历史标签。完整匹配前不省略任何内容。
+                    self._matched = 1
+                    return
         self._emit(tag, output)
 
     def _emit(self, tag: bytes, output: bytearray) -> None:
-        prior_epoch = self.epoch_offset
         output.extend(self._tag(tag))
         if tag[0] == 18:
             return
         packet = _av_packet(tag)
-        if prior_epoch != self.epoch_offset or not packet:
+        if not packet:
             # 不跨时间基或解码配置边界消除重播。
             self._history.clear()
             self._history_size = 0
@@ -187,12 +212,11 @@ class FlvTimeline:
             and tag[11] >> 4 == 1
             and self.last_dts is not None
             and self.derived_end is not None
-            and MAX_ADJUST_MS < self.last_dts - mapped_dts <= MAX_KEYFRAME_REWIND_MS
+            and MAX_ADJUST_MS <= self.last_dts - mapped_dts <= MAX_KEYFRAME_REWIND_MS
         ):
             # 平台可在当前连接中再发脚本头及近期关键帧。源端短回拨后，
             # 无法确认双轨完全重播时，用同一个偏移接续两轨，保留全部内容。
-            self.epoch_offset += self.derived_end + 1 - mapped_dts
-            self.rebased_epochs += 1
+            self._rebase(dts)
         self.metadata_boundary = False
         mapped_dts = dts + self.epoch_offset
         mapped_pts = pts + self.epoch_offset

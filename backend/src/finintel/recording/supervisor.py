@@ -426,19 +426,34 @@ class RecorderSupervisor:
                 if (
                     continuous
                     and recorded_input is not None
-                    and not recorded_input[1]
                     and getattr(self.store, "defer_archive", False)
                     and callable(reserve_deferred)
                 ):
                     from .deferred_archive import deferred_boundary
+                    from .input_journal import verify_closed_marker
+                    from .input_reservation import INPUT_KIND
 
-                    try:
-                        reservation = await asyncio.to_thread(
-                            deferred_boundary, folder, start_ms, recorded_input[0]
+                    proof, needs_replay = recorded_input
+                    reservation = None
+                    if not needs_replay:
+                        with suppress(
+                            OSError, ValueError, ArithmeticError, subprocess.SubprocessError
+                        ):
+                            reservation = await asyncio.to_thread(
+                                deferred_boundary, folder, start_ms, proof
+                            )
+                    if reservation is None:
+                        # 失败进程即便留下完整 CSV，也只能证明前缀。终点由后台重放核定。
+                        await asyncio.to_thread(
+                            verify_closed_marker,
+                            folder,
+                            run=str(ticket.run_id),
+                            session=str(ticket.session_id),
+                            fence=ticket.fence,
+                            evidence=proof,
                         )
-                    except (OSError, ValueError, ArithmeticError):
-                        reservation = None
-                    if reservation is not None and await reserve_deferred(ticket, reservation):
+                        reservation = {"kind": INPUT_KIND, "input": proof.metadata()}
+                    if await reserve_deferred(ticket, reservation):
                         # 这里只释放采集代次，不声称录像已核验。后台持旧运行独立锁封存。
                         return Capture(
                             ticket.run_id,

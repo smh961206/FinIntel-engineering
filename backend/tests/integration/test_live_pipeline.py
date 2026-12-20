@@ -715,7 +715,8 @@ async def _progress() -> None:
             }
             await db.flush()
             (view,) = await sessions(db, query)
-            assert (view.recorded_ms, view.recording_estimate_ms) == (60000, 66000)
+            # 后一片长 5967 毫秒，33 毫秒片间差只进入时间轴跨度。
+            assert (view.recorded_ms, view.recording_estimate_ms) == (60000, 65967)
             assert (view.recording_elapsed_ms, view.recording_elapsed_estimate_ms) == (60000, 66000)
             lease.heartbeat_at = now - timedelta(seconds=16)
             await db.flush()

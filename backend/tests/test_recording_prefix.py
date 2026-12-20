@@ -883,3 +883,54 @@ def test_spool_timeline_failure_recovers_only_complete_closed_mkv_tail(
     (folder / "video.csv").write_text("video-000001.mkv,60.000,82.448")
     unchanged, _ = reconcile.recoverable_tail_videos(tmp_path, run, Tail((first,), [], {}))
     assert unchanged == (first,)
+
+
+def test_long_breaks_restart_live_without_truncating_verified_history(tmp_path: Path) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from finintel.recording.live_hls import snapshot
+
+    ticket = Ticket(uuid4(), uuid4(), uuid4(), 1, 8, True)
+    folder = tmp_path / ticket.run_id.hex
+    folder.mkdir()
+    rows = [(0, 6), (6, 12), (416.766, 422.766), (422.766, 428.766), (428.766, 434.766)]
+    for i in range(7):
+        (folder / f"spool-{i:06d}.ts").write_bytes(str(i).encode())
+    csv = folder / "spool.csv"
+    csv.write_text("".join(f"spool-{i:06d}.ts,{a},{b}\n" for i, (a, b) in enumerate(rows)))
+    index = RollingIndex(folder, ticket, 0)
+    prefix = index.checkpoint(publish_live=True)
+    assert prefix
+    assert prefix["recorded_media_ms"] == 30000
+    db = AsyncMock()
+    run = RecordingRun(
+        id=ticket.run_id,
+        session_id=ticket.session_id,
+        fence=ticket.fence,
+        process_info={**prefix, "start_ms": 0},
+    )
+    db.scalar.return_value = run
+    snap = asyncio.run(snapshot(db, ticket.session_id))
+    assert snap
+    assert snap.window.start_ms == 416766
+    listing = render(tmp_path, snap, None)
+    assert b"#EXT-X-MEDIA-SEQUENCE:2\n" in listing
+    assert b"#EXT-X-TARGETDURATION:12\n" in listing
+    assert listing.count(b"#EXTINF:6.000,") == 3
+    assert render(tmp_path, snap, 0) == b"0"
+    csv.write_text(csv.read_text() + "spool-000005.ts,840.929,846.929\n")
+    pending = index.checkpoint(publish_live=True)
+    assert pending
+    run.process_info["hls_tail"] = [list(part) for part in pending["hls_tail"]]
+    snap = asyncio.run(snapshot(db, ticket.session_id))
+    assert snap
+    assert snap.window.start_ms == 840929
+    listing = render(tmp_path, snap, None)
+    assert b"#EXT-X-MEDIA-SEQUENCE:5\n" in listing
+    assert b"#EXT-X-DISCONTINUITY-SEQUENCE:2\n" in listing
+    assert b"#EXTINF:6.000,\n5.ts" in listing
+    assert render(tmp_path, snap, 2) == b"2"
+    snap.window.start_ms = 416766
+    with pytest.raises(ValueError, match="断点"):
+        render(tmp_path, snap, None)

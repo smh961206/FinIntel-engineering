@@ -236,7 +236,7 @@ export function Playback({
     start: live?.start_ms,
     waiting: retrying && !live,
   });
-  if (source.run !== live?.run_id) {
+  if (source.run !== live?.run_id || source.start !== live?.start_ms) {
     const wait = !live && recording && seek.follow && !delayed;
     setSource({ run: live?.run_id, start: live?.start_ms, waiting: wait });
     setReloading(false);

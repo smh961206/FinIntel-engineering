@@ -92,6 +92,9 @@ def retryable_preflight_status(run: RecordingRun) -> bool:
 def stable_run(run: RecordingRun) -> bool:
     """两平台稳定录满五分钟后解除连续故障退避，不计开录前或分片间缺口。"""
     info = run.process_info
+    # 同场后继已取得采集权。异步核验完成后不可追溯修改当时的退避决策。
+    if info.get("stable_at_handoff") is False:
+        return False
     start = info.get("start_ms")
     # 关场后的补登不能追溯改变当时的重试计数。
     supplement = info.get("video_backfill")

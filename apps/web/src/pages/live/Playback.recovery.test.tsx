@@ -203,3 +203,21 @@ it.each(["STOPPING", "RECONNECT_WAIT"])("手动停录的 %s 不预告自动续�
   expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/first");
   expect(rail()).toHaveValue("77000");
 });
+
+it("同一运行跨越长断点后自动跟随新窗口，正常追加片段不重复起播", () => {
+  const view = render(page(initial));
+  const old = video();
+  fireEvent.playing(old);
+  fireEvent.waiting(old);
+  const live = { run_id: "old", start_ms: 499918, end_ms: 524918 };
+  view.rerender(page({ ...initial, live }));
+  const fresh = video();
+  expect(fresh).not.toBe(old);
+  fireEvent.loadedMetadata(fresh);
+  expect(play).toHaveBeenCalledOnce();
+  expect(fresh.currentTime).toBe(7);
+  expect(rail()).toHaveValue("524918");
+  view.rerender(page({ ...initial, live: { ...live, end_ms: 530918 } }));
+  expect(video()).toBe(fresh);
+  expect(play).toHaveBeenCalledOnce();
+});

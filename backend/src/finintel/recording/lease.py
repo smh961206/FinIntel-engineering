@@ -253,13 +253,9 @@ class PgLeaseStore:
             raise LeaseConflict("必须从本场最近的真实封存运行继续")
         deferred = prior.process_info.get("deferred_archive")
         if deferred is not None:
-            if (
-                prior.state != "STOPPED"
-                or not isinstance(deferred, dict)
-                or type(deferred.get("end_ms")) is not int
-                or deferred["end_ms"] <= prior.process_info.get("start_ms", 0)
-                or deferred.get("input") != prior.process_info.get("input_capture")
-            ):
+            from .input_reservation import valid_reservation
+
+            if prior.state != "STOPPED" or not valid_reservation(prior.process_info, deferred):
                 raise LeaseConflict("待封存录像预约终点不符")
             return deferred["end_ms"], prior.ended_at
         recovered = prior.state == "INTERRUPTED" and prior.process_info.get(
@@ -292,6 +288,8 @@ class PgLeaseStore:
 
     async def reserve_deferred(self, ticket: Ticket, reservation: dict[str, Any]) -> bool:
         """仅自动续录的真实已关闭输入可以预约旧运行封存边界。"""
+        from .input_reservation import INPUT_KIND, input_boundary
+
         if not self.defer_archive:
             return False
         async with self.database.session() as db:
@@ -303,15 +301,20 @@ class PgLeaseStore:
                 or run.process_info.get("manual_stop")
             ):
                 return False
-        try:
-            await self.update(
-                ticket,
-                {"deferred_archive": reservation, "media_validation_state": "PENDING"},
-                terminal="STOPPED",
-            )
-        except LeaseConflict:
-            # 状态竞争时继续原同步封存路径，后续 update 仍会检查旧代租约。
-            return False
+            if reservation.get("kind") == INPUT_KIND:
+                if reservation.get("input") != run.process_info.get("input_capture"):
+                    raise LeaseConflict("原件预约与本代输入证据不符")
+                try:
+                    reservation = input_boundary(run.process_info)
+                except ValueError:
+                    # 没有可信时间轴不能猜测后继位置，保留同步核验路径。
+                    return False
+        # 失效 fence、过期租约或证据冲突必须立即停止，不以旧代执行耗时恢复。
+        await self.update(
+            ticket,
+            {"deferred_archive": reservation, "media_validation_state": "PENDING"},
+            terminal="STOPPED",
+        )
         return True
 
     async def _failed_restart_origin(self, db: AsyncSession, live: LiveSession) -> datetime:
@@ -650,6 +653,17 @@ class PgLeaseStore:
             videos = info.pop("videos", ())
             previous_state = run.state
             deferred = info.get("deferred_archive")
+            if deferred is not None:
+                from .input_reservation import valid_reservation
+
+                if (
+                    set(info) != {"deferred_archive", "media_validation_state"}
+                    or info.get("media_validation_state") != "PENDING"
+                    or videos
+                    or run.process_info.get("synthetic") is not False
+                    or not valid_reservation(run.process_info, deferred)
+                ):
+                    raise LeaseConflict("异步封存预约证据不符")
             if deferred is not None and (
                 not self.defer_archive
                 or terminal != "STOPPED"
@@ -660,10 +674,6 @@ class PgLeaseStore:
                 or run.process_info.get("continuous") is not True
                 or run.process_info.get("stop_reason")
                 not in ("STREAM_ENDED", "NETWORK", "TIMEOUT", "STATUS_STALE", "AUTH_UNKNOWN")
-                or deferred.get("input") != run.process_info.get("input_capture")
-                or type(deferred.get("end_ms")) is not int
-                or deferred["end_ms"] <= run.process_info.get("start_ms", 0)
-                or not isinstance(deferred.get("video_csv_sha256"), str)
             ):
                 raise LeaseConflict("异步封存预约不适用")
             run.process_info = {**run.process_info, **info}

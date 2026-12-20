@@ -6,7 +6,7 @@ import random
 import re
 import socket
 import ssl
-from collections.abc import Coroutine, Mapping
+from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass
 from ipaddress import ip_address
 from pathlib import Path
@@ -34,7 +34,9 @@ MAX_RECONNECTS = 3
 MAX_REDIRECTS = 3
 FIRST_ADDRESS_SECONDS = 2.0
 DNS_RETRY_SECONDS = 1.5
-_FAILURE_DETAILS = frozenset(
+DNS_FAST_NEGATIVE_SECONDS = 1.0
+DNS_CONFIRM_COOLDOWN_SECONDS = 5.0
+MEDIA_FAILURE_DETAILS = frozenset(
     {
         "DNS_TIMEOUT",
         "DNS_FAILED",
@@ -67,6 +69,11 @@ _FAILURE_DETAILS = frozenset(
         "FIRST_BYTE_EOF",
         "FIRST_BYTE_TIMEOUT",
         "FIRST_BYTE_RESET",
+        "HLS_FIRST_BYTE_TIMEOUT",
+        "HLS_RESOURCE_TIMEOUT",
+        "HLS_PROTOCOL_ERROR",
+        "HLS_NETWORK_ERROR",
+        "HLS_HTTP_ERROR",
     }
 )
 
@@ -83,7 +90,7 @@ async def read_failure_detail(reader: asyncio.StreamReader) -> str:
         detail = line.removesuffix(b"\n").decode("ascii")
     except (OSError, ValueError):
         return "NETWORK"
-    return detail if line.endswith(b"\n") and detail in _FAILURE_DETAILS else "NETWORK"
+    return detail if line.endswith(b"\n") and detail in MEDIA_FAILURE_DETAILS else "NETWORK"
 
 
 def direct_capture(scope: UUID, env: Mapping[str, str]) -> bool:
@@ -178,22 +185,24 @@ async def relay(
     continuous: bool = False,
     trusted_cdn: bool = False,
     diagnostics: bool = False,
+    reserve_confirmation: Callable[[], bool] | None = None,
 ) -> None:
     if not decimal_id(room) or len(room) > 32:
         raise ValueError("标准房间号无效")
     seen: set[str] = set()
-    dns_retry = _FlvDnsRetry()
+    dns_retry = _FlvDnsRetry(automatic=trusted_cdn, reserve_confirmation=reserve_confirmation)
     limit = 5 if trusted_cdn and platform == "bilibili" else MAX_REDIRECTS
     for hop in range(limit + 1):
         seen.add(url)
+        dns_retry.hop = hop
         try:
             target = await _request(
                 url, resolve, client, room, continuous, platform, trusted_cdn, dns_retry
             )
         except _StartupFailure as exc:
-            reason = str(exc) if str(exc) in _FAILURE_DETAILS else "NETWORK"
+            reason = str(exc) if str(exc) in MEDIA_FAILURE_DETAILS else "NETWORK"
             logging.getLogger(__name__).warning(
-                "媒体首连失败 platform=%s reason=%s", platform, reason
+                "媒体首连失败 platform=%s reason=%s hop=%d", platform, reason, hop
             )
             detail = f"{reason}\n".encode("ascii") if diagnostics else b""
             client.write(MEDIA_TEMPORARY + detail)
@@ -312,6 +321,16 @@ class _FlvDnsRetry:
     """同一个 FLV 候选的所有跳转仅共享一次快速重试。"""
 
     used: bool = False
+    automatic: bool = False
+    reserve_confirmation: Callable[[], bool] | None = None
+    hop: int = 0
+
+    def confirm_negative(self, elapsed: float) -> bool:
+        # 快速的 EAI_NONAME 只代表本次系统解析没有名称结果。一次复核仍用原
+        # 解析器，不能绕过公网、对端或证书检查，也不能为多档签名逐个追加等待。
+        if not self.automatic or elapsed > DNS_FAST_NEGATIVE_SECONDS:
+            return False
+        return self.reserve_confirmation is None or self.reserve_confirmation()
 
 
 def _dns_reason(exc: OSError) -> str:
@@ -335,6 +354,8 @@ async def _media_addresses(
     clock = asyncio.get_running_loop().time
     log = logging.getLogger(__name__)
     started = clock()
+    hop = dns_retry.hop if dns_retry else 0
+    protocol = "FLV" if flv_deadline is not None else "HLS"
     deadline = flv_deadline if flv_deadline is not None else started + 6
     for attempt in (1, 2):
         before = clock()
@@ -360,24 +381,37 @@ async def _media_addresses(
                 if not all(public(ip) for ip in addresses):
                     raise ValueError("非公网出口")
                 if attempt == 2:
-                    log.info("媒体 DNS 重试成功 elapsed_ms=%d", round((clock() - started) * 1000))
+                    log.info(
+                        "媒体 DNS 重试成功 elapsed_ms=%d hop=%d",
+                        round((clock() - started) * 1000),
+                        hop,
+                    )
                 return tuple(dict.fromkeys(str(ip_address(ip)) for ip in addresses))
             reason, code = "DNS_EMPTY_RESULT", None
         failed_at = clock()
         retry = (
             flv_deadline is not None
             and attempt == 1
-            and reason == "DNS_TEMPORARY_FAILURE"
             and flv_deadline - failed_at >= DNS_RETRY_SECONDS
             and (dns_retry is None or not dns_retry.used)
+            and (
+                reason == "DNS_TEMPORARY_FAILURE"
+                or (
+                    reason == "DNS_NAME_NOT_FOUND"
+                    and dns_retry is not None
+                    and dns_retry.confirm_negative(failed_at - before)
+                )
+            )
         )
         log.warning(
-            "媒体 DNS 失败 reason=%s errno=%s attempt=%d elapsed_ms=%d retry=%s",
+            "媒体 DNS 失败 reason=%s errno=%s attempt=%d elapsed_ms=%d retry=%s protocol=%s hop=%s",
             reason,
             code,
             attempt,
             round((clock() - before) * 1000),
             retry,
+            protocol,
+            hop if dns_retry is not None else None,
         )
         if not retry:
             raise _StartupFailure(reason)
@@ -675,6 +709,15 @@ async def serve_media(
     attempts: dict[UUID, int] = {}
     trusted_cdn = session is None
     busy: set[UUID] = set()
+    confirming: set[UUID] = set()
+
+    def reserve_confirmation(key: UUID) -> bool:
+        # 冷却从复核开始计，成功拉长流后不影响断流时的新一轮确认。
+        if key in confirming:
+            return False
+        confirming.add(key)
+        asyncio.get_running_loop().call_later(DNS_CONFIRM_COOLDOWN_SECONDS, confirming.discard, key)
+        return True
 
     async def while_client_open[T](
         reader: asyncio.StreamReader, operation: Coroutine[Any, Any, T]
@@ -704,14 +747,17 @@ async def serve_media(
                 key = UUID(scope)
                 if (session is not None and key != session) or key in busy:
                     return
-                hls = url.startswith("HLS ")
+                short_segment = url.startswith("HLS_SHORT ")
+                hls = short_segment or url.startswith("HLS ")
                 if hls:
                     if not trusted_cdn:
                         return
                     from .hls_media import hls_host
 
-                    url = url[4:]
+                    url = url.partition(" ")[2]
                     hls_host(url, platform)
+                    if short_segment and urlsplit(url).path.endswith(".m3u8"):
+                        raise ValueError("短分片请求不能用于清单")
                 else:
                     media_host(url, platform, trusted_cdn=trusted_cdn)
                 if (not trusted_cdn or platform == "douyin") and not continuous:
@@ -721,16 +767,28 @@ async def serve_media(
                 claimed = key
                 busy.add(key)
             if hls:
-                from .hls_media import fetch_hls
+                from .hls_media import SegmentFirstByteTimeout, fetch_hls
 
                 try:
-                    status, final, body = await while_client_open(
-                        reader, fetch_hls(url, resolve, room, platform)
+                    operation = (
+                        fetch_hls(url, resolve, room, platform, short_segment=True)
+                        if short_segment
+                        else fetch_hls(url, resolve, room, platform)
                     )
+                    status, final, body = await while_client_open(reader, operation)
                 except ValueError:
                     writer.write(MEDIA_REDIRECT_REJECTED)
-                except (OSError, TimeoutError, h11.ProtocolError):
-                    writer.write(MEDIA_TEMPORARY)
+                except SegmentFirstByteTimeout:
+                    writer.write(MEDIA_TEMPORARY + b"HLS_FIRST_BYTE_TIMEOUT\n")
+                except _StartupFailure as exc:
+                    detail = str(exc) if str(exc) in MEDIA_FAILURE_DETAILS else "HLS_NETWORK_ERROR"
+                    writer.write(MEDIA_TEMPORARY + f"{detail}\n".encode("ascii"))
+                except TimeoutError:
+                    writer.write(MEDIA_TEMPORARY + b"HLS_RESOURCE_TIMEOUT\n")
+                except h11.ProtocolError:
+                    writer.write(MEDIA_TEMPORARY + b"HLS_PROTOCOL_ERROR\n")
+                except OSError:
+                    writer.write(MEDIA_TEMPORARY + b"HLS_NETWORK_ERROR\n")
                 else:
                     if status == 200:
                         address = final.encode("ascii")
@@ -743,10 +801,13 @@ async def serve_media(
                     elif status in (404, 410):
                         writer.write(MEDIA_NOT_FOUND)
                     else:
-                        writer.write(MEDIA_TEMPORARY)
+                        detail = f"HTTP_{status}"
+                        if detail not in MEDIA_FAILURE_DETAILS:
+                            detail = "HLS_HTTP_ERROR"
+                        writer.write(MEDIA_TEMPORARY + f"{detail}\n".encode("ascii"))
                 await writer.drain()
                 return
-            if platform == "douyin":
+            if trusted_cdn or platform == "douyin":
                 await while_client_open(
                     reader,
                     relay(
@@ -758,19 +819,7 @@ async def serve_media(
                         platform=platform,
                         trusted_cdn=trusted_cdn,
                         diagnostics=trusted_cdn,
-                    ),
-                )
-            elif trusted_cdn:
-                await while_client_open(
-                    reader,
-                    relay(
-                        url,
-                        resolve,
-                        writer,
-                        room=room,
-                        continuous=True,
-                        trusted_cdn=True,
-                        diagnostics=True,
+                        reserve_confirmation=lambda: reserve_confirmation(key),
                     ),
                 )
             elif continuous:

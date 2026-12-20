@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import subprocess
+import time
 from dataclasses import asdict
 from decimal import Decimal
 from pathlib import Path
@@ -22,9 +23,12 @@ from finintel.db.session import Database
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
+from .deferred_gap import reconcile_boundary
 from .input_journal import InputEvidence
+from .input_reservation import INPUT_KIND, valid_reservation
 from .lease import LeaseConflict, Ticket, Video, register_capture
 from .packet_edges import edges
+from .retry import stable_run
 from .rolling import (
     RollingIndex,
     StoragePressure,
@@ -94,7 +98,10 @@ def _prepare(
     info = run.process_info
     deferred = info["deferred_archive"]
     proof = InputEvidence.from_metadata(info["input_capture"])
-    if deferred != deferred_boundary(folder, info["start_ms"], proof):
+    if not valid_reservation(info, deferred):
+        raise ValueError("异步封存预约证据不符")
+    original = deferred.get("kind") == INPUT_KIND
+    if not original and deferred != deferred_boundary(folder, info["start_ms"], proof):
         raise ValueError("异步封存预约或录像清单发生变化")
     verify_prefix(folder.parent, run)
     tail = verify_tail(folder.parent, run)
@@ -114,16 +121,9 @@ def _prepare(
         gap_reason=info.get("gap_reason"),
         gap_precision=info.get("gap_precision"),
     )
-    try:
-        result, videos, manifest = _prepare_manifest(
-            folder, ticket, session, info["start_ms"], index, continuous=True
-        )
-        verified, csv_digest = verify_closed_videos(folder, info["start_ms"])
-        if verified != videos or csv_digest != deferred["video_csv_sha256"]:
-            raise ValueError("异步封存独立核验后媒体证据不一致")
-        manifest["input_capture"] = proof.metadata()
-    except (ValueError, ArithmeticError, OSError, subprocess.SubprocessError):
-        result, videos, manifest = recover_input(
+
+    def recover() -> tuple["Capture", tuple[Video, ...], dict[str, object]]:
+        return recover_input(
             folder,
             ticket,
             session,
@@ -133,7 +133,28 @@ def _prepare(
             live_rolling_policy(folder.parent),
             (lock,),
         )
-    if not videos or videos[-1].end_ms != deferred["end_ms"]:
+
+    if original:
+        result, videos, manifest = recover()
+        # 出错派生的 CSV 无完整性保证，只能重放原件，绝不能回退为可播前缀。
+        minimum = max(
+            deferred["published_end_ms"],
+            info["start_ms"] + (info.get("input_elapsed_ms") or 0),
+        )
+        if not videos or videos[-1].end_ms < minimum - 1000:
+            raise ValueError("原件重放缺少已接收的尾段")
+    else:
+        try:
+            result, videos, manifest = _prepare_manifest(
+                folder, ticket, session, info["start_ms"], index, continuous=True
+            )
+            verified, csv_digest = verify_closed_videos(folder, info["start_ms"])
+            if verified != videos or csv_digest != deferred["video_csv_sha256"]:
+                raise ValueError("异步封存独立核验后媒体证据不一致")
+            manifest["input_capture"] = proof.metadata()
+        except (ValueError, ArithmeticError, OSError, subprocess.SubprocessError):
+            result, videos, manifest = recover()
+    if not videos or (not original and videos[-1].end_ms != deferred["end_ms"]):
         raise ValueError("异步封存实际终点与预约边界不符")
     expected = hashlib.sha256(json.dumps(manifest, separators=(",", ":")).encode()).hexdigest()
     path = folder / "manifest.json"
@@ -158,10 +179,24 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
             or not snapshot.process_info.get("deferred_archive")
         ):
             return
+        if not valid_reservation(snapshot.process_info, snapshot.process_info["deferred_archive"]):
+            raise ValueError("旧运行封存预约已失效")
         live = await db.get(LiveSession, snapshot.session_id)
         if not live:
             raise LeaseConflict("缺少异步封存场次")
         ticket = Ticket(live.creator_id, live.id, run_id, snapshot.run_no, snapshot.fence, True)
+        if snapshot.process_info["deferred_archive"].get("kind") == INPUT_KIND and await db.scalar(
+            select(RecordingRun.id)
+            .where(
+                RecordingRun.session_id == live.id,
+                RecordingRun.run_no > snapshot.run_no,
+                RecordingRun.process_info["continued_from"].astext == str(run_id),
+                RecordingRun.ended_at.is_(None),
+            )
+            .limit(1)
+        ):
+            # 活跃后继仍持有内存中的旧起点。此时反复重放既不能调整缺口，还会挤占采集。
+            return
     folder = root / run_id.hex
     if folder.is_symlink() or not folder.is_dir():
         raise ValueError("异步封存目录不可用")
@@ -184,27 +219,17 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
             current = await db.get(RecordingRun, run_id, with_for_update=True)
             if (
                 not live
+                or live.creator_id != ticket.creator_id
                 or not current
                 or current.state != snapshot.state
                 or current.fence != snapshot.fence
+                or current.session_id != snapshot.session_id
+                or current.run_no != snapshot.run_no
                 or current.ended_at != snapshot.ended_at
                 or current.process_info != snapshot.process_info
             ):
                 raise LeaseConflict("异步封存期间运行证据发生变化")
-            later = await db.scalar(
-                select(RecordingRun)
-                .where(
-                    RecordingRun.session_id == ticket.session_id,
-                    RecordingRun.run_no > ticket.run_no,
-                )
-                .order_by(RecordingRun.run_no)
-                .limit(1)
-            )
-            if later is not None and (
-                type(later.process_info.get("start_ms")) is not int
-                or later.process_info["start_ms"] < videos[-1].end_ms
-            ):
-                raise LeaseConflict("异步封存与后续录像范围冲突")
+            correction = await reconcile_boundary(db, current, videos[-1].end_ms)
             if await db.scalar(
                 select(MediaSegment.id)
                 .where(MediaSegment.run_id == run_id, MediaSegment.track == "video")
@@ -217,6 +242,17 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
             await register_capture(db, ticket, videos, gaps, now)
             info = dict(current.process_info)
             reservation = info.pop("deferred_archive")
+            if reservation.get("kind") == INPUT_KIND:
+                info["input_reservation"] = reservation
+            if await db.scalar(
+                select(RecordingRun.id)
+                .where(
+                    RecordingRun.session_id == ticket.session_id,
+                    RecordingRun.run_no > ticket.run_no,
+                )
+                .limit(1)
+            ):
+                info["stable_at_handoff"] = stable_run(current)
             info.pop("sealed_videos", None)
             info.update(
                 {
@@ -242,18 +278,6 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
             if "raw_recovery" in manifest:
                 info["raw_recovery"] = manifest["raw_recovery"]
             current.process_info = info
-            db.add(
-                AuditLog(
-                    actor="collector",
-                    operation="recording.deferred_archive",
-                    object_id=live.id,
-                    changes={
-                        "run": str(run_id),
-                        "reservation": reservation,
-                        "end_ms": videos[-1].end_ms,
-                    },
-                )
-            )
             revision = await db.get(
                 ResourceRevision, ("live_session", str(live.id)), with_for_update=True
             )
@@ -273,7 +297,7 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
                 .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
                 .where(RecordingRun.session_id == live.id, MediaSegment.track == "video")
             )
-            await DomainEventWriter().append(
+            event = await DomainEventWriter().append(
                 db,
                 topic=EventTopic.LIVE_RECORDING_UPDATED,
                 object_id=live.id,
@@ -284,12 +308,42 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
                     "recorded_ms": recorded_ms or 0,
                 },
             )
+            if live.state == "CLOSED":
+                current.process_info = {
+                    **info,
+                    "deferred_after_end": {
+                        "event_id": event.event_id,
+                        "added_ms": sum(v.end_ms - v.start_ms for v in videos),
+                    },
+                }
+            db.add(
+                AuditLog(
+                    actor="collector",
+                    operation="recording.deferred_archive",
+                    object_id=live.id,
+                    changes={
+                        "run": str(run_id),
+                        "reservation": reservation,
+                        "end_ms": videos[-1].end_ms,
+                        **({"correction": correction} if correction else {}),
+                        **(
+                            {"after_end": current.process_info["deferred_after_end"]}
+                            if live.state == "CLOSED"
+                            else {}
+                        ),
+                    },
+                )
+            )
     finally:
         os.close(lock)
 
 
 async def reconcile_deferred(
-    database: Database, root: Path, *, after: UUID | None = None
+    database: Database,
+    root: Path,
+    *,
+    after: UUID | None = None,
+    retries: dict[UUID, tuple[int, float]] | None = None,
 ) -> UUID | None:
     async with database.session() as db:
         ids = list(
@@ -306,6 +360,8 @@ async def reconcile_deferred(
             )
         )
     for run_id in ids:
+        if retries and retries.get(run_id, (0, 0))[1] > time.monotonic():
+            continue
         try:
             await finalize_deferred(database, root, run_id)
         except (
@@ -317,15 +373,23 @@ async def reconcile_deferred(
             ArithmeticError,
             subprocess.SubprocessError,
         ) as exc:
+            if retries is not None:
+                count = retries.get(run_id, (0, 0))[0]
+                delay = min(300, 15 * 2 ** min(count, 5))
+                retries[run_id] = (count + 1, time.monotonic() + delay)
             logger.warning("旧运行待独立封存 run=%s type=%s", run_id, type(exc).__name__)
+        else:
+            if retries is not None:
+                retries.pop(run_id, None)
     return ids[-1] if len(ids) == 8 else None
 
 
 async def watch_deferred(database: Database, root: Path) -> None:
     cursor = None
+    retries: dict[UUID, tuple[int, float]] = {}
     while True:
         try:
-            cursor = await reconcile_deferred(database, root, after=cursor)
+            cursor = await reconcile_deferred(database, root, after=cursor, retries=retries)
         except (SQLAlchemyError, OSError, TimeoutError) as exc:
             logger.warning("旧运行封存扫描暂不可用 type=%s", type(exc).__name__)
         await asyncio.sleep(5)

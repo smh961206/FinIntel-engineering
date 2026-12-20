@@ -7,6 +7,7 @@ import subprocess
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from math import ceil
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -52,7 +53,7 @@ from .bili_sources import (
 )
 from .candidates import _expiry
 from .douyin import douyin_flvs, douyin_reflow_as_enter
-from .flv_continuity import FlvContinuity, FlvContinuityError, media_track
+from .flv_continuity import FlvConfigurationChanged, FlvContinuity, FlvContinuityError, media_track
 from .hls_input import HlsInput, HlsNetworkFailure, fetch_resource
 from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .media_progress import MEDIA_IDLE_SECONDS, TRACK_IDLE_SECONDS, MediaProgress, MediaStalled
@@ -208,6 +209,16 @@ async def flv_chunks(
             yield tag
     except ManualStop:
         return
+
+
+def _playlist_failure(exc: Exception) -> str:
+    if isinstance(exc, HlsNetworkFailure):
+        return str(exc)
+    if isinstance(exc, TimeoutError):
+        return "TIMEOUT"
+    if isinstance(exc, ValueError):
+        return "INVALID_PLAYLIST"
+    return "NETWORK"
 
 
 def stop_reason(exc: Exception) -> tuple[str, bool]:
@@ -1060,17 +1071,28 @@ class BiliTrial:
                                 await store.update(ticket, {"next_input_protocol": "HLS"})
                                 raise PreflightBlocked("SWITCH_HLS")
 
-                            async def fetch_hls_resource(address: str) -> tuple[str, bytes]:
+                            async def fetch_hls_resource(
+                                address: str, *, short_segment: bool = False
+                            ) -> tuple[str, bytes]:
                                 if source_locked:
                                     await ongoing()
                                 else:
                                     await check()
                                 return await fetch_resource(
-                                    self.socket, self.scope, room, address, self.platform
+                                    self.socket,
+                                    self.scope,
+                                    room,
+                                    address,
+                                    self.platform,
+                                    short_segment=short_segment,
                                 )
 
                             candidate = HlsInput(
-                                url, self.platform, fetch_hls_resource, self.hls_previous
+                                url,
+                                self.platform,
+                                fetch_hls_resource,
+                                self.hls_previous,
+                                short_fetch=partial(fetch_hls_resource, short_segment=True),
                             )
                             try:
                                 fmt = await candidate.probe()
@@ -1088,6 +1110,11 @@ class BiliTrial:
                                 failure = "NETWORK"
                                 if candidate.initial:
                                     await store.update(ticket, candidate.diagnostics())
+                                else:
+                                    # 保留固定分类，不持久化地址、清单正文或原始异常文本。
+                                    await store.update(
+                                        ticket, {"hls_playlist_failure": _playlist_failure(exc)}
+                                    )
                                 detail = (
                                     "FIRST_SEGMENT_STALLED"
                                     if isinstance(exc, MediaStalled)
@@ -1317,7 +1344,11 @@ class BiliTrial:
                                     {"media_source": source, "media_attempts": media_connections},
                                 )
                                 opened = HlsInput(
-                                    url, self.platform, source_hls.fetch, source_hls.boundary()
+                                    url,
+                                    self.platform,
+                                    source_hls.fetch,
+                                    source_hls.boundary(),
+                                    short_fetch=source_hls.short_fetch,
                                 )
                                 try:
                                     await opened.probe()
@@ -1351,7 +1382,7 @@ class BiliTrial:
                     stream_reconnects += 1
                     await store.update(ticket, {"stream_reconnect_count": stream_reconnects})
                 hls_boundary = source_hls.boundary()
-                retries = source_hls.diagnostics().get("hls_playlist_retries")
+                diagnostics = source_hls.diagnostics()
                 disconnected = retryable and reason != "STREAM_ENDED"
                 if disconnected:
                     self.disconnected_at = datetime.now(UTC)
@@ -1368,7 +1399,15 @@ class BiliTrial:
                             else {}
                         ),
                         **({"hls_boundary": hls_boundary} if hls_boundary else {}),
-                        **({"hls_playlist_retries": retries} if retries else {}),
+                        **{
+                            key: diagnostics[key]
+                            for key in (
+                                "hls_playlist_retries",
+                                "hls_segment_retries",
+                                "hls_segment_retry_reason",
+                            )
+                            if diagnostics.get(key)
+                        },
                     },
                 )
                 return
@@ -1416,6 +1455,7 @@ class BiliTrial:
             previous_media_at: float | None = None
             last_actual_media_at: float | None = None
             stall_count = 0
+            reconnect_reason = "STREAM_ENDED"
             try:
                 while True:
                     if first:
@@ -1448,6 +1488,23 @@ class BiliTrial:
                             arrived = loop.time()
                             try:
                                 normalized = continuity.accept(tag, now=arrived)
+                            except FlvConfigurationChanged as exc:
+                                # 只接受已经核验过的同配置媒体。变化的连接不能拼入旧流，
+                                # 正常结束生成器以便封存旧原件，并等同场新观测后独立开录。
+                                disconnected = True
+                                self.disconnected_at = datetime.now(UTC)
+                                await store.update(
+                                    ticket,
+                                    {
+                                        "source_continuity_failure": str(exc),
+                                        "source_config_changed_track": exc.track,
+                                        "stop_reason": reconnect_reason,
+                                        "disconnected_at": self.disconnected_at.isoformat(),
+                                        "next_input_protocol": "FLV",
+                                    },
+                                )
+                                log.warning("重连解码配置变化，切换独立运行 track=%s", exc.track)
+                                return
                             except FlvContinuityError as exc:
                                 log.warning("媒体上游续接失败 reason=%s", exc)
                                 await store.update(ticket, {"source_continuity_failure": str(exc)})
@@ -1474,6 +1531,7 @@ class BiliTrial:
                                         ticket,
                                         {
                                             "max_stream_input_gap_ms": max_stream_gap,
+                                            "last_stream_gap_ms": continuity.inserted_gap_ms,
                                             "stream_first_media_after_reconnect_at": (
                                                 resumed_at.isoformat()
                                             ),
@@ -1526,6 +1584,7 @@ class BiliTrial:
                     # 录制进程。保留当前 FFmpeg 与已写标签，立即用内存候选换线；缓存
                     # 全部失效才重新查询授权，并把整个恢复时间如实写进 FLV 时间戳。
                     log.warning("媒体上游重连 reason=%s count=%d", reason, stream_reconnects + 1)
+                    reconnect_reason = reason
                     if connected_host is not None:
                         mark_failed(connected_host)
                     await discard_source()

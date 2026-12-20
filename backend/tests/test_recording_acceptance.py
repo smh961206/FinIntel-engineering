@@ -136,3 +136,10 @@ def test_observe_72_hours_clock(tmp_path: Path, capsys: pytest.CaptureFixture[st
         assert asyncio.run(observation.observe(db, tmp_path)) == 0
         assert sleep.await_count == 4320
     assert '"samples": 4321' in capsys.readouterr().out
+
+
+def test_unfinished_archive_cannot_report_complete_coverage() -> None:
+    index = sample(1)
+    index.items = index.items[:1]
+    index.media_gap_pending = True
+    assert acceptance.metrics(index)["indexed_coverage_pct"] is None

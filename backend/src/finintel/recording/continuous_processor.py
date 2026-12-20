@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 RESTART_LIMIT = 3
 REPLAY_MARGIN = 512 * 1024**2
+HANDOFF_DRAIN_SECONDS = 0.75
 
 
 @dataclass
@@ -139,8 +140,8 @@ async def record_continuous(
         }
 
     def publish_chunk() -> dict[str, object] | None:
-        if replay is not None:
-            replay.sync()
+        if replay is not None and not replay.sync():
+            return None
         return index.checkpoint(publish_live=True)
 
     with InputJournal(
@@ -190,6 +191,7 @@ async def record_continuous(
                         ticket,
                         {
                             "input_capture": evidence.metadata(),
+                            "input_timing": journal.closed_timing(),
                             "media_started": True,
                             "input_first_media_at": journal.first_media_at.isoformat()
                             if journal.first_media_at
@@ -202,7 +204,13 @@ async def record_continuous(
                             else None,
                         },
                     )
-                    deadline = clock() + max(30, min(300, journal.size / 2_000_000))
+                    # 已关闭原件可独立重放。自动录制只给当前派生短暂的正常退出时间，
+                    # 不在旧采集租约内再等数分钟排空积压。
+                    deadline = clock() + (
+                        HANDOFF_DRAIN_SECONDS
+                        if getattr(store, "defer_archive", False)
+                        else max(30, min(300, journal.size / 2_000_000))
+                    )
                 if check is not None and check.done():
                     try:
                         result = check.result()
@@ -361,6 +369,7 @@ async def record_continuous(
                     heartbeat = clock() + 5
                 if (
                     processor is not None
+                    and evidence is None
                     and not replay_failed
                     and check is None
                     and clock() >= next_check

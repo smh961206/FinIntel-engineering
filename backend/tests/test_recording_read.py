@@ -578,3 +578,36 @@ def test_quality_unknown_and_within_run_gap() -> None:
     assert result.longest_receipt_interval_ms == 8400
     assert result.last_recovery_ms == 120
     assert result.verified_gap_ms == 0
+
+
+def test_progress_excludes_confirmed_and_unbatched_breaks_even_during_backfill() -> None:
+    client, db = api()
+    now = DETECTED + timedelta(minutes=8)
+    db.execute.return_value.mappings.return_value = [
+        {
+            **row(1),
+            "platform_state": "LIVE",
+            "recording_state": "RECORDING",
+            "run_info": {"recorded_media_ms": 30000},
+            "archive_pending": True,
+            "continuous": True,
+            "run_started": DETECTED,
+            "run_ended": None,
+            "heartbeat_at": now,
+            "expires_at": now + timedelta(seconds=10),
+            "sampled": now,
+            "registered": False,
+            "registered_start_ms": 0,
+            "registered_end_ms": 70048,
+            "recorded_ms": 70048,
+            "origin": "70593",
+            "checkpoint": "505359",
+            "hls_tail": [[911522, 917522, 100, "a" * 64]],
+        }
+    ]
+    data = client.get(f"/live-sessions/{UUID(int=1)}").json()
+    assert data["recording_validation_state"] == "PENDING"
+    assert data["recorded_ms"] == 100048
+    assert data["recording_estimate_ms"] == 106048
+    assert data["recording_elapsed_ms"] == 505359
+    assert data["recording_elapsed_estimate_ms"] == 917522

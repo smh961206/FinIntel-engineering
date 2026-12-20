@@ -91,6 +91,26 @@ def check_correction(
     return corrections
 
 
+def check_deferred_corrections(
+    events: list[LivePayload],
+    corrections: list[tuple[int, LivePayload]],
+    deferred: dict[int, int],
+    legacy_ms: int,
+) -> list[LivePayload]:
+    """逐事件校对原下播投影，只允许每个已审计补登事件增加本次实录时长。"""
+    pending = dict(deferred)
+    for event_id, payload in corrections:
+        if event_id in pending:
+            addition = pending.pop(event_id)
+        else:
+            # 兼容单次完整尾片/历史片段补登记。新封存事件必须逐一匹配。
+            addition, legacy_ms = legacy_ms, 0
+        events = check_correction(events, [payload], addition)
+    if pending or legacy_ms:
+        raise ValueError("缺少补登记更正事件")
+    return events
+
+
 def check_reconnections(
     index: LivePlayback,
     sealed: list[RecordingRun],
@@ -139,6 +159,18 @@ def check_reconnections(
         recovered = prior.process_info.get("recovered_video_end_ms")
         left = recovered or prior.process_info["last_end_ms"]
         right = info["start_ms"]
+        handoff = info.get("previous_input_reserved_ms", left)
+        if "previous_input_reserved_ms" in info:
+            reservation = prior.process_info.get("input_reservation")
+            if (
+                type(handoff) is not int
+                or not isinstance(reservation, dict)
+                or reservation.get("kind") != "INPUT_V1"
+                or reservation.get("end_ms") != handoff
+                or reservation.get("input") != prior.process_info.get("input_capture")
+                or handoff > right
+            ):
+                raise ValueError("原件预约修正证据不符")
         cause = info.get("gap_reason")
         if (
             prior.session_id != index.session_id
@@ -155,7 +187,7 @@ def check_reconnections(
             # 停录到续录的估算在取得新租约之前完成，不能超过两次运行间隔。
             or (
                 not recovered
-                and timedelta(milliseconds=right - left) > current.started_at - prior.ended_at
+                and timedelta(milliseconds=right - handoff) > current.started_at - prior.ended_at
             )
             or (
                 position == 0
@@ -486,7 +518,27 @@ async def audit(
             for r in sealed
             if r.process_info.get("video_tail_recovery", {}).get("after_live_end") is True
         ]
-        if changes or tail_changes:
+        deferred = {
+            str(r.id): r.process_info["deferred_after_end"]
+            for r in sealed
+            if r.process_info.get("deferred_after_end")
+        }
+        if changes or tail_changes or deferred:
+            deferred_audits = await tx.scalars(
+                select(AuditLog.changes).where(
+                    AuditLog.operation == "recording.deferred_archive",
+                    AuditLog.object_id == sid,
+                )
+            )
+            audited = [log for log in deferred_audits if log.get("after_end")]
+            if (
+                len(audited) != len(deferred)
+                or {log["run"]: log["after_end"] for log in audited} != deferred
+            ):
+                raise ValueError("旧运行补登记审计不匹配")
+            additions = {item["event_id"]: item["added_ms"] for item in deferred.values()}
+            if len(additions) != len(deferred):
+                raise ValueError("旧运行补登记更正事件重复")
             audits = await tx.scalars(
                 select(AuditLog.changes).where(
                     AuditLog.operation == "recording.video_backfill", AuditLog.object_id == sid
@@ -521,15 +573,20 @@ async def audit(
                 )
                 .scalar_subquery()
             )
-            corrections = await tx.scalars(
-                select(DomainEvent.payload).where(
+            corrections = await tx.execute(
+                select(DomainEvent.event_id, DomainEvent.payload)
+                .where(
                     DomainEvent.topic == EventTopic.LIVE_RECORDING_UPDATED.value,
                     DomainEvent.object_id == sid,
                     DomainEvent.event_id > ended_id,
                 )
+                .order_by(DomainEvent.event_id)
             )
-            events = check_correction(
-                events, [LivePayload.model_validate(p) for p in corrections], added
+            events = check_deferred_corrections(
+                events,
+                [(key, LivePayload.model_validate(p)) for key, p in corrections],
+                additions,
+                added,
             )
         groups: dict[UUID, list[tuple[Video, MediaBlob]]] = {r.id: [] for r in sealed}
         rows = await tx.execute(_videos(sid))
@@ -556,6 +613,11 @@ async def audit(
             group.append(
                 (Video(name, blob.sha256, blob.size_bytes, seg.start_ms, seg.end_ms), blob)
             )
+        for run_id, group in groups.items():
+            if str(run_id) in deferred and deferred[str(run_id)]["added_ms"] != sum(
+                v.end_ms - v.start_ms for v, _ in group
+            ):
+                raise ValueError("旧运行补登记时长与录像不符")
     index = await playback_index(db, sid)
     expected_media_gaps = sorted(
         (g["start_ms"], g["end_ms"])

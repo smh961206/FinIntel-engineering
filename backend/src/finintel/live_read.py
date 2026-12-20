@@ -433,6 +433,15 @@ def session_query(
             .exists()
             .label("live_after_stop"),
             latest.c.run_info,
+            select(1)
+            .select_from(RecordingRun)
+            .where(
+                RecordingRun.session_id == LiveSession.id,
+                RecordingRun.process_info["deferred_archive"].is_not(None),
+            )
+            .correlate(LiveSession)
+            .exists()
+            .label("archive_pending"),
             latest.c.registered,
             latest.c.heartbeat_at,
             latest.c.expires_at,
@@ -572,6 +581,8 @@ def _session_view(row: Any) -> SessionView:
     info = row.get("run_info")
     if isinstance(info, dict) and info.get("media_validation_state") in ("PENDING", "PARTIAL"):
         view.recording_validation_state = info["media_validation_state"]
+    if row.get("archive_pending") is True:
+        view.recording_validation_state = "PENDING"
     if _recovered_tail(view, row):
         view.recording_state = "RECOVERED"
         view.recording_stop_reason = None
@@ -594,6 +605,7 @@ def _session_view(row: Any) -> SessionView:
             sampled=row["sampled"],
             continuous=row["continuous"] is True,
             tail=row["hls_tail"],
+            recorded_media=info.get("recorded_media_ms") if isinstance(info, dict) else None,
             input_elapsed=info.get("input_elapsed_ms") if isinstance(info, dict) else None,
             registered_start=row["registered_start_ms"],
             registered_end=row["registered_end_ms"],
@@ -613,6 +625,7 @@ def apply_progress(
     continuous: bool = False,
     tail: object = None,
     input_elapsed: object = None,
+    recorded_media: object = None,
     registered_start: int | None = None,
     registered_end: int | None = None,
 ) -> None:
@@ -624,7 +637,12 @@ def apply_progress(
         if not checkpoint.isdecimal() or len(checkpoint) > 18 or int(checkpoint) < int(origin):
             return
         confirmed = int(checkpoint) - int(origin)
-    view.recorded_ms += confirmed
+    # 旧检查点没有分片累计值，沿用原口径。新检查点不把片间空档算作媒体。
+    view.recorded_ms += (
+        recorded_media
+        if type(recorded_media) is int and 0 <= recorded_media <= confirmed
+        else confirmed
+    )
     view.recording_elapsed_ms = confirmed_elapsed(
         int(origin), confirmed, registered_start, registered_end
     )
@@ -661,10 +679,10 @@ def apply_progress(
             return
         if end > int(origin):
             view.recording_estimate_ms = view.recorded_ms + min(
-                35_000, end - int(origin) - confirmed
+                35_000, sum(right - left for left, right, _, _ in parts)
             )
-            view.recording_elapsed_estimate_ms = view.recording_elapsed_ms + (
-                view.recording_estimate_ms - view.recorded_ms
+            view.recording_elapsed_estimate_ms = confirmed_elapsed(
+                int(origin), end - int(origin), registered_start, registered_end
             )
         return
     # 兼容旧试录。心跳并不证明媒体仍在增长。

@@ -134,6 +134,24 @@ class InputJournal:
         self.timeline = FlvTimeline(repair=False) if media_format == "flv" else None
         self.first_media_at: datetime | None = None
         self.last_media_at: datetime | None = None
+        self._first_tick: float | None = None
+        self._last_tick: float | None = None
+        self._media_chunks = 0
+
+    def closed_timing(self) -> dict[str, int] | None:
+        """仅对完整关闭的原件记录单调接收跨度。该跨度不是可播放时长。"""
+        if not self.complete or self._first_tick is None or self._last_tick is None:
+            return None
+        count = self._media_chunks
+        if self.media_format == "flv":
+            if not self.timeline or self.timeline.buffer or not self.timeline.header:
+                return None
+            count = self.timeline.media_tags
+        return {
+            "media_count": count,
+            "receipt_ms": round((self._last_tick - self._first_tick) * 1000),
+            "idle_ms": round((asyncio.get_running_loop().time() - self._last_tick) * 1000),
+        }
 
     def __enter__(self) -> "InputJournal":
         self._open_part(0)
@@ -195,6 +213,7 @@ class InputJournal:
                 if not piece:
                     continue
                 arrived = datetime.now(UTC)
+                tick = clock()
                 previous_size = self.size
                 previous_tags = self.timeline.media_tags if self.timeline is not None else None
                 commit = (
@@ -228,6 +247,10 @@ class InputJournal:
                 if media_received:
                     self.first_media_at = self.first_media_at or arrived
                     self.last_media_at = arrived
+                    if self._first_tick is None:
+                        self._first_tick = tick
+                    self._last_tick = tick
+                    self._media_chunks += 1
                 if sync:
                     last_sync, synced_size = clock(), self.size
                 self.changed.set()
@@ -309,10 +332,10 @@ class InputJournal:
         )
 
 
-def verify_input(
+def verify_closed_marker(
     folder: Path, *, run: str, session: str, fence: int, evidence: InputEvidence
 ) -> Path:
-    """恢复前复核完整关闭标记、运行代次、原始输入摘要和大小。"""
+    """快速复核关闭清单归属及每卷长度，内容摘要留给后台恢复核验。"""
     expected_name = input_name(evidence.media_format)
     if evidence.name not in (
         expected_name,
@@ -336,10 +359,19 @@ def verify_input(
         raise ValueError("原始直播清单证据不符")
     paths = evidence.paths(folder)
     sizes = evidence.parts or (evidence.size,)
-    digest = hashlib.sha256()
     for path, size in zip(paths, sizes, strict=True):
         if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
             raise ValueError("原始直播输入证据不符")
+    return source
+
+
+def verify_input(
+    folder: Path, *, run: str, session: str, fence: int, evidence: InputEvidence
+) -> Path:
+    """恢复前复核完整关闭标记、运行代次、原始输入摘要和大小。"""
+    source = verify_closed_marker(folder, run=run, session=session, fence=fence, evidence=evidence)
+    digest = hashlib.sha256()
+    for path in evidence.paths(folder):
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024**2), b""):
                 digest.update(chunk)

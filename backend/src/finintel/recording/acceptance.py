@@ -74,7 +74,7 @@ def metrics(index: LivePlayback) -> dict[str, object]:
     items = index.items
     gaps: list[dict[str, object]] = []
     recorded = end = videos = joined = joined_ms = 0
-    complete = bool(items) and index.live is None
+    complete = bool(items) and index.live is None and not index.media_gap_pending
     for i, span in enumerate(items):
         stop = span.end_ms
         if stop is None or stop <= span.start_ms or span.start_ms != end:
@@ -170,6 +170,8 @@ async def inspect_session(db: Database, root: Path, sid: UUID) -> dict[str, obje
             ),
         }
         if live.state not in ("CLOSED", "INTERRUPTED"):
+            return {**result, "result": "PENDING"}
+        if any(run.process_info.get("deferred_archive") for run in runs):
             return {**result, "result": "PENDING"}
         if not runs:
             return {**result, "result": "NO_RECORDING"}

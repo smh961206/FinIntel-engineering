@@ -44,6 +44,9 @@ export function awaitingEndConfirmation(s: Session) {
 export function sessionStatus(s: Session) {
   // 媒体流已结束，平台尚未确认下播。封存本身不能证明全场录制完整。
   if (awaitingEndConfirmation(s)) return { state: "SUSPECT_END", label: "等待下播确认" };
+  if (s.session_state === "ACTIVE" && !s.ended_at && s.platform_state === "UNKNOWN") {
+    return { state: "ACTIVE", label: "直播状态待确认" };
+  }
   const state =
     s.session_state === "ACTIVE" && !s.ended_at && s.platform_state === "LIVE"
       ? "LIVE"

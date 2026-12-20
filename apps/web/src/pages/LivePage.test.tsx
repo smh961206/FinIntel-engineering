@@ -475,7 +475,7 @@ it("停止本场录制只针对确认的会话，保留监控设置", async () =
   expect(calls).toBe(0);
   await user.click(screen.getByRole("button", { name: "确认停录" }));
   expect(
-    await screen.findByRole("button", { name: "进行中 · 手动停录" }),
+    await screen.findByRole("button", { name: "直播状态待确认 · 手动停录" }),
   ).toHaveAccessibleDescription(/本场不会自动重录/);
   expect(screen.queryByRole("button", { name: "停止本场录制" })).toBeNull();
   expect(calls).toBe(1);

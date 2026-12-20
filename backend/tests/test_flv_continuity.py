@@ -6,8 +6,10 @@ from pathlib import Path
 import pytest
 
 from finintel.recording.flv_continuity import (
+    FlvConfigurationChanged,
     FlvContinuity,
     FlvContinuityError,
+    media_track,
     timestamp,
 )
 
@@ -36,8 +38,7 @@ def test_reconnect_drops_duplicate_headers_and_preserves_wall_gap() -> None:
     for value in (script, video_config, audio_config, video, audio):
         assert continuity.accept(value, now=100.1) == value
 
-    # 上游从最后一次收包到重新提供首帧间隔 2.5 秒；新连接自己的配置头不得
-    # 再次写入同一个 FLV 管道，媒体正文原样保留但时间戳接到旧终点之后。
+    # 重开连接用去 2.5 秒，首份媒体又等了 100 毫秒，两者都应计入实际停顿。
     assert continuity.begin(resumed=True, now=102.6) == 2500
     assert continuity.accept(script, now=102.6) is None
     assert continuity.accept(video_config, now=102.6) is None
@@ -45,20 +46,82 @@ def test_reconnect_drops_duplicate_headers_and_preserves_wall_gap() -> None:
     resumed_audio = continuity.accept(tag(8, 0, b"\xaf\x01sound-b"), now=102.7)
     resumed_video = continuity.accept(tag(9, 55, b"\x27\x01\x00\x00\x00frame-b"), now=102.8)
     assert resumed_audio is not None
-    assert timestamp(resumed_audio) == 2600
+    assert continuity.inserted_gap_ms == 2600
+    assert timestamp(resumed_audio) == 2700
     assert resumed_video is not None
-    assert timestamp(resumed_video) == 2655
+    assert timestamp(resumed_video) == 2755
     assert resumed_audio[11:] == tag(8, 0, b"\xaf\x01sound-b")[11:]
     assert resumed_video[11:] == tag(9, 55, b"\x27\x01\x00\x00\x00frame-b")[11:]
 
 
-def test_reconnect_requires_same_decoder_configuration() -> None:
+@pytest.mark.parametrize(("kind", "track", "codec"), [(9, "video", b"\x17"), (8, "audio", b"\xaf")])
+def test_reconnect_requires_same_decoder_configuration(kind: int, track: str, codec: bytes) -> None:
     continuity = FlvContinuity()
     continuity.begin(resumed=False, now=1.0)
-    continuity.accept(tag(9, 0, b"\x17\x00config-a"), now=1.0)
+    continuity.accept(tag(kind, 0, codec + b"\x00config-a"), now=1.0)
+    continuity.accept(tag(9, 42, b"\x17\x01\0\0\0frame"), now=1.1)
     continuity.begin(resumed=True, now=2.0)
-    with pytest.raises(FlvContinuityError, match="解码配置变化"):
-        continuity.accept(tag(9, 0, b"\x17\x00config-b"), now=2.0)
+    with pytest.raises(FlvConfigurationChanged, match="解码配置变化") as raised:
+        continuity.accept(tag(kind, 0, codec + b"\x00config-b"), now=2.0)
+    assert raised.value.track == track
+    assert continuity.last_arrival == 1.1
+
+
+@pytest.mark.parametrize("audio_first", [False, True])
+def test_back_to_back_reconnections_ignore_header_clocks(audio_first: bool) -> None:
+    timeline = FlvContinuity()
+    timeline.begin(resumed=False, now=1.0)
+    config = b"\x17\x00\0\0\0avc"
+    audio = b"\xaf\x00aac"
+    frame = b"\x17\x01\0\0\x37frame"
+    sound = b"\xaf\x01audio"
+    for header in (tag(9, 900000, config), tag(8, 800000, audio), tag(18, 700000, b"script")):
+        assert timeline.accept(header, now=1.0) == header
+        assert not media_track(header)
+    assert (timeline.max_timestamp, timeline.last_arrival) == (None, None)
+    timeline.accept(tag(9, 20000, frame), now=2.0)
+    timeline.accept(tag(8, 20020, sound), now=2.1)
+    for extra in (tag(9, 999999, config), tag(9, 700000, b"\x17\x02\0\0\0")):
+        assert timeline.accept(extra, now=2.9) == extra
+        assert not media_track(extra)
+    assert timeline.max_timestamp == 20020
+    assert timeline.last_arrival == 2.1
+
+    for raw, opened, arrived, expected in (
+        (404766, 6.1, 6.6, 24520),
+        (406163, 10.7, 11.2, 29047),
+    ):
+        assert timeline.begin(resumed=True, now=opened) == 4000
+        for header in (tag(9, 0, config), tag(8, 123456, audio)):
+            assert timeline.accept(header, now=opened + 0.25) is None
+        assert timeline.original_start is None
+        first = tag(8, raw, sound) if audio_first else tag(9, raw, frame)
+        second = tag(9, raw + 27, frame) if audio_first else tag(8, raw + 27, sound)
+        left = timeline.accept(first, now=arrived)
+        right = timeline.accept(second, now=arrived + 0.1)
+        assert left is not None
+        assert right is not None
+        assert timestamp(left) == expected
+        assert timestamp(right) == expected + 27
+        assert left[11:] == first[11:]
+        assert right[11:] == second[11:]
+        assert timeline.inserted_gap_ms == 4500
+        assert timeline.max_timestamp == expected + 27
+        marker = tag(18, 0, b"subsequent script")
+        assert timeline.accept(marker, now=arrived + 0.5) == marker
+
+
+def test_empty_reconnection_does_not_advance_either_clock() -> None:
+    continuity = FlvContinuity()
+    config = tag(8, 0, b"\xaf\x00config")
+    continuity.accept(config, now=1.0)
+    continuity.accept(tag(8, 900, b"\xaf\x01original"), now=2.0)
+    continuity.begin(resumed=True, now=5.0)
+    assert continuity.accept(config, now=7.0) is None
+    assert continuity.begin(resumed=True, now=9.0) == 7000
+    first = continuity.accept(tag(8, 710000, b"\xaf\x01audio"), now=10.0)
+    assert first is not None
+    assert timestamp(first) == 8900
 
 
 def test_reconnect_never_reuses_timestamp_or_accepts_overflow() -> None:

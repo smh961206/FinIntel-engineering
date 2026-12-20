@@ -16,9 +16,8 @@ class OnlineReplay:
         self.index = index
         self.folder = index.folder
         self.staging = self.folder / f".processor-replay-{uuid4().hex}"
-        rejected = self.folder / f".processor-failed-{uuid4().hex}"
+        self.rejected = self.folder / f".processor-failed-{uuid4().hex}"
         self.staging.mkdir(mode=0o700)
-        rejected.mkdir(mode=0o700)
         self.protected = {
             "spool": [
                 (name, left, right, size, digest)
@@ -35,6 +34,10 @@ class OnlineReplay:
             ],
         }
         keep = {row[0] for entries in self.protected.values() for row in entries}
+        # 重放失败、未追平或中途停录时，旧清单和对应原件必须仍在正式目录。
+        # 按轨道先核对新前缀，再归档未发布旧文件。已发布文件永不移动。
+        self.previous: dict[str, set[Path]] = {"spool": set(), "video": set()}
+        self.minimum: dict[str, int] = {k: len(v) for k, v in self.protected.items()}
         for path in self.folder.iterdir():
             if path.name in keep:
                 continue
@@ -43,13 +46,24 @@ class OnlineReplay:
             ):
                 if path.is_symlink() or not path.is_file():
                     raise SpoolTimelineError("派生重启路径非法")
-                path.rename(rejected / path.name)
+                kind = path.name[:5]
+                self.previous[kind].add(path)
+                if path.suffix == ".csv":
+                    if path.stat().st_size > 4 * 1024**2:
+                        raise SpoolTimelineError("旧派生清单过大")
+                    with path.open("rb") as old:
+                        self.minimum[kind] = max(
+                            self.minimum[kind], sum(line.endswith(b"\n") for line in old)
+                        )
         self.rows: dict[str, list[list[str]]] = {"spool": [], "video": []}
         self.ends = {"spool": index.start_ms, "video": index.start_ms}
 
-    def sync(self, *, final: bool = False) -> None:
+    def sync(self, *, final: bool = False) -> bool:
         for kind, extension in (("spool", "ts"), ("video", "mkv")):
             self._sync_kind(kind, extension, final=final)
+        return not self.previous["spool"] and (
+            not self.previous["video"] or self.minimum["video"] == 0
+        )
 
     def close(self) -> None:
         # 此目录仅含可由原始输入重新生成的临时派生；硬链接已公布的文件保留
@@ -70,7 +84,15 @@ class OnlineReplay:
             rows = list(csv.reader(line for line in stream if line.endswith("\n")))
         if rows[: len(old_rows)] != old_rows:
             raise SpoolTimelineError("重启派生清单前缀改变")
+        minimum = self.minimum[kind]
+        if len(rows) < minimum or (
+            not final and not (self.staging / f"{kind}-{minimum:06d}.{extension}").is_file()
+        ):
+            if final:
+                raise SpoolTimelineError("重启派生短于旧清单")
+            return
         accepted = list(old_rows)
+        additions: list[tuple[Path, Path]] = []
         previous = self.ends[kind]
         for number, row in enumerate(rows[len(old_rows) :], len(old_rows)):
             name = f"{kind}-{number:06d}.{extension}"
@@ -107,16 +129,18 @@ class OnlineReplay:
                     path.stat().st_size != expected_size or sealed_digest(path) != expected_digest
                 ):
                     raise SpoolTimelineError("重启 TS 摘要不符")
+            elif canonical in self.previous[kind]:
+                additions.append((path, canonical))
             elif canonical.exists() or canonical.is_symlink():
                 if canonical.is_symlink() or not canonical.samefile(path):
                     raise SpoolTimelineError("重启派生输出冲突")
             else:
-                os.link(path, canonical)
+                additions.append((path, canonical))
             accepted.append(row)
             previous = right
         if final and (not accepted or len(accepted) != len(rows) or len(accepted) < len(protected)):
             raise SpoolTimelineError("重启派生未覆盖已公布前缀")
-        if len(accepted) == len(old_rows):
+        if len(accepted) < minimum or len(accepted) == len(old_rows):
             return
         # 只有经核验且已经关闭的文件进入正式清单，清单使用原子替换。
         with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.folder, delete=False) as temp:
@@ -125,7 +149,25 @@ class OnlineReplay:
                 csv.writer(temp, lineterminator="\n").writerows(accepted)
                 temp.flush()
                 os.fsync(temp.fileno())
+                if self.previous[kind]:
+                    self.rejected.mkdir(mode=0o700, exist_ok=True)
+                    if self.rejected.is_symlink():
+                        raise SpoolTimelineError("旧派生备份目录非法")
+                    for previous_path in self.previous[kind]:
+                        os.link(previous_path, self.rejected / previous_path.name)
+                for source, destination in additions:
+                    if destination in self.previous[kind]:
+                        # 先建链接再原子替换，磁盘不足也不能先删掉旧清单指向的片段。
+                        incoming = self.staging / f".incoming-{destination.name}"
+                        os.link(source, incoming)
+                        os.replace(incoming, destination)
+                    else:
+                        os.link(source, destination)
                 os.replace(temporary, self.folder / f"{kind}.csv")
+                for stale in self.previous[kind].difference(dest for _, dest in additions):
+                    if stale.suffix != ".csv":
+                        stale.unlink()
+                self.previous[kind].clear()
             finally:
                 temporary.unlink(missing_ok=True)
         self.rows[kind] = accepted

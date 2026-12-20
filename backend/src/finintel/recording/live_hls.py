@@ -21,7 +21,7 @@ from finintel.db.session import Database
 from finintel.history import visible
 
 from .diagnostics import _folder
-from .rolling import spool_gaps
+from .rolling import LIVE_WINDOW_BREAK_MS, spool_gaps, window_start
 
 _HEADERS = {"Cache-Control": "private, no-store"}
 _PART_LIMIT = 32 * 1024**2
@@ -41,6 +41,7 @@ class Snapshot:
     filename: str
     digest: str
     tail: tuple[tuple[int, int, int, str], ...] = ()
+    origin_ms: int | None = None
 
 
 def published_tail(
@@ -112,15 +113,21 @@ async def snapshot(db: AsyncSession, session_id: UUID) -> Snapshot | None:
     tail = published_tail(info.get("hls_tail", []), end, origin)
     if tail is None or (end == origin and not tail):
         return None
-    if tail:
-        end = tail[-1][1]
+    start = info.get("live_window_start_ms", origin)
+    if type(start) is not int or not origin <= start <= end:
+        return None
+    for left, right, _, _ in tail:
+        if left - end > LIVE_WINDOW_BREAK_MS:
+            start = left
+        end = right
     return Snapshot(
-        LiveWindow(run_id=run.id, start_ms=origin, end_ms=end),
+        LiveWindow(run_id=run.id, start_ms=start, end_ms=end),
         session_id,
         run.fence,
         name,
         digest,
         tail,
+        origin,
     )
 
 
@@ -138,6 +145,7 @@ def _read(directory: int, name: str, limit: int, digest: str) -> bytes:
 
 def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
     window = snap.window
+    origin = window.start_ms if snap.origin_ms is None else snap.origin_ms
     with _folder(root / window.run_id.hex) as directory:
         rows, digests = [], []
         if snap.filename:
@@ -157,14 +165,17 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
                 or len(rows) != int(snap.filename[8:14]) * 5
             ):
                 raise ValueError("清单不完整")
-            if spool_gaps(rows, window.start_ms) != data.get("spool_gaps", []):
+            if spool_gaps(rows, origin) != data.get("spool_gaps", []):
                 raise ValueError("直播缺口清单不符")
         for left, right, size, sha in snap.tail:
             rows.append([f"spool-{len(rows):06d}.ts", left, right, size])
             digests.append(sha)
         if not rows:
             raise ValueError("空直播清单")
-        spool_gaps(rows, window.start_ms)
+        gaps = spool_gaps(rows, origin)
+        if window_start(gaps, origin) != window.start_ms:
+            raise ValueError("直播窗口与清单断点不符")
+        first = 0
         target_duration = 12
         lines = []
         for index, (name, left, right, size) in enumerate(rows):
@@ -177,10 +188,13 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
                 or not 0 < size <= _PART_LIMIT
             ):
                 raise ValueError("分片位置异常")
+            if left < window.start_ms:
+                first += 1
+                continue
             # 使用相邻起点映射到会话时钟。视频稀疏时同片音频可能延续到下一起点。
             # 1–5ms 是已核验相邻分片常见的时间边界差。保留清单原始
             # 偏移，却不因毫秒级舍入重置当前连续 HLS 播放解码器。
-            if index and left - rows[index - 1][2] > 5:
+            if index > first and left - rows[index - 1][2] > 5:
                 lines.append("#EXT-X-DISCONTINUITY\n")
             until = rows[index + 1][1] if index + 1 < len(rows) else right
             target_duration = max(target_duration, (until - left + 999) // 1000)
@@ -195,11 +209,13 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
             if len(part) != size:
                 raise ValueError("分片长度异常")
             return part
-    # 整次运行保持同一时间原点，避免每次出现间隔都销毁播放器。
+    # 已下发的旧 URL 可完成读取。新播放器从断点后首片独立起播，文件号不重用。
+    prior_breaks = sum(right <= window.start_ms and right - left > 5 for left, right in gaps)
     return (
         f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target_duration}\n"
-        "#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-DISCONTINUITY-SEQUENCE:0\n"
-        "#EXT-X-PLAYLIST-TYPE:EVENT\n" + "".join(lines)
+        f"#EXT-X-MEDIA-SEQUENCE:{first}\n#EXT-X-DISCONTINUITY-SEQUENCE:{prior_breaks}\n"
+        + ("" if first else "#EXT-X-PLAYLIST-TYPE:EVENT\n")
+        + "".join(lines)
     ).encode()
 
 
