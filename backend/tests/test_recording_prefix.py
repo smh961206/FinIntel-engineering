@@ -534,6 +534,38 @@ def test_video_b_frame_reorder_window_can_span_a_real_pts_gap() -> None:
         _reordered_video(packets, 0)
 
 
+def test_missing_video_duration_accepts_bounded_low_fps_jitter() -> None:
+    from decimal import Decimal
+
+    from finintel.recording.packet_edges import _reordered_video
+
+    # 07:55 实播出现 58～70 ms 不规则帧间隔，所有包均未给出 duration。
+    intervals = [58, 59, 58, 64, 58, 65, 59, 68, 60, 59, 57, 67, 58, 59, 62, 59] * 3
+
+    def packets(steps: list[int]) -> list[dict[str, object]]:
+        stamps = [0]
+        for step in steps:
+            stamps.append(stamps[-1] + step)
+        return [
+            {
+                "pts_time": str(Decimal(stamp + 120) / 1000),
+                "dts_time": str(Decimal(stamp) / 1000),
+                "flags": "K" if i == 0 else "_",
+                "stream_index": 0,
+            }
+            for i, stamp in enumerate(stamps)
+        ]
+
+    edge = _reordered_video(packets(intervals), 0)
+    assert edge.duration == 59
+    with pytest.raises(ValueError, match="无法确认分片帧间隔"):
+        _reordered_video(packets([59, 118] * 24), 0)
+    repeated = packets(intervals)
+    repeated[-1]["pts_time"] = repeated[-2]["pts_time"]
+    with pytest.raises(ValueError, match="视频包顺序不可信"):
+        _reordered_video(repeated, 0)
+
+
 def test_mkv_b_frame_edges_allow_only_missing_prefix_dts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

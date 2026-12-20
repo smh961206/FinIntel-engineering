@@ -440,6 +440,12 @@ async def _published_first_segment(root: Path, expired: bool) -> None:
                 lease.expires_at = datetime.now(UTC) - timedelta(seconds=10)
         originals = {p: p.read_bytes() for p in folder.iterdir()}
         await recover_real_prefix(database, root, session, ticket.run_id, expired=expired)
+        from finintel.recording.playback import playback_index
+
+        index = await playback_index(database, session)
+        assert len(index.items) == 1
+        assert index.items[0].kind == "VIDEO"
+        assert index.items[0].end_ms == 12064
         async with database.session() as db:
             run = await db.get(RecordingRun, ticket.run_id)
             assert run
@@ -467,5 +473,31 @@ async def _published_first_segment(root: Path, expired: bool) -> None:
                 )
                 == 1
             )
+        # 停止跟踪后只对已关闭原始 TS 作显式复核，保留旧首段并追加派生尾片。
+        from finintel.db.models import LiveSession
+        from finintel.recording.spool_backfill import recover_stopped_spool
+
+        async with database.session_factory.begin() as db:
+            live = await db.get(LiveSession, session)
+            run = await db.get(RecordingRun, ticket.run_id)
+            assert live
+            assert run
+            live.state, live.platform_state, live.ended_at = (
+                "INTERRUPTED",
+                "UNKNOWN",
+                datetime.now(UTC),
+            )
+            run.process_info = {**run.process_info, "recoverable_failure": "SpoolTimelineError"}
+        preview = await recover_stopped_spool(database, root, session)
+        assert preview[0].added
+        assert preview[0].added.start_ms == 12064
+        assert not (folder / "recovered-tail-000001.mkv").exists()
+        await recover_stopped_spool(database, root, session, apply=True)
+        index = await playback_index(database, session)
+        assert [span.kind for span in index.items] == ["VIDEO", "VIDEO"]
+        assert index.items[0].end_ms == index.items[1].start_ms == 12064
+        repeated = await recover_stopped_spool(database, root, session, apply=True)
+        assert repeated[0].added is None
+        assert all(p.read_bytes() == raw for p, raw in originals.items())
     finally:
         await database.dispose()

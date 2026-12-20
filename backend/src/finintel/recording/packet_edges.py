@@ -67,9 +67,12 @@ def _reordered_video(
         steps = [b - a for a, b in pairwise(decode)]
         presentation = [b - a for a, b in pairwise(ordered)]
         duration = median(steps)
+        # 真实直播低帧率编码会在约 60 ms 周期内出现 57～70 ms 的
+        # 调度抖动。按周期比例限制容差，仍远小于一个完整帧周期。
+        tolerance = max(Decimal(5), min(Decimal(12), duration / 5))
         for intervals in (steps, presentation):
             if not 5 <= duration <= 200 or sum(
-                abs(t - duration) <= 5 for t in intervals
+                abs(t - duration) <= tolerance for t in intervals
             ) * 10 < 9 * len(intervals):
                 raise ValueError("无法确认分片帧间隔")
     return Edge(

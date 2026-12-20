@@ -33,7 +33,7 @@ const recordingLabels: Record<string, string> = {
 export function awaitingEndConfirmation(s: Session) {
   return (
     s.session_state === "ACTIVE" &&
-    s.platform_state === "LIVE" &&
+    ["LIVE", "UNKNOWN", "OFFLINE"].includes(s.platform_state) &&
     s.recording_state === "STOPPED" &&
     s.recording_stop_reason === "STREAM_ENDED" &&
     (s.reconnect_attempt ?? 0) === 0 &&

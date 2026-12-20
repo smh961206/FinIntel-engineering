@@ -146,6 +146,23 @@ it("已录到媒体后流结束且无重试时显示等待下播确认，不误�
   expect(screen.getByRole("status")).toHaveTextContent(/^媒体流已结束$/);
 });
 
+it("流已正常封存但平台状态暂时未知时保留等待下播确认", () => {
+  render(
+    <SessionStatusBadge
+      session={{
+        ...sample,
+        platform_state: "UNKNOWN",
+        recording_state: "STOPPED",
+        recording_stop_reason: "STREAM_ENDED",
+        reconnect_attempt: 0,
+        recorded_ms: 321879,
+      }}
+    />,
+  );
+  expect(screen.getByText("等待下播确认 · 已停止")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("结束事件后完成可信尾片恢复的场次显示已恢复，不误报失败", () => {
   render(
     <SessionStatusBadge

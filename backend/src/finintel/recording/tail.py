@@ -80,7 +80,10 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
         ):
             raise ValueError("首段恢复与已有录像冲突")
         video = Video(**recovery["video"])
-        if video.end_ms != info["recovered_video_end_ms"] or video.start_ms != info["start_ms"]:
+        recovery_end = (
+            tail_recovery["original_end_ms"] if tail_recovery else info["recovered_video_end_ms"]
+        )
+        if video.end_ms != recovery_end or video.start_ms != info["start_ms"]:
             raise ValueError("首段恢复边界不符")
         videos = (video,)
     if supplement:
@@ -101,9 +104,9 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
             supplement
             or run.state != "INTERRUPTED"
             or not run.ended_at
-            or not prefix
+            or not videos
             or info.get("pending_final_sha256")
-            or tail_recovery["original_end_ms"] != prefix[-1].end_ms
+            or tail_recovery["original_end_ms"] != videos[-1].end_ms
             or not tail_recovery["videos"]
         ):
             raise ValueError("完整尾片自动恢复来源与原始前缀不符")
@@ -139,7 +142,7 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
     gaps = []
     for i, video in enumerate(videos):
         path = folder / video.name
-        expected_name = TS_VIDEO if recovery else f"video-{i:06d}.mkv"
+        expected_name = TS_VIDEO if recovery and i == 0 else f"video-{i:06d}.mkv"
         recovered_tail_name = (
             f"recovered-tail-{i:06d}.mkv" if tail_recovery and i >= len(prefix) else None
         )

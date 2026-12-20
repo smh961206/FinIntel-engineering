@@ -19,6 +19,48 @@ from .rolling import StoragePressure, sealed_digest, spool_bounds
 from .supervisor import Segment, _sealed
 
 
+def closed_spool_inputs(folder: Path) -> tuple[list[list[str]], str]:
+    path = folder / "spool.csv"
+    if folder.is_symlink() or path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+        raise ValueError("原始 TS 清单不可用")
+    raw = path.read_bytes()
+    if not raw.endswith(b"\n"):
+        raise ValueError("原始 TS 清单未关闭")
+    rows = list(csv_reader.reader(raw.decode().splitlines()))
+    if not 1 <= len(rows) <= 16:
+        raise ValueError("超出短时恢复范围")
+    digest = hashlib.sha256(raw)
+    for i, row in enumerate(rows):
+        if len(row) != 3 or row[0] != f"spool-{i:06d}.ts":
+            raise ValueError("TS 片序异常")
+        part = folder / row[0]
+        if not 0 < part.stat().st_size <= 64 * 1024**2:
+            raise ValueError("TS 片大小异常")
+        digest.update(bytes.fromhex(sealed_digest(part)))
+    return rows, digest.hexdigest()
+
+
+def verified_short_spool(folder: Path, origin: int) -> tuple[tuple[Segment, ...], str]:
+    """原进程已退出时核验短时连续 TS，不能使用未关闭的活动片。"""
+    rows, digest = closed_spool_inputs(folder)
+    pieces = _sealed(folder, "spool", "ts", origin, allow_gap=True)
+    if pieces[-1].end_ms - origin > 90000:
+        raise ValueError("超出短时恢复时长")
+    for i, piece in enumerate(pieces):
+        track = edges(piece.path)["video"]
+        if abs(track.last + track.duration - 1400 - (piece.end_ms - origin)) > 5:
+            raise ValueError("TS 末端包时间与清单不一致")
+        if i:
+            prior = pieces[i - 1]
+            left = round(Decimal(rows[i][1]) * 1000)
+            end = round(Decimal(rows[i - 1][2]) * 1000)
+            if prior.end_ms != piece.start_ms or not aligned(prior.path, piece.path, left, end):
+                raise ValueError("TS 相邻片不连续")
+    if closed_spool_inputs(folder)[1] != digest:
+        raise ValueError("复核期间原始 TS 发生变化")
+    return pieces, digest
+
+
 def _probe(path: Path) -> tuple[Decimal, dict[str, list[Decimal]]]:
     raw = subprocess.check_output(
         [
@@ -126,7 +168,7 @@ def recover_published_spool(root: Path, run: RecordingRun) -> tuple[Video, str] 
     if tail is None:
         raise ValueError("已公布尾片元数据无效")
     known.extend(tail)
-    if not known or len(known) > 16:
+    if len(known) > 16:
         return None
     rows = list(csv_reader.reader(csv.read_text().splitlines()))
     pieces: list[Segment] = []
@@ -162,6 +204,20 @@ def recover_published_spool(root: Path, run: RecordingRun) -> tuple[Video, str] 
         evidence.update(bytes.fromhex(digest))
         evidence.update(f"{left}:{right}:{size}\n".encode())
         pieces.append(Segment(path, left, right))
+    # 时间轴误拒可能发生在发布前，甚至没有任何滚动批次。在同一个录制锁内，
+    # 仅在进程已退出且完整 CSV/所有相邻包和双轨重封装均通过时扩展前缀。
+    # 无法核验额外数据时仍保留此前已公布、可验证的前缀。
+    if (
+        run.ended_at
+        and info.get("recoverable_failure") == "SpoolTimelineError"
+        and len(pieces) == len(known)
+    ):
+        try:
+            closed, digest = verified_short_spool(folder, offset)
+            if closed[: len(pieces)] == tuple(pieces) and len(closed) > len(pieces):
+                return _remux(folder, closed, offset), digest
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
     if not pieces:
         return None
     return _remux(folder, tuple(pieces), offset), evidence.hexdigest()

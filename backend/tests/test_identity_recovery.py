@@ -90,6 +90,38 @@ def test_bilibili_expired_and_limited_are_not_retried() -> None:
     asyncio.run(exercise())
 
 
+@pytest.mark.parametrize(
+    ("platform", "direct"), [("bilibili", False), ("douyin", False), ("douyin", True)]
+)
+def test_poll_reserves_lease_time_before_request(platform: Platform, direct: bool) -> None:
+    async def exercise() -> None:
+        clock = Mock(return_value=100.0)
+        record = ActiveCredential(platform, uuid4(), "fixture", b"cipher", "VALID", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(return_value=record)
+        store.decrypt.return_value = b"fixture"
+        store.record_check = AsyncMock(return_value=True)
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(return_value=Verdict.VALID)
+        sessions = PlatformSessions(store, adapter, clock=clock, douyin_direct=direct)
+        acquire = sessions.acquire_direct if direct else sessions.acquire
+        original = await acquire(platform, min_remaining=20)
+        clock.return_value = 135.0
+        assert await acquire(platform, min_remaining=20) is original
+        clock.return_value = 145.0
+        refreshed = await acquire(platform, min_remaining=20)
+        assert refreshed is not original
+        assert refreshed.deadline == 205.0
+        # 一次真实房间查询跨过原租约 160 秒终点，结果仍由新租约核验。
+        clock.return_value = 163.0
+        assert sessions.current(refreshed, record)
+        assert not sessions.current(original, record)
+        assert not sessions.current(refreshed, replace(record, state="REVOKED"))
+        assert adapter.verify.await_count == (0 if direct else 2)
+
+    asyncio.run(exercise())
+
+
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 @pytest.mark.parametrize("limited", [False, True])
 def test_shared_identity_recovery(platform: Platform, limited: bool) -> None:

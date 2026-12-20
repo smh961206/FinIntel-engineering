@@ -13,6 +13,34 @@ from finintel.recording.lease import Video
 from finintel.recording.supervisor import Segment
 
 
+def test_interrupted_before_first_checkpoint_recovers_verified_closed_spool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = RecordingRun(
+        id=uuid4(),
+        state="INTERRUPTED",
+        ended_at=datetime.now(UTC),
+        process_info={
+            "synthetic": False,
+            "continuous": True,
+            "auto_identity": "fixture",
+            "stop_reason": "FAILURE",
+            "recoverable_failure": "SpoolTimelineError",
+            "start_ms": 0,
+        },
+    )
+    folder = tmp_path / run.id.hex
+    folder.mkdir()
+    (folder / "spool.csv").write_text("spool-000000.ts,0,6\n")
+    piece = Segment(folder / "spool-000000.ts", 0, 6000)
+    verified = Video("video-999999.mkv", "a" * 64, 10, 0, 6000)
+    monkeypatch.setattr(spool_recovery, "verified_short_spool", lambda *args: ((piece,), "b" * 64))
+    monkeypatch.setattr(spool_recovery, "_remux", lambda *args: verified)
+    assert spool_recovery.recover_published_spool(tmp_path, run) == (verified, "b" * 64)
+    run.process_info = {**run.process_info, "recoverable_failure": "RecorderProcessFailed"}
+    assert spool_recovery.recover_published_spool(tmp_path, run) is None
+
+
 def test_closed_ts_tail_uses_only_verified_published_prefix_and_closed_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

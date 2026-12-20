@@ -32,6 +32,7 @@ from finintel.db.models import (
 from finintel.db.session import Database
 
 from .diagnostics import _folder
+from .lease import TS_VIDEO
 from .live_hls import LiveWindow, mount_hls, snapshot
 
 LIMIT = 64 * 1024**2
@@ -196,17 +197,66 @@ def _status(
         return 404
     origin = run.process_info.get("start_ms")
     synthetic = run.process_info.get("synthetic")
+    recovery = run.process_info.get("ts_recovery")
+    # 首段来自已核验 TS 时，可能尚未形成五片滚动清单。恢复证据本身
+    # 已绑定原 TS 摘要及派生录像，必须精确匹配登记的唯一首片。
+    recovery_proof = (
+        isinstance(recovery, dict)
+        and re.fullmatch(r"[0-9a-f]{64}", str(recovery.get("sha256"))) is not None
+        and re.fullmatch(r"[a-f0-9]{32}/(?:video|recovered-tail)-[0-9]{6}\.mkv", blob.relative_path)
+        is not None
+    )
+    recovered_spool = (
+        recovery_proof
+        and isinstance(recovery, dict)
+        and seg.sequence_no == 0
+        and seg.start_ms == origin
+        and recovery.get("video")
+        == {
+            "name": TS_VIDEO,
+            "digest": blob.sha256,
+            "size": blob.size_bytes,
+            "start_ms": seg.start_ms,
+            "end_ms": seg.end_ms,
+        }
+    )
+    tail = run.process_info.get("video_tail_recovery")
+    tail_name = f"recovered-tail-{seg.sequence_no:06d}.mkv"
+    recovered_spool_tail = (
+        recovery_proof
+        and isinstance(tail, dict)
+        and seg.sequence_no > 0
+        and re.fullmatch(r"[0-9a-f]{64}", str(tail.get("source_sha256"))) is not None
+        and isinstance(tail.get("videos"), list)
+        and {
+            "name": tail_name,
+            "digest": blob.sha256,
+            "size": blob.size_bytes,
+            "start_ms": seg.start_ms,
+            "end_ms": seg.end_ms,
+        }
+        in tail["videos"]
+    )
+    manifest = re.fullmatch(r"[0-9a-f]{64}", str(run.process_info.get("manifest_sha256")))
     sealed = (synthetic is True and run.state in ("RECONNECT_WAIT", "INTERRUPTED")) or (
         synthetic is False
         and (
-            (run.state == "STOPPED" and run.process_info.get("manifest") == "manifest.json")
+            (
+                run.state == "STOPPED"
+                and run.process_info.get("manifest") == "manifest.json"
+                and manifest is not None
+            )
             or (
                 run.state == "INTERRUPTED"
                 and type(run.process_info.get("recovered_video_end_ms")) is int
                 and run.process_info["recovered_video_end_ms"] >= seg.end_ms
+                and (
+                    (recovered_spool or recovered_spool_tail)
+                    if recovery is not None
+                    else manifest is not None
+                )
             )
         )
-        and re.fullmatch(r"[0-9a-f]{64}", str(run.process_info.get("manifest_sha256"))) is not None
     )
     if (
         not sealed

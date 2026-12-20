@@ -114,6 +114,7 @@ def test_douyin_monitor_uses_verified_enter_for_fast_first_media() -> None:
     poller = LivePoll(Mock(), sessions, reader, "douyin")
     assert poller.period == 5.0
     poller.current = AsyncMock()
+    poller._old_room = AsyncMock(return_value=False)
     result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
     assert result.status == "LIVE"
     assert result.provider_room_id == "789"
@@ -121,6 +122,7 @@ def test_douyin_monitor_uses_verified_enter_for_fast_first_media() -> None:
     assert result.title == "快速开播"
     assert result.source is payload
     assert result.source_kind == "enter"
+    reader.douyin_status.assert_not_awaited()
 
     # 状态已 LIVE 而 enter 未就绪时不复验 enter，立即回到原 reflow 门禁。
     reader.douyin_enter = AsyncMock(side_effect=PreflightBlocked("ENTER_NOT_LIVE"))
@@ -140,6 +142,14 @@ def test_douyin_monitor_uses_verified_enter_for_fast_first_media() -> None:
     assert fallback.source_kind == "reflow"
     assert reader.douyin_enter.await_count == 1
     assert reader.douyin_reflow.await_count == 1
+
+    # 已结束的旧房间即使 enter 仍返回 LIVE，也应走当前 UID/reflow。
+    reader.douyin_enter = AsyncMock(return_value=payload)
+    poller._old_room.return_value = True
+    reader.douyin_reflow.reset_mock()
+    fallback = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+    assert fallback.source_kind == "reflow"
+    reader.douyin_reflow.assert_awaited_once()
 
     # 主播/房间明确冲突同样一次拒绝后立即回退。
     reader.douyin_enter = AsyncMock(side_effect=PreflightBlocked("ENTER_ANCHOR_MISMATCH"))
@@ -329,6 +339,7 @@ def test_douyin_verified_enter_discovers_live_before_uid_status(
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
     poller.current = AsyncMock()
+    poller._old_room = AsyncMock(return_value=False)
 
     with caplog.at_level("WARNING"):
         result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
@@ -339,10 +350,10 @@ def test_douyin_verified_enter_discovers_live_before_uid_status(
     assert result.title == "房间先确认开播"
     assert result.source is enter_payload
     assert result.source_kind == "enter"
-    reader.douyin_status.assert_awaited_once()
+    reader.douyin_status.assert_not_awaited()
     reader.douyin_enter.assert_awaited_once_with("123", b"fixture")
     reader.douyin_reflow.assert_not_awaited()
-    assert caplog.messages == ["直播监控 enter 独立发现 LIVE 数字状态=OFFLINE"]
+    assert caplog.messages == ["直播监控 enter 独立发现 LIVE 数字状态=未请求"]
 
 
 @pytest.mark.parametrize(
@@ -490,6 +501,7 @@ def test_douyin_live_status_and_enter_room_conflict_falls_back(
     sessions.request = AsyncMock(side_effect=request)
     poller = LivePoll(Mock(), sessions, reader, "douyin")
     poller.current = AsyncMock()
+    poller.confirmed[account.id] = (account.room_binding_revision, "555")
 
     with caplog.at_level("WARNING"):
         result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
@@ -1788,7 +1800,7 @@ def test_douyin_poll_uses_direct_transport_lease_without_identity_acquire() -> N
             patch.object(poller, "save", AsyncMock(return_value=None)) as save,
         ):
             await poller.poll(account)
-        sessions.acquire_direct.assert_awaited_once_with("douyin")
+        sessions.acquire_direct.assert_awaited_once_with("douyin", min_remaining=20)
         sessions.acquire.assert_not_awaited()
         assert save.await_args.kwargs["verified"] == (lease, record)
 

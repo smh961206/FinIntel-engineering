@@ -4458,6 +4458,38 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    live_boundary_recovery_126:
+      status: in_progress
+      scope: ADR-126，双平台共用低帧率包时长推导、20秒轮询租约余量、自然流结束未知状态投影、已验证TS首尾片回放及停止跟踪后的明确历史补登记。
+      evidence: [docs/adr/ADR-126.md, docs/development/M1-02/boundary-recovery-126.md, docs/development/M1-02/real-recovery-recheck-20261220.md]
+      checks: 抖音真实四处原始误拒边界均通过且13个源TS完整识别；本次后端非集成843项及唯一受控Unix套接字用例通过，最新定向222项通过。临时PG17最初132通过1失败（去重路径误拒），修复后133项全过退出0；独立双平台慢轮询下播联测14项通过，外围脚本尾部退出1。前端283项、TypeScript、隔离构建、Ruff、格式、mypy通过。
+      deployment: data/releases/boundary126-7fiaga_4，仅API5154a55a5931、Collector c58861e601e1重建，门禁无受保护、无豁免对象，七服务健康，无迁移。Web入口增量原子替换。预览扩展属性权限失败后在四项门禁均为0时修复独立恢复命令的copyfile兼容，无服务重启。
+      historical: 指定已停止跟踪的抖音eb4989cf场次预览及补登记均退出0，新增4片62995ms、总7片83078ms，三处估算断流合计8771ms，保留原失败和媒体，补登记审计1条。线上API索引全部7片VIDEO、无UNAVAILABLE，逐片派生双轨解码退出0。未取得媒体无法补造；场次仍INTERRUPTED/UNKNOWN。
+      enter_first: 进一步修复已核验抖音房间未确认场次时仍先等待UID的串行路径，enter先通过完整门禁与旧场复核后立即交接，失败才查UID及按需reflow；已确认场次保持UID优先和场次冲突核验。test_auto_capture 140项、Ruff/格式/mypy通过；临时PG17采集14项通过、外围脚本退出1。增量发布enterfirst126-efj42h3i，门禁为空，仅Collector更新至050397b20073，其余六服务不变；七服务健康，无迁移。08:56:06 B站OFFLINE、错误0、5秒周期。
+      next: 最新B站5秒轮询OFFLINE、错误0，待用户开播复验全程录制和自然关场；抖音监控仍按原单平台选择关闭，待切换复验。浏览器需重新登录后验收详情与播放。M1-02仍in_progress。
+      rollback: 空闲门禁通过后恢复parityfix125-jIx7hk的API与Collector源码、发布目录previous-index.html；保留恢复媒体、审计和真实缺口，旧代码不会接受无滚动清单的恢复片。
+    real_recovery_recheck_20261220:
+      status: in_progress
+      evidence: docs/development/M1-02/real-recovery-recheck-20261220.md
+      checks: 双平台5秒轮询与8秒慢响应跨多次60秒租约更新、120秒自然关场且唯一下播事件的临时PG17集成用例通过；test_collector_credentials.py全14项通过，外围test_m101_db.sh后续校验退出1。四处真实TS故障边界候选代码复验aligned均为True。候选回放索引使三片已登记恢复录像均可播放，派生和双轨完整解码退出0。
+      recovery: 四轮13个关闭TS的隔离副本与原件摘要逐文件一致，全部独立重封装及双轨完整解码通过。08:49独立只读核对已正式登记7片83078毫秒（原登记20083毫秒），保留3197、981、4593毫秒真实断流及唯一恢复审计，已部署API七片全部派生和双轨完整解码退出0。私有候选位于data/recovery/spool-dryrun-20261220-eb4989cf。
+      deployment: 并行发布boundary126-7fiaga_4，七个常驻服务健康，相关发布快照文件与当时工作区SHA-256一致；B站08:49:10监控OFFLINE、5秒周期、零错误。后端非集成845项通过（844沙箱加1项临时Unix套接字单独复跑），前端283项及TypeScript通过。
+      next: 最终完整PG17回归133项通过，见boundary-recovery-126.md。08:51:05新版B站仍为5秒轮询零错误。已请求用户准备下一场，双平台自然闭环及开播延迟、重新登录后的实际WebUI播放仍待真实验收。
+    douyin_live_20261220:
+      status: in_progress
+      evidence: docs/development/M1-02/douyin-live-20261220.md
+      scope: 申明辉抖音房间15600057606自然开播后仅只读复测，场次eb4989cf-fd5a-4d55-914b-c514073da05f，用户要求异常先告知、后续集中处理。
+      incident: 07:55:26自动建场并在33毫秒后启动；四轮均取到媒体后SpoolTimelineError中断，前三次自动续录，07:56:57停止。三片登记共20083毫秒、两处断流23696毫秒。原始CSV四处2至3毫秒TS重叠复现aligned=False，edges报无法确认分片帧间隔。13个关闭TS及3个恢复MKV逐片双轨解码退出0，仍待完整边界及恢复资格核验。
+      review: WebUI录制中、录制中断、等待下播确认、停止跟踪状态均按实际更新，直播与第三轮恢复片可播放，前两轮提示录像不可用。07:57:53观测OFFLINE，07:59:19监控关闭导致INTERRUPTED/UNKNOWN，未完成自然关场；只读archive_check退出1。观察期间未修改业务服务、监控、配置或媒体。
+      next: 后续集中修复双平台共同分片边界误拒、核验原始TS恢复及回放，复测真实开播至自然关场完整连续录制。保留所有原始失败和媒体证据。
+    bili_live_20261220_0803:
+      status: in_progress
+      evidence: docs/development/M1-02/bili-live-20261220-0803.md
+      scope: 申明辉B站标准房间8877477自然开播至下播只读复测，场次3f02717b-9146-45b2-ba72-865938a9ae3a。
+      recording: 08:03:12.251确认LIVE，21毫秒后创建唯一运行，首次取流成功，5秒监控周期；08:08:32.959正常STREAM_ENDED停止，0重连、0登记断流、54个TS、6个MKV最终登记321879毫秒。真实开播时刻未记录，不能计算开播至发现延迟。
+      review: WebUI自动显示直播中·录制中，计时和直播跨片播放正常；下播后自动显示等待下播确认·已停止，回放起点、跨片定位和尾段播放无错误。监控出现反复SESSION_STALE，UNKNOWN打断120秒下播确认，页头一度显示进行中·已停止；截至08:16:08仍未自然关场。
+      checks: 正式archive_check.audit返回2待下播确认；业务空闲且无其他受保护对象、活动录制或有效租约时低优先级独立复用check_run，6片清单摘要、媒体登记、回放派生及双轨完整解码通过退出0，回放索引0至321879毫秒连续无缺口。
+      next: 后续集中处理B站周期性SESSION_STALE、下播确认计时及状态投影，与抖音分片帧间隔误拒一并复验双平台全链路。只读观察与文档记录，无业务变更、迁移或部署。
     fast_douyin_start_120:
       status: in_progress
       scope: ADR-120，抖音数字 UID 状态 LIVE 且长期 web_rid 已核验时直接以固定官方 web/enter 完成目标与媒体候选确认，enter/reflow 响应只在内存交接录制；抖音监控5秒周期并保留共享限流、429冷却、本人验证、PAUSED和错误退避。

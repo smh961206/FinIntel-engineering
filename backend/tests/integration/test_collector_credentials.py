@@ -946,6 +946,100 @@ def test_account_binding() -> None:
 
 
 @pytest.mark.usefixtures("collector_env")
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_live_poll_renews_before_slow_query_and_can_confirm_end(platform: Platform) -> None:
+    """模拟多次 60 秒授权租约更新，慢轮询不得把真实下播降级为 UNKNOWN。"""
+    from sqlalchemy import select
+
+    from finintel.auth.platform_sessions import PlatformSessions
+    from finintel.collection.live_poll import LivePoll
+    from finintel.collection.rooms import Observation
+    from finintel.db.models import Creator, DomainEvent, LiveSession, MonitorCursor
+
+    async def exercise() -> None:
+        context = await RuntimeContext.build(Role.COLLECTOR)
+        try:
+            adapter = FixtureAdapter()
+            original = await context.platform_sessions(adapter)
+            old = await original.store.active(platform)
+            assert await original.store.save_verified(platform, b"poll-clock-fixture", expected=old)
+            elapsed = 0.0
+            base = datetime.now(UTC)
+            sessions = PlatformSessions(
+                original.store, adapter, clock=lambda: elapsed, douyin_direct=platform == "douyin"
+            )
+            owner = Creator(id=uuid4(), name="慢轮询租约复验")
+            account = PlatformAccount(
+                id=uuid4(),
+                creator_id=owner.id,
+                platform=platform,
+                external_uid=str(uuid4().int),
+                room_id="333" if platform == "bilibili" else None,
+                web_rid="222" if platform == "douyin" else None,
+                platform_user_id=str(uuid4().int) if platform == "douyin" else None,
+                room_binding_state="VERIFIED",
+                live_enabled=True,
+            )
+            async with context.database.session_factory.begin() as db:
+                db.add(owner)
+                await db.flush()
+                db.add(account)
+            poll = LivePoll(context.database, sessions, Profiles(), platform)
+            is_live = True
+
+            async def observe(target: PlatformAccount, lease: SessionLease) -> Observation:
+                async def read(state: bytes) -> Observation:
+                    nonlocal elapsed
+                    assert state == b"poll-clock-fixture"
+                    elapsed += 8
+                    if platform == "bilibili":
+                        return Observation("LIVE" if is_live else "OFFLINE", binding="333")
+                    if is_live:
+                        return Observation("LIVE", provider_room_id="111", binding="222")
+                    return Observation("OFFLINE")
+
+                await poll.current(target)
+                return await sessions.request(platform, lease, read)
+
+            with (
+                patch.object(poll, "observe", side_effect=observe),
+                patch("finintel.collection.live_poll.datetime", wraps=datetime) as clock,
+            ):
+                clock.now.side_effect = lambda _: base + timedelta(seconds=elapsed)
+                await poll.poll(account)
+                is_live = False
+                for _ in range(11):
+                    elapsed += 5
+                    await poll.poll(account)
+                    async with context.database.session() as db:
+                        cursor = await db.scalar(
+                            select(MonitorCursor).where(MonitorCursor.account_id == account.id)
+                        )
+                        assert cursor
+                        assert cursor.state == "OFFLINE"
+                        assert cursor.cursor_data["errors"] == 0
+            async with context.database.session() as db:
+                live = (
+                    await db.scalars(
+                        select(LiveSession).where(LiveSession.account_id == account.id)
+                    )
+                ).one()
+                assert (live.state, live.platform_state) == ("CLOSED", "OFFLINE")
+                events = list(
+                    await db.scalars(
+                        select(DomainEvent).where(
+                            DomainEvent.object_id == live.id, DomainEvent.topic == "live.ended"
+                        )
+                    )
+                )
+                assert len(events) == 1
+        finally:
+            await context.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.usefixtures("collector_env")
 def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> None:
     class DirectProfiles(Profiles):
         owner = "sec-direct-fixture"

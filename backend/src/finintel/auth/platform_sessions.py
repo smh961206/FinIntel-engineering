@@ -314,11 +314,20 @@ class PlatformSessions:
         ):
             self._grace.pop(lease.platform, None)
 
-    async def acquire(self, platform: Platform, *, force: bool = False) -> SessionLease:
+    async def acquire(
+        self, platform: Platform, *, force: bool = False, min_remaining: float = 0
+    ) -> SessionLease:
         async with self._locks[platform]:
             record = await self.store.active(platform)
             cached = self._leases.get(platform)
-            if record and cached and not force and cached.matches(record, self._clock()):
+            now = self._clock()
+            if (
+                record
+                and cached
+                and not force
+                and cached.matches(record, now)
+                and cached.deadline - now >= min(min_remaining, self._ttl)
+            ):
                 return cached
             self._leases.pop(platform, None)
             if record is None:
@@ -394,7 +403,9 @@ class PlatformSessions:
             self._leases[platform] = lease
             return lease
 
-    async def acquire_direct(self, platform: Platform = "douyin") -> SessionLease:
+    async def acquire_direct(
+        self, platform: Platform = "douyin", *, min_remaining: float = 0
+    ) -> SessionLease:
         """为固定官方只读端点签发短期传输租约，不依赖身份页刷新。
 
         本地 VALID 可直接使用；先前因临时 no_response 记下的 UNKNOWN 保留原值，
@@ -406,7 +417,13 @@ class PlatformSessions:
         async with self._direct_locks[platform]:
             record = await self.store.active(platform)
             cached = self._direct_leases.get(platform)
-            if record and cached and cached.matches(record, self._clock()):
+            now = self._clock()
+            if (
+                record
+                and cached
+                and cached.matches(record, now)
+                and cached.deadline - now >= min(min_remaining, self._ttl)
+            ):
                 return cached
             self._direct_leases.pop(platform, None)
             if record is None:

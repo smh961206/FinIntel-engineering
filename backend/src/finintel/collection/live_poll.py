@@ -149,6 +149,12 @@ class LivePoll:
             if not row or configuration(row) != configuration(target):
                 raise Changed
 
+    async def _old_room(self, a: Account, key: str) -> bool:
+        # 仅用于选择下一只读接口，save 仍在正式事务中复验目标和场次。
+        async with self.db.session() as db, db.begin():
+            await db.get(Creator, a.creator_id, with_for_update=True)
+            return await reject_old_session(db, a, key)
+
     async def observe(self, a: Account, lease: SessionLease) -> Observation:
         async def guard() -> None:
             await self.current(a)
@@ -230,21 +236,14 @@ class LivePoll:
         uid = a.platform_user_id
         if not uid:
             return Observation(error="BINDING")
-        payload = await self.sessions.request(
-            self.platform, lease, lambda state: self.reader.douyin_status(uid, state), guard=guard
-        )
-        result = douyin_status(payload, uid)
-        single = result.provider_room_id
-        if single and self.confirmed.get(a.id) == (a.room_binding_revision, single):
-            self.enter_probe_failures.pop(a.id, None)
-            return result
-        # 已核验长期 web_rid 的房间直接检查固定官方 web/enter，不等待数字 UID
-        # 状态传播。真实平台状态接口可能滞后超过一分钟；enter 自身通过主播、
-        # 当次房间、绑定、访问限制与媒体候选门禁后即可发现 LIVE。状态已 LIVE
-        # 而 enter 未就绪时立即回退 reflow，不再串行等待或重复请求 enter。
         enter = getattr(self.reader, "douyin_enter", None)
-        if a.room_binding_state == "VERIFIED" and a.web_rid and callable(enter):
-            failure = "UNKNOWN"
+        can_enter = a.room_binding_state == "VERIFIED" and a.web_rid and callable(enter)
+        confirmed = self.confirmed.get(a.id)
+        enter_first = can_enter and (confirmed is None or confirmed[0] != a.room_binding_revision)
+
+        async def probe_enter() -> tuple[Observation | None, str]:
+            assert callable(enter)
+            assert a.web_rid
             try:
                 enter_payload = await self.sessions.request(
                     self.platform,
@@ -253,41 +252,58 @@ class LivePoll:
                     guard=guard,
                 )
                 entered, title, _ = douyin_enter_live(
-                    enter_payload,
-                    a.external_uid,
-                    a.web_rid,
-                    automatic=True,
+                    enter_payload, a.external_uid, a.web_rid, automatic=True
                 )
             except (Limited, VerificationStopped):
-                # 限流、冷却和本人验证必须交给 poll 的统一暂停逻辑，
-                # 不能降级成 enter 未命中后回退到另一个平台请求。
                 raise
             except (OSError, PollTemporary, PreflightBlocked, ValueError) as exc:
-                failure = enter_failure_code(exc)
-            else:
-                if single is None or entered == single:
+                return None, enter_failure_code(exc)
+            return Observation(
+                "LIVE", entered, a.web_rid, title=title, source=enter_payload, source_kind="enter"
+            ), "UNKNOWN"
+
+        failure = None
+        if enter_first:
+            # 已核验长期绑定的房间先用官方 enter。通过完整门禁即可立即交接媒体，
+            # 避免等待可能滞后或慢响应的数字状态接口。
+            observed, failure = await probe_enter()
+            if observed is not None:
+                assert observed.provider_room_id
+                if not await self._old_room(a, observed.provider_room_id):
+                    self.enter_probe_failures.pop(a.id, None)
+                    logging.getLogger(__name__).warning(
+                        "直播监控 enter 独立发现 LIVE 数字状态=未请求"
+                    )
+                    return observed
+                failure = "ENTER_ROOM_STALE"
+        payload = await self.sessions.request(
+            self.platform, lease, lambda state: self.reader.douyin_status(uid, state), guard=guard
+        )
+        result = douyin_status(payload, uid)
+        single = result.provider_room_id
+        if single and confirmed == (a.room_binding_revision, single):
+            self.enter_probe_failures.pop(a.id, None)
+            return result
+        # 已跟踪场次仍以数字状态复核；状态变更时可由 enter 独立确认，但已有
+        # 明确当次房间号时必须一致。首轮失败已经检查过 enter，不重复请求。
+        if can_enter and not enter_first:
+            observed, failure = await probe_enter()
+            if observed is not None:
+                if single is None or observed.provider_room_id == single:
                     if result.status != "LIVE":
                         logging.getLogger(__name__).warning(
                             "直播监控 enter 独立发现 LIVE 数字状态=%s",
                             result.status if not result.error else result.error,
                         )
                     self.enter_probe_failures.pop(a.id, None)
-                    return Observation(
-                        "LIVE",
-                        entered,
-                        a.web_rid,
-                        title=title,
-                        source=enter_payload,
-                        source_kind="enter",
-                    )
+                    return observed
                 failure = "ENTER_ROOM_MISMATCH"
+        if failure is not None:
             if result.status == "LIVE":
                 logging.getLogger(__name__).warning(
                     "直播监控 enter 未确认 reason=%s，立即回退 reflow", failure
                 )
             elif result.status == "OFFLINE" and self.enter_probe_failures.get(a.id) != failure:
-                # 正常离线时 enter 通常也明确未开播。只在固定分类变化时记录
-                # 一次诊断，既保留离线探测是否工作的证据，也避免每5秒刷日志。
                 logging.getLogger(__name__).warning(
                     "直播监控 enter 离线探测未确认 reason=%s", failure
                 )
@@ -312,11 +328,13 @@ class LivePoll:
         lease: SessionLease | None = None
         try:
             await self.current(a)
+            # 房间查询可等待官方响应，避免新一轮刚启动便跨过旧租约终点，
+            # 将可信 OFFLINE/LIVE 错误降级为 UNKNOWN。两平台使用同一余量。
             lease = (
-                await self.sessions.acquire_direct(self.platform)
+                await self.sessions.acquire_direct(self.platform, min_remaining=20)
                 if self.platform == "douyin"
                 and getattr(self.sessions, "direct_enabled", False) is True
-                else await self.sessions.acquire(self.platform)
+                else await self.sessions.acquire(self.platform, min_remaining=20)
             )
             result = await self.observe(a, lease)
             record = await self.sessions.store.active(self.platform)
