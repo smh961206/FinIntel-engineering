@@ -391,9 +391,16 @@ def _live_search_clause(term: str, latest: Any, duration: Any) -> Any:
     # 媒体自然结束时要等到停录之后的新观测，不能沿用此前的 LIVE。
     awaiting_eof = and_(
         latest.c.state.is_not_distinct_from("STOPPED"),
-        latest.c.stop_reason.is_not_distinct_from("STREAM_ENDED"),
+        or_(
+            latest.c.stop_reason.is_not_distinct_from("STREAM_ENDED"),
+            and_(latest.c.stop_reason == "OFFLINE", platform_state == "UNKNOWN"),
+        ).is_(True),
         latest.c.manual_stop.is_distinct_from("true"),
-        recorded > 0,
+        or_(
+            recorded > 0,
+            latest.c.run_info["deferred_archive"].astext.is_not(None),
+            latest.c.stop_reason == "OFFLINE",
+        ),
         or_(platform_state != "LIVE", _live_after_stop(latest).is_not(True)),
     )
     clauses: list[Any] = [
@@ -654,7 +661,7 @@ def _automatic_retry_pending(view: SessionView, row: Any) -> bool:
     if (
         view.recording_state == "STOPPED"
         and view.recording_stop_reason == "STREAM_ENDED"
-        and view.recorded_ms > 0
+        and (view.recorded_ms > 0 or isinstance(info.get("deferred_archive"), dict))
         and (view.platform_state != "LIVE" or row.get("live_after_stop") is not True)
     ):
         return False
@@ -704,6 +711,16 @@ def _session_view(row: Any) -> SessionView:
         view.recording_validation_state = info["media_validation_state"]
     if row.get("archive_pending") is True:
         view.recording_validation_state = "PENDING"
+    # 封存与归档登记是两个事务。对尚无登记片段的已封存运行沿用最后确认值。
+    if (
+        view.recording_state == "STOPPED"
+        and isinstance(info, dict)
+        and isinstance(info.get("deferred_archive"), dict)
+        and not row.get("registered")
+    ):
+        confirmed = info.get("recorded_media_ms")
+        if type(confirmed) is int and 0 < confirmed <= 0xFFFFFFFF:
+            view.recorded_ms += confirmed
     if _recovered_tail(view, row):
         view.recording_state = "RECOVERED"
         view.recording_stop_reason = None

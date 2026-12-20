@@ -285,3 +285,17 @@ it("同一运行跨越长断点后自动跟随新窗口，正常追加片段不�
   expect(video()).toBe(fresh);
   expect(play).toHaveBeenCalledOnce();
 });
+
+it("归档登记期间空索引显示进度，归档到达后显示播放器", () => {
+  const view = render(
+    <LiveWorkbench
+      session={{ ...session, recording_state: "STOPPED", recording_validation_state: "PENDING" }}
+      segments={[]}
+      timeline={null}
+      playback={{ session_id: session.id, items: [] }}
+    />,
+  );
+  expect(screen.getByText("正在登记已封存的录像")).toBeVisible();
+  view.rerender(page(archive, "STOPPED"));
+  expect(video()).toBeInTheDocument();
+});

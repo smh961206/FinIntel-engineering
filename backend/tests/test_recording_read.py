@@ -326,6 +326,30 @@ def test_finished_input_does_not_show_automatic_retry(
     assert data["recording_stop_reason"] == reason
 
 
+@pytest.mark.parametrize("registered", [False, True])
+def test_closed_input_pending_registration_keeps_checkpoint_once(registered: bool) -> None:
+    row = retryable_row()
+    info = retryable_info()
+    info.update(
+        stop_reason="STREAM_ENDED", deferred_archive={"kind": "input"}, recorded_media_ms=450514
+    )
+    row.update(
+        recording_state="STOPPED",
+        recording_stop_reason="STREAM_ENDED",
+        platform_state="UNKNOWN",
+        registered=registered,
+        recorded_ms=471798 if registered else 0,
+        archive_pending=True,
+        run_info=info,
+    )
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [row]
+    data = client.get("/live-sessions").json()["items"][0]
+    assert data["recording_state"] == "STOPPED"
+    assert data["recorded_ms"] == (471798 if registered else 450514)
+    assert data["recording_estimate_ms"] is None
+
+
 def test_finished_input_waits_for_new_same_session_live_before_retry_notice() -> None:
     row = retryable_row()
     info = row["run_info"]

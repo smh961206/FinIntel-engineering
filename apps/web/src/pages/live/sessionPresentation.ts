@@ -35,10 +35,13 @@ export function awaitingEndConfirmation(s: Session) {
   // 平台可能先确认离线，录制仍在接收尾片。重新确认 LIVE 时不沿用旧的 OFFLINE 停录原因。
   return (
     s.platform_state === "OFFLINE" ||
+    (s.platform_state === "UNKNOWN" &&
+      s.recording_state === "STOPPED" &&
+      s.recording_stop_reason === "OFFLINE") ||
     (s.recording_state === "STOPPED" &&
       s.recording_stop_reason === "STREAM_ENDED" &&
       !(s.platform_state === "LIVE" && s.recording_live_after_stop) &&
-      s.recorded_ms > 0)
+      (s.recorded_ms > 0 || s.recording_validation_state === "PENDING"))
   );
 }
 

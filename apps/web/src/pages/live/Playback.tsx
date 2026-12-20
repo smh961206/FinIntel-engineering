@@ -125,6 +125,7 @@ export function Playback({
   onLive,
   onPosition,
   recording,
+  archivePending,
   liveConfirmed,
   retrying,
 }: {
@@ -136,6 +137,7 @@ export function Playback({
   onLive: () => void;
   onPosition: (ms: number | null, replaying: boolean) => void;
   recording: boolean;
+  archivePending: boolean;
   liveConfirmed: boolean;
   retrying: boolean;
 }) {
@@ -664,14 +666,18 @@ export function Playback({
                   ? "正在等待续录片段"
                   : recording
                     ? "正在等待首批可播放的直播片段"
-                    : "暂无可播放的本地视频"}
+                    : archivePending
+                      ? "正在登记已封存的录像"
+                      : "暂无可播放的本地视频"}
               </p>
               <p className="mt-1 max-w-64 text-xs leading-5 text-muted">
                 {waiting
                   ? "直播源恢复后将自动跟随。"
                   : recording
                     ? "录制片段生成后，会在这里自动显示。"
-                    : "当前场次暂无可回看的本地录像。"}
+                    : archivePending
+                      ? "归档就绪后会自动显示回放。"
+                      : "当前场次暂无可回看的本地录像。"}
               </p>
               {waiting && (
                 <Button size="compact" onClick={stopFollowing}>

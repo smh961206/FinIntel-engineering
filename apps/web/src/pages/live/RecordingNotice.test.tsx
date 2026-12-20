@@ -237,6 +237,8 @@ it.each(["bilibili", "douyin"] as const)("%s 等待下播确认，重获 LIVE �
   expect(screen.queryByRole("alert")).toBeNull();
   expect(matchesLiveSession(stopped, "等待下播确认 已停止")).toBe(true);
   expect(matchesLiveSession(stopped, "直播中")).toBe(false);
+  view.rerender(<SessionStatusBadge session={{ ...stopped, platform_state: "UNKNOWN" }} />);
+  expect(screen.getByText("等待下播确认 · 已停止")).toBeVisible();
   view.rerender(<SessionStatusBadge session={{ ...stopped, platform_state: "LIVE" }} />);
   expect(screen.getByText("直播中 · 已停止")).toBeVisible();
   expect(screen.getByRole("alert")).toHaveTextContent("直播中但未录制");

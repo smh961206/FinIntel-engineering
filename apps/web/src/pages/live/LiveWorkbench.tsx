@@ -735,6 +735,10 @@ export function LiveWorkbench({
                 onReview={pause}
                 onLive={resetReview}
                 onPosition={trackPosition}
+                archivePending={
+                  session.recording_state === "STOPPED" &&
+                  session.recording_validation_state === "PENDING"
+                }
                 recording={expectsLiveMedia(session)}
                 liveConfirmed={
                   sessionStatus(session).state === "LIVE" && !recordingInputStalled(session)
