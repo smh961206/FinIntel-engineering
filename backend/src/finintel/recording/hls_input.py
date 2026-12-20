@@ -20,6 +20,7 @@ from finintel.auth.hls_media import PLAYLIST_LIMIT, SEGMENT_LIMIT, hls_host, hls
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.poll_errors import Limited
 
+from .media_progress import MEDIA_IDLE_SECONDS, MediaStalled
 from .preflight import PreflightBlocked
 
 
@@ -177,8 +178,9 @@ async def fetch_resource(
     finally:
         writer.close()
         # 出口按场次串行；连接结束后等待服务端释放槽位。
-        with suppress(OSError):
-            await writer.wait_closed()
+        with suppress(OSError, TimeoutError):
+            async with asyncio.timeout(2):
+                await writer.wait_closed()
         await asyncio.sleep(0.01)
 
 
@@ -214,13 +216,15 @@ class HlsInput:
         }
 
     async def probe(self) -> str:
-        final, data = await self.fetch(self.url)
+        async with asyncio.timeout(MEDIA_IDLE_SECONDS):
+            final, data = await self.fetch(self.url)
         playlist = parse_playlist(data, final, self.platform)
         if isinstance(playlist, tuple):
             # 仅使用官方主清单直接列出的 AVC 复用轨候选。
             for candidate in playlist:
                 try:
-                    final, data = await self.fetch(candidate)
+                    async with asyncio.timeout(MEDIA_IDLE_SECONDS):
+                        final, data = await self.fetch(candidate)
                     playlist = parse_playlist(data, final, self.platform)
                     if isinstance(playlist, MediaPlaylist):
                         break
@@ -256,9 +260,10 @@ class HlsInput:
     async def chunks(
         self, guard: Callable[[], Awaitable[None]], *, prior: "HlsInput | None" = None
     ) -> AsyncIterator[bytes]:
-        playlist = self.initial
-        if playlist is None:
+        initial = self.initial
+        if initial is None:
             raise ValueError("HLS 尚未核验")
+        playlist: MediaPlaylist = initial
         initial_format, init = playlist.format, playlist.init
         assert self.next_sequence is not None
         next_sequence = self.next_sequence
@@ -266,11 +271,24 @@ class HlsInput:
         last_media = clock()
         init_digest = None
         received = prior is not None
+
+        async def next_resource(url: str) -> tuple[str, bytes]:
+            # 同一完整分片的重试、初始化片和空清单共用同一个媒体失新期限。
+            # 长目标分片允许更宽预算，但单次网络请求不能越过该期限。
+            budget = max(MEDIA_IDLE_SECONDS, min(30.0, 2 * playlist.target))
+            try:
+                async with asyncio.timeout_at(last_media + budget):
+                    return await self.fetch(url)
+            except TimeoutError:
+                if clock() >= last_media + budget:
+                    raise MediaStalled("HLS_MEDIA_STALLED") from None
+                raise
+
         if prior is not None and not self.continues(prior):
             raise ValueError("HLS 续接边界不一致")
         if init:
             await guard()
-            _, data = await self.fetch(init)
+            _, data = await next_resource(init)
             await guard()
             init_digest = hashlib.sha256(data).digest()
             self.init_digest = init_digest
@@ -286,7 +304,7 @@ class HlsInput:
                 if playlist.init is None:
                     raise ValueError("HLS 初始化片段缺失")
                 await guard()
-                _, data = await self.fetch(playlist.init)
+                _, data = await next_resource(playlist.init)
                 await guard()
                 if hashlib.sha256(data).digest() != init_digest:
                     raise ValueError("HLS 初始化配置发生变化")
@@ -301,8 +319,10 @@ class HlsInput:
                 for attempt in range(3):
                     await guard()
                     try:
-                        _, data = await self.fetch(url)
+                        _, data = await next_resource(url)
                         break
+                    except MediaStalled:
+                        raise
                     except (ConnectionError, TimeoutError):
                         if attempt == 2:
                             raise
@@ -320,14 +340,16 @@ class HlsInput:
                 received = True
             if playlist.ended:
                 return
-            if clock() - last_media > max(15.0, 3 * playlist.target):
-                raise TimeoutError("HLS 清单未出现新分片")
+            if clock() - last_media >= max(MEDIA_IDLE_SECONDS, min(30.0, 2 * playlist.target)):
+                raise MediaStalled("HLS_MEDIA_STALLED")
             await asyncio.sleep(max(0.5, min(3.0, playlist.target / 2)))
             for attempt in range(3):
                 await guard()
                 try:
-                    final, data = await self.fetch(self.url)
+                    final, data = await next_resource(self.url)
                     break
+                except MediaStalled:
+                    raise
                 except (ConnectionError, TimeoutError):
                     if attempt == 2:
                         raise

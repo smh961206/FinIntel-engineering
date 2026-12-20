@@ -2607,6 +2607,10 @@ export interface components {
             /** Format: uuid */
             session_id: string;
             items: components["schemas"]["PlaybackSpan"][];
+            /** @description 已核验的录像分片内双轨媒体缺口，可与外层录像区间重叠，不影响原片读取。 */
+            media_gaps?: components["schemas"]["PlaybackSpan"][];
+            /** @description 存在尚未完成逐包媒体缺口核验的已封存运行。 */
+            media_gap_pending?: boolean;
             /** @description 历史首录前等待应从回放计零的会话偏移；仅当运行记录证明此前只有无媒体预检失败时非零。 */
             playback_origin_ms?: number;
         };

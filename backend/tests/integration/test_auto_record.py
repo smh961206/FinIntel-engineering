@@ -161,6 +161,14 @@ def test_clean_eof_uses_fresh_live_observation_before_reconnecting(
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_open_flv_stall_releases_egress_and_recovers_same_recording(
+    tmp_path: Path, platform: Platform
+) -> None:
+    with patch("finintel.recording.bili_trial.MEDIA_IDLE_SECONDS", 0.5):
+        asyncio.run(verify(tmp_path.resolve(), platform, False, False, "media_stall"))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 def test_transient_offline_drains_still_arriving_media(tmp_path: Path, platform: Platform) -> None:
     asyncio.run(verify(tmp_path.resolve(), platform, False, False, "offline_drain"))
 
@@ -342,9 +350,13 @@ async def verify(
                     # 触发一次进流守卫，仍应接收后半段而非因单次 OFFLINE 丢弃。
                     await asyncio.sleep(2.1)
                     writer.write(source[len(source) // 2 :])
-                elif fault == "midstream_cut" and relay.await_count == 1:
+                elif fault in ("midstream_cut", "media_stall") and relay.await_count == 1:
                     writer.write(b"200\n" + source[: len(source) * 2 // 3])
-                elif fault == "midstream_cut":
+                    if fault == "media_stall":
+                        await writer.drain()
+                        # 连接保持打开直到采集器主动关闭。出口必须取消旧上游并释放同场槽位。
+                        await asyncio.Event().wait()
+                elif fault in ("midstream_cut", "media_stall"):
                     writer.write(b"200\n" + source)
                 elif fault == "precheck_retry" and relay.await_count == 1:
                     writer.write(b"503\n")
@@ -796,7 +808,7 @@ async def verify(
                             assert (root / run.id.hex / "capture-input.flv").read_bytes() == source
                         assert relay.await_count == 1
                         return
-                    if fault in ("midstream_cut", "clean_eof"):
+                    if fault in ("midstream_cut", "clean_eof", "media_stall"):
                         eof_waiting = asyncio.Event()
                         original_live = BiliTrial._live
 
@@ -851,6 +863,16 @@ async def verify(
                             assert history[0].process_info["stream_reconnect_count"] == 1
                             assert history[0].process_info["media_attempts"] == 2
                             assert "media_failure" not in history[0].process_info
+                            if fault == "media_stall":
+                                assert history[0].process_info["media_stall_count"] == 1
+                                assert history[0].process_info["media_gap_validation"] == "VERIFIED"
+                                media_gap = await db.scalar(
+                                    select(RecordingGap).where(
+                                        RecordingGap.session_id == session_id,
+                                        RecordingGap.reason == "MEDIA_DISCONTINUITY",
+                                    )
+                                )
+                                assert media_gap is not None
                             segment = await db.scalar(
                                 select(MediaSegment).where(MediaSegment.run_id == history[0].id)
                             )
@@ -859,6 +881,10 @@ async def verify(
                             # 12 秒源后总时长应超过 18 秒，不能只留下第二次连接。
                             assert segment.end_ms - segment.start_ms > 18_000
                         assert relay.await_count == 2
+                        if fault == "media_stall":
+                            index = await playback_index(database, session_id)
+                            assert index.media_gaps
+                            assert index.items[0].kind == "VIDEO"
                         return
                     if platform == "bilibili" and fault in ("partial_header", "partial_status"):
                         await recorder(account, lease, session_id)

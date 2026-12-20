@@ -228,6 +228,14 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
                     "media_validation_state": "PARTIAL"
                     if manifest.get("spool_validation")
                     else None,
+                    **(
+                        {
+                            "media_gap_validation": manifest["media_gap_validation"],
+                            "media_gaps": manifest.get("media_gaps", []),
+                        }
+                        if "media_gap_validation" in manifest
+                        else {}
+                    ),
                 }
             )
             if "raw_recovery" in manifest:

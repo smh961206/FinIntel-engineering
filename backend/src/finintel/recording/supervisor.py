@@ -18,6 +18,7 @@ from .capacity import reserve_capacity
 from .input_journal import InputEvidence
 from .input_recovery import recover_input
 from .lease import LeaseConflict, LeaseStore, Ticket, Video
+from .media_discontinuity import media_gap_evidence
 from .packet_edges import edges
 from .rolling import (
     RollingIndex,
@@ -280,6 +281,8 @@ def _prepare_manifest(
             "reason": "SPOOL_EVIDENCE",
             "verified_count": len(spools),
         }
+    if ticket.trial:
+        gaps.extend(media_gap_evidence(folder, hashed, start_ms, manifest))
     return (
         Capture(ticket.run_id, session.disconnected(ticket.run_no), videos, spools, tuple(gaps)),
         tuple(hashed),
@@ -552,6 +555,14 @@ class RecorderSupervisor:
                     "last_end_ms": result.session.last_end_ms,
                     "gaps": [asdict(gap) for gap in result.gaps],
                     "media_validation_state": validation_state,
+                    **(
+                        {
+                            "media_gap_validation": manifest["media_gap_validation"],
+                            "media_gaps": manifest.get("media_gaps", []),
+                        }
+                        if "media_gap_validation" in manifest
+                        else {}
+                    ),
                 },
                 terminal="STOPPED" if trial else "RECONNECT_WAIT",
             )

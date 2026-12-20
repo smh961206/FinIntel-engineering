@@ -404,6 +404,62 @@ def test_douyin_verified_enter_discovers_live_before_uid_status(
     assert caplog.messages == ["直播监控 enter 独立发现 LIVE 数字状态=未请求"]
 
 
+def test_slow_enter_does_not_delay_independent_uid_and_new_room_discovery() -> None:
+    account = Mock(spec=PlatformAccount)
+    account.platform = "douyin"
+    account.external_uid = "sec-fixture"
+    account.platform_user_id = "12345"
+    account.web_rid = "123"
+    account.room_binding_state = "VERIFIED"
+    account.room_binding_revision = 7
+    cancelled = False
+
+    async def slow_enter(*args: object) -> object:
+        nonlocal cancelled
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled = True
+
+    reader = Mock()
+    reader.douyin_enter = AsyncMock(side_effect=slow_enter)
+    reader.douyin_status = AsyncMock(
+        return_value={
+            "status_code": 0,
+            "data": [{"user_live": [{"user_id": "12345", "live_status": 1, "room_id": "789"}]}],
+        }
+    )
+    reader.douyin_reflow = AsyncMock(
+        return_value={
+            "status_code": 0,
+            "data": {
+                "room": {
+                    "id_str": "789",
+                    "status": 2,
+                    "owner": {"sec_uid": "sec-fixture", "web_rid": "124"},
+                }
+            },
+        }
+    )
+    sessions = Mock()
+
+    async def request(platform, lease, operation, *, guard=None):
+        return await operation(b"fixture")
+
+    sessions.request = AsyncMock(side_effect=request)
+    poller = LivePoll(Mock(), sessions, reader, "douyin")
+    poller.current = AsyncMock()
+    poller._old_room = AsyncMock(return_value=False)
+    with patch("finintel.collection.live_poll.DOUYIN_DISCOVERY_HEDGE", 0.01):
+        result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+    assert result.status == "LIVE"
+    assert result.binding == "124"
+    assert result.provider_room_id == "789"
+    assert result.source_kind == "reflow"
+    reader.douyin_reflow.assert_awaited_once_with("789", "sec-fixture", b"fixture")
+    assert cancelled
+
+
 @pytest.mark.parametrize(
     ("failure", "reason"),
     [

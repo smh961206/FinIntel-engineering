@@ -10,6 +10,7 @@ const reasons: Record<string, string> = {
   CORRECTION_MISSING: "尚未校对",
   CAPTURE_PAUSE: "录制暂停",
   DISCONNECT: "断流",
+  MEDIA_DISCONTINUITY: "断流",
   MANUAL_STOP: "手动停录",
   TAIL_UNVERIFIED: "尾段未核验",
 };
@@ -22,7 +23,7 @@ export function documentGaps(
   const topics = new Map<string, Gap>();
   const key = (g: Pick<Gap, "start_ms" | "end_ms">) => [g.start_ms, g.end_ms].join("/");
   const origin = playback?.origin_ms ?? 0;
-  for (const span of playback?.items ?? []) {
+  for (const span of [...(playback?.items ?? []), ...(playback?.media_gaps ?? [])]) {
     if (span.kind === "GAP") transcript.set(key(span), { ...span, reason: gapLabel(span) });
   }
   for (const gap of timeline?.missing_ranges ?? []) {

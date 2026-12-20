@@ -1,6 +1,7 @@
 """HLS 备用输入的安全、候选与有序媒体读取离线验证。"""
 
 import asyncio
+from dataclasses import replace
 from unittest.mock import AsyncMock, Mock, patch
 
 import h11
@@ -8,6 +9,7 @@ import pytest
 
 from finintel.auth.hls_media import fetch_hls, hls_host, hls_reference
 from finintel.recording.hls_input import HlsInput, MediaPlaylist, parse_playlist
+from finintel.recording.media_progress import MediaStalled
 from finintel.recording.preflight import PreflightBlocked
 
 BASE = "https://edge.bilivideo.com/live/index.m3u8?fixture=1"
@@ -100,6 +102,32 @@ def test_hls_segment_retry_preserves_order_without_duplicate_segments() -> None:
         assert fetch.await_count == 4
 
     asyncio.run(exercise())
+
+
+def test_hls_stalled_resource_cannot_reset_media_deadline() -> None:
+    async def exercise() -> None:
+        first = b"G" + bytes(187)
+
+        async def fetch(url: str) -> tuple[str, bytes]:
+            if url == BASE:
+                return BASE, MEDIA
+            if url.endswith("10.ts"):
+                return url, first
+            await asyncio.Event().wait()
+            raise AssertionError("网络请求应被取消")
+
+        stream = HlsInput(BASE, "bilibili", fetch)
+        await stream.probe()
+        assert stream.initial
+        stream.initial = replace(stream.initial, target=0.01)
+        chunks = stream.chunks(AsyncMock())
+        assert await anext(chunks) == first
+        with pytest.raises(MediaStalled, match="HLS_MEDIA_STALLED"):
+            await anext(chunks)
+        assert stream.next_sequence == 11
+
+    with patch("finintel.recording.hls_input.MEDIA_IDLE_SECONDS", 0.03):
+        asyncio.run(exercise())
 
 
 def test_same_playlist_resume_skips_previously_committed_segments() -> None:

@@ -34,6 +34,11 @@ def _kind(tag: bytes) -> tuple[str, bool]:
     return track, configured
 
 
+def media_track(tag: bytes) -> str:
+    track, configured = _kind(tag)
+    return track if not configured else ""
+
+
 @dataclass(slots=True)
 class FlvContinuity:
     """首连接原样透传；后续连接只拼接已确认同配置的媒体标签。
@@ -70,10 +75,11 @@ class FlvContinuity:
 
     def accept(self, tag: bytes, *, now: float) -> bytes | None:
         track, configured = _kind(tag)
-        self.last_arrival = now
         if not track:
             # 首连接的脚本元数据完整保留；重连后的脚本头只会重置解析器状态。
             return None if self.resumed else tag
+        if not configured or self.last_arrival is None:
+            self.last_arrival = now
         body = tag[11:]
         if not self.resumed:
             if configured:

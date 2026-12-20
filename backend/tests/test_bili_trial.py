@@ -148,6 +148,27 @@ def test_flv_eof_distinguishes_tag_boundary_from_missing_payload(has_tag_header:
     asyncio.run(check())
 
 
+def test_flv_open_connection_without_media_triggers_shared_stall() -> None:
+    from finintel.recording.bili_trial import flv_tags
+    from finintel.recording.media_progress import MediaStalled
+    from test_flv_continuity import tag
+
+    async def exercise() -> None:
+        reader = asyncio.StreamReader()
+        valid = tag(9, 0, b"\x17\x01\x00\x00\x00frame")
+        reader.feed_data(valid)
+        stream = flv_tags(reader, AsyncMock(), continuous=True)
+        assert await anext(stream) == valid
+        # Keep TCP open and send script metadata; it cannot extend the media deadline.
+        reader.feed_data(tag(18, 1, b"metadata"))
+        assert await anext(stream) != valid
+        with pytest.raises(MediaStalled, match="FLV_MEDIA_STALLED"):
+            await anext(stream)
+
+    with patch("finintel.recording.bili_trial.MEDIA_IDLE_SECONDS", 0.03):
+        asyncio.run(exercise())
+
+
 def test_trial_mode() -> None:
     assert RuntimeConfig(mode="bili_trial", capture_enabled=True).capture_enabled
     with pytest.raises(ValueError, match="单场试录"):

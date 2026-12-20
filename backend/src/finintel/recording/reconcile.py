@@ -34,6 +34,7 @@ from finintel.runtime.models import EventTopic
 from .input_journal import InputEvidence, materialize_checkpoint
 from .input_recovery import recover_input
 from .lease import LeaseConflict, Ticket, Video, _register_video, register_capture
+from .media_discontinuity import MEDIA_DISCONTINUITY, media_gap_evidence
 from .packet_edges import edges
 from .rolling import (
     RollingIndex,
@@ -567,6 +568,24 @@ async def recover_real_prefix(
                 spool_evidence = {"sha256": digest, "video": asdict(video), "automatic": True}
         if not expired and (not tail.videos or tail.final):
             raise LeaseConflict("缺少已核验滚动录像前缀")
+        gap_evidence: dict[str, object] = {}
+        if tail.videos:
+            media_gaps = await asyncio.to_thread(
+                media_gap_evidence,
+                root / run_id.hex,
+                tail.videos,
+                snapshot.process_info["start_ms"],
+                gap_evidence,
+            )
+            if gap_evidence.get("media_gap_validation") == "VERIFIED":
+                tail = Tail(
+                    tail.videos,
+                    [
+                        *(g for g in tail.gaps if g["reason"] != MEDIA_DISCONTINUITY),
+                        *(asdict(g) for g in media_gaps),
+                    ],
+                    tail.final,
+                )
         async with database.session() as db, db.begin():
             await db.get(Creator, creator_id, with_for_update=True)
             current = await db.get(LiveSession, session_id, with_for_update=True)
@@ -647,6 +666,9 @@ async def recover_real_prefix(
                     db, ticket, tail.videos, tail.gaps, now, from_spool=spool_evidence is not None
                 )
             info = dict(run.process_info)
+            if gap_evidence:
+                info["media_gap_validation"] = gap_evidence["media_gap_validation"]
+                info["media_gaps"] = gap_evidence.get("media_gaps", [])
             if registered and extra_count:
                 ended_exists = await db.scalar(
                     select(DomainEvent.event_id)

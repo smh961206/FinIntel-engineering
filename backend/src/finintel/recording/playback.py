@@ -34,6 +34,7 @@ from finintel.db.session import Database
 from .diagnostics import _folder
 from .lease import TS_VIDEO
 from .live_hls import LiveWindow, mount_hls, snapshot
+from .media_discontinuity import MEDIA_DISCONTINUITY
 
 LIMIT = 64 * 1024**2
 MAX_SPANS = 8192
@@ -53,6 +54,9 @@ class LivePlayback(BaseModel):
     session_id: UUID
     items: list[PlaybackSpan]
     live: LiveWindow | None = None
+    # 原件内的双轨缺失与外层分片范围可以重叠；保持原片可读取，前端标记空档。
+    media_gaps: list[PlaybackSpan] = Field(default_factory=list)
+    media_gap_pending: bool = False
     # 历史自动重试曾把首录前等待登记成从零开始的 CAPTURE_PAUSE。仅当录像
     # 运行证明之前只有未请求媒体的预检失败时，前端才把该段作为回放前等待
     # 隐藏并从首个真实媒体计零；真实录制暂停始终保留。
@@ -364,23 +368,38 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
                 .order_by(RecordingRun.run_no)
             )
         ).all()
-        spans.extend(
-            PlaybackSpan(
-                kind="GAP",
-                segment_id=None,
-                start_ms=g.start_ms,
-                end_ms=g.end_ms,
-                gap_cause=cast(
-                    Literal["DISCONNECT", "CAPTURE_PAUSE", "MANUAL_STOP", "UNKNOWN"], g.reason
+        media_gaps = []
+        for g in gaps:
+            if g.reason == MEDIA_DISCONTINUITY:
+                media_gaps.append(
+                    PlaybackSpan(
+                        kind="GAP",
+                        segment_id=None,
+                        start_ms=g.start_ms,
+                        end_ms=g.end_ms,
+                        gap_cause="DISCONNECT",
+                        gap_precision="PTS",
+                    )
                 )
-                if g.reason in ("DISCONNECT", "CAPTURE_PAUSE", "MANUAL_STOP")
-                else "UNKNOWN",
-                gap_precision=cast(Literal["PTS", "WALL_CLOCK_ESTIMATE", "UNKNOWN"], g.precision)
-                if g.precision in ("PTS", "WALL_CLOCK_ESTIMATE")
-                else "UNKNOWN",
+                continue
+            spans.append(
+                PlaybackSpan(
+                    kind="GAP",
+                    segment_id=None,
+                    start_ms=g.start_ms,
+                    end_ms=g.end_ms,
+                    gap_cause=cast(
+                        Literal["DISCONNECT", "CAPTURE_PAUSE", "MANUAL_STOP", "UNKNOWN"], g.reason
+                    )
+                    if g.reason in ("DISCONNECT", "CAPTURE_PAUSE", "MANUAL_STOP")
+                    else "UNKNOWN",
+                    gap_precision=cast(
+                        Literal["PTS", "WALL_CLOCK_ESTIMATE", "UNKNOWN"], g.precision
+                    )
+                    if g.precision in ("PTS", "WALL_CLOCK_ESTIMATE")
+                    else "UNKNOWN",
+                )
             )
-            for g in gaps
-        )
         active = await snapshot(db, session_id)
     spans.sort(key=lambda span: span.start_ms)
     if len(spans) > MAX_SPANS or any(
@@ -406,6 +425,10 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
         session_id=session_id,
         items=spans,
         live=window,
+        media_gaps=sorted(media_gaps, key=lambda gap: gap.start_ms),
+        media_gap_pending=any(
+            run.process_info.get("media_gap_validation") == "PENDING" for run in runs
+        ),
         playback_origin_ms=playback_origin(spans, list(runs)),
     )
 
@@ -602,6 +625,7 @@ def build_playback_router(
                 select(RecordingGap.id)
                 .where(
                     RecordingGap.session_id == session_id,
+                    RecordingGap.reason != MEDIA_DISCONTINUITY,
                     RecordingGap.start_ms < seg.end_ms,
                     (RecordingGap.end_ms.is_(None)) | (RecordingGap.end_ms > seg.start_ms),
                 )
@@ -686,6 +710,7 @@ def build_playback_router(
                 select(RecordingGap.id)
                 .where(
                     RecordingGap.session_id == session_id,
+                    RecordingGap.reason != MEDIA_DISCONTINUITY,
                     RecordingGap.start_ms < seg.end_ms,
                     (RecordingGap.end_ms.is_(None)) | (RecordingGap.end_ms > seg.start_ms),
                 )

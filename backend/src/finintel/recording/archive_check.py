@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import subprocess
+from dataclasses import asdict
 from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -26,6 +27,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database
 from finintel.recording.lease import TS_VIDEO, Video
+from finintel.recording.media_discontinuity import scan_media_gaps
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
 from finintel.recording.reconcile import verify_prefix
 from finintel.recording.retry import automatic_retry, retryable_enter, stable_run
@@ -272,6 +274,12 @@ def retry_launch(previous: RecordingRun, failed: RecordingRun) -> bool:
 
 def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]) -> None:
     info = run.process_info
+    if info.get("media_gap_validation") == "PENDING":
+        raise ValueError("媒体缺口待核验")
+    if info.get("media_gap_validation") == "VERIFIED":
+        actual = scan_media_gaps(root / run.id.hex, tuple(v for v, _ in rows), info["start_ms"])
+        if [asdict(gap) for gap in actual] != info.get("media_gaps"):
+            raise ValueError("媒体缺口核验与运行证据不一致")
     if run.state == "INTERRUPTED" and info.get("recovered_video_end_ms"):
         verify_prefix(root, run)
         tail = verify_tail(root, run)
@@ -518,6 +526,13 @@ async def audit(
                 (Video(name, blob.sha256, blob.size_bytes, seg.start_ms, seg.end_ms), blob)
             )
     index = await playback_index(db, sid)
+    expected_media_gaps = sorted(
+        (g["start_ms"], g["end_ms"])
+        for run in sealed
+        for g in run.process_info.get("media_gaps", [])
+    )
+    if expected_media_gaps != [(g.start_ms, g.end_ms) for g in index.media_gaps]:
+        raise ValueError("媒体缺口登记与回放索引不一致")
     duration = check_timeline(index, events)
     recovered = check_reconnections(
         index,
@@ -531,6 +546,8 @@ async def audit(
     for run in sealed:
         await asyncio.to_thread(check_run, root, run, groups[run.id])
     print("封存验收通过", len(sealed), "次", sum(map(len, groups.values())), "片", duration, "ms")
+    if expected_media_gaps:
+        print("已登记原始媒体缺口（毫秒）", expected_media_gaps)
     print("已登记断流续录区间（毫秒）", recovered)
     if require_disconnect and not recovered:
         print("缺少同场断流续录样本")

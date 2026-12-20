@@ -51,7 +51,8 @@ PERIOD = 5
 HOT_RETRY_MAX = 30.0
 POLL_CONCURRENCY = 2
 DOUYIN_PROBE_TIMEOUT = 12.0
-DOUYIN_ENTER_TIMEOUT = 28.0
+DOUYIN_ENTER_TIMEOUT = 12.0
+DOUYIN_DISCOVERY_HEDGE = 1.0
 
 
 class Reader(Protocol):
@@ -305,14 +306,102 @@ class LivePoll:
                 return None, enter_failure_code(exc)
             return observed, "UNKNOWN"
 
+        async def read_uid() -> Observation:
+            if not uid:
+                return Observation(error="STATUS_UNKNOWN")
+            async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
+                payload = await self.sessions.request(
+                    self.platform,
+                    lease,
+                    lambda state: self.reader.douyin_status(uid, state),
+                    guard=guard,
+                )
+            return douyin_status(payload, uid)
+
+        async def resolve_uid(result: Observation) -> Observation:
+            single = result.provider_room_id
+            if (
+                result.status != "LIVE"
+                or not single
+                or confirmed == (a.room_binding_revision, single)
+            ):
+                return result
+            async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
+                data = await self.sessions.request(
+                    self.platform,
+                    lease,
+                    lambda state: self.reader.douyin_reflow(single, a.external_uid, state),
+                    guard=guard,
+                )
+            observed = douyin_reflow(data, a.external_uid, single)
+            return (
+                Observation(error="OFFLINE_UNCONFIRMED")
+                if observed.status == "OFFLINE"
+                else observed
+            )
+
+        async def hedge_uid() -> tuple[Observation | None, Observation | None]:
+            # 长期房间探测慢时独立查询数字 UID。只有严格核验的 LIVE 才能提前交接；
+            # 空响应、离线、临时异常都等待主入口复核。限频和本人验证立即传播。
+            try:
+                result = await read_uid()
+                return result, await resolve_uid(result)
+            except (Limited, VerificationStopped):
+                raise
+            except (OSError, ValueError, TimeoutError):
+                return None, None
+
+        async def discover() -> tuple[
+            Observation | None, str, Observation | None, Observation | None
+        ]:
+            enter_task = asyncio.create_task(probe_enter())
+            uid_task: asyncio.Task[tuple[Observation | None, Observation | None]] | None = None
+            raw_uid = resolved_uid = None
+            try:
+                done, _ = await asyncio.wait({enter_task}, timeout=DOUYIN_DISCOVERY_HEDGE)
+                if not done and uid:
+                    uid_task = asyncio.create_task(hedge_uid())
+                    probes: set[asyncio.Task[object]] = {enter_task, uid_task}
+                    raced, _ = await asyncio.wait(probes, return_when=asyncio.FIRST_COMPLETED)
+                    if uid_task in raced:
+                        raw_uid, resolved_uid = uid_task.result()
+                        if (
+                            enter_task not in raced
+                            and resolved_uid
+                            and resolved_uid.status == "LIVE"
+                        ):
+                            single = resolved_uid.provider_room_id
+                            if single and (
+                                confirmed == (a.room_binding_revision, single)
+                                or (resolved_uid.binding and not await self._old_room(a, single))
+                            ):
+                                return None, "UID_DISCOVERED", raw_uid, resolved_uid
+                observed, failure = await enter_task
+                if uid_task is not None and uid_task.done():
+                    raw_uid, resolved_uid = uid_task.result()
+                elif uid_task is not None and not (observed and observed.status == "LIVE"):
+                    raw_uid, resolved_uid = await uid_task
+                return observed, failure, raw_uid, resolved_uid
+            finally:
+                tasks = [enter_task] if uid_task is None else [enter_task, uid_task]
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
         failure = None
         enter_offline = False
         new_room = None
+        raw_uid = resolved_uid = None
         if can_enter:
             # 参考 DouyinLiveRecorder，长期房间每轮以 web/enter 为主入口。
             # 已核验房间的 LIVE 可立即交接；非 LIVE 时保留独立的数字 UID
             # → 当次房间 → reflow 自动发现链路，旧长期房间离线也可能已换绑。
-            observed, failure = await probe_enter()
+            observed, failure, raw_uid, resolved_uid = await discover()
+            if failure == "UID_DISCOVERED":
+                assert resolved_uid is not None
+                self.enter_probe_failures.pop(a.id, None)
+                return resolved_uid
             enter_offline = observed is not None and observed.status == "OFFLINE"
             if enter_offline and not tracked and not uid:
                 self.enter_probe_failures.pop(a.id, None)
@@ -333,17 +422,7 @@ class LivePoll:
                 else:
                     failure = "ENTER_ROOM_STALE"
         try:
-            if uid:
-                async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
-                    payload = await self.sessions.request(
-                        self.platform,
-                        lease,
-                        lambda state: self.reader.douyin_status(uid, state),
-                        guard=guard,
-                    )
-                result = douyin_status(payload, uid)
-            else:
-                result = Observation(error="STATUS_UNKNOWN")
+            result = raw_uid if raw_uid is not None else await read_uid()
         except TimeoutError:
             if not tracked:
                 raise PollTemporary("NAV_TIMEOUT") from None
@@ -419,18 +498,9 @@ class LivePoll:
         if result.status != "LIVE" or not single:
             return result
         try:
-            async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
-                data = await self.sessions.request(
-                    self.platform,
-                    lease,
-                    lambda state: self.reader.douyin_reflow(single, a.external_uid, state),
-                    guard=guard,
-                )
+            observed = resolved_uid if resolved_uid is not None else await resolve_uid(result)
         except TimeoutError:
             raise PollTemporary("NAV_TIMEOUT") from None
-        observed = douyin_reflow(data, a.external_uid, single)
-        if observed.status == "OFFLINE":
-            return Observation(error="OFFLINE_UNCONFIRMED")
         return observed
 
     async def poll(self, a: Account) -> tuple[Account, SessionLease, UUID] | None:
@@ -747,7 +817,7 @@ class LivePoll:
                     # 退避超过录制守卫的有效期而停止。空闲房间仍有更宽的退避。
                     tracking = bool(session_data.get("session_id"))
                     wait = min(wait, 10.0 if tracking else 30.0)
-                    if diagnostic == "OFFLINE_UNCONFIRMED":
+                    if diagnostic in {"NAV_TIMEOUT", "OFFLINE_UNCONFIRMED"}:
                         wait = self.period
                 elif reason == "ERROR" and errors >= 4:
                     reason = "PAUSED"

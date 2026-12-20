@@ -24,6 +24,7 @@ ADR-022 追加登记 `gallery-dl` 的 OPUS feed 分页行为与 `yutto` 的空�
 - 优先参考 Python 代码；bili-video 仅参考逻辑并移植到 Python adapter。保留现有 PostgreSQL、React、独立 Collector，不导入三套数据库或 UI。禁止自动关注、点赞、评论等写操作。
 - `smh961206/DouyinLiveRecorder` 的 `src/ab_sign.py` 已按 ADR-102 从历史探针扩展为正式 Collector 的受控签名实现；只用于三条固定官方只读请求，不导入上游其他模块或依赖。
 - ADR-131 对照同一固定提交的 `src/room.py` 自动解析 `owner.web_rid`、`src/spider.py` 长期房间 web/enter、`src/http_clients/async_http.py` HTTP/2 协商与 `main.py`、`src/stream.py` 取流选择。FinIntel 保留数字 UID 到当前场次再到长期房间的归属核验，采用受控 HTTP/2 传输和空 `msToken` 参数。对应源码摘要见 `THIRD_PARTY_NOTICES.md`。
+- ADR-133 对照该固定提交 `main.py` 的 `rw_timeout`、持续重连及录制结束后提前复查机制，双平台采用实际媒体失新期限、受控出口主动取消旧连接、同场候选刷新和逐包缺口核验。参考文件许可及摘要见 `THIRD_PARTY_NOTICES.md`；没有引入上游新的运行依赖。
 - 参考项目中的平台字幕能力不纳入本项目；视频文字内容由 DeepSeek ASR/校对产生（ADR-019）。
 - 不把公开说明等同于实时可用，分别验证 B站/抖音授权、直播、视频、图文、文章、分页与
   规范直链导入；短链按 ADR-033 不支持。

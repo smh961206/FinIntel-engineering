@@ -5,9 +5,10 @@ import logging
 import re
 import socket
 import ssl
-from collections.abc import Mapping
+from collections.abc import Coroutine, Mapping
 from ipaddress import ip_address
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -412,6 +413,25 @@ async def serve_media(
     trusted_cdn = session is None
     busy: set[UUID] = set()
 
+    async def while_client_open[T](
+        reader: asyncio.StreamReader, operation: Coroutine[Any, Any, T]
+    ) -> T:
+        # 采集器的媒体失新检测会主动关闭本地连接。必须立即取消旧 CDN 请求，
+        # 释放同场出口槽位，不能继续等上游 15 秒读超时再允许重新取流。
+        source = asyncio.create_task(operation)
+        closed = asyncio.create_task(reader.read(1))
+        try:
+            tasks: set[asyncio.Task[object]] = {source, closed}
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            if source in done:
+                return source.result()
+            raise ConnectionAbortedError("本地媒体连接已关闭")
+        finally:
+            for task in (source, closed):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(source, closed, return_exceptions=True)
+
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         claimed: UUID | None = None
         try:
@@ -441,7 +461,9 @@ async def serve_media(
                 from .hls_media import fetch_hls
 
                 try:
-                    status, final, body = await fetch_hls(url, resolve, room, platform)
+                    status, final, body = await while_client_open(
+                        reader, fetch_hls(url, resolve, room, platform)
+                    )
                 except ValueError:
                     writer.write(MEDIA_REDIRECT_REJECTED)
                 except (OSError, TimeoutError, h11.ProtocolError):
@@ -462,19 +484,27 @@ async def serve_media(
                 await writer.drain()
                 return
             if platform == "douyin":
-                await relay(
-                    url,
-                    resolve,
-                    writer,
-                    room=room,
-                    continuous=True,
-                    platform=platform,
-                    trusted_cdn=trusted_cdn,
+                await while_client_open(
+                    reader,
+                    relay(
+                        url,
+                        resolve,
+                        writer,
+                        room=room,
+                        continuous=True,
+                        platform=platform,
+                        trusted_cdn=trusted_cdn,
+                    ),
                 )
             elif trusted_cdn:
-                await relay(url, resolve, writer, room=room, continuous=True, trusted_cdn=True)
+                await while_client_open(
+                    reader,
+                    relay(url, resolve, writer, room=room, continuous=True, trusted_cdn=True),
+                )
             elif continuous:
-                await relay(url, resolve, writer, room=room, continuous=True)
+                await while_client_open(
+                    reader, relay(url, resolve, writer, room=room, continuous=True)
+                )
             else:
                 async with asyncio.timeout(30):
                     await relay(url, resolve, writer, room=room)

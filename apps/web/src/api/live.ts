@@ -102,6 +102,22 @@ export async function getPlayback(session_id: string, signal: AbortSignal) {
     }
     end = span.end_ms ?? Infinity;
   }
+  let gapEnd = 0;
+  for (const gap of playback.media_gaps ?? []) {
+    if (
+      gap.kind !== "GAP" ||
+      gap.segment_id !== null ||
+      gap.end_ms === null ||
+      !Number.isSafeInteger(gap.start_ms) ||
+      !Number.isSafeInteger(gap.end_ms) ||
+      gap.start_ms < gapEnd ||
+      gap.end_ms <= gap.start_ms ||
+      gap.end_ms > end
+    ) {
+      throw new Error("媒体缺口时间范围无效");
+    }
+    gapEnd = gap.end_ms;
+  }
   const live = playback.live;
   if (
     live &&

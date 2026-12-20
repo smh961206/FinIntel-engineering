@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from .input_journal import InputEvidence, verify_input
 from .lease import Ticket, Video
+from .media_discontinuity import media_gap_evidence
 from .rolling import RollingIndex, RollingPolicy, StoragePressure, sealed_digest, spool_gaps
 from .session import Session
 
@@ -183,6 +184,8 @@ def recover_input(
             "videos": [asdict(item) for item in recovered],
         },
     }
+    if ticket.trial:
+        gaps.extend(media_gap_evidence(folder, videos, origin, manifest))
     return (
         Capture(
             ticket.run_id,

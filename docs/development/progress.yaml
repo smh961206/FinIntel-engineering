@@ -4458,6 +4458,14 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    continuous_media_133_recheck:
+      status: in_progress
+      scope: ADR-133，抖音慢enter独立数字UID/reflow发现、双平台FLV/HLS实际媒体失新与旧出口主动释放、同场恢复及逐包双轨缺口审计和WebUI标记。
+      evidence: [docs/adr/ADR-133.md, docs/development/M1-02/media-continuity-133-recheck.md, docs/development/M1-02/douyin-long-live-20261220-1228.md]
+      checks: 后端非集成891及独立Unix1项、完整临时PG17管线159项、双平台连接仍打开的失新专项2项、M1-01绑定15项、前端286项通过；各目标镜像和Web构建成功；真实历史MKV逐包扫描识别三段双轨缺口825、19360、5749毫秒。
+      deployment: continuity133；auth-egress a1727cdc55e4、Collector 4e30e649e111、专用回放API b33090b8926d；出口后仅申明辉临时UNKNOWN时暂缓，恢复后所有目标更新门禁均为空，未用豁免；七服务健康，15处源码摘要一致，HTTP/2与5秒目标周期实测，FFmpeg/FFprobe 6.1.1，无迁移。
+      historical_recheck: 12:28长场实际API只读预览及两次幂等缺口补登记通过，仅三条缺口及一次审计；正式归档633081ms通过并显示三条精确区间，真实Chrome可展开及定位19.360秒缺口并跳过恢复，720x1280且readyState4。12:01旧短场此前被本地用户删除，已无原件可复验，该状态早于本次变更。
+      next: 新发布后的真实双平台长场、开播检测时效、途中媒体网络异常同场恢复和自然下播，核对实际原始录像和缺口；五路72小时保留独立验收。
     douyin_long_live_20261220_1228:
       status: in_progress
       scope: ADR-131/132真实抖音长场开播、连续原始采集、媒体失新与时间轴、自然下播、正式归档及WebUI直播回看。

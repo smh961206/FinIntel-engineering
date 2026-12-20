@@ -296,6 +296,11 @@ export function Playback({
     (current?.kind === "VIDEO" && current.segment_id && current.end_ms !== null && !outside);
   const base = "/api/v1/live-sessions/" + encodeURIComponent(session_id);
   const cursor = following ? end : position;
+  const mediaGaps = playback.media_gaps ?? [];
+  const sourceGap = mediaGaps.find(
+    (span) => span.start_ms <= position && span.end_ms !== null && position < span.end_ms,
+  );
+  const sourceGapEnd = sourceGap?.end_ms;
   // 文字高亮跟随实际播放位置。直播进度条显示的直播边缘可能领先于画面。
   const readingTime =
     playable &&
@@ -648,6 +653,25 @@ export function Playback({
   return (
     <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-xl">
       {notice}
+      {!!mediaGaps.length && (
+        <details className="mx-2 my-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+          <summary className="cursor-pointer font-medium">媒体缺口 {mediaGaps.length} 处</summary>
+          <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+            {mediaGaps.map((g) => (
+              <li key={g.start_ms}>
+                <button
+                  type="button"
+                  className="underline tabular-nums"
+                  onClick={() => jump(g.start_ms, false)}
+                >
+                  {shown(g.start_ms, true)} –{" "}
+                  {g.end_ms === null ? "尚未恢复" : shown(g.end_ms, true)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <div
         ref={frame}
         onPointerMove={wake}
@@ -911,6 +935,30 @@ export function Playback({
             {hint}
           </span>
         )}
+        {sourceGap && sourceGapEnd != null && (
+          <div
+            role="status"
+            className="absolute inset-x-3 top-10 z-10 rounded-md bg-black/80 px-3 py-2 text-xs text-amber-300"
+          >
+            原始媒体断流 · {shown(sourceGap.start_ms, true)} – {shown(sourceGapEnd, true)} ·{" "}
+            {gapDuration(sourceGap)}
+            <button
+              type="button"
+              className="ml-3 underline"
+              onClick={() => jump(sourceGapEnd, true)}
+            >
+              跳过缺口
+            </button>
+          </div>
+        )}
+        {playback.media_gap_pending && !sourceGap && (
+          <span
+            role="status"
+            className="absolute top-10 rounded-md bg-black/80 px-3 py-1 text-xs text-amber-300"
+          >
+            媒体缺口待核验
+          </span>
+        )}
         <div
           onPointerEnter={(event) => setOverControls(event.pointerType === "mouse")}
           onPointerLeave={() => setOverControls(false)}
@@ -922,7 +970,7 @@ export function Playback({
           <PlaybackRail
             topics={topics}
             ref={rail}
-            items={items}
+            items={[...items, ...mediaGaps]}
             end={end}
             origin={origin}
             position={cursor}

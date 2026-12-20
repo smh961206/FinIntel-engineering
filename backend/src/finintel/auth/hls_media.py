@@ -130,8 +130,9 @@ async def _fetch_once(
                     raise ConnectionError("HLS 响应截断")
     finally:
         writer.close()
-        with suppress(OSError):
-            await writer.wait_closed()
+        with suppress(OSError, TimeoutError):
+            async with asyncio.timeout(2):
+                await writer.wait_closed()
 
 
 async def fetch_hls(

@@ -73,6 +73,30 @@ it("归档连续段用一条 HLS 清单，跨过 60 秒片界仍是同一个 vid
   expect(engines).toHaveLength(1);
 });
 
+it("片内媒体缺口在回放提示并可跳到恢复点，保留原始可播放分片", async () => {
+  const withGap: ApiSchemas["LivePlayback"] = {
+    ...playback,
+    media_gaps: [
+      {
+        kind: "GAP",
+        segment_id: null,
+        start_ms: 20_000,
+        end_ms: 40_000,
+        gap_cause: "DISCONNECT",
+        gap_precision: "PTS",
+      },
+    ],
+  };
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={withGap} />);
+  await waitFor(() => expect(engines).toHaveLength(1));
+  const video = screen.getByLabelText("录像播放器");
+  fireEvent.playing(video);
+  fireEvent.timeUpdate(video, { target: { currentTime: 25 } });
+  expect(screen.getByText(/原始媒体断流/)).toBeVisible();
+  expect(screen.getByLabelText("录像播放器")).toBe(video);
+  expect(screen.getByRole("button", { name: "跳过缺口" })).toBeVisible();
+});
+
 it("真实断流不并入连续清单，恢复点的新连续段另起清单", async () => {
   const withGap: ApiSchemas["LivePlayback"] = {
     session_id: session.id,
