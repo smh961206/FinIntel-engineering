@@ -30,6 +30,7 @@ from finintel.auth.platform_sessions import (
 )
 from finintel.auth.poll_errors import (
     ENTER_RECOVERABLE,
+    POLL_TEMPORARY_REASONS,
     EnterUnavailable,
     Limited,
     PollTemporary,
@@ -48,7 +49,7 @@ from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .media_progress import MEDIA_IDLE_SECONDS, TRACK_IDLE_SECONDS, MediaStalled
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .reconcile import recover_real_prefix
-from .retry import AutoRetry
+from .retry import TRANSIENT_PREFLIGHT_STATUS, AutoRetry
 from .rolling import SpoolTimelineError, StoragePressure, live_rolling_policy
 from .session import Session
 from .supervisor import (
@@ -341,8 +342,11 @@ class BiliTrial:
         attempted_ticket: Ticket | None = None
         route_cache: list[tuple[str, str]] | None = None
         bili_hint_used = False
+        douyin_hint_used = False
         connect_round = -1
         media_connections = 0
+        flv_attempts = 0
+        hls_attempts = 0
         stream_reconnects = 0
         source_hls: HlsInput | None = None
         input_format = "flv"
@@ -420,7 +424,7 @@ class BiliTrial:
         async def routes(
             check: FeedGuard = guard, *, hls_only: bool = False
         ) -> AsyncIterator[tuple[str, str]]:
-            nonlocal bili_hint_used
+            nonlocal bili_hint_used, douyin_hint_used
 
             async def fetch(read: PlayReader) -> dict[str, object]:
                 async def refresh(state: bytes) -> dict[str, object]:
@@ -434,12 +438,16 @@ class BiliTrial:
                 # 监控确认 LIVE 后，reflow 可能先携带完整房间与媒体轨道。
                 # 这里只接受同一主播、场次、长期房间和访问门禁全部通过的结果；
                 # 明确的未就绪或无可用候选仍回退 web/enter。
-                use_hint = self.media_hint is not None and not source_locked
+                use_hint = (
+                    self.media_hint is not None and not source_locked and not douyin_hint_used
+                )
+                primary_attempted = False
                 if use_hint or self.douyin_reflow is not None:
                     try:
                         if use_hint:
                             assert self.media_hint is not None
                             kind, media_payload = self.media_hint
+                            douyin_hint_used = True
                         else:
                             kind, media_payload = "reflow", None
                         if media_payload is None:
@@ -493,8 +501,9 @@ class BiliTrial:
                             ):
                                 fallback_hls.append(url)
                                 continue
+                            primary_attempted = True
                             yield "DOUYIN", url
-                        if not fallback_hls:
+                        if self.auto_identity is None:
                             return
                         # 已核验的 FLV 候选全部失败，先尝试新鲜官方 enter 的
                         # FLV 线路；主响应的 HLS 暂存为真正的备用协议。
@@ -507,20 +516,15 @@ class BiliTrial:
                             await check()
                             await store.update(ticket, {})
                     payload = await request
-                except EnterUnavailable as exc:
-                    await store.update(ticket, {"douyin_enter_failure": exc.reason})
-                    if fallback_hls and exc.reason in ENTER_RECOVERABLE:
+                except (EnterUnavailable, PollTemporary) as exc:
+                    transient = exc.reason in ENTER_RECOVERABLE | POLL_TEMPORARY_REASONS
+                    if transient and (primary_attempted or fallback_hls):
+                        await store.update(ticket, {"douyin_alternate_enter_failure": exc.reason})
                         for url in fallback_hls:
                             yield "DOUYIN", url
                         return
+                    await store.update(ticket, {"douyin_enter_failure": exc.reason})
                     raise PreflightBlocked(exc.reason) from None
-                except PollTemporary as exc:
-                    await store.update(ticket, {"douyin_enter_failure": exc.reason})
-                    if fallback_hls:
-                        for url in fallback_hls:
-                            yield "DOUYIN", url
-                        return
-                    raise
                 finally:
                     if not request.done():
                         request.cancel()
@@ -538,14 +542,15 @@ class BiliTrial:
                     )
                 except PreflightBlocked as exc:
                     # 解析器仅抛出固定分类。身份、权限和格式错误均不进入临时故障白名单。
-                    await store.update(ticket, {"douyin_enter_failure": str(exc)})
-                    if fallback_hls and str(exc) in ENTER_RECOVERABLE | {
+                    if (primary_attempted or fallback_hls) and str(exc) in ENTER_RECOVERABLE | {
                         "ENTER_HEVC_ONLY",
                         "FLV_UNAVAILABLE",
                     }:
+                        await store.update(ticket, {"douyin_alternate_enter_failure": str(exc)})
                         for url in fallback_hls:
                             yield "DOUYIN", url
                         return
+                    await store.update(ticket, {"douyin_enter_failure": str(exc)})
                     raise
                 # 每个地址都来自当前官方授权响应并通过同一主机/编码/期限校验。
                 # 单条线路在出口跳转处被拒时，可以尝试下一候选，但绝不复用被拒地址。
@@ -609,6 +614,8 @@ class BiliTrial:
                 route_cache, \
                 connect_round, \
                 media_connections, \
+                flv_attempts, \
+                hls_attempts, \
                 source_hls, \
                 input_format
             connect_round += 1
@@ -654,16 +661,23 @@ class BiliTrial:
                     tried_urls.add(url)
                     await check()
                     media_connections += 1
+                    is_hls = urlsplit(url).path.endswith(".m3u8")
+                    if is_hls:
+                        hls_attempts += 1
+                    else:
+                        flv_attempts += 1
                     await store.update(
                         ticket,
                         {
                             "media_requested": True,
                             "media_source": source,
                             "media_attempts": media_connections,
+                            "flv_attempts": flv_attempts,
+                            "hls_attempts": hls_attempts,
                         },
                     )
                     await check()
-                    if urlsplit(url).path.endswith(".m3u8"):
+                    if is_hls:
                         if source_locked:
                             # FLV 与 HLS 的输入封装不能拼进同一个 FFmpeg 管道。
                             # 交给同场新运行重新核验官方响应及 HLS 清单。
@@ -697,7 +711,7 @@ class BiliTrial:
                         await store.update(ticket, {"input_protocol": "HLS"})
                         return
                     try:
-                        async with asyncio.timeout(MEDIA_IDLE_SECONDS):
+                        async with asyncio.timeout(22):
                             reader, writer = await asyncio.open_unix_connection(self.socket)
                             writer.write(f"{self.scope} {room} {url}\n".encode())
                             await writer.drain()
@@ -738,6 +752,7 @@ class BiliTrial:
                     if status != MEDIA_OK:
                         await discard_source()
                         raise PreflightBlocked("FLV_HEADER")
+                    await store.update(ticket, {})
                     if not await _douyin_header(reader):
                         failure = "HEADER_INTERRUPTED"
                         await discard_source()
@@ -774,10 +789,20 @@ class BiliTrial:
                     # 两平台常态自动录制持有监控刚核验的响应时，对固定网络/
                     # 首包瞬时失败在同一运行内快速复验；限流、授权、目标、
                     # 试录、手停和永久格式错误仍停止。
-                    transient_start = self.media_hint is not None and str(exc) in {
-                        "NETWORK",
-                        "HEADER_INTERRUPTED",
-                    }
+                    temporary = (
+                        ENTER_RECOVERABLE
+                        | POLL_TEMPORARY_REASONS
+                        | {
+                            "NETWORK",
+                            "HEADER_INTERRUPTED",
+                            "NOT_FOUND",
+                        }
+                    )
+                    transient_start = self.media_hint is not None and str(exc) in temporary
+                    if str(exc) in TRANSIENT_PREFLIGHT_STATUS:
+                        await store.update(ticket, {"precheck_transient": str(exc)})
+                    elif str(exc) not in temporary | TRANSIENT_CAPTURE_CODES:
+                        await store.update(ticket, {"precheck_terminal": str(exc)})
                     if not transient_start or retry == 2:
                         raise
                     await store.update(
@@ -788,6 +813,9 @@ class BiliTrial:
                         },
                     )
                     await asyncio.sleep(0.25 if retry == 0 else 0.5)
+                except (Limited, VerificationStopped):
+                    await store.update(ticket, {"precheck_terminal": "ACCESS_OR_RATE_LIMIT"})
+                    raise
             raise AssertionError("precheck retry loop exhausted")
 
         def reconnectable(exc: BaseException) -> bool:

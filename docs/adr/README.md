@@ -170,5 +170,6 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-130](ADR-130.md) | 错误下播复核、同场 HLS 续接及直播跟随延迟 | accepted |
 | [ADR-135](ADR-135.md) | 双平台源媒体重复时间戳与可信派生修复 | proposed_pending_user_review |
 | [ADR-136](ADR-136.md) | 双平台 FLV 首选、HLS 失新回退及短回拨尾片恢复 | proposed_pending_user_review |
+| [ADR-137](ADR-137.md) | 双平台录制启动瞬时故障恢复及统一媒体连接 | proposed_pending_user_review |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

@@ -1734,6 +1734,20 @@ def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
     retry = automatic_retry(run, "fixture", now)
     assert retry
     assert retry.attempt == 4
+    mixed = {**base, "media_requested": True, "media_failure": "NETWORK", "media_attempts": 6}
+    for code in ENTER_RECOVERABLE:
+        run.process_info = {**mixed, "douyin_enter_failure": code}
+        assert automatic_retry(run, "fixture", now)
+    for change in (
+        {"douyin_enter_failure": "ENTER_MISMATCH"},
+        {"media_failure": "LIMITED"},
+        {"media_failure": "REDIRECT_REJECTED"},
+        {"precheck_terminal": "TARGET_CHANGED"},
+        {"manual_stop": True},
+        {"pid": 1},
+    ):
+        run.process_info = {**mixed, **change}
+        assert automatic_retry(run, "fixture", now) is None
     for change in (
         {"douyin_enter_failure": None},
         {"douyin_enter_failure": "ENTER_INVALID"},

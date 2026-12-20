@@ -4458,6 +4458,13 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    start_retry_137_recheck:
+      status: in_progress
+      scope: 实际抖音14:35开播已发现但媒体请求6次、网络失败和备用enter未开播组合阻断后续尝试；用户确认下播，14:38:50.388752关场，零媒体。
+      evidence: [docs/adr/ADR-137.md, docs/development/M1-02/douyin-live-20261220-1435.md]
+      checks: 临时PG完整管线164项、最终复现恢复专项7项、最终非集成902项、独立Unix1项、Ruff与mypy通过；三个候选实际入口无网络导入通过。
+      deployment: start137，授权出口cfea4211d8c2、Collector76783109f379、API92d91a8de81f；四次部署与最终门禁全空、未使用豁免，七服务健康，监控OFFLINE错误0，实际目标源码摘要一致，无迁移。
+      next: 发布后新版抖音及B站真实长场、恢复与全量媒体核验，五路72小时保留。
     flv_priority_136_recheck:
       status: in_progress
       scope: 用户明确双平台首选FLV；HLS备用失新后重新优先FLV、真实短回拨尾片完整恢复。

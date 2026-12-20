@@ -464,10 +464,51 @@ def test_platform_cdn_chain(platform: Platform, status: int, private: bool) -> N
             sent = b"".join(c.args[0] for c in edge.write.call_args_list)
             assert f"GET /{folder}/test.flv?new=1 HTTP/1.1".encode() in sent
             assert f"Host: {edge_host}\r\n".encode() in sent
-            assert f"Origin: {origin}\r\n".encode() in sent
-            assert f"Referer: {origin}/123\r\n".encode() in sent
+            if platform == "bilibili":
+                assert f"Origin: {origin}\r\n".encode() in sent
+                assert f"Referer: {origin}/123\r\n".encode() in sent
+            else:
+                assert b"Mobile Safari/537.36" in sent
+                assert b"Origin:" not in sent
+                assert b"Referer:" not in sent
             assert first_host.encode() not in sent
             assert all(k not in sent.lower() for k in (b"secret", b"cookie:", b"authorization:"))
             assert b"".join(c.args[0] for c in client.write.call_args_list) == b"200\nFLV"
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_media_uses_next_verified_address_after_connection_failure(platform: Platform) -> None:
+    from unittest.mock import Mock
+
+    async def check() -> None:
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nFLV")
+        reader.feed_eof()
+        writer, client = (Mock(spec=asyncio.StreamWriter) for _ in range(2))
+        writer.get_extra_info.return_value = ("1.1.1.1", 443)
+        resolver = AsyncMock(return_value=("8.8.8.8", "1.1.1.1"))
+        with patch(
+            "asyncio.open_connection", side_effect=[ConnectionResetError(), (reader, writer)]
+        ) as connect:
+            await relay(
+                "https://edge.example/live/a.flv?fixture=1",
+                resolver,
+                client,
+                room="123",
+                platform=platform,
+                continuous=True,
+                trusted_cdn=True,
+            )
+        assert [call.args for call in connect.await_args_list] == [
+            ("8.8.8.8", 443),
+            ("1.1.1.1", 443),
+        ]
+        assert all(
+            call.kwargs["server_hostname"] == "edge.example" for call in connect.await_args_list
+        )
+        resolver.assert_awaited_once_with("edge.example")
+        assert b"".join(call.args[0] for call in client.write.call_args_list) == b"200\nFLV"
 
     asyncio.run(check())

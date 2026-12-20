@@ -271,6 +271,61 @@ def _redirect(
     return target
 
 
+def media_headers(host: str, room: str, platform: Platform) -> list[tuple[str, str]]:
+    # 抖音 CDN 使用普通移动端播放器的无凭证 GET；B 站保留既有来源头。
+    headers = [("Host", host), ("Accept", "*/*"), ("Connection", "close")]
+    if platform == "douyin":
+        headers.append(
+            (
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 11; Samsung SM-G973U) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/14.2 "
+                "Chrome/87.0.4280.141 Mobile Safari/537.36",
+            )
+        )
+    else:
+        origin = "https://live.bilibili.com"
+        headers.extend(
+            [
+                ("Referer", origin + "/" + room),
+                ("Origin", origin),
+                ("User-Agent", "FinIntel-Collector/1.0"),
+            ]
+        )
+    return headers
+
+
+async def connect_media_tls(
+    host: str, resolve: Resolver
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    # 与播放器直接连接域名的行为一致，首个 CDN 地址失败后尝试同次已核验的
+    # 其他公网地址。DNS、实际对端、证书、SNI 和总连接时限仍逐次受控。
+    async with asyncio.timeout(6):
+        addresses = await resolve(host)
+        if not addresses or not all(public(ip) for ip in addresses):
+            raise ValueError("非公网出口")
+        context = ssl.create_default_context()
+        for address in addresses:
+            ip = str(ip_address(address))
+            try:
+                async with asyncio.timeout(3 if len(addresses) > 1 else 6):
+                    reader, writer = await asyncio.open_connection(
+                        ip,
+                        443,
+                        flags=socket.AI_NUMERICHOST,
+                        ssl=context,
+                        server_hostname=host,
+                    )
+            except (OSError, TimeoutError):
+                continue
+            peer = writer.get_extra_info("peername")
+            if not peer or peer[1] != 443 or ip_address(peer[0]) != ip_address(ip):
+                writer.close()
+                raise ValueError("地址变化")
+            return reader, writer
+        raise ConnectionError("公网媒体连接失败")
+
+
 async def _request(
     url: str,
     resolve: Resolver,
@@ -281,29 +336,16 @@ async def _request(
     trusted_cdn: bool,
 ) -> str | None:
     host = media_host(url, platform, trusted_cdn=trusted_cdn)
-    origin = "https://live.bilibili.com" if platform == "bilibili" else "https://live.douyin.com"
     try:
-        async with asyncio.timeout(6):
-            addresses = await resolve(host)
-            if not addresses or not all(public(ip) for ip in addresses):
-                raise OSError("非公网出口")
-            ip = str(ip_address(addresses[0]))
-            reader, writer = await asyncio.open_connection(
-                ip,
-                443,
-                flags=socket.AI_NUMERICHOST,
-                ssl=ssl.create_default_context(),
-                server_hostname=host,
-            )
-    except (TimeoutError, ConnectionError, socket.gaierror):
+        reader, writer = await connect_media_tls(host, resolve)
+    except ValueError as exc:
+        raise OSError(str(exc)) from None
+    except (TimeoutError, OSError):
         client.write(MEDIA_TEMPORARY)
         await client.drain()
         return None
     streaming = False
     try:
-        peer = writer.get_extra_info("peername")
-        if not peer or peer[1] != 443 or ip_address(peer[0]) != ip_address(ip):
-            raise OSError("地址变化")
         conn = h11.Connection(h11.CLIENT)
         parts = urlsplit(url)
         writer.write(
@@ -311,14 +353,7 @@ async def _request(
                 h11.Request(
                     method="GET",
                     target=(parts.path + "?" + parts.query).encode(),
-                    headers=[
-                        ("Host", host),
-                        ("Referer", origin + "/" + room),
-                        ("Origin", origin),
-                        ("User-Agent", "FinIntel-Collector/1.0"),
-                        ("Accept", "*/*"),
-                        ("Connection", "close"),
-                    ],
+                    headers=media_headers(host, room, platform),
                 )
             )
             or b""
@@ -352,21 +387,16 @@ async def _request(
                         client.write(MEDIA_REDIRECT_REJECTED)
                         await client.drain()
                         return None
-                if (
-                    trusted_cdn
-                    and platform == "bilibili"
-                    and event.status_code
-                    in (
-                        404,
-                        410,
-                        408,
-                        500,
-                        502,
-                        503,
-                        504,
-                        412,
-                        429,
-                    )
+                if trusted_cdn and event.status_code in (
+                    404,
+                    410,
+                    408,
+                    500,
+                    502,
+                    503,
+                    504,
+                    412,
+                    429,
                 ):
                     if event.status_code in (412, 429):
                         client.write(MEDIA_LIMITED)

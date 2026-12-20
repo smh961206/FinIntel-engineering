@@ -2,15 +2,13 @@
 
 import asyncio
 import re
-import socket
-import ssl
 from contextlib import suppress
-from ipaddress import ip_address
 from urllib.parse import urljoin, urlsplit
 
 import h11
 
-from finintel.auth.egress import Resolver, public
+from finintel.auth.bili_media import connect_media_tls, media_headers
+from finintel.auth.egress import Resolver
 from finintel.auth.platform_credentials import Platform
 from finintel.collection.rooms import decimal_id
 
@@ -62,39 +60,16 @@ async def _fetch_once(
 ) -> tuple[int, bytes, str | None]:
     host = hls_host(url, platform)
     parts = urlsplit(url)
-    origin = "https://live.bilibili.com" if platform == "bilibili" else "https://live.douyin.com"
     limit = PLAYLIST_LIMIT if parts.path.endswith(".m3u8") else SEGMENT_LIMIT
-    async with asyncio.timeout(8):
-        addresses = await resolve(host)
-        if not addresses or not all(public(ip) for ip in addresses):
-            raise ValueError("HLS 非公网出口")
-        ip = str(ip_address(addresses[0]))
-        reader, writer = await asyncio.open_connection(
-            ip,
-            443,
-            flags=socket.AI_NUMERICHOST,
-            ssl=ssl.create_default_context(),
-            server_hostname=host,
-        )
+    reader, writer = await connect_media_tls(host, resolve)
     try:
-        peer = writer.get_extra_info("peername")
-        if not peer or peer[1] != 443 or ip_address(peer[0]) != ip_address(ip):
-            raise ValueError("HLS 出口地址变化")
         conn = h11.Connection(h11.CLIENT)
         writer.write(
             conn.send(
                 h11.Request(
                     method="GET",
                     target=(parts.path + ("?" + parts.query if parts.query else "")).encode(),
-                    headers=[
-                        ("Host", host),
-                        ("Referer", origin + "/" + room),
-                        ("Origin", origin),
-                        ("User-Agent", "FinIntel-Collector/1.0"),
-                        ("Accept", "*/*"),
-                        ("Accept-Encoding", "identity"),
-                        ("Connection", "close"),
-                    ],
+                    headers=[*media_headers(host, room, platform), ("Accept-Encoding", "identity")],
                 )
             )
             or b""

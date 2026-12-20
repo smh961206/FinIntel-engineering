@@ -30,7 +30,13 @@ from finintel.recording.lease import TS_VIDEO, Video
 from finintel.recording.media_discontinuity import scan_media_gaps
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
 from finintel.recording.reconcile import verify_prefix
-from finintel.recording.retry import automatic_retry, retryable_enter, stable_run
+from finintel.recording.retry import (
+    automatic_retry,
+    retryable_enter,
+    retryable_preflight_status,
+    retryable_reflow,
+    stable_run,
+)
 from finintel.recording.tail import _final, verify_tail
 from finintel.runtime.models import EventTopic, LivePayload
 
@@ -439,7 +445,11 @@ async def audit(
                 or (
                     has_followup
                     and failed.process_info.get("media_requested") is not True
-                    and not (platform == "douyin" and retryable_enter(failed))
+                    and not retryable_preflight_status(failed)
+                    and not (
+                        platform == "douyin"
+                        and (retryable_enter(failed) or retryable_reflow(failed))
+                    )
                 )
                 or any(
                     key in failed.process_info

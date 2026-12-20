@@ -33,6 +33,10 @@ The upstream license text is reproduced in
 
 参考长期房间解析、web/enter、HTTP/2 协商及流选择语义。FinIntel 自行实现受控传输，保留 MIT 签名许可，HTTP/2 新增依赖许可载于锁定的 Python SBOM 和许可证报告。
 
+### ADR-137 媒体连接和录制启动恢复
+
+沿用上列 MIT 审计提交的 `src/stream.py` 与 `main.py`，参考 `get_douyin_stream_url`、`select_source_url`、`start_record`、`get_record_headers` 的选流、普通移动播放器请求及持续重试行为。实现仍由 FinIntel 的受控 HTTPS 媒体出口完成，未导入上游模块或新增依赖。
+
 ## BAAI `bge-small-zh-v1.5` model weights (POC-06)
 
 - Repository: https://huggingface.co/BAAI/bge-small-zh-v1.5

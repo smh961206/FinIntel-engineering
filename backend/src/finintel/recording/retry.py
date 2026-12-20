@@ -11,20 +11,23 @@ from finintel.auth.platform_sessions import SessionLease
 from finintel.auth.poll_errors import ENTER_RECOVERABLE, POLL_TEMPORARY_REASONS
 from finintel.db.models import LiveSession, PlatformAccount, RecordingRun
 
-_TRANSIENT_REFLOW = frozenset(
-    {
-        "LEASE_STALE",
-        "STATUS_STALE",
-        "STATUS_UNAVAILABLE",
-        "TARGET_STALE",
-        "NETWORK",
-        "REFLOW_UNAVAILABLE",
-        "REFLOW_NOT_LIVE",
-        "REFLOW_STREAM_MISSING",
-        "ENTER_STREAM_MISSING",
-        "ENTER_NOT_LIVE",
-        "FLV_UNAVAILABLE",
-    }
+_TRANSIENT_REFLOW = (
+    frozenset(
+        {
+            "LEASE_STALE",
+            "STATUS_STALE",
+            "STATUS_UNAVAILABLE",
+            "TARGET_STALE",
+            "NETWORK",
+            "REFLOW_UNAVAILABLE",
+            "REFLOW_NOT_LIVE",
+            "REFLOW_STREAM_MISSING",
+            "ENTER_STREAM_MISSING",
+            "ENTER_NOT_LIVE",
+            "FLV_UNAVAILABLE",
+        }
+    )
+    | POLL_TEMPORARY_REASONS
 )
 
 
@@ -57,6 +60,33 @@ class AutoRetry:
 
 
 STABLE_RETRY_POLICIES = frozenset({"bili_incident_v1", "douyin_enter_v1"})
+TRANSIENT_PREFLIGHT_STATUS = frozenset(
+    {"STATUS_STALE", "STATUS_UNAVAILABLE", "LEASE_STALE", "TARGET_STALE"}
+)
+
+
+def retryable_preflight_status(run: RecordingRun) -> bool:
+    info = run.process_info
+    reason = info.get("precheck_transient")
+    return (
+        run.state == "FAILED"
+        and info.get("retry_policy") in STABLE_RETRY_POLICIES
+        and info.get("stop_reason") == "PRECHECK"
+        and isinstance(reason, str)
+        and reason in TRANSIENT_PREFLIGHT_STATUS
+        and not any(
+            key in info
+            for key in (
+                "pid",
+                "media_started",
+                "manifest",
+                "pending_final_sha256",
+                "audio_batches",
+                "last_end_ms",
+            )
+        )
+        and info.get("media_failure") in (None, "NETWORK")
+    )
 
 
 def stable_run(run: RecordingRun) -> bool:
@@ -120,7 +150,11 @@ def _enter_precheck(run: RecordingRun) -> bool:
 def retryable_enter(run: RecordingRun) -> bool:
     """只有新版抖音授权页的明确临时故障可以在没有媒体请求时自动重试。"""
     failure = run.process_info.get("douyin_enter_failure")
-    return _enter_precheck(run) and isinstance(failure, str) and failure in ENTER_RECOVERABLE
+    return (
+        _enter_precheck(run)
+        and isinstance(failure, str)
+        and failure in (ENTER_RECOVERABLE | POLL_TEMPORARY_REASONS)
+    )
 
 
 def retryable_reflow(run: RecordingRun) -> bool:
@@ -141,6 +175,7 @@ def automatic_retry(
     info = run.process_info
     enter = retryable_enter(run)
     reflow = retryable_reflow(run)
+    preflight_status = retryable_preflight_status(run)
     attempt = info.get("reconnect_attempt")
     if (
         not run.ended_at
@@ -149,6 +184,7 @@ def automatic_retry(
         or info.get("continuous") is not True
         or info.get("manual_stop")
         or info.get("error_code")
+        or info.get("precheck_terminal") not in (None, "REDIRECT_REJECTED")
         or type(attempt) is not int
         or attempt < 0
     ):
@@ -295,12 +331,26 @@ def automatic_retry(
         and info.get("media_failure") == "NETWORK"
         and info.get("media_failure_detail") in POLL_TEMPORARY_REASONS
     )
+    # 旧版本可能在同一次预检同时记录媒体网络失败和备用 enter 临时失败。
+    # 临时备用接口结果不取消已确认在播场次的续录资格。
+    enter_failure = info.get("douyin_enter_failure")
+    transient_enter = (
+        info.get("retry_policy") == "douyin_enter_v1"
+        and isinstance(enter_failure, str)
+        and enter_failure in ENTER_RECOVERABLE | POLL_TEMPORARY_REASONS
+        and info.get("media_requested") is True
+        and (
+            (run.state == "FAILED" and info.get("media_failure") == "NETWORK")
+            or (run.state in ("STOPPED", "INTERRUPTED") and info.get("media_started") is True)
+        )
+    )
     if (
         not enter
         and not reflow
+        and not preflight_status
         and (
             (info.get("media_requested") is not True and not poll_temporary)
-            or "douyin_enter_failure" in info
+            or ("douyin_enter_failure" in info and not transient_enter)
         )
     ):
         return None
@@ -346,7 +396,12 @@ def automatic_retry(
             anchor = None
             since = datetime.fromisoformat(str(info["orphaned_at"]))
         elif run.state == "FAILED" and reason == "PRECHECK":
-            if (not enter and not reflow and info.get("media_failure") != "NETWORK") or any(
+            if (
+                not enter
+                and not reflow
+                and not preflight_status
+                and info.get("media_failure") != "NETWORK"
+            ) or any(
                 k in info for k in ("pid", "media_started", "manifest", "pending_final_sha256")
             ):
                 return None

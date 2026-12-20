@@ -170,9 +170,14 @@ def retryable_row() -> dict[str, object]:
     }
 
 
-def test_retryable_failed_projection_waits_instead_of_terminal_failure() -> None:
+@pytest.mark.parametrize("mixed", [False, True])
+def test_retryable_failed_projection_waits_instead_of_terminal_failure(mixed: bool) -> None:
     client, db = api()
-    db.execute.return_value.mappings.return_value = [retryable_row()]
+    row = retryable_row()
+    if mixed:
+        assert isinstance(row["run_info"], dict)
+        row["run_info"]["douyin_enter_failure"] = "ENTER_NOT_LIVE"
+    db.execute.return_value.mappings.return_value = [row]
     data = client.get("/live-sessions").json()["items"][0]
     assert data["recording_state"] == "RETRY_WAIT"
     assert data["recording_stop_reason"] == "PRECHECK"
@@ -200,6 +205,16 @@ def test_retryable_failed_projection_waits_instead_of_terminal_failure() -> None
             "FAILED",
             "PRECHECK",
             {"stop_reason": "PRECHECK", "douyin_reflow_failure": "LEASE_STALE"},
+        ),
+        (
+            "FAILED",
+            "PRECHECK",
+            {"retry_policy": "bili_incident_v1", "precheck_transient": "STATUS_UNAVAILABLE"},
+        ),
+        (
+            "FAILED",
+            "PRECHECK",
+            {"retry_policy": "douyin_enter_v1", "precheck_transient": "STATUS_UNAVAILABLE"},
         ),
     ],
 )
