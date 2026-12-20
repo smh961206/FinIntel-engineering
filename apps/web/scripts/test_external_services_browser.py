@@ -1,0 +1,136 @@
+"""使用独立构建和合成响应检查系统设置及外部服务管理的桌面/手机布局。"""
+
+import json
+import subprocess
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import Browser, Route, expect, sync_playwright
+
+WEB = Path(__file__).resolve().parents[1]
+MODEL_ID = "00000000-0000-4000-8000-000000000091"
+
+
+def verify(browser: Browser, width: int, height: int) -> None:
+    fixtures = json.loads(
+        subprocess.check_output(
+            [
+                "node",
+                "--experimental-strip-types",
+                "-e",
+                'import("./src/test/fixtures.ts").then(x=>console.log(JSON.stringify(x)))',
+            ],
+            cwd=WEB,
+        )
+    )
+    initial = {
+        "revision": 0,
+        "published_at": None,
+        "policy": {
+            "paused": False,
+            "disabled_provider_ids": [],
+            "scope": "authorized",
+            "scope_ids": [],
+            "daily_limit": None,
+            "monthly_limit": None,
+        },
+    }
+    state = {
+        "providers": [
+            {
+                "id": MODEL_ID,
+                "provider": "deepseek",
+                "capability": "asr",
+                "model_id": "deepseek-tools-asr",
+                "endpoint": "https://api.deepseek.com/v1/tools/asr",
+                "registered_active": True,
+                "credential_managed": True,
+                "pricing": {"rate_per_hour": "0.8", "price_version": "fixture"},
+                "created_at": "2026-12-21T00:00:00Z",
+            }
+        ],
+        "published": initial,
+        "budget": {
+            **fixtures["snapshotFixture"]["budget"],
+            "daily_limit": "2.00",
+            "monthly_limit": "10.00",
+        },
+        "recent_usage": [],
+    }
+    responses = {
+        "/api/v1/session": fixtures["sessionFixture"],
+        "/api/v1/health": fixtures["healthFixture"],
+        "/api/v1/snapshot": fixtures["snapshotFixture"],
+        "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
+        "/api/v1/live-monitors": {"items": []},
+        "/api/v1/external-services": state,
+        "/api/v1/external-services/versions": {"items": [initial]},
+    }
+    bundle = WEB / "dist"
+    context = browser.new_context(
+        service_workers="block",
+        viewport={"width": width, "height": height},
+        is_mobile=width < 700,
+        has_touch=width < 700,
+    )
+    errors: list[str] = []
+
+    def intercept(route: Route) -> None:
+        url = urlsplit(route.request.url)
+        if url.netloc != "settings.invalid" or route.request.method != "GET":
+            route.abort()
+        elif url.path in ("/settings/appearance", "/settings/providers"):
+            route.fulfill(path=bundle / "index.html")
+        elif url.path.startswith("/assets/") and (
+            bundle / url.path[1:]
+        ).resolve().is_relative_to(bundle):
+            route.fulfill(path=bundle / url.path[1:])
+        elif url.path in responses:
+            route.fulfill(json=responses[url.path])
+        elif url.path == "/api/v1/stream":
+            route.fulfill(status=204)
+        elif url.path in ("/favicon.ico", "/favicon.svg"):
+            route.fulfill(status=404)
+        else:
+            errors.append(url.path)
+            route.abort()
+
+    context.route("**/*", intercept)
+    page = context.new_page()
+    page.set_default_timeout(5000)
+    page.on("pageerror", lambda exc: errors.append(type(exc).__name__))
+    page.goto("https://settings.invalid/settings/appearance")
+    expect(page.get_by_role("group", name="界面主题")).to_be_visible()
+    page.get_by_role("navigation", name="设置分区").get_by_role(
+        "link", name="外部服务"
+    ).click()
+    expect(page.get_by_role("heading", name="外部服务管理", exact=True)).to_be_visible()
+    expect(page.get_by_text("deepseek-tools-asr", exact=True).first).to_be_visible()
+    page.get_by_role("switch", name="deepseek-tools-asr 调用准入").click()
+    expect(page.get_by_text("未发布草稿")).to_be_visible()
+    page.get_by_role("button", name="调用策略").click()
+    expect(page.get_by_role("switch", name="暂停全部外部调用")).to_be_visible()
+    page.get_by_role("textbox", name="每日附加上限（元）", exact=False).fill("1.25")
+    page.get_by_role("button", name="发布策略").click()
+    expect(page.get_by_role("dialog")).to_be_visible()
+    dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
+    assert dims[1] <= dims[0], dims
+    page.get_by_role("dialog").get_by_role("button", name="取消", exact=True).click()
+    page.get_by_role("button", name="放弃草稿").click()
+    page.get_by_role("dialog").get_by_role("button", name="放弃草稿").click()
+    expect(page.get_by_text("未发布草稿")).not_to_be_visible()
+    assert not errors, errors
+    print(f"{width}×{height} 设置导航、策略编辑、发布确认、布局通过")
+    context.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            channel="chrome", chromium_sandbox=True, headless=True
+        )
+        try:
+            for width, height in ((1440, 900), (390, 844)):
+                verify(browser, width, height)
+        finally:
+            browser.close()

@@ -1,0 +1,128 @@
+"""Published restrictions on external calls, in addition to deployment authorization."""
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.db.models import (
+    AgentRun,
+    Content,
+    LiveSession,
+    ProviderConfig,
+    Setting,
+    Task,
+    TaskAttempt,
+)
+
+POLICY_KEY = "external_services.policy"
+HISTORY_PREFIX = "external_services.policy.version."
+LOCK_KEY = "external_services.policy.publish"
+MoneyText = Annotated[Decimal, PlainSerializer(lambda value: format(value, "f"), return_type=str)]
+
+
+class ServicePolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    paused: bool = False
+    disabled_provider_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
+    scope: Literal["authorized", "creators", "sessions"] = "authorized"
+    scope_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
+    daily_limit: MoneyText | None = Field(default=None, ge=0, max_digits=24, decimal_places=8)
+    monthly_limit: MoneyText | None = Field(default=None, ge=0, max_digits=24, decimal_places=8)
+
+    @model_validator(mode="after")
+    def validate_policy(self) -> "ServicePolicy":
+        if self.scope == "authorized" and self.scope_ids:
+            raise ValueError("沿用部署授权时无需指定范围")
+        if len(set(self.scope_ids)) != len(self.scope_ids):
+            raise ValueError("范围编号不能重复")
+        if len(set(self.disabled_provider_ids)) != len(self.disabled_provider_ids):
+            raise ValueError("停用配置编号不能重复")
+        if (
+            self.daily_limit is not None
+            and self.monthly_limit is not None
+            and self.daily_limit > self.monthly_limit
+        ):
+            raise ValueError("日额度不能超过月额度")
+        return self
+
+
+class PolicyVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    revision: int = Field(ge=0)
+    published_at: datetime | None
+    policy: ServicePolicy
+
+
+def initial_version() -> PolicyVersion:
+    return PolicyVersion(revision=0, published_at=None, policy=ServicePolicy())
+
+
+async def read_policy(db: AsyncSession) -> PolicyVersion:
+    row = await db.scalar(select(Setting.value).where(Setting.key == POLICY_KEY))
+    return initial_version() if row is None else PolicyVersion.model_validate(row)
+
+
+async def policies_lock(db: AsyncSession, *, publish: bool = False) -> None:
+    key = func.hashtextextended(LOCK_KEY, 0)
+    await db.execute(
+        select(
+            func.pg_advisory_xact_lock(key) if publish else func.pg_advisory_xact_lock_shared(key)
+        )
+    )
+
+
+class AdmissionPolicy(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    revision: int
+    blocked_reason: str | None = None
+    daily_limit: Decimal | None = None
+    monthly_limit: Decimal | None = None
+
+
+async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> AdmissionPolicy | None:
+    """Resolve the actual registered adapter and task scope. Fake adapters remain independent."""
+    if agent_run_id is None:
+        return None
+    row = (
+        await db.execute(
+            select(
+                ProviderConfig.id,
+                ProviderConfig.provider,
+                ProviderConfig.active,
+                Content.creator_id,
+                LiveSession.id.label("session_id"),
+            )
+            .select_from(AgentRun)
+            .join(ProviderConfig, ProviderConfig.id == AgentRun.provider_config_id)
+            .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .outerjoin(Task, Task.id == TaskAttempt.task_id)
+            .outerjoin(Content, Content.id == Task.content_id)
+            .outerjoin(LiveSession, LiveSession.content_id == Content.id)
+            .where(AgentRun.id == agent_run_id)
+        )
+    ).one_or_none()
+    if row is None or row.provider == "fake":
+        return None
+    await policies_lock(db)
+    version = await read_policy(db)
+    policy = version.policy
+    reason = None
+    if policy.paused:
+        reason = "external_services_paused"
+    elif not row.active or row.id in policy.disabled_provider_ids:
+        reason = "external_provider_disabled"
+    elif policy.scope == "creators" and row.creator_id not in policy.scope_ids:
+        reason = "external_creator_outside_scope"
+    elif policy.scope == "sessions" and row.session_id not in policy.scope_ids:
+        reason = "external_session_outside_scope"
+    return AdmissionPolicy(
+        revision=version.revision,
+        blocked_reason=reason,
+        daily_limit=policy.daily_limit,
+        monthly_limit=policy.monthly_limit,
+    )

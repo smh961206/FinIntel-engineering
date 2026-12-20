@@ -1,0 +1,280 @@
+"""Local external-service inventory, policy publishing and redacted usage history."""
+
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.ai.service_policy import (
+    HISTORY_PREFIX,
+    POLICY_KEY,
+    MoneyText,
+    PolicyVersion,
+    ServicePolicy,
+    initial_version,
+    policies_lock,
+    read_policy,
+)
+from finintel.db.models import (
+    AgentRun,
+    ApiIdempotency,
+    AuditLog,
+    BudgetPeriod,
+    Content,
+    Creator,
+    LiveSession,
+    ProviderConfig,
+    Setting,
+    Task,
+    TaskAttempt,
+    UsageLedger,
+    UsageReservation,
+)
+from finintel.db.session import Database
+from finintel.runtime.api import Dependency
+from finintel.runtime.models import BudgetDTO
+from finintel.runtime.snapshot import SnapshotService
+
+Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+
+
+class ServiceRegistration(BaseModel):
+    id: UUID
+    provider: str
+    capability: str
+    model_id: str
+    endpoint: str | None
+    registered_active: bool
+    credential_managed: bool
+    pricing: dict[str, str]
+    created_at: datetime
+
+
+class ServiceUsage(BaseModel):
+    reservation_id: UUID
+    provider: str
+    model_id: str
+    task_kind: str | None
+    creator_name: str | None
+    state: str
+    estimated_amount: MoneyText
+    actual_amount: MoneyText | None
+    currency: str
+    created_at: datetime
+
+
+class ExternalServicesState(BaseModel):
+    providers: list[ServiceRegistration]
+    published: PolicyVersion
+    budget: BudgetDTO
+    recent_usage: list[ServiceUsage]
+
+
+class PolicyHistory(BaseModel):
+    items: list[PolicyVersion]
+
+
+class PolicyWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base_revision: int = Field(ge=0)
+    policy: ServicePolicy
+
+
+def provider_view(row: ProviderConfig) -> ServiceRegistration:
+    # Expose only known billing metadata, never arbitrary configuration or secret references.
+    keys = (
+        "config_version",
+        "price_version",
+        "rate_per_hour",
+        "billing_unit",
+        "input_per_million",
+        "output_per_million",
+        "currency",
+    )
+    pricing = {
+        key: str(row.config[key])
+        for key in keys
+        if isinstance(row.config.get(key), (int, float, str))
+    }
+    return ServiceRegistration(
+        id=row.id,
+        provider=row.provider,
+        capability=row.capability,
+        model_id=row.model_id,
+        endpoint={
+            ("deepseek", "asr", "deepseek-tools-asr"): "https://api.deepseek.com/v1/tools/asr",
+            ("deepseek", "chat", "deepseek-flash"): "https://api.deepseek.com/chat/completions",
+        }.get((row.provider, row.capability, row.model_id)),
+        registered_active=row.active,
+        credential_managed=row.secret_ref is not None or row.provider == "deepseek",
+        pricing=pricing,
+        created_at=row.created_at,
+    )
+
+
+async def validate_references(db: AsyncSession, policy: ServicePolicy) -> None:
+    if policy.disabled_provider_ids:
+        count = await db.scalar(
+            select(func.count(ProviderConfig.id)).where(
+                ProviderConfig.id.in_(policy.disabled_provider_ids),
+                ProviderConfig.provider != "fake",
+            )
+        )
+        if count != len(policy.disabled_provider_ids):
+            raise HTTPException(422, "存在未登记的外部服务配置")
+    if policy.scope_ids:
+        model = Creator if policy.scope == "creators" else LiveSession
+        count = await db.scalar(select(func.count(model.id)).where(model.id.in_(policy.scope_ids)))
+        if count != len(policy.scope_ids):
+            raise HTTPException(422, "存在无效的博主或直播场次编号")
+
+
+async def recent_usage(db: AsyncSession) -> list[ServiceUsage]:
+    actual = (
+        select(func.sum(UsageLedger.budget_amount))
+        .where(
+            UsageLedger.reservation_id == UsageReservation.id,
+            UsageLedger.usage["real_supplier_spend"].as_boolean().is_(True),
+        )
+        .correlate(UsageReservation)
+        .scalar_subquery()
+    )
+    # Only reservations of registered external (non-Fake) adapters are shown.
+    rows = (
+        (
+            await db.execute(
+                select(
+                    UsageReservation.id.label("reservation_id"),
+                    ProviderConfig.provider,
+                    ProviderConfig.model_id,
+                    Task.kind.label("task_kind"),
+                    Creator.name.label("creator_name"),
+                    UsageReservation.state,
+                    UsageReservation.estimated_amount,
+                    actual.label("actual_amount"),
+                    BudgetPeriod.currency,
+                    UsageReservation.created_at,
+                )
+                .join(BudgetPeriod, BudgetPeriod.id == UsageReservation.day_budget_id)
+                .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                .join(ProviderConfig, ProviderConfig.id == AgentRun.provider_config_id)
+                .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                .outerjoin(Task, Task.id == TaskAttempt.task_id)
+                .outerjoin(Content, Content.id == Task.content_id)
+                .outerjoin(Creator, Creator.id == Content.creator_id)
+                .where(ProviderConfig.provider != "fake")
+                .order_by(UsageReservation.created_at.desc(), UsageReservation.id.desc())
+                .limit(50)
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return [ServiceUsage.model_validate(row) for row in rows]
+
+
+def build_service_admin_router(
+    database: Database,
+    digest: Callable[[bytes], str],
+    *,
+    require_session: Dependency,
+    require_csrf: Dependency,
+) -> APIRouter:
+    router = APIRouter(tags=["settings"], dependencies=[Depends(require_session)])
+
+    @router.get("/external-services", operation_id="getExternalServices")
+    async def get_services() -> ExternalServicesState:
+        async with database.session() as db:
+            rows = await db.scalars(
+                select(ProviderConfig)
+                .where(ProviderConfig.provider != "fake")
+                .order_by(
+                    ProviderConfig.provider, ProviderConfig.capability, ProviderConfig.model_id
+                )
+            )
+            return ExternalServicesState(
+                providers=[provider_view(row) for row in rows],
+                published=await read_policy(db),
+                budget=await SnapshotService._budget(db),
+                recent_usage=await recent_usage(db),
+            )
+
+    @router.get("/external-services/versions", operation_id="listExternalServiceVersions")
+    async def get_versions() -> PolicyHistory:
+        async with database.session() as db:
+            rows = await db.scalars(
+                select(Setting.value).where(Setting.key.startswith(HISTORY_PREFIX))
+            )
+            versions = [initial_version(), *(PolicyVersion.model_validate(row) for row in rows)]
+            return PolicyHistory(
+                items=sorted(versions, key=lambda version: version.revision, reverse=True)
+            )
+
+    @router.post(
+        "/external-services/versions",
+        operation_id="publishExternalServicePolicy",
+        dependencies=[Depends(require_csrf)],
+    )
+    async def publish(body: PolicyWrite, key: Key) -> PolicyVersion:
+        identity = (
+            "local",
+            "publishExternalServicePolicy",
+            digest(f"external-services:{key}".encode()),
+        )
+        checksum = digest(body.model_dump_json().encode())
+        async with database.session() as db, db.begin():
+            await db.execute(
+                insert(ApiIdempotency)
+                .values(
+                    actor_scope=identity[0],
+                    operation_id=identity[1],
+                    idempotency_key=identity[2],
+                    request_digest=checksum,
+                    expires_at=datetime.now(UTC) + timedelta(days=7),
+                )
+                .on_conflict_do_nothing()
+            )
+            receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
+            if receipt is None or receipt.request_digest != checksum:
+                raise HTTPException(409, "幂等键已用于其他请求")
+            if receipt.response_body is not None:
+                return PolicyVersion.model_validate(receipt.response_body)
+            await policies_lock(db, publish=True)
+            current = await read_policy(db)
+            if body.base_revision != current.revision:
+                raise HTTPException(409, "调用策略已发生变化，请重新读取")
+            await validate_references(db, body.policy)
+            version = PolicyVersion(
+                revision=current.revision + 1, published_at=datetime.now(UTC), policy=body.policy
+            )
+            value = version.model_dump(mode="json")
+            db.add(Setting(key=f"{HISTORY_PREFIX}{version.revision}", value=value))
+            await db.execute(
+                insert(Setting)
+                .values(key=POLICY_KEY, value=value)
+                .on_conflict_do_update(
+                    index_elements=[Setting.key], set_={"value": value, "updated_at": func.now()}
+                )
+            )
+            db.add(
+                AuditLog(
+                    actor="local",
+                    operation="external_services.policy_published",
+                    changes={
+                        "revision": version.revision,
+                        "base_revision": current.revision,
+                        "policy": body.policy.model_dump(mode="json"),
+                    },
+                )
+            )
+            receipt.response_status = 200
+            receipt.response_body = value
+            return version
+
+    return router

@@ -13,9 +13,11 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.errors import AIError
+from finintel.ai.service_policy import external_admission
 from finintel.db.invariants import release_unsubmitted_reservation, reserve_budget
 from finintel.db.models import (
     AgentRun,
+    AuditLog,
     BudgetPeriod,
     Task,
     TaskAttempt,
@@ -159,7 +161,24 @@ class BudgetService:
                 assert day is not None
                 return _reservation(existing, day.currency)
 
+            admission = await external_admission(uow.session, agent_run_id)
             day, month = await self._ensure_periods(uow.session, at=moment)
+            if admission is not None:
+                reason = admission.blocked_reason
+                if self.limits.currency != "CNY" and (
+                    admission.daily_limit is not None or admission.monthly_limit is not None
+                ):
+                    reason = "external_budget_currency_mismatch"
+                if reason is not None:
+                    snapshot = _snapshot(day, month)
+                    await uow.commit()
+                    return BudgetWaiting(
+                        max(Decimal(0), snapshot.day_available),
+                        max(Decimal(0), snapshot.month_available),
+                        amount,
+                        self.limits.currency,
+                        reason,
+                    )
             if scope is not None:
                 content_id, cap = scope[:2]
                 # 按整场次累计预留上界，跨日/月与未知费用均不能增加授权额度。
@@ -207,12 +226,26 @@ class BudgetService:
                 month_budget_id=month.id,
                 amount=amount,
                 currency=self.limits.currency,
+                daily_cap=admission.daily_limit if admission is not None else None,
+                monthly_cap=admission.monthly_limit if admission is not None else None,
             )
             if reservation is None:
                 snapshot = _snapshot(day, month)
+                day_available = snapshot.day_available
+                month_available = snapshot.month_available
+                if admission is not None and admission.daily_limit is not None:
+                    day_available = min(
+                        day_available,
+                        admission.daily_limit - snapshot.day_reserved - snapshot.day_spent,
+                    )
+                if admission is not None and admission.monthly_limit is not None:
+                    month_available = min(
+                        month_available,
+                        admission.monthly_limit - snapshot.month_reserved - snapshot.month_spent,
+                    )
                 awaiting = BudgetWaiting(
-                    day_available=max(Decimal("0"), snapshot.day_available),
-                    month_available=max(Decimal("0"), snapshot.month_available),
+                    day_available=max(Decimal("0"), day_available),
+                    month_available=max(Decimal("0"), month_available),
                     requested_amount=amount,
                     currency=self.limits.currency,
                     reason="daily_or_monthly_limit",
@@ -222,6 +255,15 @@ class BudgetService:
             reservation.agent_run_id = agent_run_id
             reservation.tool_call_id = tool_call_id
             await uow.flush()
+            if admission is not None:
+                uow.session.add(
+                    AuditLog(
+                        actor="worker",
+                        operation="external_services.admitted",
+                        object_id=reservation.id,
+                        changes={"policy_revision": admission.revision},
+                    )
+                )
             result = _reservation(reservation, self.limits.currency)
             await uow.commit()
             return result

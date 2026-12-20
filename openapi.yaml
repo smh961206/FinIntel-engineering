@@ -6944,6 +6944,119 @@ paths:
               schema:
                 type: string
               description: Strong revision token for mutable resource, immutable content hash for frozen resources.
+  /external-services:
+    get:
+      operationId: getExternalServices
+      tags:
+      - settings
+      summary: getExternalServices
+      parameters: []
+      responses:
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalServicesState'
+  /external-services/versions:
+    get:
+      operationId: listExternalServiceVersions
+      tags:
+      - settings
+      summary: listExternalServiceVersions
+      parameters: []
+      responses:
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalServicePolicyHistory'
+    post:
+      operationId: publishExternalServicePolicy
+      tags:
+      - settings
+      summary: publishExternalServicePolicy
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalServicePolicyVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalServicePolicyWrite'
   /glossary:
     get:
       operationId: getGlossary
@@ -10363,6 +10476,139 @@ components:
       - content_id
       - entries
       - missing_ranges
+    ExternalServicePolicy:
+      type: object
+      additionalProperties: false
+      properties:
+        paused:
+          type: boolean
+        disabled_provider_ids:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        scope:
+          type: string
+          enum: [authorized, creators, sessions]
+        scope_ids:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        daily_limit:
+          type: [string, 'null']
+          pattern: '^\d+(\.\d{1,8})?$'
+        monthly_limit:
+          type: [string, 'null']
+          pattern: '^\d+(\.\d{1,8})?$'
+      required: [paused, disabled_provider_ids, scope, scope_ids, daily_limit, monthly_limit]
+    ExternalServicePolicyVersion:
+      type: object
+      additionalProperties: false
+      properties:
+        revision:
+          type: integer
+          minimum: 0
+        published_at:
+          type: [string, 'null']
+          format: date-time
+        policy:
+          $ref: '#/components/schemas/ExternalServicePolicy'
+      required: [revision, published_at, policy]
+    ExternalServicePolicyHistory:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExternalServicePolicyVersion'
+      required: [items]
+    ExternalServicePolicyWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        base_revision:
+          type: integer
+          minimum: 0
+        policy:
+          $ref: '#/components/schemas/ExternalServicePolicy'
+      required: [base_revision, policy]
+    ExternalServiceRegistration:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+        capability:
+          type: string
+        model_id:
+          type: string
+        endpoint:
+          type: [string, 'null']
+        registered_active:
+          type: boolean
+        credential_managed:
+          type: boolean
+        pricing:
+          type: object
+          additionalProperties:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+      required: [id, provider, capability, model_id, endpoint, registered_active, credential_managed, pricing, created_at]
+    ExternalServiceUsage:
+      type: object
+      additionalProperties: false
+      properties:
+        reservation_id:
+          type: string
+          format: uuid
+        provider:
+          type: string
+        model_id:
+          type: string
+        task_kind:
+          type: [string, 'null']
+        creator_name:
+          type: [string, 'null']
+        state:
+          type: string
+        estimated_amount:
+          type: string
+        actual_amount:
+          type: [string, 'null']
+        currency:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required: [reservation_id, provider, model_id, task_kind, creator_name, state, estimated_amount, actual_amount, currency, created_at]
+    ExternalServicesState:
+      type: object
+      additionalProperties: false
+      properties:
+        providers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExternalServiceRegistration'
+        published:
+          $ref: '#/components/schemas/ExternalServicePolicyVersion'
+        budget:
+          $ref: '#/components/schemas/Budget'
+        recent_usage:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExternalServiceUsage'
+      required: [providers, published, budget, recent_usage]
     GlossaryTerm:
       type: object
       additionalProperties: false

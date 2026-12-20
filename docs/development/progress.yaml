@@ -6251,6 +6251,16 @@ tasks:
       - docs/product/PRD.md
     entry_gate: M1-02 passed 后优先实施，不等待 M2-01/M2-02；M1-03/M1-04 的现有实施依赖保持。真实转写与使用依赖未证明释放的文件禁止自动清理。
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
+  M1-06:
+    status: in_progress
+    evidence: [docs/adr/ADR-157.md, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py]
+    external_service_management_157:
+      status: in_progress
+      scope: 用户批准优先实施外部服务管理中心及统一设置样式；真实外部调用配置、范围、预算、版本和费用记录。
+      evidence: [docs/adr/ADR-157.md, apps/web/src/pages/SettingsPage.tsx, apps/web/src/pages/settings/ExternalServicesPage.tsx, backend/src/finintel/ai/service_admin.py, backend/src/finintel/ai/service_policy.py, backend/tests/integration/test_external_service_admin.py, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py]
+      checks: 独立提交候选快照中临时 PG17 3项通过（新策略发布幂等、并发发布、范围/停用/暂停、并发附加预算、Fake隔离，以及既有50路并发预算与预算等待回归）；前端路由、外观及策略页面38项通过，TypeScript/Vite构建、ESLint、Ruff、mypy、静态契约校验通过，真实沙箱 Chrome 合成 1440×900/390×844 的导航、策略编辑、发布与放弃弹窗及布局验证通过。
+      protected: 实际录制保护门禁每轮均为空，无豁免；仅独立内存卷数据库与合成浏览器测试，未更新正式服务，付费调用0。
+      remaining: 正式 API/Worker/Web 发布及验收、密钥轮换、模型/价格变更及真实供应商连接测试。
   M2-01:
     status: not_started
     evidence: []

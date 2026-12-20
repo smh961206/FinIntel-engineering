@@ -25,7 +25,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | DB-06 | 持久任务 | POC-02, M0-04 | PASS（真实 PG17 + Procrastinate 3.12.0，覆盖 outbox 崩溃窗口、丢失 job 与幂等结果） |
 | DB-07 | SSE排序 | M0-04 | PASS（真实 PG17 并发提交、断线重放、游标过期与 epoch reset） |
 | DB-08 | 媒体依赖 | M0-F05（离线专项）, M1-05（直播回收专项）, M2-04（完整） | NOT_RUN（正式；M0-F05 离线依赖保护规则已通过） |
-| DB-09 | 预算并发 | M0-F01, M0-F06（离线专项）, M0-06 | PASS（真实 PG17，50 路跨两个独立 DB engine/连接池；日/月原子预留无超卖） |
+| DB-09 | 预算并发 | M0-F01, M0-F06（离线专项）, M0-06, M1-06（管理策略专项） | PASS（真实 PG17，50 路跨两个独立 DB engine/连接池；日/月原子预留无超卖） |
 | DB-10 | 中文检索 | POC-06, M4-01 | PASS_SCOPE（POC-06 真实 PG17/pgvector 1.0、10,000 个真实 BGE 512 维向量与 96 条合成标注查询：RRF Recall@20=1.0、过滤/as-of 泄漏 0、P95=421 ms；HNSW 过滤后召回仅约 0.63，保留精确余弦默认。10万/50万规模、真实内容和正式 M4-01 未测） |
 | DB-11 | 备份恢复 | M0-F04（隔离演练）, M5-01 | NOT_RUN（正式；M0-F04 临时数据库备份恢复演练已通过） |
 | DB-12 | 安全与运维 | M0-02, M0-03, M2-04 | PASS_SCOPE（ADR-034：角色、密文列、日志和 SQL 注入通过；媒体路径逃逸仍由 SEC-03/M2-04 验证） |
@@ -40,7 +40,7 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | AI-09 | 金融数据及计算 | POC-07, M3-03, M3-04 | [POC_PASS](poc/POC-07/assessment.md)（数据口径报告、Decimal、交易窗口与预测规则，正式质量留 M3-03/M3-04） |
 | AI-10 | RAG/Embedding | POC-06, M4-01 | POC_PASS（BGE-small-zh-v1.5 固定 MIT 权重、512 维/CLS/归一化/查询前缀、中文四通道 RRF 与模型隔离真实运行通过；80 个真实历史问题、回答忠实度和引用正确性仍待 M4-01/M4-02） |
 | AI-11 | 深研恢复取消 | M4-02 | NOT_RUN |
-| AI-12 | 预算对账 | M0-06 | PASS（Fake/PG17 已验证 known settle、unknown 持有、禁止盲目重发、显式 usage ledger 对账与 Fake 费用标记；POC-04 已核对真实供应商日汇总，未提供逐笔编号） |
+| AI-12 | 预算对账 | M0-06, M1-06（管理策略专项） | PASS（Fake/PG17 已验证 known settle、unknown 持有、禁止盲目重发、显式 usage ledger 对账与 Fake 费用标记；POC-04 已核对真实供应商日汇总，未提供逐笔编号） |
 | AI-13 | 5路全链路/迟到日报 | M3-04, M5-03 | NOT_RUN |
 | AI-14 | A/B真实评测 | M3-01 | NOT_RUN |
 | FLOW-01 | PG/队列迁移 | POC-02, M0-02 | PASS（POC-02 验证空库 PG17、pgvector、pg_trgm 与 Procrastinate schema；M0-02 验证正式 Alembic 和失败恢复流程） |

@@ -64,3 +64,7 @@ Pydantic Settings 叠加版本化 YAML、DB 白名单配置和部署环境，最
   一律认证失败且不返回明文。
 - Collector 仅获得 platform keyring；Worker 仅获得 provider keyring；API 仅获得 Session
   与 provider keyring；Scheduler 无业务密钥。普通 app DB 角色仍不能读取凭证 ciphertext。
+
+## ADR-157 外部服务准入策略
+
+`external_services.policy` 与其 `external_services.policy.version.<revision>` 历史是独立业务配置，不进入 deployment `config.*` 白名单。发布校验基准 revision、幂等和审计。真实适配器每次新费用预留读取最新策略；暂停、服务限制、博主/场次限制、日/月附加额度与现有部署授权共同生效。附加额度只收紧现有额度，原有费用预留与结算保持。新准入同事务保留策略版本；服务器密钥、接口地址和真实运行模式仍受部署及供应商审批控制。

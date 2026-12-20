@@ -1,5 +1,15 @@
-import { Monitor, Moon, Sun } from "lucide-react";
-import { useParams } from "react-router-dom";
+import {
+  Monitor,
+  Moon,
+  Sun,
+  Plug,
+  ShieldCheck,
+  WalletCards,
+  HardDrive,
+  Bell,
+  DatabaseBackup,
+} from "lucide-react";
+import { NavLink, useParams } from "react-router-dom";
 
 import { PageHeader } from "../components/PageHeader";
 import { Button } from "../components/ui/button";
@@ -10,6 +20,18 @@ import {
   type ThemePreference,
 } from "../stores/layoutStore";
 import { PlaceholderPage } from "./PlaceholderPage";
+import { ExternalServicesPage } from "./settings/ExternalServicesPage";
+
+const sections = [
+  { key: "appearance", title: "外观", icon: Monitor, available: true },
+  { key: "providers", title: "外部服务", icon: Plug, available: true },
+  { key: "platforms", title: "平台授权", icon: ShieldCheck, available: false },
+  { key: "budget", title: "预算", icon: WalletCards, available: false },
+  { key: "storage", title: "存储", icon: HardDrive, available: false },
+  { key: "backup", title: "备份恢复", icon: DatabaseBackup, available: false },
+  { key: "notifications", title: "通知", icon: Bell, available: false },
+  { key: "security", title: "安全", icon: ShieldCheck, available: false },
+] as const;
 
 const themes: readonly { value: ThemePreference; label: string; icon: typeof Sun }[] = [
   { value: "light", label: "浅色", icon: Sun },
@@ -55,7 +77,6 @@ function AppearanceSettings() {
 
   return (
     <div className="@container space-y-5" data-testid="settings-appearance">
-      <PageHeader description="集中管理界面主题和信息密度" />
       <section aria-label="外观设置" className="surface-panel overflow-hidden">
         <div className="border-b border-border px-4 py-3 sm:px-5">
           <h2 className="font-semibold">显示偏好</h2>
@@ -110,11 +131,46 @@ function AppearanceSettings() {
 
 export function SettingsPage() {
   const { section } = useParams();
-  if (section === "appearance") return <AppearanceSettings />;
   return (
-    <PlaceholderPage
-      module="系统设置"
-      description="该设置分区尚未接入；主题和界面密度可在外观设置中调整。"
-    />
+    <div className="@container space-y-5">
+      <PageHeader description="管理应用外观、外部服务和系统运行配置" />
+      <div className="grid min-w-0 gap-4 @4xl:grid-cols-[10.5rem_minmax(0,1fr)]">
+        <nav aria-label="设置分区" className="surface-panel h-fit p-2">
+          <div className="flex flex-wrap gap-1 @4xl:flex-col">
+            {sections.map(({ key, title, icon: Icon, available }) => (
+              <NavLink
+                key={key}
+                to={`/settings/${key}`}
+                className={({ isActive }) =>
+                  cn(
+                    "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm focus-visible:outline-accent",
+                    isActive
+                      ? "bg-accent-soft font-medium text-accent"
+                      : "text-secondary hover:bg-surface-muted hover:text-ink",
+                  )
+                }
+              >
+                <Icon className="size-4 shrink-0" aria-hidden />
+                <span className="min-w-0 flex-1">{title}</span>
+                {!available && <span className="text-[10px] text-muted">未接入</span>}
+              </NavLink>
+            ))}
+          </div>
+        </nav>
+        <div className="min-w-0">
+          {section === "appearance" ? (
+            <AppearanceSettings />
+          ) : section === "providers" ? (
+            <ExternalServicesPage />
+          ) : (
+            <PlaceholderPage
+              module={sections.find((item) => item.key === section)?.title ?? "系统设置"}
+              description="此设置分区尚未接入。"
+              detail
+            />
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

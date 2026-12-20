@@ -1,0 +1,219 @@
+"""Temporary PG17: external service policy publication and real-adapter admission (no network)."""
+
+import asyncio
+import hashlib
+import os
+from datetime import UTC, datetime
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from live_fixture import create_live
+from sqlalchemy import select
+
+from finintel.ai.budget import BudgetLimits, BudgetReservation, BudgetService, BudgetWaiting
+from finintel.ai.service_admin import build_service_admin_router
+from finintel.db.models import (
+    AgentRun,
+    LiveSession,
+    ProviderConfig,
+    Task,
+    TaskAttempt,
+    UsageReservation,
+)
+from finintel.db.session import Database, DatabaseSettings
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
+]
+
+
+def test_external_service_policy_publish_and_admission() -> None:
+    asyncio.run(scenario())
+
+
+async def scenario() -> None:
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    second = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    actor, content, live = await create_live(database)
+    _another, other_content, other_live = await create_live(database)
+    real_id, fake_id = uuid4(), uuid4()
+    async with database.session_factory.begin() as db:
+        db.add_all(
+            [
+                ProviderConfig(
+                    id=real_id,
+                    provider="deepseek",
+                    capability="chat",
+                    model_id="management-test-model",
+                    config={"price_version": "fixture", "secret": "DO-NOT-RETURN"},
+                ),
+                ProviderConfig(
+                    id=fake_id, provider="fake", capability="chat", model_id="management-test-fake"
+                ),
+            ]
+        )
+        await db.flush()
+
+        async def run_for(provider_id: UUID, content_id: UUID) -> UUID:
+            task_id, attempt_id, run_id = uuid4(), uuid4(), uuid4()
+            db.add(
+                Task(
+                    id=task_id,
+                    kind="live_segment.correct",
+                    content_id=content_id,
+                    state="PENDING",
+                    idempotency_key=str(task_id),
+                )
+            )
+            await db.flush()
+            db.add(
+                TaskAttempt(
+                    id=attempt_id,
+                    task_id=task_id,
+                    dispatch_generation=0,
+                    attempt_no=1,
+                    fence=1,
+                    state="SUCCEEDED",
+                )
+            )
+            await db.flush()
+            db.add(
+                AgentRun(
+                    id=run_id,
+                    provider_config_id=provider_id,
+                    task_attempt_id=attempt_id,
+                    agent_kind="pipeline",
+                    model_snapshot={},
+                    input_manifest={},
+                    state="RUNNING",
+                )
+            )
+            await db.flush()
+            return run_id
+
+        real_run = await run_for(real_id, content)
+        other_run = await run_for(real_id, other_content)
+        fake_run = await run_for(fake_id, content)
+    app = FastAPI()
+
+    async def allow() -> None:
+        pass
+
+    app.include_router(
+        build_service_admin_router(
+            database,
+            lambda raw: hashlib.sha256(raw).hexdigest(),
+            require_session=allow,
+            require_csrf=allow,
+        )
+    )
+    budgets = BudgetService(database, BudgetLimits(Decimal("2"), Decimal("4"), "CNY"))
+    budgets2 = BudgetService(second, BudgetLimits(Decimal("2"), Decimal("4"), "CNY"))
+    moment = datetime(2037, 2, 1, 8, tzinfo=UTC)
+
+    async def reserve(
+        run: UUID, amount: str = "0.1", budget: BudgetService = budgets
+    ) -> BudgetReservation | BudgetWaiting:
+        return await budget.reserve(
+            request_key=str(uuid4()), amount=Decimal(amount), agent_run_id=run, at=moment
+        )
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            state = await client.get("/external-services")
+            assert state.status_code == 200
+            assert "DO-NOT-RETURN" not in state.text
+            assert str(fake_id) not in state.text
+            initial = state.json()["published"]
+            assert initial["revision"] == 0
+            assert (await client.get("/external-services/versions")).json()["items"][0][
+                "revision"
+            ] == 0
+            policy = initial["policy"]
+
+            async def publish(
+                revision: int, value: dict[str, object], key: str | None = None
+            ) -> httpx.Response:
+                return await client.post(
+                    "/external-services/versions",
+                    json={"base_revision": revision, "policy": value},
+                    headers={"Idempotency-Key": key or str(uuid4())},
+                )
+
+            disabled = {**policy, "disabled_provider_ids": [str(real_id)]}
+            key = str(uuid4())
+            first = await publish(0, disabled, key)
+            assert first.status_code == 200
+            assert (await publish(0, disabled, key)).json() == first.json()
+            assert (await publish(0, policy, key)).status_code == 409
+            assert (await publish(0, policy)).status_code == 409
+            denied = await reserve(real_run)
+            assert isinstance(denied, BudgetWaiting)
+            assert denied.reason == "external_provider_disabled"
+            simulated = await reserve(fake_run)
+            assert isinstance(simulated, BudgetReservation)
+            await budgets.release_before_send(simulated.id)
+            assert (
+                await publish(
+                    1,
+                    {
+                        **policy,
+                        "scope": "creators",
+                        "scope_ids": [str(actor)],
+                        "daily_limit": "0.2",
+                        "monthly_limit": "0.3",
+                    },
+                )
+            ).status_code == 200
+            blocked = await reserve(other_run)
+            assert isinstance(blocked, BudgetWaiting)
+            assert blocked.reason == "external_creator_outside_scope"
+            outcomes = await asyncio.gather(
+                *(reserve(real_run, "0.1", budgets if i % 2 else budgets2) for i in range(5))
+            )
+            accepted = [item for item in outcomes if isinstance(item, BudgetReservation)]
+            assert len(accepted) == 2
+            for item in accepted:
+                await budgets.release_before_send(item.id)
+            assert (
+                await publish(2, {**policy, "scope": "sessions", "scope_ids": [str(live)]})
+            ).status_code == 200
+            assert isinstance(await reserve(real_run), BudgetReservation)
+            denied = await reserve(other_run)
+            assert isinstance(denied, BudgetWaiting)
+            assert denied.reason == "external_session_outside_scope"
+            assert (
+                await publish(3, {**policy, "scope": "sessions", "scope_ids": [str(uuid4())]})
+            ).status_code == 422
+            assert (await publish(3, {**policy, "paused": True})).status_code == 200
+            paused = await reserve(real_run)
+            assert isinstance(paused, BudgetWaiting)
+            assert paused.reason == "external_services_paused"
+            assert (await publish(4, policy)).status_code == 200
+            assert isinstance(await reserve(other_run), BudgetReservation)
+            entries = (await client.get("/external-services/versions")).json()["items"]
+            assert [item["revision"] for item in entries] == [5, 4, 3, 2, 1, 0]
+            assert (await client.get("/external-services")).json()["published"]["revision"] == 5
+            published = await asyncio.gather(
+                publish(5, {**policy, "paused": True}),
+                publish(5, {**policy, "monthly_limit": "1"}),
+            )
+            assert sorted(item.status_code for item in published) == [200, 409]
+            assert (await publish(6, policy)).status_code == 200
+            async with database.session() as db:
+                assert (
+                    await db.scalar(
+                        select(UsageReservation.id).where(UsageReservation.agent_run_id == real_run)
+                    )
+                    is not None
+                )
+                assert await db.get(LiveSession, other_live) is not None
+    finally:
+        await database.dispose()
+        await second.dispose()

@@ -40,6 +40,8 @@ async def reserve_budget(
     amount: Decimal,
     currency: str,
     expires_at: datetime | None = None,
+    daily_cap: Decimal | None = None,
+    monthly_cap: Decimal | None = None,
 ) -> UsageReservation | None:
     """Atomically reserve day then month budget using `NOWAIT` row locks.
 
@@ -69,9 +71,13 @@ async def reserve_budget(
     if day.currency != currency or month.currency != currency:
         raise ValueError("budget currency mismatch")
 
+    day_limit = min(day.limit_amount, daily_cap) if daily_cap is not None else day.limit_amount
+    month_limit = (
+        min(month.limit_amount, monthly_cap) if monthly_cap is not None else month.limit_amount
+    )
     if (
-        day.reserved_amount + day.spent_amount + amount > day.limit_amount
-        or month.reserved_amount + month.spent_amount + amount > month.limit_amount
+        day.reserved_amount + day.spent_amount + amount > day_limit
+        or month.reserved_amount + month.spent_amount + amount > month_limit
     ):
         return None
 

@@ -19,6 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from finintel import __version__
 from finintel.ai.fake_api import build_fake_ai_task_router
+from finintel.ai.service_admin import build_service_admin_router
 from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
@@ -251,6 +252,15 @@ def create_app(
                 build_glossary_router(
                     active.database,
                     active.settings.deployment.config_dir / "ai/correction-glossary.yaml",
+                    active.require_session_service().auth_request_digest,
+                    require_session=_require_session_dependency,
+                    require_csrf=_require_csrf_dependency,
+                ),
+                prefix="/api/v1",
+            )
+            application.include_router(
+                build_service_admin_router(
+                    active.database,
                     active.require_session_service().auth_request_digest,
                     require_session=_require_session_dependency,
                     require_csrf=_require_csrf_dependency,

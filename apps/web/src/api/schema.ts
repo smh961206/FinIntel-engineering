@@ -2160,6 +2160,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/external-services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** getExternalServices */
+        get: operations["getExternalServices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/external-services/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** listExternalServiceVersions */
+        get: operations["listExternalServiceVersions"];
+        put?: never;
+        /** publishExternalServicePolicy */
+        post: operations["publishExternalServicePolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/glossary": {
         parameters: {
             query?: never;
@@ -3435,6 +3470,63 @@ export interface components {
                 end_ms: number;
                 reason: string;
             }[];
+        };
+        ExternalServicePolicy: {
+            paused: boolean;
+            disabled_provider_ids: string[];
+            /** @enum {string} */
+            scope: "authorized" | "creators" | "sessions";
+            scope_ids: string[];
+            daily_limit: string | null;
+            monthly_limit: string | null;
+        };
+        ExternalServicePolicyVersion: {
+            revision: number;
+            /** Format: date-time */
+            published_at: string | null;
+            policy: components["schemas"]["ExternalServicePolicy"];
+        };
+        ExternalServicePolicyHistory: {
+            items: components["schemas"]["ExternalServicePolicyVersion"][];
+        };
+        ExternalServicePolicyWrite: {
+            base_revision: number;
+            policy: components["schemas"]["ExternalServicePolicy"];
+        };
+        ExternalServiceRegistration: {
+            /** Format: uuid */
+            id: string;
+            provider: string;
+            capability: string;
+            model_id: string;
+            endpoint: string | null;
+            registered_active: boolean;
+            credential_managed: boolean;
+            pricing: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            created_at: string;
+        };
+        ExternalServiceUsage: {
+            /** Format: uuid */
+            reservation_id: string;
+            provider: string;
+            model_id: string;
+            task_kind: string | null;
+            creator_name: string | null;
+            state: string;
+            estimated_amount: string;
+            actual_amount: string | null;
+            currency: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ExternalServicesState: {
+            providers: components["schemas"]["ExternalServiceRegistration"][];
+            published: components["schemas"]["ExternalServicePolicyVersion"];
+            budget: components["schemas"]["Budget"];
+            recent_usage: components["schemas"]["ExternalServiceUsage"][];
         };
         GlossaryTerm: {
             term: string;
@@ -8578,6 +8670,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MergeOperation"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getExternalServices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalServicesState"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listExternalServiceVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalServicePolicyHistory"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    publishExternalServicePolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalServicePolicyWrite"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalServicePolicyVersion"];
                 };
             };
             400: components["responses"]["HTTP400"];

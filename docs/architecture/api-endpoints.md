@@ -69,6 +69,9 @@ Base `/api/v1`. `openapi.yaml` 为机器契约；DTO 为业务投影，不是表
 | GET | /conversations/{id} | getConversationsItem | research | Conversation | — | 200 |
 | GET | /prompts | listPrompts | prompts | TemplatePage | — | 200 |
 | GET | /prompts/{id} | getPromptsItem | prompts | Template | — | 200 |
+| GET | /external-services | getExternalServices | settings | ExternalServicesState | — | 200 |
+| GET | /external-services/versions | listExternalServiceVersions | settings | ExternalServicePolicyHistory | — | 200 |
+| POST | /external-services/versions | publishExternalServicePolicy | settings | ExternalServicePolicyVersion | ExternalServicePolicyWrite | 200 |
 | GET | /providers | listProviders | settings | ProviderPage | — | 200 |
 | POST | /providers | createProvider | settings | Provider | ProviderWrite | 200 |
 | GET | /providers/{id} | getProvidersItem | settings | Provider | — | 200 |
