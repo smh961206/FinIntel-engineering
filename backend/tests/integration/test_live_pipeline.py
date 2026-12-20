@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from live_fixture import create_live
 from live_fixture import synthetic as synthetic
-from sqlalchemy import func, select
+from sqlalchemy import func, literal, select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
 from finintel.db.models import (
@@ -22,6 +22,7 @@ from finintel.db.models import (
     LiveSession,
     MediaHold,
     MediaSegment,
+    MonitorCursor,
     Outbox,
     PlatformAccount,
     RecordingGap,
@@ -34,7 +35,15 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import line_query
 from finintel.live_maintenance import live_maintenance
-from finintel.live_read import build_live_router, detail_query, session_query, sessions
+from finintel.live_read import (
+    _latest_run_query,
+    _recorded_duration_query,
+    build_live_router,
+    detail_query,
+    live_search_filter,
+    session_query,
+    sessions,
+)
 from finintel.recording.dispatch import dispatch_audio
 from finintel.recording.lease import PgLeaseStore
 from finintel.recording.quality import summarize
@@ -645,6 +654,138 @@ async def _retrying_hls_projection() -> None:
             (view,) = await sessions(db, detail_query(sid))
             assert view.recording_state == "STOPPED"
             assert view.recording_stop_reason == "MANUAL"
+    finally:
+        await database.dispose()
+
+
+@pytest.mark.parametrize(("platform", "protocol"), [("bilibili", "HLS"), ("douyin", "FLV")])
+def test_live_monitor_and_media_evidence_during_drain(platform: str, protocol: str) -> None:
+    asyncio.run(_drain_projection(platform, protocol))
+
+
+async def _drain_projection(platform: str, protocol: str) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, sid = await create_live(database)
+        async with database.session() as db:
+            live = await db.get(LiveSession, sid)
+            assert live is not None
+            account = await db.get(PlatformAccount, live.account_id)
+            assert account is not None
+            if platform == "douyin":
+                account.platform, account.room_id, account.web_rid = "douyin", None, "123"
+                account.platform_user_id = "456"
+                live.external_session_key = "789"
+            now = (await db.execute(select(func.statement_timestamp()))).scalar_one()
+            binding = {"session_id": str(sid), "revision": account.room_binding_revision}
+            confirmed = {**binding, "provider_room_id": live.external_session_key}
+            cursor = MonitorCursor(
+                account_id=account.id,
+                kind="live",
+                state="LIVE",
+                last_success_at=now,
+                cursor_data=confirmed,
+            )
+            info = {
+                "continuous": True,
+                "input_protocol": protocol,
+                "start_ms": 0,
+                "last_end_ms": 30000,
+                "media_stall_at": (now - timedelta(seconds=3)).isoformat(),
+                "input_last_media_at": (now - timedelta(seconds=8)).isoformat(),
+                "reconnect_attempt": 2,
+            }
+            run = RecordingRun(
+                session_id=sid,
+                run_no=1,
+                fence=1,
+                state="RECORDING",
+                started_at=now - timedelta(seconds=40),
+                process_info=info,
+            )
+            db.add_all([cursor, run])
+            await db.flush()
+            query = session_query().where(LiveSession.id == sid)
+
+            async def matches(term: str, *, archived: bool = False) -> bool:
+                latest = _latest_run_query()
+                duration = literal(30000) if archived else _recorded_duration_query()
+                clause = live_search_filter(term, latest, duration)
+                assert clause is not None
+                search = session_query(latest, duration).where(LiveSession.id == sid, clause)
+                return bool(await sessions(db, search))
+
+            for source in (query, detail_query(sid)):
+                (view,) = await sessions(db, source)
+                assert view.platform_state == "LIVE"
+                assert view.recording_state == "RECORDING"
+                assert view.recording_input_stalled
+                assert view.recorded_ms == 30000
+            assert await matches("直播中 媒体接收停滞")
+            assert not await matches("录制中")
+            # 同一次运行新媒体恢复后，历史超时和重试次数都不能延续停滞提示。
+            recovered = (
+                "stream_first_media_after_reconnect_at"
+                if protocol == "FLV"
+                else "input_last_media_at"
+            )
+            run.process_info = {**info, recovered: now.isoformat()}
+            cursor.state, cursor.cursor_data = "UNKNOWN", {**binding, "reason": "ERROR"}
+            await db.flush()
+            (view,) = await sessions(db, detail_query(sid))
+            assert not view.recording_input_stalled
+            assert view.platform_state == "UNKNOWN"
+            assert await matches("直播状态待确认 录制中")
+            assert not await matches("直播中")
+            # 旧场或旧绑定的游标都不能接管本场展示。
+            for change in ({"session_id": str(UUID(int=0))}, {"revision": 99}):
+                cursor.cursor_data = {**binding, **change}
+                await db.flush()
+                (view,) = await sessions(db, query)
+                assert view.platform_state == "LIVE"
+            cursor.state, cursor.cursor_data = "OFFLINE", binding
+            run.process_info = {**info, "media_stall_at": "2026-02-30T00:00:00+00:00"}
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.platform_state == "OFFLINE"
+            assert not view.recording_input_stalled
+            assert await matches("等待下播确认")
+            assert not await matches("直播中")
+            run.state, run.ended_at = "STOPPED", now - timedelta(seconds=1)
+            run.process_info = {**info, "stop_reason": "OFFLINE"}
+            await db.flush()
+            (view,) = await sessions(db, detail_query(sid))
+            assert (view.platform_state, view.recording_state) == ("OFFLINE", "STOPPED")
+            assert not view.recording_input_stalled
+            assert live.platform_state == "LIVE"
+            assert live.state == "ACTIVE"
+            cursor.state, cursor.cursor_data = "LIVE", confirmed
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.platform_state == "LIVE"
+            assert view.recording_stop_reason == "OFFLINE"
+            assert not await matches("等待下播确认")
+            # 模拟已有 30 秒归档，停录前的 LIVE 不能盖过自然 EOF。
+            run.process_info = {**info, "stop_reason": "STREAM_ENDED"}
+            cursor.last_success_at = now - timedelta(seconds=3)
+            for observed in ("LIVE", "UNKNOWN"):
+                cursor.state = observed
+                await db.flush()
+                assert await matches("等待下播确认", archived=True)
+                assert not await matches("直播中", archived=True)
+                assert not await matches("直播状态待确认", archived=True)
+            cursor.state, cursor.last_success_at = "LIVE", now
+            for stamp, fresh in (
+                ((now - timedelta(seconds=2)).isoformat(), False),
+                ("invalid", False),
+                ((now - timedelta(milliseconds=250)).isoformat(), True),
+            ):
+                cursor.cursor_data = {**confirmed, "probe_started_at": stamp}
+                await db.flush()
+                (view,) = await sessions(db, query)
+                assert view.recording_live_after_stop is fresh
+                assert (await matches("直播中", archived=True)) is fresh
+                assert (await matches("等待下播确认", archived=True)) is not fresh
     finally:
         await database.dispose()
 

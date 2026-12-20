@@ -31,21 +31,22 @@ const recordingLabels: Record<string, string> = {
 };
 
 export function awaitingEndConfirmation(s: Session) {
+  if (s.session_state !== "ACTIVE" || s.ended_at) return false;
+  // 平台可能先确认离线，录制仍在接收尾片。重新确认 LIVE 时不沿用旧的 OFFLINE 停录原因。
   return (
-    s.session_state === "ACTIVE" &&
-    !s.ended_at &&
-    ["LIVE", "UNKNOWN", "OFFLINE"].includes(s.platform_state) &&
-    s.recording_state === "STOPPED" &&
-    s.recording_stop_reason === "STREAM_ENDED" &&
-    s.recorded_ms > 0
+    s.platform_state === "OFFLINE" ||
+    (s.recording_state === "STOPPED" &&
+      s.recording_stop_reason === "STREAM_ENDED" &&
+      !(s.platform_state === "LIVE" && s.recording_live_after_stop) &&
+      s.recorded_ms > 0)
   );
 }
 
 export function sessionStatus(s: Session) {
-  // 媒体流已结束，平台尚未确认下播。封存本身不能证明全场录制完整。
+  // 离线观测和媒体结束都不能单独证明本场已关场。
   if (awaitingEndConfirmation(s)) return { state: "SUSPECT_END", label: "等待下播确认" };
   if (s.session_state === "ACTIVE" && !s.ended_at && s.platform_state === "UNKNOWN") {
-    return { state: "ACTIVE", label: "直播状态待确认" };
+    return { state: "UNKNOWN", label: "直播状态待确认" };
   }
   const state =
     s.session_state === "ACTIVE" && !s.ended_at && s.platform_state === "LIVE"
@@ -54,7 +55,12 @@ export function sessionStatus(s: Session) {
   return { state, label: state === "UNKNOWN" ? null : (sessionLabels[state] ?? state) };
 }
 
+export function recordingInputStalled(s: Session) {
+  return !s.ended_at && s.recording_state === "RECORDING" && s.recording_input_stalled === true;
+}
+
 export function recordingStatus(s: Session) {
+  if (recordingInputStalled(s)) return { manual: false, label: "媒体接收停滞" };
   // 累计重试次数只说明过去发生过重试。只有服务端明确返回 RETRY_WAIT 才预告续录。
   const interrupted =
     s.session_state === "ACTIVE" &&
@@ -141,7 +147,10 @@ export function matchesLiveSession(
   const recording = s.recording_state !== "UNKNOWN" ? recordingStatus(s).label : null;
   const duration = showsRecordedDuration(s) ? offset(s.recorded_ms) : null;
   const estimate =
-    s.recording_state === "RECORDING" && s.recording_estimate_ms != null
+    s.recording_state === "RECORDING" &&
+    !recordingInputStalled(s) &&
+    s.recording_validation_state !== "PENDING" &&
+    s.recording_estimate_ms != null
       ? offset(s.recording_estimate_ms)
       : null;
   const values = [

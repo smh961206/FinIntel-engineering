@@ -1193,6 +1193,8 @@ it("已停止跟踪且无待处理事项时停止轮询，封存或任务未完�
     false,
   );
   expect(livePlaybackInterval({ ...stopped, ended_at: session.detected_at })).toBe(false);
+  expect(livePlaybackInterval(stopped, true)).toBe(5000);
+  expect(livePlaybackInterval({ ...stopped, ended_at: session.detected_at }, true)).toBe(5000);
 });
 
 it.each(["STARTING", "RECORDING", "RETRY_WAIT", "RECONNECT_WAIT"])(

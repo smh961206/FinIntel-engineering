@@ -12,8 +12,10 @@ from playwright.async_api import Browser
 
 from finintel.auth.browser import identity_diagnostic
 from finintel.auth.douyin_scan import LOGIN, InvalidObservation
-from finintel.auth.douyin_session import SELF, DouyinSession
-from finintel.auth.poll_errors import PollTemporary
+from finintel.auth.douyin_session import ENTER, SELF, DouyinSession
+from finintel.auth.live_endpoints import REFERER
+from finintel.auth.platform_sessions import Unauthorized
+from finintel.auth.poll_errors import EnterUnavailable, Limited, PollTemporary, VerificationStopped
 
 
 class ReusedProfile:
@@ -82,6 +84,82 @@ def test_identity_diagnostic_uses_fixed_codes() -> None:
     )
     assert InvalidObservation("extra_page").reason == "extra_page"
     assert InvalidObservation("secret value").reason == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected", "cancel_at_close"),
+    [
+        (None, PollTemporary, False),
+        (PollTemporary("SERVER_ERROR"), PollTemporary, False),
+        (EnterUnavailable("ENTER_REJECTED"), EnterUnavailable, False),
+        (Limited("19"), Limited, False),
+        (Unauthorized(), Unauthorized, False),
+        (VerificationStopped("private"), VerificationStopped, False),
+        (OSError("private"), OSError, False),
+        (Limited("19"), Limited, True),
+        (Unauthorized(), Unauthorized, True),
+        (VerificationStopped("private"), VerificationStopped, True),
+        (EnterUnavailable("ENTER_REJECTED"), EnterUnavailable, True),
+    ],
+)
+def test_shared_live_read_preserves_poll_outcome(
+    failure: Exception | None,
+    expected: type[Exception],
+    cancel_at_close: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def exercise() -> None:
+        state = (
+            b'{"cookies":[{"name":"sessionid","value":"fixture","domain":".douyin.com"}],'
+            b'"origins":[]}'
+        )
+        session = DouyinSession(cast(Browser, object()), Path("/tmp/fixture.sock"))
+        session.account = ReusedProfile(hashlib.sha256(state).digest())  # type: ignore[assignment]
+        started, release, closing = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def visit(*args: object, **kwargs: object) -> None:
+            started.set()
+            await release.wait()
+            assert failure is not None
+            try:
+                raise failure
+            finally:
+                if cancel_at_close:
+                    closing.set()
+                    await asyncio.Event().wait()
+
+        monkeypatch.setattr(session, "_visit", visit)
+        async with asyncio.timeout(2):
+            owner = asyncio.create_task(session.read(state, REFERER + "123", ENTER))
+            await started.wait()
+            waiter = asyncio.create_task(session.read(state, REFERER + "123", ENTER))
+            await asyncio.sleep(0)
+            if failure is None:
+                owner.cancel()
+            else:
+                release.set()
+                if cancel_at_close:
+                    await closing.wait()
+                    owner.cancel()
+            original, received = await asyncio.gather(owner, waiter, return_exceptions=True)
+        assert not session.pending
+        if failure is None or cancel_at_close:
+            assert isinstance(original, asyncio.CancelledError)
+        else:
+            assert original is failure
+        if failure is None:
+            assert isinstance(received, PollTemporary)
+            assert received.reason == "NETWORK_INTERRUPTED"
+        assert type(received) is expected
+        assert received is not original
+        assert "private" not in str(received)
+        if isinstance(failure, (PollTemporary, EnterUnavailable)):
+            assert isinstance(received, (PollTemporary, EnterUnavailable))
+            assert received.reason == failure.reason
+        if isinstance(received, Limited):
+            assert received.delay == 19
+
+    asyncio.run(exercise())
 
 
 @pytest.mark.parametrize(

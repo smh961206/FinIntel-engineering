@@ -79,6 +79,23 @@ def configuration(account: Account) -> tuple[object, ...]:
     )
 
 
+def probe_started_after(cursor: MonitorCursor, cutoff: datetime) -> bool:
+    """只认断流后发起的成功观测，避免将迟到的旧 LIVE 当成续录依据。"""
+    completed = cursor.last_success_at
+    if completed is None or completed <= cutoff:
+        return False
+    if "probe_started_at" not in cursor.cursor_data:
+        return True  # 旧版游标只有完成时间。
+    value = cursor.cursor_data["probe_started_at"]
+    if not isinstance(value, str):
+        return False
+    try:
+        started = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return started.tzinfo is not None and cutoff < started <= completed
+
+
 def backoff(errors: int, *, base: float = PERIOD) -> float:
     return min(900.0, base * (1 << min(errors, 5)) * random.uniform(0.9, 1.1))
 
@@ -277,6 +294,46 @@ class LivePoll:
         if not uid and not can_enter:
             return Observation(error="BINDING")
 
+        async def read_reflow(single: str) -> Observation:
+            async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
+                data = await self.sessions.request(
+                    self.platform,
+                    lease,
+                    lambda state: self.reader.douyin_reflow(single, a.external_uid, state),
+                    guard=guard,
+                )
+            return douyin_reflow(data, a.external_uid, single)
+
+        # 仅在本次观测中共享已跟踪房间的核验结果。慢 enter 补查缺失的主播时
+        # 也可能用到同一房间，失败和超时同样不能再串行重读一轮。
+        room_lock = asyncio.Lock()
+        checked_room: Observation | None = None
+        room_blocked: Exception | None = None
+
+        async def check_tracked() -> Observation:
+            nonlocal checked_room, room_blocked
+            assert confirmed is not None
+            assert tracked
+            async with room_lock:
+                if room_blocked is not None:
+                    raise room_blocked
+                if checked_room is None:
+                    try:
+                        checked_room = await read_reflow(confirmed[1])
+                    except asyncio.CancelledError:
+                        # 已核验的 enter LIVE 优先。如果随后认定是迟到旧场，
+                        # 这轮已取消的复核不能再次串行请求或据此确认下播。
+                        checked_room = Observation(error="REFLOW_UNKNOWN")
+                        raise
+                    except (Limited, VerificationStopped, SessionBlocked, Changed) as exc:
+                        room_blocked = exc
+                        raise
+                    except (OSError, ValueError):
+                        checked_room = Observation(error="REFLOW_UNKNOWN")
+                    if checked_room.status != "UNKNOWN" and checked_room.binding != a.web_rid:
+                        checked_room = Observation(error="TARGET_MISMATCH")
+                return checked_room
+
         async def probe_enter() -> tuple[Observation | None, str]:
             assert callable(enter)
             assert a.web_rid
@@ -296,16 +353,11 @@ class LivePoll:
                     candidate = douyin_enter_room_candidate(enter_payload)
                     if not candidate:
                         raise
-                    async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
-                        data = await self.sessions.request(
-                            self.platform,
-                            lease,
-                            lambda state: self.reader.douyin_reflow(
-                                candidate, a.external_uid, state
-                            ),
-                            guard=guard,
-                        )
-                    observed = douyin_reflow(data, a.external_uid, candidate)
+                    observed = (
+                        await check_tracked()
+                        if confirmed == (a.room_binding_revision, candidate)
+                        else await read_reflow(candidate)
+                    )
                     if observed.status != "LIVE" or observed.binding != a.web_rid:
                         raise PreflightBlocked("ENTER_ANCHOR_MISSING") from None
                 if observed.status == "OFFLINE":
@@ -346,14 +398,7 @@ class LivePoll:
                 or confirmed == (a.room_binding_revision, single)
             ):
                 return result
-            async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
-                data = await self.sessions.request(
-                    self.platform,
-                    lease,
-                    lambda state: self.reader.douyin_reflow(single, a.external_uid, state),
-                    guard=guard,
-                )
-            observed = douyin_reflow(data, a.external_uid, single)
+            observed = await read_reflow(single)
             return (
                 Observation(error="OFFLINE_UNCONFIRMED")
                 if observed.status == "OFFLINE"
@@ -386,6 +431,7 @@ class LivePoll:
         ]:
             enter_task = asyncio.create_task(probe_enter())
             uid_task: asyncio.Task[tuple[Observation | None, Observation | None]] | None = None
+            room_task: asyncio.Task[Observation] | None = None
             raw_uid = resolved_uid = None
             try:
                 done, _ = await asyncio.wait({enter_task}, timeout=DOUYIN_DISCOVERY_HEDGE)
@@ -401,19 +447,42 @@ class LivePoll:
                             and resolved_uid.status == "LIVE"
                         ):
                             single = resolved_uid.provider_room_id
-                            if single and (
+                            usable = single and (
                                 confirmed == (a.room_binding_revision, single)
                                 or (resolved_uid.binding and not await self._old_room(a, single))
-                            ):
+                            )
+                            # 等待场次锁时 enter 可能已收到限流、验证或授权拒绝。
+                            if usable and not enter_task.done():
                                 return None, "UID_DISCOVERED", raw_uid, resolved_uid
+                        if (
+                            tracked
+                            and raw_uid is not None
+                            and raw_uid.status == "OFFLINE"
+                            and not enter_task.done()
+                        ):
+                            # UID 曾误报离线。并行核验已跟踪房间，仍等 enter 的 LIVE、
+                            # 换场或验证信号。任一探测先报告限频或验证时立即停止。
+                            room_task = asyncio.create_task(check_tracked())
+                            probes = {enter_task, room_task}
+                            await asyncio.wait(probes, return_when=asyncio.FIRST_COMPLETED)
+                            if room_task.done():
+                                room_task.result()
                 observed, failure = await enter_task
+                if room_task is not None and (
+                    room_task.done() or not (observed and observed.status == "LIVE")
+                ):
+                    await room_task
                 if uid_task is not None and uid_task.done():
                     raw_uid, resolved_uid = uid_task.result()
                 elif uid_task is not None and not (observed and observed.status == "LIVE"):
                     raw_uid, resolved_uid = await uid_task
                 return observed, failure, raw_uid, resolved_uid
             finally:
-                tasks = [enter_task] if uid_task is None else [enter_task, uid_task]
+                tasks: list[asyncio.Task[object]] = [enter_task]
+                if uid_task is not None:
+                    tasks.append(uid_task)
+                if room_task is not None:
+                    tasks.append(room_task)
                 for task in tasks:
                     if not task.done():
                         task.cancel()
@@ -428,6 +497,8 @@ class LivePoll:
             # 已核验房间的 LIVE 可立即交接；非 LIVE 时保留独立的数字 UID
             # → 当次房间 → reflow 自动发现链路，旧长期房间离线也可能已换绑。
             observed, failure, raw_uid, resolved_uid = await discover()
+            if checked_room is not None and checked_room.error == "TARGET_MISMATCH":
+                return checked_room
             if failure == "UID_DISCOVERED":
                 assert resolved_uid is not None
                 self.enter_probe_failures.pop(a.id, None)
@@ -477,39 +548,15 @@ class LivePoll:
             return result
         if enter_offline and result.status == "OFFLINE":
             self.enter_probe_failures.pop(a.id, None)
+            if checked_room is not None and checked_room.status == "LIVE":
+                return checked_room
             return Observation("OFFLINE")
         if result.status != "LIVE" and tracked:
-            assert confirmed is not None
-            # 数字 UID 状态曾在主播仍在直播时错误返回 OFFLINE，enter 此时也可能
-            # 未发出请求。先复核上次已确认的当次房间，再使用授权页作为备用。
-            try:
-                async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
-                    data = await self.sessions.request(
-                        self.platform,
-                        lease,
-                        lambda state: self.reader.douyin_reflow(
-                            confirmed[1], a.external_uid, state
-                        ),
-                        guard=guard,
-                    )
-            except (Limited, VerificationStopped):
-                raise
-            except (OSError, ValueError, TimeoutError):
-                pass
-            else:
-                checked = douyin_reflow(data, a.external_uid, confirmed[1])
-                if checked.error == "TARGET_MISMATCH" or (
-                    checked.binding is not None and checked.binding != a.web_rid
-                ):
-                    return Observation(error="TARGET_MISMATCH")
-                if checked.binding == a.web_rid and checked.status == "LIVE":
-                    return checked
-                if (
-                    checked.binding == a.web_rid
-                    and checked.status == "OFFLINE"
-                    and result.status == "OFFLINE"
-                ):
-                    return Observation("OFFLINE")
+            checked = await check_tracked()
+            if checked.error == "TARGET_MISMATCH" or checked.status == "LIVE":
+                return checked
+            if checked.status == "OFFLINE" and result.status == "OFFLINE":
+                return Observation("OFFLINE")
         if failure is not None:
             if result.status == "LIVE":
                 logging.getLogger(__name__).warning(
@@ -560,7 +607,7 @@ class LivePoll:
                     or cursor.cursor_data.get("session_id") != str(session_id)
                     or cursor.cursor_data.get("revision") != a.room_binding_revision
                     or cursor.cursor_data.get("reason") is not None
-                    or (cursor.last_success_at and cursor.last_success_at > observed_after)
+                    or probe_started_after(cursor, observed_after)
                 ):
                     return
                 blocked = await db.scalar(
@@ -933,6 +980,7 @@ class LivePoll:
                 **session_data,
                 "provider_room_id": result.provider_room_id,
                 "revision": revision,
+                "probe_started_at": (started or now).isoformat(),
                 "checked": now.isoformat(),
                 "last_known": last,
                 "reason": reason,

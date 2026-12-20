@@ -125,6 +125,7 @@ export function Playback({
   onLive,
   onPosition,
   recording,
+  liveConfirmed,
   retrying,
 }: {
   topics?: ApiSchemas["TimelineEntry"][];
@@ -135,6 +136,7 @@ export function Playback({
   onLive: () => void;
   onPosition: (ms: number | null, replaying: boolean) => void;
   recording: boolean;
+  liveConfirmed: boolean;
   retrying: boolean;
 }) {
   const { live, session_id, resolve } = playback;
@@ -236,7 +238,9 @@ export function Playback({
     start: live?.start_ms,
     waiting: retrying && !live,
   });
-  if (source.run !== live?.run_id || source.start !== live?.start_ms) {
+  // 详情可能先于索引停止，也可能在旧窗口已撤回、等待续录时才停止。
+  const stoppedWaiting = source.waiting && !recording && !live;
+  if (source.run !== live?.run_id || source.start !== live?.start_ms || stoppedWaiting) {
     const wait = !live && recording && seek.follow && !delayed;
     setSource({ run: live?.run_id, start: live?.start_ms, waiting: wait });
     setReloading(false);
@@ -251,18 +255,39 @@ export function Playback({
       setPlaying(false);
       setBuffering(false);
       setPendingSeek("play");
-    } else if (source.start != null && (seek.follow || seek.ms >= source.start)) {
+    } else if (
+      (source.start != null && (seek.follow || seek.ms >= source.start)) ||
+      (stoppedWaiting && seek.follow)
+    ) {
       // 回看旧直播窗口或正常关场时按最后播放位置落到归档。原本就在
       // 归档中回看的播放器不换源，避免打断播放、暂停和画中画。
-      const ms = resolve(position);
+      // 最后一片不包含右端点。保留显示终点，用片内位置加载重播，
+      // 真实尾部缺口和仍在等待续录的窗口不能按播放完成处理。
+      const reachedEnd =
+        !live &&
+        !recording &&
+        seek.follow &&
+        !delayed &&
+        last?.kind === "VIDEO" &&
+        !!last.segment_id &&
+        end > (source.start ?? 0) &&
+        !playback.media_gaps?.some((g) => g.start_ms < end && (g.end_ms ?? end) >= end) &&
+        position >= end;
+      const ms = reachedEnd ? end - 1 : resolve(position);
+      const resume = !reachedEnd && wantsPlay;
+      if (reachedEnd) {
+        setPosition(end);
+        setFinished(true);
+        setOutside(false);
+      }
       setSeek({
         ...seek,
         ms,
         follow: wait,
-        play: wantsPlay,
+        play: resume,
         revision: seek.revision + 1,
       });
-      setPendingSeek(canLoadAt(ms) ? (wantsPlay ? "play" : "pause") : null);
+      setPendingSeek(canLoadAt(ms) ? (resume ? "play" : "pause") : null);
       setError("");
       setHint("");
       setBuffering(false);
@@ -292,7 +317,7 @@ export function Playback({
     candidateProgram[0]?.segment_id !== archiveFallback &&
     archiveHlsAvailable();
   const archiveProgram = archiveActive ? candidateProgram : null;
-  const lookupPosition = archiveActive ? position : seek.ms;
+  const lookupPosition = archiveActive ? Math.min(position, end - 1) : seek.ms;
   const index = followSource
     ? items.length - 1
     : items.findIndex(
@@ -829,7 +854,7 @@ export function Playback({
                   }
                 }}
                 onTimeUpdate={(event) => {
-                  if (!active) return;
+                  if (!active || finished) return;
                   const mediaMs = Math.round(event.currentTarget.currentTime * 1000);
                   const ms = renderArchive
                     ? archiveSessionMs(archiveProgram ?? [], mediaMs)
@@ -1062,8 +1087,8 @@ export function Playback({
                         : "跟随本地可用直播片段，存在延迟"
                     }
                   >
-                    <span className="size-2 rounded-full bg-red-500" />
-                    直播中
+                    {liveConfirmed && <span className="size-2 rounded-full bg-red-500" />}
+                    {liveConfirmed ? "直播中" : "跟随本地片段"}
                     <span className="hidden text-xs text-white/70 @md:inline"> · 本地延迟</span>
                   </span>
                 ) : (

@@ -39,6 +39,7 @@ from finintel.auth.poll_errors import (
     PollTemporary,
     VerificationStopped,
 )
+from finintel.collection.live_poll import probe_started_after
 from finintel.collection.rooms import Observation
 from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
@@ -357,10 +358,11 @@ class BiliTrial:
                 and cursor.cursor_data.get("revision") == binding.revision
                 and cursor.last_success_at
                 and timedelta(0) <= now - cursor.last_success_at <= timedelta(seconds=75)
-                and (observed_after is None or cursor.last_success_at > observed_after)
-                and (not self.resume or cursor.last_success_at > self.resume.observed_after)
+                and (observed_after is None or probe_started_after(cursor, observed_after))
+                and (not self.resume or probe_started_after(cursor, self.resume.observed_after))
                 and (
-                    self.disconnected_at is None or (cursor.last_success_at > self.disconnected_at)
+                    self.disconnected_at is None
+                    or probe_started_after(cursor, self.disconnected_at)
                 )
             )
 
@@ -1456,6 +1458,17 @@ class BiliTrial:
             last_actual_media_at: float | None = None
             stall_count = 0
             reconnect_reason = "STREAM_ENDED"
+            stall_check: asyncio.Task[None] | None = None
+
+            async def check_stall(observed_after: datetime) -> None:
+                # 复用监控的同场锁、间隔和平台冷却。复核只更新监控证据，
+                # 不阻塞候选换线，也不能以查询失败替代下播或中断新媒体。
+                assert self.recheck is not None
+                try:
+                    await self.recheck(a, session_id, observed_after)
+                except Exception as exc:
+                    log.warning("失新复核未完成 reason=%s", type(exc).__name__)
+
             try:
                 while True:
                     if first:
@@ -1562,11 +1575,16 @@ class BiliTrial:
                         if isinstance(exc, MediaStalled):
                             stalled = True
                             stall_count += 1
+                            stalled_at = datetime.now(UTC)
+                            if self.recheck is not None and (
+                                stall_check is None or stall_check.done()
+                            ):
+                                stall_check = asyncio.create_task(check_stall(stalled_at))
                             await store.update(
                                 ticket,
                                 {
                                     "media_stall_count": stall_count,
-                                    "media_stall_at": datetime.now(UTC).isoformat(),
+                                    "media_stall_at": stalled_at.isoformat(),
                                     "media_prefetch_attempts": prefetch_attempts,
                                 },
                             )
@@ -1659,6 +1677,9 @@ class BiliTrial:
                             delay = min(2.0, delay * 2)
                             fast = False
             finally:
+                if stall_check is not None:
+                    stall_check.cancel()
+                    await asyncio.gather(stall_check, return_exceptions=True)
                 await cancel_prefetch()
                 await discard_source()
 

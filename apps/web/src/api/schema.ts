@@ -2703,6 +2703,10 @@ export interface components {
              * @enum {string|null}
              */
             readonly recording_validation_state?: "PENDING" | "PARTIAL" | null;
+            /** @description 同一运行已报告媒体接收超时且没有更新的收件证据。此时暂停时长估算，不能据此判定下播或缺失。 */
+            readonly recording_input_stalled?: boolean;
+            /** @description 已停录后发起的同场监控仍确认在播，且观测仍有效。缺失时不能据此前的在播状态断言仍在直播。 */
+            readonly recording_live_after_stop?: boolean;
             /** @description 当前录制链已发起的自动重连次数 */
             readonly reconnect_attempt?: number;
             /** @description 进流且租约有效时的短时显示估算，非最终时长。前端最多外推至已确认进度后 35 秒。 */

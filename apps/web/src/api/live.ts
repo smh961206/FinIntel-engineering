@@ -141,7 +141,9 @@ export function expectsLiveMedia(session: ApiSchemas["LiveSession"]) {
   );
 }
 
-export function livePlaybackInterval(session: ApiSchemas["LiveSession"]) {
+export function livePlaybackInterval(session: ApiSchemas["LiveSession"], hasWindow = false) {
+  // 停录详情可能先到。撤下旧的直播窗口后才切回低频或结束刷新。
+  if (hasWindow) return 5000;
   if (session.ended_at) return false;
   return expectsLiveMedia(session) ? 5000 : 30000;
 }

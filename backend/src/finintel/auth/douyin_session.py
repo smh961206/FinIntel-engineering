@@ -23,6 +23,7 @@ from finintel.auth.poll_errors import EnterUnavailable, Limited, PollTemporary, 
 from finintel.auth.scan_network import browser_proxy
 
 type Document = dict[str, object]
+type SharedRead = Document | Callable[[], Exception] | None
 ENTER = ENTER_ENDPOINT
 SELF = LOGIN + "aweme/v1/web/user/profile/self/"
 
@@ -98,7 +99,7 @@ class DouyinSession:
     def __init__(self, browser: Browser, path: Path | None) -> None:
         self.path = path
         self.require_lease = False
-        self.pending: dict[tuple[int, bytes, str, str | None], asyncio.Future[Document | None]] = {}
+        self.pending: dict[tuple[int, bytes, str, str | None], asyncio.Future[SharedRead]] = {}
         self.browser = browser
         self.lock = asyncio.Lock()
         self.guest = Profile()
@@ -219,6 +220,8 @@ class DouyinSession:
         if shared is not None:
             data = await asyncio.shield(shared)
             await self._check(epoch, identity=identity)
+            if callable(data):
+                raise data()
             if data is None:
                 raise OSError("同一抖音请求未完成")
             return deepcopy(data)
@@ -254,6 +257,37 @@ class DouyinSession:
             await self._check(epoch, identity=identity)
             shared.set_result(deepcopy(response))
             return response
+        # 轮询和续录可能合用浏览器请求。每位等待者重新检查授权后只接收
+        # 独立的固定分类，不传递原异常栈，也不把限流、验证或拒绝当成网络重试。
+        except (
+            asyncio.CancelledError,
+            PollTemporary,
+            EnterUnavailable,
+            InvalidObservation,
+            Limited,
+            VerificationStopped,
+            Unauthorized,
+        ) as exc:
+            # _visit / _use 在 finally 中等待关页时也可能被取消。已经取得的
+            # 限流或拒绝仍要告知等待者，原任务则继续传播自身的取消信号。
+            outcome = exc.__context__ if isinstance(exc, asyncio.CancelledError) else exc
+            if isinstance(outcome, (PollTemporary, EnterUnavailable, InvalidObservation)):
+                kind, reason = type(outcome), outcome.reason
+                shared.set_result(lambda: kind(reason))
+            elif isinstance(outcome, Limited):
+                delay = outcome.delay
+
+                def limited() -> Limited:
+                    failure = Limited()
+                    failure.delay = delay
+                    return failure
+
+                shared.set_result(limited)
+            elif isinstance(outcome, (VerificationStopped, Unauthorized)):
+                shared.set_result(type(outcome))
+            else:
+                shared.set_result(lambda: PollTemporary("NETWORK_INTERRUPTED"))
+            raise
         finally:
             self.pending.pop(key, None)
             if not shared.done():

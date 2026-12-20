@@ -7,11 +7,25 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field
-from sqlalchemy import Integer, Select, Text, and_, case, cast, func, or_, select, true, tuple_
+from sqlalchemy import (
+    ColumnElement,
+    Integer,
+    Select,
+    Text,
+    and_,
+    case,
+    cast,
+    func,
+    or_,
+    select,
+    true,
+    tuple_,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.binding import public_nickname
 from finintel.collection.live_sessions import NOT_RECORDED
+from finintel.db.base import UTCDateTime
 from finintel.db.models import (
     Creator,
     LiveSession,
@@ -190,6 +204,8 @@ class SessionView(BaseModel):
         | None
     ) = None
     recording_validation_state: Literal["PENDING", "PARTIAL"] | None = None
+    recording_input_stalled: bool = False
+    recording_live_after_stop: bool = False
     reconnect_attempt: int = Field(default=0, ge=0)
     recording_estimate_ms: int | None = Field(default=None, ge=0)
     recording_elapsed_ms: int = Field(default=0, ge=0)
@@ -209,6 +225,36 @@ class SessionPage(BaseModel):
     next_cursor: str | None
 
 
+def _observed_stamp(value: ColumnElement[str]) -> ColumnElement[datetime | None]:
+    """历史运行可能缺少时区或时间无效。只转换可解析的带时区收件证据。"""
+    valid = and_(
+        value.regexp_match(r"(Z|[+-][0-9]{2}:[0-9]{2})$"),
+        func.pg_input_is_valid(value, "timestamptz"),
+    )
+    return case((valid, cast(value, UTCDateTime)))
+
+
+def _input_stalled() -> ColumnElement[bool]:
+    # FLV 和 HLS 都由录制器按实际媒体节奏判定超时。只看当前运行的时间顺序，
+    # FLV 恢复后的首包证据可能先于下一次原件心跳到达。
+    info = RecordingRun.process_info
+    last = func.greatest(
+        RecordingRun.started_at,
+        _observed_stamp(info["input_last_media_at"].astext),
+        _observed_stamp(info["stream_first_media_after_reconnect_at"].astext),
+    )
+    return and_(
+        LiveSession.state == "ACTIVE",
+        LiveSession.ended_at.is_(None),
+        RecordingRun.state == "RECORDING",
+        RecordingRun.ended_at.is_(None),
+        info["continuous"].astext == "true",
+        info["manual_stop"].astext.is_distinct_from("true"),
+        info["stop_reason"].astext.is_distinct_from("MANUAL"),
+        _observed_stamp(info["media_stall_at"].astext).between(last, func.statement_timestamp()),
+    )
+
+
 def _latest_run_query() -> Any:
     return (
         select(
@@ -225,6 +271,7 @@ def _latest_run_query() -> Any:
             RecordingRun.process_info["continuous"].label("continuous"),
             RecordingRun.process_info["hls_tail"].label("hls_tail"),
             RecordingRun.process_info.label("run_info"),
+            _input_stalled().label("input_stalled"),
             RecordingLease.heartbeat_at,
             RecordingLease.expires_at,
             select(MediaSegment.id)
@@ -279,8 +326,55 @@ def _recording_bound_query(*, start: bool) -> Any:
     )
 
 
+def _platform_state() -> ColumnElement[str]:
+    """排空期间会话保留上次状态，展示和搜索优先使用同场监控观测。"""
+    now = func.statement_timestamp()
+    current = and_(
+        MonitorCursor.cursor_data["reason"].astext.is_(None),
+        MonitorCursor.last_success_at.between(now - timedelta(seconds=75), now),
+        or_(
+            MonitorCursor.state == "OFFLINE",
+            and_(
+                MonitorCursor.state == "LIVE",
+                MonitorCursor.cursor_data["provider_room_id"].astext.is_not_distinct_from(
+                    LiveSession.external_session_key
+                ),
+            ),
+        ),
+    )
+    return case(
+        (MonitorCursor.id.is_(None), LiveSession.platform_state),
+        (current, MonitorCursor.state),
+        else_="UNKNOWN",
+    )
+
+
+def _live_after_stop(latest: Any) -> ColumnElement[bool]:
+    started = _observed_stamp(MonitorCursor.cursor_data["probe_started_at"].astext)
+    return and_(
+        MonitorCursor.state == "LIVE",
+        MonitorCursor.last_success_at > latest.c.ended_at,
+        or_(
+            MonitorCursor.cursor_data["probe_started_at"].is_(None),
+            and_(started > latest.c.ended_at, started <= MonitorCursor.last_success_at),
+        ),
+    )
+
+
 def _live_search_clause(term: str, latest: Any, duration: Any) -> Any:
     """匹配列表实际展示及可检索的字段，保持与 Web 侧即时筛选语义一致。"""
+    platform_state = _platform_state()
+    active = and_(LiveSession.state == "ACTIVE", LiveSession.ended_at.is_(None))
+    stalled = func.coalesce(latest.c.input_stalled, False)
+    recorded = func.coalesce(duration, 0)
+    # 媒体自然结束时要等到停录之后的新观测，不能沿用此前的 LIVE。
+    awaiting_eof = and_(
+        latest.c.state.is_not_distinct_from("STOPPED"),
+        latest.c.stop_reason.is_not_distinct_from("STREAM_ENDED"),
+        latest.c.manual_stop.is_distinct_from("true"),
+        recorded > 0,
+        or_(platform_state != "LIVE", _live_after_stop(latest).is_not(True)),
+    )
     clauses: list[Any] = [
         contains(LiveSession.id, term),
         contains(LiveSession.platform_title, term),
@@ -288,7 +382,7 @@ def _live_search_clause(term: str, latest: Any, duration: Any) -> Any:
         contains(PlatformAccount.profile["nickname"].astext, term),
         contains(PlatformAccount.platform, term),
         contains(LiveSession.state, term),
-        contains(LiveSession.platform_state, term),
+        contains(platform_state, term),
         contains(LiveSession.started_at, term),
         contains(LiveSession.ended_at, term),
         contains(LiveSession.detected_at, term),
@@ -306,15 +400,15 @@ def _live_search_clause(term: str, latest: Any, duration: Any) -> Any:
         if not label_selected(term, label):
             continue
         if state == "LIVE":
-            clauses.append(
-                and_(
-                    LiveSession.state == "ACTIVE",
-                    LiveSession.platform_state == "LIVE",
-                    LiveSession.ended_at.is_(None),
-                )
-            )
+            clauses.append(and_(active, platform_state == "LIVE", ~awaiting_eof))
         else:
             clauses.append(LiveSession.state == state)
+    if label_selected(term, "直播状态待确认"):
+        clauses.append(and_(active, platform_state == "UNKNOWN", ~awaiting_eof))
+    if label_selected(term, "等待下播确认"):
+        clauses.append(and_(active, or_(platform_state == "OFFLINE", awaiting_eof)))
+    if label_selected(term, "媒体接收停滞"):
+        clauses.append(stalled)
     if label_selected(term, "进行中"):
         clauses.append(LiveSession.state == "ACTIVE")
     if label_selected(term, "手动停录"):
@@ -326,8 +420,8 @@ def _live_search_clause(term: str, latest: Any, duration: Any) -> Any:
         )
     for state, label in RECORDING_STATE_LABELS.items():
         if label_selected(term, label):
-            clauses.append(latest.c.state == state)
-    recorded = func.coalesce(duration, 0)
+            match = latest.c.state == state
+            clauses.append(and_(match, ~stalled) if state == "RECORDING" else match)
     if label_selected(term, "已录制"):
         clauses.append(recorded > 0)
     if label_selected(term, "直播标题未获取"):
@@ -380,9 +474,10 @@ def session_query(
             ).label("avatar_account_id"),
             LiveSession.content_id,
             PlatformAccount.platform,
-            LiveSession.platform_state,
+            _platform_state().label("platform_state"),
             LiveSession.state.label("session_state"),
             func.coalesce(latest.c.state, NOT_RECORDED).label("recording_state"),
+            func.coalesce(latest.c.input_stalled, False).label("recording_input_stalled"),
             case(
                 (latest.c.manual_stop == "true", "MANUAL"),
                 (latest.c.state == "PERMISSION_REVIEW", "PERMISSION_DENIED"),
@@ -420,18 +515,7 @@ def session_query(
             # 最新运行子查询而未出现在最终 SELECT 时，row 中始终为空。
             latest.c.run_id,
             latest.c.run_no,
-            select(1)
-            .select_from(MonitorCursor)
-            .where(
-                MonitorCursor.account_id == LiveSession.account_id,
-                MonitorCursor.kind == "live",
-                MonitorCursor.state == "LIVE",
-                MonitorCursor.cursor_data["session_id"].astext == cast(LiveSession.id, Text),
-                MonitorCursor.last_success_at > latest.c.ended_at,
-            )
-            .correlate(LiveSession, latest)
-            .exists()
-            .label("live_after_stop"),
+            _live_after_stop(latest).label("live_after_stop"),
             latest.c.run_info,
             select(1)
             .select_from(RecordingRun)
@@ -459,6 +543,19 @@ def session_query(
         .select_from(LiveSession)
         .outerjoin(latest, true())
         .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
+        .outerjoin(
+            MonitorCursor,
+            and_(
+                LiveSession.state == "ACTIVE",
+                LiveSession.ended_at.is_(None),
+                PlatformAccount.live_enabled,
+                MonitorCursor.account_id == LiveSession.account_id,
+                MonitorCursor.kind == "live",
+                MonitorCursor.cursor_data["session_id"].astext == cast(LiveSession.id, Text),
+                MonitorCursor.cursor_data["revision"]
+                == func.to_jsonb(PlatformAccount.room_binding_revision),
+            ),
+        )
         .join(Creator, Creator.id == LiveSession.creator_id)
         .outerjoin(
             ResourceRevision,
@@ -578,6 +675,9 @@ async def sessions(db: AsyncSession, query: Select[*tuple[Any, ...]]) -> list[Se
 
 def _session_view(row: Any) -> SessionView:
     view = SessionView.model_validate(row)
+    view.recording_live_after_stop = (
+        view.platform_state == "LIVE" and row.get("live_after_stop") is True
+    )
     info = row.get("run_info")
     if isinstance(info, dict) and info.get("media_validation_state") in ("PENDING", "PARTIAL"):
         view.recording_validation_state = info["media_validation_state"]
@@ -648,6 +748,7 @@ def apply_progress(
     )
     if (
         view.recording_state != "RECORDING"
+        or view.recording_input_stalled
         or view.session_state != "ACTIVE"
         or view.platform_state != "LIVE"
         or not heartbeat
@@ -734,7 +835,7 @@ def build_live_router(
             query = query.where(LiveSession.detected_at >= since)
         if to:
             query = query.where(LiveSession.detected_at < to)
-        if search := live_search_filter(q, latest, duration):
+        if (search := live_search_filter(q, latest, duration)) is not None:
             query = query.where(search)
         async with database.session() as db:
             if cursor:

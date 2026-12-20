@@ -25,6 +25,7 @@ import { TranscriptSearchProgress, type TranscriptPagination } from "./Transcrip
 import { useReading } from "./useReading";
 import { SelectionActions } from "./ReadingTools";
 import { Playback } from "./Playback";
+import { recordingInputStalled, sessionStatus } from "./sessionPresentation";
 import { playbackView, type PlaybackView } from "./playbackTime";
 import type { ApiSchemas } from "../../api/client";
 import { expectsLiveMedia } from "../../api/live";
@@ -735,6 +736,9 @@ export function LiveWorkbench({
                 onLive={resetReview}
                 onPosition={trackPosition}
                 recording={expectsLiveMedia(session)}
+                liveConfirmed={
+                  sessionStatus(session).state === "LIVE" && !recordingInputStalled(session)
+                }
                 retrying={
                   session.recorded_ms > 0 &&
                   ["RETRY_WAIT", "RECONNECT_WAIT"].includes(session.recording_state)

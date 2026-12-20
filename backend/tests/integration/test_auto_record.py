@@ -1311,6 +1311,24 @@ async def verify(
                             original_live: Callable[..., Awaitable[bool]] = original_live,
                             eof_waiting: asyncio.Event = eof_waiting,
                         ) -> bool:
+                            if (
+                                fault == "clean_eof"
+                                and observed_after is not None
+                                and not eof_waiting.is_set()
+                                and relay.await_count == 1
+                            ):
+                                # 断流前发出的慢探测在 EOF 后才返回 LIVE。
+                                # 保存时间够新，仍须等真正发自 EOF 后的同场复核。
+                                async with database.session_factory.begin() as db:
+                                    current = await db.get(MonitorCursor, cursor.id)
+                                    assert current
+                                    current.last_success_at = datetime.now(UTC)
+                                    before = observed_after - timedelta(seconds=1)
+                                    current.cursor_data = {
+                                        **current.cursor_data,
+                                        "probe_started_at": before.isoformat(),
+                                        "checked": current.last_success_at.isoformat(),
+                                    }
                             live = await original_live(
                                 trial, binding, observed_after=observed_after
                             )
@@ -1328,6 +1346,7 @@ async def verify(
                                 current.last_success_at = datetime.now(UTC)
                                 current.cursor_data = {
                                     **current.cursor_data,
+                                    "probe_started_at": current.last_success_at.isoformat(),
                                     "checked": current.last_success_at.isoformat(),
                                 }
 
@@ -1337,8 +1356,26 @@ async def verify(
                                 await confirm_next_sample()
 
                             recorder.recheck = AsyncMock(side_effect=recheck_capture)
+                        stall_checked = asyncio.Event()
+                        stall_cancelled = asyncio.Event()
+                        if fault == "media_stall":
+
+                            async def check_slow_monitor(
+                                *args: object,
+                                started: asyncio.Event = stall_checked,
+                                cancelled: asyncio.Event = stall_cancelled,
+                            ) -> None:
+                                started.set()
+                                try:
+                                    await asyncio.Event().wait()
+                                finally:
+                                    cancelled.set()
+
+                            recorder.recheck = AsyncMock(side_effect=check_slow_monitor)
                         with patch.object(BiliTrial, "_live", observe_eof_wait):
-                            await recorder(account, lease, session_id)
+                            # 慢轮询不能堵住备用连接及后续媒体。捕获退出时必须回收复核。
+                            async with asyncio.timeout(30):
+                                await recorder(account, lease, session_id)
                         async with database.session() as db:
                             history = (
                                 await db.scalars(
@@ -1353,6 +1390,16 @@ async def verify(
                             assert history[0].process_info["media_attempts"] == 2
                             assert "media_failure" not in history[0].process_info
                             if fault == "media_stall":
+                                assert stall_checked.is_set()
+                                assert stall_cancelled.is_set()
+                                # 第二条连接自然 EOF 时会独立发起新一轮复核。
+                                cast(AsyncMock, recorder.recheck).assert_any_await(
+                                    account,
+                                    session_id,
+                                    datetime.fromisoformat(
+                                        history[0].process_info["media_stall_at"]
+                                    ),
+                                )
                                 assert history[0].process_info["media_stall_count"] == 1
                                 assert history[0].process_info["media_prefetch_attempts"] == 1
                                 assert history[0].process_info["last_stream_recovery_ms"] >= 0
@@ -1374,6 +1421,7 @@ async def verify(
                             assert segment.end_ms - segment.start_ms > 18_000
                         assert relay.await_count == 2
                         if fault == "clean_eof":
+                            assert eof_waiting.is_set()
                             assert cast(AsyncMock, recorder.recheck).await_count >= 1
                         if fault == "media_stall":
                             index = await playback_index(database, session_id)

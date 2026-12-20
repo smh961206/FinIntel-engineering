@@ -5,6 +5,7 @@ import { SessionStatusBadge, SessionInfo } from "./SessionInfo";
 import { it, expect, vi } from "vitest";
 import type { ApiSchemas } from "../../api/client";
 import { RecordingNotice } from "./RecordingNotice";
+import { matchesLiveSession } from "./sessionPresentation";
 import { StateBadge } from "../creatorUi";
 import { TaskStatusBadge } from "../../components/taskStatus";
 
@@ -193,6 +194,20 @@ it.each([0, 2])("历史重试 %i 次不能证明仍会自动续录，流结束�
   expect(screen.queryByText(/等待自动重试/)).toBeNull();
 });
 
+it("自然 EOF 后有新的在播确认且仍未续录才告警", () => {
+  const session: ApiSchemas["LiveSession"] = {
+    ...sample,
+    platform_state: "LIVE",
+    recording_state: "STOPPED",
+    recording_stop_reason: "STREAM_ENDED",
+    recording_live_after_stop: true,
+    recorded_ms: 95000,
+  };
+  render(<SessionStatusBadge session={session} />);
+  expect(screen.getByText("直播中 · 已停止")).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("直播中但未录制");
+});
+
 it("流已正常封存但平台状态暂时未知时保留等待下播确认", () => {
   render(
     <SessionStatusBadge
@@ -208,6 +223,107 @@ it("流已正常封存但平台状态暂时未知时保留等待下播确认", (
   );
   expect(screen.getByText("等待下播确认 · 已停止")).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each(["bilibili", "douyin"] as const)("%s 等待下播确认，重获 LIVE 才告警", (platform) => {
+  const draining = {
+    ...sample,
+    platform,
+    platform_state: "OFFLINE" as const,
+    recording_state: "RECORDING",
+    recording_stop_reason: null,
+  };
+  const view = render(<SessionStatusBadge session={draining} />);
+  expect(screen.getByText("等待下播确认 · 录制中")).toBeVisible();
+  const stopped = {
+    ...draining,
+    recording_state: "STOPPED",
+    recording_stop_reason: "OFFLINE" as const,
+  };
+  view.rerender(<SessionStatusBadge session={stopped} />);
+  expect(screen.getByText("等待下播确认 · 已停止")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(matchesLiveSession(stopped, "等待下播确认 已停止")).toBe(true);
+  expect(matchesLiveSession(stopped, "直播中")).toBe(false);
+  view.rerender(<SessionStatusBadge session={{ ...stopped, platform_state: "LIVE" }} />);
+  expect(screen.getByText("直播中 · 已停止")).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("直播中但未录制");
+  view.rerender(<SessionStatusBadge session={{ ...stopped, session_state: "CLOSED" }} />);
+  expect(screen.getByText("已结束")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each(["bilibili", "douyin"] as const)("%s 停滞后按新样本计时", async (platform) => {
+  vi.useFakeTimers();
+  try {
+    const live = {
+      ...sample,
+      platform,
+      recording_state: "RECORDING",
+      recording_stop_reason: null,
+      recorded_ms: 300176,
+      recording_estimate_ms: 318174,
+    };
+    const detail = (session: ApiSchemas["LiveSession"]) => (
+      <>
+        <SessionStatusBadge session={session} />
+        <SessionInfo session={session} name="博主" detail />
+      </>
+    );
+    const view = render(detail(live));
+    const clock = screen.getByRole("button", { name: "00:05:18" });
+    act(() => clock.focus());
+    await act(() => vi.advanceTimersByTime(9000));
+    expect(clock).toHaveTextContent("约00:05:27");
+    const stalled = { ...live, recording_input_stalled: true, recording_estimate_ms: null };
+    view.rerender(detail(stalled));
+    expect(clock).toHaveFocus();
+    expect(clock).toHaveTextContent(/^00:05:00$/);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("已暂停估算");
+    const badge = screen.getByText("直播中 · 媒体接收停滞").parentElement;
+    expect(badge).toHaveClass("text-warning");
+    expect(badge?.querySelector('[aria-hidden="true"]')).not.toHaveClass("bg-red-500");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("暂未收到新媒体");
+    view.rerender(detail({ ...stalled, platform_state: "UNKNOWN" }));
+    expect(screen.getByText("直播状态待确认 · 媒体接收停滞")).toBeVisible();
+    await act(() => vi.advanceTimersByTime(15000));
+    expect(clock).toHaveTextContent(/^00:05:00$/);
+    view.rerender(detail({ ...live, recording_estimate_ms: 320200 }));
+    expect(screen.getByText("直播中 · 录制中")).toBeVisible();
+    expect(clock).toHaveFocus();
+    expect(clock).toHaveTextContent("约00:05:20");
+    await act(() => vi.advanceTimersByTime(1000));
+    expect(clock).toHaveTextContent("约00:05:21");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("列表和搜索同时显示媒体停滞并忽略旧估算，媒体待核验不暗示仍在收件", () => {
+  const session = {
+    ...sample,
+    platform_state: "UNKNOWN" as const,
+    recording_state: "RECORDING",
+    recording_input_stalled: true,
+    recording_estimate_ms: 62000,
+  };
+  const view = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionInfo session={session} name="博主" />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByText("直播状态待确认 · 媒体接收停滞")).toBeVisible();
+  expect(screen.getByText("00:00:50")).toBeVisible();
+  expect(matchesLiveSession(session, "直播状态待确认 媒体接收停滞 00:00:50")).toBe(true);
+  expect(matchesLiveSession(session, "录制中")).toBe(false);
+  expect(matchesLiveSession(session, "00:01:02")).toBe(false);
+  view.rerender(
+    <SessionStatusBadge session={{ ...session, recording_validation_state: "PENDING" }} />,
+  );
+  expect(screen.getByText("直播状态待确认 · 媒体接收停滞 · 媒体待核验")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("录像媒体核验待完成");
+  expect(screen.queryByText(/录制继续|直播中但未录制/)).toBeNull();
 });
 
 it("结束事件后完成可信尾片恢复的场次显示已恢复，不误报失败", () => {

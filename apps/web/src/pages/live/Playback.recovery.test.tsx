@@ -68,6 +68,29 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
+it.each(["LIVE", "UNKNOWN", "OFFLINE"] as const)(
+  "平台 %s 时不将停滞或待确认的窗口误标在播，保留同一播放器和跟随意图",
+  (platform_state) => {
+    const view = render(page(initial));
+    const original = video();
+    fireEvent.playing(original);
+    view.rerender(
+      <LiveWorkbench
+        session={{ ...session, platform_state, recording_input_stalled: platform_state === "LIVE" }}
+        playback={initial}
+        segments={[]}
+        timeline={null}
+      />,
+    );
+    expect(screen.queryByText("直播中")).toBeNull();
+    expect(screen.getByText("跟随本地片段")).toBeVisible();
+    expect(video()).toBe(original);
+    view.rerender(page(initial));
+    expect(screen.getByText("直播中")).toBeVisible();
+    expect(video()).toBe(original);
+  },
+);
+
 it("首份媒体前等待发布，首个窗口出现时自动跟随，结束后空索引不再预告续录", () => {
   const blank = { session_id: session.id, items: [] };
   const view = render(
@@ -172,6 +195,47 @@ it("直播窗口首次出现前已主动观看归档，不接管正在回看的�
   expect(video()).toBe(old);
   expect(rail()).toHaveValue("15000");
   expect(screen.getByRole("button", { name: "返回直播" })).toBeVisible();
+});
+
+it.each([false, true])("播放到右端点后转归档仍可重播，先撤回窗口 %s", (withdrawFirst) => {
+  const view = render(page(initial));
+  fireEvent.playing(video());
+  fireEvent.timeUpdate(video(), { target: { currentTime: 95.2 } });
+  const final = withdrawFirst
+    ? archive
+    : {
+        ...archive,
+        items: [
+          { kind: "VIDEO" as const, segment_id: "first", start_ms: 0, end_ms: 60000 },
+          { kind: "VIDEO" as const, segment_id: "last", start_ms: 60000, end_ms: 95152 },
+        ],
+      };
+  if (withdrawFirst) {
+    view.rerender(page(final, "RETRY_WAIT"));
+    expect(screen.getByText(/正在等待续录片段/)).toBeVisible();
+  } else view.rerender(page(initial, "STOPPED"));
+  view.rerender(page(final, "STOPPED"));
+  expect(screen.queryByText("此处没有已登记录像")).toBeNull();
+  Object.defineProperty(video(), "duration", { value: 95.152 });
+  fireEvent.loadedMetadata(video());
+  expect(video().currentTime).toBeCloseTo(95.151, 3);
+  fireEvent.timeUpdate(video());
+  expect(rail()).toHaveValue("95152");
+  expect(play).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "重新播放视频" }));
+  expect(rail()).toHaveValue("0");
+  Object.defineProperty(video(), "duration", { value: 95.152 });
+  fireEvent.loadedMetadata(video());
+  expect(play).toHaveBeenCalledOnce();
+});
+
+it("直播撤下后尾部确有断流时保留缺口，不显示已播放完成", () => {
+  const view = render(page(initial));
+  fireEvent.playing(video());
+  fireEvent.timeUpdate(video(), { target: { currentTime: 95.2 } });
+  view.rerender(page({ ...restored, live: null }, "STOPPED"));
+  expect(screen.getByText("此处断流，已停止回放")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "重新播放视频" })).toBeNull();
 });
 
 it("续录没有发生而场次正常停录时，从最后一次直播位置继续播放归档", () => {

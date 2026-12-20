@@ -144,6 +144,52 @@ def test_detail_unknown_and_video_duration_only() -> None:
     assert "media_segments.track = 'video'" in query
 
 
+def test_status_search_accepts_multiple_terms_and_uses_the_displayed_state() -> None:
+    client, db = api()
+    response = client.get("/live-sessions", params={"q": "直播状态待确认 媒体接收停滞"})
+    assert response.status_code == 200
+    query = sql(db)
+    assert "monitor_cursors" in query
+    assert "AS recording_input_stalled" in query
+    assert "media_stall_at" in query
+    assert "stream_first_media_after_reconnect_at" in query
+
+
+@pytest.mark.parametrize("stalled", [False, True])
+def test_stalled_input_freezes_estimates_without_losing_confirmed_media(stalled: bool) -> None:
+    client, db = api()
+    now = DETECTED + timedelta(seconds=45)
+    db.execute.return_value.mappings.return_value = [
+        {
+            **row(1),
+            "platform_state": "LIVE",
+            "recording_state": "RECORDING",
+            "recording_input_stalled": stalled,
+            "run_info": {"recorded_media_ms": 30000},
+            "continuous": True,
+            "run_started": DETECTED,
+            "run_ended": None,
+            "heartbeat_at": now,
+            "expires_at": now + timedelta(seconds=10),
+            "sampled": now,
+            "registered": False,
+            "registered_start_ms": None,
+            "registered_end_ms": None,
+            "origin": "0",
+            "checkpoint": "32000",
+            "hls_tail": [[32000, 38000, 1234, "a" * 64]],
+        }
+    ]
+    detail = client.get(f"/live-sessions/{UUID(int=1)}").json()
+    for data in (detail, client.get("/live-sessions").json()["items"][0]):
+        assert data["recording_input_stalled"] is stalled
+        assert data["recording_state"] == "RECORDING"
+        assert data["recorded_ms"] == 30000
+        assert data["recording_elapsed_ms"] == 32000
+        assert data["recording_estimate_ms"] == (None if stalled else 36000)
+        assert data["recording_elapsed_estimate_ms"] == (None if stalled else 38000)
+
+
 def retryable_row() -> dict[str, object]:
     now = datetime(2026, 12, 19, 13, 17, 10, tzinfo=UTC)
     identity = "a" * 64

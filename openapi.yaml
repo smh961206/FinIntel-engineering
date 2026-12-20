@@ -8089,6 +8089,14 @@ components:
           enum: [PENDING, PARTIAL, null]
           readOnly: true
           description: 媒体核验待完成或录像已独立核验但部分 TS 待复核；不表示录制已停止。正常及历史无信息时为空。
+        recording_input_stalled:
+          type: boolean
+          readOnly: true
+          description: 同一运行已报告媒体接收超时且没有更新的收件证据。此时暂停时长估算，不能据此判定下播或缺失。
+        recording_live_after_stop:
+          type: boolean
+          readOnly: true
+          description: 已停录后发起的同场监控仍确认在播，且观测仍有效。缺失时不能据此前的在播状态断言仍在直播。
         reconnect_attempt:
           type: integer
           minimum: 0

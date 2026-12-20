@@ -10,6 +10,7 @@ const session: ApiSchemas["LiveSession"] = {
   creator_id: "creator",
   content_id: "content",
   platform: "bilibili",
+  // 本地窗口仍可跟随，但监控未确认在播。
   platform_state: "UNKNOWN",
   session_state: "ACTIVE",
   recording_state: "RECORDING",
@@ -993,7 +994,7 @@ it("刷新只重建本地直播流，加载中防重复，失败可重试，回�
     ).toBeTruthy();
     fireEvent.click(refresh);
     expect(video()).not.toBe(replay);
-    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.getByText("跟随本地片段")).toBeVisible();
     expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("80000");
     expect(screen.queryByRole("button", { name: "返回直播" })).toBeNull();
   } finally {
@@ -1022,7 +1023,7 @@ it("默认跟随直播，拖动回看时保留两类缺口，录像断流处停�
     expect(rail).toHaveValue("80000");
     expectCompactPlayer();
     expect(rail).toHaveAttribute("max", "80000");
-    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.getByText("跟随本地片段")).toBeVisible();
     expect(screen.getByLabelText("录像播放器")).toHaveAttribute(
       "src",
       "/api/v1/live-sessions/session/hls/run/index.m3u8",
@@ -1033,7 +1034,7 @@ it("默认跟随直播，拖动回看时保留两类缺口，录像断流处停�
     fireEvent.change(rail, { target: { value: "42000" } });
     expect(screen.getByRole("button", { name: "返回直播" })).toBeVisible();
     fireEvent.change(rail, { target: { value: "80000" } });
-    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.getByText("跟随本地片段")).toBeVisible();
     fireEvent.change(screen.getByRole("slider", { name: "会话回放位置" }), {
       target: { value: "5000" },
     });
@@ -1066,13 +1067,13 @@ it("直播进度条拖到最右端时立即进入直播，窗口继续增长也�
     Object.defineProperty(input, "setPointerCapture", { configurable: true, value: vi.fn() });
     fireEvent.pointerDown(input, { pointerId: 1 });
     fireEvent.change(input, { target: { value: "80000" } });
-    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.getByText("跟随本地片段")).toBeVisible();
     expect(screen.queryByRole("button", { name: "返回直播" })).toBeNull();
 
     view.rerender(page(85_000));
     fireEvent.pointerUp(input, { pointerId: 1 });
 
-    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.getByText("跟随本地片段")).toBeVisible();
     expect(screen.queryByRole("button", { name: "返回直播" })).toBeNull();
     expect(rail()).toHaveValue("85000");
   } finally {
@@ -1131,7 +1132,7 @@ it("小窗进度条拖到最右端时立即进入直播并同步 Media Session �
 
     act(() => seek?.({ action: "seekto", seekTime: 80, fastSeek: true }));
 
-    expect(screen.getByText("直播中")).toBeVisible();
+    expect(screen.getByText("跟随本地片段")).toBeVisible();
     expect(screen.queryByRole("button", { name: "返回直播" })).toBeNull();
     expect(rail()).toHaveValue("80000");
   } finally {

@@ -17,6 +17,7 @@ import { Avatar, PlatformBadge } from "../creatorUi";
 import { offset } from "./playbackTime";
 import { liveSourceName, liveTitle } from "./sessionTitle";
 import {
+  recordingInputStalled,
   sessionStatus,
   showsRecordingStatus,
   showsRecordedDuration,
@@ -27,7 +28,7 @@ import {
 type Session = ApiSchemas["LiveSession"];
 function sessionBadgeTone(state: string): StatusTone {
   if (state === "ACTIVE" || state === "LIVE") return "success";
-  if (["SUSPECT_END", "INTERRUPTED"].includes(state)) return "warning";
+  if (["UNKNOWN", "SUSPECT_END", "INTERRUPTED"].includes(state)) return "warning";
   return "neutral";
 }
 
@@ -217,17 +218,30 @@ function useRecordingDuration(estimate: number | null, confirmed: number) {
   return shown;
 }
 
-function RecordingClock({
+function RecordingClockValue({
   estimate,
   confirmed,
-  detail,
 }: {
   estimate: number | null;
   confirmed: number;
-  detail: boolean;
 }) {
   const shown = useRecordingDuration(estimate, confirmed);
-  const approximate = shown !== confirmed;
+  return (
+    <>
+      {shown !== confirmed && (
+        <span aria-hidden className="mr-0.5 text-secondary">
+          约
+        </span>
+      )}
+      <span>{offset(shown)}</span>
+    </>
+  );
+}
+
+function RecordingClock({ session, detail }: { session: Session; detail: boolean }) {
+  const stalled = recordingInputStalled(session);
+  const confirmed = session.recorded_ms;
+  const estimate = session.recording_estimate_ms ?? null;
   return (
     <LiveHint
       inLink={!detail}
@@ -236,16 +250,20 @@ function RecordingClock({
         <>
           <span className="block font-medium text-ink">已确认 {offset(confirmed, true)}</span>
           已录时长不含续录间隔。
-          {estimate === null ? "等待下一批录制分片确认。" : "尾片时长按秒估算，最多领先 35 秒。"}
+          {stalled
+            ? "媒体接收停滞，已暂停估算。"
+            : estimate === null
+              ? "等待下一批录制分片确认。"
+              : "尾片时长按秒估算，最多领先 35 秒。"}
         </>
       }
     >
-      {approximate && (
-        <span aria-hidden className="mr-0.5 text-secondary">
-          约
-        </span>
+      {/* 停滞时只卸载估算时钟，保留说明和键盘焦点。恢复时从新样本开始。 */}
+      {stalled ? (
+        <span>{offset(confirmed)}</span>
+      ) : (
+        <RecordingClockValue estimate={estimate} confirmed={confirmed} />
       )}
-      <span>{offset(shown)}</span>
     </LiveHint>
   );
 }
@@ -256,6 +274,7 @@ function RecordingDiagnostics({ session: s }: { session: Session }) {
   const input = s.recording_elapsed_estimate_ms;
   const raw =
     s.recording_state === "RECORDING" &&
+    !recordingInputStalled(s) &&
     s.recording_validation_state === "PENDING" &&
     input != null &&
     input > (span ?? s.recorded_ms);
@@ -347,12 +366,7 @@ export function SessionInfo({
   const pending = s.recording_validation_state === "PENDING";
   const duration =
     s.recording_state === "RECORDING" && !pending ? (
-      <RecordingClock
-        key={`${s.id}/${s.reconnect_attempt ?? 0}`}
-        estimate={s.recording_estimate_ms ?? null}
-        confirmed={s.recorded_ms}
-        detail={detail}
-      />
+      <RecordingClock key={`${s.id}/${s.reconnect_attempt ?? 0}`} session={s} detail={detail} />
     ) : pending && s.recorded_ms === 0 ? (
       "待核验"
     ) : (
