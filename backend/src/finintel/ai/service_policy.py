@@ -6,8 +6,9 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from finintel.db.models import (
     AgentRun,
@@ -84,6 +85,19 @@ class AdmissionPolicy(BaseModel):
     monthly_limit: Decimal | None = None
 
 
+def registered_provider_join() -> ColumnElement[bool]:
+    """Historical ASR runs froze the registration ID in their immutable snapshot."""
+    return or_(
+        ProviderConfig.id == AgentRun.provider_config_id,
+        and_(
+            AgentRun.provider_config_id.is_(None),
+            cast(ProviderConfig.id, Text) == AgentRun.model_snapshot["provider_config_id"].astext,
+            ProviderConfig.provider == AgentRun.model_snapshot["provider"].astext,
+            ProviderConfig.model_id == AgentRun.model_snapshot["model_id"].astext,
+        ),
+    )
+
+
 async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> AdmissionPolicy | None:
     """Resolve the actual registered adapter and task scope. Fake adapters remain independent."""
     if agent_run_id is None:
@@ -94,11 +108,13 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
                 ProviderConfig.id,
                 ProviderConfig.provider,
                 ProviderConfig.active,
+                AgentRun.model_snapshot["provider"].astext.label("snapshot_provider"),
+                AgentRun.model_snapshot["simulated"].as_boolean().label("snapshot_simulated"),
                 Content.creator_id,
                 LiveSession.id.label("session_id"),
             )
             .select_from(AgentRun)
-            .join(ProviderConfig, ProviderConfig.id == AgentRun.provider_config_id)
+            .outerjoin(ProviderConfig, registered_provider_join())
             .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
             .outerjoin(Task, Task.id == TaskAttempt.task_id)
             .outerjoin(Content, Content.id == Task.content_id)
@@ -106,13 +122,18 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
             .where(AgentRun.id == agent_run_id)
         )
     ).one_or_none()
-    if row is None or row.provider == "fake":
+    if row is None:
+        return None
+    recorded_real = row.snapshot_simulated is False or row.snapshot_provider not in (None, "fake")
+    if row.provider in (None, "fake") and not recorded_real:
         return None
     await policies_lock(db)
     version = await read_policy(db)
     policy = version.policy
     reason = None
-    if policy.paused:
+    if row.provider in (None, "fake"):
+        reason = "external_provider_unregistered"
+    elif policy.paused:
         reason = "external_services_paused"
     elif not row.active or row.id in policy.disabled_provider_ids:
         reason = "external_provider_disabled"

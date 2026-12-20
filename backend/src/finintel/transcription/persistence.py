@@ -318,7 +318,11 @@ class ASRHandler:
                 timeout_seconds=60,
             )
             model_snapshot = {"signature": signature, "simulated": simulated}
+            provider_config_id = None
             if not simulated:
+                if registration.provider_config_id is None:
+                    raise ValueError("真实 ASR 缺少供应商登记编号")
+                provider_config_id = UUID(registration.provider_config_id)
                 model_snapshot.update(
                     {
                         "provider": registration.provider_name,
@@ -328,6 +332,7 @@ class ASRHandler:
                 )
             run = AgentRun(
                 task_attempt_id=context.claim.attempt_id,
+                provider_config_id=provider_config_id,
                 agent_kind="asr",
                 model_snapshot=model_snapshot,
                 input_manifest=spec.model_dump(mode="json"),

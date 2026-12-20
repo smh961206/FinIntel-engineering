@@ -20,6 +20,7 @@ from finintel.ai.service_policy import (
     initial_version,
     policies_lock,
     read_policy,
+    registered_provider_join,
 )
 from finintel.db.models import (
     AgentRun,
@@ -163,7 +164,7 @@ async def recent_usage(db: AsyncSession) -> list[ServiceUsage]:
                 )
                 .join(BudgetPeriod, BudgetPeriod.id == UsageReservation.day_budget_id)
                 .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-                .join(ProviderConfig, ProviderConfig.id == AgentRun.provider_config_id)
+                .join(ProviderConfig, registered_provider_join())
                 .outerjoin(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
                 .outerjoin(Task, Task.id == TaskAttempt.task_id)
                 .outerjoin(Content, Content.id == Task.content_id)

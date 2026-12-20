@@ -40,7 +40,7 @@ async def scenario() -> None:
     second = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     actor, content, live = await create_live(database)
     _another, other_content, other_live = await create_live(database)
-    real_id, fake_id = uuid4(), uuid4()
+    real_id, fake_id, asr_id = uuid4(), uuid4(), uuid4()
     async with database.session_factory.begin() as db:
         db.add_all(
             [
@@ -54,16 +54,28 @@ async def scenario() -> None:
                 ProviderConfig(
                     id=fake_id, provider="fake", capability="chat", model_id="management-test-fake"
                 ),
+                ProviderConfig(
+                    id=asr_id,
+                    provider="deepseek",
+                    capability="asr",
+                    model_id="management-asr-fixture",
+                ),
             ]
         )
         await db.flush()
 
-        async def run_for(provider_id: UUID, content_id: UUID) -> UUID:
+        async def run_for(
+            provider_id: UUID | None,
+            content_id: UUID,
+            *,
+            snapshot: dict[str, object] | None = None,
+            kind: str = "live_segment.correct",
+        ) -> UUID:
             task_id, attempt_id, run_id = uuid4(), uuid4(), uuid4()
             db.add(
                 Task(
                     id=task_id,
-                    kind="live_segment.correct",
+                    kind=kind,
                     content_id=content_id,
                     state="PENDING",
                     idempotency_key=str(task_id),
@@ -87,7 +99,7 @@ async def scenario() -> None:
                     provider_config_id=provider_id,
                     task_attempt_id=attempt_id,
                     agent_kind="pipeline",
-                    model_snapshot={},
+                    model_snapshot=snapshot or {},
                     input_manifest={},
                     state="RUNNING",
                 )
@@ -98,6 +110,28 @@ async def scenario() -> None:
         real_run = await run_for(real_id, content)
         other_run = await run_for(real_id, other_content)
         fake_run = await run_for(fake_id, content)
+        legacy_asr = await run_for(
+            None,
+            content,
+            kind="live_segment.asr",
+            snapshot={
+                "provider": "deepseek",
+                "model_id": "management-asr-fixture",
+                "provider_config_id": str(asr_id),
+                "simulated": False,
+            },
+        )
+        unregistered_asr = await run_for(
+            None,
+            content,
+            kind="live_segment.asr",
+            snapshot={
+                "provider": "deepseek",
+                "model_id": "management-asr-fixture",
+                "provider_config_id": "invalid",
+                "simulated": False,
+            },
+        )
     app = FastAPI()
 
     async def allow() -> None:
@@ -146,7 +180,7 @@ async def scenario() -> None:
                     headers={"Idempotency-Key": key or str(uuid4())},
                 )
 
-            disabled = {**policy, "disabled_provider_ids": [str(real_id)]}
+            disabled = {**policy, "disabled_provider_ids": [str(real_id), str(asr_id)]}
             key = str(uuid4())
             first = await publish(0, disabled, key)
             assert first.status_code == 200
@@ -156,6 +190,12 @@ async def scenario() -> None:
             denied = await reserve(real_run)
             assert isinstance(denied, BudgetWaiting)
             assert denied.reason == "external_provider_disabled"
+            legacy_denied = await reserve(legacy_asr)
+            assert isinstance(legacy_denied, BudgetWaiting)
+            assert legacy_denied.reason == "external_provider_disabled"
+            unregistered = await reserve(unregistered_asr)
+            assert isinstance(unregistered, BudgetWaiting)
+            assert unregistered.reason == "external_provider_unregistered"
             simulated = await reserve(fake_run)
             assert isinstance(simulated, BudgetReservation)
             await budgets.release_before_send(simulated.id)
@@ -206,6 +246,14 @@ async def scenario() -> None:
             )
             assert sorted(item.status_code for item in published) == [200, 409]
             assert (await publish(6, policy)).status_code == 200
+            legacy_reservation = await reserve(legacy_asr)
+            assert isinstance(legacy_reservation, BudgetReservation)
+            usage = (await client.get("/external-services")).json()["recent_usage"]
+            assert any(
+                item["reservation_id"] == str(legacy_reservation.id)
+                and item["model_id"] == "management-asr-fixture"
+                for item in usage
+            )
             async with database.session() as db:
                 assert (
                     await db.scalar(
