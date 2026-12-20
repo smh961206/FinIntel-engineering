@@ -6294,7 +6294,11 @@ tasks:
       scope: 正式目录九项、登记状态、A股单选配置、稳定服务级附加准入，以及移除设置页第三级Tab。
       evidence: [docs/adr/ADR-159.md, backend/src/finintel/ai/service_catalog.py, backend/tests/integration/test_external_service_admin.py, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py]
       checks: 独立提交快照临时PG17四项通过，覆盖九项服务目录、实际登记关联、服务准入、历史ASR兼容及既有费用并发；Vitest专项一项、TypeScript/Vite构建、Ruff和mypy通过；沙箱Chrome 1440×900及390×844导航与弹窗验收通过。
-      remaining: 正式供应商凭据轮换、模型路由、价格变更、真实连接验收仍待实施；正式部署证据另行记录。
+      deployment: 2026-12-21 02:25–02:27 正式发布 a4ce8cb，依次独立更新 Worker/API/Web，只读挂载差异经验证；七服务健康，Collector/Scheduler/DB/auth-egress 原实例不变。无迁移。
+      production_checks: 正式 Chrome 登录检查九项服务、两项启用登记、同花顺 A 股配置、服务明细、调用策略/记录/版本历史弹窗及草稿放弃通过；已发布 V1 与费用记录前后一致，新增付费调用0。
+      protected: 各目标发布前门禁0受保护、0豁免；发布完成后发现李大霄抖音监控状态受保护，停止后续部署操作，随后仅浏览正式页面并放弃未发布草稿。
+      release_evidence: docs/development/M1-06/service-catalog-release-20261221.md
+      remaining: 正式供应商凭据轮换、模型路由、价格变更、真实连接验收仍待实施。
   M2-01:
     status: not_started
     evidence: []
