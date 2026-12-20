@@ -214,12 +214,15 @@ function RecordingClock({
   estimate,
   confirmed,
   detail,
+  rawEstimate,
 }: {
   estimate: number | null;
   confirmed: number;
   detail: boolean;
+  rawEstimate: boolean;
 }) {
-  const shown = useRecordingDuration(estimate, confirmed);
+  const smooth = useRecordingDuration(rawEstimate ? null : estimate, confirmed);
+  const shown = rawEstimate && estimate !== null ? estimate : smooth;
   const approximate = shown !== confirmed;
   return (
     <LiveHint
@@ -228,9 +231,11 @@ function RecordingClock({
       description={
         <>
           <span className="block font-medium text-ink">已确认 {offset(confirmed)}</span>
-          {estimate === null
-            ? "等待下一批录制分片确认。"
-            : "时长按秒估算，最多领先 35 秒；包含录制中断造成的缺口。"}
+          {rawEstimate
+            ? "原始媒体已采集的时间跨度，录像和回放仍待核验。"
+            : estimate === null
+              ? "等待下一批录制分片确认。"
+              : "时长按秒估算，最多领先 35 秒；包含录制中断造成的缺口。"}
         </>
       }
     >
@@ -260,7 +265,15 @@ export function SessionInfo({
     (s.recording_elapsed_ms === undefined ? (s.recording_estimate_ms ?? null) : null);
   const duration =
     recording === "RECORDING" ? (
-      <RecordingClock key={s.id} estimate={estimate ?? null} confirmed={elapsed} detail={detail} />
+      <RecordingClock
+        key={s.id}
+        estimate={estimate ?? null}
+        confirmed={elapsed}
+        detail={detail}
+        rawEstimate={
+          s.recording_validation_state === "PENDING" && estimate !== null && estimate > elapsed
+        }
+      />
     ) : (
       offset(elapsed)
     );

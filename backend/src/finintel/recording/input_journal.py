@@ -12,6 +12,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
+from .flv_continuity import FlvContinuityError
+from .flv_timeline import FlvTimeline
 from .rolling import StoragePressure, publish_manifest, sealed_digest
 
 INPUT_NAME = "capture-input.flv"
@@ -128,6 +130,7 @@ class InputJournal:
         self.complete = False
         self.changed = asyncio.Event()
         self._digest = hashlib.sha256()
+        self.timeline = FlvTimeline(repair=False) if media_format == "flv" else None
 
     def __enter__(self) -> "InputJournal":
         self._open_part(0)
@@ -201,6 +204,12 @@ class InputJournal:
                 await _disk(partial(self._append, piece, sync=sync))
                 self._digest.update(piece)
                 self.size += len(piece)
+                if self.timeline is not None:
+                    try:
+                        self.timeline.feed(piece)
+                    except FlvContinuityError:
+                        # 进度展示解析失败不能影响原始输入保存和检查点。
+                        self.timeline = None
                 if sync:
                     last_sync, synced_size = clock(), self.size
                 self.changed.set()

@@ -80,6 +80,143 @@ def test_independent_video_verification_accepts_b_frame_segment_boundaries(tmp_p
     assert videos[-1].end_ms >= 66000
 
 
+def test_duplicate_source_timestamps_preserve_raw_and_publish_full_recording(
+    tmp_path: Path,
+) -> None:
+    from finintel.recording.flv_continuity import timestamp, with_timestamp
+    from finintel.recording.flv_timeline import FlvTimeline
+    from finintel.recording.supervisor import verify_closed_videos
+
+    source = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=96x64:rate=18:duration=66",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=sample_rate=24000:duration=66",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "1",
+            "-g",
+            "36",
+            "-bf",
+            "2",
+            "-sc_threshold",
+            "0",
+            "-c:a",
+            "aac",
+            "-f",
+            "flv",
+            "pipe:1",
+        ],
+        capture_output=True,
+        check=True,
+        timeout=30,
+    ).stdout
+    # 源视频的编码负载不变，制造相隔不同 B 帧的重复解码和展示时间戳。
+    raw = bytearray(source[:13])
+    position = 13
+    count = 0
+    prior: tuple[int, int] | None = None
+    while position < len(source):
+        size = int.from_bytes(source[position + 1 : position + 4])
+        end = position + 15 + size
+        tag = source[position:end]
+        position = end
+        if tag[0] == 9 and size >= 5 and tag[12] == 1:
+            dts = timestamp(tag)
+            pts = dts + int.from_bytes(tag[13:16], signed=True)
+            count += 1
+            if count in (122, 305, 310, 1180) and prior is not None:
+                tag = with_timestamp(tag, prior[0])
+                tag = tag[:13] + (prior[1] - prior[0]).to_bytes(3, "big", signed=True) + tag[16:]
+            prior = dts, pts
+        raw.extend(tag)
+
+    clean = FlvTimeline(repair=True)
+    assert clean.feed(source) == source
+    assert clean.adjusted == 0
+
+    class LiveStore(Store):
+        async def acquire(self, creator_id: UUID, session_id: UUID, info: dict[str, Any]) -> Ticket:
+            self.info.update(info)
+            self.ticket = Ticket(creator_id, session_id, uuid4(), 1, 1, True)
+            return self.ticket
+
+    async def run() -> None:
+        store = LiveStore()
+
+        async def chunks() -> Any:
+            split = len(raw) * 3 // 4
+            # 分块切过 FLV 标签，实测前 5 个 TS 能在上游 EOF 前发布。
+            for pos in range(0, split, 8191):
+                yield bytes(raw[pos : min(pos + 8191, split)])
+            await asyncio.wait_for(store.prefix.wait(), timeout=15)
+            assert store.terminal is None
+            yield bytes(raw[split:])
+
+        async def prepare(ticket: Ticket) -> None:
+            return None
+
+        result = await RecorderSupervisor(tmp_path, store).capture(
+            Session(uuid4(), datetime.now(UTC)),
+            uuid4(),
+            TrialStream(chunks(), continuous=True),
+            start_ms=0,
+            before_start=prepare,
+        )
+        assert store.terminal == "STOPPED"
+        assert store.info["derived_timestamps"]["adjusted_tags"] == 4
+        assert store.info["input_elapsed_ms"] > 65000
+        assert not store.info.get("media_validation_state")
+        folder = tmp_path / result.run_id.hex
+        assert (folder / "capture-input.flv").read_bytes() == raw
+        videos, _ = verify_closed_videos(folder, 0)
+        assert len(videos) == 2
+        assert videos[-1].end_ms > 66000
+        assert len(result.spools) >= 10
+
+        def hashes(path: Path) -> dict[str, list[str]]:
+            result = subprocess.run(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "packet=codec_type,data_hash",
+                    "-show_data_hash",
+                    "sha256",
+                    "-of",
+                    "json",
+                    str(path),
+                ],
+                capture_output=True,
+                check=True,
+                timeout=15,
+            )
+            packets = json.loads(result.stdout)["packets"]
+            return {
+                track: [p["data_hash"] for p in packets if p["codec_type"] == track]
+                for track in ("audio", "video")
+            }
+
+        expected = hashes(folder / "capture-input.flv")
+        output = {"audio": [], "video": []}
+        for video in videos:
+            for track, values in hashes(folder / video.name).items():
+                output[track].extend(values)
+        assert output == expected
+
+    asyncio.run(run())
+
+
 class Store:
     def __init__(self) -> None:
         self.prefix = asyncio.Event()
@@ -324,7 +461,13 @@ def test_continuous_checkpoint_does_not_delay_lease_heartbeat(
             self, ticket: Ticket, info: dict[str, Any], *, terminal: str | None = None
         ) -> None:
             await super().update(ticket, info, terminal=terminal)
-            if blocked.is_set() and not release.is_set() and info == {"media_started": True}:
+            if (
+                blocked.is_set()
+                and not release.is_set()
+                and set(info) == {"media_started", "input_elapsed_ms"}
+                and info["media_started"] is True
+                and type(info["input_elapsed_ms"]) is int
+            ):
                 self.heartbeat.set()
 
     async def run() -> None:

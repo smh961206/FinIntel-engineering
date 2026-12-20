@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
+from .flv_timeline import FlvTimeline
 from .input_journal import InputEvidence, verify_input
 from .lease import Ticket, Video
 from .media_discontinuity import media_gap_evidence
@@ -57,7 +58,22 @@ def recover_input(
         staging = Path(temp)
         input_url = str(source)
         protocols = "file"
-        if evidence.parts:
+        if evidence.media_format == "flv":
+            # 与在线派生共用确定性时间戳修整。原始分卷及已有录像不可写。
+            normalized = staging / "derived-input.flv"
+            timeline = FlvTimeline(repair=True)
+            size = 0
+            with normalized.open("xb") as out:
+                for path in evidence.paths(folder):
+                    with path.open("rb") as stream:
+                        while chunk := stream.read(128 * 1024):
+                            out.write(timeline.feed(chunk))
+                            size += len(chunk)
+                            if size % (8 * 1024**2) < len(chunk):
+                                _check_replay_space(folder, staging, policy)
+            _check_replay_space(folder, staging, policy)
+            input_url = str(normalized)
+        elif evidence.parts:
             # 仅由已验证的本地分卷路径生成拼接清单，不允许网络或任意清单内容。
             paths = evidence.paths(folder)
             if any("\n" in str(p) or "\r" in str(p) for p in paths):

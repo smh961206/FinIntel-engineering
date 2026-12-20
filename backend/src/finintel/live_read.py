@@ -566,6 +566,7 @@ async def sessions(db: AsyncSession, query: Select[*tuple[Any, ...]]) -> list[Se
                 sampled=row["sampled"],
                 continuous=row["continuous"] is True,
                 tail=row["hls_tail"],
+                input_elapsed=info.get("input_elapsed_ms") if isinstance(info, dict) else None,
                 registered_start=row["registered_start_ms"],
                 registered_end=row["registered_end_ms"],
             )
@@ -584,6 +585,7 @@ def apply_progress(
     sampled: datetime,
     continuous: bool = False,
     tail: object = None,
+    input_elapsed: object = None,
     registered_start: int | None = None,
     registered_end: int | None = None,
 ) -> None:
@@ -618,6 +620,18 @@ def apply_progress(
             return
         if parts:
             end = parts[-1][1]
+        if (
+            view.recording_validation_state == "PENDING"
+            and type(input_elapsed) is int
+            and 0 <= input_elapsed <= 0xFFFFFFFF
+            and int(origin) + input_elapsed > end
+        ):
+            # 媒体核验延期时以已写入原始输入的实际时间跨度显示估算，
+            # 不推进可信播放索引、已核验时长或正式归档。
+            view.recording_elapsed_estimate_ms = confirmed_elapsed(
+                int(origin), input_elapsed, registered_start, registered_end
+            )
+            return
         if end > int(origin):
             view.recording_estimate_ms = view.recorded_ms + min(
                 35_000, end - int(origin) - confirmed

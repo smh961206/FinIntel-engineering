@@ -14,7 +14,7 @@ def timestamp(tag: bytes) -> int:
 def with_timestamp(tag: bytes, value: int) -> bytes:
     if not 0 <= value <= 0xFFFFFFFF:
         raise FlvContinuityError("FLV 时间戳溢出")
-    return tag[:4] + value.to_bytes(3, "big") + bytes([(value >> 24) & 0xFF]) + tag[8:]
+    return tag[:4] + (value & 0xFFFFFF).to_bytes(3, "big") + bytes([value >> 24]) + tag[8:]
 
 
 def _kind(tag: bytes) -> tuple[str, bool]:

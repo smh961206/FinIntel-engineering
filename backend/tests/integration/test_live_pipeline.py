@@ -659,6 +659,16 @@ async def _progress() -> None:
             (view,) = await sessions(db, query)
             assert (view.recorded_ms, view.recording_estimate_ms) == (60000, 60000)
             assert (view.recording_elapsed_ms, view.recording_elapsed_estimate_ms) == (60000, 60000)
+            run.process_info = {
+                **run.process_info,
+                "media_validation_state": "PENDING",
+                "input_elapsed_ms": 125000,
+            }
+            await db.flush()
+            (view,) = await sessions(db, query)
+            assert view.recorded_ms == 60000
+            assert view.recording_elapsed_ms == 60000
+            assert view.recording_elapsed_estimate_ms == 125000
             run.state = "STOPPING"
             await db.flush()
             (view,) = await sessions(db, query)

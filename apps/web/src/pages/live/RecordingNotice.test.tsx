@@ -518,3 +518,17 @@ it("直播心跳暂缺时冻结估算，确认值到达后立即对齐且切场�
     vi.useRealTimers();
   }
 });
+
+it("媒体核验延期时显示原始输入真实估算跨度，不受可信分片35秒上限阻塞", () => {
+  const session = {
+    ...sample,
+    recording_state: "RECORDING",
+    recording_validation_state: "PENDING" as const,
+    recorded_ms: 14082,
+    recording_elapsed_ms: 14082,
+    recording_elapsed_estimate_ms: 125000,
+  };
+  render(<SessionInfo session={session} name="博主" detail />);
+  expect(screen.getByText("00:02:05")).toBeVisible();
+  expect(screen.getByText("约")).toBeVisible();
+});

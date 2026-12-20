@@ -1,18 +1,21 @@
 """单场封存验收不能把空档、缺片或重复事件算作通过。"""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 
 from finintel.auth.platform_credentials import Platform
-from finintel.db.models import RecordingRun
+from finintel.db.models import MediaBlob, RecordingRun
 from finintel.recording.archive_check import (
     archive_platform,
     check_reconnections,
+    check_run,
     check_timeline,
     retry_launch,
 )
+from finintel.recording.lease import Video
 from finintel.recording.playback import LivePlayback, PlaybackSpan
 from finintel.runtime.models import LivePayload
 
@@ -63,6 +66,24 @@ def test_ended_event_may_report_failed_after_sealed_retry_exhaustion() -> None:
     for state in ("RECORDING", "UNKNOWN"):
         with pytest.raises(ValueError, match="下播事件"):
             check_timeline(index, [event.model_copy(update={"recording_state": state})])
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_archive_check_rejects_only_registered_prefix_of_complete_input(
+    tmp_path: Path, legacy: bool
+) -> None:
+    info = {
+        "start_ms": 0,
+        "recovered_video_end_ms": 14082,
+        "input_capture": {"size": 218078347},
+        "ts_recovery": {"video": {}},
+    }
+    if not legacy:
+        info["input_elapsed_ms"] = 625160
+    run = RecordingRun(id=uuid4(), state="INTERRUPTED", process_info=info)
+    rows = [(Video("video-999999.mkv", "a" * 64, 100, 0, 14082), MediaBlob())]
+    with pytest.raises(ValueError, match="原始输入"):
+        check_run(tmp_path, run, rows)
 
 
 def retry_runs() -> tuple[RecordingRun, RecordingRun, RecordingRun]:

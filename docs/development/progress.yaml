@@ -4458,6 +4458,26 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    media_timestamp_135_recheck:
+      status: in_progress
+      scope: ADR-135 双平台共用FLV派生有界修整重复AVC PTS/DTS、原始输入独立采集跨度展示与全场归档覆盖验收。
+      evidence: [docs/adr/ADR-135.md, docs/development/M1-02/timestamp-135-recheck.md, docs/development/M1-02/douyin-long-live-20261220-1315.md, docs/development/M1-02/bili-long-live-20261220-1334.md]
+      checks: 后端非集成894及独立Unix1项、临时PG17管线159项、最终归档单测31项、WebUI287项通过。实际FFmpeg候选故障样本11TS/2MKV/66110ms及逐包哈希及回放解码通过；B站真实412200788字节分卷修整前后摘要完全一致，修整0。
+      deployment: timeline135；标准离线构建apt缓存未命中，改在已验证ADR-133候选镜像上仅追加隔离源码快照；Collector fb5f18f66b97、回放API 724b88a07ae4、Web入口更新；三个实际保护门禁均为空，未使用豁免，七服务健康，无迁移。
+      next: 发布后重新进行抖音/B站长场真实实播及现场断流恢复，首尾实际覆盖和五路72小时保留。抖音13:15失败场已于13:39:47至48本地删除原件，无法恢复原件或重验。M1-05前置保持M1-02整体passed。
+    bili_long_live_20261220_1334:
+      status: in_progress
+      scope: ADR-133发布后B站长场真实自动发现、持续采集、自然结束及回放。
+      evidence: [docs/development/M1-02/bili-long-live-20261220-1334.md]
+      passed: 13:34:00.707本地启用B站监控，13:34:05.040发现，19ms后创建运行；124个实播采样全LIVE/ACTIVE/RECORDING且原始输入增长，105个观测中位6.052秒、最长6.877秒。13:44:42检测OFFLINE、13:44:46自然STOPPED、13:46:43关场。两原始分卷412200788字节逻辑摘要一致，视频16045包、音频30084包与11MKV逐包哈希顺序完全一致，无达到250ms的双轨共同缺口；实际archive_check 641800ms通过，WebUI直播及起中尾回放均正常。新版发布后历史WebUI回放再验。
+      limits: 实际开播前监控关闭，收到开播消息后用户切换，不能证明完整首段；实播未触发中途断流恢复。正式关场保护门禁全零，实播期间无任何服务更新。
+    douyin_long_live_20261220_1315:
+      status: in_progress
+      scope: ADR-133发布后真实抖音长场自动发现、持续采集、自然下播、实际媒体保留、独立归档和WebUI直播回放验收。
+      evidence: [docs/development/M1-02/douyin-long-live-20261220-1315.md]
+      real_capture: 13:15:01.502发现、49ms后创建运行；录制时123个采样始终LIVE/ACTIVE/RECORDING、错误0，101次成功监控观测间隔中位6.065秒、最长6.892秒。13:25:43.695检测OFFLINE，用户确认实际下播，13:27:49关场。原始FLV 218078347字节摘要正确；11个原始MKV合计625160ms，与FLV视频11246包和音频14638包逐包哈希及顺序完全相同；物理录像双轨共同缺口扫描为空。
+      failed: 实际源视频60处重复PTS、37次非严格递增DTS，TS前缀14.082秒后SpoolTimelineError导致WebUI直播和已录时长卡住；正常下播后运行INTERRUPTED且只登记14082ms，余611078ms的原始物理录像未登记。archive_check退出0但仅覆盖登记的14秒，真实WebUI只可播前段，完整正式回放未通过。物理11片解码命令退出0但均有诊断，需修复时间轴。
+      next: 双平台可信派生与完整归档覆盖修复见ADR-135；本场在B站复测期间13:39:47至48经本地删除录像记录与媒体文件，无法恢复剩余原件。随后再实播；本场未触发真实中途断流恢复，首尾平台精确时刻未知。未修改该运行或部署，实际保护门禁无其他对象，正式关场后全零。
     continuous_media_133_recheck:
       status: in_progress
       scope: ADR-133，抖音慢enter独立数字UID/reflow发现、双平台FLV/HLS实际媒体失新与旧出口主动释放、同场恢复及逐包双轨缺口审计和WebUI标记。

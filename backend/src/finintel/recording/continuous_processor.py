@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .flv_timeline import FlvTimeline
 from .input_journal import InputEvidence, InputJournal
 from .lease import LeaseConflict, Ticket
 from .online_replay import OnlineReplay
@@ -29,6 +30,7 @@ class Processor:
     feeder: asyncio.Task[bool]
     diagnostics: asyncio.Task[None]
     stderr: bytearray
+    timeline: FlvTimeline | None
 
     @classmethod
     async def start(cls, folder: Path, fds: tuple[int, int], journal: InputJournal) -> "Processor":
@@ -58,12 +60,15 @@ class Processor:
             stderr=asyncio.subprocess.PIPE,
         )
         stderr = bytearray()
+        timeline = FlvTimeline(repair=True) if journal.media_format == "flv" else None
 
         async def feed() -> bool:
             assert process.stdin is not None
             delivered = False
             try:
                 async for piece in journal.chunks():
+                    if timeline is not None:
+                        piece = timeline.feed(piece)
                     process.stdin.write(piece)
                     await process.stdin.drain()
                 delivered = True
@@ -81,7 +86,9 @@ class Processor:
                 if len(stderr) > 8192:
                     del stderr[:-8192]
 
-        return cls(process, asyncio.create_task(feed()), asyncio.create_task(drain()), stderr)
+        return cls(
+            process, asyncio.create_task(feed()), asyncio.create_task(drain()), stderr, timeline
+        )
 
     async def close(self) -> None:
         if self.process.returncode is None:
@@ -176,7 +183,14 @@ async def record_continuous(
                         str(ticket.run_id), str(ticket.session_id), ticket.fence
                     )
                     await store.update(
-                        ticket, {"input_capture": evidence.metadata(), "media_started": True}
+                        ticket,
+                        {
+                            "input_capture": evidence.metadata(),
+                            "media_started": True,
+                            "input_elapsed_ms": journal.timeline.elapsed_ms
+                            if journal.timeline is not None
+                            else None,
+                        },
                     )
                     deadline = clock() + max(30, min(300, journal.size / 2_000_000))
                 if check is not None and check.done():
@@ -234,6 +248,16 @@ async def record_continuous(
                                 await asyncio.to_thread(replay.sync, final=True)
                             except (OSError, ValueError, ArithmeticError):
                                 return evidence, True
+                        if processor.timeline is not None:
+                            await store.update(
+                                ticket,
+                                {
+                                    "derived_timestamps": {
+                                        "version": 1,
+                                        "adjusted_tags": processor.timeline.adjusted,
+                                    }
+                                },
+                            )
                         return evidence, False
                     if code is not None:
                         await asyncio.gather(processor.diagnostics, return_exceptions=True)
@@ -309,6 +333,9 @@ async def record_continuous(
                         ticket,
                         {
                             "media_started": journal.size > 13,
+                            "input_elapsed_ms": journal.timeline.elapsed_ms
+                            if journal.timeline is not None
+                            else None,
                             **({"input_checkpoint": saved} if saved else {}),
                         },
                     )
