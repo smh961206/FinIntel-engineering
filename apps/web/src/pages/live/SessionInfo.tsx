@@ -1,7 +1,14 @@
 import { RecordingNotice } from "./RecordingNotice";
 import { LiveHint } from "./LiveHint";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Clock3, Timer } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "../../components/ui/dialog";
+import { Activity, ChevronRight, Clock3, Timer } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { ApiSchemas } from "../../api/client";
 import { StatusBadge, type StatusTone } from "../../components/ui/badge";
@@ -243,7 +250,8 @@ function RecordingClock({
   );
 }
 
-function RecordingSpan({ session: s }: { session: Session }) {
+function RecordingDiagnostics({ session: s }: { session: Session }) {
+  const q = s.recording_quality;
   const span = s.recording_elapsed_ms;
   const input = s.recording_elapsed_estimate_ms;
   const raw =
@@ -252,22 +260,41 @@ function RecordingSpan({ session: s }: { session: Session }) {
     input != null &&
     input > (span ?? s.recorded_ms);
   const shown = raw ? input : span;
-  if (shown === undefined || shown <= s.recorded_ms) return null;
+  const hasSpan = showsRecordedDuration(s) && shown !== undefined && shown > s.recorded_ms;
+  if (!hasSpan && !q) return null;
   const label = s.recording_state === "RECORDING" ? "已确认时间轴跨度" : "时间轴跨度";
   return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap">
-      <span className="text-muted">{raw ? "采集跨度" : label}</span>
-      <LiveHint
-        className="underline decoration-muted/60 decoration-dotted underline-offset-4 hover:text-accent"
-        description={
-          raw
-            ? "原始输入已采集的时间跨度，可能包含续录间隔，尚待核验。"
-            : `已确认的时间轴跨度包括续录间隔。已录时长 ${offset(s.recorded_ms, true)} 不含这些间隔，无法据此判断实际漏录时长。`
-        }
-      >
-        {raw ? "约" + offset(shown) : offset(shown, true)}
-      </LiveHint>
-    </span>
+    <>
+      {q && q.verified_gap_count > 0 && (
+        <span className="text-warning">录像有 {q.verified_gap_count} 处缺失</span>
+      )}
+      <Dialog>
+        <DialogTrigger className="inline-flex items-center gap-1 rounded py-1 hover:text-accent">
+          <Activity aria-hidden className="size-3.5" />
+          录制诊断
+        </DialogTrigger>
+        <DialogContent className="max-h-[80dvh] overflow-y-auto text-sm tabular-nums">
+          <DialogTitle>录制诊断</DialogTitle>
+          <DialogDescription>
+            {liveTitle(s)} · #{s.id.slice(0, 8)}
+          </DialogDescription>
+          {hasSpan && (
+            <div className="mt-4 space-y-1">
+              <p className="flex flex-wrap justify-between gap-x-2">
+                <span>{raw ? "采集跨度" : label}</span>
+                <span>{raw ? "约" + offset(shown) : offset(shown, true)}</span>
+              </p>
+              <p className="text-xs text-secondary">
+                {raw
+                  ? "原始输入已采集的时间跨度，可能包含续录间隔，尚待核验。"
+                  : `已确认的时间轴跨度包括续录间隔。已录时长 ${offset(s.recorded_ms, true)} 不含这些间隔，无法据此判断实际漏录时长。`}
+              </p>
+            </div>
+          )}
+          {q && <RecordingQuality quality={q} />}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -275,10 +302,10 @@ function RecordingQuality({ quality: q }: { quality: ApiSchemas["RecordingQualit
   const seconds = (ms: number | null) =>
     ms === null ? "暂无记录" : `${(ms / 1000).toFixed(3)} 秒`;
   return (
-    <details className="min-w-0 basis-full">
-      <summary className="w-fit cursor-pointer font-medium text-ink">
-        录制质量 · {q.runs} 次运行{q.last_protocol && ` · 最近使用 ${q.last_protocol}`}
-      </summary>
+    <div className="mt-4 text-secondary">
+      <p className="font-medium text-ink">
+        {q.runs} 次运行{q.last_protocol && ` · 最近使用 ${q.last_protocol}`}
+      </p>
       <dl className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-x-4 gap-y-1 rounded-md border p-2">
         {[
           ["发现至首份媒体", seconds(q.first_media_ms)],
@@ -299,11 +326,11 @@ function RecordingQuality({ quality: q }: { quality: ApiSchemas["RecordingQualit
           </div>
         ))}
       </dl>
-      <p className="mt-1">
+      <p className="mt-2 text-xs">
         接收间隔不能用于推算漏录时长。
         {q.incomplete && "部分媒体或续录边界缺少核验证据，整场缺失时长未知。"}
       </p>
-    </details>
+    </div>
   );
 }
 
@@ -350,9 +377,8 @@ export function SessionInfo({
             {duration}
           </span>
         )}
-        {showDuration && <RecordingSpan session={s} />}
         {ai}
-        {s.recording_quality && <RecordingQuality quality={s.recording_quality} />}
+        <RecordingDiagnostics key={s.id} session={s} />
       </div>
     );
   }

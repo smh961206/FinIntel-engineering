@@ -372,9 +372,12 @@ it("重连后已录时长只估算媒体尾片，时间轴的累计间隔单列"
   const view = render(<SessionInfo session={session} name="博主" detail />);
   expect(screen.getByRole("button", { name: "00:05:18" })).toHaveTextContent("约00:05:18");
   expect(screen.getByText("已确认 00:05:00.135")).toBeInTheDocument();
+  expect(screen.queryByText("已确认时间轴跨度")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
   expect(screen.getByText("已确认时间轴跨度")).toBeVisible();
   expect(screen.getByText("00:06:03.640")).toBeVisible();
   expect(screen.queryByText("00:06:21")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "关闭" }));
   // 轮询跨过断流重连，下一运行没有媒体估值时不得沿用上一运行的估值。
   view.rerender(
     <SessionInfo
@@ -386,8 +389,7 @@ it("重连后已录时长只估算媒体尾片，时间轴的累计间隔单列"
   expect(screen.getByRole("button", { name: "00:05:00" })).toHaveTextContent(/^00:05:00$/);
 });
 
-it.each(["bilibili", "douyin"] as const)("%s 封存后详情和列表均排除续录间隔", async (platform) => {
-  const user = userEvent.setup();
+it.each(["bilibili", "douyin"] as const)("%s 封存后详情和列表均排除续录间隔", (platform) => {
   const session = {
     ...sample,
     session_state: "CLOSED",
@@ -398,9 +400,11 @@ it.each(["bilibili", "douyin"] as const)("%s 封存后详情和列表均排除�
   };
   const view = render(<SessionInfo session={session} name="博主" detail />);
   expect(screen.getByTitle("00:11:21.953")).toHaveTextContent("00:11:21");
+  expect(screen.queryByText("时间轴跨度")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
   expect(screen.getByText("时间轴跨度")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "00:11:30.286" }));
-  expect(screen.getByRole("tooltip")).toHaveTextContent(
+  expect(screen.getByText("00:11:30.286")).toBeVisible();
+  expect(screen.getByRole("dialog")).toHaveTextContent(
     /已录时长 00:11:21.953 不含这些间隔，无法据此判断实际漏录时长/,
   );
   view.rerender(
@@ -584,6 +588,8 @@ it("媒体核验延期时单列原始采集跨度，首片尚未确认时不虚�
   };
   const view = render(<SessionInfo session={session} name="博主" detail />);
   expect(screen.getByText("00:00:14")).toBeVisible();
+  expect(screen.queryByText("采集跨度")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
   expect(screen.getByText("采集跨度")).toBeVisible();
   expect(screen.getByText("约00:02:05")).toBeVisible();
   view.rerender(
@@ -612,17 +618,35 @@ it("仅详情展示录制质量，跨运行接收间隔不折算成漏录", () =
   };
   const session = { ...sample, recording_quality: quality };
   const view = render(<SessionInfo session={session} name="博主" detail />);
-  fireEvent.click(screen.getByText(/录制质量/));
+  expect(screen.queryByText(/最近使用 FLV/)).toBeNull();
+  expect(screen.queryByText(/录像有/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
+  expect(screen.getByRole("dialog", { name: "录制诊断" })).toHaveTextContent(
+    "2 次运行 · 最近使用 FLV",
+  );
   expect(screen.getByText("14.164 秒")).toBeInTheDocument();
   expect(screen.getByText("1.642 秒")).toBeInTheDocument();
   expect(screen.getByText("暂无已确认缺口")).toBeInTheDocument();
   expect(screen.getByText(/整场缺失时长未知/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+  view.rerender(
+    <SessionInfo
+      session={{
+        ...session,
+        recording_quality: { ...quality, verified_gap_count: 1, verified_gap_ms: 3000 },
+      }}
+      name="博主"
+      detail
+    />,
+  );
+  expect(screen.getByText("录像有 1 处缺失")).toBeVisible();
+  expect(screen.queryByText("FLV 候选 DNS 失败")).toBeNull();
   view.rerender(
     <QueryClientProvider client={new QueryClient()}>
       <SessionInfo session={session} name="博主" />
     </QueryClientProvider>,
   );
-  expect(screen.queryByText(/录制质量/)).toBeNull();
+  expect(screen.queryByText(/录制诊断/)).toBeNull();
 });
 
 it("平台状态未知且录像中断时明确待确认，避免误认主播仍在播", () => {

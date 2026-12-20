@@ -4475,6 +4475,11 @@ tasks:
         - 按 ADR-062，AT-029 新增不自动回溯已验证。完整手动回溯留在 M2-01。
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
+    recording_diagnostics_ui:
+      status: mock_only
+      evidence: [apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
+      summary: 详情将跨度和录制质量移入录制诊断弹窗，已核验缺失保留页头提示。保留断流恢复与跳过缺口操作。
+      checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=1 通过 174 项，pnpm typecheck、改动文件 ESLint 和 Prettier 检查均退出 0。未部署，jsdom 无真实媒体播放，待浏览器复验。
     platform_domains_145:
       status: mock_only
       evidence: [docs/adr/ADR-145.md, backend/tests/test_platform_domains.py, apps/web/src/pages/creatorConfig.test.ts]
