@@ -6299,6 +6299,10 @@ tasks:
       protected: 各目标发布前门禁0受保护、0豁免；发布完成后发现李大霄抖音监控状态受保护，停止后续部署操作，随后仅浏览正式页面并放弃未发布草稿。
       release_evidence: docs/development/M1-06/service-catalog-release-20261221.md
       remaining: 正式供应商凭据轮换、模型路由、价格变更、真实连接验收仍待实施。
+    ongoing_service_onboarding:
+      scope: 2026-12-21 用户确认后续开发相应业务模块时同步接入管理中心；随已批准正式服务扩展目录及类别，验收记录对应模块的登记、路由、准入及适用计费证据。
+      evidence: [AGENTS.md, docs/adr/ADR-159.md, docs/development/backlog.yaml]
+      remaining: 后续服务接入与真实验收分别随具体业务任务实施；本次为工程规则及规划更新。
   M2-01:
     status: not_started
     evidence: []
