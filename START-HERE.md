@@ -10,6 +10,7 @@ ADR-029、ADR-030 和 `docs/architecture/live-room-binding-v2.md`。直播间优
 抖音先保存 `sec_uid` 和数字 UID，按数字 UID 查询开播状态，未开播允许 `web_rid` 为空。
 开播后用当次 `provider_room_id` 经 reflow 核验身份并解析长期 `web_rid`。
 仅符合 ADR-030 的完整成功响应缺少目标时判为 OFFLINE，异常保持 UNKNOWN，不清空已有绑定。
+M1-02 正式验收通过后，按 ADR-134 优先实施 M1-05 直播录制存储优化，并由 M2-04 复用其清理能力；M1-03/M1-04 按原依赖推进。
 文档状态不代表代码已经实现。
 
 可直接复制给 Codex：

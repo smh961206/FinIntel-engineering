@@ -144,6 +144,10 @@ tasks:
   - SEC-01
   - SEC-02
   - SEC-09
+  - DB-12
+  acceptance_checks:
+    DB-12:
+      - ADR-034 范围：Compose 配置、异常及日志脱敏；媒体路径安全由 SEC-03/M2-04 验证。
   approval: offline
   status: passed
 - id: M0-04
@@ -417,6 +421,28 @@ tasks:
   approval: offline
   offline_depends_on: [M0-05]
   status: in_progress
+- id: M1-05
+  title: 直播录制存储优化
+  depends_on:
+  - M1-02
+  decision: docs/adr/ADR-134.md
+  deliverable: 保留录中原始输入、MKV和TS；关场完整性核验及依赖释放后优先回收TS，满足原始输入恢复保障后释放冗余原始分卷；正式录像默认7天，清理审计、幂等补偿及可恢复性验收
+  acceptance:
+  - CAP-10
+  - DB-08
+  - AT-014
+  acceptance_checks:
+    CAP-10:
+      - 双平台正常及异常关场、跨运行和分卷场景下核对原始输入与完整MKV的音视频包、真实时间轴、缺口、摘要及全量解码；清理后验收起中尾回放与可重建性，记录逐类型文件数和实际释放字节。
+      - 活动直播/录制、封存预约、恢复待核验、损坏或不完整归档、未核对的原始输入一律保持保护；清理后不得降低原始证据完整性或掩盖既有缺口。
+    DB-08:
+      - 核对引用、读取/导出保护、共享媒体、用户锁定及并发清理；中断后补偿重试，保留清单、摘要、审计及引用映射。已清理的临时媒体不得被恢复扫描误报为损坏。
+    AT-014:
+      - 转写/预算等待、重试及其它依赖未持久确认完成时保留所需媒体；可独立离线模拟任务状态，真实链路未证明依赖释放前禁用对应自动回收。
+  acceptance_scope: 仅直播录制冗余物理媒体回收专项；M2-04仍执行CAP-10、DB-08、AT-014完整产品验收，M5-03压力门槛保留。
+  approval: offline
+  offline_depends_on: [M1-02]
+  status: not_started
 - id: M2-01
   title: 增量作品及链接采集
   depends_on:
@@ -503,9 +529,9 @@ tasks:
 - id: M2-04
   title: 媒体生命周期与导出基础
   depends_on:
-  - M1-02
+  - M1-05
   - M2-02
-  deliverable: 有效关键帧永久保留、源段依赖保护、Blob/Artifact/Hold、7天、清理补偿、Spool容量/高水位、磁盘写满及背压保护、受控访问
+  deliverable: 复用M1-05直播冗余媒体清理能力；有效关键帧永久保留、跨内容源段依赖/共享Blob/Artifact/Hold、7天与手动清理、清理补偿、Spool容量/高水位、磁盘写满及背压保护、受控访问。完整产品验收保留
   acceptance:
   - AVAT-05
   - AT-013
@@ -515,9 +541,13 @@ tasks:
   - CAP-10
   - DB-08
   - SEC-03
+  - DB-12
   - UI-013
   - UI-014
   - UI-021
+  acceptance_checks:
+    DB-12:
+      - ADR-034 范围：通过 SEC-03 验证媒体路径逃逸、符号链接、越权 Range 及读取保护与清理竞态。
   approval: offline
   status: not_started
 - id: M2-05

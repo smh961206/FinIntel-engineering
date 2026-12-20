@@ -89,8 +89,8 @@ POC-03 未提交并行文件全程留在原工作树，未执行 stash、reset �
 
 最终安全门禁：`proposed_exceptions=0`、`approved_exceptions_used=0`、
 `vex_statements_applied=0`。完整编号和哈希见
-[安全门禁结果](../../supply-chain/reports/security-gate-result.json) 与
-[扫描清单](../../supply-chain/reports/image-scans/current/scan-manifest.json)。
+[安全门禁结果](../supply-chain/reports/security-gate-result.json) 与
+[扫描清单](../supply-chain/reports/image-scans/current/scan-manifest.json)。
 
 ## 6. 验收映射
 

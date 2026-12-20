@@ -52,7 +52,11 @@ backlog_status={t['id']:t['status'] for t in ts}
 for task_id,state in progress.items():
     assert state['status'] in statuses,task_id
     assert state['status']==backlog_status[task_id],task_id
+    if state['status']=='passed':
+        assert all(backlog_status[dep]=='passed' for dep in graph[task_id]),task_id
     assert isinstance(state['evidence'],list),task_id
+    for requirement in state.get('requirement_documents',[]):
+        assert (ROOT/requirement).is_file(),(task_id,requirement)
     if state['status']=='not_started':
         assert not state['evidence'],task_id
     else:
@@ -73,12 +77,26 @@ for task in ts:
 print('Backlog and progress dependency checks passed')
 refs={a for t in ts for a in t['acceptance']}
 required=set()
-for prefix,n,digits in [('AT',63,3),('UI',35,3),('NFR',7,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',16,2),('SEC',10,2),('DEP',7,2)]:
+for prefix,n,digits in [('AT',63,3),('UI',36,3),('NFR',7,2),('AVAT',6,2),('CAP',12,2),('DB',12,2),('AI',14,2),('FLOW',16,2),('SEC',10,2),('DEP',7,2)]:
     required|={f'{prefix}-{i:0{digits}d}' for i in range(1,n+1)}
-required|={'QUEUE-01','EMBED-01'}
+required|={'QUEUE-01','EMBED-01'}|{f'MOBAT-{i:02d}' for i in range(10)}
 assert required<=refs,required-refs
-for path,prefixes in [('docs/development/traceability.md',{'AT','UI','NFR'}),('docs/development/poc-matrix.md',{'CAP','DB','AI','FLOW','SEC','DEP','QUEUE','EMBED'})]:
-    found=set(re.findall(r'^\| ([A-Z]+-\d+) \|',read(path),re.M)); assert found=={x for x in required if x.split('-')[0] in prefixes}
+for path,prefixes in [('docs/development/traceability.md',{'AT','UI','NFR','AVAT'}),('docs/development/poc-matrix.md',{'CAP','DB','AI','FLOW','SEC','DEP','QUEUE','EMBED'})]:
+    expected_ids={x for x in required if x.split('-')[0] in prefixes}
+    rows=re.findall(r'^\| (?:\[([A-Z]+-\d+)\]\([^)]+\)|([A-Z]+-\d+)) \|[^|]*\|([^|]+)\|',read(path),re.M)
+    rows=[(linked_id or plain_id,task_column) for linked_id,plain_id,task_column in rows]
+    found={acceptance_id for acceptance_id,_ in rows}
+    assert found==expected_ids and len(rows)==len(found),(path,found^expected_ids)
+    for acceptance_id,task_column in rows:
+        mapped=set(re.findall(r'\b(?:M\d+-F?\d+|POC-\d+|MOB-(?:P\d+|M\d+))\b',task_column))
+        expected={task['id'] for task in ts if acceptance_id in task['acceptance']}
+        assert mapped==expected,(path,acceptance_id,mapped^expected)
+mobile_rows=re.findall(r'^\| (MOB-\w+) \| (MOBAT-\d+) \|',read('docs/development/mobile-media.md'),re.M)
+assert len(mobile_rows)==len({task_id for task_id,_ in mobile_rows})==10
+assert {(task_id,acceptance_id) for task_id,acceptance_id in mobile_rows}=={
+    (task['id'],acceptance_id) for task in ts for acceptance_id in task['acceptance']
+    if acceptance_id.startswith('MOBAT-')
+}
 adr_dir=ROOT/'docs/adr'
 adr_files={path.stem for path in adr_dir.glob('ADR-*.md')}
 assert adr_files

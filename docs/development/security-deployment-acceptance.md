@@ -10,7 +10,7 @@ arm64 依赖锁、基础镜像 digest、实际构建/冒烟、依赖审计、许
 | ID | 可执行验收条件 |
 |---|---|
 | SEC-01 | 默认仅 127.0.0.1 发布，ADR-035 例外仅增加指定私有 IPv4 且强制密码；外部 Host、跨源请求、DNS rebinding 被拒绝；不公开 DB/API/CDP/metrics |
-| SEC-02 | 未授权私有读写拒绝；缺失/错CSRF和Origin拒绝；会话旋转/撤销及SSE过期有效；远程无TLS或密码拒绝 |
+| SEC-02 | 未授权私有读写拒绝；缺失/错CSRF和Origin拒绝；会话旋转/撤销及SSE过期有效；远程无 TLS 或密码拒绝，ADR-035 明确批准的可信私网 HTTP 例外需另验精确绑定/Origin及强制密码 |
 | SEC-03 | 非法媒体ID、路径逃逸、符号链接、越权Range拒绝；读取hold与清理竞态不丢文件 |
 | SEC-04 | Chromium非root与沙箱实际启用；Cookie不出collector；无未经许可请求或自动写操作 |
 | SEC-05 | HTTP/HLS/FFmpeg/搜索 SSRF 对私有/metadata/重定向/DNS变更/超大文件测试全拒绝 |

@@ -148,7 +148,7 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-109](ADR-109.md) | 受信 B 站 CDN 主机标签交由 DNS 与 TLS 校验 | accepted |
 | [ADR-110](ADR-110.md) | MKV 音频缺省时长的保守边界推导 | accepted |
 | [ADR-111](ADR-111.md) | 抖音直连 reflow 固定参数兼容 | accepted |
-| [ADR-112](ADR-112.md) | 首录前等待与瞬时 reflow 业务拒绝 | accepted |
+| [ADR-112](ADR-112.md) | 首录前等待与瞬时 reflow 业务拒绝 | accepted_partially_superseded_by_ADR-124 |
 | [ADR-113](ADR-113.md) | 已核验 reflow 媒体优先进入录制 | accepted |
 | [ADR-114](ADR-114.md) | 完整关闭 MKV 末片的受限自动恢复 | accepted |
 | [ADR-115](ADR-115.md) | 常态连续录制的已验证边界衔接与末端窄 TS 处理 | accepted |
@@ -158,7 +158,7 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-119](ADR-119.md) | 发现到首录的官方响应交接与同轮预检恢复 | accepted |
 | [ADR-120](ADR-120.md) | 抖音已绑定账号的快速开播确认与5秒监控周期 | accepted |
 | [ADR-121](ADR-121.md) | 换线后的亚帧边界与已关闭TS尾段恢复 | accepted |
-| [ADR-122](ADR-122.md) | 快速 enter 的瞬时失败重试与暂停边界 | superseded by ADR-124 |
+| [ADR-122](ADR-122.md) | 快速 enter 的瞬时失败重试与暂停边界 | superseded_by_ADR-124 |
 | [ADR-123](ADR-123.md) | B站与抖音统一直播监控节奏和录制生命周期 | accepted |
 | [ADR-124](ADR-124.md) | 官方房间独立发现开播、失败立即回退与下播确认即时刷新 | accepted |
 | [ADR-125](ADR-125.md) | 双平台预检恢复、稳定退避与候选容错统一 | accepted |
@@ -168,6 +168,10 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 
 | [ADR-129](ADR-129.md) | 双平台备用 HLS、在线派生恢复、原始分卷与跨运行封存 | accepted |
 | [ADR-130](ADR-130.md) | 错误下播复核、同场 HLS 续接及直播跟随延迟 | accepted |
+| [ADR-131](ADR-131.md) | 长期房间自动发现与抖音直播直连 | proposed_pending_user_review |
+| [ADR-132](ADR-132.md) | 专用 WebUI 回放 API 镜像验证 | proposed_pending_user_review |
+| [ADR-133](ADR-133.md) | 双平台及时发现、媒体失新恢复与片内缺口证据 | proposed_pending_user_review |
+| [ADR-134](ADR-134.md) | 直播录制存储优化提前及安全回收 | accepted |
 | [ADR-135](ADR-135.md) | 双平台源媒体重复时间戳与可信派生修复 | proposed_pending_user_review |
 | [ADR-136](ADR-136.md) | 双平台 FLV 首选、HLS 失新回退及短回拨尾片恢复 | proposed_pending_user_review |
 | [ADR-137](ADR-137.md) | 双平台录制启动瞬时故障恢复及统一媒体连接 | proposed_pending_user_review |
@@ -181,8 +185,8 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-145](ADR-145.md) | 平台资源换域与凭证隔离 | proposed_pending_user_review |
 | [ADR-146](ADR-146.md) | 双平台清单重读、续录衔接与重复帧核验 | proposed_pending_user_review |
 | [ADR-147](ADR-147.md) | 重连计时与原件独立封存 | proposed_pending_user_review |
-
-新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。
 | [ADR-148](ADR-148.md) | 双平台收件停滞与下播确认 | proposed_pending_user_review |
 | [ADR-149](ADR-149.md) | Collector 启动时独立恢复直播监控 | accepted |
 | [ADR-150](ADR-150.md) | 双平台直播监控临时故障快速恢复 | accepted |
+
+新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

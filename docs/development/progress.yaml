@@ -7,6 +7,14 @@ status_legend:
   mock_only: Offline mock evidence exists only.
   failed: Executed and did not meet acceptance.
   passed: Acceptance evidence exists at the scope recorded by the task.
+documentation_consistency_20261220:
+  scope: ADR 索引、任务依赖与进度、产品及 POC 验收映射、音画/移动端验收、静态契约和仓内文档引用；本次只做静态文档检查。
+  repaired: ADR-112 部分替代、ADR-122 已替代、ADR-131 至 133 待审阅状态索引；补齐离线专项和最终回归任务映射、ADR-034 分范围安全验收、ADR-035 私网例外及历史证据链接。
+  checks:
+    - scripts/validate_final_design.py：在排除本地密钥及运行数据的独立工作区快照中退出 0，验证 56 项任务、195 项验收/POC ID 与 134 项 ADR，任务依赖无环且已通过任务的前置均通过。
+    - scripts/validate_openapi_official.py、scripts/validate_runtime_contracts.py、scripts/validate_ai_contracts.py、scripts/validate_m2_preimplementation.py、pnpm --dir apps/web api:check：独立快照均退出 0。
+    - 仓内 Markdown 相对文件链接、任务/进度声明的文件引用以及两项 Git 历史证据引用核对通过；git diff --check 退出 0。
+  limitations: 既有审批与实际验收状态按记录保留；未执行应用运行、正式数据库迁移、付费服务、真实平台测试、媒体回收或部署。M1-05 仍待 M1-02 正式验收通过后启动。
 tasks:
   POC-00:
     status: passed
@@ -1627,6 +1635,7 @@ tasks:
       SEC-01: passed_linux_arm64_loopback_host_origin_proxy_header_and_network_isolation
       SEC-02: passed_linux_arm64_session_csrf_argon2id_rate_limit_expiry_rotation_revocation
       SEC-09: passed_current_linux_arm64_local_secret_and_image_scan_scope_ci_not_run
+      DB-12: passed_scope_adr_034_config_secret_and_log_redaction_existing_sec09_evidence
     verification:
       make_check: passed_67_python_33_db_skipped_11_web
       offline_contracts: 4_passed
@@ -5911,10 +5920,11 @@ tasks:
         录像缺口明细移入控制栏，保留精确定位、手动恢复与键盘焦点。正常播放不在画面下方预留空行。
       evidence:
         - apps/web/src/pages/live/Playback.tsx
-        - apps/web/src/pages/live/PlaybackGaps.tsx
         - apps/web/src/pages/live/LiveWorkbench.test.tsx
         - apps/web/scripts/test_live_lookup.py
         - docs/design/ui-ux.md
+      historical_evidence:
+        - 01f700880823efc3b80e4aa33198a24f7014ec04:apps/web/src/pages/live/PlaybackGaps.tsx
       checks: >-
         apps/web 下 pnpm test LiveWorkbench.test.tsx 29 项、pnpm test --maxWorkers=2 全部 179 项通过。
         pnpm lint、pnpm exec prettier --check（上述 TSX）、pnpm build --outDir /private/tmp/finintel-player.LGyOKr/build
@@ -5952,10 +5962,11 @@ tasks:
         - apps/web/src/pages/live/LiveWorkbench.tsx
         - apps/web/src/pages/live/Playback.tsx
         - apps/web/src/pages/live/PlaybackRail.tsx
-        - apps/web/src/pages/live/PlaybackSummary.tsx
         - apps/web/src/pages/live/LiveWorkbench.test.tsx
         - apps/web/scripts/test_live_lookup.py
         - docs/design/ui-ux.md
+      historical_evidence:
+        - 16cf6d96b41d5d7b37fcd9c36a52550ba155617e:apps/web/src/pages/live/PlaybackSummary.tsx
       checks: >-
         e9cae26 叠加上述前端源码和测试的独立快照，在 apps/web 执行 pnpm test --maxWorkers=1 通过 169 项，
         pnpm build --outDir /private/tmp/finintel-workbench.UMiwXg/isolated、pnpm lint、pnpm exec prettier --check（上述 TSX）均退出 0。
@@ -6152,6 +6163,15 @@ tasks:
     scope: 工作台、离线 PT-003 编译与样本回放、六种操作归约、增量版本和多锚点读取
     recovery: 冻结校对和实体引用、迟到缺口回填、SSE 断线续接与缺口重建组件测试、已冻结样本匹配后幂等触发局部修订、跨窗口重编译与新版本补齐历史实体摘要、下播覆盖率与离线部分报告版本发布、合成场次自动调度和迟到修订、部分报告按版本建立离线文本索引并核对原始引用、当前摘录命中回溯至音频分片、独立返回合成音频可用性与录像映射状态、工作台按主题引用顺序定位已加载文字并保留回看位置、按需跨页查找及停止后迟到结果隔离、沙箱 Chrome 桌面合成回归验证跨页定位和停止后不抢位置、同摘要人工稿保护与窄屏触摸定位回归
     remaining: 校对和实体 DAG、真实主题生成、超大共享锚点复核、浏览器端到端恢复、媒体回放、正式下播报告和索引
+  M1-05:
+    status: not_started
+    evidence: []
+    requirement_documents:
+      - docs/adr/ADR-134.md
+      - docs/architecture/capture-media.md
+      - docs/product/PRD.md
+    entry_gate: M1-02 passed 后优先实施，不等待 M2-01/M2-02；M1-03/M1-04 的现有实施依赖保持。真实转写与使用依赖未证明释放的文件禁止自动清理。
+    scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M2-01:
     status: not_started
     evidence: []
@@ -6196,6 +6216,9 @@ tasks:
   M2-04:
     status: not_started
     evidence: []
+    requirement_documents:
+      - docs/adr/ADR-134.md
+    scope: 承接 M1-05 并完成跨内容媒体全生命周期、磁盘压力与完整验收；专项提前不视为本任务通过。
   M2-05:
     status: not_started
     evidence: []

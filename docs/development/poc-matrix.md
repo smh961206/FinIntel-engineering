@@ -9,12 +9,12 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | CAP-02 | 直播检测 | POC-03, M1-02 | PASS（POC 授权正常范围：B站和抖音均完成真实 OFFLINE→LIVE、连续 OFFLINE 120 秒以上后结束会话和 1 分钟 H.264/AAC 录制；30 秒单飞轮询、UNKNOWN 不结束会话、provider 会话隔离已覆盖。正式持久 Collector、多目标统计 P95 与产品 M1-02 仍待实现） |
 | CAP-03 | 5路录制 | POC-01, M1-02 | PASS（POC-01 合成流5路） |
 | CAP-04 | 断流恢复 | POC-01, M1-02 | PASS（linux/arm64真实容器stop/start、SIGKILL、源中断与manifest恢复） |
-| CAP-05 | ASR分片 | POC-04, M1-03 | POC PASS（ADR-048）（真实音频 100 个整片及 1 个尾片返回，辅助抽检已完成，独立评测待做） |
+| CAP-05 | ASR分片 | M0-F08（离线样本专项）, POC-04, M1-03 | POC PASS（ADR-048）（真实音频 100 个整片及 1 个尾片返回，辅助抽检已完成，独立评测待做） |
 | CAP-06 | 浏览器播放 | POC-01, M1-02 | PASS（POC-01 MP4/Range/Chrome seek） |
 | CAP-07 | 增量发现 | POC-03, M2-01 | PASS（POC-03 内容获取范围：双平台列表/分页/平台 ID，B站视频/分 P 与 ADR-028 动态新版图文，抖音视频/图文/文章均通过真实脱敏证据；产品级持久游标回滚、重复导入和内容更新版本仍由 M2-01 验收） |
 | CAP-08 | 指纹 | POC-05, M2-02 | PASS（POC-05 合成标注集：23 组配对；精确自动路径 4/4、0 误归并；重编码/剪辑只进入候选；字幕/图表只复用 ASR；阈值待真实数据评审，Chromaprint 未运行；正式 M2-02 未实现） |
 | CAP-09 | 并发归并 | POC-05, M2-02 | PASS（POC-05 临时 PG17：50 组并发发现、25 组确认、20 组拆分；旧引用 100/100 可解析；同音频视觉差异只共享 ASR；正式 M2-02 未实现） |
-| CAP-10 | 媒体清理 | M2-04 | NOT_RUN（含Spool容量/高水位/磁盘写满） |
+| CAP-10 | 媒体清理 | M0-F05（离线专项）, M1-05（直播冗余文件回收）, M2-04（完整） | NOT_RUN（正式；M0-F05 有限 tmpfs 写满与恢复演练已通过，正式高水位/磁盘写满仍待验） |
 | CAP-11 | 采集安全 | POC-03 | PASS（平台Storage State作用域、规范直链校验、Chromium受控出口代理、本地HTTP/HTTPS DNS重绑定、凭证脱敏、恶意媒体及403失败关闭通过；既有真实主动撤销通过；短链按ADR-033不支持；linux/amd64 QEMU、当前目标机器和双平台真实浏览器后台网络通过，媒体落盘0；长期压力归CAP-12/M5） |
 | CAP-12 | 72小时 | M5-03 | NOT_RUN（POC-01仅合成短时） |
 | DB-01 | DDL/迁移 | POC-02, M0-02 | PASS（POC-02 真实 PG17 执行 DDL/扩展与 bridge Alembic；M0-02 完成正式 ORM、分阶段迁移及真实数据库不变量验证） |
@@ -24,14 +24,14 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | DB-05 | 转写分片 | M1-03 | NOT_RUN |
 | DB-06 | 持久任务 | POC-02, M0-04 | PASS（真实 PG17 + Procrastinate 3.12.0，覆盖 outbox 崩溃窗口、丢失 job 与幂等结果） |
 | DB-07 | SSE排序 | M0-04 | PASS（真实 PG17 并发提交、断线重放、游标过期与 epoch reset） |
-| DB-08 | 媒体依赖 | M2-04 | NOT_RUN |
-| DB-09 | 预算并发 | M0-06 | PASS（真实 PG17，50 路跨两个独立 DB engine/连接池；日/月原子预留无超卖） |
+| DB-08 | 媒体依赖 | M0-F05（离线专项）, M1-05（直播回收专项）, M2-04（完整） | NOT_RUN（正式；M0-F05 离线依赖保护规则已通过） |
+| DB-09 | 预算并发 | M0-F01, M0-F06（离线专项）, M0-06 | PASS（真实 PG17，50 路跨两个独立 DB engine/连接池；日/月原子预留无超卖） |
 | DB-10 | 中文检索 | POC-06, M4-01 | PASS_SCOPE（POC-06 真实 PG17/pgvector 1.0、10,000 个真实 BGE 512 维向量与 96 条合成标注查询：RRF Recall@20=1.0、过滤/as-of 泄漏 0、P95=421 ms；HNSW 过滤后召回仅约 0.63，保留精确余弦默认。10万/50万规模、真实内容和正式 M4-01 未测） |
-| DB-11 | 备份恢复 | M5-01 | NOT_RUN |
+| DB-11 | 备份恢复 | M0-F04（隔离演练）, M5-01 | NOT_RUN（正式；M0-F04 临时数据库备份恢复演练已通过） |
 | DB-12 | 安全与运维 | M0-02, M0-03, M2-04 | PASS_SCOPE（ADR-034：角色、密文列、日志和 SQL 注入通过；媒体路径逃逸仍由 SEC-03/M2-04 验证） |
 | AI-01 | Provider能力/价格 | POC-04 | POC PASS（ADR-048）（日账单 176 笔 0.54333312 元，三项服务汇总均相符，模拟 429 已测，真实限流按 ADR-045 后续观察，上线前保留 Stage C 质量验收） |
-| AI-02 | ASR与校对 | POC-04, M1-03 | POC PASS（ADR-048）（真实整片 100/100，ADR-047 分为 60 段独立盲听和 40 段辅助复核，V2/V3 同样本实测 12 段，0 项采纳，离线回放标记 1 处跨片重复，人工确认 12 段 Codex 候选，仅 4 段与 V3 重合，独立真值、CER 与校对效果待测） |
-| AI-03 | OCR/Vision | POC-04, M2-03 | POC PASS（ADR-048）（12 图预读数字 OCR 14/32、Vision 30/32；第二批十图 OCR 两份截断、一份空文本均已离线拦截，Vision 小字有误读，4 图辅助抽检完成，独立双轮读图待做） |
+| AI-02 | ASR与校对 | M0-F08（离线样本专项）, POC-04, M1-03 | POC PASS（ADR-048）（真实整片 100/100，ADR-047 分为 60 段独立盲听和 40 段辅助复核，V2/V3 同样本实测 12 段，0 项采纳，离线回放标记 1 处跨片重复，人工确认 12 段 Codex 候选，仅 4 段与 V3 重合，独立真值、CER 与校对效果待测） |
+| AI-03 | OCR/Vision | M0-F08（离线样本专项）, POC-08（未开始）, POC-04, M2-03 | POC PASS（ADR-048）（12 图预读数字 OCR 14/32、Vision 30/32；第二批十图 OCR 两份截断、一份空文本均已离线拦截，Vision 小字有误读，4 图辅助抽检完成，独立双轮读图待做） |
 | AI-04 | Prompt编译发布 | M0-06, M3-01 | PASS（导入、编译、冻结、发布、回滚、diff 与并发发布防护通过；Prompt IDE、审核和 A/B UI 仍归 M3-01） |
 | AI-05 | Schema及语义验证 | M0-06, M3-01 | PASS（Runtime 强制 JSON Schema 2020-12、重复键、ref、截止时点、预测和逐字稿 edit 可重放；完整业务评测仍归 M3-01） |
 | AI-06 | 时间轴乱序 | M1-04, M3-02 | NOT_RUN |
@@ -44,12 +44,12 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | AI-13 | 5路全链路/迟到日报 | M3-04, M5-03 | NOT_RUN |
 | AI-14 | A/B真实评测 | M3-01 | NOT_RUN |
 | FLOW-01 | PG/队列迁移 | POC-02, M0-02 | PASS（POC-02 验证空库 PG17、pgvector、pg_trgm 与 Procrastinate schema；M0-02 验证正式 Alembic 和失败恢复流程） |
-| FLOW-02 | Outbox故障窗口 | POC-02, M0-04 | PASS（T1 前/后、defer 后标记前、job 丢失四窗口） |
-| FLOW-03 | Lease/Fence | POC-02, M0-04 | PASS（真实 Worker SIGKILL、租约过期、旧结果拒绝） |
+| FLOW-02 | Outbox故障窗口 | M0-F06（离线专项）, POC-02, M0-04 | PASS（T1 前/后、defer 后标记前、job 丢失四窗口） |
+| FLOW-03 | Lease/Fence | M0-F06（离线专项）, POC-02, M0-04 | PASS（真实 Worker SIGKILL、租约过期、旧结果拒绝） |
 | FLOW-04 | 实时隔离 | POC-04, M1-03 | POC PASS（ADR-048）批准的五路本地实时回放 + 真实 ASR 10/10，P95 33.231 秒，缺片 0。故障为离线注入，平台直播未测 |
 | FLOW-05 | DAG动态依赖 | M1-04 | NOT_RUN |
-| FLOW-06 | 预算/unknown | M0-06 | PASS（真实 PG17、Worker SIGKILL/Fence、旧结果拒绝；unknown 不释放且禁止盲重试，人工对账后结算） |
-| FLOW-07 | 暂停取消重跑 | M4-02 | NOT_RUN |
+| FLOW-06 | 预算/unknown | M0-F01, M0-F06（离线专项）, M0-06 | PASS（真实 PG17、Worker SIGKILL/Fence、旧结果拒绝；unknown 不释放且禁止盲重试，人工对账后结算） |
+| FLOW-07 | 暂停取消重跑 | M0-F06（离线专项）, M4-02 | NOT_RUN（正式；M0-F06 取消、重跑限制及未知费用离线回归已通过） |
 | FLOW-08 | 定时补跑 | M4-03 | NOT_RUN |
 | FLOW-09 | OpenAPI/类型 | M0-05 | PASS（OpenAPI 3.1.1 官方验证、生成类型、真实子集契约测试） |
 | FLOW-10 | API幂等及版本 | M2-05 | NOT_RUN |
@@ -59,14 +59,14 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | FLOW-14 | API安全 | M5-02 | NOT_RUN |
 | FLOW-15 | 并发限流公平 | M5-03 | NOT_RUN |
 | FLOW-16 | 72h及恢复 | M5-03 | NOT_RUN |
-| SEC-01 | loopback/Host/CORS | M0-03, M5-02 | PASS_SCOPE（M0-03 loopback、Host、Origin、代理头与网络隔离；生产远程边界仍由 M5-02） |
-| SEC-02 | session/CSRF/TLS | M0-03, M5-02 | PASS_SCOPE（Session/CSRF/过期/撤销/限速通过；生产远程 TLS 仍由 M5-02） |
+| SEC-01 | loopback/Host/CORS | M0-F02, M0-F07（补充专项）, M0-03, M5-02 | PASS_SCOPE（M0-03 loopback、Host、Origin、代理头与网络隔离；生产远程边界仍由 M5-02） |
+| SEC-02 | session/CSRF/TLS | M0-F02, M0-F07（补充专项）, M0-03, M5-02 | PASS_SCOPE（Session/CSRF/过期/撤销/限速通过；生产远程 TLS 仍由 M5-02） |
 | SEC-03 | 媒体授权/路径 | M2-04, M5-02 | NOT_RUN |
 | SEC-04 | 平台授权/沙箱 | M5-02 | NOT_RUN |
 | SEC-05 | SSRF/DNS/重定向 | M2-01, M5-02 | NOT_RUN |
 | SEC-06 | 工具注入/预算 | M3-03, M5-02 | NOT_RUN |
 | SEC-07 | 数据库角色 | M0-02, M5-02 | PASS_SCOPE（owner/app/backup 隔离；平台与供应商专用角色仍由 M5-02） |
-| SEC-08 | 备份密钥/恢复 | M5-01, M5-02 | NOT_RUN |
+| SEC-08 | 备份密钥/恢复 | M0-F04（隔离演练）, M5-01, M5-02 | NOT_RUN（正式；M0-F04 独立密钥及隔离恢复演练已通过） |
 | SEC-09 | 秘密扫描/日志脱敏 | M0-03, M5-02 | PASS_SCOPE（Secret、密码和异常脱敏及镜像扫描通过；远程 CI 未运行） |
 | SEC-10 | 上游许可/SBOM/漏洞 | POC-00, M0-01, M5-02 | PASS_CURRENT_ARM64；第三方源码复用继续 BLOCKED_REUSE |
 | DEP-01 | 环境与锁定镜像 | POC-00, M0-01 | PASS（M0-01 linux/arm64 构建运行与 digest）；amd64 由 DEP-05 |
