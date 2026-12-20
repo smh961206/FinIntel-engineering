@@ -2068,6 +2068,15 @@ tasks:
       checks: 定向 Vitest 32 项通过，pnpm build、定向 ESLint、Prettier、浏览器脚本 Ruff 退出 0。Chrome 独立沙箱使用 fixture 在 390、1440 像素验证任务状态合并、终态控制提示隐藏、时间列对齐和详情文案，退出 0。搜索 Web 生产源码未发现北京或北京时间可见时间文案。
       deployment: 本机 8080 入口与新 dist 一致。无 API、业务状态、数据库和时区计算变更；未访问真实平台或重启服务。
       rollback: 回退 Web 展示及相应测试即可。
+    tab_close_navigation:
+      status: mock_only
+      scope: 2026-12-20，UI-003、UI-028。关闭按钮、右键菜单与 Delete 按当前标签顺序选择左侧普通标签，左侧只有总览时优先选右侧。保留查询参数及键盘焦点，关闭后台标签不切页。快速切换后立即关闭按浏览器当前地址识别选中项。
+      evidence: [apps/web/src/components/AppShell.tsx, apps/web/src/App.test.tsx, docs/design/ui-ux.md]
+      checks: >-
+        新增的 5 项回归测试先复现跳转、焦点和切换时序问题，修复后通过。
+        apps/web 下 pnpm test --maxWorkers=1 共 292 项通过，pnpm typecheck、pnpm exec vite build --outDir 临时目录、定向 ESLint 和 Prettier --check 均退出 0。
+        独立沙箱 Chrome 拦截全部请求并使用合成数据，1440 和 390 像素下复测排序后刷新、关闭按钮、右键关闭、快速切换后立即关闭、连续 Delete、焦点及查询参数，退出 0。
+      rollback: 回退 Web 标签关闭逻辑及相应测试即可，无存储格式或数据库迁移。未部署，下一步可独立发布 Web 后复验。
     tab_sorting:
       status: mock_only
       scope: 2026-12-19 用户要求应用标签左右拖动排序。首页固定，普通标签显示插入位置，拖动到标签栏边缘可横向滚动，支持 Shift 加左右方向键调整并持久化顺序，排序保持当前活动页面。

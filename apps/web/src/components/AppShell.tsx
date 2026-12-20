@@ -367,17 +367,22 @@ function AppTabs() {
     }
   }
 
-  function closeCurrentFromMenu() {
-    if (tabMenu === null || tabMenu.tab.path === "/") {
+  function closeSingleTab(index: number) {
+    const tab = tabs[index];
+    if (!tab || tab.path === "/") return;
+    // 切换后立即关闭时，BrowserRouter 已更新网址，标签高亮可能还没更新。
+    const activePath = window.location.pathname;
+    closeTab(tab.path);
+    setTabMenu(null);
+    if (tabIdentity(activePath) !== tabIdentity(tab.path)) {
+      focusTab(activePath);
       return;
     }
-    const activeTabClosed = currentIdentity === tabIdentity(tabMenu.tab.path);
-    closeTab(tabMenu.tab.path);
-    setTabMenu(null);
-    if (activeTabClosed) {
-      void navigate("/");
-    }
-    focusCurrentTab();
+    // 总览固定在首位，关闭第一个普通标签时优先选择右侧的普通标签。
+    const neighbor = index > 1 ? tabs[index - 1] : tabs[index + 1];
+    const path = neighbor?.path ?? "/";
+    void navigate(path);
+    focusTab(path);
   }
 
   function closeOthersFromMenu() {
@@ -468,14 +473,7 @@ function AppTabs() {
     }
     event.preventDefault();
     if (key === "Delete") {
-      const current = tabs[index];
-      if (current !== undefined && current.path !== "/") {
-        closeTab(current.path);
-        const fallback = tabs[Math.max(0, index - 1)] ?? tabs[0];
-        if (currentIdentity === tabIdentity(current.path) && fallback !== undefined) {
-          void navigate(fallback.path);
-        }
-      }
+      closeSingleTab(index);
       return;
     }
     const nextIndex =
@@ -610,12 +608,7 @@ function AppTabs() {
                     aria-label={`关闭 ${title}`}
                     tabIndex={-1}
                     className="ml-2 grid size-5 place-items-center rounded-[4px] text-muted opacity-70 transition-[background-color,color,opacity,transform] duration-150 ease-out hover:bg-surface-muted hover:text-ink active:scale-90 group-hover:opacity-100"
-                    onClick={() => {
-                      closeTab(tab.path);
-                      if (active) {
-                        void navigate("/");
-                      }
-                    }}
+                    onClick={() => closeSingleTab(index)}
                   >
                     <X aria-hidden="true" className="size-3.5" />
                   </button>
@@ -646,7 +639,9 @@ function AppTabs() {
           tabs={tabs}
           x={tabMenu.x}
           y={tabMenu.y}
-          onCloseCurrent={closeCurrentFromMenu}
+          onCloseCurrent={() =>
+            closeSingleTab(tabs.findIndex((tab) => tab.path === tabMenu.tab.path))
+          }
           onCloseOthers={closeOthersFromMenu}
           onCloseAll={closeAllFromMenu}
           onDismiss={dismissTabMenu}

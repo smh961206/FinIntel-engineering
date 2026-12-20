@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
@@ -476,6 +476,80 @@ describe("application shell", () => {
       expect(screen.queryByRole("menu", { name: "标签页操作" })).not.toBeInTheDocument();
       expect(tab).toHaveFocus();
     });
+  });
+
+  it.each(["关闭按钮", "右键菜单", "Delete"])(
+    "%s 关闭当前标签后选中左侧标签并保留查询参数",
+    async (method) => {
+      const user = userEvent.setup();
+      useLayoutStore.setState({
+        tabs: [
+          { path: "/", title: "总览" },
+          { path: "/tasks?state=SUCCESS", title: "任务中心" },
+          { path: "/contents", title: "内容中心" },
+          { path: "/live", title: "实时直播" },
+        ],
+      });
+      window.history.replaceState({}, "", "/contents");
+      render(<App />);
+      const tabs = within(await screen.findByRole("tablist", { name: "应用标签页" }));
+      const current = tabs.getByRole("tab", { name: "内容中心" });
+      if (method === "关闭按钮") {
+        await user.click(tabs.getByRole("button", { name: "关闭 内容中心" }));
+      } else if (method === "右键菜单") {
+        fireEvent.contextMenu(current);
+        await user.click(screen.getByRole("menuitem", { name: "关闭当前" }));
+      } else {
+        current.focus();
+        await user.keyboard("{Delete}");
+      }
+
+      expect(current).not.toBeInTheDocument();
+      expect(window.location.pathname + window.location.search).toBe("/tasks?state=SUCCESS");
+      const previous = tabs.getByRole("tab", { name: "任务中心", selected: true });
+      await waitFor(() => expect(previous).toHaveFocus());
+    },
+  );
+
+  it("切换标签后立即按 Delete 也能关闭刚选中的标签", async () => {
+    useLayoutStore.setState({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/contents", title: "内容中心" },
+        { path: "/views", title: "观点追踪" },
+      ],
+    });
+    window.history.replaceState({}, "", "/contents");
+    render(<App />);
+    const target = await screen.findByRole("tab", { name: "观点追踪" });
+    act(() => {
+      fireEvent.click(target);
+      fireEvent.keyDown(target, { key: "Delete" });
+    });
+    expect(window.location.pathname).toBe("/contents");
+    expect(screen.queryByRole("tab", { name: "观点追踪" })).not.toBeInTheDocument();
+  });
+
+  it("关闭后台标签不切页，关闭最左侧普通标签优先选右侧，最后才回总览", async () => {
+    const user = userEvent.setup();
+    useLayoutStore.setState({
+      tabs: [
+        { path: "/", title: "总览" },
+        { path: "/contents", title: "内容中心" },
+        { path: "/tasks", title: "任务中心" },
+        { path: "/live", title: "实时直播" },
+      ],
+    });
+    window.history.replaceState({}, "", "/contents");
+    render(<App />);
+    const tabs = within(await screen.findByRole("tablist", { name: "应用标签页" }));
+    await user.click(tabs.getByRole("button", { name: "关闭 实时直播" }));
+    expect(window.location.pathname).toBe("/contents");
+    await user.click(tabs.getByRole("button", { name: "关闭 内容中心" }));
+    expect(window.location.pathname).toBe("/tasks");
+    await user.click(tabs.getByRole("button", { name: "关闭 任务中心" }));
+    expect(window.location.pathname).toBe("/");
+    expect(tabs.getAllByRole("tab")).toHaveLength(1);
   });
 
   it("系统设置重定向后只保留一个完整的中文标签", async () => {
