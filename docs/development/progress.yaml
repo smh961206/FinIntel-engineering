@@ -2076,7 +2076,12 @@ tasks:
         新增的 5 项回归测试先复现跳转、焦点和切换时序问题，修复后通过。
         apps/web 下 pnpm test --maxWorkers=1 共 292 项通过，pnpm typecheck、pnpm exec vite build --outDir 临时目录、定向 ESLint 和 Prettier --check 均退出 0。
         独立沙箱 Chrome 拦截全部请求并使用合成数据，1440 和 390 像素下复测排序后刷新、关闭按钮、右键关闭、快速切换后立即关闭、连续 Delete、焦点及查询参数，退出 0。
-      rollback: 回退 Web 标签关闭逻辑及相应测试即可，无存储格式或数据库迁移。未部署，下一步可独立发布 Web 后复验。
+      deployment: >-
+        2026-12-20，cb0568a。独立暂存快照运行 pnpm exec vitest run src/App.test.tsx src/components/TabContextMenu.test.tsx src/stores/layoutStore.test.tsx --maxWorkers=1，46 项通过。
+        首次构建因仅导出 apps/web 而缺少接管客户端，补齐同一快照内的 scripts/m101_handoff_client.ts 及其生成类型后 pnpm build 退出 0。
+        finintel-demo 两次只读门禁（15:11:28、15:13:23）均为 0 个受保护对象、0 个豁免对象。只增补 Web 静态资源并原子替换入口，Web、Collector、API、Worker、数据库容器及启动时间不变。
+        本机 8080 健康检查及首页、全部 JS 和 CSS 逐字节比对通过。独立沙箱 Chrome 从 8080 加载页面和资源，拦截业务请求使用合成响应，1440 和 390 像素下复测标签排序与刷新、三种关闭入口、查询参数及焦点，退出 0。
+      rollback: 保留旧版静态资源，按部署门禁恢复上一版入口（index-DrfkUARr.js）即可，无存储格式或数据库迁移。
     tab_sorting:
       status: mock_only
       scope: 2026-12-19 用户要求应用标签左右拖动排序。首页固定，普通标签显示插入位置，拖动到标签栏边缘可横向滚动，支持 Shift 加左右方向键调整并持久化顺序，排序保持当前活动页面。
