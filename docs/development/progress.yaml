@@ -4461,11 +4461,12 @@ tasks:
     continuous_enhancements_129_recheck:
       status: in_progress
       scope: ADR-129，跨运行独立封存、FFmpeg在线派生重启、双平台官方HLS明文TS/fMP4备用、256MiB原始物理分卷。
-      evidence: [docs/adr/ADR-129.md, docs/development/M1-02/continuous-enhancements-129-recheck.md, docs/development/M1-02/bili-live-20261220-1043.md]
+      evidence: [docs/adr/ADR-129.md, docs/development/M1-02/continuous-enhancements-129-recheck.md, docs/development/M1-02/bili-live-20261220-1043.md, docs/development/M1-02/douyin-live-20261220-1056.md]
       checks: 全量非集成877项、受控Unix套接字1项，临时PG17完整管线153项，HLS双平台定向六项和离线HLS13项均通过；已有公开录像摘要不变，独立旧运行封存和新录像并行、在线FFmpeg重启、跨卷前缀恢复均有本地证据。
       deployment: hls129-hxz5ve6q，两次实际门禁均为空且待封存预约为零；仅更新auth-egress 51c510be793c、API 18aed8c27104、Collector a32b55bb5d5a，七服务健康，无迁移。10:39:46 B站轮询5秒且错误0，抖音按原单平台选择待切换。
       real_bilibili: 10:43:37自动发现并启动，10:50:16自然封存，10:52:07正式关场。单运行7个MKV、65个TS，384958ms有效录像与2ms切片时基缺口，原生归档验收退出0；256MiB原始分卷逻辑摘要与307697059字节独立核验退出0。WebUI直播、待确认、已结束及起中尾回放通过。实播未触发跨运行和HLS切换，实际开播时刻未知；记录本地直播播放器延迟及业务关场时间差。
-      next: 抖音真实起中尾与WebUI完整复测；官方真实HLS、异常在线派生、跨运行封存、五路72小时及容量压力验收。
+      real_douyin: 10:56:35发现，成功观测间隔78.805秒且出现SESSION_STALE。真实官方HLS/TS取流成功，4次候选请求、2个MKV、12个TS、71997ms；10:57:37错误OFFLINE，10:58:34 NETWORK停录，10:59:52误关场，用户约11:03确认仍在开播，整场录制未通过。归档校验及10374404字节原始HLS输入摘要均退出0，WebUI已有录像起中尾可播。实际下播后保护门禁为空。
+      next: 优先修复抖音误判离线、轮询租约和HLS持续录制/续录，联合B站观察项；完成双平台真实复测、异常在线派生、跨运行封存、五路72小时及容量压力验收。
     continuous_capture_128_recheck:
       status: in_progress
       scope: ADR-128，双平台独立有界轮询、真实EOF复验、离线排空与同场恢复、原始输入持久检查点和启动失败保留媒体、真实媒体卷容量保护。
