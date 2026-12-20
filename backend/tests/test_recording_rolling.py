@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import subprocess
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,9 +13,71 @@ from uuid import UUID, uuid4
 import pytest
 
 from finintel.recording.lease import Ticket
-from finintel.recording.rolling import RollingPolicy, StoragePressure
+from finintel.recording.rolling import (
+    RollingIndex,
+    RollingPolicy,
+    SpoolTimelineError,
+    StoragePressure,
+)
 from finintel.recording.session import Session
-from finintel.recording.supervisor import RecorderSupervisor
+from finintel.recording.supervisor import RecorderSupervisor, TrialStream
+
+
+def test_independent_video_verification_accepts_b_frame_segment_boundaries(tmp_path: Path) -> None:
+    from finintel.recording.supervisor import _output, verify_closed_videos
+
+    source = tmp_path / "source.flv"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=96x64:rate=17:duration=66",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=sample_rate=44100:duration=66",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "1",
+            "-g",
+            "34",
+            "-bf",
+            "2",
+            "-sc_threshold",
+            "0",
+            "-c:a",
+            "aac",
+            "-f",
+            "flv",
+            str(source),
+        ],
+        check=True,
+        timeout=30,
+    )
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "flv",
+            "-i",
+            str(source),
+            *_output("video", "mkv", 60, resilient=True),
+        ],
+        cwd=tmp_path,
+        check=True,
+        timeout=30,
+    )
+    videos, _ = verify_closed_videos(tmp_path, 0)
+    assert len(videos) == 2
+    assert videos[0].start_ms == 0
+    assert videos[-1].end_ms >= 66000
 
 
 class Store:
@@ -96,6 +159,202 @@ def test_read_while_running(tmp_path: Path, ts: bytes) -> None:
         assert store.info["audio_batches"] == 2
         assert store.info["manifest"] == "manifest.json"
         assert prefix.read_bytes() == before
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("probe_timeout", [False, True])
+def test_continuous_capture_survives_pending_spool_and_seals_video(
+    tmp_path: Path, ts: bytes, monkeypatch: pytest.MonkeyPatch, probe_timeout: bool
+) -> None:
+    """实播共用入口：核验异常不会取消供流，最终独立封存完整 MKV。"""
+    from finintel.db.models import RecordingRun
+    from finintel.recording import supervisor as recording
+    from finintel.recording.tail import _final
+
+    flv = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "mpegts",
+            "-i",
+            "pipe:0",
+            "-c",
+            "copy",
+            "-f",
+            "flv",
+            "pipe:1",
+        ],
+        input=ts,
+        check=True,
+        capture_output=True,
+        timeout=15,
+    ).stdout
+    checkpoint = RollingIndex.checkpoint
+    sealed = recording._sealed
+
+    def refuse(index: RollingIndex, *, publish_live: bool = False) -> Any:
+        if (index.folder / "spool-000001.ts").exists():
+            if probe_timeout:
+                raise subprocess.TimeoutExpired("ffprobe", 1)
+            raise SpoolTimelineError("模拟直播边界持续无法核验")
+        return checkpoint(index, publish_live=publish_live)
+
+    def refuse_final(folder: Path, kind: str, extension: str, start_ms: int, **kwargs: Any) -> Any:
+        if kind == "spool":
+            if probe_timeout:
+                raise subprocess.TimeoutExpired("ffprobe", 1)
+            raise SpoolTimelineError("模拟最终 TS 无法核验")
+        return sealed(folder, kind, extension, start_ms, **kwargs)
+
+    monkeypatch.setattr(RollingIndex, "checkpoint", refuse)
+    monkeypatch.setattr(recording, "_sealed", refuse_final)
+
+    class LiveStore(Store):
+        def __init__(self) -> None:
+            super().__init__()
+            self.pending = asyncio.Event()
+
+        async def acquire(self, creator_id: UUID, session_id: UUID, info: dict[str, Any]) -> Ticket:
+            self.info.update(info)
+            self.ticket = Ticket(creator_id, session_id, uuid4(), 1, 1, True)
+            return self.ticket
+
+        async def update(
+            self, ticket: Ticket, info: dict[str, Any], *, terminal: str | None = None
+        ) -> None:
+            await super().update(ticket, info, terminal=terminal)
+            if info.get("media_validation_state") == "PENDING":
+                self.pending.set()
+
+    async def run() -> None:
+        store = LiveStore()
+        sent_tail = False
+
+        async def chunks() -> Any:
+            nonlocal sent_tail
+            split = len(flv) * 3 // 4
+            yield flv[:split]
+            await asyncio.wait_for(store.pending.wait(), timeout=8)
+            assert store.terminal is None
+            yield flv[split:]
+            sent_tail = True
+
+        async def prepare(ticket: Ticket) -> None:
+            return None
+
+        result = await RecorderSupervisor(tmp_path, store).capture(
+            Session(uuid4(), datetime.now(UTC)),
+            uuid4(),
+            TrialStream(chunks(), continuous=True),
+            start_ms=0,
+            before_start=prepare,
+        )
+        assert sent_tail
+        assert store.terminal == "STOPPED"
+        assert store.info["media_validation_state"] == "PARTIAL"
+        assert store.info["audio_batches"] == 0
+        assert not result.spools
+        assert result.videos[-1].end_ms > 39_000
+        folder = tmp_path / result.run_id.hex
+        assert len(list(folder.glob("spool-*.ts"))) >= 6
+        manifest = json.loads((folder / "manifest.json").read_bytes())
+        assert manifest["spool_validation"]["verified_count"] == 0
+        identity = RecordingRun(
+            id=result.run_id,
+            session_id=store.ticket.session_id,
+            fence=1,
+            process_info={"start_ms": 0},
+        )
+        videos, batches, partial = _final(folder, identity, store.info["manifest_sha256"])
+        assert partial
+        assert batches == 0
+        assert videos[-1].end_ms == result.videos[-1].end_ms
+
+    asyncio.run(run())
+
+
+def test_continuous_checkpoint_does_not_delay_lease_heartbeat(
+    tmp_path: Path, ts: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    flv = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "mpegts",
+            "-i",
+            "pipe:0",
+            "-c",
+            "copy",
+            "-f",
+            "flv",
+            "pipe:1",
+        ],
+        input=ts,
+        check=True,
+        capture_output=True,
+        timeout=15,
+    ).stdout
+    blocked, release = threading.Event(), threading.Event()
+    original = RollingIndex.checkpoint
+
+    def slow(index: RollingIndex, *, publish_live: bool = False) -> Any:
+        if not blocked.is_set() and (index.folder / "spool-000001.ts").exists():
+            blocked.set()
+            if not release.wait(15):
+                raise TimeoutError("测试等待心跳超时")
+        return original(index, publish_live=publish_live)
+
+    monkeypatch.setattr(RollingIndex, "checkpoint", slow)
+
+    class LiveStore(Store):
+        def __init__(self) -> None:
+            super().__init__()
+            self.heartbeat = asyncio.Event()
+
+        async def acquire(self, creator_id: UUID, session_id: UUID, info: dict[str, Any]) -> Ticket:
+            self.ticket = Ticket(creator_id, session_id, uuid4(), 1, 1, True)
+            return self.ticket
+
+        async def update(
+            self, ticket: Ticket, info: dict[str, Any], *, terminal: str | None = None
+        ) -> None:
+            await super().update(ticket, info, terminal=terminal)
+            if blocked.is_set() and not release.is_set() and info == {"media_started": True}:
+                self.heartbeat.set()
+
+    async def run() -> None:
+        store = LiveStore()
+
+        async def chunks() -> Any:
+            split = len(flv) * 3 // 4
+            yield flv[:split]
+            try:
+                await asyncio.wait_for(store.heartbeat.wait(), timeout=10)
+                assert blocked.is_set()
+                assert not release.is_set()
+                yield flv[split:]
+            finally:
+                release.set()
+
+        async def prepare(ticket: Ticket) -> None:
+            return None
+
+        result = await RecorderSupervisor(tmp_path, store).capture(
+            Session(uuid4(), datetime.now(UTC)),
+            uuid4(),
+            TrialStream(chunks(), continuous=True),
+            start_ms=0,
+            before_start=prepare,
+        )
+        assert store.heartbeat.is_set()
+        assert result.videos[-1].end_ms > 39_000
+        assert store.terminal == "STOPPED"
+        assert store.info["media_validation_state"] is None
 
     asyncio.run(run())
 

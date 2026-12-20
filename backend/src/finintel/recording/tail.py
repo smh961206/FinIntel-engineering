@@ -8,6 +8,7 @@ from typing import Any
 
 from finintel.db.models import RecordingRun
 
+from .input_journal import InputEvidence, verify_input
 from .lease import TS_VIDEO, Video
 from .rolling import sealed_digest, spool_gaps
 from .session import Session
@@ -20,7 +21,34 @@ class Tail:
     final: dict[str, Any]
 
 
-def _final(folder: Path, run: RecordingRun, digest: str) -> tuple[tuple[Video, ...], int]:
+def _verify_raw_recovery(
+    folder: Path, run: RecordingRun, videos: tuple[Video, ...], record: object
+) -> None:
+    if not isinstance(record, dict):
+        raise ValueError("原始输入恢复片证据不符")
+    proof = record.get("input")
+    added = record.get("videos")
+    if (
+        proof != run.process_info.get("input_capture")
+        or not isinstance(added, list)
+        or added
+        != [asdict(v) for i, v in enumerate(videos) if v.name == f"recovered-tail-{i:06d}.mkv"]
+        or any(
+            v.name not in (f"video-{i:06d}.mkv", f"recovered-tail-{i:06d}.mkv")
+            for i, v in enumerate(videos)
+        )
+    ):
+        raise ValueError("原始输入恢复片证据不符")
+    verify_input(
+        folder,
+        run=str(run.id),
+        session=str(run.session_id),
+        fence=run.fence,
+        evidence=InputEvidence.from_metadata(proof),
+    )
+
+
+def _final(folder: Path, run: RecordingRun, digest: str) -> tuple[tuple[Video, ...], int, bool]:
     path = folder / "manifest.json"
     if (
         folder.is_symlink()
@@ -40,12 +68,25 @@ def _final(folder: Path, run: RecordingRun, digest: str) -> tuple[tuple[Video, .
     ):
         raise ValueError("最终清单不属于当前运行")
     videos = tuple(Video(**item) for item in data["videos"])
+    raw_recovery = data.get("raw_recovery")
+    if raw_recovery is not None:
+        if raw_recovery != run.process_info.get("raw_recovery"):
+            raise ValueError("原始输入恢复证据未提交")
+        _verify_raw_recovery(folder, run, videos, raw_recovery)
     records = data["segments"]
     if not videos or records[: len(videos)] != [
         [v.name, v.start_ms, v.end_ms, v.size] for v in videos
     ]:
         raise ValueError("最终录像清单不一致")
     pieces = records[len(videos) :]
+    validation = data.get("spool_validation")
+    partial = validation is not None
+    if partial and validation != {
+        "state": "PARTIAL",
+        "reason": "SPOOL_EVIDENCE",
+        "verified_count": len(pieces),
+    }:
+        raise ValueError("TS 核验标记不符")
     if spool_gaps(pieces, run.process_info["start_ms"]) != data.get("spool_gaps", []):
         raise ValueError("最终 TS 缺口不匹配")
     for i, (piece, sha) in enumerate(zip(pieces, data["spool_sha256"], strict=True)):
@@ -57,9 +98,9 @@ def _final(folder: Path, run: RecordingRun, digest: str) -> tuple[tuple[Video, .
             or (folder / name).stat().st_size != size
         ):
             raise ValueError("最终音频源不完整")
-    if not pieces or len(pieces) < 5 * run.process_info.get("audio_batches", 0):
+    if (not pieces and not partial) or len(pieces) < 5 * run.process_info.get("audio_batches", 0):
         raise ValueError("最终清单缺少已提交的音频批次")
-    return videos, (len(pieces) + 4) // 5
+    return videos, (len(pieces) + 4) // 5, partial
 
 
 def verify_tail(root: Path, run: RecordingRun) -> Tail:
@@ -70,6 +111,26 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
     tail_recovery = info.get("video_tail_recovery")
     videos = prefix
     recovery = info.get("ts_recovery")
+    independent = info.get("independent_video_recovery")
+    if independent:
+        if (
+            recovery
+            or supplement
+            or tail_recovery
+            or info.get("pending_final_sha256")
+            or run.state != "INTERRUPTED"
+            or not run.ended_at
+            or info.get("media_validation_state") != "PARTIAL"
+            or sealed_digest(folder / "video.csv") != independent["csv_sha256"]
+        ):
+            raise ValueError("独立录像核验依据不符")
+        videos = tuple(Video(**video) for video in independent["videos"])
+        if (
+            not videos
+            or videos[: len(prefix)] != prefix
+            or videos[-1].end_ms != info.get("recovered_video_end_ms")
+        ):
+            raise ValueError("独立录像核验范围不符")
     if recovery:
         if (
             prefix
@@ -113,10 +174,18 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
         videos += tuple(Video(**v) for v in tail_recovery["videos"])
         if videos[-1].end_ms != info["recovered_video_end_ms"]:
             raise ValueError("完整尾片自动恢复终点不符")
+    raw_recovery = info.get("raw_recovery")
+    if raw_recovery and not info.get("pending_final_sha256") and run.state == "INTERRUPTED":
+        if recovery or supplement or tail_recovery or independent or not run.ended_at:
+            raise ValueError("原始输入恢复与其他恢复证据冲突")
+        videos = prefix + tuple(Video(**v) for v in raw_recovery["videos"])
+        if not videos or videos[-1].end_ms != info.get("recovered_video_end_ms"):
+            raise ValueError("原始输入恢复终点不符")
+        _verify_raw_recovery(folder, run, videos, raw_recovery)
     final = {}
     digest = info.get("pending_final_sha256")
     if digest:
-        videos, batches = _final(folder, run, digest)
+        videos, batches, partial = _final(folder, run, digest)
         if videos[: len(prefix)] != prefix or videos[-1].end_ms < info.get("last_end_ms", 0):
             raise ValueError("最终录像与滚动前缀冲突")
         final = {
@@ -124,6 +193,7 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
             "manifest_sha256": digest,
             "last_end_ms": videos[-1].end_ms,
             "audio_batches": batches,
+            "media_validation_state": "PARTIAL" if partial else None,
         }
     if not videos:
         return Tail((), [], {})
@@ -144,7 +214,10 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
         path = folder / video.name
         expected_name = TS_VIDEO if recovery and i == 0 else f"video-{i:06d}.mkv"
         recovered_tail_name = (
-            f"recovered-tail-{i:06d}.mkv" if tail_recovery and i >= len(prefix) else None
+            f"recovered-tail-{i:06d}.mkv"
+            if (tail_recovery and i >= len(prefix))
+            or (raw_recovery and (final or run.state == "INTERRUPTED"))
+            else None
         )
         if (
             folder.is_symlink()

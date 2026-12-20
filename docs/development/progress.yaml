@@ -4458,6 +4458,14 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    media_decoupling_127_recheck:
+      status: in_progress
+      scope: ADR-127，双平台共用持续输入、媒体核验独立调度、原始FLV持久输入和独立MKV归档，兼容核验状态投影及回放证据。
+      evidence: [docs/adr/ADR-127.md, docs/development/M1-02/media-decoupling-127-recheck.md]
+      checks: 独立定向124项、临时PG17最终管线139项、跨分钟B帧片界修正后输入恢复4项、非集成852项及唯一Unix套接字用例受控单跑、媒体探测超时故障注入2项、Web285项、TypeScript和生成API校验、隔离构建均通过。历史B站六片包边界与CSV一致。真实本地FFmpeg子进程退出后仍完整保存输入，并独立派生录像。
+      limits: 单运行原始输入8GiB、TS8GiB、总32GiB，保留共享磁盘5GiB。测试期间四项实际录制保护门禁均为零。真实双平台自然开播关场、浏览器起中尾回放、五路72小时和磁盘硬配额仍待验收。
+      deployment: 独立复核journal127-j0sjrq8v快照，API 57c3acb54bd9及Collector 50a754cc4d72实际挂载与11个源码文件逐字节一致，七服务健康，Web入口与隔离构建摘要一致。四项保护门禁均零，无豁免对象，无迁移，B站09:22:02为OFFLINE、5秒周期。
+      next: 实播闭环待用户开播，保留原始文件及未通过核验的证据。抖音按现有监控选择待切换。
     live_boundary_recovery_126:
       status: in_progress
       scope: ADR-126，双平台共用低帧率包时长推导、20秒轮询租约余量、自然流结束未知状态投影、已验证TS首尾片回放及停止跟踪后的明确历史补登记。

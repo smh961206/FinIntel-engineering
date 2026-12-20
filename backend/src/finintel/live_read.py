@@ -188,6 +188,7 @@ class SessionView(BaseModel):
         ]
         | None
     ) = None
+    recording_validation_state: Literal["PENDING", "PARTIAL"] | None = None
     reconnect_attempt: int = Field(default=0, ge=0)
     recording_estimate_ms: int | None = Field(default=None, ge=0)
     recording_elapsed_ms: int = Field(default=0, ge=0)
@@ -540,6 +541,9 @@ async def sessions(db: AsyncSession, query: Select[*tuple[Any, ...]]) -> list[Se
     result = []
     for row in (await db.execute(query)).mappings():
         view = SessionView.model_validate(row)
+        info = row.get("run_info")
+        if isinstance(info, dict) and info.get("media_validation_state") in ("PENDING", "PARTIAL"):
+            view.recording_validation_state = info["media_validation_state"]
         if _recovered_tail(view, row):
             view.recording_state = "RECOVERED"
             view.recording_stop_reason = None

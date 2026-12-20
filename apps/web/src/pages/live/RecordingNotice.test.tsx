@@ -26,6 +26,39 @@ const sample: ApiSchemas["LiveSession"] = {
   reconnect_attempt: 2,
 };
 
+it("媒体核验延期时继续显示录制中，并明确分片尚不可发布", () => {
+  render(
+    <SessionStatusBadge
+      session={{
+        ...sample,
+        recording_state: "RECORDING",
+        reconnect_attempt: 0,
+        recording_validation_state: "PENDING",
+      }}
+    />,
+  );
+  expect(screen.getByText("直播中 · 录制中 · 媒体待核验")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("媒体核验待完成，录制继续");
+  expect(screen.queryByText(/直播中但未录制/)).toBeNull();
+});
+
+it("已结束且正式录像独立核验后仍提示 TS 分片待复核", () => {
+  render(
+    <SessionStatusBadge
+      session={{
+        ...sample,
+        session_state: "CLOSED",
+        recording_state: "STOPPED",
+        recording_stop_reason: "STREAM_ENDED",
+        reconnect_attempt: 0,
+        recording_validation_state: "PARTIAL",
+      }}
+    />,
+  );
+  expect(screen.getByText("已结束 · 已停止 · 分片待复核")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("录像已核验，部分直播分片待复核");
+});
+
 it("博主、直播和任务状态标签共用尺寸、圆点和语义色，保留各自文案", () => {
   render(
     <>

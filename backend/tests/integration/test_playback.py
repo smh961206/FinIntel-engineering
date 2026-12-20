@@ -269,3 +269,130 @@ async def _window(root: Path) -> None:
             assert (await client.get(url + "/index.m3u8")).status_code == 404
     finally:
         await database.dispose()
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("reconcile", [False, True])
+def test_raw_input_recovery_is_registered_and_playable(
+    tmp_path: Path, platform: str, reconcile: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from finintel.db.models import LiveSession, PlatformAccount
+    from finintel.recording.archive_check import check_run
+    from finintel.recording.playback import _videos, playback_index
+    from finintel.recording.supervisor import TrialStream
+    from finintel.recording.tail import _final, verify_tail
+
+    root = tmp_path.resolve()
+
+    flv = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "mpegts",
+            "-i",
+            "pipe:0",
+            "-c",
+            "copy",
+            "-bsf:a",
+            "aac_adtstoasc",
+            "-f",
+            "flv",
+            "pipe:1",
+        ],
+        input=synthetic(8),
+        stdout=subprocess.PIPE,
+        check=True,
+        timeout=15,
+    ).stdout
+
+    async def exercise() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            creator, _, sid = await create_live(database)
+            if platform == "douyin":
+                async with database.session_factory.begin() as db:
+                    live = await db.get(LiveSession, sid)
+                    assert live
+                    account = await db.get(PlatformAccount, live.account_id)
+                    assert account
+                    account.platform, account.room_id, account.web_rid = "douyin", None, "123"
+                    account.platform_user_id = str(creator.int)
+                    account.external_uid = "sec" + creator.hex
+            child = None
+            spawn = asyncio.create_subprocess_exec
+
+            async def tracked(*args, **kwargs):
+                nonlocal child
+                child = await spawn(*args, **kwargs)
+                return child
+
+            monkeypatch.setattr(asyncio, "create_subprocess_exec", tracked)
+
+            async def chunks():
+                for offset in range(0, len(flv), 1024):
+                    yield flv[offset : offset + 1024]
+                    if offset == 2048:
+                        assert child is not None
+                        child.kill()
+                        await child.wait()
+                    await asyncio.sleep(0)
+
+            async def prepare(ticket):
+                return None
+
+            async def capture():
+                return await RecorderSupervisor(root, PgLeaseStore(database)).capture(
+                    Session(sid, datetime.now(UTC)),
+                    creator,
+                    TrialStream(chunks(), continuous=True),
+                    start_ms=0,
+                    before_start=prepare,
+                )
+
+            if reconcile:
+                from finintel.recording import supervisor
+                from finintel.recording.reconcile import recover_real_prefix
+
+                def interrupt(*args, **kwargs):
+                    raise OSError("恢复前进程中断样本")
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(supervisor, "recover_input", interrupt)
+                    with pytest.raises(OSError, match="恢复前进程中断"):
+                        await capture()
+                async with database.session() as db:
+                    run = await db.scalar(
+                        select(RecordingRun).where(RecordingRun.session_id == sid)
+                    )
+                    assert run
+                    assert run.state == "INTERRUPTED"
+                    run_id = run.id
+                await recover_real_prefix(database, root, sid, run_id)
+            else:
+                run_id = (await capture()).run_id
+            index = await playback_index(database, sid)
+            assert len(index.items) == 1
+            assert index.items[0].kind == "VIDEO"
+            assert index.items[0].start_ms == 0
+            assert index.items[0].end_ms >= 7900
+            async with database.session() as db:
+                run = await db.get(RecordingRun, run_id)
+                assert run
+                assert run.state == ("INTERRUPTED" if reconcile else "STOPPED")
+                assert run.process_info["media_validation_state"] == "PARTIAL"
+                assert run.process_info["ffmpeg_error_code"] in ("SIGNAL", "EARLY_EXIT")
+                assert run.process_info["raw_recovery"]["videos"]
+                registered = (await db.execute(_videos(sid))).one()
+            folder = root / run_id.hex
+            assert (folder / "capture-input.flv").read_bytes() == flv
+            if reconcile:
+                videos = verify_tail(root, run).videos
+            else:
+                videos, _, _ = _final(folder, run, run.process_info["manifest_sha256"])
+            await asyncio.to_thread(check_run, tmp_path, run, [(videos[0], registered[2])])
+        finally:
+            await database.dispose()
+
+    asyncio.run(exercise())

@@ -1,0 +1,253 @@
+"""真实本地 FLV、进程中断及原始输入恢复，不访问平台。"""
+
+import asyncio
+import json
+import subprocess
+from collections.abc import AsyncIterator
+from dataclasses import asdict
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+
+from finintel.db.models import RecordingRun
+from finintel.recording.lease import Ticket
+from finintel.recording.session import Session
+from finintel.recording.supervisor import RecorderSupervisor, TrialStream
+from finintel.recording.tail import verify_tail
+
+
+class Store:
+    def __init__(self) -> None:
+        self.info: dict[str, Any] = {}
+        self.terminal: str | None = None
+
+    async def acquire(self, creator_id: UUID, session_id: UUID, info: dict[str, Any]) -> Ticket:
+        self.info.update(info)
+        self.ticket = Ticket(creator_id, session_id, uuid4(), 1, 1, True)
+        return self.ticket
+
+    async def update(
+        self, ticket: Ticket, info: dict[str, Any], *, terminal: str | None = None
+    ) -> None:
+        self.info.update(info)
+        self.terminal = terminal
+
+
+@pytest.fixture(scope="module")
+def flv() -> bytes:
+    return subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=160x90:rate=5:duration=8",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=sample_rate=16000:duration=8",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "1",
+            "-g",
+            "10",
+            "-bf",
+            "0",
+            "-sc_threshold",
+            "0",
+            "-c:a",
+            "aac",
+            "-f",
+            "flv",
+            "pipe:1",
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        timeout=15,
+    ).stdout
+
+
+@pytest.mark.parametrize("kill_processor", [False, True])
+def test_raw_input_survives_processor_exit_and_recovers_full_video(
+    tmp_path: Path, flv: bytes, monkeypatch: pytest.MonkeyPatch, kill_processor: bool
+) -> None:
+    async def exercise() -> None:
+        store = Store()
+        child = None
+        spawn = asyncio.create_subprocess_exec
+
+        async def tracked(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
+            nonlocal child
+            child = await spawn(*args, **kwargs)
+            return child
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", tracked)
+
+        async def chunks() -> AsyncIterator[bytes]:
+            for offset in range(0, len(flv), 1024):
+                yield flv[offset : offset + 1024]
+                if kill_processor and offset == 2048:
+                    assert child is not None
+                    child.kill()
+                    await child.wait()
+                await asyncio.sleep(0)
+
+        async def prepare(ticket: Ticket) -> None:
+            return None
+
+        session = Session(uuid4(), datetime.now(UTC))
+        result = await RecorderSupervisor(tmp_path, store).capture(
+            session,
+            uuid4(),
+            TrialStream(chunks(), continuous=True),
+            start_ms=0,
+            before_start=prepare,
+        )
+        folder = tmp_path / result.run_id.hex
+        assert (folder / "capture-input.flv").read_bytes() == flv
+        assert store.info["input_capture"]["size"] == len(flv)
+        assert store.terminal == "STOPPED"
+        assert result.videos[0].start_ms == 0
+        assert result.videos[-1].end_ms >= 7900
+        manifest = json.loads((folder / "manifest.json").read_bytes())
+        if kill_processor:
+            assert store.info["raw_recovery"]["videos"]
+            assert manifest["spool_validation"]["state"] == "PARTIAL"
+            assert result.videos[0].path.name == "recovered-tail-000000.mkv"
+            assert store.info["ffmpeg_error_code"] in ("SIGNAL", "EARLY_EXIT")
+            run = RecordingRun(
+                id=result.run_id,
+                session_id=session.session_id,
+                run_no=1,
+                fence=store.ticket.fence,
+                state="RECORDING",
+                started_at=session.observed_at,
+                process_info={
+                    **store.info,
+                    "audio_batches": 0,
+                    "pending_final_sha256": store.info["manifest_sha256"],
+                },
+            )
+            assert verify_tail(tmp_path, run).videos[-1].end_ms == result.videos[-1].end_ms
+        else:
+            assert manifest["input_capture"] == store.info["input_capture"]
+            assert "raw_recovery" not in manifest
+        for video in result.videos:
+            await asyncio.to_thread(
+                subprocess.run,
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-xerror",
+                    "-i",
+                    str(video.path),
+                    "-map",
+                    "0:v:0",
+                    "-map",
+                    "0:a:0",
+                    "-f",
+                    "null",
+                    "-",
+                ],
+                check=True,
+                timeout=15,
+            )
+
+    asyncio.run(exercise())
+
+
+def test_raw_recovery_preserves_published_video_prefix(tmp_path: Path) -> None:
+    from finintel.recording.input_journal import InputJournal
+    from finintel.recording.input_recovery import recover_input
+    from finintel.recording.rolling import RollingIndex, RollingPolicy
+    from finintel.recording.supervisor import _output, verify_closed_videos
+
+    raw = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=96x64:rate=5:duration=66",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=sample_rate=16000:duration=66",
+            "-c:v",
+            "libx264",
+            "-threads",
+            "1",
+            "-g",
+            "10",
+            "-bf",
+            "0",
+            "-sc_threshold",
+            "0",
+            "-c:a",
+            "aac",
+            "-f",
+            "flv",
+            "pipe:1",
+        ],
+        check=True,
+        stdout=subprocess.PIPE,
+        timeout=30,
+    ).stdout
+    session = Session(uuid4(), datetime.now(UTC)).begin_run()
+    ticket = Ticket(uuid4(), session.session_id, uuid4(), 1, 1, True)
+    folder = tmp_path / ticket.run_id.hex
+    folder.mkdir()
+
+    async def write() -> Any:
+        async def chunks() -> AsyncIterator[bytes]:
+            yield raw
+
+        with InputJournal(folder, max_bytes=len(raw), reserve_bytes=0) as journal:
+            await journal.capture(chunks())
+            return await journal.evidence(str(ticket.run_id), str(ticket.session_id), ticket.fence)
+
+    evidence = asyncio.run(write())
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-fflags",
+            "+discardcorrupt",
+            "-f",
+            "flv",
+            "-i",
+            str(folder / "capture-input.flv"),
+            *_output("video", "mkv", 60, resilient=True),
+        ],
+        cwd=folder,
+        check=True,
+        timeout=15,
+    )
+    initial, _ = verify_closed_videos(folder, 0)
+    assert len(initial) == 2
+    index = RollingIndex(folder, ticket, 0)
+    index.closed_videos = [initial[0]]
+    old = (folder / initial[0].name).read_bytes()
+    result, videos, manifest = recover_input(
+        folder, ticket, session, 0, index, evidence, RollingPolicy(reserve_bytes=0), ()
+    )
+    assert videos[0] == initial[0]
+    assert result.videos[-1].end_ms == initial[-1].end_ms
+    assert result.videos[-1].path.name == "recovered-tail-000001.mkv"
+    assert (folder / initial[0].name).read_bytes() == old
+    assert manifest["raw_recovery"]["videos"] == [asdict(videos[-1])]
+    # 提交失败或接管重放时，同一原始输入不得生成冲突文件或覆盖旧片。
+    _, repeated, _ = recover_input(
+        folder, ticket, session, 0, index, evidence, RollingPolicy(reserve_bytes=0), ()
+    )
+    assert repeated == videos

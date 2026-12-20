@@ -252,6 +252,8 @@ def test_verified_packet_overlap(
     else:
         with pytest.raises(SpoolTimelineError):
             index.checkpoint(publish_live=True)
+        assert index.pending == []
+        assert index.pieces == []
         with pytest.raises(SpoolTimelineError):
             _sealed(tmp_path, "spool", "ts", 100, allow_gap=True)
         with pytest.raises(SpoolTimelineError):

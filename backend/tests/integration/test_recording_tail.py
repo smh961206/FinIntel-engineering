@@ -501,3 +501,96 @@ async def _published_first_segment(root: Path, expired: bool) -> None:
         assert all(p.read_bytes() == raw for p, raw in originals.items())
     finally:
         await database.dispose()
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_deferred_spool_recovers_independently_closed_video(tmp_path: Path, expired: bool) -> None:
+    """没有任何已公布 TS 时，原运行异常结束仍可核验完整 MKV，保留失败事实。"""
+    import subprocess
+
+    from finintel.db.models import AuditLog
+    from finintel.recording.playback import playback_index
+    from finintel.recording.reconcile import recover_real_prefix
+    from finintel.recording.supervisor import _claim, _output
+    from finintel.recording.tail import verify_tail
+
+    async def exercise() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            creator, _, session = await create_live(database)
+            store = PgLeaseStore(database, auto_identity="fixture")
+            with _claim(tmp_path, creator) as (_, lock_id):
+                ticket = await store.acquire(
+                    creator,
+                    session,
+                    {
+                        "synthetic": False,
+                        "continuous": True,
+                        "lock_id": lock_id,
+                        "start_ms": 0,
+                        "previous_end_ms": None,
+                    },
+                )
+                folder = tmp_path / ticket.run_id.hex
+                folder.mkdir()
+                await asyncio.to_thread(
+                    subprocess.run,
+                    [
+                        "ffmpeg",
+                        "-v",
+                        "error",
+                        "-f",
+                        "mpegts",
+                        "-i",
+                        "pipe:0",
+                        *_output("video", "mkv", 60),
+                    ],
+                    input=synthetic(12),
+                    cwd=folder,
+                    check=True,
+                    timeout=20,
+                )
+                await store.update(
+                    ticket, {"media_started": True, "media_validation_state": "PENDING"}
+                )
+                if not expired:
+                    await store.update(
+                        ticket,
+                        {"stop_reason": "FAILURE", "recoverable_failure": "SpoolTimelineError"},
+                        terminal="FAILED",
+                    )
+            if expired:
+                async with database.session() as db, db.begin():
+                    lease = await db.scalar(
+                        select(RecordingLease).where(RecordingLease.session_id == session)
+                    )
+                    assert lease
+                    lease.heartbeat_at = datetime.now(UTC) - timedelta(seconds=40)
+                    lease.expires_at = datetime.now(UTC) - timedelta(seconds=10)
+            originals = {p: p.read_bytes() for p in folder.iterdir()}
+            await recover_real_prefix(database, tmp_path, session, ticket.run_id, expired=expired)
+            index = await playback_index(database, session)
+            assert len(index.items) == 1
+            assert index.items[0].kind == "VIDEO"
+            assert index.items[0].end_ms == 12064
+            await recover_real_prefix(database, tmp_path, session, ticket.run_id)
+            async with database.session() as db:
+                run = await db.get(RecordingRun, ticket.run_id)
+                assert run
+                assert run.state == "INTERRUPTED"
+                assert run.process_info["media_validation_state"] == "PARTIAL"
+                assert verify_tail(tmp_path, run).videos[0].end_ms == 12064
+                audits = (
+                    await db.scalars(
+                        select(AuditLog).where(
+                            AuditLog.object_id == session,
+                            AuditLog.operation == "recording.independent_video_recovery",
+                        )
+                    )
+                ).all()
+                assert len(audits) == 1
+            assert all(p.read_bytes() == raw for p, raw in originals.items())
+        finally:
+            await database.dispose()
+
+    asyncio.run(exercise())

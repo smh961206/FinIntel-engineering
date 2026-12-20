@@ -638,6 +638,11 @@ class PgLeaseStore:
                             run.process_info.get("auto_identity")
                             and run.process_info.get("hls_tail")
                         )
+                        or (
+                            run.process_info.get("auto_identity")
+                            and run.process_info.get("media_validation_state") == "PENDING"
+                        )
+                        or run.process_info.get("input_capture")
                     )
                     else terminal
                 )

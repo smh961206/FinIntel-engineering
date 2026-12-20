@@ -283,6 +283,8 @@ def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]
             raise ValueError("恢复录像前缀登记不一致")
         for video, blob in rows:
             check_clip(root, blob, video.start_ms - info["start_ms"])
+        if info.get("media_validation_state") == "PARTIAL":
+            print("独立恢复的录像已核验，部分 TS 待复核")
         return
     if info.get("manifest") != "manifest.json" or not rows:
         raise ValueError("未登记封存录像")
@@ -291,18 +293,25 @@ def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]
         id=run.id,
         session_id=run.session_id,
         fence=run.fence,
-        process_info={"start_ms": info["start_ms"]},
+        process_info={
+            "start_ms": info["start_ms"],
+            "raw_recovery": info.get("raw_recovery"),
+            "input_capture": info.get("input_capture"),
+        },
     )
-    videos, batches = _final(root / run.id.hex, identity, info["manifest_sha256"])
+    videos, batches, partial = _final(root / run.id.hex, identity, info["manifest_sha256"])
     if (
         batches != info["audio_batches"]
         or videos != tuple(v for v, _ in rows)
         or videos[0].start_ms != info["start_ms"]
         or videos[-1].end_ms != info["last_end_ms"]
+        or partial != (info.get("media_validation_state") == "PARTIAL")
     ):
         raise ValueError("最终清单和媒体登记不一致")
     for video, blob in rows:
         check_clip(root, blob, video.start_ms - info["start_ms"])
+    if partial:
+        print("录像已独立核验，部分 TS 待复核")
 
 
 def check_clip(root: Path, blob: MediaBlob, offset_ms: int) -> None:
@@ -494,7 +503,9 @@ async def audit(
             )
             if blob.relative_path != f"{run.id.hex}/{name}":
                 recovered_name = f"recovered-tail-{len(group):06d}.mkv"
-                evidence = run.process_info.get("video_tail_recovery", {}).get("videos", [])
+                evidence = run.process_info.get("video_tail_recovery", {}).get(
+                    "videos", []
+                ) + run.process_info.get("raw_recovery", {}).get("videos", [])
                 if blob.relative_path != f"{run.id.hex}/{recovered_name}" or not any(
                     isinstance(item, dict)
                     and item.get("name") == recovered_name

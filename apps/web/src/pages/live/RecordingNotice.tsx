@@ -35,13 +35,26 @@ export function RecordingNotice({
 }) {
   const { recording_state: state, reconnect_attempt: attempt = 0 } = session;
   const running = ["RECORDING", "STARTING", "STOPPING"].includes(state);
+  const validation = session.recording_validation_state;
+  const validationText =
+    validation === "PENDING"
+      ? running
+        ? "媒体核验待完成，录制继续"
+        : "录像媒体核验待完成"
+      : validation === "PARTIAL"
+        ? "录像已核验，部分直播分片待复核"
+        : "";
   const reason = running ? null : session.recording_stop_reason;
   // 等待重连的运行已经封存，手停只增加标记，不再改变运行状态。
   const { manual, label } = recordingStatus(session);
+  const shownLabel = validationText
+    ? `${label} · ${validation === "PARTIAL" ? "分片待复核" : "媒体待核验"}`
+    : label;
   const retrying = state === "RETRY_WAIT" || (!manual && label === "等待自动重试");
   const live = sessionStatus(session).state === "LIVE" && !session.ended_at;
   const warn = live && !running && !retrying && reason !== "MANUAL";
   const attention =
+    !!validationText ||
     warn ||
     (!manual && ["FAILED", "INTERRUPTED", "PERMISSION_REVIEW", "RECONNECT_WAIT"].includes(state));
   const message = manual ? "已手动停止本场录制" : reason ? reasons[reason] : "";
@@ -55,7 +68,7 @@ export function RecordingNotice({
       : "等待平台确认直播后自动重试"
     : warn
       ? "直播中但未录制"
-      : message;
+      : message || validationText;
   const explanation = manual
     ? "本场不会自动重录，监控设置不变。"
     : retrying
@@ -78,18 +91,26 @@ export function RecordingNotice({
       tone={attention ? "warning" : retrying ? "accent" : badge.sessionTone}
       recording={state === "RECORDING"}
     >
-      <span>{badge.sessionLabel ? `${badge.sessionLabel} · ${label}` : label}</span>
+      <span>{badge.sessionLabel ? `${badge.sessionLabel} · ${shownLabel}` : shownLabel}</span>
     </StatusBadge>
   ) : null;
   if (summaryOnly) {
-    const description = [heading, explanation, count, countExplanation].filter(Boolean).join("，");
+    const description = [
+      heading,
+      explanation,
+      heading !== validationText && validationText,
+      count,
+      countExplanation,
+    ]
+      .filter(Boolean)
+      .join("，");
     return (
       <span
         className={cn("inline-flex items-center gap-1 font-medium", color)}
         title={description || undefined}
       >
         {attention && <CircleAlert aria-hidden className="size-3.5 shrink-0" />}
-        {label}
+        {shownLabel}
         {description && <span className="sr-only">，{description}</span>}
       </span>
     );
@@ -101,7 +122,7 @@ export function RecordingNotice({
       <span className={cn("inline-flex items-center gap-1 font-medium", color)}>
         {dot}
         {attention && <CircleAlert aria-hidden className="size-3.5 shrink-0" />}
-        {label}
+        {shownLabel}
       </span>
     );
   }
@@ -110,7 +131,15 @@ export function RecordingNotice({
     <>
       {detail && (
         <span role={warn ? "alert" : "status"} className="sr-only">
-          {[heading, explanation, count, countExplanation].filter(Boolean).join("，")}
+          {[
+            heading,
+            explanation,
+            heading !== validationText && validationText,
+            count,
+            countExplanation,
+          ]
+            .filter(Boolean)
+            .join("，")}
         </span>
       )}
       <LiveHint
@@ -132,6 +161,9 @@ export function RecordingNotice({
           <>
             {heading && <span className="block font-medium text-ink">{heading}</span>}
             {explanation && <span className="block">{explanation}</span>}
+            {validationText && heading !== validationText && (
+              <span className="block">{validationText}</span>
+            )}
             {count && <span className="block tabular-nums">{count}</span>}
             {countExplanation && <span className="block">{countExplanation}</span>}
           </>
@@ -140,7 +172,7 @@ export function RecordingNotice({
         {combinedBadge ?? (
           <>
             {dot ?? <Icon aria-hidden className="size-3.5 shrink-0" />}
-            {label}
+            {shownLabel}
           </>
         )}
       </LiveHint>

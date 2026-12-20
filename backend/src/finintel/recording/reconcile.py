@@ -31,10 +31,19 @@ from finintel.db.session import Database
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
+from .input_journal import InputEvidence
+from .input_recovery import recover_input
 from .lease import LeaseConflict, Ticket, Video, _register_video, register_capture
 from .packet_edges import edges
-from .rolling import StoragePressure, sealed_digest, spool_bounds, spool_gaps
-from .supervisor import _claim
+from .rolling import (
+    RollingIndex,
+    StoragePressure,
+    live_rolling_policy,
+    sealed_digest,
+    spool_bounds,
+    spool_gaps,
+)
+from .supervisor import _claim, verify_closed_videos
 from .tail import Tail, verify_tail
 
 logger = logging.getLogger(__name__)
@@ -354,7 +363,7 @@ async def recover_real_prefix(
     lock = root / f"{creator_id}.lock"
     if not lock.is_file() or lock.is_symlink() or lock.stat().st_size != 32:
         raise LeaseConflict("缺少原录制锁")
-    with _claim(root, creator_id) as (_, lock_id):
+    with _claim(root, creator_id) as (fd, lock_id):
         async with database.session() as db:
             lease = await db.scalar(
                 select(RecordingLease).where(RecordingLease.creator_id == creator_id)
@@ -390,7 +399,103 @@ async def recover_real_prefix(
         await asyncio.to_thread(verify_prefix, root, snapshot)
         tail = await asyncio.to_thread(verify_tail, root, snapshot)
         extra_count = 0
-        if tail.videos and not tail.final:
+        independent: dict[str, object] | None = None
+        raw_recovery: dict[str, object] | None = None
+        if (
+            reviewed_spool is None
+            and not tail.final
+            and snapshot.process_info.get("input_capture")
+            and not snapshot.process_info.get("recovered_video_end_ms")
+        ):
+            try:
+                from .session import Session
+
+                evidence = InputEvidence.from_metadata(snapshot.process_info["input_capture"])
+                origin = snapshot.process_info["start_ms"]
+                ticket = Ticket(
+                    creator_id, session_id, run_id, snapshot.run_no, snapshot.fence, True
+                )
+                folder = root / run_id.hex
+                index = RollingIndex(folder, ticket, origin)
+                index.closed_videos = list(tail.videos)
+                session = Session(
+                    session_id,
+                    snapshot.started_at,
+                    run_no=snapshot.run_no,
+                    recorder="STARTING",
+                    last_end_ms=snapshot.process_info.get("previous_end_ms"),
+                    gap_reason=snapshot.process_info.get("gap_reason"),
+                    gap_precision=snapshot.process_info.get("gap_precision"),
+                )
+                captured, videos, manifest = await asyncio.to_thread(
+                    recover_input,
+                    folder,
+                    ticket,
+                    session,
+                    origin,
+                    index,
+                    evidence,
+                    live_rolling_policy(),
+                    (fd,),
+                )
+                marker = manifest["raw_recovery"]
+                assert isinstance(marker, dict)
+                raw_recovery = marker
+                tail = Tail(videos, [asdict(gap) for gap in captured.gaps], {})
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                ArithmeticError,
+                StoragePressure,
+                subprocess.SubprocessError,
+            ) as exc:
+                logger.warning("原始输入待复核 run=%s error=%s", run_id, type(exc).__name__)
+        if (
+            reviewed_spool is None
+            and not tail.final
+            and raw_recovery is None
+            and snapshot.process_info.get("media_validation_state") == "PENDING"
+            and not snapshot.process_info.get("recovered_video_end_ms")
+        ):
+            try:
+                from .session import Session
+
+                origin = snapshot.process_info["start_ms"]
+                videos, csv_digest = await asyncio.to_thread(
+                    verify_closed_videos, root / run_id.hex, origin
+                )
+                if videos[: len(tail.videos)] != tail.videos:
+                    raise ValueError("独立核验与已公布录像冲突")
+                session = Session(
+                    session_id,
+                    snapshot.started_at,
+                    run_no=snapshot.run_no,
+                    recorder="STARTING",
+                    last_end_ms=snapshot.process_info.get("previous_end_ms"),
+                    gap_reason=snapshot.process_info.get("gap_reason"),
+                    gap_precision=snapshot.process_info.get("gap_precision"),
+                )
+                gaps = []
+                for video in videos:
+                    session, gap = session.media(
+                        snapshot.run_no, video.start_ms, video.end_ms, precision="PTS"
+                    )
+                    if gap:
+                        gaps.append(asdict(gap))
+                independent = {"csv_sha256": csv_digest, "videos": [asdict(v) for v in videos]}
+                tail = Tail(videos, gaps, {})
+            except (
+                OSError,
+                ValueError,
+                TypeError,
+                KeyError,
+                ArithmeticError,
+                subprocess.SubprocessError,
+            ) as exc:
+                logger.warning("独立录像待复核 run=%s error=%s", run_id, type(exc).__name__)
+        if raw_recovery is None and independent is None and tail.videos and not tail.final:
             try:
                 videos, extra_gaps = await asyncio.to_thread(
                     recoverable_tail_videos, root, snapshot, tail
@@ -565,6 +670,28 @@ async def recover_real_prefix(
                 raise LeaseConflict("仅允许复核本场直播中断")
             if spool_evidence:
                 info["ts_recovery"] = spool_evidence
+            if independent is not None:
+                info["independent_video_recovery"] = independent
+                info["media_validation_state"] = "PARTIAL"
+                db.add(
+                    AuditLog(
+                        actor="collector",
+                        operation="recording.independent_video_recovery",
+                        object_id=session_id,
+                        changes={"run": str(run_id), **independent},
+                    )
+                )
+            if raw_recovery is not None:
+                info["raw_recovery"] = raw_recovery
+                info["media_validation_state"] = "PARTIAL"
+                db.add(
+                    AuditLog(
+                        actor="collector",
+                        operation="recording.raw_input_recovery",
+                        object_id=session_id,
+                        changes={"run": str(run_id), **raw_recovery},
+                    )
+                )
             if expired:
                 run.ended_at = now
                 run.state = (

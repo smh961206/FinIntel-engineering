@@ -237,6 +237,55 @@ def _status(
         }
         in tail["videos"]
     )
+    independent = run.process_info.get("independent_video_recovery")
+    independently_verified = (
+        isinstance(independent, dict)
+        and run.process_info.get("media_validation_state") == "PARTIAL"
+        and re.fullmatch(r"[0-9a-f]{64}", str(independent.get("csv_sha256"))) is not None
+        and isinstance(independent.get("videos"), list)
+        and 0 <= seg.sequence_no < len(independent["videos"])
+        and independent["videos"][seg.sequence_no]
+        == {
+            "name": f"video-{seg.sequence_no:06d}.mkv",
+            "digest": blob.sha256,
+            "size": blob.size_bytes,
+            "start_ms": seg.start_ms,
+            "end_ms": seg.end_ms,
+        }
+        and re.fullmatch(r"[a-f0-9]{32}/(?:video|recovered-tail)-[0-9]{6}\.mkv", blob.relative_path)
+        is not None
+    )
+    raw = run.process_info.get("raw_recovery")
+    raw_input = run.process_info.get("input_capture")
+    raw_verified = (
+        isinstance(raw, dict)
+        and isinstance(raw_input, dict)
+        and raw.get("input") == raw_input
+        and re.fullmatch(r"[0-9a-f]{64}", str(raw_input.get("sha256"))) is not None
+        and re.fullmatch(r"[0-9a-f]{64}", str(raw_input.get("manifest_sha256"))) is not None
+        and run.process_info.get("media_validation_state") == "PARTIAL"
+        and isinstance(raw.get("videos"), list)
+        and (
+            {
+                "name": tail_name,
+                "digest": blob.sha256,
+                "size": blob.size_bytes,
+                "start_ms": seg.start_ms,
+                "end_ms": seg.end_ms,
+            }
+            in raw["videos"]
+            or {
+                "name": f"video-{seg.sequence_no:06d}.mkv",
+                "digest": blob.sha256,
+                "size": blob.size_bytes,
+                "start_ms": seg.start_ms,
+                "end_ms": seg.end_ms,
+            }
+            in run.process_info.get("sealed_videos", [])
+        )
+        and re.fullmatch(r"[a-f0-9]{32}/(?:video|recovered-tail)-[0-9]{6}\.mkv", blob.relative_path)
+        is not None
+    )
     manifest = re.fullmatch(r"[0-9a-f]{64}", str(run.process_info.get("manifest_sha256")))
     sealed = (synthetic is True and run.state in ("RECONNECT_WAIT", "INTERRUPTED")) or (
         synthetic is False
@@ -253,6 +302,10 @@ def _status(
                 and (
                     (recovered_spool or recovered_spool_tail)
                     if recovery is not None
+                    else independently_verified
+                    if independent is not None
+                    else raw_verified
+                    if raw is not None
                     else manifest is not None
                 )
             )

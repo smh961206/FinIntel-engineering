@@ -66,6 +66,15 @@ class RollingPolicy:
             raise StoragePressure("录制磁盘保护已触发")
 
 
+def live_rolling_policy() -> RollingPolicy:
+    # 原始输入、原 MKV、TS 及故障后的独立恢复 MKV 各有界，保留原双输出容量。
+    return RollingPolicy(
+        reserve_bytes=5 * 1024**3,
+        max_spool_bytes=8 * 1024**3,
+        max_output_bytes=32 * 1024**3,
+    )
+
+
 def publish_manifest(path: Path, data: dict[str, Any]) -> str:
     raw = json.dumps(data, separators=(",", ":")).encode()
     with NamedTemporaryFile(dir=path.parent) as stream:
@@ -157,16 +166,17 @@ class RollingIndex:
 
     def _closed_videos(self, end_ms: int) -> list[dict[str, Any]]:
         # 录像和 TS 切片边界可能不同。只认有后继文件且完全落入可信前缀的录像。
+        videos = list(self.closed_videos)
         path = self.folder / "video.csv"
         if path.is_file() and not path.is_symlink():
             with path.open(encoding="utf-8", newline="") as stream:
                 rows = csv.reader(line for line in stream if line.endswith("\n"))
                 for i, (name, start, end) in enumerate(rows):
-                    if i < len(self.closed_videos):
+                    if i < len(videos):
                         continue
                     if name != f"video-{i:06d}.mkv":
                         break
-                    previous = self.closed_videos[-1].end_ms if i else self.start_ms
+                    previous = videos[-1].end_ms if i else self.start_ms
                     if self.ticket.trial:
                         try:
                             left, right = spool_bounds(
@@ -198,10 +208,10 @@ class RollingIndex:
                     ):
                         break
                     video = self.folder / name
-                    self.closed_videos.append(
+                    videos.append(
                         Video(name, sealed_digest(video), video.stat().st_size, left, right)
                     )
-        return [asdict(video) for video in self.closed_videos]
+        return [asdict(video) for video in videos]
 
     def checkpoint(self, *, publish_live: bool = False) -> dict[str, Any] | None:
         # 播放可逐片推进，恢复和音频任务仍只看五片一批的不可变清单。
@@ -215,17 +225,19 @@ class RollingIndex:
         closed = len(rows)
         if not (self.folder / f"spool-{closed:06d}.ts").is_file():
             closed -= 1
-        target = closed // 5 * 5
-        limit = closed if publish_live else target
+        # 实播恢复积压时每次最多检查一批的新片，避免大量哈希/ffprobe 长时间占用核验器。
+        limit = min(closed, first_new + 5) if publish_live else closed // 5 * 5
+        target = limit // 5 * 5
         if limit <= first_new:
             return None
+        pending = list(self.pending)
         for i in range(first_new, limit):
             name, start, end = rows[i]
             if name != f"spool-{i:06d}.ts":
-                raise ValueError("滚动清单不连续")
+                raise SpoolTimelineError("滚动清单不连续")
             previous = self.pieces[-1][2] if self.pieces else None
-            if self.pending:
-                previous = self.pending[-1][1]
+            if pending:
+                previous = pending[-1][1]
             left, right = spool_bounds(
                 start,
                 end,
@@ -236,27 +248,38 @@ class RollingIndex:
             )
             path = self.folder / name
             digest = sealed_digest(path)
-            self.pending.append((left, right, path.stat().st_size, digest))
+            pending.append((left, right, path.stat().st_size, digest))
+        pieces = list(self.pieces)
+        digests = list(self.digests)
         for i in range(count, target):
-            left, right, size, digest = self.pending[i - count]
-            self.pieces.append((f"spool-{i:06d}.ts", left, right, size))
-            self.digests.append(digest)
-        del self.pending[: target - count]
-        preview = {"hls_tail": list(self.pending), "media_started": True} if publish_live else {}
+            left, right, size, digest = pending[i - count]
+            pieces.append((f"spool-{i:06d}.ts", left, right, size))
+            digests.append(digest)
+        del pending[: target - count]
+        preview = {"hls_tail": pending, "media_started": True} if publish_live else {}
         if target == count:
+            self.pending = pending
             return preview
         filename = f"rolling-{target // 5:06d}.json"
-        gaps = spool_gaps(list(self.pieces), self.start_ms)
+        gaps = spool_gaps(pieces, self.start_ms)
+        videos = self._closed_videos(pieces[-1][2])
         digest = publish_manifest(
             self.folder / filename,
             {
                 "session": str(self.ticket.session_id),
                 "run": str(self.ticket.run_id),
                 "fence": self.ticket.fence,
-                "segments": self.pieces,
-                "spool_sha256": self.digests,
+                "segments": pieces,
+                "spool_sha256": digests,
                 "spool_gaps": gaps,
             },
+        )
+        # 整次核验与清单落盘成功才推进内存索引；失败保留上一次已公布的前缀。
+        self.pending, self.pieces, self.digests, self.closed_videos = (
+            pending,
+            pieces,
+            digests,
+            [Video(**video) for video in videos],
         )
         return {
             **preview,
@@ -265,7 +288,7 @@ class RollingIndex:
             "audio_batches": target // 5,
             "last_end_ms": self.pieces[-1][2],
             "media_started": True,
-            "sealed_videos": self._closed_videos(self.pieces[-1][2]),
+            "sealed_videos": videos,
             "live_start_ms": gaps[-1][1] if gaps else self.start_ms,
             "live_first_sequence": (
                 next(i for i, piece in enumerate(self.pieces) if piece[1] == gaps[-1][1])

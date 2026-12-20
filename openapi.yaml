@@ -8036,6 +8036,11 @@ components:
           enum: [NETWORK, TIMEOUT, STREAM_ENDED, STATUS_STALE, AUTH_UNKNOWN, AUTH_BLOCKED, OFFLINE, TARGET_CHANGED, MANUAL, PERMISSION_DENIED, PRECHECK, STORAGE, FAILURE, null]
           readOnly: true
           description: 当前运行的脱敏停录原因，历史未记录时为空
+        recording_validation_state:
+          type: [string, 'null']
+          enum: [PENDING, PARTIAL, null]
+          readOnly: true
+          description: 媒体核验待完成或录像已独立核验但部分 TS 待复核；不表示录制已停止。正常及历史无信息时为空。
         reconnect_attempt:
           type: integer
           minimum: 0

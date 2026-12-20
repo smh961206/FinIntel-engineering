@@ -4,15 +4,21 @@ import asyncio
 import csv
 import errno
 import fcntl
+import logging
 import os
+import subprocess
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from .capacity import reserve_capacity
+from .input_journal import InputEvidence, InputJournal
+from .input_recovery import recover_input
 from .lease import LeaseConflict, LeaseStore, Ticket, Video
+from .packet_edges import edges
 from .rolling import (
     RollingIndex,
     RollingPolicy,
@@ -26,6 +32,7 @@ from .rolling import (
 from .session import Gap, Session
 
 FeedGuard = Callable[[], Awaitable[None]]
+logger = logging.getLogger(__name__)
 
 
 class MediaPermissionDenied(RuntimeError):
@@ -200,14 +207,33 @@ def _prepare_manifest(
     continuous: bool = False,
 ) -> tuple[Capture, tuple[Video, ...], dict[str, object]]:
     videos = _sealed(folder, "video", "mkv", start_ms, allow_gap=ticket.trial)
-    spools = _sealed(
-        folder,
-        "spool",
-        "ts",
-        start_ms,
-        allow_gap=ticket.trial,
-        allow_terminal_incomplete=continuous and not ticket.trial,
-    )
+    partial_spool = False
+    try:
+        spools = _sealed(
+            folder,
+            "spool",
+            "ts",
+            start_ms,
+            allow_gap=ticket.trial,
+            allow_terminal_incomplete=continuous and not ticket.trial,
+        )
+    except (ValueError, ArithmeticError, FileNotFoundError, subprocess.SubprocessError):
+        if not (continuous and ticket.trial):
+            raise
+        # MKV 是正式录像，TS 是独立的播放/音频派生源。TS 后缀无法核验时，
+        # 逐包及完整解码独立证明 MKV，同时只保留曾公布的可信 TS 范围。
+        verified_videos, _ = verify_closed_videos(folder, start_ms)
+        if tuple((v.start_ms, v.end_ms) for v in verified_videos) != tuple(
+            (v.start_ms, v.end_ms) for v in videos
+        ):
+            raise SpoolTimelineError("独立录像核验范围不一致") from None
+        spools = tuple(
+            Segment(folder / name, left, right) for name, left, right, _ in index.pieces
+        ) + tuple(
+            Segment(folder / f"spool-{i:06d}.ts", left, right)
+            for i, (left, right, _, _) in enumerate(index.pending, len(index.pieces))
+        )
+        partial_spool = True
     hashed = []
     gaps = []
     for video in videos:
@@ -239,11 +265,84 @@ def _prepare_manifest(
             [s.path.name, s.start_ms, s.end_ms, s.path.stat().st_size] for s in (*videos, *spools)
         ],
     }
+    if partial_spool:
+        if tuple(hashed) != verified_videos:
+            raise SpoolTimelineError("独立录像核验后摘要变化")
+        manifest["spool_validation"] = {
+            "state": "PARTIAL",
+            "reason": "SPOOL_EVIDENCE",
+            "verified_count": len(spools),
+        }
     return (
         Capture(ticket.run_id, session.disconnected(ticket.run_no), videos, spools, tuple(gaps)),
         tuple(hashed),
         manifest,
     )
+
+
+def verify_closed_videos(folder: Path, origin: int) -> tuple[tuple[Video, ...], str]:
+    """仅核验已关闭 CSV 中的原始 MKV，独立于 TS；不修改原件。"""
+    csv_path = folder / "video.csv"
+    if (
+        folder.is_symlink()
+        or csv_path.is_symlink()
+        or not csv_path.is_file()
+        or csv_path.stat().st_size > 4 * 1024**2
+        or not csv_path.read_bytes().endswith(b"\n")
+    ):
+        raise SpoolTimelineError("录像清单未关闭")
+    csv_digest = sealed_digest(csv_path)
+    segments = _sealed(folder, "video", "mkv", origin, allow_gap=True)
+    rows = list(csv.reader(csv_path.read_text().splitlines()))
+    verified = []
+    for i, (segment, row) in enumerate(zip(segments, rows, strict=True)):
+        digest = sealed_digest(segment.path)
+        size = segment.path.stat().st_size
+        tracks = edges(segment.path)
+        start = round(Decimal(row[1]) * 1000)
+        end = round(Decimal(row[2]) * 1000)
+        video = tracks["video"]
+        if i:
+            # FFmpeg 按视频关键帧切片，音频包可能先于本片视频起点。
+            valid_start = abs(video.first - start) <= 5
+        else:
+            first = min(track.first for track in tracks.values())
+            # FLV 含 B 帧时，首片 CSV 仍从零开始，而展示时间包含编码重排延迟。
+            valid_start = abs(first - start) <= 5 or (start == 0 and 0 <= first <= 1000)
+        if not valid_start or abs(video.last + video.duration - end) > 5:
+            raise SpoolTimelineError("录像包时间与清单不符")
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-xerror",
+                "-threads",
+                "1",
+                "-protocol_whitelist",
+                "file",
+                "-i",
+                str(segment.path),
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0",
+                "-f",
+                "null",
+                "-",
+            ],
+            check=True,
+            timeout=180,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if sealed_digest(segment.path) != digest or segment.path.stat().st_size != size:
+            raise SpoolTimelineError("录像核验期间发生变化")
+        verified.append(Video(segment.path.name, digest, size, segment.start_ms, segment.end_ms))
+    if sealed_digest(csv_path) != csv_digest:
+        raise SpoolTimelineError("录像清单核验期间发生变化")
+    return tuple(verified), csv_digest
 
 
 class RecorderSupervisor:
@@ -306,21 +405,64 @@ class RecorderSupervisor:
                     before_feed = await before_start(ticket)
                 folder.mkdir(mode=0o700)
                 index = RollingIndex(folder, ticket, start_ms)
-                await self._record(
+                recorded_input = await self._record(
                     (fd, capacity.fileno()), folder, ticket, source, index, before_feed
                 )
                 await asyncio.to_thread(self.policy.check, folder)
                 # 短片可能在首次周期心跳前结束，写最终清单前先复核并续租。
                 await self.store.update(ticket, {})
-                result, videos, manifest = await asyncio.to_thread(
-                    _prepare_manifest,
-                    folder,
-                    ticket,
-                    replace(starting, run_no=ticket.run_no),
-                    start_ms,
-                    index,
-                    continuous=continuous,
-                )
+
+                # 独立 MKV 完整解码可能超过录制租约时长；核验阶段继续续租并保有排他锁。
+                def finalize() -> tuple[Capture, tuple[Video, ...], dict[str, object]]:
+                    local_session = replace(starting, run_no=ticket.run_no)
+                    if recorded_input is not None and recorded_input[1]:
+                        return recover_input(
+                            folder,
+                            ticket,
+                            local_session,
+                            start_ms,
+                            index,
+                            recorded_input[0],
+                            self.policy,
+                            (fd, capacity.fileno()),
+                        )
+                    try:
+                        capture, final_videos, final_manifest = _prepare_manifest(
+                            folder, ticket, local_session, start_ms, index, continuous=continuous
+                        )
+                    except (
+                        ValueError,
+                        ArithmeticError,
+                        FileNotFoundError,
+                        subprocess.SubprocessError,
+                    ):
+                        if recorded_input is None:
+                            raise
+                        return recover_input(
+                            folder,
+                            ticket,
+                            local_session,
+                            start_ms,
+                            index,
+                            recorded_input[0],
+                            self.policy,
+                            (fd, capacity.fileno()),
+                        )
+                    if recorded_input is not None:
+                        final_manifest["input_capture"] = recorded_input[0].metadata()
+                    return capture, final_videos, final_manifest
+
+                finalizing = asyncio.create_task(asyncio.to_thread(finalize))
+                try:
+                    if continuous:
+                        while not finalizing.done():
+                            await asyncio.wait({finalizing}, timeout=5)
+                            if not finalizing.done():
+                                await self.store.update(ticket, {})
+                    result, videos, manifest = await asyncio.shield(finalizing)
+                finally:
+                    # to_thread 不能被强制中止，旧核验必须退出后才能释放目录锁。
+                    await asyncio.gather(finalizing, return_exceptions=True)
                 # 摘要计算和落盘同步可能跨过租约截止时间。旧代不能继续发布清单。
                 await self.store.update(ticket, {})
                 manifest_hash = await asyncio.to_thread(
@@ -355,7 +497,18 @@ class RecorderSupervisor:
                     await self.store.update(ticket, info, terminal="FAILED")
                 raise
             # 先在旧代租约下确认已封存清单摘要，事务失败时仅凭磁盘文件不得补登。
-            await self.store.update(ticket, {"pending_final_sha256": manifest_hash})
+            validation_state = "PARTIAL" if manifest.get("spool_validation") else None
+            await self.store.update(
+                ticket,
+                {
+                    "pending_final_sha256": manifest_hash,
+                    **(
+                        {"raw_recovery": manifest["raw_recovery"]}
+                        if "raw_recovery" in manifest
+                        else {}
+                    ),
+                },
+            )
             await self.store.update(
                 ticket,
                 {
@@ -365,6 +518,7 @@ class RecorderSupervisor:
                     "videos": videos,
                     "last_end_ms": result.session.last_end_ms,
                     "gaps": [asdict(gap) for gap in result.gaps],
+                    "media_validation_state": validation_state,
                 },
                 terminal="STOPPED" if trial else "RECONNECT_WAIT",
             )
@@ -398,8 +552,9 @@ class RecorderSupervisor:
         source: bytes | TrialStream,
         index: RollingIndex,
         before_feed: FeedGuard | None,
-    ) -> None:
+    ) -> tuple[InputEvidence, bool] | None:
         live = isinstance(source, TrialStream)
+        continuous = isinstance(source, TrialStream) and source.continuous
         process = await asyncio.create_subprocess_exec(
             "ffmpeg",
             "-nostdin",
@@ -435,6 +590,7 @@ class RecorderSupervisor:
 
         diagnostics = asyncio.create_task(drain_stderr()) if live else None
         early_exit = False
+        input_evidence: InputEvidence | None = None
         try:
             timeout: float | None = 60
             if isinstance(source, TrialStream):
@@ -449,7 +605,7 @@ class RecorderSupervisor:
                 )
 
                 async def feed() -> None:
-                    nonlocal early_exit
+                    nonlocal early_exit, input_evidence
                     # FFmpeg 仅从管道读入。复核与首次写入在同一协程中连续执行。
                     if before_feed is not None:
                         await before_feed()
@@ -458,51 +614,162 @@ class RecorderSupervisor:
                     else:
                         stream = process.stdin
                         assert stream is not None
-                        try:
-                            async for piece in source.chunks:
-                                try:
+
+                        async def consume(pieces: AsyncIterator[bytes]) -> None:
+                            nonlocal early_exit
+                            try:
+                                async for piece in pieces:
                                     stream.write(piece)
                                     await stream.drain()
-                                except (BrokenPipeError, ConnectionResetError):
-                                    # 子进程先退出时由 returncode 与 stderr 固定分类
-                                    # 说明原因；不把管道断开的表象误报成根因。
+                            except (BrokenPipeError, ConnectionResetError):
+                                early_exit = True
+                            finally:
+                                stream.close()
+                            await process.wait()
+
+                        if not continuous:
+                            await consume(source.chunks)
+                            return
+                        # 唯一上游先落盘，FFmpeg 从已写入的内容读取。子进程失败时
+                        # 继续采集，直至真正的停止/授权/容量门禁，保留完整输入供恢复。
+                        with InputJournal(
+                            folder,
+                            max_bytes=self.policy.max_spool_bytes,
+                            reserve_bytes=self.policy.reserve_bytes,
+                        ) as journal:
+                            producer = asyncio.create_task(journal.capture(source.chunks))
+                            consumer = asyncio.create_task(consume(journal.chunks()))
+                            try:
+                                await producer
+                                input_evidence = await journal.evidence(
+                                    str(ticket.run_id), str(ticket.session_id), ticket.fence
+                                )
+                                await self.store.update(
+                                    ticket, {"input_capture": input_evidence.metadata()}
+                                )
+                                # 原始输入关闭后才限制落后处理器的收尾等待；超时以已完整
+                                # 保存的输入离线恢复，不继续无限等待阻塞的 FFmpeg。
+                                try:
+                                    await asyncio.wait_for(
+                                        consumer,
+                                        timeout=max(30, min(300, journal.size / 2_000_000)),
+                                    )
+                                except Exception as exc:
                                     early_exit = True
-                                    return
-                        finally:
-                            stream.close()
-                        await process.wait()
+                                    logger.warning("直播派生读入失败 type=%s", type(exc).__name__)
+                                    if process.returncode is None:
+                                        process.kill()
+                                        await process.wait()
+                            finally:
+                                producer.cancel()
+                                consumer.cancel()
+                                await asyncio.gather(producer, consumer, return_exceptions=True)
 
                 worker = asyncio.create_task(feed())
+                check: asyncio.Task[dict[str, object] | None] | None = None
                 try:
                     clock = asyncio.get_running_loop().time
                     heartbeat = clock() + 5
-                    while not worker.done():
+                    interval = 1 if continuous else 0.1
+                    next_check = clock()
+                    validation_pending = False
+                    while not worker.done() or check is not None:
+                        tasks = ({worker} if not worker.done() else set()) | (
+                            {check} if check else set()
+                        )
                         await asyncio.wait(
-                            {worker},
-                            timeout=1
-                            if isinstance(source, TrialStream) and source.continuous
-                            else 0.1,
+                            tasks, timeout=interval, return_when=asyncio.FIRST_COMPLETED
                         )
                         if worker.done():
-                            break
-                        await asyncio.to_thread(self.policy.check, folder)
-                        checkpoint = await asyncio.to_thread(
-                            index.checkpoint,
-                            publish_live=isinstance(source, TrialStream) and source.continuous,
-                        )
-                        if checkpoint or clock() >= heartbeat:
+                            # 权限、手停、连接及进程错误不能被后台核验延迟或吞掉。
+                            await worker
+                        else:
+                            await asyncio.to_thread(self.policy.check, folder)
+                            if continuous and process.returncode:
+                                failure = ffmpeg_failure_code(
+                                    bytes(stderr_tail), process.returncode, early_exit=early_exit
+                                )
+                                if failure == "STORAGE":
+                                    raise StoragePressure("FFmpeg 本地输出空间不足")
+                                if failure == "OUTPUT_PERMISSION":
+                                    raise RecorderProcessFailed(
+                                        "FFmpeg 本地输出不可用",
+                                        exit_code=process.returncode,
+                                        category=failure,
+                                    )
+                        if check is not None and check.done():
+                            try:
+                                checkpoint = check.result()
+                            except (
+                                ValueError,
+                                ArithmeticError,
+                                FileNotFoundError,
+                                subprocess.SubprocessError,
+                            ):
+                                if not continuous:
+                                    raise
+                                if not validation_pending:
+                                    logger.warning("录制媒体核验延期 session=%s", ticket.session_id)
+                                    await self.store.update(
+                                        ticket, {"media_validation_state": "PENDING"}
+                                    )
+                                validation_pending = True
+                                next_check = clock() + 5
+                            else:
+                                if checkpoint:
+                                    if validation_pending:
+                                        checkpoint["media_validation_state"] = None
+                                        validation_pending = False
+                                    await self.store.update(ticket, checkpoint)
+                                    heartbeat = clock() + 5
+                                next_check = clock() + interval
+                            check = None
+                        if clock() >= heartbeat:
                             await self.store.update(
-                                ticket,
-                                checkpoint
-                                or {"media_started": (folder / "video-000000.mkv").exists()},
+                                ticket, {"media_started": (folder / "video-000000.mkv").exists()}
                             )
                             heartbeat = clock() + 5
+                        if (
+                            continuous
+                            and (early_exit or process.returncode is not None)
+                            and not validation_pending
+                        ):
+                            await self.store.update(ticket, {"media_validation_state": "PENDING"})
+                            validation_pending = True
+                        if (
+                            not worker.done()
+                            and check is None
+                            and clock() >= next_check
+                            and not (continuous and (early_exit or process.returncode is not None))
+                        ):
+                            check = asyncio.create_task(
+                                asyncio.to_thread(index.checkpoint, publish_live=continuous)
+                            )
                     await worker
                 finally:
                     worker.cancel()
                     await asyncio.gather(worker, return_exceptions=True)
+                    if process.returncode is None:
+                        with suppress(ProcessLookupError):
+                            process.kill()
+                        await process.wait()
+                    if check is not None:
+                        # FFmpeg 已退出，等待当前本地核验线程收尾，绝不发布迟到结果。
+                        await asyncio.gather(check, return_exceptions=True)
                 if process.returncode:
                     await asyncio.to_thread(self.policy.check, folder)
+                    category = ffmpeg_failure_code(
+                        bytes(stderr_tail), process.returncode, early_exit=early_exit
+                    )
+                    if input_evidence is not None and category not in (
+                        "STORAGE",
+                        "OUTPUT_PERMISSION",
+                    ):
+                        await self.store.update(
+                            ticket,
+                            {"ffmpeg_exit_code": process.returncode, "ffmpeg_error_code": category},
+                        )
+                        return input_evidence, True
                     raise RecorderProcessFailed(
                         "FFmpeg 录制失败",
                         exit_code=process.returncode,
@@ -511,11 +778,18 @@ class RecorderSupervisor:
                         ),
                     )
                 if early_exit:
+                    if input_evidence is not None:
+                        await self.store.update(
+                            ticket, {"ffmpeg_exit_code": 0, "ffmpeg_error_code": "EARLY_EXIT"}
+                        )
+                        return input_evidence, True
                     raise RecorderProcessFailed(
                         "FFmpeg 提前退出",
                         exit_code=0,
                         category=ffmpeg_failure_code(bytes(stderr_tail), 0, early_exit=True),
                     )
+                if input_evidence is not None:
+                    return input_evidence, False
         finally:
             # 只操作本次实际创建的直接子进程，不按数据库里的裸 PID 发信号。
             if process.returncode is None:
@@ -526,3 +800,4 @@ class RecorderSupervisor:
                 if not diagnostics.done():
                     diagnostics.cancel()
                 await asyncio.gather(diagnostics, return_exceptions=True)
+        return None
