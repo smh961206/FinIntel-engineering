@@ -4475,6 +4475,12 @@ tasks:
         - 按 ADR-062，AT-029 新增不自动回溯已验证。完整手动回溯留在 M2-01。
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
+    recording_diagnostics_header:
+      status: mock_only
+      evidence: [apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
+      summary: 录制诊断取消可见副标题，标题、短场次编号与完整编号复制按钮同行。保留读屏描述和完整诊断复制。
+      checks: 9b3aad4 独立提交快照 pnpm run build、pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2（191 项）、ESLint、Prettier 均通过。隔离 Chrome 合成数据 960×850、390×844、320×568 标题和编号复制按钮垂直中心一致、完整编号复制、无横向溢出均通过。
+      deployment: finintel-demo 仅发布 Web 静态资源，初查、两次发布前和发布后门禁均为空，未使用豁免。HTTP 首页与静态资源一致，Web 和 Collector 启动时间不变；并行任务更新 API 后复查七服务均健康。无迁移，真实场次浏览器复验待完成。回滚入口 data/releases/diagnostic-header-9b3aad4/previous-index.html。
     recording_diagnostics_stop_error:
       status: mock_only
       evidence: [apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, backend/src/finintel/recording/supervisor.py, backend/src/finintel/recording/input_journal.py, backend/src/finintel/recording/quality.py, backend/tests/test_recording_diagnostics.py, backend/tests/test_recording_read.py, openapi.yaml, apps/web/src/api/schema.ts, docs/adr/ADR-143.md, docs/design/ui-ux.md]
