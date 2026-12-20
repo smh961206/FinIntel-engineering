@@ -5553,13 +5553,15 @@ tasks:
   M1-03:
     status: in_progress
     glossary_management_154:
-      status: in_progress
+      status: passed
       scope: ADR-154 用户批准独立财经词库管理，沿用 shadcn/ui 与 Tailwind CSS。
-      evidence: [docs/adr/ADR-154.md, backend/src/finintel/transcription/glossary_api.py, backend/alembic/versions/m103_0001_glossary_publish.py, apps/web/src/pages/GlossaryPage.tsx, backend/tests/integration/test_glossary_management.py, apps/web/src/pages/GlossaryPage.test.tsx, apps/web/scripts/test_glossary_browser.py]
+      evidence: [docs/adr/ADR-154.md, backend/src/finintel/transcription/glossary_api.py, backend/alembic/versions/m103_0001_glossary_publish.py, apps/web/src/pages/GlossaryPage.tsx, backend/tests/integration/test_glossary_management.py, apps/web/src/pages/GlossaryPage.test.tsx, apps/web/scripts/test_glossary_browser.py, docs/development/M1-03/glossary-release-20261221.md]
       checks: 临时 PG17 从空库和含旧词库的 m102_0002 升级至 m103_0001，原快照哈希保留、最新旧版有效；仅词库改动独立快照的词库（含并发发布）及校对管线集成 2 项通过；ASR/校对定向 18 项通过，Ruff、mypy 及隔离契约静态校验通过。Web 定向 39 项、ESLint、TypeScript/Vite 构建及实际 Chrome 合成 1440×900、390×844 词库操作和无外层横向溢出通过。
       limitation: 并行工作区未完成 PT-026 提示词触发模板安全检查；未改该并行任务，独立词库快照复测通过。
-      deployment: 录制保护门禁只读检查为空，未使用豁免；仅离线开发、模拟浏览器和独立内存卷 PG17 联调，未迁移正式库、未更新任何在运服务、未调用真实供应商。
-      remaining: 正式数据库迁移、API/Worker/Web 发布及真实管理界面验收；保留录制保护门禁和原有质量验收，不新增付费调用。
+      deployment: 2026-12-21 01:23 用户批准正式库 m102_0002 → m103_0001 迁移与恢复，82 表及队列权限核验通过，API/Worker/Web 发布，Collector/Scheduler 仅版本常量更新，七服务健康。多次录制门禁均为空、未使用豁免，DB 和 auth-egress 未重建。
+      production_ui: 正式 Chrome 登录及全局15词条检索、增删改、草稿隔离、保存发布V1、历史载入和个人作用域通过；V1 与初始种子逐项相同，临时编辑未进入正式词库。部署 Worker 读取真实 V1 并在无费用合成错词测试中成功采纳1处。
+      paid_correction: 用户批准本人此前封存抖音场次追加10次 Flash、累计2元。本轮10/10 SUCCESS、10个唯一请求和10笔已结算，刊例价0.029696元、保守预留0.250128元；10个新校对版本均使用 V1，零自动编辑/疑难建议，其他场次与ASR新增费用请求为零。累计14成功/6历史失败。
+      remaining: 本轮额度耗尽；真实HTTP逐字稿100段/51非空/14校对版本及锚点通过。封存场次用户删除历史标记仍生效、页面404，真实在播校对页面、财经实错采纳与ADR-048独立质量验收保留。
     quality_correction_153:
       status: in_progress
       scope: 用户要求优化识别质量和自动校对；可选增益、PT-025 候选、同场邻文、词库、真实 Flash 路由、受控预算与版本发布。
