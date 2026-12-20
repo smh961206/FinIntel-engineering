@@ -496,14 +496,16 @@ class CollectorAuth:
                     await asyncio.to_thread(path.chmod, 0o600)
                     await self.scans.expire_orphans()
                     await server.start_serving()
-                    await self.sessions.recheck_all()
                     async with asyncio.TaskGroup() as tasks:
+                        # 各平台业务在首个请求前仍自行获取租约。慢身份页不能阻塞另一平台启动。
+                        startup = tasks.create_task(self.sessions.recheck_all())
                         bilibili = tasks.create_task(self._periodic("bilibili"))
                         douyin = tasks.create_task(self._periodic("douyin"))
                         recovery = tasks.create_task(self._resume_waiters())
                         try:
                             yield
                         finally:
+                            startup.cancel()
                             bilibili.cancel()
                             douyin.cancel()
                             recovery.cancel()

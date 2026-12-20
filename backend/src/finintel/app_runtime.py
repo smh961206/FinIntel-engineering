@@ -159,12 +159,18 @@ class RuntimeContext:
         )
 
     async def platform_sessions(
-        self, adapter: IdentityAdapter, *, douyin_direct: bool = False
+        self,
+        adapter: IdentityAdapter,
+        *,
+        douyin_direct: bool = False,
+        bilibili_direct: bool = False,
     ) -> PlatformSessions:
         if self.credential_database is None:
             raise RuntimeError("当前角色无平台凭证通道")
         store = self.platform_credentials(await installation_id(self.database))
-        return PlatformSessions(store, adapter, douyin_direct=douyin_direct)
+        return PlatformSessions(
+            store, adapter, douyin_direct=douyin_direct, bilibili_direct=bilibili_direct
+        )
 
     async def close(self) -> None:
         if self.credential_database is not None:

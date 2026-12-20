@@ -97,6 +97,44 @@ def test_offline_uid_checks_tracked_room_while_enter_pending(
         poller._old_room.assert_awaited_once_with(account, "987")
 
 
+def test_slow_enter_and_uid_start_tracked_room_probe_before_either_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    poller, account, reader = _offline_uid_poll(monkeypatch)
+    checked = asyncio.Event()
+
+    async def enter(*_: object) -> object:
+        await checked.wait()
+        raise TimeoutError
+
+    async def uid(*_: object) -> object:
+        await checked.wait()
+        return {"status_code": 0, "data": [{"user_live": []}]}
+
+    async def room(*_: object) -> object:
+        checked.set()
+        return {
+            "status_code": 0,
+            "data": {
+                "room": {
+                    "id": "789",
+                    "status": 2,
+                    "owner": {"sec_uid": "sec-fixture", "web_rid": "123"},
+                }
+            },
+        }
+
+    reader.douyin_enter = AsyncMock(side_effect=enter)
+    reader.douyin_status = AsyncMock(side_effect=uid)
+    reader.douyin_reflow = AsyncMock(side_effect=room)
+    with patch("finintel.collection.live_poll.DOUYIN_DISCOVERY_HEDGE", 0.001):
+        result = asyncio.run(asyncio.wait_for(poller.observe(account, Mock()), timeout=1))
+    assert result == Observation("LIVE", "789", "123")
+    reader.douyin_enter.assert_awaited_once()
+    reader.douyin_status.assert_awaited_once()
+    reader.douyin_reflow.assert_awaited_once()
+
+
 @pytest.mark.parametrize("stop", ["limited", "verify", "cancel", "live"])
 def test_offline_uid_recheck_cleans_up_all_probes(
     stop: str, monkeypatch: pytest.MonkeyPatch

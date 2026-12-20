@@ -12,6 +12,7 @@ import h11
 import pytest
 
 from finintel.auth.bili_media import RedirectRejected, _redirect, media_host
+from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import SessionLease
 from finintel.auth.poll_errors import (
     EnterUnavailable,
@@ -291,6 +292,107 @@ def test_bilibili_monitor_hands_verified_response_to_same_capture_in_memory() ->
     assert result.source_kind == "bili_play_info"
     assert "memory-only-secret-token" not in repr(result)
     reader.bilibili_room.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "slow",
+        "temporary",
+        "limited",
+        "verify",
+        "wrong_owner",
+        "both_failed",
+        "conflicting",
+        "timeout",
+    ],
+)
+def test_bilibili_monitor_uses_independent_room_probe_only_for_slow_or_temporary_read(
+    failure: str,
+) -> None:
+    async def exercise() -> None:
+        account = Mock(spec=PlatformAccount)
+        account.platform = "bilibili"
+        account.external_uid = "260295435"
+        account.room_id = "8877477"
+        account.room_binding_state = "VERIFIED"
+        cancelled = asyncio.Event()
+        alternate_ready = asyncio.Event()
+
+        async def play(*_: object) -> dict[str, object]:
+            if failure == "limited":
+                raise Limited("60")
+            if failure == "verify":
+                raise VerificationStopped
+            if failure == "conflicting":
+                await alternate_ready.wait()
+                return {
+                    "code": 0,
+                    "data": {"uid": "260295435", "room_id": "8877477", "live_status": 1},
+                }
+            if failure in ("slow", "timeout"):
+                try:
+                    await asyncio.Future()
+                finally:
+                    cancelled.set()
+            raise PollTemporary("NO_RESPONSE")
+
+        async def room(*_: object) -> dict[str, object]:
+            if failure in ("both_failed", "timeout"):
+                raise PollTemporary("NETWORK_INTERRUPTED")
+            alternate_ready.set()
+            return {
+                "code": 0,
+                "data": {
+                    "uid": "999" if failure == "wrong_owner" else "260295435",
+                    "room_id": "8877477",
+                    "live_status": 0 if failure == "conflicting" else 1,
+                },
+            }
+
+        async def request(
+            platform: Platform, lease: SessionLease, operation: Any, *, guard: Any = None
+        ) -> object:
+            return await operation(b"fixture")
+
+        reader = Mock()
+        reader.play_status = AsyncMock(side_effect=play)
+        reader.bilibili_room = AsyncMock(side_effect=room)
+        sessions = Mock()
+        sessions.request = AsyncMock(side_effect=request)
+        poller = LivePoll(Mock(), sessions, reader, "bilibili")
+        poller.current = AsyncMock()
+        with (
+            patch("finintel.collection.live_poll.BILIBILI_DISCOVERY_HEDGE", 0.001),
+            patch("finintel.collection.live_poll.LIVE_PROBE_TIMEOUT", 0.03),
+        ):
+            if failure in ("limited", "verify"):
+                with pytest.raises(Limited if failure == "limited" else VerificationStopped):
+                    await poller.observe(account, Mock(spec=SessionLease))
+                reader.bilibili_room.assert_not_awaited()
+            else:
+                result = await asyncio.wait_for(
+                    poller.observe(account, Mock(spec=SessionLease)), timeout=1
+                )
+                reader.bilibili_room.assert_awaited_once()
+                if failure in ("slow", "temporary"):
+                    assert result.status == "LIVE"
+                    assert result.source is None
+                    if failure == "slow":
+                        assert cancelled.is_set()
+                else:
+                    assert result.status == "UNKNOWN"
+                    assert (
+                        result.error
+                        == {
+                            "wrong_owner": "TARGET_MISMATCH",
+                            "both_failed": "NO_RESPONSE",
+                            "conflicting": "OFFLINE_UNCONFIRMED",
+                            "timeout": "NO_RESPONSE",
+                        }[failure]
+                    )
+
+    asyncio.run(exercise())
 
 
 def test_bilibili_optional_title_lookup_never_delays_first_capture() -> None:
@@ -2104,7 +2206,10 @@ def test_poll_temporary_failure_keeps_unknown_and_passes_fixed_diagnostic(
     asyncio.run(check())
 
 
-def test_douyin_poll_uses_direct_transport_lease_without_identity_acquire() -> None:
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_live_poll_uses_direct_transport_lease_without_identity_acquire(
+    platform: Platform,
+) -> None:
     from unittest.mock import patch
 
     from finintel.auth.platform_sessions import SessionLease
@@ -2112,7 +2217,7 @@ def test_douyin_poll_uses_direct_transport_lease_without_identity_acquire() -> N
 
     async def check() -> None:
         sessions = Mock()
-        sessions.direct_enabled = True
+        sessions.live_transport_enabled.return_value = True
         lease = Mock(spec=SessionLease)
         lease.direct = True
         record = Mock()
@@ -2120,7 +2225,7 @@ def test_douyin_poll_uses_direct_transport_lease_without_identity_acquire() -> N
         sessions.acquire_direct = AsyncMock(return_value=lease)
         sessions.store.active = AsyncMock(return_value=record)
         sessions.current = Mock(return_value=True)
-        poller = LivePoll(Mock(), sessions, Mock(), "douyin")
+        poller = LivePoll(Mock(), sessions, Mock(), platform)
         account = Mock(spec=PlatformAccount)
         account.id = uuid4()
         with (
@@ -2129,8 +2234,9 @@ def test_douyin_poll_uses_direct_transport_lease_without_identity_acquire() -> N
             patch.object(poller, "save", AsyncMock(return_value=None)) as save,
         ):
             await poller.poll(account)
-        sessions.acquire_direct.assert_awaited_once_with("douyin", min_remaining=55)
+        sessions.acquire_direct.assert_awaited_once_with(platform, min_remaining=55)
         sessions.acquire.assert_not_awaited()
+        assert save.await_args is not None
         assert save.await_args.kwargs["verified"] == (lease, record)
 
     asyncio.run(check())
@@ -2154,6 +2260,17 @@ def test_temporary_probe_scope(diagnostic: str) -> None:
     ):
         assert not transient_probe("douyin", denied)
         assert not transient_probe("bilibili", denied)
+
+
+@pytest.mark.parametrize("tracking", [False, True])
+def test_shared_probe_recovers_at_normal_cadence_before_bounded_backoff(tracking: bool) -> None:
+    from finintel.collection.live_poll import transient_poll_wait
+
+    assert transient_poll_wait(1, 5, tracking, "NO_RESPONSE") == 5
+    assert transient_poll_wait(2, 5, tracking, "SERVER_ERROR") == 5
+    assert transient_poll_wait(3, 5, tracking, "NETWORK_INTERRUPTED") == 10
+    assert transient_poll_wait(10, 5, tracking, "NO_RESPONSE") == (10 if tracking else 15)
+    assert transient_poll_wait(10, 5, tracking, "OFFLINE_UNCONFIRMED") == 5
 
 
 def test_bilibili_temporary_media_failure_uses_shared_hot_retry_policy() -> None:

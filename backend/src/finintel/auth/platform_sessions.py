@@ -126,6 +126,7 @@ class PlatformSessions:
         clock: Callable[[], float] = time.monotonic,
         ttl: int = 60,
         douyin_direct: bool = False,
+        bilibili_direct: bool = False,
     ) -> None:
         if not 0 < ttl <= 300:
             raise ValueError("平台租约时间超出范围")
@@ -148,10 +149,10 @@ class PlatformSessions:
         self._retries: dict[Platform, IdentityRetry] = {}
         self._checking: set[Platform] = set()
         self._douyin_direct = douyin_direct
+        self._bilibili_direct = bilibili_direct
 
-    @property
-    def direct_enabled(self) -> bool:
-        return self._douyin_direct
+    def live_transport_enabled(self, platform: Platform) -> bool:
+        return self._douyin_direct if platform == "douyin" else self._bilibili_direct
 
     def _recording_grace(
         self, platform: Platform, prior: SessionLease | None, now: float
@@ -242,11 +243,13 @@ class PlatformSessions:
 
     async def recheck_all(self) -> None:
         async def check(platform: Platform) -> None:
-            if self._douyin_direct and platform == "douyin":
-                # 直连监控不等待可能阻塞 100 秒的身份页启动复核。
+            if self.live_transport_enabled(platform):
+                # 直播传输租约独立签发，身份复核按正常期限后台调度。
+                await self.recheck_due(platform)
                 return
             try:
-                await self.acquire(platform, force=True)
+                # 监控首轮可能已经完成身份核验，复用它签发的有效租约。
+                await self.acquire(platform)
             except SessionBlocked:
                 # 未授权只阻塞对应平台，不能使另一平台或本地服务不可用。
                 return
@@ -255,8 +258,6 @@ class PlatformSessions:
 
     async def recheck_due(self, platform: Platform) -> None:
         record = await self.store.active(platform)
-        if self._douyin_direct and platform == "douyin" and record and record.state == "VALID":
-            return
         if record and (
             record.state == "UNKNOWN"
             or (
@@ -303,6 +304,21 @@ class PlatformSessions:
             str(error),
             error.diagnostic,
         )
+
+    def _live_transport_block(self, record: ActiveCredential) -> SessionBlocked | None:
+        retry = self._retries.get(record.platform)
+        if (
+            retry is None
+            or record.state != "UNKNOWN"
+            or retry.digest != hashlib.sha256(record.ciphertext).digest()
+        ):
+            return None
+        remaining = max(0.0, retry.deadline - self._clock())
+        if retry.code in ("VERIFY", "PERMISSION_DENIED") or (
+            retry.code == "LIMITED" and remaining > 0
+        ):
+            return SessionBlocked(retry.code, platform=record.platform, retry_after=remaining)
+        return None
 
     def invalidate(self, lease: SessionLease, *, credential_invalid: bool = False) -> None:
         leases = self._direct_leases if lease.direct else self._leases
@@ -424,16 +440,18 @@ class PlatformSessions:
     async def acquire_direct(
         self, platform: Platform = "douyin", *, min_remaining: float = 0
     ) -> SessionLease:
-        """为固定官方只读端点签发短期传输租约，不依赖身份页刷新。
+        """为两平台固定官方直播只读端点签发短期传输租约。
 
         本地 VALID 可直接使用；先前因临时 no_response 记下的 UNKNOWN 保留原值，
         仍允许直连传输自行验证当前访问。明确 EXPIRED、REVOKED 或密文不可读立即阻断。
         该租约不能交给普通浏览器业务，也不写回虚假的 VALID 身份状态。
         """
-        if platform != "douyin" or not self._douyin_direct:
+        if not self.live_transport_enabled(platform):
             raise SessionBlocked("MISSING", platform=platform)
         async with self._direct_locks[platform]:
             record = await self.store.active(platform)
+            if record and (blocked := self._live_transport_block(record)):
+                raise blocked
             cached = self._direct_leases.get(platform)
             now = self._clock()
             # 并发轮询或在录续签可提前领取新租约。已签发的同凭证直连请求在
@@ -478,6 +496,8 @@ class PlatformSessions:
             return lease
 
     def current(self, lease: SessionLease, record: ActiveCredential) -> bool:
+        if lease.direct and self._live_transport_block(record):
+            return False
         now = self._clock()
         grace = self._grace.get(lease.platform)
         issued = (
@@ -523,6 +543,8 @@ class PlatformSessions:
     ) -> T:
         """每次外发前核验当前凭证，数据库事务结束后才交给平台适配器。"""
         record = await self.store.active(platform)
+        if lease.direct and record and (blocked := self._live_transport_block(record)):
+            raise blocked
         issued = (
             any(candidate is lease for candidate in self._direct_issued.get(platform, []))
             if lease.direct

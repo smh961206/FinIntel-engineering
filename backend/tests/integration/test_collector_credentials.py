@@ -1040,16 +1040,27 @@ def test_live_poll_renews_before_slow_query_and_can_confirm_end(platform: Platfo
 
 
 @pytest.mark.usefixtures("collector_env")
-def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> None:
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_direct_transport_polls_live_and_offline_while_identity_is_unknown(
+    platform: Platform,
+) -> None:
     class DirectProfiles(Profiles):
         owner = "sec-direct-fixture"
 
         async def profile_identity(
             self, platform: Platform, external_uid: str, state: bytes
         ) -> ProfileIdentity:
-            assert platform == "douyin"
+            if platform == "bilibili":
+                return await super().profile_identity(platform, external_uid, state)
             assert external_uid == "sec-direct-fixture"
             return ProfileIdentity("701", {"nickname": "直连样本", "unique_id": "direct"})
+
+        async def bilibili_room(self, room_id: str, state: bytes) -> dict[str, object]:
+            data = await super().bilibili_room(room_id, state)
+            return {
+                **data,
+                "data": {"uid": self.mid, "room_id": 333, "live_status": int(self.live)},
+            }
 
     class CountingAdapter(FixtureAdapter):
         async def verify(self, platform: Platform, storage_state: bytes) -> Verdict:
@@ -1066,21 +1077,25 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> 
         context = await RuntimeContext.build(Role.COLLECTOR)
         try:
             adapter = CountingAdapter()
-            sessions = await context.platform_sessions(adapter, douyin_direct=True)
+            sessions = await context.platform_sessions(
+                adapter, douyin_direct=True, bilibili_direct=True
+            )
             profiles = DirectProfiles()
             profiles.live = False
             accounts = AccountStore(context.database, sessions, profiles)
-            old = await sessions.store.active("douyin")
-            assert await sessions.store.save_verified("douyin", b"direct-fixture", expected=old)
-            creator = await accounts.create("直连监控样本")
+            old = await sessions.store.active(platform)
+            assert await sessions.store.save_verified(platform, b"direct-fixture", expected=old)
+            creator = await accounts.create(f"直连监控样本 {platform}")
             account_id = await accounts.attach(
                 creator,
-                "douyin",
-                "https://www.douyin.com/user/sec-direct-fixture",
+                platform,
+                "https://www.douyin.com/user/sec-direct-fixture"
+                if platform == "douyin"
+                else "https://space.bilibili.com/701",
                 live=True,
                 publications=False,
             )
-            record = await sessions.store.active("douyin")
+            record = await sessions.store.active(platform)
             assert record
             assert await sessions.store.record_check(record, "UNKNOWN")
             async with context.database.session() as db:
@@ -1088,7 +1103,7 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> 
                 assert account
             checks = adapter.checks
             profiles.live = True
-            poll = LivePoll(context.database, sessions, profiles, "douyin")
+            poll = LivePoll(context.database, sessions, profiles, platform)
             await poll.poll(account)
             assert adapter.checks == checks
             async with context.database.session() as db:
@@ -1098,11 +1113,11 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> 
                 cursor = await db.scalar(
                     select(MonitorCursor).where(MonitorCursor.account_id == account_id)
                 )
-                assert item.state == "UNKNOWN"
-                assert item.reason == "AUTH_CHECKING"
+                assert item.state == "LIVE"
+                assert item.reason is None
                 assert cursor
                 assert cursor.state == "LIVE"
-                current = await sessions.store.active("douyin")
+                current = await sessions.store.active(platform)
                 assert current
                 assert current.state == "UNKNOWN"
                 live = (
@@ -1110,8 +1125,9 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> 
                         select(LiveSession).where(LiveSession.account_id == account_id)
                     )
                 ).one()
-                assert live.external_session_key == "111"
-                assert live.room_id == "222"
+                if platform == "douyin":
+                    assert live.external_session_key == "111"
+                assert live.room_id == ("222" if platform == "douyin" else "333")
                 assert live.platform_state == "LIVE"
                 account = await db.get(PlatformAccount, account_id)
                 assert account
@@ -1125,10 +1141,82 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> 
                 cursor = await db.scalar(
                     select(MonitorCursor).where(MonitorCursor.account_id == account_id)
                 )
-                assert item.state == "UNKNOWN"
-                assert item.reason == "AUTH_CHECKING"
+                assert item.state == "OFFLINE"
+                assert item.reason is None
                 assert cursor
                 assert cursor.state == "OFFLINE"
+            # 同一凭证 ID 上发生新的身份复核，旧观测不能再解除授权复核角标。
+            current = await sessions.store.active(platform)
+            assert current
+            assert await sessions.store.record_check(current, "UNKNOWN")
+            async with context.database.session() as db:
+                item = next(
+                    row for row in (await monitor_page(db)).items if row.account_id == account_id
+                )
+                assert item.state == "UNKNOWN"
+                assert item.reason == "AUTH_CHECKING"
+        finally:
+            await context.close()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.usefixtures("collector_env")
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_transient_poll_failure_persists_shared_fast_retry_and_respects_rate_limit(
+    platform: Platform,
+) -> None:
+    from sqlalchemy import select
+
+    from finintel.collection.live_poll import LivePoll
+    from finintel.collection.rooms import Observation
+    from finintel.db.models import Creator, MonitorCursor
+
+    async def exercise() -> None:
+        context = await RuntimeContext.build(Role.COLLECTOR)
+        try:
+            sessions = await context.platform_sessions(FixtureAdapter())
+            owner = Creator(id=uuid4(), name=f"临时失败恢复 {platform}")
+            account = PlatformAccount(
+                id=uuid4(),
+                creator_id=owner.id,
+                platform=platform,
+                external_uid=str(uuid4().int),
+                room_id="333" if platform == "bilibili" else None,
+                web_rid="222" if platform == "douyin" else None,
+                platform_user_id=str(uuid4().int) if platform == "douyin" else None,
+                room_binding_state="VERIFIED",
+                live_enabled=True,
+            )
+            async with context.database.session_factory.begin() as db:
+                db.add(owner)
+                await db.flush()
+                db.add(account)
+            poll = LivePoll(context.database, sessions, Profiles(), platform)
+            for expected in (5, 5, 10, 10, 15, 15):
+                await poll.save(account, Observation(), "ERROR", None, diagnostic="NO_RESPONSE")
+                async with context.database.session() as db:
+                    cursor = await db.scalar(
+                        select(MonitorCursor).where(MonitorCursor.account_id == account.id)
+                    )
+                    assert cursor
+                    assert cursor.next_poll_at
+                    assert cursor.state == "UNKNOWN"
+                    assert cursor.cursor_data["reason"] == "ERROR"
+                    assert cursor.next_poll_at - datetime.fromisoformat(
+                        str(cursor.cursor_data["checked"])
+                    ) == timedelta(seconds=expected)
+            await poll.save(account, Observation(), "LIMITED", 120)
+            async with context.database.session() as db:
+                cursor = await db.scalar(
+                    select(MonitorCursor).where(MonitorCursor.account_id == account.id)
+                )
+                assert cursor
+                assert cursor.next_poll_at
+                assert cursor.cursor_data["reason"] == "LIMITED"
+                assert cursor.next_poll_at - datetime.fromisoformat(
+                    str(cursor.cursor_data["checked"])
+                ) == timedelta(seconds=120)
         finally:
             await context.close()
 

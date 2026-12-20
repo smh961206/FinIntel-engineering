@@ -3,11 +3,14 @@
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
 
+from finintel.auth.channel import CollectorAuth
 from finintel.auth.nickname import VerifiedNickname
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import (
@@ -16,7 +19,9 @@ from finintel.auth.platform_sessions import (
     SessionBlocked,
     Verdict,
 )
-from finintel.auth.poll_errors import Limited, PollTemporary
+from finintel.auth.poll_errors import Limited, PollTemporary, VerificationStopped
+from finintel.auth.scan_sessions import ScanSessions
+from finintel.db.session import Database
 
 
 def test_bilibili_unknown_retried_once_in_same_verification(
@@ -91,7 +96,8 @@ def test_bilibili_expired_and_limited_are_not_retried() -> None:
 
 
 @pytest.mark.parametrize(
-    ("platform", "direct"), [("bilibili", False), ("douyin", False), ("douyin", True)]
+    ("platform", "direct"),
+    [("bilibili", False), ("bilibili", True), ("douyin", False), ("douyin", True)],
 )
 def test_poll_reserves_lease_time_before_request(platform: Platform, direct: bool) -> None:
     async def exercise() -> None:
@@ -103,7 +109,9 @@ def test_poll_reserves_lease_time_before_request(platform: Platform, direct: boo
         store.record_check = AsyncMock(return_value=True)
         adapter = Mock(spec=IdentityAdapter)
         adapter.verify = AsyncMock(return_value=Verdict.VALID)
-        sessions = PlatformSessions(store, adapter, clock=clock, douyin_direct=direct)
+        sessions = PlatformSessions(
+            store, adapter, clock=clock, douyin_direct=direct, bilibili_direct=direct
+        )
         acquire = sessions.acquire_direct if direct else sessions.acquire
         original = await acquire(platform, min_remaining=20)
         clock.return_value = 135.0
@@ -399,33 +407,41 @@ def test_direct_lease_stops_on_definitive_credential_state(state: str) -> None:
     asyncio.run(exercise())
 
 
-def test_direct_mode_skips_automatic_identity_refresh_for_valid_credentials() -> None:
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_direct_mode_rechecks_identity_only_when_due(platform: Platform) -> None:
     async def exercise() -> None:
-        record = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "VALID", None)
-        store = Mock(spec=PlatformCredentialStore)
-        store.active = AsyncMock(
-            side_effect=lambda platform: record if platform == "douyin" else None
+        record = ActiveCredential(
+            platform, uuid4(), "fixture", b"cipher", "VALID", datetime.now(UTC)
         )
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(return_value=record)
         adapter = Mock(spec=IdentityAdapter)
-        adapter.verify = AsyncMock(return_value=Verdict.UNKNOWN)
-        sessions = PlatformSessions(store, adapter, douyin_direct=True)
-        await sessions.recheck_due("douyin")
+        adapter.verify = AsyncMock(return_value=Verdict.VALID)
+        sessions = PlatformSessions(store, adapter, douyin_direct=True, bilibili_direct=True)
+        await sessions.recheck_due(platform)
         adapter.verify.assert_not_awaited()
+
+        older = replace(record, checked_at=datetime.now(UTC) - timedelta(minutes=31))
+        store.active.return_value = older
+        store.record_check = AsyncMock(return_value=True)
+        await sessions.recheck_due(platform)
+        adapter.verify.assert_awaited_once()
 
         # 旧版遗留的临时 UNKNOWN 仍允许低频官方身份复核尝试恢复；直连监控不等待它。
         unknown = replace(record, state="UNKNOWN")
         store.active = AsyncMock(return_value=unknown)
-        store.record_check = AsyncMock(return_value=True)
         sessions._retries.clear()
-        await sessions.recheck_due("douyin")
-        adapter.verify.assert_awaited_once()
+        await sessions.recheck_due(platform)
+        assert adapter.verify.await_count == 2
 
     asyncio.run(exercise())
 
 
 def test_slow_identity_page_never_holds_direct_transport_or_startup() -> None:
     async def exercise() -> None:
-        record = ActiveCredential("douyin", uuid4(), "fixture", b"cipher", "VALID", None)
+        record = ActiveCredential(
+            "douyin", uuid4(), "fixture", b"cipher", "VALID", datetime.now(UTC)
+        )
         store = Mock(spec=PlatformCredentialStore)
         store.active = AsyncMock(
             side_effect=lambda platform: record if platform == "douyin" else None
@@ -453,5 +469,87 @@ def test_slow_identity_page_never_holds_direct_transport_or_startup() -> None:
         release.set()
         with pytest.raises(SessionBlocked):
             await asyncio.wait_for(identity, timeout=1)
+
+    asyncio.run(exercise())
+
+
+def test_collector_monitor_can_start_while_other_platform_checks_identity() -> None:
+    async def exercise(socket: Path) -> None:
+        records = {
+            platform: ActiveCredential(
+                platform,
+                uuid4(),
+                "fixture",
+                b"cipher",
+                "VALID",
+                None if platform == "bilibili" else datetime.now(UTC),
+            )
+            for platform in ("bilibili", "douyin")
+        }
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(side_effect=records.get)
+        store.decrypt.return_value = b"fixture-state"
+        store.record_check = AsyncMock(return_value=True)
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_verify(platform: Platform, _: bytes) -> Verdict:
+            assert platform == "bilibili"
+            entered.set()
+            await release.wait()
+            return Verdict.VALID
+
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(side_effect=slow_verify)
+        sessions = PlatformSessions(store, adapter, douyin_direct=True, bilibili_direct=True)
+        scans = Mock(spec=ScanSessions)
+        scans.expire_orphans = AsyncMock()
+        collector = CollectorAuth(Mock(spec=Database), sessions, scans)
+        async with collector.serve(socket):
+            await asyncio.wait_for(entered.wait(), timeout=1)
+            lease = await asyncio.wait_for(sessions.acquire_direct(), timeout=0.2)
+            assert lease.direct
+            bili_live = await asyncio.wait_for(sessions.acquire_direct("bilibili"), timeout=0.2)
+            assert bili_live.direct
+            assert sessions.checking("bilibili")
+            adapter.verify.assert_awaited_once()
+            # 普通业务请求仍须等身份核验成功，并共用同一次核验。
+            bili = asyncio.create_task(sessions.acquire("bilibili"))
+            await asyncio.sleep(0)
+            assert not bili.done()
+            release.set()
+            assert (await asyncio.wait_for(bili, timeout=1)).platform == "bilibili"
+            adapter.verify.assert_awaited_once()
+
+    with TemporaryDirectory(dir="/tmp", prefix="finintel-auth-") as directory:
+        asyncio.run(asyncio.wait_for(exercise(Path(directory) / "collector.sock"), timeout=4))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("error", [Limited("120"), VerificationStopped()])
+def test_live_transport_cannot_continue_during_explicit_identity_restriction(
+    platform: Platform, error: OSError
+) -> None:
+    async def exercise() -> None:
+        record = ActiveCredential(platform, uuid4(), "fixture", b"cipher", "VALID", None)
+        store = Mock(spec=PlatformCredentialStore)
+        store.active = AsyncMock(return_value=record)
+        store.record_check = AsyncMock(return_value=True)
+        adapter = Mock(spec=IdentityAdapter)
+        adapter.verify = AsyncMock(side_effect=error)
+        sessions = PlatformSessions(store, adapter, douyin_direct=True, bilibili_direct=True)
+        lease = await sessions.acquire_direct(platform)
+        code = "LIMITED" if isinstance(error, Limited) else "VERIFY"
+        with pytest.raises(SessionBlocked, match=code):
+            await sessions.acquire(platform)
+        unknown = replace(record, state="UNKNOWN")
+        store.active.return_value = unknown
+        assert not sessions.current(lease, unknown)
+        with pytest.raises(SessionBlocked, match=code):
+            await sessions.acquire_direct(platform)
+        operation = AsyncMock()
+        with pytest.raises(SessionBlocked, match=code):
+            await sessions.request(platform, lease, operation)
+        operation.assert_not_awaited()
 
     asyncio.run(exercise())

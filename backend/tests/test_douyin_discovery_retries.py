@@ -43,7 +43,7 @@ def test_failed_hedged_probe_is_not_repeated_in_the_same_poll(reflow_timeout: bo
     with (
         patch("finintel.collection.live_poll.DOUYIN_DISCOVERY_HEDGE", 0.001),
         patch("finintel.collection.live_poll.DOUYIN_ENTER_TIMEOUT", 0.03),
-        patch("finintel.collection.live_poll.DOUYIN_PROBE_TIMEOUT", 0.02),
+        patch("finintel.collection.live_poll.LIVE_PROBE_TIMEOUT", 0.02),
     ):
         result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
 

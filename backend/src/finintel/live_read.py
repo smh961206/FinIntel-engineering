@@ -104,6 +104,8 @@ def _monitor_reason(
     last_success_at: datetime | None,
     now: datetime,
     credential_state: str | None,
+    *,
+    direct_verified: bool = False,
 ) -> str | None:
     """临时身份未知不伪装成检测失败；明确的其他状态仍原样保留。"""
     if reason is None and (
@@ -111,20 +113,26 @@ def _monitor_reason(
     ):
         reason = "STALE"
     if credential_state == "UNKNOWN" and reason in (None, "STALE", "ERROR"):
+        if reason is None and direct_verified:
+            return None
         return "AUTH_CHECKING"
     return reason
 
 
 async def monitor_page(db: AsyncSession) -> LiveMonitorPage:
-    credential_states = dict(
-        (
+    credentials = {
+        row.platform: row
+        for row in (
             await db.execute(
-                select(PlatformCredential.platform, PlatformCredential.state).where(
-                    PlatformCredential.revoked_at.is_(None)
-                )
+                select(
+                    PlatformCredential.platform,
+                    PlatformCredential.state,
+                    PlatformCredential.id,
+                    PlatformCredential.checked_at,
+                ).where(PlatformCredential.revoked_at.is_(None))
             )
         ).all()
-    )
+    }
     rows = await db.execute(
         select(PlatformAccount, Creator.name, MonitorCursor)
         .join(Creator, Creator.id == PlatformAccount.creator_id)
@@ -144,11 +152,24 @@ async def monitor_page(db: AsyncSession) -> LiveMonitorPage:
         data = cursor.cursor_data if cursor else {}
         reason = data.get("reason") if cursor else "PENDING"
         if cursor:
+            credential = credentials.get(account.platform)
+            direct_verified = bool(
+                cursor.state in ("LIVE", "OFFLINE")
+                and credential is not None
+                and data.get("direct_credential")
+                == {
+                    "id": str(credential.id),
+                    "checked_at": credential.checked_at.isoformat()
+                    if credential.checked_at
+                    else None,
+                }
+            )
             reason = _monitor_reason(
                 reason,
                 cursor.last_success_at,
                 now,
-                credential_states.get(account.platform),
+                credential.state if credential is not None else None,
+                direct_verified=direct_verified,
             )
         items.append(
             LiveMonitor.model_validate(

@@ -885,9 +885,15 @@ class BrowserAdapter:
 
 
 async def browser_collector(
-    runtime: RuntimeContext, adapter: BrowserAdapter, *, douyin_direct: bool = False
+    runtime: RuntimeContext,
+    adapter: BrowserAdapter,
+    *,
+    douyin_direct: bool = False,
+    bilibili_direct: bool = False,
 ) -> CollectorAuth:
-    sessions = await runtime.platform_sessions(adapter, douyin_direct=douyin_direct)
+    sessions = await runtime.platform_sessions(
+        adapter, douyin_direct=douyin_direct, bilibili_direct=bilibili_direct
+    )
     adapter.douyin.require_lease = True
     return CollectorAuth(
         runtime.database,

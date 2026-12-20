@@ -458,6 +458,26 @@ def test_transient_unknown_credential_has_distinct_monitor_reason(
     assert _monitor_reason(reason, last_success, now, credential) == expected
 
 
+@pytest.mark.parametrize(
+    ("reason", "age", "expected"),
+    [
+        (None, 5, None),
+        (None, 76, "AUTH_CHECKING"),
+        ("ERROR", 5, "AUTH_CHECKING"),
+        ("VERIFY", 5, "VERIFY"),
+        ("LIMITED", 5, "LIMITED"),
+    ],
+)
+def test_fresh_direct_monitor_observation_is_displayed_during_identity_recheck(
+    reason: str | None, age: int, expected: str | None
+) -> None:
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+    assert (
+        _monitor_reason(reason, now - timedelta(seconds=age), now, "UNKNOWN", direct_verified=True)
+        == expected
+    )
+
+
 def test_transcript_requires_session_and_evidence() -> None:
     path = f"/contents/{uuid4()}/transcript"
     denied, db = api(allowed=False)

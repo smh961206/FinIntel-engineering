@@ -50,9 +50,11 @@ from finintel.recording.retry import automatic_retry
 PERIOD = 5
 HOT_RETRY_MAX = 30.0
 POLL_CONCURRENCY = 2
-DOUYIN_PROBE_TIMEOUT = 12.0
+LIVE_PROBE_TIMEOUT = 12.0
 DOUYIN_ENTER_TIMEOUT = 12.0
 DOUYIN_DISCOVERY_HEDGE = 1.0
+BILIBILI_DISCOVERY_HEDGE = 3.0
+BILIBILI_FALLBACK_TIMEOUT = 5.0
 
 
 class Reader(Protocol):
@@ -141,6 +143,15 @@ def transient_probe(platform: Platform, diagnostic: str | None) -> bool:
     )
 
 
+def transient_poll_wait(
+    errors: int, period: float, tracking: bool, diagnostic: str | None
+) -> float:
+    """两平台短暂故障先按正常周期恢复，持续故障仍保留有界退避。"""
+    if errors <= 2 or diagnostic in {"NAV_TIMEOUT", "OFFLINE_UNCONFIRMED"}:
+        return period
+    return max(period, min(period * (2 if errors <= 4 else 3), 10 if tracking else 15))
+
+
 def enter_failure_code(exc: Exception) -> str:
     """快速 enter 只记录固定分类，不把外部异常正文写入日志。"""
     if isinstance(exc, PollTemporary):
@@ -217,23 +228,101 @@ class LivePoll:
             if not room or a.room_binding_state != "VERIFIED":
                 return Observation(error="BINDING")
 
-            async def read_status(state: bytes) -> dict[str, object]:
-                data = await self.reader.play_status(room, state)
+            async def read_status(
+                state: bytes, reader: Callable[[str, bytes], Awaitable[dict[str, object]]]
+            ) -> dict[str, object]:
+                data = await reader(room, state)
                 if type(data.get("code")) is int and data["code"] == -101:
                     raise SessionBlocked("EXPIRED", platform="bilibili")
+                if data.get("code") in (-412, -509):
+                    raise Limited()
                 return data
 
-            payload = await self.sessions.request(self.platform, lease, read_status, guard=guard)
-            if payload.get("code") in (-412, -509):
-                raise Limited()
-            result = bilibili_room(payload, a.external_uid, expected_room_id=room)
+            async def probe_play() -> Observation:
+                try:
+                    async with asyncio.timeout(LIVE_PROBE_TIMEOUT):
+                        payload = await self.sessions.request(
+                            self.platform,
+                            lease,
+                            lambda state: read_status(state, self.reader.play_status),
+                            guard=guard,
+                        )
+                except PollTemporary as exc:
+                    return Observation(error=exc.reason)
+                except TimeoutError:
+                    return Observation(error="NO_RESPONSE")
+                result = bilibili_room(payload, a.external_uid, expected_room_id=room)
+                if result.status == "LIVE":
+                    return replace(result, source=payload, source_kind="bili_play_info")
+                return result
+
+            async def probe_room() -> Observation:
+                try:
+                    async with asyncio.timeout(BILIBILI_FALLBACK_TIMEOUT):
+                        payload = await self.sessions.request(
+                            self.platform,
+                            lease,
+                            lambda state: read_status(state, self.reader.bilibili_room),
+                            guard=guard,
+                        )
+                except (Limited, VerificationStopped, SessionBlocked):
+                    raise
+                except (OSError, ValueError):
+                    return Observation(error="ROOM_UNKNOWN")
+                return bilibili_room(payload, a.external_uid, expected_room_id=room)
+
+            async def discover_bili() -> Observation:
+                primary = asyncio.create_task(probe_play())
+                fallback: asyncio.Task[Observation] | None = None
+                try:
+                    await asyncio.wait({primary}, timeout=BILIBILI_DISCOVERY_HEDGE)
+                    if primary.done():
+                        observed = primary.result()
+                        if not transient_probe(self.platform, observed.error):
+                            return observed
+                    fallback = asyncio.create_task(probe_room())
+                    await asyncio.wait({primary, fallback}, return_when=asyncio.FIRST_COMPLETED)
+                    if fallback.done():
+                        alternate = fallback.result()
+                        if not primary.done() and (
+                            alternate.status == "LIVE" or alternate.error == "TARGET_MISMATCH"
+                        ):
+                            return alternate
+                    observed = await primary
+                    if not fallback.done() and not transient_probe(self.platform, observed.error):
+                        return observed
+                    alternate = await fallback
+                    if observed.error == "TARGET_MISMATCH":
+                        return observed
+                    if alternate.error == "TARGET_MISMATCH":
+                        return alternate
+                    if (
+                        observed.status != "UNKNOWN"
+                        and alternate.status != "UNKNOWN"
+                        and observed.status != alternate.status
+                    ):
+                        return Observation(error="OFFLINE_UNCONFIRMED")
+                    if (
+                        transient_probe(self.platform, observed.error)
+                        and alternate.status != "UNKNOWN"
+                    ):
+                        return alternate
+                    return observed
+                finally:
+                    tasks = [primary] if fallback is None else [primary, fallback]
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+
+            result = await discover_bili()
             if result.status == "OFFLINE":
                 self.title_checks.pop(a.id, None)
-            elif result.status == "LIVE":
-                # 仅把已通过主播与绑定门禁的官方取流状态响应保存在内存，交给
-                # 同场自动录制再次执行完整媒体门禁，避免首开时重复请求平台。
-                result = replace(result, source=payload, source_kind="bili_play_info")
-            if result.status == "LIVE" and result.title is None:
+            if (
+                result.status == "LIVE"
+                and result.source_kind == "bili_play_info"
+                and result.title is None
+            ):
                 # getRoomPlayInfo 通常没有标题。仅在本场缺少标题时补读现有房间信息接口。
                 now = datetime.now(UTC)
                 check = self.title_checks.get(a.id)
@@ -295,7 +384,7 @@ class LivePoll:
             return Observation(error="BINDING")
 
         async def read_reflow(single: str) -> Observation:
-            async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
+            async with asyncio.timeout(LIVE_PROBE_TIMEOUT):
                 data = await self.sessions.request(
                     self.platform,
                     lease,
@@ -381,7 +470,7 @@ class LivePoll:
         async def read_uid() -> Observation:
             if not uid:
                 return Observation(error="STATUS_UNKNOWN")
-            async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
+            async with asyncio.timeout(LIVE_PROBE_TIMEOUT):
                 payload = await self.sessions.request(
                     self.platform,
                     lease,
@@ -438,7 +527,23 @@ class LivePoll:
                 if not done and uid:
                     uid_task = asyncio.create_task(hedge_uid())
                     probes: set[asyncio.Task[object]] = {enter_task, uid_task}
-                    raced, _ = await asyncio.wait(probes, return_when=asyncio.FIRST_COMPLETED)
+                    raced, _ = await asyncio.wait(
+                        probes,
+                        return_when=asyncio.FIRST_COMPLETED,
+                        timeout=DOUYIN_DISCOVERY_HEDGE if tracked else None,
+                    )
+                    if not raced and tracked:
+                        # 两条状态路径都慢时提前核验已知场次，避免等完两个超时才复核。
+                        room_task = asyncio.create_task(check_tracked())
+                        raced, _ = await asyncio.wait(
+                            probes | {room_task}, return_when=asyncio.FIRST_COMPLETED
+                        )
+                        if room_task in raced:
+                            room_task.result()
+                            if not (raced & probes):
+                                raced, _ = await asyncio.wait(
+                                    probes, return_when=asyncio.FIRST_COMPLETED
+                                )
                     if uid_task in raced:
                         raw_uid, resolved_uid = uid_task.result()
                         if (
@@ -452,6 +557,8 @@ class LivePoll:
                                 or (resolved_uid.binding and not await self._old_room(a, single))
                             )
                             # 等待场次锁时 enter 可能已收到限流、验证或授权拒绝。
+                            if room_task is not None and room_task.done():
+                                room_task.result()
                             if usable and not enter_task.done():
                                 return None, "UID_DISCOVERED", raw_uid, resolved_uid
                         if (
@@ -462,7 +569,8 @@ class LivePoll:
                         ):
                             # UID 曾误报离线。并行核验已跟踪房间，仍等 enter 的 LIVE、
                             # 换场或验证信号。任一探测先报告限频或验证时立即停止。
-                            room_task = asyncio.create_task(check_tracked())
+                            if room_task is None:
+                                room_task = asyncio.create_task(check_tracked())
                             probes = {enter_task, room_task}
                             await asyncio.wait(probes, return_when=asyncio.FIRST_COMPLETED)
                             if room_task.done():
@@ -658,8 +766,7 @@ class LivePoll:
             # 将可信 OFFLINE/LIVE 错误降级为 UNKNOWN。两平台使用同一余量。
             lease = (
                 await self.sessions.acquire_direct(self.platform, min_remaining=55)
-                if self.platform == "douyin"
-                and getattr(self.sessions, "direct_enabled", False) is True
+                if self.sessions.live_transport_enabled(self.platform) is True
                 else await self.sessions.acquire(self.platform, min_remaining=20)
             )
             result = await self.observe(a, lease)
@@ -688,6 +795,9 @@ class LivePoll:
                 delay = exc.retry_after
                 if lease is None and reason == "VERIFY":
                     diagnostic = "SESSION_VERIFY"
+            elif str(exc) == "PERMISSION_DENIED":
+                reason = "PAUSED"
+                diagnostic = "PERMISSION_DENIED"
             else:
                 reason = "AUTH" if exc.requires_scan else "ERROR"
                 diagnostic = (
@@ -938,9 +1048,7 @@ class LivePoll:
                     # 同场已被发现时优先修复状态观测，防止健康媒体流仅因轮询
                     # 退避超过录制守卫的有效期而停止。空闲房间仍有更宽的退避。
                     tracking = bool(session_data.get("session_id"))
-                    wait = min(wait, 10.0 if tracking else 30.0)
-                    if diagnostic in {"NAV_TIMEOUT", "OFFLINE_UNCONFIRMED"}:
-                        wait = self.period
+                    wait = transient_poll_wait(errors, self.period, tracking, diagnostic)
                 elif reason == "ERROR" and errors >= 4:
                     reason = "PAUSED"
             cursor.next_poll_at = (
@@ -987,6 +1095,13 @@ class LivePoll:
                 "diagnostic": diagnostic,
                 "errors": errors,
             }
+            if result.status != "UNKNOWN" and reason is None and verified and verified[0].direct:
+                # 只保留刚刚通过目标与凭证检查的观测证明。下次失败或凭证变化时不沿用。
+                record = verified[1]
+                cursor.cursor_data["direct_credential"] = {
+                    "id": str(record.id),
+                    "checked_at": record.checked_at.isoformat() if record.checked_at else None,
+                }
         if result.status == "LIVE" and result.provider_room_id:
             self.confirmed[a.id] = (revision, result.provider_room_id)
         elif not session_data.get("session_id") or (
@@ -1049,14 +1164,13 @@ class LivePoll:
                     in ("SESSION_UNKNOWN", "SESSION_VERIFY", "AUTH_BLOCKED")
                 )
                 direct_retry = bool(
-                    self.platform == "douyin"
-                    and getattr(self.sessions, "direct_enabled", False) is True
+                    self.sessions.live_transport_enabled(self.platform) is True
                     and c.cursor_data.get("revision") == a.room_binding_revision
                     and c.cursor_data.get("diagnostic") == "SESSION_UNKNOWN"
                 )
                 return verified or direct_retry
 
-            if self.platform == "douyin" and any(
+            if any(
                 c
                 and c.cursor_data.get("reason") == "VERIFY"
                 and c.cursor_data.get("revision") == a.room_binding_revision
