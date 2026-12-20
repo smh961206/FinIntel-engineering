@@ -139,26 +139,22 @@ export function RecordingDiagnostics({
           录制诊断
         </DialogTrigger>
         <DialogContent className="top-1/2 flex max-h-[90dvh] max-w-[34rem] -translate-y-1/2 flex-col overflow-hidden p-0 text-sm tabular-nums">
-          <header className="border-b py-4 pr-14 pl-5">
-            <DialogTitle className="flex items-center gap-2">
+          <header className="flex items-center gap-2 border-b py-4 pr-14 pl-4 sm:pl-5">
+            <DialogTitle className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
               <Activity aria-hidden className="size-5 text-accent" />
               录制诊断
             </DialogTitle>
-            <DialogDescription className="flex min-w-0 items-center gap-2 text-xs">
-              <span className="min-w-0 truncate font-medium text-secondary" title={liveTitle(s)}>
-                {liveTitle(s)}
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-surface-muted px-1.5 text-muted">
-                <span title={s.id}>#{s.id.slice(0, 8)}</span>
-                <CopyValue
-                  label="场次编号"
-                  value={s.id}
-                  compact
-                  className="size-6 rounded-md [&_svg]:size-3.5"
-                  onBlocked={setManual}
-                />
-              </span>
-            </DialogDescription>
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-surface-muted px-1.5 text-xs text-muted">
+              <span title={s.id}>#{s.id.slice(0, 8)}</span>
+              <CopyValue
+                label="场次编号"
+                value={s.id}
+                compact
+                className="size-6 rounded-md [&_svg]:size-3.5"
+                onBlocked={setManual}
+              />
+            </span>
+            <DialogDescription className="sr-only">{liveTitle(s)}</DialogDescription>
           </header>
           <DiagnosticReport
             rows={rows}

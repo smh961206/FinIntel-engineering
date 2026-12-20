@@ -792,7 +792,11 @@ it("诊断复制使用完整场次编号和最新核验结果，Esc 返回入口
   await user.click(trigger);
   expect(screen.getByText("已核验范围内未发现缺口")).toBeVisible();
   expect(screen.queryByText("指标说明")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "复制场次编号" }));
+  const heading = screen.getByRole("heading", { name: "录制诊断" });
+  const copyId = screen.getByRole("button", { name: "复制场次编号" });
+  expect(heading.parentElement).toContainElement(copyId);
+  expect(heading.parentElement?.querySelector("p")).toHaveClass("sr-only");
+  await user.click(copyId);
   expect(await navigator.clipboard.readText()).toBe(sample.id);
   view.rerender(
     detail({ ...quality, verified_gap_count: 2, verified_gap_ms: 3750, incomplete: true }),
