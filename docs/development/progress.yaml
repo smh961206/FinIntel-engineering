@@ -4476,6 +4476,13 @@ tasks:
       evidence: [docs/adr/ADR-144.md]
       result: 六组离线测试 349 项通过，真实平台未验收。
     status: in_progress
+    continuity_146:
+      status: in_progress
+      evidence: [docs/adr/ADR-146.md, docs/development/M1-02/continuity-146.md]
+      scope: 双平台同一候选临时 DNS 重试限额、HLS 清单阻塞后同序号重读、在播续接提示、逐包音频片界证据、直播恢复与双轨重复派生修复。
+      checks: 后端单测 1027、临时 PG17 完整 177 和新增定向 4、Web 323、并行发布后定向 220 通过。Chrome 合成流跨片及等待续录后自动播放通过。
+      deployed: 5706d9a 分服务部署，门禁为空，未使用豁免。后续 14849fa 更新后复查运行文件。历史场 8 片封存通过，56 毫秒单轨片界允许衔接，682 毫秒断流估算保留。
+      remaining: 正式 Chrome 页面需要登录。真实新场首连、头尾覆盖、切换失新与自然恢复待两平台复测。旧场跨协议漏录时长未知。
     recording_quality_143:
       status: in_progress
       evidence: [docs/adr/ADR-143.md, docs/development/M1-02/quality-143.md]
