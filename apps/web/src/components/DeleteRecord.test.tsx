@@ -51,7 +51,8 @@ it.each(cases)("$target 进行中禁用删除并说明原因", async ({ kind, pa
   );
   window.history.replaceState({}, "", "/" + path + "/" + id);
   render(<App />);
-  await screen.findByText(kind === "task" ? "任务信息" : "本场未录制", {}, { timeout: 5000 });
+  if (kind === "task") await screen.findByRole("region", { name: "任务内容" });
+  else await screen.findByText("本场未录制", {}, { timeout: 5000 });
   const trigger = screen.getByRole("button", { name: "删除" + target });
   expect(trigger).toHaveAttribute("aria-disabled", "true");
   const user = userEvent.setup();
@@ -200,7 +201,7 @@ it("下游任务结束后可重新检查，确认期间新增阻碍则停止删�
   window.history.replaceState({}, "", "/tasks/" + id);
   render(<App />);
   const button = () => screen.getByRole("button", { name: "删除任务记录" });
-  await screen.findByText("任务信息");
+  await screen.findByRole("region", { name: "任务内容" });
   await user.click(button());
   expect(screen.getByRole("tooltip")).toHaveTextContent("下游任务");
   expect(deletes).toBe(0);
