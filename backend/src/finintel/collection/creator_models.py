@@ -76,6 +76,7 @@ class AfterLiveEvent(BaseModel):
 class CreatorView(BaseModel):
     after_live_history: list[AfterLiveEvent] = Field(default_factory=list)
     active_session_id: UUID | None = None
+    closing_session_id: UUID | None = None
     after_live: AfterLive | None = None
     id: UUID
     name: str

@@ -76,7 +76,7 @@ room_error_code
 room_binding_revision
 ```
 
-本地博主列表、创建、详情、修改、账号列表、已有账号监控修改和直播平台切换已在临时 PG17 验证。列表可带本页 accounts。博主与账号分别使用 `"creator-revision-N"` 和 `"account-revision-N"`，账号版本沿用 room_binding_revision。仅修改作品开关时不传 live_enabled。
+本地博主列表、创建、详情、修改、账号列表、已有账号监控修改和直播平台切换已在临时 PG17 验证。列表可带本页 accounts。博主与账号分别使用 `"creator-revision-N"` 和 `"account-revision-N"`，账号版本沿用 room_binding_revision。仅修改作品开关时不传 live_enabled。按 ADR-138，博主列表和详情的 `closing_session_id` 指示尚需自然关场的会话；此时立即切换或关闭直播监控返回 409，可通过现有下播安排接口在确认结束后执行。
 
 不提供人工房间号 PATCH。通过本机授权通道离线验证的自动刷新接口使用
 `POST /api/v1/accounts/{account_id}/room-binding/refresh` 触发持久自动解析，并使用

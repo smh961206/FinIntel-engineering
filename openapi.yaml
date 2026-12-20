@@ -7405,6 +7405,11 @@ components:
           type: boolean
           default: true
         active_session_id: {type: [string, 'null'], format: uuid, readOnly: true}
+        closing_session_id:
+          type: [string, 'null']
+          format: uuid
+          readOnly: true
+          description: 正在等待自然下播确认或封存的场次；此时切换或关闭直播监控只能安排本场结束后执行。
         after_live_history:
           type: array
           description: 下播安排最新记录，列表最多一条，详情最多二十条

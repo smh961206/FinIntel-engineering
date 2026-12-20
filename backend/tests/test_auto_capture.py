@@ -1670,6 +1670,48 @@ def test_douyin_rotates_only_verified_candidates() -> None:
     assert douyin_flvs(payload, "fixture", "789", "123", attempt=1) == [second, first]
 
 
+def test_douyin_automatic_prefers_verified_origin_flv() -> None:
+    host = "https://pull-flv-x.douyincdn.com/live/"
+    sd = host + "a.flv?fixture=1"
+    origin = host + "original.flv?fixture=2"
+    hls = host + "original.m3u8?fixture=3"
+    stream = {
+        "flv_pull_url": {"SD1": sd},
+        "hls_pull_url_map": {"ORIGIN": hls},
+        "live_core_sdk_data": {
+            "pull_data": {
+                "stream_data": {
+                    "data": {
+                        "origin": {
+                            "main": {"flv": origin, "hls": hls, "sdk_params": {"VCodec": "h264"}}
+                        }
+                    }
+                }
+            }
+        },
+    }
+    payload: dict[str, object] = {
+        "status_code": 0,
+        "data": {
+            "data": [
+                {
+                    "status": 2,
+                    "id_str": "789",
+                    "owner": {"sec_uid": "fixture"},
+                    "stream_url": stream,
+                }
+            ]
+        },
+    }
+    assert douyin_flvs(payload, "fixture", "789", "123", automatic=True, include_hls=True) == [
+        origin,
+        sd,
+        hls,
+    ]
+    assert douyin_flvs(payload, "fixture", "789", "123", automatic=True, attempt=1) == [sd, origin]
+    assert douyin_flv(payload, "fixture", "789", "123") == sd
+
+
 def test_douyin_reflow_can_supply_media_only_after_full_identity_gate() -> None:
     room = {
         "status": 2,

@@ -2330,6 +2330,11 @@ export interface components {
             active: boolean;
             /** Format: uuid */
             readonly active_session_id?: string | null;
+            /**
+             * Format: uuid
+             * @description 正在等待自然下播确认或封存的场次；此时切换或关闭直播监控只能安排本场结束后执行。
+             */
+            readonly closing_session_id?: string | null;
             /** @description 下播安排最新记录，列表最多一条，详情最多二十条 */
             readonly after_live_history?: components["schemas"]["AfterLiveEvent"][];
             readonly after_live?: components["schemas"]["AfterLive"] | null;

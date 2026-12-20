@@ -98,11 +98,17 @@ async def exercise(root: Path, source: bytes, offline: bool) -> None:
                     }
                     await db.flush()
                     assert (await account_views(db, [current]))[0].recording_session_id is None
-                    assert not await tracked(db, creator)
+                    assert await tracked(db, creator)
                     await release_monitor(db, creator, account.id, preview=True)
                     run = await db.get(RecordingRun, ticket.run_id)
                     assert run
                     assert not run.process_info.get("manual_stop")
+                    with pytest.raises(ValueError, match="等待下播确认"):
+                        await change_live(db, creator, None)
+                    assert current.live_enabled
+                    assert not run.process_info.get("manual_stop")
+                    # 旧的其他管理入口仍保留明确中断跟踪语义。
+                    await release_monitor(db, creator)
                     await change_live(db, creator, None)
                     assert not current.live_enabled
                     assert run.state == "STOPPING"
@@ -149,6 +155,63 @@ async def exercise(root: Path, source: bytes, offline: bool) -> None:
             interrupted = await db.get(LiveSession, sid)
             assert interrupted
             assert interrupted.state == "INTERRUPTED"
+    finally:
+        await database.dispose()
+
+
+@pytest.mark.parametrize("state", ["SUSPECT_END", "FINALIZING"])
+def test_platform_switch_waits_for_natural_close(state: str) -> None:
+    asyncio.run(_platform_switch_waits_for_natural_close(state))
+
+
+async def _platform_switch_waits_for_natural_close(state: str) -> None:
+    from uuid import uuid4
+
+    from finintel.collection.after_live import apply_after_live, configure
+    from finintel.collection.creator_api import detail
+    from finintel.collection.creator_models import AfterLive
+    from finintel.db.models import Creator
+
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        creator, _, sid = await create_live(database)
+        async with database.session_factory.begin() as db:
+            owner = await db.get(Creator, creator, with_for_update=True)
+            live = await db.get(LiveSession, sid)
+            assert owner
+            assert live
+            source = await db.get(PlatformAccount, live.account_id)
+            assert source
+            target = PlatformAccount(
+                id=uuid4(), creator_id=creator, platform="douyin", external_uid=str(uuid4())
+            )
+            db.add(target)
+            live.state = state
+            live.platform_state = "OFFLINE"
+            await db.flush()
+            view = await detail(db, creator)
+            assert view.closing_session_id == sid
+            assert view.active_session_id == sid
+            for requested in (None, target.id):
+                with pytest.raises(ValueError, match="等待下播确认"):
+                    await change_live(db, creator, requested)
+                assert source.live_enabled
+                assert not target.live_enabled
+                assert live.state == state
+            await configure(
+                db, owner, AfterLive(session_id=sid, action="switch", target_id=target.id)
+            )
+            assert not await apply_after_live(db, owner, source, live)
+            assert source.live_enabled
+            live.state = "CLOSED"
+            live.ended_at = datetime.now(UTC)
+            await db.flush()
+            assert await apply_after_live(db, owner, source, live)
+            await db.flush()
+            assert not source.live_enabled
+            assert target.live_enabled
+            assert (await detail(db, creator)).closing_session_id is None
+            assert not await apply_after_live(db, owner, source, live)
     finally:
         await database.dispose()
 

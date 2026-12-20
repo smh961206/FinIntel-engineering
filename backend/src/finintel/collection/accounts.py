@@ -356,7 +356,7 @@ async def change_live(db: AsyncSession, creator_id: UUID, account_id: UUID | Non
             raise LookupError("账号不属于当前博主")
         if row.live_enabled:
             return
-    await release_monitor(db, creator_id)
+    await release_monitor(db, creator_id, preserve_closing=True)
     await db.execute(
         update(PlatformAccount)
         .where(PlatformAccount.creator_id == creator_id, PlatformAccount.live_enabled)

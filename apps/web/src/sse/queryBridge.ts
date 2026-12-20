@@ -98,6 +98,13 @@ function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])
     return [queryKeys.tasks, queryKeys.task(id), queryKeys.attempts(id), queryKeys.snapshot];
   }
   if (event.topic.startsWith("live.")) {
+    if (
+      event.topic === "live.started" ||
+      event.topic === "live.ended" ||
+      (event.topic === "live.recording.updated" && event.payload.session_state !== "ACTIVE")
+    ) {
+      return [["live"], ["creators"], queryKeys.snapshot];
+    }
     return [["live"], queryKeys.snapshot];
   }
   if (event.topic.startsWith("transcript.") || event.topic.startsWith("timeline.")) {

@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Text, select
+from sqlalchemy import ColumnElement, Text, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.collection.creator_events import bump_creator
@@ -45,20 +45,29 @@ def monitor_offline() -> ColumnElement[bool]:
     )
 
 
+def closing_monitor() -> ColumnElement[bool]:
+    """当前场次已经进入自然下播确认或封存。"""
+    return or_(LiveSession.state.in_(("SUSPECT_END", "FINALIZING")), monitor_offline())
+
+
 async def tracked(db: AsyncSession, owner: UUID) -> LiveSession | None:
     live = await db.scalar(
         select(LiveSession)
         .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
-        .join(MonitorCursor, MonitorCursor.account_id == PlatformAccount.id)
+        .outerjoin(
+            MonitorCursor,
+            (MonitorCursor.account_id == PlatformAccount.id) & (MonitorCursor.kind == "live"),
+        )
         .where(
             LiveSession.creator_id == owner,
-            LiveSession.state.in_(("ACTIVE", "SUSPECT_END")),
+            LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),
             LiveSession.ended_at.is_(None),
-            ~monitor_offline(),
             PlatformAccount.live_enabled,
             PlatformAccount.archived_at.is_(None),
-            MonitorCursor.kind == "live",
-            MonitorCursor.cursor_data["session_id"].astext == LiveSession.id.cast(Text),
+            or_(
+                closing_monitor(),
+                MonitorCursor.cursor_data["session_id"].astext == LiveSession.id.cast(Text),
+            ),
         )
     )
     return live

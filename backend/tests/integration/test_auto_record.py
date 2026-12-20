@@ -211,7 +211,10 @@ def test_hls_stall_rechecks_flv_before_hls_even_with_legacy_preference(
     asyncio.run(verify(tmp_path.resolve(), platform, False, False, "hls_retry_flv"))
 
 
-@pytest.mark.parametrize("fault", ["hls_fresh_flv", "fresh_flv_only", "mixed_start"])
+@pytest.mark.parametrize(
+    "fault",
+    ["hls_fresh_flv", "fresh_flv_only", "fresh_flv_overlap", "fresh_flv_rejected", "mixed_start"],
+)
 def test_douyin_refreshes_official_flv_before_hls_fallback(tmp_path: Path, fault: str) -> None:
     asyncio.run(verify(tmp_path.resolve(), "douyin", False, False, fault))
 
@@ -249,6 +252,7 @@ async def verify(
     )
     cursor = MonitorCursor(account_id=account.id, kind="live", state="LIVE", cursor_data={})
     flv_recovered = False
+    alternate_requested = asyncio.Event()
     try:
         async with database.session_factory.begin() as db:
             db.add(creator)
@@ -327,12 +331,22 @@ async def verify(
                 if fault == "hls_switch" and relay.await_count == 1:
                     writer.write(b"200\n" + source[: len(source) * 2 // 3])
                 elif (fault == "hls_retry_flv" and flv_recovered) or (
-                    fault in ("hls_fresh_flv", "fresh_flv_only") and url.endswith("fixture=2")
+                    fault in ("hls_fresh_flv", "fresh_flv_only", "fresh_flv_overlap")
+                    and url.endswith("fixture=2")
                 ):
                     writer.write(b"200\n" + source)
+                elif fault in ("fresh_flv_overlap", "fresh_flv_rejected") and url.endswith(
+                    "fixture=3"
+                ):
+                    await asyncio.wait_for(alternate_requested.wait(), timeout=3)
+                    writer.write(b"200\n" + source if fault == "fresh_flv_rejected" else b"503\n")
                 elif fault == "mixed_start":
                     writer.write(b"200\n" + source if flv_recovered else b"503\n")
-                elif fault.startswith("hls_") or fault == "fresh_flv_only":
+                elif fault.startswith("hls_") or fault in (
+                    "fresh_flv_only",
+                    "fresh_flv_overlap",
+                    "fresh_flv_rejected",
+                ):
                     writer.write(b"503\n")
                 elif fault in ("offline_drain", "stale_drain"):
                     writer.write(b"200\n" + source[: len(source) // 2])
@@ -611,7 +625,13 @@ async def verify(
                                     ],
                                 }
                             )
-                    if fault in ("hls_fresh_flv", "fresh_flv_only", "mixed_start"):
+                    if fault in (
+                        "hls_fresh_flv",
+                        "fresh_flv_only",
+                        "fresh_flv_overlap",
+                        "fresh_flv_rejected",
+                        "mixed_start",
+                    ):
                         if fault == "mixed_start":
                             room["stream_url"]["hls_pull_url_map"] = {
                                 "SD1": "https://pull-flv-f26.douyinliving.com/index.m3u8?fixture=1"
@@ -626,6 +646,18 @@ async def verify(
                                 },
                             },
                         }
+                        if fault in ("fresh_flv_overlap", "fresh_flv_rejected"):
+                            primary["stream_url"]["flv_pull_url"]["HD1"] = (
+                                "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=3"
+                            )
+
+                            async def refreshed(*_args):
+                                alternate_requested.set()
+                                if fault == "fresh_flv_rejected":
+                                    raise EnterUnavailable("ENTER_MISMATCH")
+                                return read.return_value
+
+                            read.side_effect = refreshed
                         recorder.prime_reflow(
                             session_id, {"status_code": 0, "data": {"data": [primary]}}, "enter"
                         )
@@ -911,7 +943,22 @@ async def verify(
                         assert hls_fetch.await_count == hls_calls
                         assert (await playback_index(database, session_id)).items[0].kind == "VIDEO"
                         return
-                    if fault in ("hls_fresh_flv", "fresh_flv_only"):
+                    if fault == "fresh_flv_rejected":
+                        await recorder(account, lease, session_id)
+                        async with database.session() as db:
+                            failed = await db.scalar(
+                                select(RecordingRun).where(RecordingRun.session_id == session_id)
+                            )
+                            assert failed
+                            assert failed.state == "FAILED"
+                            assert failed.process_info["douyin_enter_failure"] == "ENTER_MISMATCH"
+                            assert failed.process_info["precheck_terminal"] == "ENTER_MISMATCH"
+                            assert "media_started" not in failed.process_info
+                            assert not await db.scalar(
+                                select(MediaSegment.id).where(MediaSegment.run_id == failed.id)
+                            )
+                        return
+                    if fault in ("hls_fresh_flv", "fresh_flv_only", "fresh_flv_overlap"):
                         await recorder(account, lease, session_id)
                         async with database.session() as db:
                             actual = await db.scalar(

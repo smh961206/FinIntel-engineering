@@ -4472,6 +4472,19 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    closing_switch_138_recheck:
+      status: in_progress
+      evidence: [docs/adr/ADR-138.md, docs/development/M1-02/douyin-long-live-20261220-1451.md]
+      scope: 下播确认或封存期间的监控切换及关闭保护、下播后安排；抖音原画FLV优先、首候选失败后并行查询新鲜enter、保留单媒体连接和终止门禁、HLS失新后重新首选FLV。
+      checks: 非集成903项、PG17完整管线167项、最终专项11项、M1-01管理接口15项、Web全量294项及API生成一致性、TypeScript、ESLint、Ruff、mypy通过；Web首次全量并发期间一项旧搜索用例超时，单项和全量独立复跑均通过。
+      deployment: start138，Collector427e4960e4a9、APIc731118a4d41、Web入口2bf465ed0d，四次部署及最终门禁全空、未使用豁免，七服务健康，实际源码与Web HTTP入口摘要一致，无迁移。
+      next: 真实新一轮抖音、B站开录全场和下播确认后自动安排，核对开录延迟与实际缺口。
+    douyin_long_live_20261220_1451:
+      status: in_progress
+      evidence: [docs/development/M1-02/douyin-long-live-20261220-1451.md]
+      real: 14:51:39发现、39ms创建运行，约47.7至52.8秒后首份HLS媒体进入，HLS 12104ms后TIMEOUT，14:52:41自动恢复FLV至15:02:04自然结束，557398ms。121次LIVE采样未误判下播，100次独立监控中位6.054秒、最大8.512秒。两次封存共11片569502ms，跨运行估算缺口1550ms。
+      checks: 两次正式运行清单与登记及全部音视频解码单独通过；FLV视频10027、音频13059包逐包哈希顺序一致，HLS源与归档双轨解码哈希一致；WebUI在播及起中尾回放通过，实际手动切换监控后顶部显示停止跟踪。
+      remaining: 首轮FLV 404及取流等待、初始漏录范围待核验；用户确认手动切换监控导致INTERRUPTED/UNKNOWN，正式archive_check退出1，未通过正常CLOSED/OFFLINE关场条件。
     start_retry_137_recheck:
       status: in_progress
       scope: 实际抖音14:35开播已发现但媒体请求6次、网络失败和备用enter未开播组合阻断后续尝试；用户确认下播，14:38:50.388752关场，零媒体。

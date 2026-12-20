@@ -8,7 +8,7 @@ from sqlalchemy import Select, Text, and_, cast, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.collection.after_live import monitor_offline
+from finintel.collection.after_live import closing_monitor, monitor_offline
 from finintel.collection.binding import account_view
 from finintel.collection.creator_models import AccountView, AfterLiveEvent, CreatorView
 from finintel.collection.live_control import OPEN
@@ -25,7 +25,7 @@ from finintel.db.models import (
 )
 
 
-def creator_query() -> Select[UUID, str, bool, datetime, str, int, JsonObject]:
+def creator_query() -> Select[UUID, str, bool, datetime, str, int, JsonObject, UUID]:
     return (
         select(
             Creator.id,
@@ -35,6 +35,13 @@ def creator_query() -> Select[UUID, str, bool, datetime, str, int, JsonObject]:
             PlatformAccount.platform.label("live_platform"),
             func.coalesce(ResourceRevision.revision, 0).label("revision"),
             Setting.value.label("after_live"),
+            select(LiveSession.id)
+            .where(
+                LiveSession.creator_id == Creator.id, LiveSession.state.in_(OPEN), closing_monitor()
+            )
+            .correlate(Creator)
+            .scalar_subquery()
+            .label("closing_session_id"),
         )
         .outerjoin(
             PlatformAccount,

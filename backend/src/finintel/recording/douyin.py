@@ -155,7 +155,9 @@ def _hevc(codec: object) -> bool:
     return isinstance(codec, str) and codec.lower() in {"h265", "h.265", "hevc", "hev1", "hvc1"}
 
 
-def _sdk_urls(stream: dict[str, object], *, hls: bool = False) -> Iterator[tuple[object, bool]]:
+def _sdk_urls(
+    stream: dict[str, object], *, hls: bool = False
+) -> Iterator[tuple[str, object, bool]]:
     # 同一房间的官网播放器描述。只选主轨，保留原签名，不跟随其他 URL 字段。
     pulls = stream.get("pull_datas")
     core = stream.get("live_core_sdk_data")
@@ -179,15 +181,27 @@ def _sdk_urls(stream: dict[str, object], *, hls: bool = False) -> Iterator[tuple
                 main = track.get("main")
                 if isinstance(main, dict) and not _blocked(main):
                     params = _object(main.get("sdk_params"))
-                    yield main.get("hls" if hls else "flv"), _hevc(params.get("VCodec"))
+                    yield quality, main.get("hls" if hls else "flv"), _hevc(params.get("VCodec"))
 
 
-def _urls(stream: dict[str, object], *, hls: bool = False) -> Iterator[tuple[object, bool]]:
+def _urls(
+    stream: dict[str, object], *, hls: bool = False, prefer_origin: bool = False
+) -> Iterator[tuple[object, bool]]:
+    sdk = list(_sdk_urls(stream, hls=hls))
     urls = stream.get("hls_pull_url_map" if hls else "flv_pull_url")
+    if prefer_origin:
+        # 参考实际 DouyinLiveRecorder 原画配置。使用官方返回的原画主轨，
+        # 不改写签名。其他清晰度仍可按原有候选次序续试。
+        for quality, url, hevc in sdk:
+            if quality == "origin":
+                yield url, hevc
+        if isinstance(urls, dict):
+            yield urls.get("ORIGIN"), False
     if isinstance(urls, dict):
         for quality in ("SD1", "SD2", "HD1", "FULL_HD1", "ORIGIN"):
             yield urls.get(quality), False
-    yield from _sdk_urls(stream, hls=hls)
+    for _, url, hevc in sdk:
+        yield url, hevc
 
 
 def douyin_reflow_as_enter(
@@ -260,9 +274,9 @@ def douyin_flvs(
     now = datetime.now(UTC)
     from finintel.auth.hls_media import hls_host
 
-    ordered = list(_urls(stream))
+    ordered = list(_urls(stream, prefer_origin=automatic))
     if include_hls and automatic:
-        ordered.extend(_urls(stream, hls=True))
+        ordered.extend(_urls(stream, hls=True, prefer_origin=automatic))
     for url, hevc in ordered:
         if not isinstance(url, str):
             continue

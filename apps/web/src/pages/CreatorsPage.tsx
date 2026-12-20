@@ -173,7 +173,8 @@ function Profile({ id }: { id: string }) {
   const recording = accounts.find((row) => row.recording_session_id)?.recording_session_id;
   const plan = creator.after_live;
   const target = accounts.find((account) => account.id === plan?.target_id);
-  const sessionId = creator.active_session_id;
+  const sessionId = creator.active_session_id ?? creator.closing_session_id;
+  const closing = !!creator.closing_session_id;
   const canManage = connected && creator.active;
   const name = draft?.name ?? creator.name;
   const locked = change.isPending || detail.isError;
@@ -352,60 +353,74 @@ function Profile({ id }: { id: string }) {
             {switchTarget?.account.live_enabled ? "关闭直播监控？" : "切换直播平台？"}
           </DialogTitle>
           <DialogDescription>
-            {switchTarget?.session
-              ? "立即操作会停止录制并保留已录内容。"
-              : switchTarget?.creator.active_session_id
-                ? "立即操作会中断当前直播跟踪。"
-                : "操作立即生效，已录内容会保留。"}
+            {closing
+              ? "本场正在等待下播确认或封存，为保证录像和正常关场状态，暂不能立即切换或关闭监控。"
+              : switchTarget?.session
+                ? "立即操作会停止录制并保留已录内容。"
+                : switchTarget?.creator.active_session_id
+                  ? "立即操作会中断当前直播跟踪。"
+                  : "操作立即生效，已录内容会保留。"}
             {plan
-              ? "立即操作会取消已有安排。"
-              : switchTarget?.creator.active_session_id && "选择本场结束后执行，当前监控保持不变。"}
+              ? closing
+                ? "已有待执行安排，可关闭弹窗后撤销。"
+                : "立即操作会取消已有安排。"
+              : (switchTarget?.creator.active_session_id || closing) &&
+                "选择本场结束后执行，当前监控保持不变。"}
           </DialogDescription>
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <DialogClose asChild>
               <Button>取消</Button>
             </DialogClose>
-            {switchTarget?.creator.active_session_id && !switchTarget.creator.after_live && (
+            {switchTarget &&
+              (switchTarget.creator.active_session_id ||
+                switchTarget.creator.closing_session_id ||
+                creator.closing_session_id) &&
+              !plan && (
+                <Button
+                  disabled={disabled}
+                  onClick={() => {
+                    const { account, creator: owner } = switchTarget;
+                    const scheduledSession =
+                      creator.closing_session_id ??
+                      owner.active_session_id ??
+                      owner.closing_session_id;
+                    if (!scheduledSession) return;
+                    setSwitchTarget(null);
+                    change.mutate(() =>
+                      setAfterLive(owner, csrfToken, {
+                        session_id: scheduledSession,
+                        action: account.live_enabled ? "disable" : "switch",
+                        target_id: account.live_enabled ? null : account.id,
+                      }),
+                    );
+                  }}
+                >
+                  {switchTarget.account.live_enabled ? "本场结束后关闭" : "本场结束后切换"}
+                </Button>
+              )}
+            {!closing && (
               <Button
+                variant="danger"
                 disabled={disabled}
                 onClick={() => {
-                  const { account, creator: owner } = switchTarget;
-                  const scheduledSession = owner.active_session_id;
-                  if (!scheduledSession) return;
+                  if (!switchTarget) return;
+                  const { session, account, creator: owner } = switchTarget;
                   setSwitchTarget(null);
-                  change.mutate(() =>
-                    setAfterLive(owner, csrfToken, {
-                      session_id: scheduledSession,
-                      action: account.live_enabled ? "disable" : "switch",
-                      target_id: account.live_enabled ? null : account.id,
-                    }),
-                  );
+                  change.mutate(async () => {
+                    if (session) await stopRecording(session, csrfToken);
+                    return selectLive(owner, csrfToken, account.live_enabled ? null : account.id);
+                  });
                 }}
               >
-                {switchTarget.account.live_enabled ? "本场结束后关闭" : "本场结束后切换"}
+                {switchTarget?.session
+                  ? switchTarget.account.live_enabled
+                    ? "停止录制并关闭"
+                    : "停止录制并切换"
+                  : switchTarget?.account.live_enabled
+                    ? "立即关闭"
+                    : "立即切换"}
               </Button>
             )}
-            <Button
-              variant="danger"
-              disabled={disabled}
-              onClick={() => {
-                if (!switchTarget) return;
-                const { session, account, creator: owner } = switchTarget;
-                setSwitchTarget(null);
-                change.mutate(async () => {
-                  if (session) await stopRecording(session, csrfToken);
-                  return selectLive(owner, csrfToken, account.live_enabled ? null : account.id);
-                });
-              }}
-            >
-              {switchTarget?.session
-                ? switchTarget.account.live_enabled
-                  ? "停止录制并关闭"
-                  : "停止录制并切换"
-                : switchTarget?.account.live_enabled
-                  ? "立即关闭"
-                  : "立即切换"}
-            </Button>
           </div>
         </DialogContent>
       </Dialog>

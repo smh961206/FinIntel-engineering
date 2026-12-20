@@ -74,6 +74,7 @@ function skip({ row, accounts }: Item, mode: Mode) {
   if (mode === "deactivate" && !row.active) return "博主已停用";
   if (!accounts || (row.live_platform && !accounts.some((a) => a.platform === row.live_platform)))
     return "账号信息不完整";
+  if (mode === "disable" && row.closing_session_id) return "等待下播确认，请单独安排";
   if (accounts.some((a) => a.recording_session_id)) return "正在录制，请单独处理";
   return null;
 }

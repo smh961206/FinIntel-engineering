@@ -956,6 +956,48 @@ it.each([
   );
 });
 
+it.each([
+  ["关闭直播监控", "本场结束后关闭", "disable"],
+  ["选为直播平台", "本场结束后切换", "switch"],
+])("下播确认期间%s只能安排自然关场后执行", async (trigger, label, action) => {
+  const user = userEvent.setup();
+  const sid = "12345678-0000-4000-8000-000000000001";
+  const target = { ...account, id: "12345678-0000-4000-8000-000000000002", platform: "bilibili" };
+  let item: Creator = {
+    ...creator,
+    active_session_id: sid,
+    closing_session_id: sid,
+    live_platform: "douyin",
+  };
+  const calls: string[] = [];
+  server.use(
+    http.get(profile, () => HttpResponse.json(item)),
+    http.get(profile + "/accounts", () =>
+      HttpResponse.json({ items: [{ ...account, live_enabled: true }, target], next_cursor: null }),
+    ),
+    http.patch(profile + "/live-platform", () => {
+      calls.push("immediate");
+      return HttpResponse.error();
+    }),
+    http.put(profile + "/after-live", async ({ request }) => {
+      const body = (await request.json()) as NonNullable<Creator["after_live"]>;
+      expect(body.session_id).toBe(sid);
+      expect(body.action).toBe(action);
+      calls.push(action);
+      item = { ...item, revision: item.revision + 1, after_live: body };
+      return HttpResponse.json(item);
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  await user.click(await screen.findByRole("button", { name: trigger }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("等待下播确认或封存");
+  expect(screen.queryByRole("button", { name: /立即切换|立即关闭|停止录制并/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: label }));
+  expect(await screen.findByRole("region", { name: "待执行操作" })).toBeVisible();
+  expect(calls).toEqual([action]);
+});
+
 it.each(["关闭直播监控", "停用博主"])("批量%s先预览，跳过录制并独立报告失败", async (label) => {
   const user = userEvent.setup();
   const items = ["甲", "乙", "丙"].map((name, i) => ({

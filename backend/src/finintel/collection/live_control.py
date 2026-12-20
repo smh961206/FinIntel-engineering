@@ -15,7 +15,12 @@ OPEN = ("ACTIVE", "SUSPECT_END", "FINALIZING")
 
 
 async def release_monitor(
-    db: AsyncSession, creator_id: UUID, account_id: UUID | None = None, *, preview: bool = False
+    db: AsyncSession,
+    creator_id: UUID,
+    account_id: UUID | None = None,
+    *,
+    preview: bool = False,
+    preserve_closing: bool = False,
 ) -> None:
     """仅在管理事务内中断跟踪，预检不能产生副作用。"""
     query = select(LiveSession, monitor_offline()).where(
@@ -29,6 +34,8 @@ async def release_monitor(
             await discard(db, creator_id, account_id)
         return
     live, offline = result
+    if preserve_closing and (offline or live.state in ("SUSPECT_END", "FINALIZING")):
+        raise ValueError("本场正在等待下播确认或封存，请选择本场结束后执行")
     runs = select(RecordingRun).where(
         RecordingRun.session_id == live.id, RecordingRun.ended_at.is_(None)
     )

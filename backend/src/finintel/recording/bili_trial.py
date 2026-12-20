@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import logging
 import subprocess
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -423,7 +423,7 @@ class BiliTrial:
 
         async def routes(
             check: FeedGuard = guard, *, hls_only: bool = False
-        ) -> AsyncIterator[tuple[str, str]]:
+        ) -> AsyncGenerator[tuple[str, str], None]:
             nonlocal bili_hint_used, douyin_hint_used
 
             async def fetch(read: PlayReader) -> dict[str, object]:
@@ -434,129 +434,178 @@ class BiliTrial:
 
             if self.platform == "douyin":
                 assert self.provider_room_id
-                fallback_hls: list[str] = []
-                # 监控确认 LIVE 后，reflow 可能先携带完整房间与媒体轨道。
-                # 这里只接受同一主播、场次、长期房间和访问门禁全部通过的结果；
-                # 明确的未就绪或无可用候选仍回退 web/enter。
-                use_hint = (
-                    self.media_hint is not None and not source_locked and not douyin_hint_used
-                )
-                primary_attempted = False
-                if use_hint or self.douyin_reflow is not None:
-                    try:
-                        if use_hint:
-                            assert self.media_hint is not None
-                            kind, media_payload = self.media_hint
-                            douyin_hint_used = True
+                request: asyncio.Task[dict[str, object]] | None = None
+                alternate_consumed = False
+                try:
+                    fallback_hls: list[str] = []
+                    selection_attempt = (
+                        0
+                        if self.hls_previous and connect_round == 0
+                        else self.restarts + connect_round
+                    )
+                    # 监控确认 LIVE 后，reflow 可能先携带完整房间与媒体轨道。
+                    # 这里只接受同一主播、场次、长期房间和访问门禁全部通过的结果；
+                    # 明确的未就绪或无可用候选仍回退 web/enter。
+                    use_hint = (
+                        self.media_hint is not None and not source_locked and not douyin_hint_used
+                    )
+                    primary_attempted = False
+                    if use_hint or self.douyin_reflow is not None:
+                        try:
+                            if use_hint:
+                                assert self.media_hint is not None
+                                kind, media_payload = self.media_hint
+                                douyin_hint_used = True
+                            else:
+                                kind, media_payload = "reflow", None
+                            if media_payload is None:
+                                reflow = self.douyin_reflow
+                                assert reflow is not None
+                                media_payload = await self.sessions.request(
+                                    self.platform,
+                                    lease,
+                                    lambda state: reflow(
+                                        self.provider_room_id or "", a.external_uid, state
+                                    ),
+                                    guard=check,
+                                )
+                            await check()
+                            candidate_payload = (
+                                media_payload
+                                if kind == "enter"
+                                else douyin_reflow_as_enter(
+                                    media_payload, a.external_uid, self.provider_room_id, room
+                                )
+                            )
+                            media_urls = douyin_flvs(
+                                candidate_payload,
+                                a.external_uid,
+                                self.provider_room_id,
+                                room,
+                                attempt=selection_attempt,
+                                automatic=self.auto_identity is not None,
+                                include_hls=self.auto_identity is not None,
+                            )
+                        except PreflightBlocked as exc:
+                            category = str(exc)
+                            await store.update(ticket, {"douyin_reflow_failure": category})
+                            if category not in {
+                                "REFLOW_UNAVAILABLE",
+                                "REFLOW_NOT_LIVE",
+                                "REFLOW_STREAM_MISSING",
+                                "ENTER_STREAM_MISSING",
+                                "ENTER_HEVC_ONLY",
+                                "FLV_UNAVAILABLE",
+                            }:
+                                raise
+                        except PollTemporary as exc:
+                            await store.update(ticket, {"douyin_reflow_failure": exc.reason})
                         else:
-                            kind, media_payload = "reflow", None
-                        if media_payload is None:
-                            reflow = self.douyin_reflow
-                            assert reflow is not None
-                            media_payload = await self.sessions.request(
-                                self.platform,
-                                lease,
-                                lambda state: reflow(
-                                    self.provider_room_id or "", a.external_uid, state
-                                ),
-                                guard=check,
+                            for url in media_urls:
+                                if (
+                                    self.auto_identity is not None
+                                    and not hls_only
+                                    and urlsplit(url).path.endswith(".m3u8")
+                                ):
+                                    fallback_hls.append(url)
+                                    continue
+                                primary_attempted = True
+                                yield "DOUYIN", url
+                                # 第一条候选已失败，才并行获取新鲜官方响应。其余候选
+                                # 仍逐条打开媒体，保持单上游。成功时关闭生成器并取消备用查询。
+                                if (
+                                    request is None
+                                    and self.auto_identity is not None
+                                    and not source_locked
+                                    and not hls_only
+                                ):
+                                    request = asyncio.create_task(fetch(self.read))
+                            if self.auto_identity is None:
+                                return
+                            # 已核验的 FLV 候选全部失败，先尝试新鲜官方 enter 的
+                            # FLV 线路；主响应的 HLS 暂存为真正的备用协议。
+                    # 页面加载可能跨过一次录制租约。等待时只复核和续租，不发布媒体进度。
+                    if request is None:
+                        request = asyncio.create_task(fetch(self.read))
+                    alternate_consumed = True
+                    try:
+                        while not request.done():
+                            done, _ = await asyncio.wait({request}, timeout=8)
+                            if not done:
+                                await check()
+                                await store.update(ticket, {})
+                        payload = await request
+                    except (EnterUnavailable, PollTemporary) as exc:
+                        transient = exc.reason in ENTER_RECOVERABLE | POLL_TEMPORARY_REASONS
+                        if transient and (primary_attempted or fallback_hls):
+                            await store.update(
+                                ticket, {"douyin_alternate_enter_failure": exc.reason}
                             )
-                        await check()
-                        candidate_payload = (
-                            media_payload
-                            if kind == "enter"
-                            else douyin_reflow_as_enter(
-                                media_payload, a.external_uid, self.provider_room_id, room
-                            )
-                        )
-                        media_urls = douyin_flvs(
-                            candidate_payload,
+                            for url in fallback_hls:
+                                yield "DOUYIN", url
+                            return
+                        await store.update(ticket, {"douyin_enter_failure": exc.reason})
+                        raise PreflightBlocked(exc.reason) from None
+                    await check()
+                    try:
+                        urls = douyin_flvs(
+                            payload,
                             a.external_uid,
                             self.provider_room_id,
                             room,
-                            attempt=self.restarts + connect_round,
+                            attempt=selection_attempt,
                             automatic=self.auto_identity is not None,
                             include_hls=self.auto_identity is not None,
                         )
                     except PreflightBlocked as exc:
-                        category = str(exc)
-                        await store.update(ticket, {"douyin_reflow_failure": category})
-                        if category not in {
-                            "REFLOW_UNAVAILABLE",
-                            "REFLOW_NOT_LIVE",
-                            "REFLOW_STREAM_MISSING",
-                            "ENTER_STREAM_MISSING",
+                        # 解析器仅抛出固定分类。身份、权限和格式错误均不进入临时故障白名单。
+                        if (primary_attempted or fallback_hls) and str(exc) in ENTER_RECOVERABLE | {
                             "ENTER_HEVC_ONLY",
                             "FLV_UNAVAILABLE",
                         }:
-                            raise
-                    except PollTemporary as exc:
-                        await store.update(ticket, {"douyin_reflow_failure": exc.reason})
-                    else:
-                        for url in media_urls:
-                            if (
-                                self.auto_identity is not None
-                                and not hls_only
-                                and urlsplit(url).path.endswith(".m3u8")
-                            ):
-                                fallback_hls.append(url)
-                                continue
-                            primary_attempted = True
-                            yield "DOUYIN", url
-                        if self.auto_identity is None:
+                            await store.update(ticket, {"douyin_alternate_enter_failure": str(exc)})
+                            for url in fallback_hls:
+                                yield "DOUYIN", url
                             return
-                        # 已核验的 FLV 候选全部失败，先尝试新鲜官方 enter 的
-                        # FLV 线路；主响应的 HLS 暂存为真正的备用协议。
-                # 页面加载可能跨过一次录制租约。等待时只复核和续租，不发布媒体进度。
-                request = asyncio.create_task(fetch(self.read))
-                try:
-                    while not request.done():
-                        done, _ = await asyncio.wait({request}, timeout=8)
-                        if not done:
-                            await check()
-                            await store.update(ticket, {})
-                    payload = await request
-                except (EnterUnavailable, PollTemporary) as exc:
-                    transient = exc.reason in ENTER_RECOVERABLE | POLL_TEMPORARY_REASONS
-                    if transient and (primary_attempted or fallback_hls):
-                        await store.update(ticket, {"douyin_alternate_enter_failure": exc.reason})
-                        for url in fallback_hls:
-                            yield "DOUYIN", url
-                        return
-                    await store.update(ticket, {"douyin_enter_failure": exc.reason})
-                    raise PreflightBlocked(exc.reason) from None
+                        await store.update(ticket, {"douyin_enter_failure": str(exc)})
+                        raise
+                    # 每个地址都来自当前官方授权响应并通过同一主机/编码/期限校验。
+                    # 单条线路在出口跳转处被拒时，可以尝试下一候选，但绝不复用被拒地址。
+                    for url in dict.fromkeys([*urls, *fallback_hls]):
+                        yield "DOUYIN", url
+                    return
                 finally:
-                    if not request.done():
-                        request.cancel()
-                        await asyncio.gather(request, return_exceptions=True)
-                await check()
-                try:
-                    urls = douyin_flvs(
-                        payload,
-                        a.external_uid,
-                        self.provider_room_id,
-                        room,
-                        attempt=self.restarts + connect_round,
-                        automatic=self.auto_identity is not None,
-                        include_hls=self.auto_identity is not None,
-                    )
-                except PreflightBlocked as exc:
-                    # 解析器仅抛出固定分类。身份、权限和格式错误均不进入临时故障白名单。
-                    if (primary_attempted or fallback_hls) and str(exc) in ENTER_RECOVERABLE | {
-                        "ENTER_HEVC_ONLY",
-                        "FLV_UNAVAILABLE",
-                    }:
-                        await store.update(ticket, {"douyin_alternate_enter_failure": str(exc)})
-                        for url in fallback_hls:
-                            yield "DOUYIN", url
-                        return
-                    await store.update(ticket, {"douyin_enter_failure": str(exc)})
-                    raise
-                # 每个地址都来自当前官方授权响应并通过同一主机/编码/期限校验。
-                # 单条线路在出口跳转处被拒时，可以尝试下一候选，但绝不复用被拒地址。
-                for url in dict.fromkeys([*urls, *fallback_hls]):
-                    yield "DOUYIN", url
-                return
+                    if request is not None:
+                        # 已经得到的备用响应仍要通过严格门禁。若另一候选成功后
+                        # 提前结束枚举，不能忽略已经收到的权限、身份或场次拒绝。
+                        if request.done() and not request.cancelled() and not alternate_consumed:
+                            try:
+                                payload = request.result()
+                                await check()
+                                douyin_flvs(
+                                    payload,
+                                    a.external_uid,
+                                    self.provider_room_id,
+                                    room,
+                                    attempt=selection_attempt,
+                                    automatic=True,
+                                    include_hls=True,
+                                )
+                            except (EnterUnavailable, PollTemporary, PreflightBlocked) as exc:
+                                category = str(exc)
+                                if category not in ENTER_RECOVERABLE | POLL_TEMPORARY_REASONS | {
+                                    "ENTER_HEVC_ONLY",
+                                    "FLV_UNAVAILABLE",
+                                }:
+                                    await store.update(ticket, {"douyin_enter_failure": category})
+                                    raise PreflightBlocked(category) from None
+                                await store.update(
+                                    ticket, {"douyin_alternate_enter_failure": category}
+                                )
+                        else:
+                            if not request.done():
+                                request.cancel()
+                            await asyncio.gather(request, return_exceptions=True)
             try:
                 use_hint = bool(
                     self.media_hint is not None
@@ -632,18 +681,21 @@ class BiliTrial:
             passes = 2 if prefer_cache and route_cache else 1
             tried_urls: set[str] = set()
 
-            async def cached_items(values: list[tuple[str, str]]) -> AsyncIterator[tuple[str, str]]:
+            async def cached_items(
+                values: list[tuple[str, str]],
+            ) -> AsyncGenerator[tuple[str, str], None]:
                 for item in values:
                     yield item
 
-            async def fresh_items() -> AsyncIterator[tuple[str, str]]:
+            async def fresh_items() -> AsyncGenerator[tuple[str, str], None]:
                 nonlocal route_cache
                 route_cache = []
                 # 每次新连接重新从官方 FLV 候选开始，旧运行的 HLS 意图仅作证据。
-                async for item in routes(check):
-                    assert route_cache is not None
-                    route_cache.append(item)
-                    yield item
+                async with contextlib.aclosing(routes(check)) as candidates:
+                    async for item in candidates:
+                        assert route_cache is not None
+                        route_cache.append(item)
+                        yield item
 
             for pass_no in range(passes):
                 if pass_no == 0 and prefer_cache and route_cache:
@@ -655,113 +707,114 @@ class BiliTrial:
                 else:
                     items = fresh_items()
 
-                async for source, url in items:
-                    if url in rejected_urls or url in tried_urls:
-                        continue
-                    tried_urls.add(url)
-                    await check()
-                    media_connections += 1
-                    is_hls = urlsplit(url).path.endswith(".m3u8")
-                    if is_hls:
-                        hls_attempts += 1
-                    else:
-                        flv_attempts += 1
-                    await store.update(
-                        ticket,
-                        {
-                            "media_requested": True,
-                            "media_source": source,
-                            "media_attempts": media_connections,
-                            "flv_attempts": flv_attempts,
-                            "hls_attempts": hls_attempts,
-                        },
-                    )
-                    await check()
-                    if is_hls:
-                        if source_locked:
-                            # FLV 与 HLS 的输入封装不能拼进同一个 FFmpeg 管道。
-                            # 交给同场新运行重新核验官方响应及 HLS 清单。
-                            await store.update(ticket, {"next_input_protocol": "HLS"})
-                            raise PreflightBlocked("SWITCH_HLS")
-
-                        async def fetch_hls_resource(address: str) -> tuple[str, bytes]:
-                            if source_locked:
-                                await ongoing()
-                            else:
-                                await check()
-                            return await fetch_resource(
-                                self.socket, self.scope, room, address, self.platform
-                            )
-
-                        candidate = HlsInput(
-                            url, self.platform, fetch_hls_resource, self.hls_previous
-                        )
-                        try:
-                            fmt = await candidate.probe()
-                        except PreflightBlocked as exc:
-                            if str(exc) == "ACCESS_UNAVAILABLE":
-                                raise MediaPermissionDenied("PERMISSION_DENIED") from None
-                            failure = "HLS_REFERENCE_REJECTED"
+                async with contextlib.aclosing(items):
+                    async for source, url in items:
+                        if url in rejected_urls or url in tried_urls:
                             continue
-                        except (ConnectionError, TimeoutError, ValueError):
-                            failure = "NETWORK"
-                            continue
+                        tried_urls.add(url)
                         await check()
-                        source_hls, input_format = candidate, fmt
-                        await store.update(ticket, {"input_protocol": "HLS"})
+                        media_connections += 1
+                        is_hls = urlsplit(url).path.endswith(".m3u8")
+                        if is_hls:
+                            hls_attempts += 1
+                        else:
+                            flv_attempts += 1
+                        await store.update(
+                            ticket,
+                            {
+                                "media_requested": True,
+                                "media_source": source,
+                                "media_attempts": media_connections,
+                                "flv_attempts": flv_attempts,
+                                "hls_attempts": hls_attempts,
+                            },
+                        )
+                        await check()
+                        if is_hls:
+                            if source_locked:
+                                # FLV 与 HLS 的输入封装不能拼进同一个 FFmpeg 管道。
+                                # 交给同场新运行重新核验官方响应及 HLS 清单。
+                                await store.update(ticket, {"next_input_protocol": "HLS"})
+                                raise PreflightBlocked("SWITCH_HLS")
+
+                            async def fetch_hls_resource(address: str) -> tuple[str, bytes]:
+                                if source_locked:
+                                    await ongoing()
+                                else:
+                                    await check()
+                                return await fetch_resource(
+                                    self.socket, self.scope, room, address, self.platform
+                                )
+
+                            candidate = HlsInput(
+                                url, self.platform, fetch_hls_resource, self.hls_previous
+                            )
+                            try:
+                                fmt = await candidate.probe()
+                            except PreflightBlocked as exc:
+                                if str(exc) == "ACCESS_UNAVAILABLE":
+                                    raise MediaPermissionDenied("PERMISSION_DENIED") from None
+                                failure = "HLS_REFERENCE_REJECTED"
+                                continue
+                            except (ConnectionError, TimeoutError, ValueError):
+                                failure = "NETWORK"
+                                continue
+                            await check()
+                            source_hls, input_format = candidate, fmt
+                            await store.update(ticket, {"input_protocol": "HLS"})
+                            return
+                        try:
+                            async with asyncio.timeout(22):
+                                reader, writer = await asyncio.open_unix_connection(self.socket)
+                                writer.write(f"{self.scope} {room} {url}\n".encode())
+                                await writer.drain()
+                                status = await reader.readexactly(4)
+                        except (
+                            asyncio.IncompleteReadError,
+                            ConnectionError,
+                            TimeoutError,
+                            FileNotFoundError,
+                        ):
+                            failure = "NETWORK"
+                            await discard_source()
+                            if switch_bili or retry_douyin:
+                                continue
+                            raise
+                        if status == MEDIA_DENIED:
+                            await discard_source()
+                            raise MediaPermissionDenied("PERMISSION_DENIED")
+                        if status == MEDIA_LIMITED:
+                            await discard_source()
+                            await store.update(ticket, {"media_failure": "LIMITED"})
+                            raise Limited()
+                        if status == MEDIA_REDIRECT_REJECTED:
+                            failure = "REDIRECT_REJECTED"
+                            rejected_urls.add(url)
+                            await discard_source()
+                            # 自动录制丢弃被拒线路后继续尝试本轮其他已核验候选；
+                            # 被拒 URL 永不复用，全部拒绝时仍按原规则停止并等待复核。
+                            if switch_bili or retry_douyin:
+                                continue
+                            break
+                        if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
+                            failure = "NETWORK" if status == MEDIA_TEMPORARY else "NOT_FOUND"
+                            await discard_source()
+                            if switch_bili or retry_douyin:
+                                continue
+                            break
+                        if status != MEDIA_OK:
+                            await discard_source()
+                            raise PreflightBlocked("FLV_HEADER")
+                        await store.update(ticket, {})
+                        if not await _douyin_header(reader):
+                            failure = "HEADER_INTERRUPTED"
+                            await discard_source()
+                            if switch_bili or retry_douyin:
+                                continue
+                            break
+                        await check()
+                        await store.update(ticket, {"input_protocol": "FLV"})
                         return
-                    try:
-                        async with asyncio.timeout(22):
-                            reader, writer = await asyncio.open_unix_connection(self.socket)
-                            writer.write(f"{self.scope} {room} {url}\n".encode())
-                            await writer.drain()
-                            status = await reader.readexactly(4)
-                    except (
-                        asyncio.IncompleteReadError,
-                        ConnectionError,
-                        TimeoutError,
-                        FileNotFoundError,
-                    ):
-                        failure = "NETWORK"
-                        await discard_source()
-                        if switch_bili or retry_douyin:
-                            continue
-                        raise
-                    if status == MEDIA_DENIED:
-                        await discard_source()
-                        raise MediaPermissionDenied("PERMISSION_DENIED")
-                    if status == MEDIA_LIMITED:
-                        await discard_source()
-                        await store.update(ticket, {"media_failure": "LIMITED"})
-                        raise Limited()
-                    if status == MEDIA_REDIRECT_REJECTED:
-                        failure = "REDIRECT_REJECTED"
-                        rejected_urls.add(url)
-                        await discard_source()
-                        # 自动录制丢弃被拒线路后继续尝试本轮其他已核验候选；
-                        # 被拒 URL 永不复用，全部拒绝时仍按原规则停止并等待复核。
-                        if switch_bili or retry_douyin:
-                            continue
-                        break
-                    if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
-                        failure = "NETWORK" if status == MEDIA_TEMPORARY else "NOT_FOUND"
-                        await discard_source()
-                        if switch_bili or retry_douyin:
-                            continue
-                        break
-                    if status != MEDIA_OK:
-                        await discard_source()
-                        raise PreflightBlocked("FLV_HEADER")
-                    await store.update(ticket, {})
-                    if not await _douyin_header(reader):
-                        failure = "HEADER_INTERRUPTED"
-                        await discard_source()
-                        if switch_bili or retry_douyin:
-                            continue
-                        break
-                    await check()
-                    await store.update(ticket, {"input_protocol": "FLV"})
-                    return
             # 细分原因只用于固定诊断，不存放或输出播放地址。
             category = "NETWORK" if failure in ("NOT_FOUND", "HEADER_INTERRUPTED") else failure
             await store.update(ticket, {"media_failure": category, "media_failure_detail": failure})
