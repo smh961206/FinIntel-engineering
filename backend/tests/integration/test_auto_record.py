@@ -219,6 +219,15 @@ def test_douyin_refreshes_official_flv_before_hls_fallback(tmp_path: Path, fault
     asyncio.run(verify(tmp_path.resolve(), "douyin", False, False, fault))
 
 
+def test_bili_learns_successful_play_url_for_next_live(tmp_path: Path) -> None:
+    asyncio.run(verify(tmp_path.resolve(), "bilibili", False, False, "learned_bili_route"))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_capture_writes_before_slow_processor_start(tmp_path: Path, platform: Platform) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "slow_processor"))
+
+
 async def verify(
     root: Path, platform: Platform, restart: bool, process_failure: bool, fault: str = ""
 ) -> None:
@@ -407,7 +416,9 @@ async def verify(
                     or fault == "limit"
                 ):
                     writer.write(b"503\n")
-                elif fault in ("not_found", "cdn", "backup") and relay.await_count == 1:
+                elif (fault == "learned_bili_route" and "test.media.example" in url) or (
+                    fault in ("not_found", "cdn", "backup") and relay.await_count == 1
+                ):
                     writer.write(b"404\n")
                 elif fault == "backup" and relay.await_count == 2:
                     writer.write(b"503\n")
@@ -467,7 +478,9 @@ async def verify(
                 platform,
                 failed_id,
                 defer_archive=fault == "hls_switch",
-                backup=backup if fault in ("cdn", "backup", "denied", "redirect") else None,
+                backup=backup
+                if fault in ("cdn", "backup", "denied", "redirect", "learned_bili_route")
+                else None,
                 reflow=reflow
                 if fault
                 in ("reflow_ready", "reflow_fallback", "monitor_reflow_hint", "monitor_enter_hint")
@@ -1110,6 +1123,61 @@ async def verify(
                         assert read.await_count == 1
                         assert relay.await_count == 2
                         return
+                    if fault == "slow_processor":
+                        from finintel.recording.continuous_processor import Processor
+
+                        original = Processor.start
+
+                        async def slow_start(folder, fds, journal, start=original):
+                            async with asyncio.timeout(4):
+                                while journal.first_media_at is None:
+                                    journal.changed.clear()
+                                    await journal.changed.wait()
+                            return await start(folder, fds, journal)
+
+                        with patch.object(Processor, "start", new=slow_start):
+                            await recorder(account, lease, session_id)
+                        async with database.session() as db:
+                            run = await db.scalar(
+                                select(RecordingRun).where(RecordingRun.session_id == session_id)
+                            )
+                            assert run
+                            assert run.state == "STOPPED"
+                            assert (
+                                run.process_info["input_first_media_at"]
+                                <= run.process_info["input_last_media_at"]
+                            )
+                            assert (
+                                run.process_info["input_first_media_at"]
+                                >= run.process_info["media_opened_at"]
+                            )
+                            assert await db.scalar(
+                                select(MediaSegment.id).where(MediaSegment.run_id == run.id)
+                            )
+                        return
+                    if fault == "learned_bili_route":
+                        await recorder(account, lease, session_id)
+                        async with database.session_factory.begin() as db:
+                            run = await db.scalar(
+                                select(RecordingRun).where(RecordingRun.session_id == session_id)
+                            )
+                            assert run
+                            assert run.state == "STOPPED"
+                            assert run.process_info["connected_media_source"] == "PLAY_URL"
+                            assert run.process_info["flv_attempts"] == (2 if n == 1 else 1)
+                            if n == 1:
+                                assert run.process_info["candidate_failures"] == {
+                                    "PLAY_INFO:FLV:NOT_FOUND": 1
+                                }
+                            live = await db.get(LiveSession, session_id)
+                            assert live
+                            live.ended_at = datetime.now(UTC)
+                            live.platform_state = "OFFLINE"
+                            live.state = "CLOSED"
+                            await notify_session(db, live, live.ended_at)
+                        assert relay.await_count == n + 1
+                        assert backup.await_count == n
+                        continue
                     if fault and n == 1:
                         if fault == "enter_review":
                             entry_room = read.return_value["data"]["data"][0]

@@ -295,6 +295,7 @@ tasks:
   flv_priority_136_recheck: ADR-136，双平台每次新输入首选FLV、HLS失新回退FLV、真实短回拨双轨派生与原始尾片补登记，待新版长场实播。
   start_retry_137_recheck: ADR-137，修复真实抖音启动组合临时故障阻断续录，双平台持续尝试与受控连接一致，保留真实长场复测。
   closing_switch_138_recheck: ADR-138，下播确认/封存期间保护监控切换与关闭，原画FLV优先及备用查询并行复核，待新版真实长场验证。
+  continuity_139_recheck: ADR-139，B站真实PLAY_URL优先、双平台最近成功线路顺序、首份与末份媒体时间证据及跨协议首轮立即恢复，待双平台真实复验。
   continuity_fallback_archive: ADR-129，双平台AVC FLV失效后授权HLS TS/fMP4输入、256MiB原始物理分卷、在线派生重启、可信终点预约与旧运行独立封存；已公布证据、真实缺口和共享容量保护。
   continuous_capture_recheck: ADR-128/129，疑似下播持续已核验输入、同场新鲜LIVE恢复、EOF新观测后同运行换线、独立有界轮询、原始输入持久前缀和实际盘容量；跨运行独立封存、实时派生重启、HLS备用及物理分卷进入验收，保留真实平台及五路72小时专项验收。
   capture_validation_isolation: ADR-127，单上游有界原始FLV持久输入、持续供流、滚动核验和租约/容量检查解耦；FFmpeg异常退出后继续接收，完整关闭证据支持独立恢复；未核验数据延迟发布，完整MKV可独立核验封存，真实异常及安全门禁仍停止；双平台共用，UI展示媒体待核验，原件和真实缺口保留。

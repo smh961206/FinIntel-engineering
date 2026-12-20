@@ -7,6 +7,7 @@ import os
 import shutil
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -131,6 +132,8 @@ class InputJournal:
         self.changed = asyncio.Event()
         self._digest = hashlib.sha256()
         self.timeline = FlvTimeline(repair=False) if media_format == "flv" else None
+        self.first_media_at: datetime | None = None
+        self.last_media_at: datetime | None = None
 
     def __enter__(self) -> "InputJournal":
         self._open_part(0)
@@ -191,6 +194,9 @@ class InputJournal:
             async for piece in chunks:
                 if not piece:
                     continue
+                arrived = datetime.now(UTC)
+                previous_size = self.size
+                previous_tags = self.timeline.media_tags if self.timeline is not None else None
                 commit = (
                     checkpoint is not None
                     and self.size + len(piece) > 13
@@ -210,6 +216,18 @@ class InputJournal:
                     except FlvContinuityError:
                         # 进度展示解析失败不能影响原始输入保存和检查点。
                         self.timeline = None
+                media_received = (
+                    (
+                        self.timeline is not None
+                        and previous_tags is not None
+                        and self.timeline.media_tags > previous_tags
+                    )
+                    or self.media_format == "mpegts"
+                    or (self.media_format == "mp4" and previous_size > 0)
+                )
+                if media_received:
+                    self.first_media_at = self.first_media_at or arrived
+                    self.last_media_at = arrived
                 if sync:
                     last_sync, synced_size = clock(), self.size
                 self.changed.set()

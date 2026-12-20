@@ -4472,6 +4472,19 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    continuity_139_recheck:
+      status: in_progress
+      evidence: [docs/adr/ADR-139.md, docs/development/M1-02/bili-long-live-20261220-1525.md]
+      scope: 双平台新鲜官方FLV优先与近期成功线路顺序、原始输入先写盘、首末实际媒体到达证据、HLS失新后首次即时续录、5ms以内滚动分片边界容差。
+      checks: 非集成905项及独立Unix1项、临时PG17完整管线171项、Ruff及8处源码mypy通过。真实B站原始两卷523857663字节、11片656079ms、全部16402视频包和30753音频包逐包匹配并解码通过。
+      deployment: continuity139，Collector b053756857f1、API 3e6aa5d3d631，部署前及最终门禁为空、未使用豁免，七服务健康，两个容器各8处实际源码摘要与测试发布快照一致，无迁移。
+      next: 新版双平台真实长场及首末实际媒体证据、断流与连续回放、五路72小时保留验收。
+    bili_long_live_20261220_1525:
+      status: in_progress
+      evidence: [docs/development/M1-02/bili-long-live-20261220-1525.md]
+      real: 用户估计15:25:05实际开播，15:25:10.758发现、29.761ms建运行，15:25:22.249进入RECORDING；主FLV两次404后备用PLAY_URL成功。15:36:14.229发现OFFLINE、15:36:17.903自然停录、15:38:15.514正常关场；1次FLV运行，无续录断流、无误判下播。
+      checks: 正式archive_check退出0，原始FLV两卷清单摘要及正式归档双轨全部媒体包一致，实际API直播状态与HLS窗口可渲染。浏览器会话失效，实际WebUI复验待用户登录；3ms分片边界修正。
+      remaining: 约17秒开录状态延迟，实际点击下播时刻未知；新版真实开播及末端覆盖待复验。
     closing_switch_138_recheck:
       status: in_progress
       evidence: [docs/adr/ADR-138.md, docs/development/M1-02/douyin-long-live-20261220-1451.md]

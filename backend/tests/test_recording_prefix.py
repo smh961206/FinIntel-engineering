@@ -128,7 +128,7 @@ def test_real_spool_gap_keeps_pts_and_playable_history(tmp_path: Path) -> None:
     playlist = render(tmp_path, snap, None)
     assert b"#EXT-X-MEDIA-SEQUENCE:0" in playlist
     assert b"#EXT-X-PLAYLIST-TYPE:EVENT\n" in playlist
-    assert b"#EXT-X-DISCONTINUITY\n" in playlist
+    assert playlist.count(b"#EXT-X-DISCONTINUITY\n") == 1
     assert playlist.count(b"#EXTINF:") == 5
     assert b"#EXTINF:6.001,\n0.ts" in playlist
     assert render(tmp_path, snap, 0) == b"0"

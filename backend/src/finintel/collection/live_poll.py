@@ -95,6 +95,17 @@ def hot_retry_delay(run: RecordingRun, now: datetime) -> float | None:
     retry = automatic_retry(run, identity, now)
     if retry is None:
         return None
+    # 已收到媒体的首轮 HLS 失新，需要立刻重新获得当前同场 LIVE 并取 FLV。
+    # 省去固定一秒等待；仍执行独立 poll、身份和租约核验，连续故障继续退避。
+    if (
+        run.state == "STOPPED"
+        and retry.attempt == 1
+        and info.get("media_started") is True
+        and info.get("input_protocol") == "HLS"
+        and info.get("next_input_protocol") == "FLV"
+        and info.get("stop_reason") in ("TIMEOUT", "NETWORK", "STREAM_ENDED")
+    ):
+        return 0.0
     return min(HOT_RETRY_MAX, float(1 << min(max(retry.attempt - 1, 0), 5)))
 
 
@@ -146,6 +157,7 @@ class LivePoll:
         self.poll_locks: dict[UUID, asyncio.Lock] = {}
         self.poll_slots = asyncio.Semaphore(POLL_CONCURRENCY)
         self.capture_hints: dict[UUID, tuple[datetime, str, dict[str, object]]] = {}
+        self.capture_rechecks: dict[UUID, datetime] = {}
         self.confirmed: dict[UUID, tuple[int, str]] = {}
         self.title_checks: dict[UUID, tuple[int, datetime]] = {}
         self.enter_probe_failures: dict[UUID, str] = {}
@@ -509,6 +521,46 @@ class LivePoll:
         async with self.poll_locks.setdefault(a.id, asyncio.Lock()), self.poll_slots:
             return await self._poll(a)
 
+    async def recheck_capture(self, a: Account, session_id: UUID, observed_after: datetime) -> None:
+        """EOF 主动复核，复用正常轮询的场次发现、授权和并发限制。"""
+        if self.background is None or session_id not in self.captures:
+            return
+        async with self.poll_locks.setdefault(a.id, asyncio.Lock()), self.poll_slots:
+            now = datetime.now(UTC)
+            last = self.capture_rechecks.get(session_id)
+            if last is not None and now - last < timedelta(seconds=self.period):
+                return
+            async with self.db.session() as db:
+                cursor = await db.scalar(
+                    select(MonitorCursor).where(
+                        MonitorCursor.account_id == a.id, MonitorCursor.kind == "live"
+                    )
+                )
+                if (
+                    cursor is None
+                    or cursor.state != "LIVE"
+                    or cursor.cursor_data.get("session_id") != str(session_id)
+                    or cursor.cursor_data.get("revision") != a.room_binding_revision
+                    or cursor.cursor_data.get("reason") is not None
+                    or (cursor.last_success_at and cursor.last_success_at > observed_after)
+                ):
+                    return
+                blocked = await db.scalar(
+                    select(MonitorCursor.id)
+                    .join(Account)
+                    .where(
+                        Account.platform == self.platform,
+                        MonitorCursor.kind == "live",
+                        MonitorCursor.cursor_data["reason"].astext.in_(("LIMITED", "VERIFY")),
+                        MonitorCursor.next_poll_at > now,
+                    )
+                    .limit(1)
+                )
+                if blocked is not None:
+                    return
+            self.capture_rechecks[session_id] = now
+            await self._poll(a)
+
     async def _poll(self, a: Account) -> tuple[Account, SessionLease, UUID] | None:
         started = datetime.now(UTC)
         verified: tuple[SessionLease, ActiveCredential] | None = None
@@ -620,6 +672,7 @@ class LivePoll:
                     def finished(_: asyncio.Task[None]) -> None:
                         self.captures.pop(session_id, None)
                         self.capture_hints.pop(session_id, None)
+                        self.capture_rechecks.pop(session_id, None)
 
                     task.add_done_callback(finished)
                 else:

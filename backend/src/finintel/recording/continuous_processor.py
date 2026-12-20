@@ -146,26 +146,27 @@ async def record_continuous(
         reserve_bytes=policy.reserve_bytes,
         media_format=media_format,
     ) as journal:
-        # 首次启动即使失败，也必须进入原始输入采集。后续重启绝不阻塞上游生产者。
-        try:
-            processor = await Processor.start(folder, fds, journal)
-            ever_started = True
-        except OSError as exc:
-            if exc.errno in (errno.ENOSPC, errno.EDQUOT, errno.EACCES, errno.EPERM):
-                raise
-            attempt = 1
-            next_start = clock() + 1
-            validation_pending = True
-            await store.update(
-                ticket,
-                {
-                    "media_validation_state": "PENDING",
-                    "ffmpeg_error_code": "START_FAILED",
-                    "recoverable_failure": "RecorderProcessFailed",
-                },
-            )
+        # 网络输入在本地派生启动之前即写入原件；FFmpeg 初始化或重启不能拖延首录。
         producer = asyncio.create_task(journal.capture(source.chunks, checkpoint=checkpoint))
         try:
+            # 首次启动即使失败，也必须进入原始输入采集。后续重启绝不阻塞上游生产者。
+            try:
+                processor = await Processor.start(folder, fds, journal)
+                ever_started = True
+            except OSError as exc:
+                if exc.errno in (errno.ENOSPC, errno.EDQUOT, errno.EACCES, errno.EPERM):
+                    raise
+                attempt = 1
+                next_start = clock() + 1
+                validation_pending = True
+                await store.update(
+                    ticket,
+                    {
+                        "media_validation_state": "PENDING",
+                        "ffmpeg_error_code": "START_FAILED",
+                        "recoverable_failure": "RecorderProcessFailed",
+                    },
+                )
             if processor is not None:
                 await store.update(
                     ticket, await asyncio.to_thread(_identity, processor.process.pid, folder.name)
@@ -187,6 +188,12 @@ async def record_continuous(
                         {
                             "input_capture": evidence.metadata(),
                             "media_started": True,
+                            "input_first_media_at": journal.first_media_at.isoformat()
+                            if journal.first_media_at
+                            else None,
+                            "input_last_media_at": journal.last_media_at.isoformat()
+                            if journal.last_media_at
+                            else None,
                             "input_elapsed_ms": journal.timeline.elapsed_ms
                             if journal.timeline is not None
                             else None,
@@ -334,6 +341,12 @@ async def record_continuous(
                         ticket,
                         {
                             "media_started": journal.size > 13,
+                            "input_first_media_at": journal.first_media_at.isoformat()
+                            if journal.first_media_at
+                            else None,
+                            "input_last_media_at": journal.last_media_at.isoformat()
+                            if journal.last_media_at
+                            else None,
                             "input_elapsed_ms": journal.timeline.elapsed_ms
                             if journal.timeline is not None
                             else None,

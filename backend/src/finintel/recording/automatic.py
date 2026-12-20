@@ -3,6 +3,7 @@
 import logging
 import os
 import subprocess
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -52,6 +53,7 @@ class AutoRecorder:
         self.recover_interrupted_run = recover_interrupted_run
         self.retry_precheck_run = retry_precheck_run
         self.reflow_hints: dict[UUID, tuple[datetime, str, dict[str, object]]] = {}
+        self.recheck: Callable[[PlatformAccount, UUID, datetime], Awaitable[None]] | None = None
 
     def prime_reflow(
         self, session_id: UUID, payload: dict[str, object], kind: str = "reflow"
@@ -109,6 +111,29 @@ class AutoRecorder:
                 .order_by(RecordingRun.run_no.desc())
                 .limit(1)
             )
+            prior_route = None
+            if last is None or last.process_info.get("input_protocol") == "HLS":
+                # 仅从当前账号、长期房间近期已自然封存的 FLV 取流记录提取偏好；
+                # 不复用历史媒体地址、签名、租约或其他账号的线路。
+                prior_route = await db.scalar(
+                    select(RecordingRun)
+                    .join(LiveSession, LiveSession.id == RecordingRun.session_id)
+                    .where(
+                        LiveSession.account_id == row.id,
+                        LiveSession.room_id == live.room_id,
+                        RecordingRun.state == "STOPPED",
+                        RecordingRun.ended_at >= datetime.now(UTC) - timedelta(days=7),
+                        RecordingRun.process_info["synthetic"].astext == "false",
+                        RecordingRun.process_info["media_started"].astext == "true",
+                        RecordingRun.process_info["input_protocol"].astext == "FLV",
+                        RecordingRun.process_info["manual_stop"].astext.is_distinct_from("true"),
+                    )
+                    .order_by(RecordingRun.ended_at.desc())
+                    .limit(1)
+                )
+        route_info = prior_route.process_info if prior_route else {}
+        prior_source = route_info.get("connected_media_source", route_info.get("media_source"))
+        prior_host = route_info.get("connected_route_key")
         restart = recovery = retry = resume = None
         if last:
             # 上一次对账可能因磁盘压力或事务中断失败。只对最新、已释放的同场运行再次核验。
@@ -188,6 +213,13 @@ class AutoRecorder:
             backup=self.backup,
             douyin_reflow=self.reflow,
             media_hint=self._reflow_hint(session_id),
+            preferred_source=prior_source
+            if prior_source in ("PLAY_URL", "PLAY_INFO", "DOUYIN")
+            else None,
+            preferred_host=prior_host
+            if isinstance(prior_host, str) and len(prior_host) == 64
+            else None,
+            recheck=self.recheck,
             direct=recovery is None,
             platform=self.platform,
             provider_room_id=live.external_session_key,

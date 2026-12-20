@@ -37,6 +37,10 @@ The upstream license text is reproduced in
 
 沿用上列 MIT 审计提交的 `src/stream.py` 与 `main.py`，参考 `get_douyin_stream_url`、`select_source_url`、`start_record`、`get_record_headers` 的选流、普通移动播放器请求及持续重试行为。实现仍由 FinIntel 的受控 HTTPS 媒体出口完成，未导入上游模块或新增依赖。
 
+### ADR-139 B 站官方线路顺序
+
+参考上列 MIT 提交的 `src/spider.py::get_bilibili_stream_data`，采用官方 `Room/playUrl` 的线路选择顺序。FinIntel 独立实现并保留当前官方身份、访问和 AVC 核验；未复制上游代码，无新增依赖。
+
 ## BAAI `bge-small-zh-v1.5` model weights (POC-06)
 
 - Repository: https://huggingface.co/BAAI/bge-small-zh-v1.5

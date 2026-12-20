@@ -1271,6 +1271,31 @@ def test_hot_retry_uses_immediate_exponential_backoff_only_for_recoverable_runs(
     assert automatic_retry(closed, "a" * 64, now) is None
 
 
+def test_hls_to_flv_first_handoff_has_no_fixed_wait() -> None:
+    now = datetime.now(UTC)
+    run = RecordingRun(id=uuid4(), run_no=1, state="STOPPED", ended_at=now)
+    info = {
+        "auto_identity": "fixture",
+        "continuous": True,
+        "synthetic": False,
+        "retry_policy": "douyin_enter_v1",
+        "reconnect_attempt": 0,
+        "stop_reason": "TIMEOUT",
+        "media_requested": True,
+        "media_started": True,
+        "input_protocol": "HLS",
+        "next_input_protocol": "FLV",
+    }
+    run.process_info = info
+    assert hot_retry_delay(run, now) == 0
+    run.process_info = {**info, "reconnect_attempt": 1}
+    assert hot_retry_delay(run, now) == 2
+    run.process_info = {**info, "manual_stop": True}
+    assert hot_retry_delay(run, now) is None
+    run.process_info = {**info, "stop_reason": "OFFLINE"}
+    assert hot_retry_delay(run, now) is None
+
+
 def test_hot_retry_survives_no_media_reflow_lease_race_but_not_target_change() -> None:
     now = datetime(2026, 12, 19, 14, 0, tzinfo=UTC)
     run = RecordingRun(

@@ -22,6 +22,7 @@ class FlvTimeline:
         self.used_pts: set[int] = set()
         self.expiry: list[int] = []
         self.first_media: int | None = None
+        self.media_tags = 0
         self.media_end: int | None = None
         self.adjusted = 0
         self.epoch_offset = 0
@@ -73,6 +74,7 @@ class FlvTimeline:
             if self.repair and tag[0] == 18:
                 self.metadata_boundary = self.last_dts is not None
             return tag
+        self.media_tags += 1
         pts = dts + int.from_bytes(tag[13:16], signed=True) if avc else dts
         if self.first_media is None:
             self.first_media = min(dts, pts)

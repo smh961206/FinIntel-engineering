@@ -178,7 +178,9 @@ def render(root: Path, snap: Snapshot, sequence: int | None) -> bytes:
             ):
                 raise ValueError("分片位置异常")
             # 使用相邻起点映射到会话时钟。视频稀疏时同片音频可能延续到下一起点。
-            if index and rows[index - 1][2] < left:
+            # 1–5ms 是已核验相邻分片常见的时间边界差。保留清单原始
+            # 偏移，却不因毫秒级舍入重置当前连续 HLS 播放解码器。
+            if index and left - rows[index - 1][2] > 5:
                 lines.append("#EXT-X-DISCONTINUITY\n")
             until = rows[index + 1][1] if index + 1 < len(rows) else right
             target_duration = max(target_duration, (until - left + 999) // 1000)

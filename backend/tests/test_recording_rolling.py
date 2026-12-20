@@ -464,9 +464,19 @@ def test_continuous_checkpoint_does_not_delay_lease_heartbeat(
             if (
                 blocked.is_set()
                 and not release.is_set()
-                and set(info) == {"media_started", "input_elapsed_ms"}
+                and {
+                    "media_started",
+                    "input_elapsed_ms",
+                    "input_first_media_at",
+                    "input_last_media_at",
+                }
+                <= set(info)
+                and "input_checkpoint" not in info
                 and info["media_started"] is True
                 and type(info["input_elapsed_ms"]) is int
+                and isinstance(info["input_first_media_at"], str)
+                and isinstance(info["input_last_media_at"], str)
+                and info["input_first_media_at"] <= info["input_last_media_at"]
             ):
                 self.heartbeat.set()
 

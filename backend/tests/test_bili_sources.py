@@ -72,6 +72,52 @@ def test_backup_lazy_and_deduplicated() -> None:
     asyncio.run(check())
 
 
+def test_bili_prefers_recent_verified_play_url_with_primary_fallback() -> None:
+    from finintel.recording.bili_sources import route_host_key
+
+    async def check() -> None:
+        remembered = "https://spare.example/live.flv?a=new-signature"
+        backup = AsyncMock(
+            return_value={
+                "code": 0,
+                "data": {
+                    "durl": [
+                        {"url": remembered},
+                        {"url": "https://d1--cn-gotcha.example/live.flv?a=2"},
+                    ]
+                },
+            }
+        )
+        routes = bili_routes(
+            primary(),
+            "456",
+            "123",
+            automatic=True,
+            backup=backup,
+            prefer_backup=True,
+            preferred_host=route_host_key(remembered),
+        )
+        assert await anext(routes) == ("PLAY_URL", remembered)
+        assert await anext(routes) == ("PLAY_URL", "https://d1--cn-gotcha.example/live.flv?a=2")
+        assert await anext(routes) == ("PLAY_INFO", "https://edge.example/live.flv?a=1")
+        backup.assert_awaited_once()
+        from finintel.auth.poll_errors import PollTemporary
+
+        backup.side_effect = PollTemporary("SERVER_ERROR")
+        routes = bili_routes(
+            primary(), "456", "123", automatic=True, backup=backup, prefer_backup=True
+        )
+        assert await anext(routes) == ("PLAY_INFO", "https://edge.example/live.flv?a=1")
+        backup.side_effect = Limited()
+        routes = bili_routes(
+            primary(), "456", "123", automatic=True, backup=backup, prefer_backup=True
+        )
+        with pytest.raises(Limited):
+            await anext(routes)
+
+    asyncio.run(check())
+
+
 def test_bili_prioritizes_backup_flv_before_hls() -> None:
     async def check() -> None:
         payload = primary()

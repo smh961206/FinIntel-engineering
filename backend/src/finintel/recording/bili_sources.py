@@ -1,7 +1,10 @@
 """只在已核验的直播间内按需展开 FLV 线路。签名仅存在于本次预检内存中。"""
 
+import asyncio
+import hashlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 from finintel.auth.bili_media import media_host
 from finintel.auth.platform_sessions import SessionBlocked
@@ -15,6 +18,16 @@ from .supervisor import MediaPermissionDenied
 
 type PlayReader = Callable[[str, bytes], Awaitable[dict[str, object]]]
 type DouyinReflowReader = Callable[[str, str, bytes], Awaitable[dict[str, object]]]
+
+
+def route_host_key(url: str) -> str:
+    """只持久化已验证候选的主机摘要；签名、查询及场次路径保持在内存中。"""
+    host = urlsplit(url).hostname or ""
+    return hashlib.sha256(host.encode()).hexdigest()
+
+
+def preferred_routes(urls: list[str], key: str | None) -> list[str]:
+    return sorted(urls, key=lambda url: route_host_key(url) != key) if key else urls
 
 
 def _check_response(payload: dict[str, object]) -> None:
@@ -59,6 +72,8 @@ async def bili_routes(
     automatic: bool,
     backup: Callable[[], Awaitable[dict[str, object]]] | None,
     prefer_hls: bool = False,
+    prefer_backup: bool = False,
+    preferred_host: str | None = None,
 ) -> AsyncIterator[tuple[str, str]]:
     _check_response(payload)
     if _parse(payload, mid, room).status != "LIVE":
@@ -85,9 +100,33 @@ async def bili_routes(
         seen.add(url)
         return True
 
-    for protocol, _, url in _entries(play):
-        if protocol != "FLV":
-            continue
+    can_backup = (
+        automatic and backup is not None and any(track[0] == "FLV" for track in _avc_tracks(play))
+    )
+    backup_checked = False
+    if prefer_backup and can_backup and not prefer_hls:
+        assert backup is not None
+        try:
+            # 已有最近同账号的正式 PLAY_URL 成功证据，先快速查询新签名；
+            # 临时服务故障时仍立即使用主响应的已核验 FLV。
+            async with asyncio.timeout(4):
+                alternate = await backup()
+            backup_urls = list(_backup_urls(alternate, mid, room))
+        except (PollTemporary, TimeoutError):
+            pass
+        except PreflightBlocked as exc:
+            if str(exc) != "BACKUP_UNAVAILABLE":
+                raise
+        else:
+            backup_checked = True
+            # 参照 DouyinLiveRecorder 的优先 CDN 和末位备用顺序；不猜测地址。
+            backup_urls = [url for url in reversed(backup_urls) if usable(url)]
+            backup_urls.sort(key=lambda url: "d1--cn-gotcha" not in (urlsplit(url).hostname or ""))
+            for url in preferred_routes(backup_urls, preferred_host):
+                yield "PLAY_URL", url
+    for url in preferred_routes(
+        [url for protocol, _, url in _entries(play) if protocol == "FLV"], preferred_host
+    ):
         if usable(url):
             yield "PLAY_INFO", url
             if not automatic:
@@ -112,11 +151,12 @@ async def bili_routes(
             yield "PLAY_INFO", url
     # 正常取流先耗尽正式 FLV 和按需取得的备用 FLV。只有明确换线到 HLS
     # 或恢复已确认 HLS 序号时，才让已有 HLS 候选优先于调用额外接口。
-    if automatic and backup and any(track[0] == "FLV" for track in _avc_tracks(play)):
+    if can_backup and not backup_checked:
+        assert backup is not None
         try:
-            for url in _backup_urls(await backup(), mid, room):
-                if usable(url):
-                    yield "PLAY_URL", url
+            urls = [url for url in _backup_urls(await backup(), mid, room) if usable(url)]
+            for url in preferred_routes(urls, preferred_host):
+                yield "PLAY_URL", url
         except PollTemporary:
             if not hls_urls or prefer_hls:
                 raise

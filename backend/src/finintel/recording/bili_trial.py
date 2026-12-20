@@ -41,7 +41,13 @@ from finintel.db.models import MonitorCursor, PlatformAccount
 from finintel.db.session import Database
 
 from .bili import BiliBinding, BiliPoll
-from .bili_sources import DouyinReflowReader, PlayReader, bili_routes
+from .bili_sources import (
+    DouyinReflowReader,
+    PlayReader,
+    bili_routes,
+    preferred_routes,
+    route_host_key,
+)
 from .douyin import douyin_flvs, douyin_reflow_as_enter
 from .flv_continuity import FlvContinuity, FlvContinuityError, media_track
 from .hls_input import HlsInput, HlsNetworkFailure, fetch_resource
@@ -221,6 +227,8 @@ class BiliTrial:
         backup: PlayReader | None = None,
         douyin_reflow: DouyinReflowReader | None = None,
         media_hint: tuple[str, dict[str, object]] | None = None,
+        preferred_source: str | None = None,
+        preferred_host: str | None = None,
         direct: bool = False,
         platform: Platform = "bilibili",
         provider_room_id: str | None = None,
@@ -240,6 +248,8 @@ class BiliTrial:
         self.provider_room_id = provider_room_id
         self.douyin_reflow = douyin_reflow
         self.media_hint = media_hint
+        self.preferred_source = preferred_source
+        self.preferred_host = preferred_host
         if platform == "douyin" and ((not direct and not resume) or not provider_room_id):
             raise ValueError("抖音持续录制需绑定本场标识")
         if restart_failed_run and (
@@ -345,6 +355,7 @@ class BiliTrial:
         douyin_hint_used = False
         connect_round = -1
         media_connections = 0
+        candidate_failures: dict[str, int] = {}
         flv_attempts = 0
         hls_attempts = 0
         stream_reconnects = 0
@@ -435,6 +446,15 @@ class BiliTrial:
             if self.platform == "douyin":
                 assert self.provider_room_id
                 request: asyncio.Task[dict[str, object]] | None = None
+                preferred_host = (
+                    self.preferred_host if connect_round == 0 and not hls_only else None
+                )
+
+                def order_flv(urls: list[str]) -> list[str]:
+                    flv = [url for url in urls if not urlsplit(url).path.endswith(".m3u8")]
+                    hls = [url for url in urls if urlsplit(url).path.endswith(".m3u8")]
+                    return [*preferred_routes(flv, preferred_host), *hls]
+
                 alternate_consumed = False
                 try:
                     fallback_hls: list[str] = []
@@ -501,7 +521,7 @@ class BiliTrial:
                         except PollTemporary as exc:
                             await store.update(ticket, {"douyin_reflow_failure": exc.reason})
                         else:
-                            for url in media_urls:
+                            for url in order_flv(media_urls):
                                 if (
                                     self.auto_identity is not None
                                     and not hls_only
@@ -571,7 +591,7 @@ class BiliTrial:
                         raise
                     # 每个地址都来自当前官方授权响应并通过同一主机/编码/期限校验。
                     # 单条线路在出口跳转处被拒时，可以尝试下一候选，但绝不复用被拒地址。
-                    for url in dict.fromkeys([*urls, *fallback_hls]):
+                    for url in dict.fromkeys([*order_flv(urls), *fallback_hls]):
                         yield "DOUYIN", url
                     return
                 finally:
@@ -630,6 +650,8 @@ class BiliTrial:
                     automatic=self.auto_identity is not None,
                     backup=alternate if self.backup else None,
                     prefer_hls=hls_only,
+                    prefer_backup=self.preferred_source == "PLAY_URL" and connect_round == 0,
+                    preferred_host=self.preferred_host if connect_round == 0 else None,
                 ):
                     yield item
             except PollTemporary as exc:
@@ -654,6 +676,22 @@ class BiliTrial:
             writer = None
 
         rejected_urls: set[str] = set()
+
+        async def candidate_failed(source: str, protocol: str, reason: str) -> None:
+            key = f"{source}:{protocol}:{reason}"
+            candidate_failures[key] = candidate_failures.get(key, 0) + 1
+            await store.update(ticket, {"candidate_failures": dict(candidate_failures)})
+
+        async def connected(source: str, url: str, protocol: str) -> None:
+            await store.update(
+                ticket,
+                {
+                    "input_protocol": protocol,
+                    "connected_media_source": source,
+                    "connected_route_key": route_host_key(url),
+                    "media_opened_at": datetime.now(UTC).isoformat(),
+                },
+            )
 
         async def open_source(*, prefer_cache: bool) -> None:
             """打开一条已核验媒体线路；同进程重连先复用本次已发布的候选。"""
@@ -755,13 +793,15 @@ class BiliTrial:
                                 if str(exc) == "ACCESS_UNAVAILABLE":
                                     raise MediaPermissionDenied("PERMISSION_DENIED") from None
                                 failure = "HLS_REFERENCE_REJECTED"
+                                await candidate_failed(source, "HLS", failure)
                                 continue
                             except (ConnectionError, TimeoutError, ValueError):
                                 failure = "NETWORK"
+                                await candidate_failed(source, "HLS", failure)
                                 continue
                             await check()
                             source_hls, input_format = candidate, fmt
-                            await store.update(ticket, {"input_protocol": "HLS"})
+                            await connected(source, url, "HLS")
                             return
                         try:
                             async with asyncio.timeout(22):
@@ -776,6 +816,7 @@ class BiliTrial:
                             FileNotFoundError,
                         ):
                             failure = "NETWORK"
+                            await candidate_failed(source, "FLV", failure)
                             await discard_source()
                             if switch_bili or retry_douyin:
                                 continue
@@ -789,6 +830,7 @@ class BiliTrial:
                             raise Limited()
                         if status == MEDIA_REDIRECT_REJECTED:
                             failure = "REDIRECT_REJECTED"
+                            await candidate_failed(source, "FLV", failure)
                             rejected_urls.add(url)
                             await discard_source()
                             # 自动录制丢弃被拒线路后继续尝试本轮其他已核验候选；
@@ -798,6 +840,7 @@ class BiliTrial:
                             break
                         if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
                             failure = "NETWORK" if status == MEDIA_TEMPORARY else "NOT_FOUND"
+                            await candidate_failed(source, "FLV", failure)
                             await discard_source()
                             if switch_bili or retry_douyin:
                                 continue
@@ -808,12 +851,13 @@ class BiliTrial:
                         await store.update(ticket, {})
                         if not await _douyin_header(reader):
                             failure = "HEADER_INTERRUPTED"
+                            await candidate_failed(source, "FLV", failure)
                             await discard_source()
                             if switch_bili or retry_douyin:
                                 continue
                             break
                         await check()
-                        await store.update(ticket, {"input_protocol": "FLV"})
+                        await connected(source, url, "FLV")
                         return
             # 细分原因只用于固定诊断，不存放或输出播放地址。
             category = "NETWORK" if failure in ("NOT_FOUND", "HEADER_INTERRUPTED") else failure
