@@ -6399,7 +6399,10 @@ tasks:
       scope: ASR/Flash 首次等价迁移、已发布运行配置、实际 Worker 读取、AES-GCM 密钥托管/更换、价格及预处理编辑、历史参数回退、待处理任务保护。
       evidence: [docs/adr/ADR-160.md, backend/src/finintel/ai/service_runtime.py, backend/src/finintel/entrypoints/worker.py, backend/tests/integration/test_managed_service_runtime.py, apps/web/src/pages/settings/ServiceRuntimeConfig.tsx, apps/web/src/pages/settings/ExternalServicesPage.test.tsx]
       checks: 独立快照临时 PG17 管理运行配置专项1项通过、既有真实 ASR/Flash 模拟与策略/预算4项通过；配置与适配器41项、前端Vitest专项、TypeScript/Vite、ESLint、Ruff、mypy、OpenAPI与运行时静态契约检查通过；沙箱Chrome 桌面1440×900与手机390×844配置页面验证通过。
-      deployment: 正式迁移与凭据实际加载需独立 Worker 安全发布，发布验收另记。
+      deployment: 2026-12-21 02:50–02:52 正式发布 d76e458，Worker 导入 ASR/Flash 已审核配置及加密凭据 V1，独立更新 API/Web；再独立更新 Worker 移除旧密钥路径、价目及预处理环境参数和 Flash 试用价格字段，仍健康并确认两个服务使用管理中心 V1。无生产数据库结构迁移。
+      production_checks: 正式 Chrome 登录，两项运行配置 V1 已发布及 Worker 已加载；实际价格、密钥录入控件无明文回显、历史版本入口通过。迁移前后两项价格、数据库版本、费用预留一致，新增真实付费调用0。
+      protected: 各目标每次发布前及最终发布后门禁0受保护、0豁免，Collector/Scheduler/DB/auth-egress 原实例不变，全部七服务健康。
+      release_evidence: docs/development/M1-06/managed-runtime-release-20261221.md
       remaining: 其他正式服务随相应业务模块纳管；额外模型/接口选择和真实供应商连接测试待批准。
   M2-01:
     status: not_started
