@@ -413,7 +413,7 @@ templates:
   thinking: disabled
 - code: PT-025
   name: 实时财经逐字稿候选校对
-  version: 1.0.0
+  version: 1.0.1
   path: prompts/tasks/pt-025.md
   required_payload_keys:
   - segments

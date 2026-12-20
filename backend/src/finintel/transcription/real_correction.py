@@ -51,6 +51,7 @@ KIND = "live_segment.correct"
 HANDLER = "live_correct_real"
 PROMPT = "PT-025"
 MODEL_ROLE = "live_correction"
+SEGMENT_REF = "s01"
 
 
 class RealCorrection(CorrectionInput):
@@ -75,10 +76,10 @@ def build_envelope(
         as_of=datetime.now(UTC),
         knowledge_cutoff=None,
         payload={
-            "segment_refs": [str(line.id)],
+            "segment_refs": [SEGMENT_REF],
             "segments": [
                 {
-                    "segment_ref": str(line.id),
+                    "segment_ref": SEGMENT_REF,
                     "raw_text": raw.body,
                     "anchor_refs": [str(spec.anchor_id)],
                 }
@@ -462,13 +463,21 @@ class RealCorrectionHandler:
             or not result.output
             or result.trace.simulated_cost
         ):
+            reason = result.reason or ""
+            code = "CORRECTION_FAILED"
+            if reason.startswith("agent decision is invalid"):
+                code = "CORRECTION_DECISION_INVALID"
+            elif "unknown_ref" in reason:
+                code = "CORRECTION_REFERENCE_INVALID"
+            elif reason.startswith("provider finish_reason="):
+                code = "CORRECTION_OUTPUT_INCOMPLETE"
             raise WorkerExecutionError(
-                "CORRECTION_FAILED",
+                code,
                 "真实校对候选未通过验证",
                 retryable=False,
                 side_effect_state="unknown" if result.trace.cost_unknown else "confirmed",
             )
-        output = apply_proposals(str(line.id), raw.body, result.output, approved, nearby)
+        output = apply_proposals(SEGMENT_REF, raw.body, result.output, approved, nearby)
         validated = {"segments": [output]}
         path = "schemas/ai/transcript-correction.schema.json"
         self.runtime.validator.validate_output(
@@ -480,6 +489,8 @@ class RealCorrectionHandler:
             SemanticContext(envelope=envelope, base_version_ref=None, approvals=request.approvals),
             schema_path=path,
         )
+        # 模型只见本次单片的短引用，持久化时由宿主还原正式分片 ID。
+        output["segment_ref"] = str(line.id)
 
         async def publish(db: AsyncSession, task: Task) -> dict[str, object]:
             if task.content_id != spec.content_id or task.input_manifest != context.manifest:

@@ -1,17 +1,36 @@
 """仅供受控实时校对角色使用的 DeepSeek JSON Chat 适配器。"""
 
+import hashlib
 from decimal import ROUND_CEILING, Decimal
 from typing import Literal
 
 import httpx
+from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
-from finintel.ai.errors import FailureStage, ProviderCallError
+from finintel.ai.errors import FailureStage, ProviderCallError, StrictJSONError
 from finintel.ai.models import ChatRequest, ChatResponse, ProviderEstimate, ProviderUsage
+from finintel.ai.strict_json import parse_strict_json, strict_dumps
 from finintel.config.models import CorrectionPilot
 
 _ENDPOINT = "https://api.deepseek.com/chat/completions"
 _MODEL = "deepseek-flash"
+_CANDIDATE_SCHEMA = "https://finintel.local/schemas/ai/transcript-term-proposals/1.0.0"
+
+
+def _normalize_candidate(content: str, schema: dict[str, object]) -> tuple[str, str]:
+    """只兼容该校对 Schema 的完整裸候选对象；语义仍由宿主严格校验。"""
+    if schema.get("$id") != _CANDIDATE_SCHEMA:
+        return content, "unchanged"
+    try:
+        value = parse_strict_json(content)
+    except StrictJSONError:
+        return content, "invalid_json"
+    if not isinstance(value, dict):
+        return content, "invalid_shape"
+    if set(value) == {"segment_ref", "proposals"} and Draft202012Validator(schema).is_valid(value):
+        return strict_dumps({"decision": "final", "output": value}), "wrapped_candidate"
+    return content, "decision" if "decision" in value else "invalid_shape"
 
 
 class _Message(BaseModel):
@@ -153,8 +172,10 @@ class DeepSeekCorrectionProvider:
                 cost_unknown=True,
             )
         choice = reply.choices[0]
+        raw_content = choice.message.content or ""
+        content, shape = _normalize_candidate(raw_content, request.response_schema)
         return ChatResponse(
-            content=choice.message.content or "",
+            content=content,
             usage=ProviderUsage(
                 input_tokens=reply.usage.prompt_tokens,
                 output_tokens=reply.usage.completion_tokens,
@@ -167,5 +188,9 @@ class DeepSeekCorrectionProvider:
             else choice.finish_reason,
             actual_cost=cost,
             cost_currency="CNY",
-            pricing_snapshot=self.pricing,
+            pricing_snapshot={
+                **self.pricing,
+                "response_shape": shape,
+                "response_sha256": hashlib.sha256(raw_content.encode()).hexdigest(),
+            },
         )

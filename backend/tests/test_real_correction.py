@@ -15,7 +15,7 @@ import pytest
 from pydantic import SecretStr
 
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
-from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
+from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider, _normalize_candidate
 from finintel.ai.errors import FailureStage, ProviderCallError
 from finintel.ai.models import ChatMessage, ChatRequest
 from finintel.ai.prompts import PromptCompiler
@@ -176,6 +176,19 @@ def test_product_correction_envelope_compiles_with_context_and_glossary() -> Non
     assert "杠杆交易" in compiled.messages[-1].content
     assert "融资融券" in compiled.messages[-1].content
     assert "融资容券。" not in compiled.messages[0].content
+
+
+def test_candidate_response_shape_normalization_preserves_real_values() -> None:
+    schema = resources().schema("schemas/ai/transcript-term-proposals.schema.json")
+    raw = '{"segment_ref":"test","proposals":[]}'
+    normalized, shape = _normalize_candidate(raw, schema)
+    assert shape == "wrapped_candidate"
+    assert json.loads(normalized) == {"decision": "final", "output": json.loads(raw)}
+    duplicate = '{"segment_ref":"a","segment_ref":"b","proposals":[]}'
+    assert _normalize_candidate(duplicate, schema) == (duplicate, "invalid_json")
+    extra = '{"segment_ref":"test","proposals":[],"corrected_text":"extra"}'
+    assert _normalize_candidate(extra, schema) == (extra, "invalid_shape")
+    assert _normalize_candidate(normalized, schema) == (normalized, "decision")
 
 
 def _pilot() -> CorrectionPilot:
