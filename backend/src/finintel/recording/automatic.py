@@ -197,9 +197,6 @@ class AutoRecorder:
             auto_identity=identity,
             resume=resume,
             defer_archive=self.defer_archive,
-            prefer_hls=bool(
-                last and resume and last.process_info.get("next_input_protocol") == "HLS"
-            ),
             hls_previous=(
                 last.process_info["hls_boundary"]
                 if last

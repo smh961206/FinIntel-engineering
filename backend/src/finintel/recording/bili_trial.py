@@ -230,7 +230,6 @@ class BiliTrial:
         retry_precheck_run: UUID | None = None,
         auto_identity: str | None = None,
         resume: AutoRetry | None = None,
-        prefer_hls: bool = False,
         hls_previous: dict[str, object] | None = None,
         defer_archive: bool = False,
     ):
@@ -253,7 +252,6 @@ class BiliTrial:
         self.continuous = direct or continue_from is not None
         self.auto_identity = auto_identity
         self.resume = resume
-        self.prefer_hls = prefer_hls
         self.hls_previous = hls_previous
         self.defer_archive = defer_archive
         self.disconnected_at: datetime | None = (
@@ -419,7 +417,9 @@ class BiliTrial:
             # 场次、代次及明确离线门禁仍执行，不能用旧缓存重连。
             await ongoing(draining=False, reverify=True)
 
-        async def routes(check: FeedGuard = guard) -> AsyncIterator[tuple[str, str]]:
+        async def routes(
+            check: FeedGuard = guard, *, hls_only: bool = False
+        ) -> AsyncIterator[tuple[str, str]]:
             nonlocal bili_hint_used
 
             async def fetch(read: PlayReader) -> dict[str, object]:
@@ -430,6 +430,7 @@ class BiliTrial:
 
             if self.platform == "douyin":
                 assert self.provider_room_id
+                fallback_hls: list[str] = []
                 # 监控确认 LIVE 后，reflow 可能先携带完整房间与媒体轨道。
                 # 这里只接受同一主播、场次、长期房间和访问门禁全部通过的结果；
                 # 明确的未就绪或无可用候选仍回退 web/enter。
@@ -485,8 +486,18 @@ class BiliTrial:
                         await store.update(ticket, {"douyin_reflow_failure": exc.reason})
                     else:
                         for url in media_urls:
+                            if (
+                                self.auto_identity is not None
+                                and not hls_only
+                                and urlsplit(url).path.endswith(".m3u8")
+                            ):
+                                fallback_hls.append(url)
+                                continue
                             yield "DOUYIN", url
-                        return
+                        if not fallback_hls:
+                            return
+                        # 已核验的 FLV 候选全部失败，先尝试新鲜官方 enter 的
+                        # FLV 线路；主响应的 HLS 暂存为真正的备用协议。
                 # 页面加载可能跨过一次录制租约。等待时只复核和续租，不发布媒体进度。
                 request = asyncio.create_task(fetch(self.read))
                 try:
@@ -498,7 +509,18 @@ class BiliTrial:
                     payload = await request
                 except EnterUnavailable as exc:
                     await store.update(ticket, {"douyin_enter_failure": exc.reason})
+                    if fallback_hls and exc.reason in ENTER_RECOVERABLE:
+                        for url in fallback_hls:
+                            yield "DOUYIN", url
+                        return
                     raise PreflightBlocked(exc.reason) from None
+                except PollTemporary as exc:
+                    await store.update(ticket, {"douyin_enter_failure": exc.reason})
+                    if fallback_hls:
+                        for url in fallback_hls:
+                            yield "DOUYIN", url
+                        return
+                    raise
                 finally:
                     if not request.done():
                         request.cancel()
@@ -517,10 +539,17 @@ class BiliTrial:
                 except PreflightBlocked as exc:
                     # 解析器仅抛出固定分类。身份、权限和格式错误均不进入临时故障白名单。
                     await store.update(ticket, {"douyin_enter_failure": str(exc)})
+                    if fallback_hls and str(exc) in ENTER_RECOVERABLE | {
+                        "ENTER_HEVC_ONLY",
+                        "FLV_UNAVAILABLE",
+                    }:
+                        for url in fallback_hls:
+                            yield "DOUYIN", url
+                        return
                     raise
                 # 每个地址都来自当前官方授权响应并通过同一主机/编码/期限校验。
                 # 单条线路在出口跳转处被拒时，可以尝试下一候选，但绝不复用被拒地址。
-                for url in urls:
+                for url in dict.fromkeys([*urls, *fallback_hls]):
                     yield "DOUYIN", url
                 return
             try:
@@ -546,6 +575,7 @@ class BiliTrial:
                     room,
                     automatic=self.auto_identity is not None,
                     backup=alternate if self.backup else None,
+                    prefer_hls=hls_only,
                 ):
                     yield item
             except PollTemporary as exc:
@@ -602,15 +632,10 @@ class BiliTrial:
             async def fresh_items() -> AsyncIterator[tuple[str, str]]:
                 nonlocal route_cache
                 route_cache = []
-                fallback = []
+                # 每次新连接重新从官方 FLV 候选开始，旧运行的 HLS 意图仅作证据。
                 async for item in routes(check):
                     assert route_cache is not None
                     route_cache.append(item)
-                    if self.prefer_hls and not urlsplit(item[1]).path.endswith(".m3u8"):
-                        fallback.append(item)
-                        continue
-                    yield item
-                for item in fallback:
                     yield item
 
             for pass_no in range(passes):
@@ -720,7 +745,7 @@ class BiliTrial:
                             continue
                         break
                     await check()
-                    await store.update(ticket, {})
+                    await store.update(ticket, {"input_protocol": "FLV"})
                     return
             # 细分原因只用于固定诊断，不存放或输出播放地址。
             category = "NETWORK" if failure in ("NOT_FOUND", "HEADER_INTERRUPTED") else failure
@@ -809,6 +834,10 @@ class BiliTrial:
                                 ),
                             },
                         )
+                        if isinstance(exc, MediaStalled):
+                            # 完整分片已经失新，尽快封存当前输入并优先探测新 FLV。
+                            # 普通 HTTP 临时错误仍可在序号一致时同一输入内续接。
+                            break
                     except ValueError:
                         # 清单跳变或坏片必须独立封存已取得媒体，再从新鲜官方候选续录。
                         await store.update(ticket, {"hls_failure": "TIMELINE_OR_FORMAT"})
@@ -821,7 +850,7 @@ class BiliTrial:
                     try:
                         await refresh_guard()
                         async with asyncio.timeout(15):
-                            async for source, url in routes(refresh_guard):
+                            async for source, url in routes(refresh_guard, hls_only=True):
                                 if not urlsplit(url).path.endswith(".m3u8"):
                                     continue
                                 media_connections += 1
@@ -870,7 +899,9 @@ class BiliTrial:
                     ticket,
                     {
                         "stop_reason": reason,
-                        **({"next_input_protocol": "HLS"} if retryable else {}),
+                        # HLS 只负责本次备用输入。终止后下一次取流重新优先 FLV，
+                        # 如 FLV 仍不可用，再尝试带原 HLS 序号证据的备用源。
+                        **({"next_input_protocol": "FLV"} if retryable else {}),
                         **(
                             {"disconnected_at": self.disconnected_at.isoformat()}
                             if disconnected and self.disconnected_at

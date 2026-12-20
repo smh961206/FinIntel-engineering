@@ -176,9 +176,12 @@ def verify_tail(root: Path, run: RecordingRun) -> Tail:
             raise ValueError("完整尾片自动恢复终点不符")
     raw_recovery = info.get("raw_recovery")
     if raw_recovery and not info.get("pending_final_sha256") and run.state == "INTERRUPTED":
-        if recovery or supplement or tail_recovery or independent or not run.ended_at:
+        if recovery or supplement or independent or not run.ended_at:
             raise ValueError("原始输入恢复与其他恢复证据冲突")
-        videos = prefix + tuple(Video(**v) for v in raw_recovery["videos"])
+        raw_videos = tuple(Video(**v) for v in raw_recovery["videos"])
+        if tail_recovery and videos != prefix + raw_videos:
+            raise ValueError("原始输入恢复与追加尾片证据不一致")
+        videos = prefix + raw_videos
         if not videos or videos[-1].end_ms != info.get("recovered_video_end_ms"):
             raise ValueError("原始输入恢复终点不符")
         _verify_raw_recovery(folder, run, videos, raw_recovery)

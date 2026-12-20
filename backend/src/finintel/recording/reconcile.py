@@ -356,6 +356,7 @@ async def recover_real_prefix(
     *,
     expired: bool = False,
     reviewed_spool: str | None = None,
+    reviewed_raw_tail: bool = False,
 ) -> None:
     """持原博主锁核对已结束的真实运行，或过期且原进程已退出的常态录制。"""
     async with database.session() as db:
@@ -402,6 +403,32 @@ async def recover_real_prefix(
             raise LeaseConflict("非异常结束的录制")
         await asyncio.to_thread(verify_prefix, root, snapshot)
         tail = await asyncio.to_thread(verify_tail, root, snapshot)
+        if reviewed_raw_tail:
+            info = snapshot.process_info
+            if (
+                expired
+                or reviewed_spool is not None
+                or live.state != "CLOSED"
+                or live.platform_state != "OFFLINE"
+                or not live.ended_at
+                or not info.get("input_capture")
+                or not info.get("tail_unverified")
+                or tail.final
+                or not tail.videos
+                or [asdict(video) for video in tail.videos] != info.get("sealed_videos")
+                or info.get("recovered_video_end_ms") != tail.videos[-1].end_ms
+                or any(
+                    info.get(key)
+                    for key in (
+                        "raw_recovery",
+                        "video_tail_recovery",
+                        "video_backfill",
+                        "ts_recovery",
+                        "independent_video_recovery",
+                    )
+                )
+            ):
+                raise LeaseConflict("非待补登记的已关闭原始录像尾段")
         extra_count = 0
         independent: dict[str, object] | None = None
         raw_recovery: dict[str, object] | None = None
@@ -412,7 +439,7 @@ async def recover_real_prefix(
                 snapshot.process_info.get("input_capture")
                 or snapshot.process_info.get("input_checkpoint")
             )
-            and not snapshot.process_info.get("recovered_video_end_ms")
+            and (reviewed_raw_tail or not snapshot.process_info.get("recovered_video_end_ms"))
         ):
             try:
                 from .session import Session
@@ -460,6 +487,15 @@ async def recover_real_prefix(
                 marker = manifest["raw_recovery"]
                 assert isinstance(marker, dict)
                 raw_recovery = marker
+                if reviewed_raw_tail:
+                    extra_count = len(videos) - len(tail.videos)
+                    elapsed = snapshot.process_info.get("input_elapsed_ms")
+                    if (
+                        extra_count <= 0
+                        or type(elapsed) is not int
+                        or videos[-1].end_ms < origin + elapsed - 1000
+                    ):
+                        raise ValueError("原始输入尾段覆盖核验不足")
                 tail = Tail(videos, [asdict(gap) for gap in captured.gaps], {})
             except (
                 OSError,
@@ -470,6 +506,8 @@ async def recover_real_prefix(
                 StoragePressure,
                 subprocess.SubprocessError,
             ) as exc:
+                if reviewed_raw_tail:
+                    raise
                 logger.warning("原始输入待复核 run=%s error=%s", run_id, type(exc).__name__)
         if (
             reviewed_spool is None
@@ -754,6 +792,12 @@ async def recover_real_prefix(
                 "tail_unverified": not tail.final,
                 "gaps": tail.gaps,
             }
+            if extra_count and current.state == "CLOSED":
+                from finintel.collection.live_sessions import notify_session
+
+                await db.flush()
+                await notify_session(db, current, now, control=True)
+                return
             version = await db.get(
                 ResourceRevision, ("live_session", str(session_id)), with_for_update=True
             )

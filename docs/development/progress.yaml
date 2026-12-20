@@ -4458,6 +4458,20 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    flv_priority_136_recheck:
+      status: in_progress
+      scope: 用户明确双平台首选FLV；HLS备用失新后重新优先FLV、真实短回拨尾片完整恢复。
+      evidence: [docs/adr/ADR-136.md, docs/development/M1-02/flv-priority-136-recheck.md, docs/development/M1-02/douyin-long-live-20261220-1405.md]
+      checks: 非集成897及独立Unix1项、临时PG完整管线162项、HLS专项11项、Ruff及mypy通过。真实抖音末段29668300字节原始输入重复脚本/关键帧回拨494ms，双轨统一偏移546ms，候选六片339070ms，与原件视频6102包、音频7947包逐包顺序完全一致。B站历史输入修整0且摘要一致。
+      deployment: flv136，Collector aff06d13c9d5、API 5a8d5119b760，已验证镜像离线仅增量更新7处源码；两部署门禁及一次尾片补登记门禁全空、未使用豁免，七服务健康，无迁移。
+      historical_recovery: 实际显式补登记尾片39045ms成功，原件、原5片及下播事件保留、尾片审计一次；真实archive_check --require-disconnect退出0，7次13片574589ms，WebUI起中尾实际720x1280解码正常。保留六处跨运行缺口116731ms估算和部分TS待复核标记。
+      next: 修复后的真实双平台FLV首选、持续采集、真实断流恢复、开播至下播覆盖及五路72小时压力保留验收。
+    douyin_long_live_20261220_1405:
+      status: in_progress
+      scope: ADR-135真实抖音长场和HLS失新后FLV恢复。
+      evidence: [docs/development/M1-02/douyin-long-live-20261220-1405.md]
+      real: 14:05:45.865发现、27ms创建运行，146次LIVE采样无误判；116次独立监控中位6.072秒、最长17.558秒。前6次HLS输入共235519ms、五次MediaStalled超时和一次EOF，第7次预检失败，第8次FLV连续采集338520ms源跨度；用户确认主播端正常。14:18:13检测OFFLINE、14:20:17关场。
+      failed_and_recovered: 六处跨运行断流缺口116731ms估算；末段真实双轨回拨导致派生上限触发，仅初始5片300025ms登记。ADR-136已恢复原始尾片并确认全部已接收媒体归档574589ms，真实缺口保留；完整实播覆盖尚未通过。
     media_timestamp_135_recheck:
       status: in_progress
       scope: ADR-135 双平台共用FLV派生有界修整重复AVC PTS/DTS、原始输入独立采集跨度展示与全场归档覆盖验收。

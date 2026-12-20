@@ -72,6 +72,42 @@ def test_backup_lazy_and_deduplicated() -> None:
     asyncio.run(check())
 
 
+def test_bili_prioritizes_backup_flv_before_hls() -> None:
+    async def check() -> None:
+        payload = primary()
+        streams = payload["data"]["playurl_info"]["playurl"]["stream"]
+        streams.append(
+            {
+                "protocol_name": "http_hls",
+                "format": [
+                    {
+                        "format_name": "ts",
+                        "codec": [
+                            {
+                                **streams[0]["format"][0]["codec"][0],
+                                "base_url": "/index.m3u8",
+                                "url_info": [{"host": "https://edge.example", "extra": "?a=1"}],
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+        backup = AsyncMock(
+            return_value={
+                "code": 0,
+                "data": {"durl": [{"url": "https://spare.example/live.flv?a=2"}]},
+            }
+        )
+        routes = bili_routes(payload, "456", "123", automatic=True, backup=backup)
+        assert await anext(routes) == ("PLAY_INFO", "https://edge.example/live.flv?a=1")
+        backup.assert_not_awaited()
+        assert await anext(routes) == ("PLAY_URL", "https://spare.example/live.flv?a=2")
+        assert await anext(routes) == ("PLAY_INFO", "https://edge.example/index.m3u8?a=1")
+
+    asyncio.run(check())
+
+
 @pytest.mark.parametrize("change", [{"drm": True}, {"drm": None}, {"codec_name": "hevc"}])
 def test_backup_cannot_authorize(change: dict[str, object]) -> None:
     backup = AsyncMock()

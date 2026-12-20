@@ -328,3 +328,30 @@ def test_raw_recovery_preserves_published_video_prefix(tmp_path: Path, part_byte
         folder, ticket, session, 0, index, evidence, RollingPolicy(reserve_bytes=0), ()
     )
     assert repeated == videos
+    # 原始输入恢复已登记的尾片后，回放和封存核验同时复核两条独立审计证据。
+    from finintel.db.models import RecordingRun
+    from finintel.recording.tail import verify_tail
+
+    run = RecordingRun(
+        id=ticket.run_id,
+        session_id=ticket.session_id,
+        run_no=1,
+        fence=ticket.fence,
+        state="INTERRUPTED",
+        started_at=datetime.now(UTC),
+        ended_at=datetime.now(UTC),
+        process_info={
+            "start_ms": 0,
+            "last_end_ms": initial[0].end_ms,
+            "sealed_videos": [asdict(initial[0])],
+            "input_capture": evidence.metadata(),
+            "raw_recovery": manifest["raw_recovery"],
+            "media_validation_state": "PARTIAL",
+            "recovered_video_end_ms": videos[-1].end_ms,
+            "video_tail_recovery": {
+                "original_end_ms": initial[0].end_ms,
+                "videos": [asdict(videos[-1])],
+            },
+        },
+    )
+    assert verify_tail(tmp_path, run).videos == videos

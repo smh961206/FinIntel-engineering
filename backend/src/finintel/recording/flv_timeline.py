@@ -7,6 +7,7 @@ from .flv_continuity import FlvContinuityError, timestamp, with_timestamp
 HEADER_SIZE = 13
 MAX_TAG_SIZE = 4 * 1024**2
 MAX_ADJUST_MS = 40
+MAX_KEYFRAME_REWIND_MS = 1000
 
 
 class FlvTimeline:
@@ -23,6 +24,10 @@ class FlvTimeline:
         self.first_media: int | None = None
         self.media_end: int | None = None
         self.adjusted = 0
+        self.epoch_offset = 0
+        self.derived_end: int | None = None
+        self.metadata_boundary = False
+        self.rebased_epochs = 0
 
     @property
     def elapsed_ms(self) -> int | None:
@@ -65,23 +70,48 @@ class FlvTimeline:
         dts = timestamp(tag)
         avc = tag[0] == 9 and size >= 5 and tag[11] & 15 == 7 and tag[12] == 1
         if not avc and not (tag[0] == 8 and size >= 2 and tag[12] == 1):
+            if self.repair and tag[0] == 18:
+                self.metadata_boundary = self.last_dts is not None
             return tag
         pts = dts + int.from_bytes(tag[13:16], signed=True) if avc else dts
         if self.first_media is None:
             self.first_media = min(dts, pts)
         self.media_end = max(self.media_end or 0, dts, pts)
-        if not self.repair or not avc:
+        if not self.repair:
             return tag
-        new_dts = max(dts, self.last_dts + 1) if self.last_dts is not None else dts
-        new_pts = max(pts, new_dts)
+        mapped_dts = dts + self.epoch_offset
+        if (
+            self.metadata_boundary
+            and avc
+            and tag[11] >> 4 == 1
+            and self.last_dts is not None
+            and self.derived_end is not None
+            and MAX_ADJUST_MS < self.last_dts - mapped_dts <= MAX_KEYFRAME_REWIND_MS
+        ):
+            # 平台可在当前连接中再发脚本头及近期关键帧。源端短回拨后，
+            # 用同一个偏移接续两轨，保留实际收到的重复内容与原始时间。
+            self.epoch_offset += self.derived_end + 1 - mapped_dts
+            self.rebased_epochs += 1
+        self.metadata_boundary = False
+        mapped_dts = dts + self.epoch_offset
+        mapped_pts = pts + self.epoch_offset
+        if not avc:
+            self.derived_end = max(self.derived_end or 0, mapped_dts)
+            if self.epoch_offset:
+                self.adjusted += 1
+                return with_timestamp(tag, mapped_dts)
+            return tag
+        new_dts = max(mapped_dts, self.last_dts + 1) if self.last_dts is not None else mapped_dts
+        new_pts = max(mapped_pts, new_dts)
         while self.expiry and self.expiry[0] < new_dts:
             self.used_pts.remove(heappop(self.expiry))
         while new_pts in self.used_pts:
             new_pts += 1
-        if max(new_dts - dts, new_pts - pts) > MAX_ADJUST_MS:
+        if max(new_dts - mapped_dts, new_pts - mapped_pts) > MAX_ADJUST_MS:
             # 大幅倒序或时间戳重置须保留为异常，不能压缩真实时间轴。
             raise FlvContinuityError("派生输入时间戳修整超限")
         self.last_dts = new_dts
+        self.derived_end = max(self.derived_end or 0, new_dts, new_pts)
         self.used_pts.add(new_pts)
         heappush(self.expiry, new_pts)
         if (new_dts, new_pts) == (dts, pts):

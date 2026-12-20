@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from finintel.auth.bili_media import media_host
 from finintel.auth.platform_sessions import SessionBlocked
-from finintel.auth.poll_errors import Limited
+from finintel.auth.poll_errors import Limited, PollTemporary
 from finintel.collection.rooms import decimal_id
 
 from .bili import _parse
@@ -58,6 +58,7 @@ async def bili_routes(
     *,
     automatic: bool,
     backup: Callable[[], Awaitable[dict[str, object]]] | None,
+    prefer_hls: bool = False,
 ) -> AsyncIterator[tuple[str, str]]:
     _check_response(payload)
     if _parse(payload, mid, room).status != "LIVE":
@@ -91,6 +92,7 @@ async def bili_routes(
             yield "PLAY_INFO", url
             if not automatic:
                 return
+    hls_urls = []
     if automatic:
         from finintel.auth.hls_media import hls_host
 
@@ -104,11 +106,25 @@ async def bili_routes(
             expires = _expiry(url)
             if not expires or expires > datetime.now(UTC):
                 seen.add(url)
-                yield "PLAY_INFO", url
-    # 主响应的已核验候选首先遍历完，再按需调用额外接口，避免备用接口过慢阻塞 HLS。
+                hls_urls.append(url)
+    if prefer_hls:
+        for url in hls_urls:
+            yield "PLAY_INFO", url
+    # 正常取流先耗尽正式 FLV 和按需取得的备用 FLV。只有明确换线到 HLS
+    # 或恢复已确认 HLS 序号时，才让已有 HLS 候选优先于调用额外接口。
     if automatic and backup and any(track[0] == "FLV" for track in _avc_tracks(play)):
-        for url in _backup_urls(await backup(), mid, room):
-            if usable(url):
-                yield "PLAY_URL", url
+        try:
+            for url in _backup_urls(await backup(), mid, room):
+                if usable(url):
+                    yield "PLAY_URL", url
+        except PollTemporary:
+            if not hls_urls or prefer_hls:
+                raise
+        except PreflightBlocked as exc:
+            if not hls_urls or prefer_hls or str(exc) != "BACKUP_UNAVAILABLE":
+                raise
+    if not prefer_hls:
+        for url in hls_urls:
+            yield "PLAY_INFO", url
     if not seen:
         raise PreflightBlocked("FLV_UNAVAILABLE")
