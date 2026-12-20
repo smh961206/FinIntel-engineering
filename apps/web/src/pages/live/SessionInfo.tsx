@@ -271,6 +271,42 @@ function RecordingSpan({ session: s }: { session: Session }) {
   );
 }
 
+function RecordingQuality({ quality: q }: { quality: ApiSchemas["RecordingQuality"] }) {
+  const seconds = (ms: number | null) =>
+    ms === null ? "暂无记录" : `${(ms / 1000).toFixed(3)} 秒`;
+  return (
+    <details className="min-w-0 basis-full">
+      <summary className="w-fit cursor-pointer font-medium text-ink">
+        录制质量 · {q.runs} 次运行{q.last_protocol && ` · 最近使用 ${q.last_protocol}`}
+      </summary>
+      <dl className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-x-4 gap-y-1 rounded-md border p-2">
+        {[
+          ["发现至首份媒体", seconds(q.first_media_ms)],
+          ["FLV 候选 DNS 失败", `${q.dns_failed_candidates} 次`],
+          ["HLS 卡流", `${q.hls_stalls} 次`],
+          ["最长续录接收间隔", seconds(q.longest_receipt_interval_ms)],
+          ["最近一次恢复耗时", seconds(q.last_recovery_ms)],
+          [
+            "已核验双轨缺口",
+            q.incomplete && !q.verified_gap_count
+              ? "暂无已确认缺口"
+              : `${q.verified_gap_count} 处 · ${seconds(q.verified_gap_ms)}`,
+          ],
+        ].map(([label, value]) => (
+          <div key={label} className="flex flex-wrap justify-between gap-x-2">
+            <dt>{label}</dt>
+            <dd className="text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-1">
+        接收间隔不能用于推算漏录时长。
+        {q.incomplete && "部分媒体或续录边界缺少核验证据，整场缺失时长未知。"}
+      </p>
+    </details>
+  );
+}
+
 export function SessionInfo({
   session: s,
   name,
@@ -316,6 +352,7 @@ export function SessionInfo({
         )}
         {showDuration && <RecordingSpan session={s} />}
         {ai}
+        {s.recording_quality && <RecordingQuality quality={s.recording_quality} />}
       </div>
     );
   }

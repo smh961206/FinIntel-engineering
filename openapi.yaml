@@ -7980,10 +7980,41 @@ components:
       required: [state]
       properties:
         state: {type: string, enum: [STOPPING, STOPPED, FAILED]}
+    RecordingQuality:
+      type: object
+      additionalProperties: false
+      description: 仅直播详情。DNS 按最终失败的 FLV 候选计数。媒体缺口只汇总已登记双轨 PTS 区间，跨运行和未核验部分不推算。
+      required: [runs, dns_failed_candidates, hls_stalls, verified_gap_count, verified_gap_ms, first_media_ms, longest_receipt_interval_ms, last_recovery_ms, incomplete, last_protocol]
+      properties:
+        runs: {type: integer, minimum: 0}
+        dns_failed_candidates: {type: integer, minimum: 0}
+        hls_stalls: {type: integer, minimum: 0}
+        verified_gap_count: {type: integer, minimum: 0}
+        verified_gap_ms: {type: integer, minimum: 0}
+        first_media_ms: {type: [integer, 'null'], minimum: 0}
+        longest_receipt_interval_ms: {type: [integer, 'null'], minimum: 0}
+        last_recovery_ms: {type: [integer, 'null'], minimum: 0}
+        incomplete: {type: boolean}
+        last_protocol: {type: [string, 'null'], enum: [FLV, HLS, null]}
+      example:
+        runs: 2
+        dns_failed_candidates: 1
+        hls_stalls: 1
+        verified_gap_count: 0
+        verified_gap_ms: 0
+        first_media_ms: 3071
+        longest_receipt_interval_ms: 14164
+        last_recovery_ms: 1642
+        incomplete: true
+        last_protocol: FLV
     LiveSession:
       type: object
       additionalProperties: false
       properties:
+        recording_quality:
+          anyOf:
+          - $ref: "#/components/schemas/RecordingQuality"
+          - type: 'null'
         delete_blocker:
           description: 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。
           anyOf:

@@ -10,6 +10,7 @@ import h11
 import pytest
 
 from finintel.auth.hls_media import fetch_hls, hls_host, hls_reference
+from finintel.auth.platform_credentials import Platform
 from finintel.recording.hls_input import HlsInput, MediaPlaylist, fetch_resource, parse_playlist
 from finintel.recording.media_progress import MediaStalled
 from finintel.recording.preflight import PreflightBlocked
@@ -182,7 +183,9 @@ def test_hls_stalled_resource_cannot_reset_media_deadline() -> None:
     ("platform", "base"),
     [("bilibili", BASE), ("douyin", "https://pull-flv-x.douyincdn.com/live/a.m3u8?fixture=1")],
 )
-def test_hls_delayed_playlist_and_segment_preserve_both_sides(platform, base) -> None:
+def test_hls_delayed_playlist_and_segment_preserve_both_sides(
+    platform: Platform, base: str
+) -> None:
     async def exercise() -> None:
         loop = asyncio.get_running_loop()
         start = now = loop.time()
@@ -277,7 +280,9 @@ def test_same_playlist_resume_skips_previously_committed_segments() -> None:
         assert await resumed.probe() == "mpegts"
         assert [piece async for piece in resumed.chunks(AsyncMock())] == [second]
         assert fetch.await_args_list[1].args[0].endswith("/11.ts")
-        assert resumed.boundary()["first_sequence"] == 11
+        boundary = resumed.boundary()
+        assert boundary is not None
+        assert boundary["first_sequence"] == 11
         exhausted = HlsInput(
             refreshed, "bilibili", AsyncMock(return_value=(refreshed, MEDIA)), resumed.boundary()
         )
@@ -335,8 +340,10 @@ def test_hls_same_run_refresh_preserves_sequence_and_init(format_name: str) -> N
         await new.probe()
         assert new.continues(old)
         assert [p async for p in new.chunks(AsyncMock(), prior=old)] == [second]
-        assert new.boundary()["first_sequence"] == 10
-        assert new.boundary()["next_sequence"] == 12
+        boundary = new.boundary()
+        assert boundary is not None
+        assert boundary["first_sequence"] == 10
+        assert boundary["next_sequence"] == 12
 
     asyncio.run(exercise())
 
@@ -359,6 +366,99 @@ def test_hls_discontinuity_preserves_both_sides_for_separate_recording_runs() ->
         )
         await after.probe()
         assert [piece async for piece in after.chunks(AsyncMock())] == [second]
-        assert after.boundary()["first_discontinuity"] is True
+        boundary = after.boundary()
+        assert boundary is not None
+        assert boundary["first_discontinuity"] is True
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("ready", "target", "delivery", "expected"),
+    [
+        (True, 5, 4, 10),
+        (False, 5, 4, 12.5),
+        (True, 6, 5, 15),
+        (True, 2, 2, 8),
+        (True, 5, 0, 12.5),
+        (True, 5, 7, 12.5),
+    ],
+)
+def test_hls_fast_playlist_handoff_needs_stable_media_and_ready_flv(
+    ready: bool, target: int, delivery: int, expected: float
+) -> None:
+    async def exercise() -> None:
+        loop = asyncio.get_running_loop()
+        now = loop.time()
+        listing = (
+            f"#EXTM3U\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-MEDIA-SEQUENCE:10\n"
+            + "".join(f"#EXTINF:{target},\n{i}.ts\n" for i in range(10, 15))
+        ).encode()
+
+        async def advance(delay: float) -> None:
+            nonlocal now
+            now += delay
+
+        async def fetch(url: str) -> tuple[str, bytes]:
+            if url == BASE:
+                return url, listing
+            await advance(delivery)
+            return url, b"G" + bytes(187)
+
+        stream = HlsInput(BASE, "bilibili", fetch)
+        stream.warn = Mock()
+        stream.standby_ready = lambda: ready
+        with patch.object(loop, "time", lambda: now), patch("asyncio.sleep", advance):
+            await stream.probe()
+            chunks = stream.chunks(AsyncMock())
+            for _ in range(5):
+                await anext(chunks)
+            last = now
+            with pytest.raises(MediaStalled):
+                await anext(chunks)
+            assert now - last == pytest.approx(expected)
+            assert stream.diagnostics()["hls_budget_ms"] == round(expected * 1000)
+            assert stream.next_sequence == 15
+
+    asyncio.run(exercise())
+
+
+def test_blocked_playlist_is_cancelled_at_early_deadline_only_with_standby() -> None:
+    from finintel.recording.hls_input import _HlsProgress
+
+    async def exercise() -> None:
+        listing = b"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:10\n#EXTINF:1,\n10.ts\n"
+        waiting = False
+        original = _HlsProgress.start
+
+        def short_window(self: _HlsProgress, now: float, target: float) -> None:
+            original(self, now, target)
+            self.early_at = now + 0.06
+            self.warning_at = now + 0.01
+
+        async def fetch(url: str) -> tuple[str, bytes]:
+            nonlocal waiting
+            if url != BASE:
+                return url, b"G" + bytes(187)
+            if waiting:
+                await asyncio.Event().wait()
+            waiting = True
+            return url, listing
+
+        stream = HlsInput(BASE, "bilibili", fetch)
+        stream.warn = Mock()
+        stream.standby_ready = lambda: True
+        with (
+            patch.object(_HlsProgress, "start", short_window),
+            patch("asyncio.sleep", new_callable=AsyncMock),
+        ):
+            await stream.probe()
+            chunks = stream.chunks(AsyncMock())
+            await anext(chunks)
+            async with asyncio.timeout(1):
+                with pytest.raises(MediaStalled):
+                    await anext(chunks)
+            assert stream.diagnostics()["hls_stall_phase"] == "PLAYLIST"
+            stream.warn.assert_called_once()
 
     asyncio.run(exercise())

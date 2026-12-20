@@ -287,6 +287,7 @@ tasks:
   status: passed
 - id: M1-02
   priority: P0
+  quality_143_recheck: ADR-143，FLV 临时 DNS 快速重试、错误分类、HLS 清单失新交接和录制质量详情；待双平台真实首连、迟发清单误判率与跨协议缺口复验。
   fast_recovery_140_recheck: ADR-140，双平台媒体预警、动态失新、主动EOF复核、快速热续录、短时失败线路降序、HLS动态分片预算及恢复耗时诊断，待新版真实断流、误判和长期并发复验。
   startup_continuity_141_recheck: ADR-141，官方直链原画优先及开播多入口失败证据复用，部署ADR-139～141双平台统一首录及续录优化，待真实场次复验。
   recovery_142_recheck: ADR-142，双平台首包故障分层、同域换址、HLS 首片与慢片恢复、同场 FLV 预取、录制详情及续录证据。待真实双平台长场、自然断流及首尾覆盖复测。

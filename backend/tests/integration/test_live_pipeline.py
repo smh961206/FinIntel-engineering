@@ -37,6 +37,7 @@ from finintel.live_maintenance import live_maintenance
 from finintel.live_read import build_live_router, detail_query, session_query, sessions
 from finintel.recording.dispatch import dispatch_audio
 from finintel.recording.lease import PgLeaseStore
+from finintel.recording.quality import summarize
 from finintel.recording.recovery import recover_page
 from finintel.recording.rolling import RollingPolicy
 from finintel.recording.session import Session
@@ -609,6 +610,29 @@ async def _retrying_hls_projection() -> None:
             )
             db.add(run)
             await db.flush()
+            run.process_info = {
+                **run.process_info,
+                "input_first_media_at": run.started_at.isoformat(),
+                "candidate_failures": {"PLAY_URL:FLV:DNS_TEMPORARY_FAILURE": 1},
+            }
+            db.add(
+                RecordingGap(
+                    session_id=sid,
+                    start_ms=100,
+                    end_ms=900,
+                    reason="MEDIA_DISCONTINUITY",
+                    precision="PTS",
+                )
+            )
+            await db.flush()
+            evidence = (await db.execute(detail_query(sid))).mappings().one()
+            quality = summarize(
+                evidence["detected_at"], evidence["quality_runs"], evidence["quality_gaps"]
+            )
+            assert quality is not None
+            assert quality.dns_failed_candidates == 1
+            assert quality.last_protocol == "HLS"
+            assert quality.verified_gap_ms == 800
             for query in (session_query().where(LiveSession.id == sid), detail_query(sid)):
                 (view,) = await sessions(db, query)
                 assert view.recording_state == "RETRY_WAIT"

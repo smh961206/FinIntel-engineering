@@ -213,6 +213,11 @@ class _HlsProgress:
         # 不能通过修改 TARGETDURATION 延长当前等待期限。
         expected = max(1.5 * MEDIA_IDLE_SECONDS, 2.5 * target, 1.5 * max(self.gaps, default=0))
         self.deadline = now + min(30.0, expected)
+        # 至少四次有节奏的实际交付后，才允许备用 FLV 缩短清单等待。
+        # 启动时批量读出的历史分片不能作为稳定到达的证据。
+        self.early_at = self.deadline
+        if len(self.gaps) >= 4 and target <= 5 and min(self.gaps) >= target / 2:
+            self.early_at = min(self.deadline, now + max(8.0, 2 * target, 2 * max(self.gaps)))
         # 长分片延后预取，避免在 30 秒失新期限之前就耗尽 15 秒备用地址寿命。
         self.warning_at = max(
             self.deadline - 10, now + min((self.deadline - now) / 2, max(4.0, 1.5 * target))
@@ -246,6 +251,7 @@ class HlsInput:
         self.first_sequence: int | None = None
         self.first_discontinuity = False
         self.init_digest: bytes | None = None
+        self.standby_ready: Callable[[], bool] | None = None
         self.warn: Callable[[], None] | None = None
         self.recovered: Callable[[], Awaitable[None]] | None = None
         self._progress: _HlsProgress | None = None
@@ -364,13 +370,24 @@ class HlsInput:
                 else:
                     # 只通知旁路预取，保留正在读取的同一响应。
                     warning = loop.call_at(progress.warning_at, progress.warn, self.warn)
+            early = None
             try:
-                async with asyncio.timeout_at(progress.deadline):
+                async with asyncio.timeout_at(progress.deadline) as timer:
+                    if phase == "PLAYLIST" and progress.early_at < progress.deadline:
+
+                        def check_standby() -> None:
+                            if not timer.expired() and self.standby_ready and self.standby_ready():
+                                progress.deadline = loop.time()
+                                timer.reschedule(progress.deadline)
+
+                        early = loop.call_at(progress.early_at, check_standby)
                     return await self.fetch(url)
             except TimeoutError:
                 progress.remaining(loop.time())
                 raise
             finally:
+                if early is not None:
+                    early.cancel()
                 if warning is not None:
                     warning.cancel()
 
@@ -447,10 +464,20 @@ class HlsInput:
             now = loop.time()
             remaining = progress.remaining(now)
             refresh_at = now + min(remaining, max(0.5, min(3.0, playlist.target / 2)))
+            if now < progress.early_at < refresh_at and self.standby_ready:
+                refresh_at = progress.early_at
             if self.warn and not progress.warned and progress.warning_at < refresh_at:
                 await asyncio.sleep(max(0.0, progress.warning_at - now))
                 progress.warn(self.warn)
             await asyncio.sleep(max(0.0, refresh_at - loop.time()))
+            if (
+                progress.early_at < progress.deadline
+                and loop.time() >= progress.early_at
+                and self.standby_ready
+                and self.standby_ready()
+            ):
+                progress.deadline = loop.time()
+                raise MediaStalled("HLS_MEDIA_STALLED")
             for attempt in range(3):
                 await guard()
                 try:

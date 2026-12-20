@@ -4472,6 +4472,12 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    recording_quality_143:
+      status: in_progress
+      evidence: [docs/adr/ADR-143.md, docs/development/M1-02/quality-143.md]
+      scope: FLV 临时 DNS 快速重试与错误细分、HLS 稳定短分片失新交接、录制质量详情。
+      checks: 离线后端 345 通过，隔离 PG17 定向 8 通过，Web 直播模块 150 通过。虚拟时钟 5 秒目标周期稳定到片且备用有效时清单等待由 12.5 秒缩至 10 秒。
+      remaining: 未部署，未真实验收。待双平台首连、清单迟发及同场续录复验，不推断原故障原因或实际漏录时长。
     douyin_long_live_20261220_1659:
       status: in_progress
       evidence: [docs/development/M1-02/douyin-long-live-20261220-1659.md]

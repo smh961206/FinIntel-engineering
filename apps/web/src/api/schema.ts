@@ -2635,7 +2635,36 @@ export interface components {
             /** @enum {string} */
             state: "STOPPING" | "STOPPED" | "FAILED";
         };
+        /**
+         * @description 仅直播详情。DNS 按最终失败的 FLV 候选计数。媒体缺口只汇总已登记双轨 PTS 区间，跨运行和未核验部分不推算。
+         * @example {
+         *       "runs": 2,
+         *       "dns_failed_candidates": 1,
+         *       "hls_stalls": 1,
+         *       "verified_gap_count": 0,
+         *       "verified_gap_ms": 0,
+         *       "first_media_ms": 3071,
+         *       "longest_receipt_interval_ms": 14164,
+         *       "last_recovery_ms": 1642,
+         *       "incomplete": true,
+         *       "last_protocol": "FLV"
+         *     }
+         */
+        RecordingQuality: {
+            runs: number;
+            dns_failed_candidates: number;
+            hls_stalls: number;
+            verified_gap_count: number;
+            verified_gap_ms: number;
+            first_media_ms: number | null;
+            longest_receipt_interval_ms: number | null;
+            last_recovery_ms: number | null;
+            incomplete: boolean;
+            /** @enum {string|null} */
+            last_protocol: "FLV" | "HLS" | null;
+        };
         LiveSession: {
+            recording_quality?: components["schemas"]["RecordingQuality"] | null;
             /** @description 仅详情返回。非空文本为当前禁止删除的原因，null 表示可确认删除。删除时服务端重新检查。 */
             delete_blocker?: string | null;
             /** Format: uuid */

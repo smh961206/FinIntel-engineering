@@ -172,6 +172,12 @@ def retryable_row() -> dict[str, object]:
     }
 
 
+def retryable_info() -> dict[str, object]:
+    info = retryable_row()["run_info"]
+    assert isinstance(info, dict)
+    return info
+
+
 @pytest.mark.parametrize("mixed", [False, True])
 def test_retryable_failed_projection_waits_instead_of_terminal_failure(mixed: bool) -> None:
     client, db = api()
@@ -299,7 +305,7 @@ def test_recovered_tail_projection_hides_terminal_failure_but_keeps_raw_audit() 
         recording_state="INTERRUPTED",
         recording_stop_reason="FAILURE",
         run_info={
-            **retryable_row()["run_info"],
+            **retryable_info(),
             "stop_reason": "FAILURE",
             "recovered_video_end_ms": 199594,
             "video_tail_recovery": {
@@ -325,7 +331,7 @@ def test_recovered_tail_projection_hides_terminal_failure_but_keeps_raw_audit() 
         (
             {
                 "run_info": {
-                    **retryable_row()["run_info"],
+                    **retryable_info(),
                     "media_failure": "FLV_UNAVAILABLE",
                 }
             },
@@ -505,3 +511,70 @@ def test_detail_document_state(states: list[str] | None, expected: str) -> None:
     assert "tasks.content_id = finintel.live_sessions.content_id" in query
     assert "array_agg(DISTINCT" in query
     assert "'live_segment.asr', 'live_segment.correct', 'timeline.delta'" in query
+
+
+def test_detail_quality_distinguishes_receipts_recovery_and_verified_media() -> None:
+    client, db = api()
+
+    def stamp(ms: int) -> str:
+        return (DETECTED + timedelta(milliseconds=ms)).isoformat()
+
+    runs = [
+        dict(
+            input_first_media_at=stamp(3071),
+            input_last_media_at=stamp(94000),
+            media_stall_at=stamp(106522),
+            input_protocol="HLS",
+            hls_failure="MediaStalled",
+            candidate_failures={"DOUYIN:FLV:DNS_FAILED": 1, "DOUYIN:FLV:TCP_FAILED": 2},
+        ),
+        dict(
+            input_first_media_at=stamp(108164),
+            input_protocol="FLV",
+            candidate_failures={"BILI:FLV:DNS_TEMPORARY_FAILURE": 2},
+        ),
+    ]
+    db.execute.return_value.mappings.return_value = [
+        dict(row(1), quality_runs=runs, quality_gaps=[[100, 450], [300, 600], [900, 920]])
+    ]
+    quality = client.get(f"/live-sessions/{UUID(int=1)}").json()["recording_quality"]
+    assert quality == dict(
+        runs=2,
+        first_media_ms=3071,
+        longest_receipt_interval_ms=14164,
+        last_recovery_ms=1642,
+        verified_gap_count=2,
+        verified_gap_ms=520,
+        last_protocol="FLV",
+        hls_stalls=1,
+        dns_failed_candidates=3,
+        incomplete=True,
+    )
+    assert "MEDIA_DISCONTINUITY" in sql(db)
+    assert "jsonb_agg" in sql(db)
+    assert "recording_quality" not in client.get("/live-sessions").json()["items"][0]
+    assert "jsonb_agg" not in sql(db)
+
+
+def test_quality_unknown_and_within_run_gap() -> None:
+    from finintel.recording.quality import summarize
+
+    assert summarize(DETECTED, [], []) is None
+    result = summarize(
+        DETECTED,
+        [
+            {"input_first_media_at": "invalid"},
+            {
+                "input_first_media_at": DETECTED.isoformat(),
+                "max_stream_input_gap_ms": 8400,
+                "last_stream_input_gap_ms": 400,
+                "last_stream_recovery_ms": 120,
+            },
+        ],
+        [],
+    )
+    assert result
+    assert result.incomplete
+    assert result.longest_receipt_interval_ms == 8400
+    assert result.last_recovery_ms == 120
+    assert result.verified_gap_ms == 0

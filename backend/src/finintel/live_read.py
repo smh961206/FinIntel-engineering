@@ -28,6 +28,7 @@ from finintel.db.session import Database
 from finintel.history import live_delete_blocker, visible
 from finintel.live_documents import mount_documents
 from finintel.recording.live_hls import published_tail
+from finintel.recording.quality import RecordingQuality, quality_columns, summarize
 from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
 
@@ -199,6 +200,7 @@ class SessionView(BaseModel):
 
 
 class SessionDetail(SessionView):
+    recording_quality: RecordingQuality | None = None
     delete_blocker: str | None
 
 
@@ -473,7 +475,7 @@ def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
     )
     return (
         session_query()
-        .add_columns(states.label("document_states"))
+        .add_columns(states.label("document_states"), *quality_columns())
         .where(LiveSession.id == session_id)
     )
 
@@ -562,40 +564,41 @@ def _recovered_tail(view: SessionView, row: Any) -> bool:
 
 
 async def sessions(db: AsyncSession, query: Select[*tuple[Any, ...]]) -> list[SessionView]:
-    result = []
-    for row in (await db.execute(query)).mappings():
-        view = SessionView.model_validate(row)
-        info = row.get("run_info")
-        if isinstance(info, dict) and info.get("media_validation_state") in ("PENDING", "PARTIAL"):
-            view.recording_validation_state = info["media_validation_state"]
-        if _recovered_tail(view, row):
-            view.recording_state = "RECOVERED"
-            view.recording_stop_reason = None
-        elif _automatic_retry_pending(view, row):
-            view.recording_state = "RETRY_WAIT"
-        if row.get("document_states"):
-            view.ai_state = document_state(row["document_states"])
-        if (
-            view.recording_state in ("RECORDING", "STOPPING")
-            and row["run_ended"] is None
-            and not row["registered"]
-        ):
-            apply_progress(
-                view,
-                origin=row["origin"],
-                checkpoint=row["checkpoint"],
-                started=row["run_started"],
-                heartbeat=row["heartbeat_at"],
-                expires=row["expires_at"],
-                sampled=row["sampled"],
-                continuous=row["continuous"] is True,
-                tail=row["hls_tail"],
-                input_elapsed=info.get("input_elapsed_ms") if isinstance(info, dict) else None,
-                registered_start=row["registered_start_ms"],
-                registered_end=row["registered_end_ms"],
-            )
-        result.append(view)
-    return result
+    return [_session_view(row) for row in (await db.execute(query)).mappings()]
+
+
+def _session_view(row: Any) -> SessionView:
+    view = SessionView.model_validate(row)
+    info = row.get("run_info")
+    if isinstance(info, dict) and info.get("media_validation_state") in ("PENDING", "PARTIAL"):
+        view.recording_validation_state = info["media_validation_state"]
+    if _recovered_tail(view, row):
+        view.recording_state = "RECOVERED"
+        view.recording_stop_reason = None
+    elif _automatic_retry_pending(view, row):
+        view.recording_state = "RETRY_WAIT"
+    if row.get("document_states"):
+        view.ai_state = document_state(row["document_states"])
+    if (
+        view.recording_state in ("RECORDING", "STOPPING")
+        and row["run_ended"] is None
+        and not row["registered"]
+    ):
+        apply_progress(
+            view,
+            origin=row["origin"],
+            checkpoint=row["checkpoint"],
+            started=row["run_started"],
+            heartbeat=row["heartbeat_at"],
+            expires=row["expires_at"],
+            sampled=row["sampled"],
+            continuous=row["continuous"] is True,
+            tail=row["hls_tail"],
+            input_elapsed=info.get("input_elapsed_ms") if isinstance(info, dict) else None,
+            registered_start=row["registered_start_ms"],
+            registered_end=row["registered_end_ms"],
+        )
+    return view
 
 
 def apply_progress(
@@ -733,12 +736,18 @@ def build_live_router(
     @router.get("/live-sessions/{session_id}", operation_id="getLive")
     async def get_live(session_id: UUID) -> SessionDetail:
         async with database.session() as db:
-            rows = await sessions(db, detail_query(session_id))
+            rows = list((await db.execute(detail_query(session_id))).mappings())
             if not rows:
                 raise HTTPException(404, "未找到直播会话")
-            view = rows[0]
+            row = rows[0]
+            view = _session_view(row)
             blocker = await live_delete_blocker(db, view.id, view.content_id, view.session_state)
-            return SessionDetail(**view.model_dump(), delete_blocker=blocker)
+            quality = summarize(
+                view.detected_at, row.get("quality_runs") or [], row.get("quality_gaps") or []
+            )
+            return SessionDetail(
+                **view.model_dump(), delete_blocker=blocker, recording_quality=quality
+            )
 
     mount_documents(router, database)
     return router

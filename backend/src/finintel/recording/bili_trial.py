@@ -808,6 +808,23 @@ class BiliTrial:
                 raise result
             return None
 
+        def prepared_flv(candidate: tuple[str, str] | None, margin: int = 0) -> FlvHandoff | None:
+            if not candidate or not self.auto_identity or prepared_at is None:
+                return None
+            source, url = candidate
+            if url in rejected_urls or urlsplit(url).path.endswith(".m3u8"):
+                return None
+            ready = FlvHandoff(ticket.run_id, self.auto_identity, prepared_at, source, url)
+            until = datetime.now(UTC) + timedelta(seconds=margin)
+            return ready if ready.current(ticket.run_id, self.auto_identity, until) else None
+
+        def standby_ready() -> bool:
+            first = prefetched_first
+            if not first or not first.done() or first.cancelled() or first.exception() is not None:
+                return False
+            # 预留下一次同场复核与交接时间。真正消费仍重新检查授权及有效性。
+            return prepared_flv(first.result(), margin=3) is not None
+
         async def recovered_source() -> None:
             await cancel_prefetch(check_terminal=True)
 
@@ -849,6 +866,7 @@ class BiliTrial:
         ) -> AsyncGenerator[bytes, None]:
             # 只预取元数据。到达的新分片优先写盘，旧媒体出口完全释放后才交接。
             nonlocal primed_hls
+            current.standby_ready = standby_ready
             current.warn = warn_source
             current.recovered = recovered_source
             try:
@@ -860,19 +878,7 @@ class BiliTrial:
                         yield piece
             except MediaStalled:
                 prepared = await cancel_prefetch(check_terminal=True)
-                if (
-                    prepared
-                    and self.auto_identity
-                    and prepared_at is not None
-                    and not urlsplit(prepared[1]).path.endswith(".m3u8")
-                    and prepared[1] not in rejected_urls
-                ):
-                    self.handoff = FlvHandoff(
-                        ticket.run_id,
-                        self.auto_identity,
-                        prepared_at,
-                        *prepared,
-                    )
+                self.handoff = prepared_flv(prepared)
                 raise
             finally:
                 await cancel_prefetch(check_terminal=True)
@@ -1235,6 +1241,7 @@ class BiliTrial:
             return isinstance(exc, PreflightBlocked) and str(exc) in TEMPORARY_ROUTE_FAILURES
 
         async def chunks() -> AsyncIterator[bytes]:
+            max_stream_gap = 0
             nonlocal \
                 disconnected, \
                 stream_reconnects, \
@@ -1449,9 +1456,15 @@ class BiliTrial:
                                 )
                                 yield normalized
                                 if interrupted_at is not None and resumed_at is not None:
+                                    if previous_media_at is not None:
+                                        max_stream_gap = max(
+                                            max_stream_gap,
+                                            round((arrived - previous_media_at) * 1000),
+                                        )
                                     await store.update(
                                         ticket,
                                         {
+                                            "max_stream_input_gap_ms": max_stream_gap,
                                             "stream_first_media_after_reconnect_at": (
                                                 resumed_at.isoformat()
                                             ),

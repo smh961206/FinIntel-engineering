@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { SessionStatusBadge, SessionInfo } from "./SessionInfo";
@@ -595,4 +595,32 @@ it("媒体核验延期时单列原始采集跨度，首片尚未确认时不虚�
   );
   expect(screen.getByText("已录时长").parentElement).toHaveTextContent("已录时长待核验");
   expect(screen.getByText("约00:02:05")).toBeVisible();
+});
+
+it("仅详情展示录制质量，跨运行接收间隔不折算成漏录", () => {
+  const quality: ApiSchemas["RecordingQuality"] = {
+    runs: 2,
+    last_protocol: "FLV",
+    first_media_ms: 3071,
+    dns_failed_candidates: 1,
+    hls_stalls: 1,
+    longest_receipt_interval_ms: 14164,
+    last_recovery_ms: 1642,
+    verified_gap_count: 0,
+    verified_gap_ms: 0,
+    incomplete: true,
+  };
+  const session = { ...sample, recording_quality: quality };
+  const view = render(<SessionInfo session={session} name="博主" detail />);
+  fireEvent.click(screen.getByText(/录制质量/));
+  expect(screen.getByText("14.164 秒")).toBeInTheDocument();
+  expect(screen.getByText("1.642 秒")).toBeInTheDocument();
+  expect(screen.getByText("暂无已确认缺口")).toBeInTheDocument();
+  expect(screen.getByText(/整场缺失时长未知/)).toBeInTheDocument();
+  view.rerender(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionInfo session={session} name="博主" />
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText(/录制质量/)).toBeNull();
 });

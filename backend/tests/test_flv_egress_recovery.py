@@ -383,3 +383,94 @@ def test_collector_cancellation_logs_only_the_pending_stage(
         )
 
     asyncio.run(check())
+
+
+@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
+def test_temporary_dns_retries_before_flv_fallback(
+    platform: Platform, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def exercise() -> None:
+        error = socket.gaierror(socket.EAI_AGAIN, "private_fixture")
+        resolver = AsyncMock(side_effect=[error, ("8.8.8.8",)])
+        client = Mock(spec=asyncio.StreamWriter)
+        with (
+            patch("asyncio.sleep", new_callable=AsyncMock) as wait,
+            patch(
+                "finintel.auth.bili_media._connect_address",
+                return_value=upstream("8.8.8.8", OK + b"FLV"),
+            ) as dial,
+        ):
+            await relay(
+                URL,
+                resolver,
+                client,
+                room="123",
+                platform=platform,
+                continuous=True,
+                trusted_cdn=True,
+                diagnostics=True,
+            )
+        assert resolver.await_count == 2
+        wait.assert_awaited_once()
+        assert wait.await_args is not None
+        assert 0.2 <= wait.await_args.args[0] <= 0.5
+        dial.assert_awaited_once()
+        assert written(client).endswith(b"FLV")
+        assert "DNS_TEMPORARY_FAILURE" in caplog.text
+        assert "private_fixture" not in caplog.text
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected", "calls"),
+    [
+        (socket.gaierror(socket.EAI_NONAME, "private_fixture"), "DNS_NAME_NOT_FOUND", 1),
+        (socket.gaierror(socket.EAI_AGAIN, "private_fixture"), "DNS_TEMPORARY_FAILURE", 2),
+        (OSError(5, "private_fixture"), "DNS_SYSTEM_ERROR", 1),
+        ((), "DNS_EMPTY_RESULT", 1),
+    ],
+)
+def test_dns_failure_categories(
+    answer: OSError | tuple[()], expected: str, calls: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def exercise() -> None:
+        resolver = AsyncMock(side_effect=[answer, answer])
+        client = Mock(spec=asyncio.StreamWriter)
+        with (
+            patch("asyncio.sleep", new_callable=AsyncMock),
+            patch("finintel.auth.bili_media._tcp_connection") as tcp,
+        ):
+            await relay(
+                URL,
+                resolver,
+                client,
+                room="123",
+                continuous=True,
+                trusted_cdn=True,
+                diagnostics=True,
+            )
+        assert resolver.await_count == calls
+        assert written(client) == f"503\n{expected}\n".encode()
+        assert "private_fixture" not in caplog.text
+        tcp.assert_not_called()
+
+    asyncio.run(exercise())
+
+
+def test_dns_retry_respects_remaining_budget_and_public_address_check() -> None:
+    from finintel.auth.bili_media import _media_addresses
+
+    async def exercise() -> None:
+        clock = asyncio.get_running_loop().time
+        failure = socket.gaierror(socket.EAI_AGAIN, "temporary")
+        resolve = AsyncMock(side_effect=[failure, failure, ("127.0.0.1",)])
+        with patch("asyncio.sleep", new_callable=AsyncMock) as sleep:
+            with pytest.raises(ConnectionError, match="DNS_TEMPORARY_FAILURE"):
+                await _media_addresses("edge.example", resolve, flv_deadline=clock() + 1)
+            sleep.assert_not_awaited()
+            with pytest.raises(ValueError, match="非公网"):
+                await _media_addresses("edge.example", resolve, flv_deadline=clock() + 6)
+            sleep.assert_awaited_once()
+
+    asyncio.run(exercise())
