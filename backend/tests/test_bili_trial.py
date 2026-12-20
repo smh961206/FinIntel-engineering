@@ -30,7 +30,10 @@ def test_forbidden_host(host: str) -> None:
 
 
 def test_mixed_addresses() -> None:
-    with patch("asyncio.open_connection") as connect, pytest.raises(OSError, match="非公网"):
+    with (
+        patch("finintel.auth.bili_media._tcp_connection") as connect,
+        pytest.raises(OSError, match="非公网"),
+    ):
         asyncio.run(
             relay(
                 "https://cdn.bilivideo.com/live.flv?key=fixture",
@@ -69,7 +72,10 @@ def test_mixed_addresses() -> None:
 )
 def test_trusted_host_labels_reach_dns_public_guard(platform: Platform, host: str) -> None:
     """去掉标签语法限制后，非公网解析结果仍在连接前拒绝。"""
-    with patch("asyncio.open_connection") as connect, pytest.raises(OSError, match="非公网"):
+    with (
+        patch("finintel.auth.bili_media._tcp_connection") as connect,
+        pytest.raises(OSError, match="非公网"),
+    ):
         asyncio.run(
             relay(
                 f"https://{host}/live/a.flv?key=fixture",
@@ -239,7 +245,10 @@ def test_media_response(status: int, caplog: pytest.LogCaptureFixture) -> None:
         writer = Mock(spec=asyncio.StreamWriter)
         writer.get_extra_info.return_value = ("8.8.8.8", 443)
         client = Mock(spec=asyncio.StreamWriter)
-        with patch("asyncio.open_connection", return_value=(reader, writer)) as connect:
+        with (
+            patch("finintel.auth.bili_media._tcp_connection", return_value=Mock()),
+            patch("asyncio.open_connection", return_value=(reader, writer)) as connect,
+        ):
             await relay(
                 "https://cdn.bilivideo.com/live.flv?key=private_fixture",
                 AsyncMock(return_value=("8.8.8.8",)),
@@ -318,7 +327,10 @@ def test_media_redirect(case: str) -> None:
                 ("8.8.8.8",),
             ]
         )
-        with patch("asyncio.open_connection", side_effect=peers) as connect:
+        with (
+            patch("finintel.auth.bili_media._tcp_connection", return_value=Mock()),
+            patch("asyncio.open_connection", side_effect=peers) as connect,
+        ):
             task = relay(
                 "https://cdn0.bilivideo.com/live.flv?initial=secret",
                 resolve,
@@ -414,7 +426,10 @@ def test_gateway_network_failure() -> None:
 
     async def check() -> None:
         client = Mock(spec=asyncio.StreamWriter)
-        with patch("asyncio.open_connection", side_effect=TimeoutError):
+        with (
+            patch("finintel.auth.bili_media._tcp_connection", return_value=Mock()),
+            patch("asyncio.open_connection", side_effect=TimeoutError),
+        ):
             await relay(
                 "https://cdn.bilivideo.com/live.flv?key=fixture",
                 AsyncMock(return_value=("8.8.8.8",)),
@@ -483,9 +498,12 @@ def test_platform_cdn_chain(platform: Platform, status: int, private: bool) -> N
         resolve = AsyncMock(
             side_effect=[("8.8.8.8",), ("1.1.1.1", "169.254.169.254") if private else ("1.1.1.1",)]
         )
-        with patch(
-            "asyncio.open_connection", side_effect=[(first, upstream), (second, edge)]
-        ) as connect:
+        with (
+            patch("finintel.auth.bili_media._tcp_connection", return_value=Mock()) as tcp,
+            patch(
+                "asyncio.open_connection", side_effect=[(first, upstream), (second, edge)]
+            ) as connect,
+        ):
             task = relay(
                 f"https://{first_host}/live.flv?initial=secret",
                 resolve,
@@ -504,7 +522,8 @@ def test_platform_cdn_chain(platform: Platform, status: int, private: bool) -> N
             await task
             assert connect.await_count == 2
             assert connect.await_args
-            assert connect.await_args.args == ("1.1.1.1", 443)
+            assert tcp.await_args.args == ("1.1.1.1",)
+            assert connect.await_args.kwargs["sock"] is tcp.return_value
             assert connect.await_args.kwargs["server_hostname"] == edge_host
             assert [call.args[0] for call in resolve.await_args_list] == [first_host, edge_host]
             sent = b"".join(c.args[0] for c in edge.write.call_args_list)
@@ -535,9 +554,12 @@ def test_media_uses_next_verified_address_after_connection_failure(platform: Pla
         writer, client = (Mock(spec=asyncio.StreamWriter) for _ in range(2))
         writer.get_extra_info.return_value = ("1.1.1.1", 443)
         resolver = AsyncMock(return_value=("8.8.8.8", "1.1.1.1"))
-        with patch(
-            "asyncio.open_connection", side_effect=[ConnectionResetError(), (reader, writer)]
-        ) as connect:
+        with (
+            patch("finintel.auth.bili_media._tcp_connection", side_effect=[Mock(), Mock()]) as tcp,
+            patch(
+                "asyncio.open_connection", side_effect=[ConnectionResetError(), (reader, writer)]
+            ) as connect,
+        ):
             await relay(
                 "https://edge.example/live/a.flv?fixture=1",
                 resolver,
@@ -547,10 +569,8 @@ def test_media_uses_next_verified_address_after_connection_failure(platform: Pla
                 continuous=True,
                 trusted_cdn=True,
             )
-        assert [call.args for call in connect.await_args_list] == [
-            ("8.8.8.8", 443),
-            ("1.1.1.1", 443),
-        ]
+        assert [call.args for call in tcp.await_args_list] == [("8.8.8.8",), ("1.1.1.1",)]
+        assert connect.await_count == 2
         assert all(
             call.kwargs["server_hostname"] == "edge.example" for call in connect.await_args_list
         )

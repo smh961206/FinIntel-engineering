@@ -45,6 +45,10 @@ The upstream license text is reproduced in
 
 参考上列 MIT 审计提交的 `src/stream.py::get_douyin_stream_url` 和 `main.py::select_source_url` 选择官方直链原画、FLV 优先的顺序。FinIntel 自行实现既有授权媒体门禁下的顺序调整，无上游源代码复制及新增依赖。
 
+### ADR-142 双平台 FLV 首连与 HLS 续录
+
+沿用上列 MIT 提交及文件摘要，复核 `src/spider.py` 的流映射、`src/stream.py` 的相邻画质选择与 `main.py` 的请求头、选流和直接拉流行为。FinIntel 独立实现数字地址串行换址、慢分片期限、授权预取和离线 FFmpeg 对照。未复制上游源代码或引入新组件，SBOM 依赖清单不变。
+
 ## BAAI `bge-small-zh-v1.5` model weights (POC-06)
 
 - Repository: https://huggingface.co/BAAI/bge-small-zh-v1.5

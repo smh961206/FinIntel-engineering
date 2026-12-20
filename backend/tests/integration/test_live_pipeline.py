@@ -34,7 +34,7 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import line_query
 from finintel.live_maintenance import live_maintenance
-from finintel.live_read import build_live_router, session_query, sessions
+from finintel.live_read import build_live_router, detail_query, session_query, sessions
 from finintel.recording.dispatch import dispatch_audio
 from finintel.recording.lease import PgLeaseStore
 from finintel.recording.recovery import recover_page
@@ -573,6 +573,54 @@ async def _delete_history(session_state: str) -> None:
                     assert (await runtime.get_task(sid)).task.state == "SUCCESS"
         async with database.session() as db:
             assert await db.get(LiveSession, sid)
+    finally:
+        await database.dispose()
+
+
+def test_retrying_hls_projects_waiting_in_list_and_detail() -> None:
+    asyncio.run(_retrying_hls_projection())
+
+
+async def _retrying_hls_projection() -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, _, sid = await create_live(database)
+        async with database.session() as db:
+            now = (await db.execute(select(func.statement_timestamp()))).scalar_one()
+            run = RecordingRun(
+                session_id=sid,
+                run_no=1,
+                fence=1,
+                state="STOPPED",
+                started_at=now - timedelta(seconds=20),
+                ended_at=now,
+                process_info={
+                    "auto_identity": "a" * 64,
+                    "synthetic": False,
+                    "continuous": True,
+                    "retry_policy": "bili_incident_v1",
+                    "media_requested": True,
+                    "media_started": True,
+                    "input_protocol": "HLS",
+                    "stop_reason": "TIMEOUT",
+                    "next_input_protocol": "FLV",
+                    "reconnect_attempt": 0,
+                },
+            )
+            db.add(run)
+            await db.flush()
+            for query in (session_query().where(LiveSession.id == sid), detail_query(sid)):
+                (view,) = await sessions(db, query)
+                assert view.recording_state == "RETRY_WAIT"
+                assert view.recording_stop_reason == "TIMEOUT"
+                assert not {"run_id", "run_no", "run_info"}.intersection(view.model_dump())
+            await db.refresh(run)
+            assert run.state == "STOPPED"
+            run.process_info = {**run.process_info, "manual_stop": True}
+            await db.flush()
+            (view,) = await sessions(db, detail_query(sid))
+            assert view.recording_state == "STOPPED"
+            assert view.recording_stop_reason == "MANUAL"
     finally:
         await database.dispose()
 

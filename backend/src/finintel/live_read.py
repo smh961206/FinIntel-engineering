@@ -416,6 +416,20 @@ def session_query(
             latest.c.hls_tail,
             # 自动重试和结束事件后的恢复投影必须读取真实运行信息；仅存在于
             # 最新运行子查询而未出现在最终 SELECT 时，row 中始终为空。
+            latest.c.run_id,
+            latest.c.run_no,
+            select(1)
+            .select_from(MonitorCursor)
+            .where(
+                MonitorCursor.account_id == LiveSession.account_id,
+                MonitorCursor.kind == "live",
+                MonitorCursor.state == "LIVE",
+                MonitorCursor.cursor_data["session_id"].astext == cast(LiveSession.id, Text),
+                MonitorCursor.last_success_at > latest.c.ended_at,
+            )
+            .correlate(LiveSession, latest)
+            .exists()
+            .label("live_after_stop"),
             latest.c.run_info,
             latest.c.registered,
             latest.c.heartbeat_at,
@@ -493,7 +507,9 @@ def _automatic_retry_pending(view: SessionView, row: Any) -> bool:
     identity = info.get("auto_identity") if isinstance(info, dict) else None
     if (
         view.recording_state not in ("FAILED", "INTERRUPTED", "STOPPED")
-        or view.session_state not in ("ACTIVE", "SUSPECT_END", "FINALIZING")
+        or view.session_state != "ACTIVE"
+        or view.platform_state == "OFFLINE"
+        or view.recording_stop_reason == "OFFLINE"
         or view.ended_at is not None
         or not isinstance(info, dict)
         or not isinstance(identity, str)
@@ -503,6 +519,14 @@ def _automatic_retry_pending(view: SessionView, row: Any) -> bool:
         or row.get("run_started") is None
         or row.get("run_ended") is None
         or row.get("sampled") is None
+    ):
+        return False
+    # 自然 EOF 后等监控重新确认同场 LIVE。历史累计重试次数不能代替新观测。
+    if (
+        view.recording_state == "STOPPED"
+        and view.recording_stop_reason == "STREAM_ENDED"
+        and view.recorded_ms > 0
+        and (view.platform_state != "LIVE" or row.get("live_after_stop") is not True)
     ):
         return False
     run = RecordingRun(

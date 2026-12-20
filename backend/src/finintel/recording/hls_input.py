@@ -4,7 +4,7 @@ import asyncio
 import hashlib
 import re
 from collections import deque
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +37,7 @@ class MediaPlaylist:
     init: str | None
     ended: bool
     discontinuities: tuple[int, ...] = ()
+    durations: tuple[float, ...] = ()
 
     @property
     def format(self) -> str:
@@ -62,6 +63,7 @@ def parse_playlist(data: bytes, url: str, platform: Platform) -> MediaPlaylist |
     variants = []
     sequence, target, init, ended = 0, 0.0, None, False
     urls: list[str] = []
+    durations: list[float] = []
     discontinuities = []
     discontinuity = False
     segment = False
@@ -107,8 +109,10 @@ def parse_playlist(data: bytes, url: str, platform: Platform) -> MediaPlaylist |
                 raise ValueError("HLS 初始化片段无效")
             init = hls_reference(url, info["URI"], platform)
         elif line.startswith("#EXTINF:"):
-            if segment or variant or not 0 < float(line.partition(":")[2].split(",")[0]) <= 60:
+            duration = float(line.partition(":")[2].split(",")[0])
+            if segment or variant or not 0 < duration <= 60:
                 raise ValueError("HLS 分片时长无效")
+            durations.append(duration)
             segment = True
         elif line == "#EXT-X-ENDLIST":
             ended = True
@@ -143,6 +147,7 @@ def parse_playlist(data: bytes, url: str, platform: Platform) -> MediaPlaylist |
         init,
         ended,
         tuple(sequence + index for index in discontinuities),
+        tuple(durations),
     )
 
 
@@ -176,13 +181,52 @@ async def fetch_resource(
             return final, await reader.readexactly(size)
     except asyncio.IncompleteReadError as exc:
         raise HlsNetworkFailure("RESPONSE_TRUNCATED") from exc
+    except (asyncio.CancelledError, TimeoutError):
+        # 只在主动终止未完成请求时通知出口取消旧请求，并等候同场槽位释放。
+        if writer.can_write_eof() and not reader.at_eof():
+            with suppress(OSError, RuntimeError, TimeoutError):
+                writer.write_eof()
+                async with asyncio.timeout(0.25):
+                    while await reader.read(65536):
+                        pass
+        raise
     finally:
+        # 完整响应必须立即交给上层；在此等待关闭可能让媒体期限取消已收到的分片。
         writer.close()
-        # 出口按场次串行；连接结束后等待服务端释放槽位。
-        with suppress(OSError, TimeoutError):
-            async with asyncio.timeout(2):
-                await writer.wait_closed()
-        await asyncio.sleep(0.01)
+
+
+class _HlsProgress:
+    """等待新序号与下载分片共用有界期限，只有完整分片才能开始下一轮。"""
+
+    def __init__(self, target: float):
+        self.gaps: deque[float] = deque(maxlen=8)
+        self.warnings = 0
+        self.phase = "PLAYLIST"
+        self.start(asyncio.get_running_loop().time(), target)
+
+    def start(self, now: float, target: float) -> None:
+        self.last_media = now
+        self.repeats = 0
+        self.warned = False
+        self.downloading = False
+        # 至少容纳一次清单迟发及后续下载；近期真实间隔可放宽预算。重复清单
+        # 不能通过修改 TARGETDURATION 延长当前等待期限。
+        expected = max(1.5 * MEDIA_IDLE_SECONDS, 2.5 * target, 1.5 * max(self.gaps, default=0))
+        self.deadline = now + min(30.0, expected)
+        # 长分片延后预取，避免在 30 秒失新期限之前就耗尽 15 秒备用地址寿命。
+        self.warning_at = max(
+            self.deadline - 10, now + min((self.deadline - now) / 2, max(4.0, 1.5 * target))
+        )
+
+    def warn(self, callback: Callable[[], None]) -> None:
+        self.warned = True
+        self.warnings += 1
+        callback()
+
+    def remaining(self, now: float) -> float:
+        if now >= self.deadline:
+            raise MediaStalled("HLS_MEDIA_STALLED")
+        return self.deadline - now
 
 
 class HlsInput:
@@ -199,7 +243,25 @@ class HlsInput:
         self.initial: MediaPlaylist | None = None
         self.previous = previous
         self.next_sequence: int | None = None
+        self.first_sequence: int | None = None
+        self.first_discontinuity = False
         self.init_digest: bytes | None = None
+        self.warn: Callable[[], None] | None = None
+        self.recovered: Callable[[], Awaitable[None]] | None = None
+        self._progress: _HlsProgress | None = None
+
+    def diagnostics(self) -> dict[str, object]:
+        progress = self._progress
+        if progress is None:
+            return {}
+        return {
+            "hls_stall_phase": progress.phase,
+            "hls_idle_ms": round((asyncio.get_running_loop().time() - progress.last_media) * 1000),
+            "hls_budget_ms": round((progress.deadline - progress.last_media) * 1000),
+            "hls_playlist_repeats": progress.repeats,
+            "hls_next_sequence": self.next_sequence,
+            "hls_warning_count": progress.warnings,
+        }
 
     @property
     def identity(self) -> str:
@@ -212,6 +274,8 @@ class HlsInput:
             return None
         return {
             "key": self.identity,
+            "first_sequence": self.first_sequence,
+            "first_discontinuity": self.first_discontinuity,
             "next_sequence": self.next_sequence,
             "format": self.initial.format,
         }
@@ -246,6 +310,8 @@ class HlsInput:
                 if previous > end or (playlist.ended and previous == end):
                     raise ValueError("HLS 清单没有新的未录制分片")
                 self.next_sequence = previous
+        self.first_sequence = self.next_sequence
+        self.first_discontinuity = self.first_sequence in playlist.discontinuities
         return playlist.format
 
     def continues(self, prior: "HlsInput") -> bool:
@@ -260,7 +326,7 @@ class HlsInput:
 
     async def chunks(
         self, guard: Callable[[], Awaitable[None]], *, prior: "HlsInput | None" = None
-    ) -> AsyncIterator[bytes]:
+    ) -> AsyncGenerator[bytes, None]:
         initial = self.initial
         if initial is None:
             raise ValueError("HLS 尚未核验")
@@ -268,36 +334,49 @@ class HlsInput:
         initial_format, init = playlist.format, playlist.init
         assert self.next_sequence is not None
         next_sequence = self.next_sequence
-        clock = asyncio.get_running_loop().time
-        last_media = clock()
-        segment_gaps: deque[float] = deque(maxlen=8)
+        loop = asyncio.get_running_loop()
         init_digest = None
         received = prior is not None
+        if prior is not None:
+            if not self.continues(prior):
+                raise ValueError("HLS 续接边界不一致")
+            self.first_sequence = prior.first_sequence
+            self.first_discontinuity = prior.first_discontinuity
+            self._progress = prior._progress
+        progress = self._progress or _HlsProgress(playlist.target)
+        self._progress = progress
 
-        def media_budget() -> float:
-            # 目标分片时长预留一半抖动余量；近期慢分片可以提高预算，仍以完整
-            # 分片为进度证据，空清单、初始化和重复下载不重置截止时间。
-            expected = 1.5 * playlist.target + min(1.0, playlist.target / 4)
-            observed = 1.5 * max(segment_gaps, default=0.0)
-            return max(min(6.0, MEDIA_IDLE_SECONDS), min(30.0, max(expected, observed)))
-
-        async def next_resource(url: str) -> tuple[str, bytes]:
-            # 同一完整分片的重试、初始化片和空清单共用同一个媒体失新期限。
-            # 长目标分片允许更宽预算，但单次网络请求不能越过该期限。
-            budget = media_budget()
+        async def next_resource(url: str, phase: str) -> tuple[str, bytes]:
+            now = loop.time()
+            progress.remaining(now)
+            progress.phase = phase
+            if phase == "SEGMENT" and not progress.downloading:
+                # 清单刚更新时，给已发布的下一片一次下载余量。重试同一片不能
+                # 反复追加，上一完整分片至本次完成仍最多等待 30 秒。
+                progress.downloading = True
+                progress.deadline = min(
+                    progress.last_media + 30.0, max(progress.deadline, now + MEDIA_IDLE_SECONDS)
+                )
+            warning = None
+            if self.warn is not None and not progress.warned:
+                if now >= progress.warning_at:
+                    progress.warn(self.warn)
+                else:
+                    # 只通知旁路预取，保留正在读取的同一响应。
+                    warning = loop.call_at(progress.warning_at, progress.warn, self.warn)
             try:
-                async with asyncio.timeout_at(last_media + budget):
+                async with asyncio.timeout_at(progress.deadline):
                     return await self.fetch(url)
             except TimeoutError:
-                if clock() >= last_media + budget:
-                    raise MediaStalled("HLS_MEDIA_STALLED") from None
+                progress.remaining(loop.time())
                 raise
+            finally:
+                if warning is not None:
+                    warning.cancel()
 
-        if prior is not None and not self.continues(prior):
-            raise ValueError("HLS 续接边界不一致")
         if init:
             await guard()
-            _, data = await next_resource(init)
+            _, data = await next_resource(init, "INIT")
             await guard()
             init_digest = hashlib.sha256(data).digest()
             self.init_digest = init_digest
@@ -313,7 +392,7 @@ class HlsInput:
                 if playlist.init is None:
                     raise ValueError("HLS 初始化片段缺失")
                 await guard()
-                _, data = await next_resource(playlist.init)
+                _, data = await next_resource(playlist.init, "INIT")
                 await guard()
                 if hashlib.sha256(data).digest() != init_digest:
                     raise ValueError("HLS 初始化配置发生变化")
@@ -328,14 +407,15 @@ class HlsInput:
                 for attempt in range(3):
                     await guard()
                     try:
-                        _, data = await next_resource(url)
+                        _, data = await next_resource(url, "SEGMENT")
                         break
                     except MediaStalled:
                         raise
                     except (ConnectionError, TimeoutError):
                         if attempt == 2:
                             raise
-                        await asyncio.sleep(0.25 * (2**attempt))
+                        remaining = progress.remaining(loop.time())
+                        await asyncio.sleep(min(0.25 * (2**attempt), remaining))
                 if initial_format == "mpegts" and (
                     len(data) % 188 or data[::188] != b"G" * (len(data) // 188)
                 ):
@@ -343,31 +423,48 @@ class HlsInput:
                 # 下载可能耗时，完整资源交给录制前再次确认同场及授权仍有效。
                 await guard()
                 yield data
+                if sequence == self.first_sequence:
+                    self.first_discontinuity = sequence in playlist.discontinuities
                 next_sequence = sequence + 1
                 self.next_sequence = next_sequence
-                arrived = clock()
+                arrived = loop.time()
                 if received:
-                    segment_gaps.append(arrived - last_media)
-                last_media = arrived
+                    progress.gaps.append(arrived - progress.last_media)
+                warned = progress.warned
+                duration = (
+                    playlist.durations[sequence - playlist.sequence]
+                    if playlist.durations
+                    else playlist.target
+                )
+                progress.start(arrived, max(playlist.target, duration))
                 received = True
+                if warned and self.recovered is not None:
+                    # 先让上层写入并推进续接边界；预取收尾失败也不能丢失新片。
+                    await self.recovered()
             if playlist.ended:
                 return
-            remaining = last_media + media_budget() - clock()
-            if remaining <= 0:
-                raise MediaStalled("HLS_MEDIA_STALLED")
-            await asyncio.sleep(min(remaining, max(0.5, min(3.0, playlist.target / 2))))
+            progress.phase = "PLAYLIST_UNCHANGED" if progress.repeats else "PLAYLIST"
+            now = loop.time()
+            remaining = progress.remaining(now)
+            refresh_at = now + min(remaining, max(0.5, min(3.0, playlist.target / 2)))
+            if self.warn and not progress.warned and progress.warning_at < refresh_at:
+                await asyncio.sleep(max(0.0, progress.warning_at - now))
+                progress.warn(self.warn)
+            await asyncio.sleep(max(0.0, refresh_at - loop.time()))
             for attempt in range(3):
                 await guard()
                 try:
-                    final, data = await next_resource(self.url)
+                    final, data = await next_resource(self.url, "PLAYLIST")
                     break
                 except MediaStalled:
                     raise
                 except (ConnectionError, TimeoutError):
                     if attempt == 2:
                         raise
-                    await asyncio.sleep(0.25 * (2**attempt))
+                    await asyncio.sleep(min(0.25 * (2**attempt), progress.remaining(loop.time())))
             parsed = parse_playlist(data, final, self.platform)
             if not isinstance(parsed, MediaPlaylist):
                 raise ValueError("HLS 媒体清单变为主清单")
+            if parsed.sequence + len(parsed.urls) <= next_sequence:
+                progress.repeats += 1
             self.url, playlist = final, parsed

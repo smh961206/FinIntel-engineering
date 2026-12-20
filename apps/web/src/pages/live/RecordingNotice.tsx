@@ -50,7 +50,7 @@ export function RecordingNotice({
   const shownLabel = validationText
     ? `${label} · ${validation === "PARTIAL" ? "分片待复核" : "媒体待核验"}`
     : label;
-  const retrying = state === "RETRY_WAIT" || (!manual && label === "等待自动重试");
+  const retrying = state === "RETRY_WAIT";
   const live = sessionStatus(session).state === "LIVE" && !session.ended_at;
   const warn = live && !running && !retrying && reason !== "MANUAL";
   const attention =

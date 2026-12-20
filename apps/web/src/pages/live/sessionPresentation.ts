@@ -33,17 +33,16 @@ const recordingLabels: Record<string, string> = {
 export function awaitingEndConfirmation(s: Session) {
   return (
     s.session_state === "ACTIVE" &&
+    !s.ended_at &&
     ["LIVE", "UNKNOWN", "OFFLINE"].includes(s.platform_state) &&
     s.recording_state === "STOPPED" &&
     s.recording_stop_reason === "STREAM_ENDED" &&
-    (s.reconnect_attempt ?? 0) === 0 &&
     s.recorded_ms > 0
   );
 }
 
 export function sessionStatus(s: Session) {
-  // 运行已因流结束封存，而场次监控响应尚未到达时，不能继续显示
-  // “直播中 · 已停止”或“直播中但未录制”；首片至尾片已经成功录下。
+  // 媒体流已结束，平台尚未确认下播。封存本身不能证明全场录制完整。
   if (awaitingEndConfirmation(s)) return { state: "SUSPECT_END", label: "等待下播确认" };
   const state =
     s.session_state === "ACTIVE" && !s.ended_at && s.platform_state === "LIVE"
@@ -53,16 +52,14 @@ export function sessionStatus(s: Session) {
 }
 
 export function recordingStatus(s: Session) {
-  const automaticContinuation =
+  // 累计重试次数只说明过去发生过重试。只有服务端明确返回 RETRY_WAIT 才预告续录。
+  const interrupted =
     s.session_state === "ACTIVE" &&
     !s.ended_at &&
     s.platform_state === "LIVE" &&
     s.recording_state === "STOPPED" &&
-    s.recording_stop_reason === "STREAM_ENDED" &&
-    (s.reconnect_attempt ?? 0) > 0;
-  // 服务端通常已把仍可自动续录的运行投影为 RETRY_WAIT；这里覆盖刚收到
-  // 停止事实、下一次读取尚未完成或旧 API 响应的短暂窗口，避免直播中误显终态。
-  const state = automaticContinuation ? "RETRY_WAIT" : s.recording_state;
+    (s.recording_stop_reason === "NETWORK" || s.recording_stop_reason === "TIMEOUT");
+  const state = interrupted ? "INTERRUPTED" : s.recording_state;
   const manual =
     s.recording_stop_reason === "MANUAL" && (state === "STOPPED" || state === "RECONNECT_WAIT");
   return { manual, label: manual ? "手动停录" : (recordingLabels[state] ?? state) };

@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { SessionStatusBadge, SessionInfo } from "./SessionInfo";
 import { it, expect, vi } from "vitest";
@@ -92,7 +93,7 @@ it("直播中未录制可悬停查看原因和次数，恢复后不再提示旧�
     "直播中但未录制，媒体连接中断，累计自动重试 2 次，包含启动预检和录制中断后的自动尝试",
   );
   expect(screen.queryByRole("tooltip")).toBeNull();
-  const trigger = screen.getByRole("button", { name: /已停止/ });
+  const trigger = screen.getByRole("button", { name: "录制中断" });
   await user.hover(trigger);
   expect(screen.getByRole("tooltip")).toHaveTextContent(
     /直播中但未录制.*媒体连接中断.*累计自动重试 2 次.*包含启动预检和录制中断后的自动尝试/,
@@ -145,14 +146,15 @@ it("可自动恢复的临时失败显示等待自动重试，不把重试次数�
   expect(screen.getByRole("status")).toHaveTextContent("累计自动重试 2 次");
 });
 
-it("直播中的流结束先显示等待自动重试，不闪成终态已停止", () => {
+it("首片前流结束，服务端已确认自动重试时不闪成已停止", () => {
   render(
     <RecordingNotice
       session={{
         ...sample,
-        recording_state: "STOPPED",
+        recording_state: "RETRY_WAIT",
         recording_stop_reason: "STREAM_ENDED",
-        reconnect_attempt: 1,
+        reconnect_attempt: 0,
+        recorded_ms: 0,
       }}
       detail
     />,
@@ -164,19 +166,31 @@ it("直播中的流结束先显示等待自动重试，不闪成终态已停止"
   );
 });
 
-it("已录到媒体后流结束且无重试时显示等待下播确认，不误报直播中未录制", () => {
+it.each(["NETWORK", "TIMEOUT"] as const)("直播断流 %s 只按服务端当前状态预告续录", (reason) => {
+  const session = { ...sample, recording_stop_reason: reason };
+  const view = render(<SessionStatusBadge session={session} />);
+  expect(screen.getByText("直播中 · 录制中断")).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent("直播中但未录制");
+  expect(screen.queryByText(/等待自动重试/)).toBeNull();
+  view.rerender(<SessionStatusBadge session={{ ...session, recording_state: "RETRY_WAIT" }} />);
+  expect(screen.getByText("直播中 · 等待自动重试")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each([0, 2])("历史重试 %i 次不能证明仍会自动续录，流结束后等待平台确认", (attempt) => {
   const session: ApiSchemas["LiveSession"] = {
     ...sample,
     recording_state: "STOPPED",
     recording_stop_reason: "STREAM_ENDED",
-    reconnect_attempt: 0,
+    reconnect_attempt: attempt,
     recorded_ms: 215986,
   };
   render(<SessionStatusBadge session={session} />);
   expect(screen.getByText("等待下播确认 · 已停止")).toBeVisible();
   expect(screen.queryByText(/直播中但未录制/)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent(/^媒体流已结束$/);
+  expect(screen.getByRole("status")).toHaveTextContent(/^媒体流已结束/);
+  expect(screen.queryByText(/等待自动重试/)).toBeNull();
 });
 
 it("流已正常封存但平台状态暂时未知时保留等待下播确认", () => {
@@ -346,23 +360,56 @@ it("确认值跃迁时立即对齐实际时长，随后保持逐秒估算", asyn
   }
 });
 
-it("已录时长包含恢复缺口，真实媒体确认值仍单独保留", () => {
-  render(
+it("重连后已录时长只估算媒体尾片，时间轴的累计间隔单列", () => {
+  const session = {
+    ...sample,
+    recording_state: "RECORDING",
+    recorded_ms: 300135,
+    recording_estimate_ms: 318120,
+    recording_elapsed_ms: 363640,
+    recording_elapsed_estimate_ms: 381625,
+  };
+  const view = render(<SessionInfo session={session} name="博主" detail />);
+  expect(screen.getByRole("button", { name: "00:05:18" })).toHaveTextContent("约00:05:18");
+  expect(screen.getByText("已确认 00:05:00.135")).toBeInTheDocument();
+  expect(screen.getByText("已确认时间轴跨度")).toBeVisible();
+  expect(screen.getByText("00:06:03.640")).toBeVisible();
+  expect(screen.queryByText("00:06:21")).toBeNull();
+  // 轮询跨过断流重连，下一运行没有媒体估值时不得沿用上一运行的估值。
+  view.rerender(
     <SessionInfo
-      session={{
-        ...sample,
-        recording_state: "RECORDING",
-        recorded_ms: 300135,
-        recording_elapsed_ms: 363640,
-        recording_elapsed_estimate_ms: 381625,
-      }}
+      session={{ ...session, reconnect_attempt: 3, recording_estimate_ms: null }}
       name="博主"
       detail
     />,
   );
-  expect(screen.getByRole("button", { name: "00:06:21" })).toHaveTextContent("约00:06:21");
-  expect(screen.getByText("已确认 00:06:03")).toBeInTheDocument();
-  expect(screen.queryByText("00:05:00")).toBeNull();
+  expect(screen.getByRole("button", { name: "00:05:00" })).toHaveTextContent(/^00:05:00$/);
+});
+
+it.each(["bilibili", "douyin"] as const)("%s 封存后详情和列表均排除续录间隔", async (platform) => {
+  const user = userEvent.setup();
+  const session = {
+    ...sample,
+    session_state: "CLOSED",
+    platform,
+    recorded_ms: 681953,
+    recording_elapsed_ms: 690286,
+    recording_stop_reason: "STREAM_ENDED" as const,
+  };
+  const view = render(<SessionInfo session={session} name="博主" detail />);
+  expect(screen.getByTitle("00:11:21.953")).toHaveTextContent("00:11:21");
+  expect(screen.getByText("时间轴跨度")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "00:11:30.286" }));
+  expect(screen.getByRole("tooltip")).toHaveTextContent(
+    /已录时长 00:11:21.953 不含这些间隔，无法据此判断实际漏录时长/,
+  );
+  view.rerender(
+    <QueryClientProvider client={new QueryClient()}>
+      <SessionInfo session={session} name="博主" />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByTitle("00:11:21.953")).toHaveTextContent("00:11:21");
+  expect(screen.queryByText(/00:11:30/)).toBeNull();
 });
 
 it("首片迟到和 04:07 冻结后恢复，下一次轮询不会整批跳秒", async () => {
@@ -489,7 +536,13 @@ it("直播心跳暂缺时冻结估算，确认值到达后立即对齐且切场�
     expect(screen.getByText("约")).toBeVisible();
     view.rerender(
       <SessionInfo
-        session={{ ...session, recording_elapsed_ms: 1478000, recording_elapsed_estimate_ms: null }}
+        session={{
+          ...session,
+          recorded_ms: 1478000,
+          recording_estimate_ms: null,
+          recording_elapsed_ms: 1478000,
+          recording_elapsed_estimate_ms: null,
+        }}
         name="博主"
         detail
       />,
@@ -506,6 +559,7 @@ it("直播心跳暂缺时冻结估算，确认值到达后立即对齐且切场�
           ...session,
           id: "next",
           recorded_ms: 0,
+          recording_estimate_ms: 2000,
           recording_elapsed_ms: 0,
           recording_elapsed_estimate_ms: 2000,
         }}
@@ -519,7 +573,7 @@ it("直播心跳暂缺时冻结估算，确认值到达后立即对齐且切场�
   }
 });
 
-it("媒体核验延期时显示原始输入真实估算跨度，不受可信分片35秒上限阻塞", () => {
+it("媒体核验延期时单列原始采集跨度，首片尚未确认时不虚报实录时长", () => {
   const session = {
     ...sample,
     recording_state: "RECORDING",
@@ -528,7 +582,17 @@ it("媒体核验延期时显示原始输入真实估算跨度，不受可信分�
     recording_elapsed_ms: 14082,
     recording_elapsed_estimate_ms: 125000,
   };
-  render(<SessionInfo session={session} name="博主" detail />);
-  expect(screen.getByText("00:02:05")).toBeVisible();
-  expect(screen.getByText("约")).toBeVisible();
+  const view = render(<SessionInfo session={session} name="博主" detail />);
+  expect(screen.getByText("00:00:14")).toBeVisible();
+  expect(screen.getByText("采集跨度")).toBeVisible();
+  expect(screen.getByText("约00:02:05")).toBeVisible();
+  view.rerender(
+    <SessionInfo
+      session={{ ...session, recorded_ms: 0, recording_elapsed_ms: 0 }}
+      name="博主"
+      detail
+    />,
+  );
+  expect(screen.getByText("已录时长").parentElement).toHaveTextContent("已录时长待核验");
+  expect(screen.getByText("约00:02:05")).toBeVisible();
 });

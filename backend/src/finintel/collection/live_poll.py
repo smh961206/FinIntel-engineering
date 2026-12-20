@@ -95,15 +95,23 @@ def hot_retry_delay(run: RecordingRun, now: datetime) -> float | None:
     retry = automatic_retry(run, identity, now)
     if retry is None:
         return None
-    # 已收到媒体的首轮 HLS 失新，需要立刻重新获得当前同场 LIVE 并取 FLV。
-    # 省去固定一秒等待；仍执行独立 poll、身份和租约核验，连续故障继续退避。
+    # 每次确实收到新分片并等到媒体失新期限时，本轮已经有足够等待。
+    # 不再叠加指数退避。无进展或快速 EOF 的重复故障仍受原重试预算约束。
     if (
         run.state == "STOPPED"
-        and retry.attempt == 1
         and info.get("media_started") is True
         and info.get("input_protocol") == "HLS"
         and info.get("next_input_protocol") == "FLV"
         and info.get("stop_reason") in ("TIMEOUT", "NETWORK", "STREAM_ENDED")
+        and (
+            retry.attempt == 1
+            or (
+                info.get("hls_failure") == "MediaStalled"
+                and info.get("input_first_media_at")
+                and isinstance(info.get("hls_idle_ms"), int)
+                and info["hls_idle_ms"] >= PERIOD * 1000
+            )
+        )
     ):
         return 0.0
     return min(HOT_RETRY_MAX, float(1 << min(max(retry.attempt - 1, 0), 5)))

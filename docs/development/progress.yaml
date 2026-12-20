@@ -4472,6 +4472,14 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    recovery_142_recheck:
+      status: in_progress
+      evidence: [docs/adr/ADR-142.md, docs/development/M1-02/recovery-142-recheck.md]
+      scope: 双平台 FLV 首包分层及串行换址，HLS 完整首片预检、动态慢片预算、预警预取与同场恢复，登记时长、实际媒体证据、重试状态与回放提示。
+      checks: 977 项非集成、177 项隔离 PG17 流水线、300 项 Web 测试通过，含连续三次 HLS 中断后第九次 FLV 成功及回环 FFmpeg 双轨对照。Ruff、mypy、TypeScript、ESLint、Prettier、构建通过。
+      deployment: recovery142，独立更新出口、采集器、API 及 Web。每次更新前保护检查为空，无豁免。中途申明辉抖音 UNKNOWN 自行恢复后再更新。七服务健康，19 处运行源码和静态入口摘要一致，无迁移。
+      real: 上场 4 次 14 片 681953 毫秒重新核验通过，Chrome 确认三个断流点都能跳过并继续播放。历史录像源端缺失量未知。
+      next: 新版真实抖音及 B 站分别验证发现至首媒体、FLV 命中、持续录制与自然断流恢复、首尾覆盖及 WebUI。保留长稳验收。
     douyin_long_live_20261220_1611:
       status: in_progress
       evidence: [docs/development/M1-02/douyin-long-live-20261220-1611.md]

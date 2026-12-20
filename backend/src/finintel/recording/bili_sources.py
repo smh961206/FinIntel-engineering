@@ -29,11 +29,18 @@ def route_host_key(url: str) -> str:
 def preferred_routes(
     urls: list[str], key: str | None, discouraged: set[str] | None = None
 ) -> list[str]:
-    def rank(url: str) -> tuple[bool, bool]:
+    # 同一 CDN 上的多档画质常共享故障。每个优先级内先尝试另一台主机，
+    # 再回到原主机的其他签名或画质，保留所有合法候选。
+    seen: set[str] = set()
+    ranked = []
+    for url in urls:
         host = route_host_key(url)
-        return discouraged is not None and host in discouraged, key is not None and host != key
-
-    return sorted(urls, key=rank) if key or discouraged else urls
+        failed = discouraged is not None and host in discouraged
+        other = key is not None and host != key
+        ranked.append(((failed, host in seen, other), url))
+        seen.add(host)
+    ranked.sort(key=lambda item: item[0])
+    return [url for _, url in ranked]
 
 
 def _check_response(payload: dict[str, object]) -> None:
@@ -156,7 +163,7 @@ async def bili_routes(
                 seen.add(url)
                 hls_urls.append(url)
     if prefer_hls:
-        for url in hls_urls:
+        for url in preferred_routes(hls_urls, None, discouraged_hosts):
             yield "PLAY_INFO", url
     # 正常取流先耗尽正式 FLV 和按需取得的备用 FLV。只有明确换线到 HLS
     # 或恢复已确认 HLS 序号时，才让已有 HLS 候选优先于调用额外接口。
@@ -173,7 +180,7 @@ async def bili_routes(
             if not hls_urls or prefer_hls or str(exc) != "BACKUP_UNAVAILABLE":
                 raise
     if not prefer_hls:
-        for url in hls_urls:
+        for url in preferred_routes(hls_urls, None, discouraged_hosts):
             yield "PLAY_INFO", url
     if not seen:
         raise PreflightBlocked("FLV_UNAVAILABLE")

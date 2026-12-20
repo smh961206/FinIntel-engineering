@@ -802,6 +802,19 @@ it("播放器精简控制栏，通过进度条查看缺口并定位到准确的�
   expect(rail).toHaveValue("4712875");
 });
 
+it("断流墙钟估算只说明续录间隔，保留跳过缺口操作", () => {
+  const playback = splitPlayback(1550, {
+    gap_cause: "DISCONNECT",
+    gap_precision: "WALL_CLOCK_ESTIMATE",
+  });
+  render(
+    <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /断流 · .*续录间隔约 2 秒/ }));
+  expect(screen.getByText("续录间隔约 2 秒，实际漏录时长未知")).toBeVisible();
+  expect(screen.getByRole("button", { name: /跳过缺口/ })).toBeVisible();
+});
+
 it("估算的停录空档不计作断流，旧数据未标原因时仅显示缺口", async () => {
   const user = userEvent.setup();
   const playback: ApiSchemas["LivePlayback"] = {

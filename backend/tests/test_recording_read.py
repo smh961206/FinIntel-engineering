@@ -139,6 +139,8 @@ def test_detail_unknown_and_video_duration_only() -> None:
     assert f"live_sessions.id = '{UUID(int=1)}'" in query
     assert "recording_runs.run_no DESC LIMIT 1" in query
     assert "recording_runs.process_info AS run_info" in query
+    selected = db.execute.await_args.args[0].selected_columns.keys()
+    assert {"run_id", "run_no", "run_info"}.issubset(selected)
     assert "media_segments.track = 'video'" in query
 
 
@@ -238,6 +240,55 @@ def test_retryable_interrupted_stopped_and_reflow_projection(
     data = client.get("/live-sessions").json()["items"][0]
     assert data["recording_state"] == "RETRY_WAIT"
     assert data["recording_stop_reason"] == reason
+
+
+@pytest.mark.parametrize(
+    ("state", "platform", "reason"),
+    [
+        ("ACTIVE", "LIVE", "STREAM_ENDED"),
+        ("ACTIVE", "UNKNOWN", "STREAM_ENDED"),
+        ("ACTIVE", "LIVE", "OFFLINE"),
+        ("SUSPECT_END", "OFFLINE", "TIMEOUT"),
+        ("FINALIZING", "UNKNOWN", "TIMEOUT"),
+    ],
+)
+def test_finished_input_does_not_show_automatic_retry(
+    state: str, platform: str, reason: str
+) -> None:
+    row = retryable_row()
+    info = row["run_info"]
+    assert isinstance(info, dict)
+    info.update(stop_reason=reason, media_started=True)
+    row.update(
+        recording_state="STOPPED",
+        session_state=state,
+        platform_state=platform,
+        recording_stop_reason=reason,
+        reconnect_attempt=3,
+        recorded_ms=1000,
+    )
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [row]
+    data = client.get("/live-sessions").json()["items"][0]
+    assert data["recording_state"] == "STOPPED"
+    assert data["recording_stop_reason"] == reason
+
+
+def test_finished_input_waits_for_new_same_session_live_before_retry_notice() -> None:
+    row = retryable_row()
+    info = row["run_info"]
+    assert isinstance(info, dict)
+    info.update(stop_reason="STREAM_ENDED", media_started=True)
+    row.update(
+        recording_state="STOPPED",
+        platform_state="LIVE",
+        recording_stop_reason="STREAM_ENDED",
+        recorded_ms=1000,
+        live_after_stop=True,
+    )
+    client, db = api()
+    db.execute.return_value.mappings.return_value = [row]
+    assert client.get("/live-sessions").json()["items"][0]["recording_state"] == "RETRY_WAIT"
 
 
 def test_recovered_tail_projection_hides_terminal_failure_but_keeps_raw_audit() -> None:

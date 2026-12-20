@@ -214,15 +214,12 @@ function RecordingClock({
   estimate,
   confirmed,
   detail,
-  rawEstimate,
 }: {
   estimate: number | null;
   confirmed: number;
   detail: boolean;
-  rawEstimate: boolean;
 }) {
-  const smooth = useRecordingDuration(rawEstimate ? null : estimate, confirmed);
-  const shown = rawEstimate && estimate !== null ? estimate : smooth;
+  const shown = useRecordingDuration(estimate, confirmed);
   const approximate = shown !== confirmed;
   return (
     <LiveHint
@@ -230,12 +227,9 @@ function RecordingClock({
       className="underline decoration-muted/60 decoration-dotted underline-offset-4 hover:text-accent"
       description={
         <>
-          <span className="block font-medium text-ink">已确认 {offset(confirmed)}</span>
-          {rawEstimate
-            ? "原始媒体已采集的时间跨度，录像和回放仍待核验。"
-            : estimate === null
-              ? "等待下一批录制分片确认。"
-              : "时长按秒估算，最多领先 35 秒；包含录制中断造成的缺口。"}
+          <span className="block font-medium text-ink">已确认 {offset(confirmed, true)}</span>
+          已录时长不含续录间隔。
+          {estimate === null ? "等待下一批录制分片确认。" : "尾片时长按秒估算，最多领先 35 秒。"}
         </>
       }
     >
@@ -249,6 +243,34 @@ function RecordingClock({
   );
 }
 
+function RecordingSpan({ session: s }: { session: Session }) {
+  const span = s.recording_elapsed_ms;
+  const input = s.recording_elapsed_estimate_ms;
+  const raw =
+    s.recording_state === "RECORDING" &&
+    s.recording_validation_state === "PENDING" &&
+    input != null &&
+    input > (span ?? s.recorded_ms);
+  const shown = raw ? input : span;
+  if (shown === undefined || shown <= s.recorded_ms) return null;
+  const label = s.recording_state === "RECORDING" ? "已确认时间轴跨度" : "时间轴跨度";
+  return (
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+      <span className="text-muted">{raw ? "采集跨度" : label}</span>
+      <LiveHint
+        className="underline decoration-muted/60 decoration-dotted underline-offset-4 hover:text-accent"
+        description={
+          raw
+            ? "原始输入已采集的时间跨度，可能包含续录间隔，尚待核验。"
+            : `已确认的时间轴跨度包括续录间隔。已录时长 ${offset(s.recorded_ms, true)} 不含这些间隔，无法据此判断实际漏录时长。`
+        }
+      >
+        {raw ? "约" + offset(shown) : offset(shown, true)}
+      </LiveHint>
+    </span>
+  );
+}
+
 export function SessionInfo({
   session: s,
   name,
@@ -258,24 +280,20 @@ export function SessionInfo({
   name: string | undefined;
   detail?: boolean;
 }) {
-  const recording = s.recording_state;
-  const elapsed = s.recording_elapsed_ms ?? s.recorded_ms;
-  const estimate =
-    s.recording_elapsed_estimate_ms ??
-    (s.recording_elapsed_ms === undefined ? (s.recording_estimate_ms ?? null) : null);
+  // elapsed 是时间轴跨度，不能拿它补缺失的媒体估值。核验延期时单列原始采集跨度。
+  const pending = s.recording_validation_state === "PENDING";
   const duration =
-    recording === "RECORDING" ? (
+    s.recording_state === "RECORDING" && !pending ? (
       <RecordingClock
-        key={s.id}
-        estimate={estimate ?? null}
-        confirmed={elapsed}
+        key={`${s.id}/${s.reconnect_attempt ?? 0}`}
+        estimate={s.recording_estimate_ms ?? null}
+        confirmed={s.recorded_ms}
         detail={detail}
-        rawEstimate={
-          s.recording_validation_state === "PENDING" && estimate !== null && estimate > elapsed
-        }
       />
+    ) : pending && s.recorded_ms === 0 ? (
+      "待核验"
     ) : (
-      offset(elapsed)
+      <span title={offset(s.recorded_ms, true)}>{offset(s.recorded_ms)}</span>
     );
   const showDuration = showsRecordedDuration(s);
   const ai = sessionAINotices(s).map(({ text, warning }) => (
@@ -293,9 +311,10 @@ export function SessionInfo({
           <span className="inline-flex items-center gap-1 whitespace-nowrap">
             <Timer aria-hidden className="size-3.5 shrink-0 text-muted" />
             <span className="text-muted">已录时长</span>
-            <span>{duration}</span>
+            {duration}
           </span>
         )}
+        {showDuration && <RecordingSpan session={s} />}
         {ai}
       </div>
     );

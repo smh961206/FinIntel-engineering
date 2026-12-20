@@ -5,6 +5,7 @@ import asyncio
 import json
 import logging
 from collections import Counter
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from uuid import UUID
@@ -22,6 +23,7 @@ from finintel.secret_store.runtime import normalize_runtime_secrets
 from .archive_check import audit
 from .observation import observe
 from .playback import LivePlayback, PlaybackSpan, playback_index
+from .reconnect_evidence import ReconnectEvidence
 
 _REASONS = frozenset(
     [
@@ -207,12 +209,20 @@ async def inspect_session(db: Database, root: Path, sid: UUID) -> dict[str, obje
             return {**result, "result": "NO_PLAYABLE_VIDEO"}
         if live.state != "CLOSED":
             return {**result, "result": "INTERRUPTED"}
-        code = await audit(db, root, sid, platform="douyin" if platform == "douyin" else "bilibili")
+        boundaries: list[ReconnectEvidence] = []
+        code = await audit(
+            db,
+            root,
+            sid,
+            platform="douyin" if platform == "douyin" else "bilibili",
+            boundaries=boundaries,
+        )
         if code != 0 or result["indexed_coverage_pct"] is None:
             return {**result, "result": "INCONSISTENT"}
         # 补登或可用性变化时，拒绝把两个版本的证据拼到一份通过报告中。
         if await playback_index(db, sid) != index:
             return {**result, "result": "INDEX_CHANGED"}
+        result["reconnections"] = [asdict(boundary) for boundary in boundaries]
     except SQLAlchemyError:
         raise
     except Exception as exc:

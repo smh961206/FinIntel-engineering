@@ -1,0 +1,385 @@
+"""公共媒体出口首包前串行换址、错误分类和兼容性。"""
+
+import asyncio
+import socket
+import ssl
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+
+from finintel.auth.bili_media import connect_media_tls, read_failure_detail, relay
+from finintel.auth.platform_credentials import Platform
+
+URL = "https://edge.example/live/main.flv?sign=private_fixture"
+OK = b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n"
+
+
+def upstream(ip: str, response: bytes, *, close: bool = True) -> tuple[asyncio.StreamReader, Mock]:
+    reader = asyncio.StreamReader()
+    reader.feed_data(response)
+    if close:
+        reader.feed_eof()
+    writer = Mock(spec=asyncio.StreamWriter)
+    writer.get_extra_info.return_value = (ip, 443)
+    return reader, writer
+
+
+def written(client: Mock) -> bytes:
+    return b"".join(call.args[0] for call in client.write.call_args_list)
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("fault", ["reset", "eof", "timeout", "empty_200", "stuck_200"])
+def test_failed_first_response_rotates_before_committing_any_media(
+    platform: Platform, fault: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def check() -> None:
+        initial = OK if fault in ("empty_200", "stuck_200") else b""
+        first = upstream("8.8.8.8", initial, close=fault not in ("timeout", "stuck_200"))
+        if fault == "reset":
+            first[0].set_exception(ConnectionResetError("private_fixture"))
+        second = upstream("1.1.1.1", OK + b"FLV")
+        resolver = AsyncMock(return_value=("8.8.8.8", "1.1.1.1"))
+        client = Mock(spec=asyncio.StreamWriter)
+
+        sockets = [Mock(), Mock()]
+
+        async def connect(**kwargs: object) -> tuple[asyncio.StreamReader, Mock]:
+            assert kwargs["server_hostname"] == "edge.example"
+            if kwargs["sock"] is sockets[0]:
+                return first
+            first[1].close.assert_called_once()
+            client.write.assert_not_called()
+            assert kwargs["sock"] is sockets[1]
+            return second
+
+        with (
+            patch("finintel.auth.bili_media._tcp_connection", side_effect=sockets) as tcp,
+            patch("asyncio.open_connection", side_effect=connect) as opener,
+            patch("finintel.auth.bili_media.FIRST_ADDRESS_SECONDS", 0.03),
+        ):
+            async with asyncio.timeout(1):
+                await relay(
+                    URL,
+                    resolver,
+                    client,
+                    room="123",
+                    platform=platform,
+                    continuous=True,
+                    trusted_cdn=True,
+                    diagnostics=True,
+                )
+        assert opener.await_count == 2
+        assert [call.args[0] for call in tcp.await_args_list] == ["8.8.8.8", "1.1.1.1"]
+        resolver.assert_awaited_once_with("edge.example")
+        assert written(client) == b"200\nFLV"
+        second[1].close.assert_called_once()
+        assert "private_fixture" not in caplog.text
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [(403, b"403\n"), (429, b"429\n"), (404, b"404\n"), (502, b"503\nHTTP_502\n")],
+)
+def test_explicit_http_result_never_triggers_ip_rotation(status: int, expected: bytes) -> None:
+    async def check() -> None:
+        first = upstream(
+            "8.8.8.8", f"HTTP/1.1 {status} Reply\r\nContent-Length: 0\r\n\r\n".encode()
+        )
+        client = Mock(spec=asyncio.StreamWriter)
+        with (
+            patch("finintel.auth.bili_media._tcp_connection", return_value=Mock()),
+            patch("asyncio.open_connection", return_value=first) as connect,
+        ):
+            await relay(
+                URL,
+                AsyncMock(return_value=("8.8.8.8", "1.1.1.1")),
+                client,
+                room="123",
+                platform="douyin",
+                continuous=True,
+                trusted_cdn=True,
+                diagnostics=True,
+            )
+        assert written(client) == expected
+        connect.assert_awaited_once()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    ("fault", "detail"),
+    [
+        (ConnectionRefusedError(), "TCP_REFUSED"),
+        (ConnectionResetError(), "TCP_RESET"),
+        (TimeoutError(), "TCP_TIMEOUT"),
+        (OSError(), "TCP_FAILED"),
+        (ssl.SSLCertVerificationError(), "TLS_CERTIFICATE"),
+        (ssl.SSLError(), "TLS_FAILED"),
+        (ConnectionResetError(), "TLS_RESET"),
+        (TimeoutError(), "TLS_TIMEOUT"),
+        (OSError(), "TLS_FAILED"),
+        (b"", "HTTP_EOF"),
+        (OK, "FIRST_BYTE_EOF"),
+    ],
+)
+def test_startup_failure_is_classified_without_leaking_upstream_details(
+    fault: OSError | bytes, detail: str
+) -> None:
+    async def check() -> None:
+        client = Mock(spec=asyncio.StreamWriter)
+        attempt = upstream("8.8.8.8", fault) if isinstance(fault, bytes) else fault
+        with (
+            patch("socket.socket") as factory,
+            patch.object(asyncio.get_running_loop(), "sock_connect") as dial,
+            patch("asyncio.open_connection", side_effect=[attempt]) as tls,
+        ):
+            factory.return_value.getpeername.return_value = ("8.8.8.8", 443)
+            if detail.startswith("TCP_"):
+                dial.side_effect = fault
+            await relay(
+                URL,
+                AsyncMock(return_value=("8.8.8.8",)),
+                client,
+                room="123",
+                platform="douyin",
+                continuous=True,
+                trusted_cdn=True,
+                diagnostics=True,
+            )
+            if detail.startswith("TCP_"):
+                tls.assert_not_called()
+            if isinstance(fault, OSError):
+                factory.return_value.close.assert_called_once()
+        assert written(client) == b"503\n" + detail.encode() + b"\n"
+        reader = asyncio.StreamReader()
+        reader.feed_data(written(client)[4:])
+        assert await read_failure_detail(reader) == detail
+
+    asyncio.run(check())
+
+
+def test_dns_failure_and_legacy_diagnostic_fallback() -> None:
+    async def check() -> None:
+        client = Mock(spec=asyncio.StreamWriter)
+        with patch("finintel.auth.bili_media._tcp_connection") as connect:
+            await relay(
+                URL,
+                AsyncMock(side_effect=TimeoutError()),
+                client,
+                room="123",
+                continuous=True,
+                trusted_cdn=True,
+                diagnostics=True,
+            )
+        assert written(client) == b"503\nDNS_TIMEOUT\n"
+        connect.assert_not_called()
+        reader = asyncio.StreamReader()
+        async with asyncio.timeout(1):
+            assert await read_failure_detail(reader) == "NETWORK"
+        reader.feed_data(b"private_fixture\nHTTP_500")
+        reader.feed_eof()
+        assert await read_failure_detail(reader) == "NETWORK"
+        assert await read_failure_detail(reader) == "NETWORK"
+        assert await read_failure_detail(reader) == "NETWORK"
+
+    asyncio.run(check())
+
+
+def test_no_new_connection_after_first_media_byte() -> None:
+    async def check() -> None:
+        client = Mock(spec=asyncio.StreamWriter)
+        first = upstream("8.8.8.8", OK + b"F")
+        with (
+            patch("finintel.auth.bili_media._tcp_connection", return_value=Mock()),
+            patch("asyncio.open_connection", return_value=first) as connect,
+        ):
+            await relay(
+                URL,
+                AsyncMock(return_value=("8.8.8.8", "1.1.1.1")),
+                client,
+                room="123",
+                continuous=True,
+                trusted_cdn=True,
+                diagnostics=True,
+            )
+        connect.assert_awaited_once()
+        assert written(client) == b"200\nF"
+
+    asyncio.run(check())
+
+
+def test_complete_hls_body_does_not_wait_for_tls_shutdown() -> None:
+    from finintel.auth.hls_media import fetch_hls
+
+    async def check() -> None:
+        address = "https://edge.example/live/playlist.m3u8?sign=private_fixture"
+        reader, writer = upstream("8.8.8.8", OK + b"TS!")
+        with (
+            patch("finintel.auth.bili_media._tcp_connection", return_value=Mock()),
+            patch("asyncio.open_connection", return_value=(reader, writer)) as connect,
+        ):
+            status, final, body = await fetch_hls(
+                address, AsyncMock(return_value=("8.8.8.8",)), "123", "douyin"
+            )
+        assert (status, final, body) == (200, address, b"TS!")
+        assert connect.await_args is not None
+        assert connect.await_args.kwargs["ssl_shutdown_timeout"] == 2
+        writer.close.assert_called_once()
+        writer.wait_closed.assert_not_called()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize(
+    ("ip", "family"), [("8.8.8.8", socket.AF_INET), ("2606:4700:4700::1111", socket.AF_INET6)]
+)
+def test_tls_uses_connected_numeric_socket_and_verified_sni(ip: str, family: int) -> None:
+    async def check() -> None:
+        peer = upstream(ip, OK + b"FLV")
+        loop = asyncio.get_running_loop()
+        with (
+            patch("socket.socket") as factory,
+            patch.object(loop, "sock_connect") as dial,
+            patch("asyncio.open_connection", return_value=peer) as tls,
+        ):
+            sock = factory.return_value
+            sock.getpeername.return_value = (ip, 443)
+            assert await connect_media_tls("edge.example", AsyncMock(return_value=(ip,))) == peer
+        factory.assert_called_once_with(family, socket.SOCK_STREAM)
+        sock.setblocking.assert_called_once_with(False)
+        dial.assert_awaited_once_with(sock, (ip, 443))
+        assert tls.await_args is not None
+        assert not tls.await_args.args
+        assert tls.await_args.kwargs["sock"] is sock
+        assert tls.await_args.kwargs["server_hostname"] == "edge.example"
+        context = tls.await_args.kwargs["ssl"]
+        assert context.check_hostname
+        assert context.verify_mode == ssl.CERT_REQUIRED
+        sock.close.assert_not_called()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("before_handshake", [True, False])
+def test_peer_change_closes_socket_or_tls_stream(before_handshake: bool) -> None:
+    async def check() -> None:
+        peer = upstream("1.1.1.1", b"")
+        with (
+            patch("socket.socket") as factory,
+            patch.object(asyncio.get_running_loop(), "sock_connect"),
+            patch("asyncio.open_connection", return_value=peer) as tls,
+        ):
+            sock = factory.return_value
+            sock.getpeername.return_value = ("1.1.1.1" if before_handshake else "8.8.8.8", 443)
+            with pytest.raises(ValueError, match="地址变化"):
+                await connect_media_tls("edge.example", AsyncMock(return_value=("8.8.8.8",)))
+        if before_handshake:
+            sock.close.assert_called_once()
+            tls.assert_not_called()
+        else:
+            peer[1].close.assert_called_once()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("stage", ["TCP", "TLS"])
+def test_stalled_address_releases_socket_before_retry(
+    stage: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def check() -> None:
+        first, second = Mock(), Mock()
+        first.getpeername.return_value = ("8.8.8.8", 443)
+        second.getpeername.return_value = ("1.1.1.1", 443)
+        client = Mock(spec=asyncio.StreamWriter)
+
+        async def dial(sock: Mock, address: tuple[str, int]) -> None:
+            if sock is first and stage == "TCP":
+                await asyncio.Event().wait()
+            if sock is second:
+                first.close.assert_called_once()
+                assert address == ("1.1.1.1", 443)
+
+        async def handshake(*, sock: Mock, **kwargs: object) -> tuple[asyncio.StreamReader, Mock]:
+            if sock is first:
+                assert stage == "TLS"
+                await asyncio.Event().wait()
+            return upstream("1.1.1.1", OK + b"FLV")
+
+        with (
+            patch("socket.socket", side_effect=[first, second]),
+            patch.object(asyncio.get_running_loop(), "sock_connect", side_effect=dial),
+            patch("asyncio.open_connection", side_effect=handshake),
+            patch("finintel.auth.bili_media.FIRST_ADDRESS_SECONDS", 0.03),
+        ):
+            async with asyncio.timeout(1):
+                await relay(
+                    URL,
+                    AsyncMock(return_value=("8.8.8.8", "1.1.1.1")),
+                    client,
+                    room="123",
+                    trusted_cdn=True,
+                    continuous=True,
+                )
+        assert written(client) == b"200\nFLV"
+        assert f"reason={stage}_TIMEOUT" in caplog.text
+        assert "媒体首连取消" not in caplog.text
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("stage", ["DNS", "TCP", "TLS", "HTTP_HEADERS", "FIRST_BYTE"])
+def test_collector_cancellation_logs_only_the_pending_stage(
+    stage: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def check() -> None:
+        ready = asyncio.Event()
+
+        async def stall(*args: object, **kwargs: object) -> None:
+            ready.set()
+            await asyncio.Event().wait()
+
+        resolver = AsyncMock(return_value=("8.8.8.8",))
+        client = Mock(spec=asyncio.StreamWriter)
+        reader, writer = upstream("8.8.8.8", b"")
+        with (
+            patch("socket.socket") as factory,
+            patch.object(asyncio.get_running_loop(), "sock_connect") as dial,
+            patch("asyncio.open_connection", return_value=(reader, writer)) as tls,
+            patch.object(reader, "read") as read,
+        ):
+            sock = factory.return_value
+            sock.getpeername.return_value = ("8.8.8.8", 443)
+            if stage == "FIRST_BYTE":
+
+                async def wait_for_body(size: int) -> bytes:
+                    read.side_effect = stall
+                    return OK
+
+                read.side_effect = wait_for_body
+            else:
+                {"DNS": resolver, "TCP": dial, "TLS": tls, "HTTP_HEADERS": read}[
+                    stage
+                ].side_effect = stall
+            task = asyncio.create_task(
+                relay(URL, resolver, client, room="123", continuous=True, trusted_cdn=True)
+            )
+            await asyncio.wait_for(ready.wait(), 1)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            if stage == "DNS":
+                factory.assert_not_called()
+            elif stage in ("TCP", "TLS"):
+                sock.close.assert_called_once()
+            else:
+                writer.close.assert_called_once()
+        client.write.assert_not_called()
+        assert f"stage={stage}" in caplog.text
+        assert not any(
+            value in caplog.text for value in ("edge.example", "8.8.8.8", "private_fixture")
+        )
+
+    asyncio.run(check())

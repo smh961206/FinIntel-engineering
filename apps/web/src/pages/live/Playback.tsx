@@ -21,6 +21,7 @@ import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
 import { PlaybackRail } from "./PlaybackRail";
 import {
   gapDuration,
+  gapDurationLabel,
   gapLabel,
   LIVE_SYNC_SECONDS,
   MAX_JOIN_MS,
@@ -889,8 +890,7 @@ export function Playback({
             )}
             {gap && gap.end_ms !== null && (
               <p className="leading-4 text-zinc-400">
-                {gap.gap_precision === "WALL_CLOCK_ESTIMATE" ? "按本机时钟估算，缺失约" : "缺失"}{" "}
-                {gapDuration(gap)}
+                {gapDurationLabel(gap, true)}
                 {!resume && " · 恢复点暂无可播放录像"}
               </p>
             )}

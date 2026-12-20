@@ -17,7 +17,7 @@ from test_bili_start import _flv
 from finintel.auth.bili_media import serve_media
 from finintel.auth.platform_credentials import ActiveCredential, Platform, PlatformCredentialStore
 from finintel.auth.platform_sessions import IdentityAdapter, PlatformSessions, Verdict
-from finintel.auth.poll_errors import EnterUnavailable
+from finintel.auth.poll_errors import EnterUnavailable, PollTemporary
 from finintel.collection.live_sessions import notify_session, observe_session
 from finintel.collection.rooms import Observation
 from finintel.db.models import (
@@ -205,6 +205,15 @@ def test_hls_network_interruption_refreshes_same_recording(
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_hls_empty_start_preserves_automatic_retry(tmp_path: Path, platform: Platform) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "hls_no_media"))
+
+
+def test_douyin_repeated_hls_stalls_then_ninth_flv(tmp_path: Path) -> None:
+    asyncio.run(verify(tmp_path.resolve(), "douyin", False, False, "hls_repeated"))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 def test_hls_stall_rechecks_flv_before_hls_even_with_legacy_preference(
     tmp_path: Path, platform: Platform
 ) -> None:
@@ -303,7 +312,15 @@ async def verify(
                         "0",
                         "-hls_segment_type",
                         "mpegts"
-                        if fault in ("hls_switch", "hls_refresh", "hls_retry_flv", "hls_fresh_flv")
+                        if fault
+                        in (
+                            "hls_switch",
+                            "hls_refresh",
+                            "hls_retry_flv",
+                            "hls_fresh_flv",
+                            "hls_no_media",
+                            "hls_repeated",
+                        )
                         else fault.removeprefix("hls_"),
                         str(media / "index.m3u8"),
                     ],
@@ -313,6 +330,7 @@ async def verify(
                 )
 
                 failures = 0
+                media_sequence = 0
                 failed_part = sorted(media.glob("*.ts"))[1] if fault == "hls_refresh" else None
 
                 async def serve_hls(url, resolve, room, source_platform):
@@ -320,6 +338,19 @@ async def verify(
                     assert source_platform == platform
                     assert room == "123"
                     resource = media / Path(urlsplit(url).path).name
+                    if fault == "hls_no_media" and resource.suffix == ".ts":
+                        return 503, url, b""
+                    if fault == "hls_repeated" and resource.suffix == ".m3u8":
+                        if url.endswith("fixture=0"):
+                            return 503, url, b""
+                        return (
+                            200,
+                            url,
+                            resource.read_bytes().replace(
+                                b"#EXT-X-MEDIA-SEQUENCE:0",
+                                f"#EXT-X-MEDIA-SEQUENCE:{media_sequence}".encode(),
+                            ),
+                        )
                     if resource == failed_part and failures < 3:
                         failures += 1
                         return 503, url, b""
@@ -341,7 +372,11 @@ async def verify(
                     assert url.endswith(f"fixture={relay.await_count}")
                 if fault == "hls_switch" and relay.await_count == 1:
                     writer.write(b"200\n" + source[: len(source) * 2 // 3])
-                elif (fault == "hls_retry_flv" and flv_recovered) or (
+                elif fault == "hls_repeated":
+                    writer.write(
+                        b"200\n" + source if relay.await_count == 9 else b"503\nHTTP_RESET\n"
+                    )
+                elif (fault in ("hls_retry_flv", "hls_no_media") and flv_recovered) or (
                     fault in ("hls_fresh_flv", "fresh_flv_only", "fresh_flv_overlap")
                     and url.endswith("fixture=2")
                 ):
@@ -409,7 +444,7 @@ async def verify(
                 elif fault in ("midstream_cut", "media_stall"):
                     writer.write(b"200\n" + source)
                 elif fault == "precheck_retry" and relay.await_count == 1:
-                    writer.write(b"503\n")
+                    writer.write(b"503\nHTTP_RESET\n")
                 elif fault == "precheck_retry":
                     writer.write(b"200\n" + source)
                 elif fault == "partial_header" and relay.await_count == 1:
@@ -800,6 +835,10 @@ async def verify(
                             ).all()
                             assert len(history) == 1
                             assert history[0].state == "STOPPED"
+                            info = history[0].process_info
+                            assert info["last_candidate_failure"].endswith(":FLV:HTTP_RESET")
+                            assert info["last_candidate_elapsed_ms"] >= 0
+                            assert "fixture=" not in str(info)
                             assert history[0].process_info["precheck_retry_count"] == 1
                             assert history[0].process_info["precheck_recovered"] is True
                             assert history[0].process_info["media_attempts"] == 2
@@ -859,11 +898,136 @@ async def verify(
                         index = await playback_index(database, session_id)
                         assert sum(item.kind == "VIDEO" for item in index.items) >= 2
                         return
+                    if fault == "hls_no_media":
+                        await recorder(account, lease, session_id)
+                        async with database.session_factory.begin() as db:
+                            failed = await db.scalar(
+                                select(RecordingRun).where(RecordingRun.session_id == session_id)
+                            )
+                            assert failed
+                            assert failed.state == "FAILED"
+                            assert failed.process_info["stop_reason"] == "PRECHECK"
+                            assert failed.process_info["media_failure"] == "NETWORK"
+                            assert failed.process_info["last_candidate_failure"].endswith(
+                                ":FIRST_SEGMENT_FAILED"
+                            )
+                            assert not any(
+                                k in failed.process_info
+                                for k in ("pid", "input_capture", "media_started")
+                            )
+                            current = await db.get(MonitorCursor, cursor.id)
+                            assert current
+                            current.last_success_at = datetime.now(UTC)
+                            current.cursor_data = {
+                                **current.cursor_data,
+                                "checked": current.last_success_at.isoformat(),
+                            }
+                        flv_recovered = True
+                        await recorder(account, lease, session_id)
+                        async with database.session() as db:
+                            resumed = await db.scalar(
+                                select(RecordingRun).where(
+                                    RecordingRun.session_id == session_id, RecordingRun.run_no == 2
+                                )
+                            )
+                            assert resumed
+                            assert resumed.state == "STOPPED"
+                            assert resumed.process_info["input_protocol"] == "FLV"
+                            assert resumed.process_info["input_capture"]["size"] > 0
+                        return
+                    if fault == "hls_repeated":
+                        # 上场顺序，前三轮各 2、1、4 条 FLV 失败，第四轮第二条恢复。
+                        async def interrupted(self, guard, *, prior=None, original=HlsInput.chunks):
+                            async for piece in original(self, guard, prior=prior):
+                                yield piece
+                            # 备用房间信息临时超时，不能覆盖真实媒体超时或使同场永久停录。
+                            assert self.warn
+                            called = asyncio.Event()
+
+                            def timeout(*_args):
+                                called.set()
+                                raise PollTemporary("NAV_TIMEOUT")
+
+                            read.side_effect = timeout
+                            try:
+                                self.warn()
+                                await asyncio.wait_for(called.wait(), timeout=3)
+                                await asyncio.sleep(0.1)
+                                assert self.recovered
+                                await self.recovered()
+                            finally:
+                                read.side_effect = None
+                            raise MediaStalled("HLS_MEDIA_STALLED")
+
+                        with patch.object(HlsInput, "chunks", interrupted):
+                            for index, count in enumerate((2, 1, 4, 2), 1):
+                                qualities = ("ORIGIN", "HD1", "SD1", "SD2")
+                                room["stream_url"]["flv_pull_url"] = {
+                                    quality: f"https://pull-flv-f26.douyinliving.com/live/test.flv?fixture={k}"
+                                    for k, quality in enumerate(qualities[:count])
+                                }
+                                hls_map = room["stream_url"]["hls_pull_url_map"]
+                                if index == 1:
+                                    hls_map["ORIGIN"] = hls_map["SD1"].replace(
+                                        "fixture=1", "fixture=0"
+                                    )
+                                else:
+                                    hls_map.pop("ORIGIN", None)
+                                await recorder(account, lease, session_id)
+                                async with database.session_factory.begin() as db:
+                                    run = await db.scalar(
+                                        select(RecordingRun).where(
+                                            RecordingRun.session_id == session_id,
+                                            RecordingRun.run_no == index,
+                                        )
+                                    )
+                                    assert run
+                                    assert run.state == "STOPPED"
+                                    info = run.process_info
+                                    assert info["input_capture"]["size"] > 0
+                                    assert info["flv_attempts"] == count
+                                    if index < 4:
+                                        assert info["input_protocol"] == "HLS"
+                                        assert info["stop_reason"] == "TIMEOUT"
+                                        assert info["hls_attempts"] == (2 if index == 1 else 1)
+                                        assert (
+                                            info["douyin_alternate_enter_failure"] == "NAV_TIMEOUT"
+                                        )
+                                        assert "douyin_enter_failure" not in info
+                                        assert (
+                                            info["hls_boundary"]["first_sequence"] == media_sequence
+                                        )
+                                        media_sequence = info["hls_boundary"]["next_sequence"]
+                                    else:
+                                        assert info["input_protocol"] == "FLV"
+                                        assert info["hls_attempts"] == 0
+                                    current = await db.get(MonitorCursor, cursor.id)
+                                    assert current
+                                    current.last_success_at = datetime.now(UTC)
+                                    current.cursor_data = {
+                                        **current.cursor_data,
+                                        "checked": current.last_success_at.isoformat(),
+                                    }
+                        assert relay.await_count == 9
+                        return
                     if fault == "hls_retry_flv":
 
                         async def stalled(self, guard, *, prior=None, original=HlsInput.chunks):
                             async for piece in original(self, guard, prior=prior):
                                 yield piece
+                            assert self.warn
+                            connections = relay.await_count
+                            requested = asyncio.Event()
+
+                            def refreshed(*_args):
+                                requested.set()
+                                return read.return_value
+
+                            read.side_effect = refreshed
+                            self.warn()
+                            await asyncio.wait_for(requested.wait(), timeout=3)
+                            await asyncio.sleep(0.1)
+                            assert relay.await_count == connections
                             raise MediaStalled("HLS_MEDIA_STALLED")
 
                         with patch.object(HlsInput, "chunks", stalled):
@@ -877,6 +1041,8 @@ async def verify(
                             assert previous.process_info["input_protocol"] == "HLS"
                             assert previous.process_info["stop_reason"] == "TIMEOUT"
                             assert previous.process_info["next_input_protocol"] == "FLV"
+                            assert previous.process_info["flv_standby_ready"] is True
+                            assert "fixture=" not in str(previous.process_info)
                             # 模拟历史已持久化的 HLS 自身错误偏好，升级后也不能继续锁定 HLS。
                             previous.process_info = {
                                 **previous.process_info,
@@ -890,8 +1056,9 @@ async def verify(
                                 "checked": current.last_success_at.isoformat(),
                             }
                         flv_recovered = True
-                        hls_calls = hls_fetch.await_count
+                        hls_calls, prepared_reads = hls_fetch.await_count, read.await_count
                         await recorder(account, lease, session_id)
+                        assert read.await_count == prepared_reads
                         async with database.session() as db:
                             history = list(
                                 await db.scalars(

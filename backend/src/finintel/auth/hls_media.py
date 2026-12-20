@@ -2,7 +2,6 @@
 
 import asyncio
 import re
-from contextlib import suppress
 from urllib.parse import urljoin, urlsplit
 
 import h11
@@ -77,7 +76,9 @@ async def _fetch_once(
         writer.write(conn.send(h11.EndOfMessage()) or b"")
         await writer.drain()
         body = bytearray()
-        async with asyncio.timeout(25):
+        # Collector 的完整分片预算最多 30 秒，IPC 总限时 35 秒。
+        # 避免出口先于 Collector 放弃仍在交付的分片。
+        async with asyncio.timeout(32):
             while True:
                 event = conn.next_event()
                 if event is h11.NEED_DATA:
@@ -104,10 +105,9 @@ async def _fetch_once(
                 else:
                     raise ConnectionError("HLS 响应截断")
     finally:
+        # 完整响应已由 h11 确认边界。TLS 关闭由连接层独立限时，不能在返回
+        # 正文之前等待对端 close_notify 并耗尽 Collector 的分片接收期限。
         writer.close()
-        with suppress(OSError, TimeoutError):
-            async with asyncio.timeout(2):
-                await writer.wait_closed()
 
 
 async def fetch_hls(

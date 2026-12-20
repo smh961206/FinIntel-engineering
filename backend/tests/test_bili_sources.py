@@ -225,7 +225,10 @@ def test_egress_status(status: int, result: bytes, caplog: pytest.LogCaptureFixt
         peer = Mock(spec=asyncio.StreamWriter)
         peer.get_extra_info.return_value = ("8.8.8.8", 443)
         client = Mock(spec=asyncio.StreamWriter)
-        with patch("asyncio.open_connection", return_value=(reader, peer)):
+        with (
+            patch("finintel.auth.bili_media._tcp_connection", return_value=Mock()),
+            patch("asyncio.open_connection", return_value=(reader, peer)),
+        ):
             await relay(
                 "https://edge.example/live.flv?sign=private_fixture",
                 AsyncMock(return_value=("8.8.8.8",)),

@@ -30,6 +30,7 @@ from finintel.recording.lease import TS_VIDEO, Video
 from finintel.recording.media_discontinuity import scan_media_gaps
 from finintel.recording.playback import LivePlayback, _derive, _videos, playback_index
 from finintel.recording.reconcile import verify_prefix
+from finintel.recording.reconnect_evidence import ReconnectEvidence, reconnect_evidence
 from finintel.recording.retry import (
     automatic_retry,
     retryable_enter,
@@ -381,6 +382,7 @@ async def audit(
     *,
     require_disconnect: bool = False,
     platform: Platform | None = None,
+    boundaries: list[ReconnectEvidence] | None = None,
 ) -> int:
     async with db.session_factory.begin() as tx:
         await tx.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
@@ -569,10 +571,19 @@ async def audit(
         raise ValueError("封存片段与回放时间轴不一致")
     for run in sealed:
         await asyncio.to_thread(check_run, root, run, groups[run.id])
+    observations = await asyncio.to_thread(reconnect_evidence, root, sealed)
+    if boundaries is not None:
+        boundaries.extend(observations)
     print("封存验收通过", len(sealed), "次", sum(map(len, groups.values())), "片", duration, "ms")
     if expected_media_gaps:
         print("已登记原始媒体缺口（毫秒）", expected_media_gaps)
     print("已登记断流续录区间（毫秒）", recovered)
+    if observations:
+        print(
+            "续录运行号、回放估算间隔(ms)、媒体接收间隔(ms)、跳过的 HLS 序号数、源双轨 PTS 空档(ms)"
+        )
+        for boundary in observations:
+            print(*(v if v is not None else "未知" for v in asdict(boundary).values()))
     if require_disconnect and not recovered:
         print("缺少同场断流续录样本")
         return 3

@@ -162,10 +162,10 @@ def _sdk_urls(
     pulls = stream.get("pull_datas")
     core = stream.get("live_core_sdk_data")
     sources: list[object] = []
-    if isinstance(core, dict) and not _blocked(core):
-        sources.append(core.get("pull_data"))
     if isinstance(pulls, dict) and len(pulls) <= 16:
         sources.extend(pulls.values())
+    if isinstance(core, dict) and not _blocked(core):
+        sources.append(core.get("pull_data"))
     for source in sources:
         if not isinstance(source, dict) or _blocked(source):
             continue
@@ -190,16 +190,19 @@ def _urls(
     sdk = list(_sdk_urls(stream, hls=hls))
     urls = stream.get("hls_pull_url_map" if hls else "flv_pull_url")
     if prefer_origin:
-        # DouyinLiveRecorder 首先从官方直链映射选择原画。SDK 原画也可能
-        # 使用另一条 CDN 或签名，保留为独立备用候选。
+        # 对齐官方响应的合并顺序：直链 ORIGIN、pull_datas 原画、核心原画。
+        # 同一 URL 的编码限制仍由 douyin_flvs 合并，不改写签名参数。
         if isinstance(urls, dict):
             yield urls.get("ORIGIN"), False
         for quality, url, hevc in sdk:
             if quality == "origin":
                 yield url, hevc
     if isinstance(urls, dict):
-        for quality in ("SD1", "SD2", "HD1", "FULL_HD1", "ORIGIN"):
-            yield urls.get(quality), False
+        qualities = ("SD1", "SD2", "HD1", "FULL_HD1", "ORIGIN")
+        # 自动录制按官方直链映射的相邻档位降级，试录仍按既有固定顺序。
+        for quality in urls if prefer_origin else qualities:
+            if quality in qualities:
+                yield urls.get(quality), False
     for _, url, hevc in sdk:
         yield url, hevc
 

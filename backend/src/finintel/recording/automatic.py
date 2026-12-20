@@ -1,5 +1,6 @@
 """每次新 LIVE 从数据库重建同场重连状态。跨进程排重由 PgLeaseStore 在事务内完成。"""
 
+import asyncio
 import logging
 import os
 import subprocess
@@ -21,6 +22,7 @@ from .lease import LeaseConflict
 from .reconcile import recover_real_prefix
 from .retry import automatic_retry, capture_identity
 from .rolling import StoragePressure
+from .route_feedback import HANDOFF_TTL, FlvHandoff, recent_failures
 
 
 class AutoRecorder:
@@ -53,7 +55,13 @@ class AutoRecorder:
         self.recover_interrupted_run = recover_interrupted_run
         self.retry_precheck_run = retry_precheck_run
         self.reflow_hints: dict[UUID, tuple[datetime, str, dict[str, object]]] = {}
+        self.standby: dict[UUID, FlvHandoff] = {}
         self.recheck: Callable[[PlatformAccount, UUID, datetime], Awaitable[None]] | None = None
+
+    def _expire_standby(self, session_id: UUID, run_id: UUID) -> None:
+        current = self.standby.get(session_id)
+        if current and current.run_id == run_id:
+            self.standby.pop(session_id)
 
     def prime_reflow(
         self, session_id: UUID, payload: dict[str, object], kind: str = "reflow"
@@ -203,6 +211,21 @@ class AutoRecorder:
                 if not resume:
                     return
                 recovery = resume.anchor
+        # 中间的预检失败没有媒体。下一次 HLS 续录仍从上一次真实写入的位置继续。
+        anchor = last
+        if last and resume and resume.anchor and resume.anchor != last.id:
+            async with self.db.session() as db:
+                anchor = await db.get(RecordingRun, resume.anchor)
+            if (
+                not anchor
+                or anchor.session_id != session_id
+                or anchor.process_info.get("auto_identity") != identity
+            ):
+                return
+        standby = self.standby.pop(session_id, None)
+        now = datetime.now(UTC)
+        if not resume or not standby or not standby.current(resume.prior_id, identity, now):
+            standby = None
         active = BiliTrial(
             session_id,
             self.db,
@@ -213,6 +236,8 @@ class AutoRecorder:
             backup=self.backup,
             douyin_reflow=self.reflow,
             media_hint=self._reflow_hint(session_id),
+            standby=standby,
+            failed_routes=recent_failures(last.process_info, now) if last and resume else None,
             preferred_source=prior_source
             if prior_source in ("PLAY_URL", "PLAY_INFO", "DOUYIN")
             else None,
@@ -230,12 +255,17 @@ class AutoRecorder:
             resume=resume,
             defer_archive=self.defer_archive,
             hls_previous=(
-                last.process_info["hls_boundary"]
-                if last
+                anchor.process_info["hls_boundary"]
+                if anchor
                 and resume
-                and last.process_info.get("input_capture")
-                and isinstance(last.process_info.get("hls_boundary"), dict)
+                and anchor.process_info.get("input_capture")
+                and isinstance(anchor.process_info.get("hls_boundary"), dict)
                 else None
             ),
         )
         await active(row, lease, session_id)
+        if active.handoff:
+            self.standby[session_id] = active.handoff
+            asyncio.get_running_loop().call_later(
+                HANDOFF_TTL.total_seconds(), self._expire_standby, session_id, active.handoff.run_id
+            )

@@ -106,9 +106,15 @@ export function gapDuration(span: Span) {
 
 export function gapDescription(span: Span, origin = 0) {
   const end = span.end_ms === null ? "尚未恢复" : offset(span.end_ms - origin, true);
-  const length =
-    span.end_ms === null
-      ? ""
-      : " · " + (span.gap_precision === "WALL_CLOCK_ESTIMATE" ? "约 " : "") + gapDuration(span);
+  const length = span.end_ms === null ? "" : " · " + gapDurationLabel(span);
   return gapLabel(span) + " · " + offset(span.start_ms - origin, true) + " – " + end + length;
+}
+
+export function gapDurationLabel(span: Span, detail = false) {
+  const duration = gapDuration(span);
+  if (span.gap_precision !== "WALL_CLOCK_ESTIMATE") return detail ? "缺失 " + duration : duration;
+  if (span.gap_cause === "DISCONNECT") {
+    return "续录间隔约 " + duration + (detail ? "，实际漏录时长未知" : "");
+  }
+  return (detail ? "按本机时钟估算，缺失约 " : "约 ") + duration;
 }

@@ -1325,6 +1325,17 @@ def test_hls_to_flv_first_handoff_has_no_fixed_wait() -> None:
     assert hot_retry_delay(run, now) == 0
     run.process_info = {**info, "reconnect_attempt": 1}
     assert hot_retry_delay(run, now) == 2
+    for attempt in (1, 2):
+        run.process_info = {
+            **info,
+            "reconnect_attempt": attempt,
+            "input_first_media_at": now.isoformat(),
+            "hls_failure": "MediaStalled",
+            "hls_idle_ms": 12000,
+        }
+        assert hot_retry_delay(run, now) == 0
+        run.process_info["hls_idle_ms"] = 50
+        assert hot_retry_delay(run, now) == 2**attempt
     run.process_info = {**info, "manual_stop": True}
     assert hot_retry_delay(run, now) is None
     run.process_info = {**info, "stop_reason": "OFFLINE"}

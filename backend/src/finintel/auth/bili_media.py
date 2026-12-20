@@ -30,6 +30,53 @@ LIMIT = 32 * 1024**2
 # 仅用于识别旧版本已经耗尽三次手工复核预算的历史运行；不再限制常态续录。
 MAX_RECONNECTS = 3
 MAX_REDIRECTS = 3
+FIRST_ADDRESS_SECONDS = 2.0
+_FAILURE_DETAILS = frozenset(
+    {
+        "DNS_TIMEOUT",
+        "DNS_FAILED",
+        "TCP_REFUSED",
+        "TCP_RESET",
+        "TCP_TIMEOUT",
+        "TCP_FAILED",
+        # 兼容升级过程中旧出口的合并错误码。
+        "CONNECT_RESET",
+        "CONNECT_TIMEOUT",
+        "CONNECT_FAILED",
+        "TLS_CERTIFICATE",
+        "TLS_RESET",
+        "TLS_TIMEOUT",
+        "TLS_FAILED",
+        "HTTP_EOF",
+        "HTTP_TIMEOUT",
+        "HTTP_RESET",
+        "HTTP_PROTOCOL",
+        "HTTP_FAILED",
+        "HTTP_408",
+        "HTTP_500",
+        "HTTP_502",
+        "HTTP_503",
+        "HTTP_504",
+        "FIRST_BYTE_EOF",
+        "FIRST_BYTE_TIMEOUT",
+        "FIRST_BYTE_RESET",
+    }
+)
+
+
+class _StartupFailure(ConnectionError):
+    """只传递固定错误分类，禁止携带请求地址和上游错误正文。"""
+
+
+async def read_failure_detail(reader: asyncio.StreamReader) -> str:
+    """新出口在 503 后附加一行脱敏诊断；兼容旧出口仅发送状态后关闭。"""
+    try:
+        async with asyncio.timeout(0.1):
+            line = await reader.readline()
+        detail = line.removesuffix(b"\n").decode("ascii")
+    except (OSError, ValueError):
+        return "NETWORK"
+    return detail if line.endswith(b"\n") and detail in _FAILURE_DETAILS else "NETWORK"
 
 
 def direct_capture(scope: UUID, env: Mapping[str, str]) -> bool:
@@ -152,6 +199,7 @@ async def relay(
     platform: Platform = "bilibili",
     continuous: bool = False,
     trusted_cdn: bool = False,
+    diagnostics: bool = False,
 ) -> None:
     if not decimal_id(room) or len(room) > 32:
         raise ValueError("标准房间号无效")
@@ -159,7 +207,17 @@ async def relay(
     limit = 5 if trusted_cdn and platform == "bilibili" else MAX_REDIRECTS
     for hop in range(limit + 1):
         seen.add(url)
-        target = await _request(url, resolve, client, room, continuous, platform, trusted_cdn)
+        try:
+            target = await _request(url, resolve, client, room, continuous, platform, trusted_cdn)
+        except _StartupFailure as exc:
+            reason = str(exc) if str(exc) in _FAILURE_DETAILS else "NETWORK"
+            logging.getLogger(__name__).warning(
+                "媒体首连失败 platform=%s reason=%s", platform, reason
+            )
+            detail = f"{reason}\n".encode("ascii") if diagnostics else b""
+            client.write(MEDIA_TEMPORARY + detail)
+            await client.drain()
+            return
         if target is None:
             return
         if target in seen or hop == limit:
@@ -278,7 +336,7 @@ def media_headers(host: str, room: str, platform: Platform) -> list[tuple[str, s
         headers.append(
             (
                 "User-Agent",
-                "Mozilla/5.0 (Linux; Android 11; Samsung SM-G973U) "
+                "Mozilla/5.0 (Linux; Android 11; SAMSUNG SM-G973U) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/14.2 "
                 "Chrome/87.0.4280.141 Mobile Safari/537.36",
             )
@@ -295,35 +353,103 @@ def media_headers(host: str, room: str, platform: Platform) -> list[tuple[str, s
     return headers
 
 
+async def _media_addresses(host: str, resolve: Resolver) -> tuple[str, ...]:
+    try:
+        async with asyncio.timeout(6):
+            addresses = await resolve(host)
+    except asyncio.CancelledError:
+        logging.getLogger(__name__).warning("媒体首连取消 stage=DNS")
+        raise
+    except TimeoutError:
+        raise _StartupFailure("DNS_TIMEOUT") from None
+    except OSError:
+        raise _StartupFailure("DNS_FAILED") from None
+    if not addresses:
+        raise _StartupFailure("DNS_FAILED")
+    if not all(public(ip) for ip in addresses):
+        raise ValueError("非公网出口")
+    return tuple(dict.fromkeys(str(ip_address(ip)) for ip in addresses))
+
+
+def _verified_peer(peer: object, ip: str) -> bool:
+    if not isinstance(peer, tuple) or len(peer) < 2 or peer[1] != 443:
+        return False
+    try:
+        return ip_address(peer[0]) == ip_address(ip)
+    except ValueError:
+        return False
+
+
+async def _tcp_connection(ip: str) -> socket.socket:
+    # 仅将已核验的数字地址传给事件循环。TLS 在该 socket 上从首字节开始。
+    address = ip_address(ip)
+    family = socket.AF_INET if address.version == 4 else socket.AF_INET6
+    sock = socket.socket(family, socket.SOCK_STREAM)
+    try:
+        sock.setblocking(False)
+        await asyncio.get_running_loop().sock_connect(sock, (str(address), 443))
+        if not _verified_peer(sock.getpeername(), ip):
+            raise ValueError("地址变化")
+        return sock
+    except BaseException:
+        sock.close()
+        raise
+
+
+async def _connect_address(
+    host: str, ip: str, context: ssl.SSLContext, deadline: float
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    stage = "TCP"
+    try:
+        async with asyncio.timeout_at(deadline):
+            sock = await _tcp_connection(ip)
+            stage = "TLS"
+            try:
+                reader, writer = await asyncio.open_connection(
+                    sock=sock,
+                    ssl=context,
+                    server_hostname=host,
+                    ssl_shutdown_timeout=2,
+                )
+            except BaseException:
+                sock.close()
+                raise
+    except asyncio.CancelledError:
+        logging.getLogger(__name__).warning("媒体首连取消 stage=%s", stage)
+        raise
+    except ssl.SSLCertVerificationError:
+        raise _StartupFailure("TLS_CERTIFICATE") from None
+    except ssl.SSLError:
+        raise _StartupFailure("TLS_FAILED") from None
+    except TimeoutError:
+        raise _StartupFailure(f"{stage}_TIMEOUT") from None
+    except ConnectionRefusedError:
+        raise _StartupFailure("TCP_REFUSED" if stage == "TCP" else "TLS_FAILED") from None
+    except ConnectionResetError:
+        raise _StartupFailure(f"{stage}_RESET") from None
+    except OSError:
+        raise _StartupFailure(f"{stage}_FAILED") from None
+    if not _verified_peer(writer.get_extra_info("peername"), ip):
+        writer.close()
+        raise ValueError("地址变化")
+    return reader, writer
+
+
 async def connect_media_tls(
     host: str, resolve: Resolver
 ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-    # 与播放器直接连接域名的行为一致，首个 CDN 地址失败后尝试同次已核验的
-    # 其他公网地址。DNS、实际对端、证书、SNI 和总连接时限仍逐次受控。
-    async with asyncio.timeout(6):
-        addresses = await resolve(host)
-        if not addresses or not all(public(ip) for ip in addresses):
-            raise ValueError("非公网出口")
-        context = ssl.create_default_context()
-        for address in addresses:
-            ip = str(ip_address(address))
-            try:
-                async with asyncio.timeout(3 if len(addresses) > 1 else 6):
-                    reader, writer = await asyncio.open_connection(
-                        ip,
-                        443,
-                        flags=socket.AI_NUMERICHOST,
-                        ssl=context,
-                        server_hostname=host,
-                    )
-            except (OSError, TimeoutError):
-                continue
-            peer = writer.get_extra_info("peername")
-            if not peer or peer[1] != 443 or ip_address(peer[0]) != ip_address(ip):
-                writer.close()
-                raise ValueError("地址变化")
-            return reader, writer
-        raise ConnectionError("公网媒体连接失败")
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + 6
+    addresses = await _media_addresses(host, resolve)
+    context = ssl.create_default_context()
+    for index, ip in enumerate(addresses):
+        attempt = min(deadline, clock() + 3) if len(addresses) > 1 else deadline
+        try:
+            return await _connect_address(host, ip, context, attempt)
+        except _StartupFailure:
+            if index + 1 == len(addresses) or clock() >= deadline:
+                raise
+    raise _StartupFailure("DNS_FAILED")
 
 
 async def _request(
@@ -336,15 +462,79 @@ async def _request(
     trusted_cdn: bool,
 ) -> str | None:
     host = media_host(url, platform, trusted_cdn=trusted_cdn)
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + 6
     try:
-        reader, writer = await connect_media_tls(host, resolve)
+        addresses = await _media_addresses(host, resolve)
+        context = ssl.create_default_context()
+        for index, ip in enumerate(addresses):
+            # 同一域名的 TLS 成功不保证该节点能送出媒体。为下一个已核验地址
+            # 预留快连时间；收到授权拒绝、限频、重定向或任何媒体后不再换址。
+            alternate = index + 1 < len(addresses)
+            retry_at = clock() + FIRST_ADDRESS_SECONDS if alternate and trusted_cdn else None
+            attempt = min(deadline, retry_at or clock() + 3) if alternate else deadline
+            try:
+                reader, writer = await _connect_address(host, ip, context, attempt)
+            except _StartupFailure as exc:
+                if not alternate or clock() >= deadline:
+                    raise
+                logging.getLogger(__name__).warning(
+                    "媒体首连换址 platform=%s reason=%s", platform, exc
+                )
+                continue
+            try:
+                return await _stream_response(
+                    url,
+                    host,
+                    room,
+                    platform,
+                    trusted_cdn,
+                    continuous,
+                    reader,
+                    writer,
+                    client,
+                    retry_at,
+                )
+            except _StartupFailure as exc:
+                if (
+                    not retry_at
+                    or clock() >= deadline
+                    or str(exc)
+                    not in {
+                        "HTTP_TIMEOUT",
+                        "HTTP_RESET",
+                        "HTTP_EOF",
+                        "HTTP_FAILED",
+                        "FIRST_BYTE_TIMEOUT",
+                        "FIRST_BYTE_RESET",
+                        "FIRST_BYTE_EOF",
+                    }
+                ):
+                    raise
+                logging.getLogger(__name__).warning(
+                    "媒体首包前换址 platform=%s reason=%s", platform, exc
+                )
+            finally:
+                writer.close()
     except ValueError as exc:
         raise OSError(str(exc)) from None
-    except (TimeoutError, OSError):
-        client.write(MEDIA_TEMPORARY)
-        await client.drain()
-        return None
-    streaming = False
+    raise _StartupFailure("DNS_FAILED")
+
+
+async def _stream_response(
+    url: str,
+    host: str,
+    room: str,
+    platform: Platform,
+    trusted_cdn: bool,
+    continuous: bool,
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    client: asyncio.StreamWriter,
+    retry_at: float | None,
+) -> str | None:
+    received_headers = False
+    committed = False
     try:
         conn = h11.Connection(h11.CLIENT)
         parts = urlsplit(url)
@@ -359,18 +549,27 @@ async def _request(
             or b""
         )
         writer.write(conn.send(h11.EndOfMessage()) or b"")
-        await writer.drain()
+        async with asyncio.timeout_at(retry_at):
+            await writer.drain()
         size = 0
         while True:
             event = conn.next_event()
             if event is h11.NEED_DATA:
-                async with asyncio.timeout(15):
+                deadline = asyncio.get_running_loop().time() + 15
+                if not committed and retry_at is not None:
+                    deadline = min(deadline, retry_at)
+                async with asyncio.timeout_at(deadline):
                     chunk = await reader.read(65536 if continuous else min(65536, LIMIT - size))
                 if not chunk:
+                    if not committed:
+                        raise _StartupFailure("FIRST_BYTE_EOF" if received_headers else "HTTP_EOF")
                     return None
                 size += len(chunk)
                 conn.receive_data(chunk)
             elif isinstance(event, h11.Response):
+                received_headers = True
+                # 拒绝和跳转不可因下游关闭而转为重试，200 等待首份数据再发给采集器。
+                committed = event.status_code != 200
                 if event.status_code == 302 or (
                     trusted_cdn
                     and platform == "bilibili"
@@ -403,7 +602,7 @@ async def _request(
                     elif event.status_code in (404, 410):
                         client.write(MEDIA_NOT_FOUND)
                     else:
-                        client.write(MEDIA_TEMPORARY)
+                        raise _StartupFailure(f"HTTP_{event.status_code}")
                     await client.drain()
                 elif event.status_code in (401, 403):
                     client.write(MEDIA_DENIED)
@@ -411,22 +610,36 @@ async def _request(
                 if event.status_code != 200:
                     logging.getLogger(__name__).warning("媒体出口拒绝 HTTP %d", event.status_code)
                     return None
-                streaming = True
-                client.write(MEDIA_OK)
-                await client.drain()
             elif isinstance(event, h11.Data):
+                if not committed:
+                    committed = True
+                    client.write(MEDIA_OK)
                 client.write(event.data)
                 await client.drain()
             else:
+                if not committed:
+                    raise _StartupFailure("FIRST_BYTE_EOF" if received_headers else "HTTP_EOF")
                 return None
-    except (ConnectionError, TimeoutError):
-        if streaming:
+    except asyncio.CancelledError:
+        if not committed:
+            logging.getLogger(__name__).warning(
+                "媒体首连取消 stage=%s", "FIRST_BYTE" if received_headers else "HTTP_HEADERS"
+            )
+        raise
+    except _StartupFailure:
+        raise
+    except (OSError, h11.RemoteProtocolError) as exc:
+        if committed:
             raise
-        client.write(MEDIA_TEMPORARY)
-        await client.drain()
-        return None
-    finally:
-        writer.close()
+        if isinstance(exc, TimeoutError):
+            reason = "FIRST_BYTE_TIMEOUT" if received_headers else "HTTP_TIMEOUT"
+        elif isinstance(exc, ConnectionResetError):
+            reason = "FIRST_BYTE_RESET" if received_headers else "HTTP_RESET"
+        elif isinstance(exc, h11.RemoteProtocolError):
+            reason = "HTTP_PROTOCOL"
+        else:
+            reason = "HTTP_FAILED"
+        raise _StartupFailure(reason) from None
 
 
 async def serve_media(
@@ -524,12 +737,21 @@ async def serve_media(
                         continuous=True,
                         platform=platform,
                         trusted_cdn=trusted_cdn,
+                        diagnostics=trusted_cdn,
                     ),
                 )
             elif trusted_cdn:
                 await while_client_open(
                     reader,
-                    relay(url, resolve, writer, room=room, continuous=True, trusted_cdn=True),
+                    relay(
+                        url,
+                        resolve,
+                        writer,
+                        room=room,
+                        continuous=True,
+                        trusted_cdn=True,
+                        diagnostics=True,
+                    ),
                 )
             elif continuous:
                 await while_client_open(

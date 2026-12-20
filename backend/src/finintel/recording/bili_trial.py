@@ -21,6 +21,7 @@ from finintel.auth.bili_media import (
     MEDIA_OK,
     MEDIA_REDIRECT_REJECTED,
     MEDIA_TEMPORARY,
+    read_failure_detail,
 )
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import (
@@ -59,6 +60,7 @@ from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .reconcile import recover_real_prefix
 from .retry import TRANSIENT_PREFLIGHT_STATUS, AutoRetry
 from .rolling import SpoolTimelineError, StoragePressure, live_rolling_policy
+from .route_feedback import FAILURE_TTL, FlvHandoff
 from .session import Session
 from .supervisor import (
     FeedGuard,
@@ -89,6 +91,11 @@ TRANSIENT_CAPTURE_CODES = frozenset(
         "ENTER_NOT_LIVE",
         "FLV_UNAVAILABLE",
     }
+)
+
+
+TEMPORARY_ROUTE_FAILURES = (
+    TRANSIENT_CAPTURE_CODES | ENTER_RECOVERABLE | POLL_TEMPORARY_REASONS | {"ENTER_HEVC_ONLY"}
 )
 
 
@@ -252,6 +259,8 @@ class BiliTrial:
         media_hint: tuple[str, dict[str, object]] | None = None,
         preferred_source: str | None = None,
         preferred_host: str | None = None,
+        standby: FlvHandoff | None = None,
+        failed_routes: dict[str, datetime] | None = None,
         direct: bool = False,
         platform: Platform = "bilibili",
         provider_room_id: str | None = None,
@@ -274,6 +283,9 @@ class BiliTrial:
         self.media_hint = media_hint
         self.preferred_source = preferred_source
         self.preferred_host = preferred_host
+        self.standby = standby
+        self.handoff: FlvHandoff | None = None
+        self.failed_routes = failed_routes or {}
         if platform == "douyin" and ((not direct and not resume) or not provider_room_id):
             raise ValueError("抖音持续录制需绑定本场标识")
         if restart_failed_run and (
@@ -381,12 +393,15 @@ class BiliTrial:
         connect_round = -1
         media_connections = 0
         candidate_failures: dict[str, int] = {}
-        failed_hosts: dict[str, float] = {}
+        failed_hosts = self.failed_routes.copy()
+        candidate_started = asyncio.get_running_loop().time()
         connected_host: str | None = None
         flv_attempts = 0
         hls_attempts = 0
         stream_reconnects = 0
         source_hls: HlsInput | None = None
+        primed_hls: AsyncGenerator[bytes, None] | None = None
+        hls_prefix: list[bytes] = []
         input_format = "flv"
         source_locked = False
         hls_terminal: Limited | None = None
@@ -466,11 +481,13 @@ class BiliTrial:
             await ongoing(draining=False, reverify=True)
 
         async def routes(
-            check: FeedGuard = guard, *, hls_only: bool = False
+            check: FeedGuard = guard, *, hls_only: bool = False, prefetch: bool = False
         ) -> AsyncGenerator[tuple[str, str], None]:
             nonlocal bili_hint_used, douyin_hint_used
-            now = asyncio.get_running_loop().time()
-            discouraged = {host for host, failed in failed_hosts.items() if now - failed < 30}
+            now = datetime.now(UTC)
+            discouraged = {
+                host for host, failed in failed_hosts.items() if now - failed < FAILURE_TTL
+            }
             if source_locked and connected_host is not None:
                 discouraged.add(connected_host)
 
@@ -481,6 +498,11 @@ class BiliTrial:
                 return await self.sessions.request(self.platform, lease, refresh, guard=check)
 
             if self.platform == "douyin":
+                enter_key = (
+                    "douyin_alternate_enter_failure"
+                    if prefetch or hls_only
+                    else "douyin_enter_failure"
+                )
                 assert self.provider_room_id
                 request: asyncio.Task[dict[str, object]] | None = None
                 preferred_host = (
@@ -490,7 +512,10 @@ class BiliTrial:
                 def order_flv(urls: list[str]) -> list[str]:
                     flv = [url for url in urls if not urlsplit(url).path.endswith(".m3u8")]
                     hls = [url for url in urls if urlsplit(url).path.endswith(".m3u8")]
-                    return [*preferred_routes(flv, preferred_host, discouraged), *hls]
+                    return [
+                        *preferred_routes(flv, preferred_host, discouraged),
+                        *preferred_routes(hls, None, discouraged),
+                    ]
 
                 alternate_consumed = False
                 try:
@@ -601,7 +626,7 @@ class BiliTrial:
                             for url in fallback_hls:
                                 yield "DOUYIN", url
                             return
-                        await store.update(ticket, {"douyin_enter_failure": exc.reason})
+                        await store.update(ticket, {enter_key: exc.reason})
                         raise PreflightBlocked(exc.reason) from None
                     await check()
                     try:
@@ -624,7 +649,7 @@ class BiliTrial:
                             for url in fallback_hls:
                                 yield "DOUYIN", url
                             return
-                        await store.update(ticket, {"douyin_enter_failure": str(exc)})
+                        await store.update(ticket, {enter_key: str(exc)})
                         raise
                     # 每个地址都来自当前官方授权响应并通过同一主机/编码/期限校验。
                     # 单条线路在出口跳转处被拒时，可以尝试下一候选，但绝不复用被拒地址。
@@ -697,7 +722,9 @@ class BiliTrial:
                 # 都只把已识别的网络/服务故障视为可重试，不扩大授权或权限边界。
                 await store.update(
                     ticket,
-                    {"media_failure": "NETWORK", "media_failure_detail": exc.reason},
+                    {"alternate_media_failure": exc.reason}
+                    if prefetch or hls_only
+                    else {"media_failure": "NETWORK", "media_failure_detail": exc.reason},
                 )
                 raise PreflightBlocked("NETWORK") from None
 
@@ -721,6 +748,7 @@ class BiliTrial:
 
         prefetched_routes: AsyncGenerator[tuple[str, str], None] | None = None
         prefetched_first: asyncio.Task[tuple[str, str]] | None = None
+        prepared_at: datetime | None = None
         last_prefetch: float | None = None
         prefetch_attempts = 0
 
@@ -733,66 +761,162 @@ class BiliTrial:
                 return
             last_prefetch = now
             prefetch_attempts += 1
-            candidates = routes(refresh_guard)
+            candidates = routes(refresh_guard, prefetch=True)
             prefetched_routes = candidates
 
             async def first_candidate() -> tuple[str, str]:
-                return await anext(candidates)
+                nonlocal prepared_at
+                async for candidate in candidates:
+                    if candidate[1] in rejected_urls:
+                        continue
+                    expiry = _expiry(candidate[1])
+                    if expiry is None or expiry > datetime.now(UTC):
+                        prepared_at = datetime.now(UTC)
+                        return candidate
+                raise StopAsyncIteration
 
             # 只预取并核验官方候选，当前媒体连接继续读取，绝不并行连接 CDN。
             prefetched_first = asyncio.create_task(first_candidate())
 
-        async def cancel_prefetch(*, check_terminal: bool = False) -> None:
+        async def cancel_prefetch(*, check_terminal: bool = False) -> tuple[str, str] | None:
             nonlocal prefetched_first, prefetched_routes
             first, candidates = prefetched_first, prefetched_routes
             prefetched_first = prefetched_routes = None
             if first is None or candidates is None:
-                return
+                return None
             if not first.done():
                 first.cancel()
             result = (await asyncio.gather(first, return_exceptions=True))[0]
             await candidates.aclose()
+            if isinstance(result, tuple):
+                return result
             if check_terminal and isinstance(result, Exception):
                 if isinstance(
                     result, (PollTemporary, TimeoutError, ConnectionError, StopAsyncIteration)
                 ):
-                    return
+                    return None
                 if isinstance(result, EnterUnavailable) and result.reason in ENTER_RECOVERABLE:
-                    return
+                    return None
                 if isinstance(result, SessionBlocked) and str(result) in ("STALE", "UNKNOWN"):
                     # 预取与在录续租可以交叠；旧流恢复后仍由 ongoing 核验当前租约。
-                    return
+                    return None
                 if isinstance(result, PreflightBlocked) and str(result) in (
-                    TRANSIENT_CAPTURE_CODES | {"ROOM_UNAVAILABLE", "OFFLINE"}
+                    TEMPORARY_ROUTE_FAILURES | {"ROOM_UNAVAILABLE", "OFFLINE"}
                 ):
                     # 现有媒体恢复时仍允许自然排空，不能用短暂取流异常作下播证据。
-                    return
+                    return None
                 raise result
+            return None
 
         async def recovered_source() -> None:
             await cancel_prefetch(check_terminal=True)
 
+        async def prime_hls(candidate: HlsInput, fmt: str) -> None:
+            # 清单与 fMP4 初始化块均不能证明已取到媒体。首片前失败必须保留
+            # PRECHECK 续录资格，避免空原件被当成录制处理故障而终止整场。
+            nonlocal primed_hls
+
+            async def first_guard() -> None:
+                if source_locked:
+                    await ongoing()
+                else:
+                    await guard()
+
+            stream = candidate.chunks(first_guard)
+
+            async def first_media() -> list[bytes]:
+                return [await anext(stream) for _ in range(2 if fmt == "mp4" else 1)]
+
+            task = asyncio.create_task(first_media())
+            try:
+                while not task.done():
+                    done, _ = await asyncio.wait({task}, timeout=8)
+                    if not done:
+                        await guard()
+                        await store.update(ticket, {})
+                hls_prefix.extend(await task)
+                primed_hls = stream
+            except StopAsyncIteration:
+                raise HlsNetworkFailure("NO_NEW_MEDIA") from None
+            finally:
+                if primed_hls is not stream:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    await stream.aclose()
+
+        async def hls_pieces(
+            current: HlsInput, prior: HlsInput | None
+        ) -> AsyncGenerator[bytes, None]:
+            # 只预取元数据。到达的新分片优先写盘，旧媒体出口完全释放后才交接。
+            nonlocal primed_hls
+            current.warn = warn_source
+            current.recovered = recovered_source
+            try:
+                stream, primed_hls = primed_hls or current.chunks(ongoing, prior=prior), None
+                async with contextlib.aclosing(stream):
+                    while hls_prefix:
+                        yield hls_prefix.pop(0)
+                    async for piece in stream:
+                        yield piece
+            except MediaStalled:
+                prepared = await cancel_prefetch(check_terminal=True)
+                if (
+                    prepared
+                    and self.auto_identity
+                    and prepared_at is not None
+                    and not urlsplit(prepared[1]).path.endswith(".m3u8")
+                    and prepared[1] not in rejected_urls
+                ):
+                    self.handoff = FlvHandoff(
+                        ticket.run_id,
+                        self.auto_identity,
+                        prepared_at,
+                        *prepared,
+                    )
+                raise
+            finally:
+                await cancel_prefetch(check_terminal=True)
+
         rejected_urls: set[str] = set()
 
-        async def candidate_failed(source: str, protocol: str, reason: str, url: str) -> None:
-            now = asyncio.get_running_loop().time()
-            expired = [host for host, failed in failed_hosts.items() if now - failed >= 30]
+        def mark_failed(host_key: str) -> dict[str, str]:
+            now = datetime.now(UTC)
+            expired = [host for host, failed in failed_hosts.items() if now - failed >= FAILURE_TTL]
             for host in expired:
                 failed_hosts.pop(host)
-            failed_hosts[route_host_key(url)] = now
+            failed_hosts[host_key] = now
+            return {host: failed.isoformat() for host, failed in failed_hosts.items()}
+
+        async def candidate_failed(source: str, protocol: str, reason: str, url: str) -> None:
             key = f"{source}:{protocol}:{reason}"
             candidate_failures[key] = candidate_failures.get(key, 0) + 1
-            await store.update(ticket, {"candidate_failures": dict(candidate_failures)})
+            host_key = route_host_key(url)
+            await store.update(
+                ticket,
+                {
+                    "candidate_failures": dict(candidate_failures),
+                    "route_failed_at": mark_failed(host_key),
+                    "last_candidate_failure": key,
+                    "last_failed_route_key": host_key,
+                    "last_candidate_elapsed_ms": round(
+                        (asyncio.get_running_loop().time() - candidate_started) * 1000
+                    ),
+                },
+            )
 
         async def connected(source: str, url: str, protocol: str) -> None:
             nonlocal connected_host
             connected_host = route_host_key(url)
+            failed_hosts.pop(connected_host, None)
             await store.update(
                 ticket,
                 {
                     "input_protocol": protocol,
                     "connected_media_source": source,
                     "connected_route_key": connected_host,
+                    "route_failed_at": {
+                        key: value.isoformat() for key, value in failed_hosts.items()
+                    },
                     "media_opened_at": datetime.now(UTC).isoformat(),
                 },
             )
@@ -807,6 +931,7 @@ class BiliTrial:
                 media_connections, \
                 flv_attempts, \
                 hls_attempts, \
+                candidate_started, \
                 source_hls, \
                 input_format
             connect_round += 1
@@ -832,6 +957,29 @@ class BiliTrial:
             async def fresh_items() -> AsyncGenerator[tuple[str, str], None]:
                 nonlocal route_cache, prefetched_first, prefetched_routes
                 route_cache = []
+                # 只有结束后新一次 LIVE 校验通过的同一授权/场次，才可消费预警
+                # 取得的候选。新鲜监控自带取流信息时先解析并核验该响应。
+                standby, self.standby = self.standby, None
+
+                def take_standby() -> tuple[str, str] | None:
+                    nonlocal standby
+                    ready, standby = standby, None
+                    if (
+                        not ready
+                        or not self.resume
+                        or not self.auto_identity
+                        or not ready.current(
+                            self.resume.prior_id, self.auto_identity, datetime.now(UTC)
+                        )
+                        or ready.url in tried_urls
+                        or ready.url in rejected_urls
+                    ):
+                        return None
+                    return ready.source, ready.url
+
+                if self.media_hint is None and (ready := take_standby()):
+                    route_cache.append(ready)
+                    yield ready
                 # 每次新连接重新从官方 FLV 候选开始，旧运行的 HLS 意图仅作证据。
                 first, prepared = prefetched_first, prefetched_routes
                 prefetched_first = prefetched_routes = None
@@ -849,8 +997,18 @@ class BiliTrial:
                         yield item
                     async for item in candidates:
                         assert route_cache is not None
+                        if urlsplit(item[1]).path.endswith(".m3u8") and (ready := take_standby()):
+                            route_cache.append(ready)
+                            yield ready
                         route_cache.append(item)
                         yield item
+                        # 新提示的首个 FLV 未连接时，优先消费已校验的不同备用线路。
+                        if ready := take_standby():
+                            route_cache.append(ready)
+                            yield ready
+                    if ready := take_standby():
+                        route_cache.append(ready)
+                        yield ready
 
             for pass_no in range(passes):
                 if pass_no == 0 and prefer_cache and route_cache:
@@ -871,6 +1029,7 @@ class BiliTrial:
                             continue
                         tried_urls.add(url)
                         await check()
+                        candidate_started = asyncio.get_running_loop().time()
                         media_connections += 1
                         is_hls = urlsplit(url).path.endswith(".m3u8")
                         if is_hls:
@@ -909,15 +1068,28 @@ class BiliTrial:
                             )
                             try:
                                 fmt = await candidate.probe()
+                                await store.update(ticket, {})
+                                await prime_hls(candidate, fmt)
                             except PreflightBlocked as exc:
                                 if str(exc) == "ACCESS_UNAVAILABLE":
                                     raise MediaPermissionDenied("PERMISSION_DENIED") from None
+                                if str(exc) != "HLS_REFERENCE_REJECTED":
+                                    raise
                                 failure = "HLS_REFERENCE_REJECTED"
                                 await candidate_failed(source, "HLS", failure, url)
                                 continue
-                            except (ConnectionError, TimeoutError, ValueError):
+                            except (ConnectionError, TimeoutError, ValueError) as exc:
                                 failure = "NETWORK"
-                                await candidate_failed(source, "HLS", failure, url)
+                                if candidate.initial:
+                                    await store.update(ticket, candidate.diagnostics())
+                                detail = (
+                                    "FIRST_SEGMENT_STALLED"
+                                    if isinstance(exc, MediaStalled)
+                                    else "FIRST_SEGMENT_FAILED"
+                                    if candidate.initial
+                                    else "PLAYLIST_FAILED"
+                                )
+                                await candidate_failed(source, "HLS", detail, url)
                                 continue
                             await check()
                             source_hls, input_format = candidate, fmt
@@ -934,9 +1106,14 @@ class BiliTrial:
                             ConnectionError,
                             TimeoutError,
                             FileNotFoundError,
-                        ):
+                        ) as exc:
                             failure = "NETWORK"
-                            await candidate_failed(source, "FLV", failure, url)
+                            detail = "IPC_UNAVAILABLE"
+                            if isinstance(exc, asyncio.IncompleteReadError):
+                                detail = "IPC_EOF"
+                            elif isinstance(exc, TimeoutError):
+                                detail = "IPC_TIMEOUT"
+                            await candidate_failed(source, "FLV", detail, url)
                             await discard_source()
                             if switch_bili or retry_douyin:
                                 continue
@@ -960,7 +1137,12 @@ class BiliTrial:
                             break
                         if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
                             failure = "NETWORK" if status == MEDIA_TEMPORARY else "NOT_FOUND"
-                            await candidate_failed(source, "FLV", failure, url)
+                            detail = (
+                                await read_failure_detail(reader)
+                                if status == MEDIA_TEMPORARY
+                                else failure
+                            )
+                            await candidate_failed(source, "FLV", detail, url)
                             await discard_source()
                             if switch_bili or retry_douyin:
                                 continue
@@ -985,7 +1167,7 @@ class BiliTrial:
             raise PreflightBlocked(failure)
 
         async def prepare(active: Ticket) -> FeedGuard:
-            nonlocal ticket, attempted_ticket, source_locked
+            nonlocal ticket, attempted_ticket, source_locked, primed_hls, source_hls
             ticket = active
             attempted_ticket = active
             await store.update(ticket, {"reconnect_attempt": self.restarts})
@@ -993,11 +1175,11 @@ class BiliTrial:
             # 对无终止结论的连接、租约和线路瞬时失败在本轮内快速复验，避免
             # 让一次短抖动先落成 FAILED，再靠新代重建而扩大首录空档。
             for retry in range(3):
-                fast_resume = (
-                    retry == 0 and self.auto_identity is not None and self.hls_previous is not None
-                )
+                fast_resume = self.auto_identity is not None and self.hls_previous is not None
                 try:
-                    await open_source(prefer_cache=False, fast=fast_resume)
+                    await open_source(
+                        prefer_cache=False, fast=retry == 0 and self.auto_identity is not None
+                    )
                     source_locked = True
                     if retry:
                         await store.update(
@@ -1006,6 +1188,10 @@ class BiliTrial:
                         )
                     return guard
                 except PreflightBlocked as exc:
+                    if primed_hls is not None:
+                        await primed_hls.aclose()
+                        primed_hls = source_hls = None
+                        hls_prefix.clear()
                     # 两平台常态自动录制持有监控刚核验的响应时，对固定网络/
                     # 首包瞬时失败在同一运行内快速复验；限流、授权、目标、
                     # 试录、手停和永久格式错误仍停止。
@@ -1046,7 +1232,7 @@ class BiliTrial:
             if isinstance(exc, SessionBlocked) and str(exc) == "UNKNOWN":
                 # 在录宽限由 ongoing() 续租；只有宽限已经耗尽后才允许结束当前运行。
                 return status_grace_until is not None and datetime.now(UTC) < status_grace_until
-            return isinstance(exc, PreflightBlocked) and str(exc) in TRANSIENT_CAPTURE_CODES
+            return isinstance(exc, PreflightBlocked) and str(exc) in TEMPORARY_ROUTE_FAILURES
 
         async def chunks() -> AsyncIterator[bytes]:
             nonlocal \
@@ -1061,8 +1247,9 @@ class BiliTrial:
                 for attempt in range(3):
                     reason, retryable = "STREAM_ENDED", True
                     try:
-                        async for piece in source_hls.chunks(ongoing, prior=prior):
-                            yield piece
+                        async with contextlib.aclosing(hls_pieces(source_hls, prior)) as pieces:
+                            async for piece in pieces:
+                                yield piece
                         break
                     except ManualStop:
                         return
@@ -1078,7 +1265,15 @@ class BiliTrial:
                                 if isinstance(exc, HlsNetworkFailure)
                                 else type(exc).__name__,
                                 **(
-                                    {"media_stall_at": datetime.now(UTC).isoformat()}
+                                    {
+                                        "media_stall_at": datetime.now(UTC).isoformat(),
+                                        "media_prefetch_attempts": prefetch_attempts,
+                                        "flv_standby_ready": self.handoff is not None,
+                                        "route_failed_at": mark_failed(
+                                            route_host_key(source_hls.url)
+                                        ),
+                                        **source_hls.diagnostics(),
+                                    }
                                     if isinstance(exc, MediaStalled)
                                     else {}
                                 ),
@@ -1130,7 +1325,7 @@ class BiliTrial:
                         # 暂时的取流页错误仍保留原网络故障及后续自动重试资格。
                         if not (
                             isinstance(exc, PreflightBlocked)
-                            and str(exc) in ENTER_RECOVERABLE | TRANSIENT_CAPTURE_CODES
+                            and str(exc) in TEMPORARY_ROUTE_FAILURES
                         ):
                             refresh_reason, refresh_retry = stop_reason(exc)
                             if not refresh_retry:
@@ -1310,7 +1505,7 @@ class BiliTrial:
                     # 全部失效才重新查询授权，并把整个恢复时间如实写进 FLV 时间戳。
                     log.warning("媒体上游重连 reason=%s count=%d", reason, stream_reconnects + 1)
                     if connected_host is not None:
-                        failed_hosts[connected_host] = loop.time()
+                        mark_failed(connected_host)
                     await discard_source()
                     if clean_eof_at is not None:
                         await cancel_prefetch(check_terminal=True)
@@ -1498,5 +1693,7 @@ class BiliTrial:
                         self.continue_from = attempted_ticket.run_id
                         self.used = False
         finally:
+            if primed_hls is not None:
+                await primed_hls.aclose()
             if writer:
                 writer.close()
