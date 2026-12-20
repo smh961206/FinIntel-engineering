@@ -4479,12 +4479,13 @@ tasks:
       status: mock_only
       evidence: [apps/web/src/pages/LivePage.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/sessionPresentation.ts, docs/design/ui-ux.md, docs/adr/ADR-116.md, docs/adr/ADR-127.md, docs/adr/ADR-133.md]
       summary: 核验进度、分片复核、失败原因、累计自动重试移至录制诊断及复制文本。仅回放索引有待核验标记时也开放入口。保留业务状态、进度条和缺口操作。
-      checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx 通过 189 项，pnpm typecheck、改动文件 ESLint 和 Prettier 均退出 0。未部署，待真实浏览器复验。无迁移，回滚仅需恢复前端。
+      checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx 通过 189 项，pnpm typecheck、改动文件 ESLint 和 Prettier 均退出 0。已发布，待真实浏览器复验。无迁移，回滚仅需恢复前端。
+      deployment: 24c432e 独立快照 pnpm run build 与 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2 均退出 0（189 项）。发布前因奇点财情 B 站直播监控受保护退出，状态自然解除后复查为空。复制资源与切换首页前四类对象均为空，未使用豁免。仅更新 finintel-demo Web，HTTP 首页及 JS、CSS 与构建一致，healthz 正常，七服务健康，Web 与 Collector 启动时间不变。回滚入口 data/releases/gaps-24c432e/previous-index.html。
     playback_gap_ui:
       status: mock_only
       evidence: [apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/Playback.archiveHls.test.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
       summary: 取消播放器上方缺口清单与页头缺失计数。保留进度条颜色和悬停内容。拖入漏录或断流时居中展示，仅在终点可播放时提供跳过缺口按钮。
-      checks: apps/web 下 pnpm exec vitest run src/pages/live 通过 186 项，pnpm typecheck、改动文件 ESLint 和 Prettier 检查均退出 0。覆盖拖动松手、恢复位置和无可用恢复点。未部署，待浏览器真实媒体复验。
+      checks: apps/web 下 pnpm exec vitest run src/pages/live 通过 186 项，pnpm typecheck、改动文件 ESLint 和 Prettier 检查均退出 0。覆盖拖动松手、恢复位置和无可用恢复点。已发布，待浏览器真实媒体复验。
     recording_diagnostics_dialog:
       status: mock_only
       evidence: [apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
