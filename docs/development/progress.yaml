@@ -6354,6 +6354,7 @@ tasks:
     evidence:
       - docs/adr/ADR-158.md
       - docs/development/M3-00/report.md
+      - docs/development/M3-00/deployment-20261221.md
       - backend/tests/integration/test_prompt_admin.py
       - backend/tests/integration/test_ai_runtime_integration.py
       - apps/web/src/pages/PromptsPage.test.tsx
@@ -6369,7 +6370,8 @@ tasks:
       targeted_web: 35_passed
       browser: 1440x900_and_390x844_passed_synthetic_responses
       design_contract: passed_isolated_source_view_dependency_and_acceptance_mapping
-      production_deployment: not_run
+      production_deployment: passed_api_web_7272a16_health_static_manifest_browser_login_required
+      production_gate: four_checks_empty_no_exempt_collector_and_other_services_unchanged
       paid_calls: 0
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
