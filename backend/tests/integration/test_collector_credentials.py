@@ -520,7 +520,7 @@ class Profiles:
             "data": {
                 "room": {
                     "id": room_id,
-                    "status": 2,
+                    "status": 2 if self.live else 4,
                     "title": f"抖音直播 {room_id}",
                     "owner": {"sec_uid": self.owner, "web_rid": self.web_rid},
                 }
@@ -1136,38 +1136,40 @@ def test_direct_transport_polls_live_and_offline_while_identity_is_unknown() -> 
 
 
 @pytest.mark.usefixtures("collector_env")
-def test_verified_douyin_enter_discovers_live_before_uid_status() -> None:
+@pytest.mark.parametrize("binding_changed", [False, True])
+def test_verified_douyin_enter_discovers_live_before_uid_status(binding_changed: bool) -> None:
     class EnterFirstProfiles(Profiles):
-        owner = "sec-enter-first"
+        owner = "sec-enter-rebind" if binding_changed else "sec-enter-first"
         provider_room_id = 111
         web_rid = "220"
         enters = 0
+        enter_ready = False
 
         async def profile_identity(
             self, platform: Platform, external_uid: str, state: bytes
         ) -> ProfileIdentity:
             assert platform == "douyin"
             assert external_uid == self.owner
-            return ProfileIdentity("702", {"nickname": "房间先开播", "unique_id": "enter-first"})
+            return ProfileIdentity(
+                "703" if binding_changed else "702",
+                {"nickname": "房间先开播", "unique_id": self.owner},
+            )
 
         async def douyin_enter(self, room: str, state: bytes) -> dict[str, object]:
-            assert room == self.web_rid
+            assert room == "220"
             self.enters += 1
+            if not self.enter_ready:
+                return {"status_code": 0, "data": {"data": []}}
             return {
                 "status_code": 0,
                 "data": {
                     "user": {"sec_uid": self.owner},
                     "data": [
                         {
-                            "id_str": str(self.provider_room_id),
-                            "status": 2,
+                            "id_str": "111",
+                            "status": 4 if binding_changed else 2,
                             "title": "官方房间先确认",
-                            "owner": {"sec_uid": self.owner, "web_rid": self.web_rid},
-                            "stream_url": {
-                                "flv_pull_url": {
-                                    "SD1": "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=1"
-                                }
-                            },
+                            "owner": {"sec_uid": self.owner, "web_rid": "220"},
                         }
                     ],
                 },
@@ -1190,7 +1192,7 @@ def test_verified_douyin_enter_discovers_live_before_uid_status() -> None:
             account_id = await accounts.attach(
                 creator,
                 "douyin",
-                "https://www.douyin.com/user/sec-enter-first",
+                f"https://www.douyin.com/user/{profiles.owner}",
                 live=True,
                 publications=False,
             )
@@ -1200,16 +1202,41 @@ def test_verified_douyin_enter_discovers_live_before_uid_status() -> None:
                 assert account.room_binding_state == "VERIFIED"
                 assert account.web_rid == "220"
 
-            # 数字 UID 状态明确为未开播；官方房间 enter 已通过完整目标与媒体
-            # 门禁。监控必须直接建立 LIVE 场次并在内存交接该响应，不等待状态
-            # 接口传播，也不调用授权页 reflow。
+            # 真实事故形状：enter 为空、数字 UID 返回未开播时保存 UNKNOWN；
+            # 下一轮房间确认 LIVE 后立即建场，即使媒体 URL 还未发布。
             profiles.live = False
             reflows = profiles.reflows
             poll = LivePoll(context.database, sessions, profiles, "douyin")
             await poll.poll(account)
             assert profiles.enters == 1
-            assert profiles.reflows == reflows
             async with context.database.session() as db:
+                cursor = await db.scalar(
+                    select(MonitorCursor).where(MonitorCursor.account_id == account_id)
+                )
+                assert cursor
+                assert cursor.state == "UNKNOWN"
+                assert cursor.cursor_data["diagnostic"] == "OFFLINE_UNCONFIRMED"
+                assert not await db.scalar(
+                    select(LiveSession.id).where(LiveSession.account_id == account_id)
+                )
+            profiles.enter_ready = True
+            if binding_changed:
+                # 已核验旧长期房间明确离线，新场须由数字 UID + reflow
+                # 自动取得新长期房间并持久化后才能交接录制。
+                profiles.live = True
+                profiles.provider_room_id = 112
+                profiles.web_rid = "221"
+            await poll.poll(account)
+            assert profiles.enters == 2
+            assert profiles.reflows == reflows + int(binding_changed)
+            async with context.database.session() as db:
+                updated = await db.get(PlatformAccount, account_id)
+                assert updated
+                assert updated.web_rid == profiles.web_rid
+                assert updated.room_id_source == "DOUYIN_PROFILE"
+                assert updated.room_binding_revision == account.room_binding_revision + int(
+                    binding_changed
+                )
                 live = (
                     await db.scalars(
                         select(LiveSession).where(LiveSession.account_id == account_id)
@@ -1217,15 +1244,18 @@ def test_verified_douyin_enter_discovers_live_before_uid_status() -> None:
                 ).one()
                 assert live.state == "ACTIVE"
                 assert live.platform_state == "LIVE"
-                assert live.external_session_key == "111"
-                assert live.platform_title == "官方房间先确认"
+                assert live.external_session_key == str(profiles.provider_room_id)
+                assert live.room_id == profiles.web_rid
+                assert live.platform_title == (
+                    "抖音直播 112" if binding_changed else "官方房间先确认"
+                )
                 cursor = await db.scalar(
                     select(MonitorCursor).where(MonitorCursor.account_id == account_id)
                 )
                 assert cursor
                 assert cursor.state == "LIVE"
-                assert cursor.cursor_data["provider_room_id"] == "111"
-            assert poll.capture_hints[live.id][1] == "enter"
+                assert cursor.cursor_data["provider_room_id"] == str(profiles.provider_room_id)
+            assert poll.capture_hints[live.id][1] == ("reflow" if binding_changed else "enter")
             assert poll.capture_hints[live.id][2]["status_code"] == 0
         finally:
             await context.close()

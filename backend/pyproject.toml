@@ -11,6 +11,8 @@ dependencies = [
   "fastapi>=0.168,<1",
   "greenlet>=3.2,<4",
   "h11>=0.16,<1",
+  "h2==4.4.1",
+  "httpcore[http2]==1.0.9",
   "jsonschema>=4.26,<5",
   "pgvector>=0.4,<1",
   "procrastinate[alembic]==3.12.0",

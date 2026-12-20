@@ -67,6 +67,7 @@
 - 账号身份以 `sec_uid` 和数字 `platform_user_id` 校验；缺少数字 UID 时不得开始状态轮询。
 - 未开播时可以 `web_rid=null`、`binding_state=UNRESOLVED`，但账号仍可保存并轮询。
 - 只有 UID 状态、reflow 房间 ID和 owner `sec_uid` 全部匹配后，才可写入/更新 `web_rid`。
+- ADR-131 补充已核验长期房间的轮询顺序：官方 `web/enter` 的可信 LIVE 可立即交接当次录制。当房间离线、响应不可用或需要复核换场时，继续以数字 UID 状态和 reflow 独立发现当前场次与新长期房间；旧地址明确离线也不能跳过此链路。已有绑定的 enter 未确认与 UID 离线同时出现时记录 UNKNOWN，并继续轮询。
 - 状态或 reflow 失败不得清空或降级已有 `web_rid`。
 - 只有直播响应的 owner `sec_uid` 明确不匹配时，才将长期绑定标记为 `INVALID`。
 - 开播状态查询使用数字 UID，不得依赖主页是否展示直播入口。

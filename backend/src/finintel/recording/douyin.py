@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from urllib.parse import parse_qsl, urlsplit
 
 from finintel.auth.bili_media import DouyinHostRejected, media_host
-from finintel.collection.rooms import _paired, _success, _title, decimal_id
+from finintel.collection.rooms import Observation, _paired, _success, _title, decimal_id
 
 from .candidates import _expiry
 from .preflight import PreflightBlocked
@@ -49,6 +49,10 @@ def _check_room_identity(
         raise PreflightBlocked("ENTER_ROOM_INVALID")
     if room_id != provider_room_id:
         raise PreflightBlocked("ENTER_ROOM_MISMATCH")
+    _check_anchor(room, user, sec_uid, web_rid)
+
+
+def _check_anchor(room: dict[str, object], user: object, sec_uid: str, web_rid: str) -> None:
     # reflow 已核验 owner。web/enter 的主播可在 data.user 或 room.owner，
     # 不允许用其中一个匹配的字段掩盖另一个来源的矛盾。
     matched = False
@@ -89,6 +93,53 @@ def douyin_enter_ended(
     except PreflightBlocked:
         return False
     return True
+
+
+def douyin_enter_observation(payload: dict[str, object], sec_uid: str, web_rid: str) -> Observation:
+    """官方 web/enter 已核验的房间状态，与可用媒体轨独立处理。"""
+    data = payload.get("data")
+    if not _success(payload, "status_code") or not isinstance(data, dict):
+        raise PreflightBlocked("ROOM_UNAVAILABLE")
+    rooms = data.get("data")
+    if not isinstance(rooms, list) or len(rooms) != 1 or not isinstance(rooms[0], dict):
+        raise PreflightBlocked("ROOM_UNAVAILABLE")
+    room = rooms[0]
+    if type(room.get("status")) is not int:
+        raise PreflightBlocked("ENTER_STATUS_INVALID")
+    _check_anchor(room, data.get("user"), sec_uid, web_rid)
+    if _blocked(room) or _blocked(data) or _blocked(payload):
+        raise PreflightBlocked("ACCESS_UNAVAILABLE")
+    if room["status"] == 4:
+        return Observation("OFFLINE")
+    if room["status"] != 2:
+        raise PreflightBlocked("ENTER_STATUS_INVALID")
+    room_id = _paired(room, "id")
+    if not room_id:
+        raise PreflightBlocked("ENTER_ROOM_INVALID")
+    return Observation(
+        "LIVE",
+        room_id,
+        web_rid,
+        title=_title(room.get("title")),
+        source=payload,
+        source_kind="enter",
+    )
+
+
+def douyin_enter_room_candidate(payload: dict[str, object]) -> str | None:
+    """未核验身份的当次房间号只供独立官方 reflow 复核，不能启动录制。"""
+    data = payload.get("data")
+    if not _success(payload, "status_code") or not isinstance(data, dict):
+        return None
+    rooms = data.get("data")
+    if not isinstance(rooms, list) or len(rooms) != 1 or not isinstance(rooms[0], dict):
+        return None
+    room = rooms[0]
+    if type(room.get("status")) is not int or room["status"] != 2:
+        return None
+    if _blocked(room) or _blocked(data) or _blocked(payload):
+        return None
+    return _paired(room, "id")
 
 
 def _object(raw: object) -> dict[str, object]:

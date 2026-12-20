@@ -587,20 +587,24 @@ def test_direct_path_is_separate_from_general_permissions() -> None:
 
 
 def test_direct_fetch_keeps_only_safe_error_status_and_never_set_cookie() -> None:
-    reader = AsyncMock()
-    reader.read.side_effect = [
-        b"HTTP/1.1 429 Too Many Requests\r\n"
-        b"Content-Type: application/json; charset=utf-8\r\n"
-        b"Retry-After: 12\r\n"
-        b"Set-Cookie: private=secret\r\n"
-        b"X-Vc-Bdturing-Parameters: private-ticket\r\n"
-        b"Content-Length: 2\r\n\r\n{}",
-        b"",
-    ]
-    writer = Mock(spec=asyncio.StreamWriter)
-    writer.get_extra_info.return_value = ("1.1.1.1", 443)
-    with patch("asyncio.open_connection", return_value=(reader, writer)):
+    with patch(
+        "finintel.auth.gateway.read_signed",
+        new=AsyncMock(
+            return_value=(
+                429,
+                [
+                    (b"Content-Type", b"application/json; charset=utf-8"),
+                    (b"Retry-After", b"12"),
+                    (b"Set-Cookie", b"private=secret"),
+                    (b"X-Vc-Bdturing-Parameters", b"private-ticket"),
+                ],
+                b"{}",
+            )
+        ),
+    ) as reader:
         headers, body = asyncio.run(fetch(direct_request(), AsyncMock(return_value=("1.1.1.1",))))
+    reader.assert_awaited_once()
+    assert "connection" not in reader.await_args.args[1]
     assert body == b"{}"
     assert headers[DIRECT_STATUS_HEADER] == "429"
     assert headers[DIRECT_CHALLENGE_HEADER] == "1"

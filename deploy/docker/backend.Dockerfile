@@ -54,7 +54,7 @@ RUN uv sync --locked --no-dev --extra browser
 FROM collector-base AS collector
 COPY --from=collector-builder /app/.venv ./.venv
 COPY backend/ ./
-RUN HOME=/tmp /usr/bin/python3 -m pip uninstall -y pip virtualenv \
+RUN HOME=/tmp /usr/bin/python3 -m pip uninstall --break-system-packages -y pip virtualenv \
     && rm -rf /usr/local/lib/python3.12/dist-packages/* \
     && rm -f /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/virtualenv
 COPY config/ /app/config/

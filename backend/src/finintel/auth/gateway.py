@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from finintel.auth.bili_media import direct_capture, serve_media
 from finintel.auth.challenge_images import ImagePermissions, digest, image_candidate
+from finintel.auth.douyin_http import read_signed
 from finintel.auth.egress import (
     ASSETS,
     Resolver,
@@ -185,6 +186,46 @@ def direct_referer(url: str, value: str) -> bool:
     return value == "https://live.douyin.com/"
 
 
+def signed_headers(req: Request) -> dict[str, str]:
+    if (
+        not req.direct
+        or req.platform != "douyin"
+        or req.submission is not None
+        or req.scope is not None
+        or not direct_permitted(req.url)
+        or req.headers.get("origin")
+    ):
+        raise ValueError
+    url = urlsplit(req.url)
+    headers = {"host": url.netloc, "accept-encoding": "identity"}
+    for key in ("accept", "user-agent", "accept-language", "referer", "cookie"):
+        if value := req.headers.get(key):
+            headers[key] = value
+    if not headers.get("user-agent") or not direct_referer(req.url, headers.get("referer", "")):
+        raise ValueError
+    # 复用既有 HTTP 请求头字符及格式校验，HTTP/2 不发送 hop-by-hop 的 Connection。
+    h11.Request(method="GET", target=url.path + "?" + url.query, headers=list(headers.items()))
+    return headers
+
+
+async def fetch_signed(req: Request, resolver: Resolver) -> tuple[dict[str, str], bytes]:
+    status, raw_headers, body = await read_signed(req.url, signed_headers(req), resolver, LIMIT)
+    headers: dict[str, str] = {DIRECT_STATUS_HEADER: str(status)}
+    for key, value in raw_headers:
+        name = key.decode("ascii").lower()
+        if name == "content-encoding" and value != b"identity":
+            raise OSError("不支持该响应编码")
+        if name == "x-vc-bdturing-parameters":
+            headers[DIRECT_CHALLENGE_HEADER] = "1"
+            continue
+        if name == "set-cookie" or name not in RESPONSE_HEADERS:
+            continue
+        if name in headers:
+            raise OSError("响应头重复")
+        headers[name] = value.decode("latin1")
+    return headers, body
+
+
 async def resolve(host: str) -> tuple[str, ...]:
     results = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     return tuple(dict.fromkeys(str(item[4][0]) for item in results))
@@ -221,6 +262,17 @@ def request_bytes(req: Request, connection: h11.Connection, *, image: bool = Fal
     ):
         raise ValueError
     url = urlsplit(req.url)
+    if direct:
+        headers = {**signed_headers(req), "connection": "close"}
+        data = connection.send(
+            h11.Request(
+                method="GET", target=url.path + "?" + url.query, headers=list(headers.items())
+            )
+        )
+        connection.send(h11.EndOfMessage())
+        if not data:
+            raise ValueError
+        return data
     headers = {"host": url.netloc, "connection": "close", "accept-encoding": "identity"}
     for key in ("accept", "user-agent", "accept-language", "origin", "referer", "cookie"):
         if avatar or image:
@@ -228,21 +280,11 @@ def request_bytes(req: Request, connection: h11.Connection, *, image: bool = Fal
         value = req.headers.get(key)
         if not value or (key == "cookie" and (challenge or url.netloc in ASSETS[req.platform])):
             continue
-        if direct:
-            if key == "origin":
-                raise ValueError
-            if key == "referer":
-                if not direct_referer(req.url, value):
-                    raise ValueError
-            elif key not in {"accept", "user-agent", "accept-language", "cookie"}:
-                raise ValueError
-        elif key in {"origin", "referer"}:
+        if key in {"origin", "referer"}:
             if not allowed(req.platform, value):
                 continue
             value = "https://" + urlsplit(value).netloc + ("/" if key == "referer" else "")
         headers[key] = value
-    if direct and ("referer" not in headers or "user-agent" not in headers):
-        raise ValueError
     target = url.path + ("?" + url.query if url.query else "")
     payload = b""
     if req.submission:
@@ -334,6 +376,8 @@ async def check_form_origin(req: Request, resolver: Resolver) -> None:
 async def fetch(
     req: Request, resolver: Resolver, images: ImagePermissions | None = None
 ) -> tuple[dict[str, str], bytes]:
+    if req.direct:
+        return await fetch_signed(req, resolver)
     conn = h11.Connection(h11.CLIENT, max_incomplete_event_size=32768)
     image = bool(req.scope and image_candidate(req.platform, req.url))
     if image and (not images or not req.scope or not images.take(req.scope, req.url)):
@@ -370,8 +414,6 @@ async def fetch(
         raise ValueError
     headers: dict[str, str] = {}
     body = bytearray()
-    status_code = 0
-    challenged = False
     async with pinned_tls(req.platform, req.url, resolver, image=image) as (reader, writer):
         writer.write(raw)
         await writer.drain()
@@ -380,8 +422,7 @@ async def fetch(
             if event is h11.NEED_DATA:
                 conn.receive_data(await reader.read(65536))
             elif isinstance(event, h11.Response):
-                status_code = event.status_code
-                if status_code != 200 and not req.direct:
+                if event.status_code != 200:
                     if submit or extra:
                         logging.getLogger(__name__).warning(
                             "douyin_exchange rejected=http_%d", event.status_code
@@ -396,11 +437,6 @@ async def fetch(
                     if image and name not in {"content-type", "access-control-allow-origin"}:
                         continue
                     if avatar and name != "content-type":
-                        continue
-                    if req.direct and name == "set-cookie":
-                        continue
-                    if req.direct and name == "x-vc-bdturing-parameters":
-                        challenged = True
                         continue
                     if name not in RESPONSE_HEADERS:
                         continue
@@ -469,10 +505,6 @@ async def fetch(
                     images.finish_submission(req.scope, bytes(body))
                 if challenge_read(req.platform, req.url) and images and req.scope:
                     images.replace(req.scope, bytes(body))
-                if req.direct:
-                    headers[DIRECT_STATUS_HEADER] = str(status_code)
-                    if challenged:
-                        headers[DIRECT_CHALLENGE_HEADER] = "1"
                 return headers, bytes(body)
             else:
                 raise OSError("响应协议不符")
@@ -484,12 +516,14 @@ async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Se
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
-            async with asyncio.timeout(10), slots:
+            async with asyncio.timeout(3):
                 line = await reader.readline()
-                if line == b"ready\n":
-                    writer.write(b"ready\n")
-                else:
-                    req = Request.model_validate_json(line)
+            if line == b"ready\n":
+                writer.write(b"ready\n")
+                await writer.drain()
+            else:
+                req = Request.model_validate_json(line)
+                async with asyncio.timeout(20 if req.direct else 10), slots:
                     try:
                         headers, body = await fetch(req, resolver, images)
                     except (ValueError, OSError, h11.ProtocolError, asyncio.CancelledError) as exc:
@@ -503,7 +537,7 @@ async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Se
                         logging.getLogger(__name__).warning(
                             "douyin_exchange stage=response_complete"
                         )
-                await writer.drain()
+                    await writer.drain()
         except (ValueError, OSError, h11.ProtocolError, asyncio.IncompleteReadError):
             pass
         finally:
@@ -516,7 +550,7 @@ async def serve(path: Path = SOCKET, resolver: Resolver = resolve) -> asyncio.Se
 
 
 async def exchange(req: Request, path: Path = SOCKET) -> tuple[dict[str, str], bytes]:
-    async with asyncio.timeout(11):
+    async with asyncio.timeout(22 if req.direct else 11):
         reader, writer = await asyncio.open_unix_connection(path)
         try:
             line = req.model_dump_json().encode() + b"\n"

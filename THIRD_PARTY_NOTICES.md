@@ -22,6 +22,17 @@ Cookies, TLS-verification disabling, shell execution, or platform write operatio
 The upstream license text is reproduced in
 `licenses/DouyinLiveRecorder-MIT.txt`.
 
+### ADR-131 直播发现与传输逻辑参考
+
+- 审计提交 `f731dd283fa3035695d809e9829a56c90ac959af`（MIT）。
+- `src/room.py`：`e20ec07185167993aca5ae485cb394e26be41d978fa260d595a4e71076f0e80f`
+- `src/spider.py`：`365d719753cf7a8dbe329d7ebb3d61360ad4b16e2a1613b143ebc83d00bfd543`
+- `src/http_clients/async_http.py`：`c876701eb391f8184e2643eb25edc633de5d3bc0cbb0ad121ddaeda8e58aabb1`
+- `src/stream.py`：`8c2207ba48f603b6a6a17897ebcd38350861e97fa5ef4c8822138aef38d60fa9`
+- `main.py`：`d1cbb3244335d0207b8e80a4392b8b35f2e7c9b67a471d8d8749b6bff3c80ca2`
+
+参考长期房间解析、web/enter、HTTP/2 协商及流选择语义。FinIntel 自行实现受控传输，保留 MIT 签名许可，HTTP/2 新增依赖许可载于锁定的 Python SBOM 和许可证报告。
+
 ## BAAI `bge-small-zh-v1.5` model weights (POC-06)
 
 - Repository: https://huggingface.co/BAAI/bge-small-zh-v1.5

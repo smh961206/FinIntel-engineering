@@ -23,6 +23,7 @@ ADR-022 追加登记 `gallery-dl` 的 OPUS feed 分页行为与 `yutto` 的空�
 - POC-00 三仓库的 Commit SHA、关键文件路径、许可文本、依赖快照、CycloneDX SBOM 和漏洞结果已登记在 `docs/development/poc/POC-00/`。补充仓库的 commit、MIT 许可和复用门禁登记在 POC-03；未对其完整依赖/SBOM 作复用验证。`douyin-monitor` 许可缺口和 `bili-video` high/critical 依赖漏洞阻断代码/依赖复用。
 - 优先参考 Python 代码；bili-video 仅参考逻辑并移植到 Python adapter。保留现有 PostgreSQL、React、独立 Collector，不导入三套数据库或 UI。禁止自动关注、点赞、评论等写操作。
 - `smh961206/DouyinLiveRecorder` 的 `src/ab_sign.py` 已按 ADR-102 从历史探针扩展为正式 Collector 的受控签名实现；只用于三条固定官方只读请求，不导入上游其他模块或依赖。
+- ADR-131 对照同一固定提交的 `src/room.py` 自动解析 `owner.web_rid`、`src/spider.py` 长期房间 web/enter、`src/http_clients/async_http.py` HTTP/2 协商与 `main.py`、`src/stream.py` 取流选择。FinIntel 保留数字 UID 到当前场次再到长期房间的归属核验，采用受控 HTTP/2 传输和空 `msToken` 参数。对应源码摘要见 `THIRD_PARTY_NOTICES.md`。
 - 参考项目中的平台字幕能力不纳入本项目；视频文字内容由 DeepSeek ASR/校对产生（ADR-019）。
 - 不把公开说明等同于实时可用，分别验证 B站/抖音授权、直播、视频、图文、文章、分页与
   规范直链导入；短链按 ADR-033 不支持。

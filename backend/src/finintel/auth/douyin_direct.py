@@ -233,7 +233,6 @@ class DouyinDirect:
     async def enter(self, web_rid: str, state: bytes) -> Document:
         if not _decimal(web_rid):
             raise ValueError("无效抖音直播间")
-        _, ms_token = _cookie_header(state)
         params = [
             ("aid", "6383"),
             ("app_name", "douyin_web"),
@@ -245,7 +244,9 @@ class DouyinDirect:
             ("browser_name", "Chrome"),
             ("browser_version", "116.0.0.0"),
             ("web_rid", web_rid),
-            ("msToken", ms_token),
+            # 与 DouyinLiveRecorder f731dd28 的 web/enter 请求一致。
+            # 已授权 Cookie 自身仍保持原值，签名查询使用上游的空参数。
+            ("msToken", ""),
         ]
         return await self._call(
             self._signed_url(ENTER_ENDPOINT, params, WEB_USER_AGENT),

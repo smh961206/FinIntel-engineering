@@ -413,7 +413,7 @@ def test_douyin_verified_enter_discovers_live_before_uid_status(
     ],
     ids=["not-live", "anchor-mismatch", "media-not-ready"],
 )
-def test_douyin_offline_status_keeps_probe_failure_and_logs_transition_once(
+def test_douyin_unconfirmed_offline_keeps_probe_failure_and_logs_transition_once(
     failure: Exception, reason: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     account = Mock(spec=PlatformAccount)
@@ -449,9 +449,9 @@ def test_douyin_offline_status_keeps_probe_failure_and_logs_transition_once(
         result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
         again = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
 
-    assert result.status == "OFFLINE"
-    assert result.error is None
-    assert again.status == "OFFLINE"
+    assert result.status == "UNKNOWN"
+    assert result.error == "OFFLINE_UNCONFIRMED"
+    assert again.status == "UNKNOWN"
     assert enter_failure_code(failure) == reason
     assert reader.douyin_status.await_count == 2
     assert reader.douyin_enter.await_count == 2
@@ -507,6 +507,52 @@ def test_tracked_douyin_offline_requires_independent_room_evidence(
         assert result.error == "OFFLINE_UNCONFIRMED"
     elif expected == "LIVE":
         assert result.provider_room_id == "789"
+
+
+@pytest.mark.parametrize(("status", "expected"), [(2, "LIVE"), (4, "OFFLINE")])
+def test_douyin_enter_room_status_independent_of_media_candidates(
+    status: int, expected: str
+) -> None:
+    account = Mock(spec=PlatformAccount)
+    account.platform = "douyin"
+    account.external_uid = "sec-fixture"
+    account.platform_user_id = "12345"
+    account.web_rid = "123"
+    account.room_binding_state = "VERIFIED"
+    account.room_binding_revision = 7
+    reader = Mock()
+    room = {
+        "id_str": "789",
+        "status": status,
+        "owner": {"sec_uid": "sec-fixture", "web_rid": "123"},
+    }
+    payload = {"status_code": 0, "data": {"data": [room]}}
+    reader.douyin_enter = AsyncMock(return_value=payload)
+    reader.douyin_status = AsyncMock(return_value={"status_code": 0, "data": [{"user_live": []}]})
+    sessions = Mock()
+
+    async def request(
+        platform: str, lease: SessionLease, operation: Any, *, guard: Any = None
+    ) -> object:
+        if guard:
+            await guard()
+        return await operation(b"fixture")
+
+    sessions.request = AsyncMock(side_effect=request)
+    poller = LivePoll(Mock(), sessions, reader, "douyin")
+    poller.current = AsyncMock()
+    poller._old_room = AsyncMock(return_value=False)
+    result = asyncio.run(poller.observe(account, Mock(spec=SessionLease)))
+    assert result.status == expected
+    if status == 2:
+        assert result.source is payload
+        assert result.provider_room_id == "789"
+        poller.confirmed[account.id] = (7, "789")
+        assert asyncio.run(poller.observe(account, Mock(spec=SessionLease))).status == "LIVE"
+        assert reader.douyin_enter.await_count == 2
+        reader.douyin_status.assert_not_awaited()
+    else:
+        reader.douyin_status.assert_awaited_once_with("12345", b"fixture")
 
 
 def test_douyin_enter_live_rejects_conflicting_room_id_fields() -> None:
@@ -1611,7 +1657,7 @@ def test_enter_retry_excludes_old_or_ambiguous_attempts() -> None:
         "reconnect_attempt": 0,
         "douyin_enter_failure": "ENTER_NO_RESPONSE",
     }
-    assert ENTER_RECOVERABLE.difference(ENTER_RETRY) == {"ENTER_NOT_LIVE"}
+    assert ENTER_RECOVERABLE.difference(ENTER_RETRY) == {"ENTER_NOT_LIVE", "ENTER_STREAM_MISSING"}
     for code in ENTER_RECOVERABLE:
         run.process_info = {**base, "douyin_enter_failure": code}
         retry = automatic_retry(run, "fixture", now)

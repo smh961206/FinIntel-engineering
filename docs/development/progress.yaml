@@ -4458,6 +4458,14 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    douyin_discovery_131_recheck:
+      status: in_progress
+      scope: ADR-131，抖音长期房间自动发现及变更、HTTP/2受控直连、已核验房间快速开播发现与媒体未就绪独立重试、未确认离线继续检测。
+      evidence: [docs/adr/ADR-131.md, docs/development/M1-02/douyin-discovery-131-recheck.md]
+      checks: 定向203项、非集成886项、独立Unix套接字1项、临时PG17 M1管线157项、M1-01绑定15项通过；Ruff、mypy、两目标隔离镜像构建成功。
+      real_douyin: 11:29至11:34复测未发现用户确认的直播，无新场次或录制运行，WebUI无本场录像；实际已核验长期房间来源DOUYIN_PROFILE，版本23。
+      deployment: dlr131-http2，auth-egress 85c21a8a5d1b、Collector 271a46705532、API 25026e6dc666；两次实际录制保护门禁均为空，未使用豁免，七服务健康；三容器源码摘要与锁定依赖一致，真实enter/status协商HTTP/2，12:00:28至12:00:40连续三轮OFFLINE且错误0，完成间隔约6秒，无迁移。
+      next: 新版实际完整开播至下播复测，核验发现时延、首字节、持续原始录像、断流与误判下播、自然封存及WebUI状态和首中尾回放；保持双平台长场专项验收。
     offline_corroboration_130_recheck:
       status: in_progress
       scope: ADR-130，抖音错误OFFLINE独立房间复核、直连租约并发续签、双平台已有媒体持续采集、HLS同场刷新与跨运行续录、WebUI直播跟随18秒和确认结束时间。

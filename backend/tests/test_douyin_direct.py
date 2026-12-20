@@ -113,14 +113,14 @@ def test_web_enter_request_uses_signed_fixed_query_and_only_douyin_cookie() -> N
                 "browser_name": "Chrome",
                 "browser_version": "116.0.0.0",
                 "web_rid": "220",
-                "msToken": "ms-fixture",
+                "msToken": "",
                 "a_bogus": SIGNATURE,
             }
             assert seen_query[0] == (
                 "aid=6383&app_name=douyin_web&live_id=1&device_platform=web"
                 "&language=zh-CN&browser_language=zh-CN&browser_platform=Win32"
                 "&browser_name=Chrome&browser_version=116.0.0.0&web_rid=220"
-                "&msToken=ms-fixture"
+                "&msToken="
             )
             return response({"status_code": 0, "data": {"data": [{"status": 2}]}})
 

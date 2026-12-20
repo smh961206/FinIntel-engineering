@@ -39,7 +39,11 @@ from finintel.db.models import (
 )
 from finintel.db.models import PlatformAccount as Account
 from finintel.db.session import Database
-from finintel.recording.douyin import douyin_enter_ended, douyin_enter_live
+from finintel.recording.douyin import (
+    douyin_enter_ended,
+    douyin_enter_observation,
+    douyin_enter_room_candidate,
+)
 from finintel.recording.preflight import PreflightBlocked
 from finintel.recording.retry import automatic_retry
 
@@ -245,12 +249,12 @@ class LivePoll:
                     result = replace(result, title=info.title)
             return result
         uid = a.platform_user_id
-        if not uid:
-            return Observation(error="BINDING")
         enter = getattr(self.reader, "douyin_enter", None)
         can_enter = a.room_binding_state == "VERIFIED" and a.web_rid and callable(enter)
         confirmed = self.confirmed.get(a.id)
-        enter_first = can_enter and (confirmed is None or confirmed[0] != a.room_binding_revision)
+        tracked = confirmed is not None and confirmed[0] == a.room_binding_revision
+        if not uid and not can_enter:
+            return Observation(error="BINDING")
 
         async def probe_enter() -> tuple[Observation | None, str]:
             assert callable(enter)
@@ -263,48 +267,83 @@ class LivePoll:
                         lambda state: enter(a.web_rid, state),
                         guard=guard,
                     )
-                if (
-                    confirmed
-                    and confirmed[0] == a.room_binding_revision
-                    and douyin_enter_ended(enter_payload, a.external_uid, confirmed[1], a.web_rid)
-                ):
-                    return Observation("OFFLINE"), "ENTER_NOT_LIVE"
-                entered, title, _ = douyin_enter_live(
-                    enter_payload, a.external_uid, a.web_rid, automatic=True
-                )
+                try:
+                    observed = douyin_enter_observation(enter_payload, a.external_uid, a.web_rid)
+                except PreflightBlocked as exc:
+                    if str(exc) != "ENTER_ANCHOR_MISSING":
+                        raise
+                    candidate = douyin_enter_room_candidate(enter_payload)
+                    if not candidate:
+                        raise
+                    async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
+                        data = await self.sessions.request(
+                            self.platform,
+                            lease,
+                            lambda state: self.reader.douyin_reflow(
+                                candidate, a.external_uid, state
+                            ),
+                            guard=guard,
+                        )
+                    observed = douyin_reflow(data, a.external_uid, candidate)
+                    if observed.status != "LIVE" or observed.binding != a.web_rid:
+                        raise PreflightBlocked("ENTER_ANCHOR_MISSING") from None
+                if observed.status == "OFFLINE":
+                    if (
+                        confirmed
+                        and confirmed[0] == a.room_binding_revision
+                        and not douyin_enter_ended(
+                            enter_payload, a.external_uid, confirmed[1], a.web_rid
+                        )
+                    ):
+                        return None, "ENTER_NOT_LIVE"
+                    return observed, "ENTER_NOT_LIVE"
             except (Limited, VerificationStopped):
                 raise
             except TimeoutError:
                 return None, "ENTER_NAV_TIMEOUT"
             except (OSError, PollTemporary, PreflightBlocked, ValueError) as exc:
                 return None, enter_failure_code(exc)
-            return Observation(
-                "LIVE", entered, a.web_rid, title=title, source=enter_payload, source_kind="enter"
-            ), "UNKNOWN"
+            return observed, "UNKNOWN"
 
         failure = None
-        if enter_first:
-            # 已核验长期绑定的房间先用官方 enter。通过完整门禁即可立即交接媒体，
-            # 避免等待可能滞后或慢响应的数字状态接口。
+        enter_offline = False
+        new_room = None
+        if can_enter:
+            # 参考 DouyinLiveRecorder，长期房间每轮以 web/enter 为主入口。
+            # 已核验房间的 LIVE 可立即交接；非 LIVE 时保留独立的数字 UID
+            # → 当次房间 → reflow 自动发现链路，旧长期房间离线也可能已换绑。
             observed, failure = await probe_enter()
+            enter_offline = observed is not None and observed.status == "OFFLINE"
+            if enter_offline and not tracked and not uid:
+                self.enter_probe_failures.pop(a.id, None)
+                return Observation("OFFLINE")
             if observed is not None and observed.status == "LIVE":
                 assert observed.provider_room_id
-                if not await self._old_room(a, observed.provider_room_id):
+                if tracked and confirmed is not None and observed.provider_room_id == confirmed[1]:
+                    self.enter_probe_failures.pop(a.id, None)
+                    return observed
+                if tracked:
+                    new_room = observed
+                elif not await self._old_room(a, observed.provider_room_id):
                     self.enter_probe_failures.pop(a.id, None)
                     logging.getLogger(__name__).warning(
                         "直播监控 enter 独立发现 LIVE 数字状态=未请求"
                     )
                     return observed
-                failure = "ENTER_ROOM_STALE"
-        tracked = confirmed is not None and confirmed[0] == a.room_binding_revision
+                else:
+                    failure = "ENTER_ROOM_STALE"
         try:
-            async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
-                payload = await self.sessions.request(
-                    self.platform,
-                    lease,
-                    lambda state: self.reader.douyin_status(uid, state),
-                    guard=guard,
-                )
+            if uid:
+                async with asyncio.timeout(DOUYIN_PROBE_TIMEOUT):
+                    payload = await self.sessions.request(
+                        self.platform,
+                        lease,
+                        lambda state: self.reader.douyin_status(uid, state),
+                        guard=guard,
+                    )
+                result = douyin_status(payload, uid)
+            else:
+                result = Observation(error="STATUS_UNKNOWN")
         except TimeoutError:
             if not tracked:
                 raise PollTemporary("NAV_TIMEOUT") from None
@@ -315,12 +354,21 @@ class LivePoll:
             if not tracked:
                 raise
             result = Observation(error="STATUS_UNKNOWN")
-        else:
-            result = douyin_status(payload, uid)
         single = result.provider_room_id
+        if new_room is not None:
+            assert new_room.provider_room_id
+            if (single is None or single == new_room.provider_room_id) and not await self._old_room(
+                a, new_room.provider_room_id
+            ):
+                self.enter_probe_failures.pop(a.id, None)
+                return new_room
+            failure = "ENTER_ROOM_MISMATCH"
         if single and confirmed == (a.room_binding_revision, single):
             self.enter_probe_failures.pop(a.id, None)
             return result
+        if enter_offline and result.status == "OFFLINE":
+            self.enter_probe_failures.pop(a.id, None)
+            return Observation("OFFLINE")
         if result.status != "LIVE" and tracked:
             assert confirmed is not None
             # 数字 UID 状态曾在主播仍在直播时错误返回 OFFLINE，enter 此时也可能
@@ -353,22 +401,6 @@ class LivePoll:
                     and result.status == "OFFLINE"
                 ):
                     return Observation("OFFLINE")
-        # 已跟踪场次仍以数字状态复核；状态变更时可由 enter 独立确认，但已有
-        # 明确当次房间号时必须一致。首轮失败已经检查过 enter，不重复请求。
-        if can_enter and not enter_first:
-            observed, failure = await probe_enter()
-            if observed is not None and observed.status == "OFFLINE" and result.status == "OFFLINE":
-                return observed
-            if observed is not None and observed.status == "LIVE":
-                if single is None or observed.provider_room_id == single:
-                    if result.status != "LIVE":
-                        logging.getLogger(__name__).warning(
-                            "直播监控 enter 独立发现 LIVE 数字状态=%s",
-                            result.status if not result.error else result.error,
-                        )
-                    self.enter_probe_failures.pop(a.id, None)
-                    return observed
-                failure = "ENTER_ROOM_MISMATCH"
         if failure is not None:
             if result.status == "LIVE":
                 logging.getLogger(__name__).warning(
@@ -380,6 +412,9 @@ class LivePoll:
                 )
                 self.enter_probe_failures[a.id] = failure
         if result.status != "LIVE" and tracked:
+            return Observation(error="OFFLINE_UNCONFIRMED")
+        if can_enter and result.status == "OFFLINE" and not enter_offline:
+            # 已绑定房间的主入口失败时，弱 UID 状态不足以证明未开播。
             return Observation(error="OFFLINE_UNCONFIRMED")
         if result.status != "LIVE" or not single:
             return result
@@ -712,6 +747,8 @@ class LivePoll:
                     # 退避超过录制守卫的有效期而停止。空闲房间仍有更宽的退避。
                     tracking = bool(session_data.get("session_id"))
                     wait = min(wait, 10.0 if tracking else 30.0)
+                    if diagnostic == "OFFLINE_UNCONFIRMED":
+                        wait = self.period
                 elif reason == "ERROR" and errors >= 4:
                     reason = "PAUSED"
             cursor.next_poll_at = (
