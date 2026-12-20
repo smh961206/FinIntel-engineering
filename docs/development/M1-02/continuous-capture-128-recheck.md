@@ -25,6 +25,7 @@
 - 临时 PG17 整体管线两次 142 项通过。增加两平台 OFFLINE 后仍保留后半段 FLV 的专项场景，第一轮 143 通过、1 失败，原因是 graceful 退出已经将末段 fsync 证据提交，而合成测试仍把末段假设为未登记。修正测试，在检查点提交后单独模拟真正强制退出留下的未登记尾部。最终 `bash scripts/test_m1_pipeline.sh` 144 项通过，100.59 秒，退出 0。
 - `bash scripts/test_m101_db.sh` 其中临时数据库 14 项采集/授权测试通过；外围旧迁移版本检查仍以退出 1 结束，不能记为脚本整体通过。`tests/test_input_journal.py tests/test_input_recovery.py` 最终 8 项通过，含 FFmpeg 启动失败及异常退出前最后一次 fsync 检查点。Ruff、格式及十个生产模块 mypy 通过。
 - EOF 恢复测试确认必须新鲜同场 LIVE 后才连接，再次自然 OFFLINE 时不重开旧媒体；两平台 OFFLINE 排空测试原始 FLV 与合成源完整字节一致。容量测试证明超过旧 8 GiB 时仍有足够真实容量可以继续，安全余量以下准确拒绝。
+- 含两平台网关响应截断的最终独立完整复跑 `bash scripts/test_m1_pipeline.sh` 146 项全部通过，100.80 秒，退出 0。源代码发布快照与 10 个工作区生产模块逐字节一致。
 
 ## 正式发布
 
