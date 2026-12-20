@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from ipaddress import IPv4Address, IPv4Network
@@ -284,6 +285,22 @@ class BusinessOverlay(StrictModel):
     media_asr_temp_hours: int | None = Field(default=None, ge=1, le=168)
 
 
+class ASRNextLive(StrictModel):
+    creator_id: UUID
+    creator_name: str = Field(min_length=1)
+    account_id: UUID
+    platform: Literal["douyin", "bilibili"]
+    room_id: str = Field(pattern=r"^[0-9]+$")
+    armed_after: datetime
+    limit_cny: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
+
+    @model_validator(mode="after")
+    def aware_time(self) -> ASRNextLive:
+        if self.armed_after.tzinfo is None or self.armed_after.utcoffset() is None:
+            raise ValueError("下一场授权必须使用带时区时间")
+        return self
+
+
 class DeploymentSettings(StrictModel):
     role: Role
     config_dir: Path
@@ -304,6 +321,7 @@ class DeploymentSettings(StrictModel):
     heartbeat_file: Path
     asr_api_key_file: Path | None = None
     asr_sessions: tuple[UUID, ...] = ()
+    asr_next_live: ASRNextLive | None = None
     asr_rate_per_hour: Decimal | None = Field(default=None, gt=0, max_digits=24, decimal_places=8)
     asr_price_version: str | None = None
 
@@ -312,10 +330,13 @@ class DeploymentSettings(StrictModel):
         if self.role is not Role.WORKER and (
             self.asr_api_key_file
             or self.asr_sessions
+            or self.asr_next_live
             or self.asr_rate_per_hour
             or self.asr_price_version
         ):
             raise ValueError("ASR 授权配置仅属于 Worker")
+        if self.asr_sessions and self.asr_next_live:
+            raise ValueError("指定场次和下一场试用授权不可同时使用")
         if self.asr_api_key_file and self.asr_api_key_file.name in {
             value.name for value in (self.database_password_file, self.provider_key_file) if value
         }:

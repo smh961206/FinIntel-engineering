@@ -27,7 +27,7 @@ from finintel.app_runtime import (
     RuntimeContext,
     queue_database_url,
 )
-from finintel.config.models import Role
+from finintel.config.models import ASRNextLive, Role
 from finintel.db.models import ProviderConfig
 from finintel.db.session import Database
 from finintel.heartbeat import write_heartbeat
@@ -58,6 +58,7 @@ async def build_application_worker(
     budget_limits: BudgetLimits,
     real_asr: DeepSeekASRProvider | None = None,
     real_sessions: tuple[UUID, ...] = (),
+    next_live: ASRNextLive | None = None,
 ) -> tuple[RuntimeWorkerApp, AIStack]:
     """Compose the offline AI handler into the production worker entrypoint."""
     stack = await build_fake_ai_stack(
@@ -65,7 +66,7 @@ async def build_application_worker(
         repo_root=config_dir.parent,
         budget_limits=budget_limits,
     )
-    if bool(real_asr) != bool(real_sessions):
+    if bool(real_asr) != bool(real_sessions or next_live) or (real_sessions and next_live):
         raise ValueError("真实识别适配器与授权场次必须同时配置")
     if real_asr is not None:
         model_id = "deepseek-tools-asr"
@@ -129,7 +130,9 @@ async def build_application_worker(
             ENTITY_KIND: EntityHandler(),
             "live.partial_report": PartialReportHandler(stack.runtime),
             "live_correct": CorrectionHandler(stack.runtime),
-            "live_asr": ASRHandler(stack.providers, stack.budgets, real_sessions=real_sessions),
+            "live_asr": ASRHandler(
+                stack.providers, stack.budgets, real_sessions=real_sessions, next_live=next_live
+            ),
             "timeline.delta": TimelineHandler(stack.resources, stack.runtime),
             "ai_unknown": unknown.handler,
         },
@@ -175,6 +178,7 @@ async def run_worker() -> None:
         budget_limits=budget_limits,
         real_asr=real_asr,
         real_sessions=real_sessions,
+        next_live=deployment.asr_next_live,
     )
     heartbeat_path = context.settings.deployment.heartbeat_file
 
@@ -199,6 +203,7 @@ async def run_worker() -> None:
                 stack.providers,
                 context.settings.deployment.media_dir,
                 real_asr_sessions=real_sessions,
+                next_live=deployment.asr_next_live,
             ),
         ):
             await worker.app.run_worker_async(

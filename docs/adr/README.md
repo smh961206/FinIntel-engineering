@@ -189,5 +189,6 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-149](ADR-149.md) | Collector 启动时独立恢复直播监控 | accepted |
 | [ADR-150](ADR-150.md) | 双平台直播监控临时故障快速恢复 | accepted |
 | [ADR-151](ADR-151.md) | 真实录制音频与实时 ASR 的受控试用 | proposed_pending_user_review |
+| [ADR-152](ADR-152.md) | 本人下一场直播 ASR 一次性试用 | accepted |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

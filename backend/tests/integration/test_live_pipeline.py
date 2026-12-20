@@ -4,9 +4,10 @@ import asyncio
 import os
 import struct
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -18,7 +19,9 @@ from sqlalchemy import func, literal, select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
+from finintel.config.models import ASRNextLive
 from finintel.db.models import (
+    Content,
     Creator,
     DocumentVersion,
     DomainEvent,
@@ -61,6 +64,7 @@ from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.service import TaskView
 from finintel.timeline import Batch, freeze_inputs, timeline_draft
 from finintel.transcription.correction import Correction, correction_draft
+from finintel.transcription.pilot import resolve_next_live
 
 pytestmark = [
     pytest.mark.integration,
@@ -124,7 +128,11 @@ def test_real_asr_pipeline(tmp_path: Path) -> None:
     asyncio.run(_real_asr_pipeline(tmp_path, synthetic(48)))
 
 
-async def _real_asr_pipeline(root: Path, source: bytes) -> None:
+def test_next_asr_pipeline(tmp_path: Path) -> None:
+    asyncio.run(_real_asr_pipeline(tmp_path, synthetic(48), pilot=True))
+
+
+async def _real_asr_pipeline(root: Path, source: bytes, *, pilot: bool = False) -> None:
     database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     calls: list[int] = []
 
@@ -137,7 +145,7 @@ async def _real_asr_pipeline(root: Path, source: bytes) -> None:
         return httpx.Response(
             200,
             json={
-                "request_id": f"fixture-{len(calls)}",
+                "request_id": f"{'next' if pilot else 'fixture'}-{len(calls)}",
                 "text": f"第{len(calls)}段",
                 "duration_ms": samples // 16,
             },
@@ -151,7 +159,23 @@ async def _real_asr_pipeline(root: Path, source: bytes) -> None:
         transport=httpx.MockTransport(respond),
     )
     try:
+        armed = datetime.now(UTC)
         creator, content, session = await create_live(database)
+        next_live = None
+        if pilot:
+            async with database.session() as db:
+                live = await db.get(LiveSession, session)
+                assert live is not None
+                next_live = ASRNextLive(
+                    creator_id=creator,
+                    creator_name="离线测试",
+                    account_id=live.account_id,
+                    platform="bilibili",
+                    room_id="123",
+                    armed_after=armed,
+                    limit_cny=Decimal("0.005"),
+                )
+                assert await resolve_next_live(db, next_live) == session
         app, stack = await build_application_worker(
             database=database,
             queue_database_url=os.environ["M004_APP_SYNC_DSN"],
@@ -159,7 +183,8 @@ async def _real_asr_pipeline(root: Path, source: bytes) -> None:
             config_dir=ROOT / "config",
             budget_limits=FAKE_BUDGET_LIMITS,
             real_asr=provider,
-            real_sessions=(session,),
+            real_sessions=() if pilot else (session,),
+            next_live=next_live,
         )
         supervisor = RecorderSupervisor(
             root, PgLeaseStore(database), rolling=RollingPolicy(readrate=4)
@@ -248,14 +273,49 @@ async def _real_asr_pipeline(root: Path, source: bytes) -> None:
             real_sessions=(session,),
             missing_only=True,
         )
-        assert (
-            await app.task_worker.execute(
-                task_id=tail.task.id,
-                dispatch_generation=tail.task.dispatch_generation,
-                worker_id="real-asr-test",
-            )
-            == "completed:SUCCESS"
+        outcome = await app.task_worker.execute(
+            task_id=tail.task.id,
+            dispatch_generation=tail.task.dispatch_generation,
+            worker_id="real-asr-test",
         )
+        if pilot:
+            assert outcome == "deferred:WAITING_BUDGET"
+            assert len(calls) == 1
+            assert next_live is not None
+            # 第一场结束后，即使同一账号出现新场，也不改选。
+            async with database.session() as db, db.begin():
+                original = await db.get(LiveSession, session)
+                assert original is not None
+                original.state = "CLOSED"
+                original.ended_at = datetime.now(UTC)
+                new_content, new_session = uuid4(), uuid4()
+                db.add(
+                    Content(
+                        id=new_content,
+                        creator_id=creator,
+                        kind="live",
+                        title="下一场",
+                        state="active",
+                    )
+                )
+                await db.flush()
+                db.add(
+                    LiveSession(
+                        id=new_session,
+                        content_id=new_content,
+                        creator_id=creator,
+                        account_id=original.account_id,
+                        room_id="123",
+                        platform_state="LIVE",
+                        state="ACTIVE",
+                        detected_at=datetime.now(UTC),
+                        clock_origin_at=datetime.now(UTC),
+                    )
+                )
+                await db.flush()
+                assert await resolve_next_live(db, next_live) == session
+            return
+        assert outcome == "completed:SUCCESS"
         assert (
             await dispatch_audio(
                 app.runtime,

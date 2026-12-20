@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 from finintel.ai.providers import ProviderRegistry
+from finintel.config.models import ASRNextLive
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
 from finintel.runtime.service import TaskRuntime
@@ -17,6 +18,7 @@ from finintel.timeline.schedule import schedule_page
 from finintel.timeline.trigger import scan_revisions
 from finintel.transcription.entity import EntitySample, scan_entities
 from finintel.transcription.holds import release_terminal_holds
+from finintel.transcription.pilot import resolve_next_live
 from finintel.transcription.schedule import CorrectionSample, scan_corrections
 
 logger = logging.getLogger(__name__)
@@ -44,9 +46,27 @@ async def live_maintenance(
     corrections: tuple[CorrectionSample, ...] = (),
     entities: tuple[EntitySample, ...] = (),
     real_asr_sessions: tuple[UUID, ...] = (),
+    next_live: ASRNextLive | None = None,
 ) -> AsyncIterator[None]:
     """启动和回收独立扫描器。只有显式注入的离线样本可触发校对、实体关联或时间轴修订。"""
-    completed_manifests: dict[UUID, str] | None = {} if real_asr_sessions else None
+    completed_manifests: dict[UUID, str] | None = {} if real_asr_sessions or next_live else None
+
+    async def audio(after: UUID | None) -> UUID | None:
+        sessions = real_asr_sessions
+        if next_live is not None:
+            async with runtime.database.session() as db:
+                selected = await resolve_next_live(db, next_live)
+            if selected is None:
+                return None
+            sessions = (selected,)
+        return await recover_page(
+            runtime,
+            providers,
+            root,
+            after=after,
+            real_sessions=sessions,
+            completed_manifests=completed_manifests,
+        )
 
     async def holds(after: UUID | None) -> UUID | None:
         _, cursor = await release_terminal_holds(runtime.database, after=after)
@@ -63,14 +83,7 @@ async def live_maintenance(
 
     stages: dict[str, Page] = {
         "recording": lambda after: reconcile_page(runtime.database, root, after=after),
-        "audio": lambda after: recover_page(
-            runtime,
-            providers,
-            root,
-            after=after,
-            real_sessions=real_asr_sessions,
-            completed_manifests=completed_manifests,
-        ),
+        "audio": audio,
         "holds": holds,
         "index": lambda after: index_page(runtime, after=after),
         "reports": lambda after: schedule_page(runtime, after=after),

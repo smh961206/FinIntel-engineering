@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -329,6 +330,29 @@ def test_live_asr_requires_explicit_worker_scope_and_budget(tmp_path: Path) -> N
             )
     with pytest.raises(ConfigLoadError):
         load_effective_settings(role=Role.API, config_dir=CONFIG_DIR, environment=env)
+
+    next_live = json.dumps(
+        {
+            "creator_id": "00000000-0000-0000-0000-000000000002",
+            "creator_name": "测试",
+            "account_id": "00000000-0000-0000-0000-000000000003",
+            "platform": "douyin",
+            "room_id": "123",
+            "armed_after": "2026-12-20T10:00:00+00:00",
+            "limit_cny": "2",
+        }
+    )
+    with pytest.raises(ConfigLoadError):
+        load_effective_settings(
+            role=Role.WORKER,
+            config_dir=CONFIG_DIR,
+            environment={**env, "FININTEL_ASR_NEXT_LIVE": next_live},
+        )
+    env.pop("FININTEL_ASR_SESSIONS")
+    env["FININTEL_ASR_NEXT_LIVE"] = next_live
+    settings = load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=env)
+    assert settings.deployment.asr_next_live is not None
+    assert settings.deployment.asr_next_live.limit_cny == 2
 
 
 def test_live_asr_worker_heartbeat_requires_matching_explicit_mode(

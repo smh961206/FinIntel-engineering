@@ -13,6 +13,7 @@ from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.errors import AIError, FailureStage, ProviderCallError, ProviderPriceUnknown
 from finintel.ai.models import AgentRunState, ASRResponse, ProviderCapability
 from finintel.ai.providers import FakeProvider, ProviderRegistration, ProviderRegistry
+from finintel.config.models import ASRNextLive
 from finintel.db.models import (
     AgentRun,
     Content,
@@ -41,6 +42,7 @@ from finintel.runtime.worker import (
 
 from .audio import AudioSegment
 from .checkpoint import DIGEST, receipt, stage
+from .pilot import resolve_next_live
 
 
 class Input(BaseModel):
@@ -287,10 +289,12 @@ class ASRHandler:
         budgets: BudgetService,
         *,
         real_sessions: tuple[UUID, ...] = (),
+        next_live: ASRNextLive | None = None,
     ):
         self.providers = providers
         self.budgets = budgets
         self.real_sessions = real_sessions
+        self.next_live = next_live
 
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         try:
@@ -339,7 +343,11 @@ class ASRHandler:
                             Content.id == spec.content_id,
                         )
                     )
-                    if session_id not in self.real_sessions:
+                    allowed = self.real_sessions
+                    if self.next_live is not None:
+                        selected = await resolve_next_live(db, self.next_live)
+                        allowed = (selected,) if selected is not None else ()
+                    if session_id not in allowed:
                         raise ValueError("场次不在真实识别授权范围内")
                     # 不同录制补登或配置变化不可让同一序号/媒体另起一条付费识别。
                     inputs = Task.input_manifest["semantic_inputs"]
@@ -396,6 +404,9 @@ class ASRHandler:
                 request_key=f"asr:{context.claim.attempt_id}:{request.request_key}",
                 amount=estimate.amount,
                 agent_run_id=run.id,
+                asr_content_cap=(spec.content_id, self.next_live.limit_cny)
+                if not simulated and self.next_live
+                else None,
             )
             if isinstance(reservation, BudgetWaiting):
                 state = AgentRunState.WAITING_BUDGET
@@ -413,6 +424,17 @@ class ASRHandler:
             if not authority.valid:
                 state = AgentRunState.UNKNOWN_EXTERNAL
                 raise LeaseRevoked(authority.reason)
+            if not simulated and self.next_live is not None:
+                async with context.runtime.database.session() as db:
+                    still_allowed = await resolve_next_live(db, self.next_live)
+                if still_allowed != session_id:
+                    await self.budgets.release_confirmed_not_sent(reservation.id)
+                    raise WorkerExecutionError(
+                        "ASR_SCOPE_CHANGED",
+                        "真实识别授权场次已变化",
+                        retryable=False,
+                        side_effect_state="not_sent",
+                    )
             # 提交与调用之间不得因注册表默认项切换而访问其他适配器。
             if (
                 self.providers.registration(

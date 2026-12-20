@@ -5552,6 +5552,12 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
   M1-03:
     status: in_progress
+    next_live_asr_152:
+      status: mock_only
+      scope: 用户批准申明辉抖音下一场实时 ASR 端到端验收，累计 2 元上限，独立 Worker 发布，保留其他在录保护。
+      evidence: [docs/adr/ADR-152.md, backend/src/finintel/transcription/pilot.py, backend/src/finintel/ai/budget.py, deploy/docker/asr-worker.Dockerfile, backend/tests/integration/test_live_pipeline.py]
+      checks: 配置、ASR 定向 32 项通过，临时 PG17 两项定向通过，Mock HTTP 验证在播发布、累计额度拒绝续发及不改选第二场。
+      remaining: 真实 Worker 部署及本人下一场直播验收。
     real_asr_pilot_151:
       status: in_progress
       scope: ADR-151，真实连续录制滚动清单及关场尾片接入独立音频派发，按授权场次、独立凭据、价格快照与预算注册 DeepSeek ASR，复用原始逐字稿、锚点、费用和 SSE 事务发布。

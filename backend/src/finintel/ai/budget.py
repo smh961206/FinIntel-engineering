@@ -8,13 +8,20 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.errors import AIError
 from finintel.db.invariants import release_unsubmitted_reservation, reserve_budget
-from finintel.db.models import BudgetPeriod, UsageLedger, UsageReservation
+from finintel.db.models import (
+    AgentRun,
+    BudgetPeriod,
+    Task,
+    TaskAttempt,
+    UsageLedger,
+    UsageReservation,
+)
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 
@@ -100,6 +107,7 @@ class BudgetService:
         agent_run_id: uuid.UUID | None = None,
         tool_call_id: uuid.UUID | None = None,
         at: datetime | None = None,
+        asr_content_cap: tuple[uuid.UUID, Decimal] | None = None,
     ) -> BudgetReservation | BudgetWaiting:
         if not request_key:
             raise ValueError("budget request_key is required")
@@ -107,6 +115,21 @@ class BudgetService:
             raise ValueError("budget reservation must be a finite non-negative Decimal")
         moment = _aware(at)
         async with UnitOfWork(self.database.session_factory) as uow:
+            if asr_content_cap is not None:
+                content_id, cap = asr_content_cap
+                if not cap.is_finite() or cap <= 0 or agent_run_id is None:
+                    raise ValueError("场次 ASR 预算无效")
+                owner = await uow.session.scalar(
+                    select(Task.content_id)
+                    .join(TaskAttempt, TaskAttempt.task_id == Task.id)
+                    .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+                    .where(AgentRun.id == agent_run_id, Task.kind == "live_segment.asr")
+                )
+                if owner != content_id:
+                    raise ValueError("场次 ASR 预算与任务归属不一致")
+                await uow.session.execute(
+                    select(func.pg_advisory_xact_lock(func.hashtextextended(str(content_id), 0)))
+                )
             existing = await uow.session.scalar(
                 select(UsageReservation).where(UsageReservation.request_key == request_key)
             )
@@ -119,6 +142,31 @@ class BudgetService:
                 return _reservation(existing, day.currency)
 
             day, month = await self._ensure_periods(uow.session, at=moment)
+            if asr_content_cap is not None:
+                content_id, cap = asr_content_cap
+                # 按整场次累计预留上界，跨日/月与未知费用均不能增加授权额度。
+                total = await uow.session.scalar(
+                    select(func.coalesce(func.sum(UsageReservation.estimated_amount), 0))
+                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                    .join(Task, Task.id == TaskAttempt.task_id)
+                    .where(
+                        Task.kind == "live_segment.asr",
+                        Task.content_id == content_id,
+                        UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
+                    )
+                )
+                assert total is not None
+                if total + amount > cap:
+                    snapshot = _snapshot(day, month)
+                    await uow.commit()
+                    return BudgetWaiting(
+                        max(Decimal(0), snapshot.day_available),
+                        max(Decimal(0), snapshot.month_available),
+                        amount,
+                        self.limits.currency,
+                        "asr_pilot_limit",
+                    )
             reservation = await reserve_budget(
                 uow.session,
                 request_key=request_key,

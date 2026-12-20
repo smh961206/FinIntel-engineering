@@ -15,6 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import text
 
 from finintel.config.models import (
+    ASRNextLive,
     BusinessOverlay,
     DefaultsDocument,
     DeploymentSettings,
@@ -94,6 +95,7 @@ class EnvironmentOverrides(BaseSettings):
     log_level: str | None = None
     asr_api_key_file: Path | None = None
     asr_sessions: str | None = None
+    asr_next_live: str | None = None
     asr_rate_per_hour: str | None = None
     asr_price_version: str | None = None
 
@@ -182,6 +184,12 @@ def _environment_values(
     if missing:
         raise ConfigLoadError(f"missing required deployment values: {', '.join(missing)}")
 
+    try:
+        asr_next_live = (
+            ASRNextLive.model_validate_json(env.asr_next_live) if env.asr_next_live else None
+        )
+    except ValidationError as error:
+        raise ConfigLoadError("下一场 ASR 授权配置无效") from error
     deployment_payload: dict[str, Any] = {
         "role": role,
         "config_dir": config_dir,
@@ -202,6 +210,7 @@ def _environment_values(
         "heartbeat_file": env.heartbeat_file or Path("/tmp/finintel-heartbeat.json"),
         "asr_api_key_file": env.asr_api_key_file,
         "asr_sessions": _csv_tuple(env.asr_sessions) or (),
+        "asr_next_live": asr_next_live,
         "asr_rate_per_hour": env.asr_rate_per_hour,
         "asr_price_version": env.asr_price_version,
     }
@@ -320,7 +329,7 @@ def load_effective_settings(
         or env.mode != "live_asr"
         or env.paid_calls_enabled is not True
         or not deployment.asr_api_key_file
-        or not deployment.asr_sessions
+        or not (deployment.asr_sessions or deployment.asr_next_live)
         or not deployment.asr_rate_per_hour
         or not deployment.asr_price_version
         or not deployment.asr_price_version.strip()
@@ -332,6 +341,7 @@ def load_effective_settings(
     if effective.runtime.mode != "live_asr" and (
         deployment.asr_api_key_file
         or deployment.asr_sessions
+        or deployment.asr_next_live
         or deployment.asr_rate_per_hour
         or deployment.asr_price_version
     ):
