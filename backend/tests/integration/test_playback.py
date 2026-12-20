@@ -283,6 +283,9 @@ def test_raw_input_recovery_is_registered_and_playable(
     from finintel.recording.tail import _final, verify_tail
 
     root = tmp_path.resolve()
+    # 临时数据库在参数化用例间共享，媒体目录分别隔离；使用不同内容，避免
+    # 确定性重封装命中另一个测试目录的合法内容去重记录。
+    duration = 8 + (platform == "douyin") + 2 * reconcile
 
     flv = subprocess.run(
         [
@@ -301,7 +304,7 @@ def test_raw_input_recovery_is_registered_and_playable(
             "flv",
             "pipe:1",
         ],
-        input=synthetic(8),
+        input=synthetic(duration),
         stdout=subprocess.PIPE,
         check=True,
         timeout=15,
@@ -376,7 +379,7 @@ def test_raw_input_recovery_is_registered_and_playable(
             assert len(index.items) == 1
             assert index.items[0].kind == "VIDEO"
             assert index.items[0].start_ms == 0
-            assert index.items[0].end_ms >= 7900
+            assert index.items[0].end_ms >= duration * 1000 - 100
             async with database.session() as db:
                 run = await db.get(RecordingRun, run_id)
                 assert run
