@@ -223,6 +223,13 @@ function LiveRecord({ id }: { id: string }) {
         ? false
         : liveDetailInterval(state.data),
   });
+  // 只订阅 Documents 已取得的回放索引，未录制的场次不额外请求。
+  const { data: gapPending } = useQuery({
+    queryKey: ["live", id, "playback"],
+    queryFn: ({ signal }) => getPlayback(id, signal),
+    enabled: false,
+    select: (index) => !!index.media_gap_pending,
+  });
   if (isProblemError(detail.error) && detail.error.status === 404)
     return <DetailNotFound backTo="/live" />;
   const session = detail.data;
@@ -271,7 +278,7 @@ function LiveRecord({ id }: { id: string }) {
           )
         }
       >
-        {session && <SessionInfo session={session} name={name} detail />}
+        {session && <SessionInfo session={session} name={name} gapPending={!!gapPending} detail />}
       </DetailPageHeader>
       {detail.isPending && <DetailSkeleton layout="live" label="正在读取直播详情" />}
       {detail.isError && (

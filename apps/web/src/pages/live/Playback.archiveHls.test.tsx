@@ -139,9 +139,23 @@ it("片内媒体缺口在回放提示并可跳到恢复点，保留原始可播�
   const video = screen.getByLabelText("录像播放器");
   fireEvent.playing(video);
   fireEvent.timeUpdate(video, { target: { currentTime: 25 } });
-  expect(screen.getByText(/原始媒体断流/)).toBeVisible();
+  expect(screen.getByText("此处漏录")).toBeVisible();
   expect(screen.getByLabelText("录像播放器")).toBe(video);
-  expect(screen.getByRole("button", { name: "跳过缺口" })).toBeVisible();
+  expect(screen.queryByText(/媒体缺口.*处/)).toBeNull();
+  const slider = screen.getByRole("slider", { name: "会话回放位置" });
+  Object.defineProperty(slider, "setPointerCapture", { configurable: true, value: vi.fn() });
+  fireEvent.pointerDown(slider, { pointerId: 1 });
+  fireEvent.change(slider, { target: { value: "30000" } });
+  fireEvent.pointerUp(slider, { pointerId: 1 });
+  expect(slider).toHaveValue("30000");
+  expect(screen.getByText("此处漏录")).toBeVisible();
+  expect(screen.getByText("缺失 20 秒")).toBeVisible();
+  expect(screen.queryByLabelText("录像播放器")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "跳过缺口 · 00:00:40" }));
+  expect(slider).toHaveValue("40000");
+  await waitFor(() => expect(engines.at(-1)?.options).toEqual({ startPosition: 40 }));
+  expect(screen.queryByText("此处漏录")).toBeNull();
+  expect(screen.getByLabelText("录像播放器")).toBeVisible();
 });
 
 it("真实断流不并入连续清单，恢复点的新连续段另起清单", async () => {

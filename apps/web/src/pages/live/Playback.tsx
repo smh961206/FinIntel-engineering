@@ -1,6 +1,7 @@
 import { useCallback, useEffectEvent, useEffect, useRef, useState } from "react";
 import {
   CircleAlert,
+  SkipForward,
   Film,
   PictureInPicture2,
   Maximize,
@@ -20,7 +21,6 @@ import { MediaVideo } from "./MediaVideo";
 import { markIntentionalPictureInPictureExit } from "./pictureInPicture";
 import { PlaybackRail } from "./PlaybackRail";
 import {
-  gapDuration,
   gapDurationLabel,
   gapLabel,
   LIVE_SYNC_SECONDS,
@@ -212,7 +212,11 @@ export function Playback({
   const mediaDuration = useRef(0);
   const [clipRetries, setClipRetries] = useState(0);
   const [archiveFallback, setArchiveFallback] = useState<string | null>(null);
+  const mediaGaps = playback.media_gaps ?? [];
+  const mediaGapAt = (ms: number) =>
+    mediaGaps.find((span) => span.start_ms <= ms && span.end_ms !== null && ms < span.end_ms);
   const canLoadAt = (ms: number) =>
+    !mediaGapAt(ms) &&
     items.some(
       (span) =>
         span.kind === "VIDEO" &&
@@ -325,31 +329,23 @@ export function Playback({
       );
   const current = items[index];
   const stream = !!live && index === items.length - 1;
-  const left = items[index - 1];
   const right = items[index + 1];
-  const gap = current?.kind === "GAP" ? current : null;
-  const beforeGap =
-    gap && left?.kind === "VIDEO" && left.end_ms === gap.start_ms
-      ? Math.max(left.start_ms, gap.start_ms - 3000)
-      : null;
-  const resume = gap
-    ? right?.kind === "VIDEO" && right.start_ms === gap.end_ms
-      ? right
-      : null
-    : items.find((s) => s.kind === "VIDEO" && s.start_ms > (current?.start_ms ?? seek.ms));
+  // 片内缺口与 VIDEO 重叠。主动定位时停在所选时间，避免解码器自行跳到后续帧。
+  const sourceGap = !followSource && current?.kind === "VIDEO" ? mediaGapAt(position) : undefined;
+  const gap = current?.kind === "GAP" ? current : sourceGap;
+  const skipTo = gap?.end_ms != null && canLoadAt(gap.end_ms) ? gap.end_ms : null;
+  const resume =
+    !gap && items.find((s) => s.kind === "VIDEO" && s.start_ms > (current?.start_ms ?? seek.ms));
   const playable =
     !waiting &&
+    !(sourceGap && sourceGap.start_ms <= seek.ms && seek.ms < (sourceGap.end_ms ?? Infinity)) &&
     (archiveActive ||
       (current?.kind === "VIDEO" && current.segment_id && current.end_ms !== null && !outside));
   const base = "/api/v1/live-sessions/" + encodeURIComponent(session_id);
   const cursor = following ? end : position;
-  const mediaGaps = playback.media_gaps ?? [];
-  const sourceGap = mediaGaps.find(
-    (span) => span.start_ms <= position && span.end_ms !== null && position < span.end_ms,
-  );
-  const sourceGapEnd = sourceGap?.end_ms;
   // 文字高亮跟随实际播放位置。直播进度条显示的直播边缘可能领先于画面。
   const readingTime =
+    !gap &&
     playable &&
     current?.kind === "VIDEO" &&
     !error &&
@@ -712,25 +708,6 @@ export function Playback({
   return (
     <section aria-label="媒体回放" className="surface-panel min-w-0 rounded-xl">
       {notice}
-      {!!mediaGaps.length && (
-        <details className="mx-2 my-2 rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
-          <summary className="cursor-pointer font-medium">媒体缺口 {mediaGaps.length} 处</summary>
-          <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-            {mediaGaps.map((g) => (
-              <li key={g.start_ms}>
-                <button
-                  type="button"
-                  className="underline tabular-nums"
-                  onClick={() => jump(g.start_ms, false)}
-                >
-                  {shown(g.start_ms, true)} –{" "}
-                  {g.end_ms === null ? "尚未恢复" : shown(g.end_ms, true)}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
       <div
         ref={frame}
         onPointerMove={wake}
@@ -909,6 +886,38 @@ export function Playback({
               retry={following ? reloadLive : () => jump(cursor, true)}
             />
           </div>
+        ) : gap ? (
+          <div
+            role="status"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-gradient-to-b from-zinc-900 to-black px-3 pb-[76px] text-center text-xs tabular-nums @min-[32rem]:pb-16 @md:gap-2"
+          >
+            <p className="flex items-center gap-2 text-sm font-medium @md:text-base">
+              <CircleAlert aria-hidden className="size-4 text-amber-400 @md:size-5" />
+              {sourceGap ? "此处漏录" : "此处" + gapLabel(gap) + "，已停止回放"}
+            </p>
+            <p className="text-zinc-200 @md:text-sm">
+              {shown(gap.start_ms, true)} –{" "}
+              {gap.end_ms === null ? "尚未恢复" : shown(gap.end_ms, true)}
+            </p>
+            {gap.end_ms !== null && (
+              <p className="text-zinc-400">
+                {gapDurationLabel(gap, true)}
+                {skipTo === null && " · 恢复点暂无可播放录像"}
+              </p>
+            )}
+            {skipTo !== null && (
+              <Button
+                size="compact"
+                className="mt-1 rounded-full border-transparent bg-amber-300 px-4 text-zinc-950 transition-colors hover:bg-amber-200 focus-visible:ring-amber-300 active:bg-amber-400"
+                aria-label={"跳过缺口 · " + shown(skipTo, true)}
+                title={"从 " + shown(skipTo, true) + " 继续播放"}
+                onClick={() => jump(skipTo, true)}
+              >
+                <SkipForward aria-hidden className="size-3.5 fill-current" />
+                跳过缺口
+              </Button>
+            )}
+          </div>
         ) : playable ? (
           <button
             type="button"
@@ -943,22 +952,14 @@ export function Playback({
               <CircleAlert aria-hidden className="size-4 shrink-0 text-amber-400 @md:size-[18px]" />
               {outside
                 ? "此位置超出片内可播放范围"
-                : gap
-                  ? "此处" + gapLabel(gap) + "，已停止回放"
-                  : current
-                    ? "此段录像不可用"
-                    : "此处没有已登记录像"}
+                : current
+                  ? "此段录像不可用"
+                  : "此处没有已登记录像"}
             </p>
             {current && !outside && (
               <p className="leading-4 text-zinc-300 @md:text-sm">
                 {shown(current.start_ms, true)} –{" "}
                 {current.end_ms === null ? "尚未恢复" : shown(current.end_ms, true)}
-              </p>
-            )}
-            {gap && gap.end_ms !== null && (
-              <p className="leading-4 text-zinc-400">
-                {gapDurationLabel(gap, true)}
-                {!resume && " · 恢复点暂无可播放录像"}
               </p>
             )}
             <div className="mt-1 flex flex-wrap justify-center gap-2">
@@ -971,27 +972,15 @@ export function Playback({
                   返回本片开头
                 </Button>
               )}
-              {beforeGap !== null && (
-                <Button
-                  size="compact"
-                  className="border-white/20 bg-white/5 text-white hover:border-white/40 hover:bg-white/15"
-                  onClick={() => jump(beforeGap, true)}
-                >
-                  {gap?.gap_cause === "DISCONNECT" ? "回看断流前" : "回看缺口前"}
-                </Button>
-              )}
               {resume && (
                 <Button
                   variant="primary"
                   size="compact"
                   className="bg-white text-zinc-900 hover:bg-zinc-200"
-                  aria-label={
-                    (gap ? "跳过缺口" : "下一可播放片段") + " · " + shown(resume.start_ms, true)
-                  }
                   title={shown(resume.start_ms, true)}
                   onClick={() => jump(resume.start_ms, true)}
                 >
-                  {gap ? "跳过缺口" : "下一可播放片段 · " + shown(resume.start_ms, true)}
+                  下一可播放片段 · {shown(resume.start_ms, true)}
                 </Button>
               )}
             </div>
@@ -1000,30 +989,6 @@ export function Playback({
         {hint && (
           <span role="status" className="absolute top-3 rounded-md bg-black/80 px-3 py-1 text-xs">
             {hint}
-          </span>
-        )}
-        {sourceGap && sourceGapEnd != null && (
-          <div
-            role="status"
-            className="absolute inset-x-3 top-10 z-10 rounded-md bg-black/80 px-3 py-2 text-xs text-amber-300"
-          >
-            原始媒体断流 · {shown(sourceGap.start_ms, true)} – {shown(sourceGapEnd, true)} ·{" "}
-            {gapDuration(sourceGap)}
-            <button
-              type="button"
-              className="ml-3 underline"
-              onClick={() => jump(sourceGapEnd, true)}
-            >
-              跳过缺口
-            </button>
-          </div>
-        )}
-        {playback.media_gap_pending && !sourceGap && (
-          <span
-            role="status"
-            className="absolute top-10 rounded-md bg-black/80 px-3 py-1 text-xs text-amber-300"
-          >
-            媒体缺口待核验
           </span>
         )}
         <div

@@ -75,7 +75,6 @@ export function recordingStatus(s: Session) {
 }
 
 export function showsRecordingStatus(s: Session) {
-  if (s.recording_validation_state) return true;
   const ended = !!s.ended_at || s.session_state === "CLOSED";
   const stoppedNormally =
     s.recording_state === "STOPPED" &&

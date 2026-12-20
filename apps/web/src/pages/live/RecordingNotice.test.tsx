@@ -28,7 +28,7 @@ const sample: ApiSchemas["LiveSession"] = {
   reconnect_attempt: 2,
 };
 
-it("媒体核验延期时继续显示录制中，并明确分片尚不可发布", () => {
+it("媒体核验延期不影响录制徽标", () => {
   render(
     <SessionStatusBadge
       session={{
@@ -39,12 +39,12 @@ it("媒体核验延期时继续显示录制中，并明确分片尚不可发布"
       }}
     />,
   );
-  expect(screen.getByText("直播中 · 录制中 · 媒体待核验")).toBeVisible();
-  expect(screen.getByRole("status")).toHaveTextContent("媒体核验待完成，录制继续");
+  expect(screen.getByText("直播中 · 录制中")).toBeVisible();
+  expect(screen.queryByText(/核验/)).toBeNull();
   expect(screen.queryByText(/直播中但未录制/)).toBeNull();
 });
 
-it("已结束且正式录像独立核验后仍提示 TS 分片待复核", () => {
+it("分片复核不改变正常结束状态", () => {
   render(
     <SessionStatusBadge
       session={{
@@ -57,8 +57,8 @@ it("已结束且正式录像独立核验后仍提示 TS 分片待复核", () => 
       }}
     />,
   );
-  expect(screen.getByText("已结束 · 已停止 · 分片待复核")).toBeVisible();
-  expect(screen.getByRole("status")).toHaveTextContent("录像已核验，部分直播分片待复核");
+  expect(screen.getByText("已结束")).toBeVisible();
+  expect(screen.queryByText(/复核/)).toBeNull();
 });
 
 it("博主、直播和任务状态标签共用尺寸、圆点和语义色，保留各自文案", () => {
@@ -87,28 +87,20 @@ it("博主、直播和任务状态标签共用尺寸、圆点和语义色，保�
   ).toHaveClass("bg-red-500");
 });
 
-it("直播中未录制可悬停查看原因和次数，恢复后不再提示旧原因", async () => {
+it("直播中未录制保留业务告警，恢复后撤下提示", async () => {
   const user = userEvent.setup();
   const { rerender } = render(<RecordingNotice session={sample} detail />);
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "直播中但未录制，媒体连接中断，累计自动重试 2 次，包含启动预检和录制中断后的自动尝试",
-  );
+  expect(screen.getByRole("alert")).toHaveTextContent("直播中但未录制，详情请查看录制诊断");
   expect(screen.queryByRole("tooltip")).toBeNull();
   const trigger = screen.getByRole("button", { name: "录制中断" });
   await user.hover(trigger);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(
-    /直播中但未录制.*媒体连接中断.*累计自动重试 2 次.*包含启动预检和录制中断后的自动尝试/,
-  );
+  expect(screen.getByRole("tooltip")).toHaveTextContent(/直播中但未录制.*详情请查看录制诊断/);
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("tooltip")).toBeNull();
   await user.click(trigger);
   rerender(<RecordingNotice session={{ ...sample, recording_state: "RECORDING" }} detail />);
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("status")).toHaveTextContent("累计自动重试 2 次");
-  expect(screen.getByRole("tooltip")).toHaveTextContent("累计自动重试 2 次");
-  expect(screen.getByRole("tooltip")).toHaveTextContent("包含启动预检和录制中断后的自动尝试");
-  expect(screen.queryByText(/媒体连接中断/)).toBeNull();
-  await user.unhover(trigger);
+  expect(screen.queryByText(/累计自动重试|媒体连接中断/)).toBeNull();
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
@@ -127,12 +119,12 @@ it("可自动恢复的临时失败显示等待自动重试，不把重试次数�
   );
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("status")).toHaveTextContent(
-    "直播中，等待自动重试，上次启动预检未通过；系统会在下一轮确认仍在直播后继续自动尝试，不需要手动操作。，累计自动重试 1 次",
+    "直播中，等待自动重试，系统会在下一轮确认仍在直播后继续自动尝试，不需要手动操作。",
   );
   const retry = screen.getByRole("button", { name: "等待自动重试" });
   await user.hover(retry);
   expect(screen.getByRole("tooltip")).toHaveTextContent(
-    /直播中，等待自动重试.*系统会在下一轮确认仍在直播后继续自动尝试.*累计自动重试 1 次/,
+    /直播中，等待自动重试.*系统会在下一轮确认仍在直播后继续自动尝试/,
   );
   expect(retry).not.toHaveTextContent("1次");
 
@@ -143,8 +135,8 @@ it("可自动恢复的临时失败显示等待自动重试，不把重试次数�
     />,
   );
   expect(screen.queryByRole("alert")).toBeNull();
-  expect(screen.getByRole("button", { name: "录制中" })).not.toHaveTextContent("2次");
-  expect(screen.getByRole("status")).toHaveTextContent("累计自动重试 2 次");
+  expect(screen.getByText("录制中")).not.toHaveTextContent("2次");
+  expect(screen.queryByText(/累计自动重试/)).toBeNull();
 });
 
 it("首片前流结束，服务端已确认自动重试时不闪成已停止", () => {
@@ -163,7 +155,7 @@ it("首片前流结束，服务端已确认自动重试时不闪成已停止", (
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("button", { name: "等待自动重试" })).toBeVisible();
   expect(screen.getByRole("status")).toHaveTextContent(
-    "直播中，等待自动重试，媒体流已结束；系统会在下一轮确认仍在直播后继续自动尝试",
+    "直播中，等待自动重试，系统会在下一轮确认仍在直播后继续自动尝试",
   );
 });
 
@@ -321,8 +313,8 @@ it("列表和搜索同时显示媒体停滞并忽略旧估算，媒体待核验�
   view.rerender(
     <SessionStatusBadge session={{ ...session, recording_validation_state: "PENDING" }} />,
   );
-  expect(screen.getByText("直播状态待确认 · 媒体接收停滞 · 媒体待核验")).toBeVisible();
-  expect(screen.getByRole("status")).toHaveTextContent("录像媒体核验待完成");
+  expect(screen.getByText("直播状态待确认 · 媒体接收停滞")).toBeVisible();
+  expect(screen.queryByText(/核验/)).toBeNull();
   expect(screen.queryByText(/录制继续|直播中但未录制/)).toBeNull();
 });
 
@@ -350,7 +342,7 @@ it("手动停录只说明本场影响，聚焦可读，失焦关闭", async () =
   const trigger = screen.getByRole("button", { name: "手动停录" });
   expect(trigger).toHaveFocus();
   expect(trigger).toHaveAccessibleDescription(/已手动停止本场录制.*监控设置不变/);
-  expect(screen.getByRole("tooltip")).toHaveTextContent(/累计自动重试 2 次/);
+  expect(screen.getByRole("tooltip")).not.toHaveTextContent(/累计自动重试/);
   await user.tab();
   expect(screen.queryByRole("tooltip")).toBeNull();
 });
@@ -715,7 +707,7 @@ it("媒体核验延期时单列原始采集跨度，首片尚未确认时不虚�
       detail
     />,
   );
-  expect(screen.getByText("已录时长").parentElement).toHaveTextContent("已录时长待核验");
+  expect(screen.getByText("已录时长").parentElement).toHaveTextContent("已录时长—");
   expect(screen.getByText("约00:02:05")).toBeVisible();
 });
 
@@ -755,7 +747,10 @@ it("仅详情展示录制质量，跨运行接收间隔不折算成漏录", () =
       detail
     />,
   );
-  expect(screen.getByText("录像有 1 处缺失")).toBeVisible();
+  expect(screen.queryByText(/录像有/)).toBeNull();
+  fireEvent.click(screen.getByText("录制诊断"));
+  expect(screen.getByText(/已确认 1 处缺失/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "关闭" }));
   expect(screen.queryByText("FLV 候选 DNS 失败")).toBeNull();
   view.rerender(
     <QueryClientProvider client={new QueryClient()}>
@@ -772,4 +767,70 @@ it("平台状态未知且录像中断时明确待确认，避免误认主播仍�
     />,
   );
   expect(screen.getByText("直播状态待确认 · 录制中断")).toBeVisible();
+});
+
+it("诊断说明可按需展开，复制使用最新核验结果，Esc 返回入口", async () => {
+  const user = userEvent.setup();
+  const quality: ApiSchemas["RecordingQuality"] = {
+    runs: 1,
+    last_protocol: "HLS",
+    first_media_ms: 1200,
+    dns_failed_candidates: 0,
+    hls_stalls: 1,
+    longest_receipt_interval_ms: null,
+    last_recovery_ms: null,
+    verified_gap_count: 0,
+    verified_gap_ms: 0,
+    incomplete: false,
+  };
+  const detail = (q: typeof quality) => (
+    <SessionInfo name="博主" session={{ ...sample, recording_quality: q }} detail />
+  );
+  const view = render(detail(quality));
+  const trigger = screen.getByRole("button", { name: "录制诊断" });
+  await user.click(trigger);
+  expect(screen.getByText("已核验范围内未发现缺口")).toBeVisible();
+  const explanation = screen.getByText(/接收间隔不能用于推算/);
+  expect(explanation).not.toBeVisible();
+  await user.click(screen.getByText("指标说明"));
+  expect(explanation).toBeVisible();
+  view.rerender(
+    detail({ ...quality, verified_gap_count: 2, verified_gap_ms: 3750, incomplete: true }),
+  );
+  expect(explanation).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
+  const copied = await navigator.clipboard.readText();
+  expect(copied).toContain("已确认 2 处缺失 · 共 3.750 秒");
+  expect(copied).toContain("整场缺失时长未知");
+  expect(copied).toContain("最近一次恢复耗时 暂无记录");
+  expect(screen.getByText("已复制")).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(trigger).toHaveFocus();
+});
+
+it("仅有停录和分片复核信息时也能打开诊断并复制，页头不重复原因和次数", async () => {
+  const user = userEvent.setup();
+  const session = {
+    ...sample,
+    session_state: "CLOSED",
+    recording_state: "INTERRUPTED",
+    recording_stop_reason: "FAILURE" as const,
+    recording_validation_state: "PARTIAL" as const,
+  };
+  render(
+    <>
+      <SessionStatusBadge session={session} />
+      <SessionInfo name="博主" session={session} detail />
+    </>,
+  );
+  await user.hover(screen.getByText("已结束 · 录制中断"));
+  expect(screen.queryByText(/录制或封存失败|分片待复核|累计自动重试/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "录制诊断" }));
+  expect(screen.getByText("录制或封存失败")).toBeVisible();
+  expect(screen.getByText("录像已核验，部分直播分片待复核")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
+  const copied = await navigator.clipboard.readText();
+  expect(copied).toContain("累计自动重试 2 次");
+  expect(copied).toContain("部分直播分片待复核");
+  expect(copied).toContain("录制或封存失败");
 });

@@ -758,11 +758,12 @@ it("开放断流在刷新后只允许从紧邻的可用恢复点续播", async (
   expect(screen.queryByLabelText("录像播放器")).toBeNull();
   expect(screen.getByText("缺失 4 秒")).toBeVisible();
   expect(screen.getByRole("button", { name: "跳过缺口 · 00:00:12" })).toBeVisible();
-  await user.click(screen.getByText("回看断流前"));
-  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("5000");
+  expect(screen.queryByText("回看断流前")).toBeNull();
+  await user.click(screen.getByText("跳过缺口"));
+  expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("12000");
   expect(screen.getByLabelText("录像播放器")).toHaveAttribute(
     "src",
-    "/api/v1/live-sessions/session/playback/a",
+    "/api/v1/live-sessions/session/playback/b",
   );
 });
 

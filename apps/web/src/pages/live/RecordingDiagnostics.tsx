@@ -1,0 +1,257 @@
+import { Activity, CircleAlert, CircleCheck, Info, ChevronDown } from "lucide-react";
+import { useState } from "react";
+import type { ApiSchemas } from "../../api/client";
+import { CopyValue, ManualCopy } from "../../components/CopyValue";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "../../components/ui/dialog";
+import { cn } from "../../lib/utils";
+import { offset } from "./playbackTime";
+import { recordingInputStalled, showsRecordedDuration } from "./sessionPresentation";
+import { liveTitle } from "./sessionTitle";
+
+type Session = ApiSchemas["LiveSession"];
+
+const reasons: Record<NonNullable<Session["recording_stop_reason"]>, string> = {
+  NETWORK: "媒体连接中断",
+  TIMEOUT: "读取媒体超时",
+  STREAM_ENDED: "媒体流已结束",
+  STATUS_STALE: "上次直播检测结果已过期",
+  AUTH_UNKNOWN: "暂时无法核验授权",
+  AUTH_BLOCKED: "授权不可用，请检查平台登录",
+  OFFLINE: "停录时检测到平台未开播",
+  TARGET_CHANGED: "绑定、授权或场次状态已变化",
+  MANUAL: "已请求手动停录",
+  PERMISSION_DENIED: "媒体服务器拒绝访问",
+  PRECHECK: "录制启动检查未通过",
+  STORAGE: "存储空间不足",
+  FAILURE: "录制或封存失败",
+};
+
+function seconds(ms: number | null) {
+  return ms === null ? "暂无记录" : `${(ms / 1000).toFixed(3)} 秒`;
+}
+
+export function RecordingDiagnostics({
+  session: s,
+  gapPending,
+}: {
+  session: Session;
+  gapPending: boolean;
+}) {
+  const reason = s.recording_stop_reason;
+  const attempts = s.reconnect_attempt ?? 0;
+  const rows = [
+    ...(s.recording_validation_state === "PARTIAL"
+      ? [["分片核验", "录像已核验，部分直播分片待复核"]]
+      : []),
+    ...(gapPending || s.recording_validation_state === "PENDING"
+      ? [["录像完整性", "尚未核验完成"]]
+      : []),
+    ...(reason && !["RECORDING", "STARTING", "STOPPING"].includes(s.recording_state)
+      ? [[s.recording_state === "RETRY_WAIT" ? "上次尝试" : "停录原因", reasons[reason]]]
+      : []),
+    ...(attempts > 0 ? [["累计自动重试", String(attempts) + " 次"]] : []),
+  ];
+
+  const q = s.recording_quality;
+  const span = s.recording_elapsed_ms;
+  const input = s.recording_elapsed_estimate_ms;
+  const raw =
+    s.recording_state === "RECORDING" &&
+    !recordingInputStalled(s) &&
+    s.recording_validation_state === "PENDING" &&
+    input != null &&
+    input > (span ?? s.recorded_ms);
+  const shown = raw ? input : span;
+  const hasSpan = showsRecordedDuration(s) && shown !== undefined && shown > s.recorded_ms;
+  if (!hasSpan && !q && !rows.length) return null;
+  return (
+    <>
+      <Dialog>
+        <DialogTrigger className="inline-flex items-center gap-1 rounded py-1 hover:text-accent">
+          <Activity aria-hidden className="size-3.5" />
+          录制诊断
+        </DialogTrigger>
+        <DialogContent className="top-1/2 flex max-h-[90dvh] max-w-[34rem] -translate-y-1/2 flex-col overflow-hidden p-0 text-sm tabular-nums">
+          <header className="border-b py-4 pr-14 pl-5">
+            <DialogTitle className="flex items-center gap-2">
+              <Activity aria-hidden className="size-5 text-accent" />
+              录制诊断
+            </DialogTitle>
+            <DialogDescription className="flex gap-2 text-xs">
+              <span className="truncate" title={liveTitle(s)}>
+                {liveTitle(s)}
+              </span>
+              <span className="shrink-0 text-muted">#{s.id.slice(0, 8)}</span>
+            </DialogDescription>
+          </header>
+          <DiagnosticReport
+            rows={rows}
+            pending={gapPending || !!s.recording_validation_state}
+            session={s}
+            span={hasSpan ? shown : null}
+            raw={raw}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function DiagnosticReport({
+  session: s,
+  rows,
+  pending,
+  span,
+  raw,
+}: {
+  session: Session;
+  rows: string[][];
+  pending: boolean;
+  span: number | null;
+  raw: boolean;
+}) {
+  const [manual, setManual] = useState<string | null>(null);
+  const q = s.recording_quality;
+  const gap = q && q.verified_gap_count > 0;
+  const incomplete = pending || q?.incomplete;
+  const Icon = gap ? CircleAlert : q && !incomplete ? CircleCheck : Info;
+  const result = !q
+    ? "暂无缺口核验数据"
+    : gap
+      ? `已确认 ${q.verified_gap_count} 处缺失 · 共 ${seconds(q.verified_gap_ms)}`
+      : incomplete
+        ? "暂无已确认缺口"
+        : "已核验范围内未发现缺口";
+  const note = incomplete ? "核验依据不足，整场缺失时长未知。" : "";
+  const run = q ? `${q.runs} 次运行${q.last_protocol ? " · 最近使用 " + q.last_protocol : ""}` : "";
+  const spanLabel = raw
+    ? "采集跨度"
+    : s.recording_state === "RECORDING"
+      ? "已确认时间轴跨度"
+      : "时间轴跨度";
+  const spanValue = span === null ? "" : raw ? "约" + offset(span) : offset(span, true);
+  const groups = q
+    ? [
+        {
+          title: "连接与取流",
+          rows: [
+            ["发现至首份媒体", seconds(q.first_media_ms)],
+            ["FLV 候选 DNS 失败", `${q.dns_failed_candidates} 次`],
+            ["HLS 卡流", `${q.hls_stalls} 次`],
+          ],
+        },
+        {
+          title: "续录与恢复",
+          rows: [
+            ["最长续录接收间隔", seconds(q.longest_receipt_interval_ms)],
+            ["最近一次恢复耗时", seconds(q.last_recovery_ms)],
+          ],
+        },
+      ]
+    : [];
+  if (rows.length) groups.unshift({ title: "录制与核验", rows });
+  const spanNote =
+    span === null
+      ? ""
+      : raw
+        ? "采集跨度可能包含续录间隔，尚待核验。"
+        : `时间轴跨度包含续录间隔。已录时长 ${offset(s.recorded_ms, true)} 不含这些间隔，无法据此判断实际漏录时长。`;
+  const explanation = [
+    q && "缺失时长只统计已核验的音视频双轨缺口。接收间隔不能用于推算漏录时长。",
+    (s.reconnect_attempt ?? 0) > 0 && "累计自动重试包含启动预检和录制中断后的自动尝试。",
+  ]
+    .filter(Boolean)
+    .join("");
+  function report() {
+    return [
+      `录制诊断 · ${liveTitle(s)} #${s.id}`,
+      run,
+      result,
+      note,
+      spanValue && `${spanLabel} ${spanValue}`,
+      ...groups.flatMap((group) => group.rows.map((row) => row.join(" "))),
+      spanNote,
+      explanation,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+  return (
+    <>
+      <div
+        tabIndex={0}
+        aria-label="诊断详情"
+        role="region"
+        className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 focus-visible:-outline-offset-2 sm:p-5"
+      >
+        <div className="space-y-2 rounded-lg bg-surface-muted p-3">
+          <div className="flex items-start gap-2">
+            <Icon
+              aria-hidden
+              className={cn(
+                "mt-0.5 size-4 shrink-0",
+                gap ? "text-warning" : q && !incomplete ? "text-success" : "text-accent",
+              )}
+            />
+            <div>
+              <p className={cn("font-semibold", gap && "text-warning")}>{result}</p>
+              {note && <p className="mt-1 text-xs leading-5 text-secondary">{note}</p>}
+            </div>
+          </div>
+          {run && <p className="pl-6 text-xs text-secondary">{run}</p>}
+        </div>
+        {spanValue && (
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span className="text-secondary">{spanLabel}</span>
+            <strong className="text-base font-semibold">{spanValue}</strong>
+          </div>
+        )}
+        {groups.map(({ title, rows }) => (
+          <section key={title}>
+            <h3 className="mb-1 font-semibold">{title}</h3>
+            <dl className="divide-y">
+              {rows.map(([label, value]) => (
+                <div key={label} className="flex flex-wrap justify-between gap-x-3 py-2">
+                  <dt className="text-secondary">{label}</dt>
+                  <dd className={value === "暂无记录" ? "text-muted" : "font-medium"}>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+        {(spanNote || explanation) && (
+          <details
+            onToggle={(event) => {
+              const panel = event.currentTarget;
+              if (panel.open) panel.scrollIntoView({ block: "nearest" });
+            }}
+            className="group text-xs leading-5 text-secondary"
+          >
+            <summary className="flex w-fit min-h-9 cursor-pointer list-none items-center gap-1 rounded py-1 hover:text-accent [&::-webkit-details-marker]:hidden">
+              <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
+              指标说明
+            </summary>
+            {spanNote && <p className="mt-1">{spanNote}</p>}
+            {explanation && <p className="mt-1">{explanation}</p>}
+          </details>
+        )}
+      </div>
+      <footer className="flex shrink-0 justify-end border-t px-4 py-2">
+        <CopyValue
+          label="诊断信息"
+          value={report}
+          showLabel
+          onBlocked={setManual}
+          className="min-h-9 gap-2 px-2 text-sm"
+        />
+      </footer>
+      <ManualCopy text={manual} close={() => setManual(null)} />
+    </>
+  );
+}

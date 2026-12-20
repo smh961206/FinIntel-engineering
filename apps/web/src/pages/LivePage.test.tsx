@@ -1049,7 +1049,7 @@ it.each([
     recording_state: "FAILED",
     recording_stop_reason: "FAILURE" as const,
     caption: "已结束 · 录制失败",
-    description: "录制或封存失败",
+    description: "详情请查看录制诊断",
   },
 ])("直播详情状态与录制结果合并为单个标签 $caption", async ({ caption, description, ...states }) => {
   const user = userEvent.setup();
@@ -1501,4 +1501,32 @@ it("状态未知时右上角角标只显示极简原因，不显示独立提示�
   expect(screen.queryByText(/最近成功检测|检查连接|重新开启|检查监控设置|后重试/)).toBeNull();
   expect(screen.queryByRole("button", { name: "处理授权" })).toBeNull();
   expect(screen.queryByRole("link", { name: "核验直播间" })).toBeNull();
+});
+
+it("仅回放索引报告核验未完成时，诊断弹窗可用且画面无核验浮层", async () => {
+  server.use(
+    http.get(directory + "/" + session.id, () =>
+      HttpResponse.json({
+        ...session,
+        recording_state: "STOPPED",
+        session_state: "CLOSED",
+        ended_at: session.detected_at,
+      }),
+    ),
+    http.get(content + "/transcript", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+    http.get(directory + "/" + session.id + "/playback", () =>
+      HttpResponse.json({
+        session_id: session.id,
+        items: [{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 30000 }],
+        media_gap_pending: true,
+      }),
+    ),
+  );
+  window.history.replaceState({}, "", "/live/" + session.id);
+  render(<App />);
+  expect(await screen.findByLabelText("录像播放器")).toBeVisible();
+  expect(screen.queryByText(/媒体缺口待核验|尚未核验完成/)).toBeNull();
+  await userEvent.setup().click(await screen.findByRole("button", { name: "录制诊断" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent("录像完整性尚未核验完成");
 });
