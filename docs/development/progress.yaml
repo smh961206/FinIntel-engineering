@@ -5553,12 +5553,18 @@ tasks:
   M1-03:
     status: in_progress
     real_asr_pilot_151:
-      status: mock_only
+      status: in_progress
       scope: ADR-151，真实连续录制滚动清单及关场尾片接入独立音频派发，按授权场次、独立凭据、价格快照与预算注册 DeepSeek ASR，复用原始逐字稿、锚点、费用和 SSE 事务发布。
       evidence: [docs/adr/ADR-151.md, docs/development/M1-03/real-asr.md, backend/src/finintel/recording/dispatch.py, backend/src/finintel/ai/deepseek_asr.py, backend/src/finintel/entrypoints/worker.py, backend/src/finintel/transcription/persistence.py, backend/tests/test_deepseek_asr.py, backend/tests/integration/test_live_pipeline.py]
       checks: 真实接口 HTTP Mock、配置、原有供应商、转写及运行时契约定向 79 项通过；临时 PG17 完整 186 项通过，最终精确供应商路由增量定向 30 项通过、156 未选择，包括录制期间原稿发布与关场尾片、费用记录、锚点和事件。Web SSE 与 LivePage 51 项通过，uv lock --check --offline、Ruff、mypy、隔离快照静态设计检查通过。李大霄抖音 UNKNOWN 一度阻止测试，自然恢复后门禁为空再执行，未使用豁免。
-      remaining: 未真实调用或部署，用户审核 ADR、批准实际场次及预算后进行真实首批 ASR；复杂媒体缺口、真实并发、生产长稳及自动校对和实体工作流仍待验收，正式依赖门槛保持。
+      remaining: 已完成下列真实录制封存样本付费验收；正式在播实时识别、复杂媒体缺口、真实并发、生产长稳及自动校对和实体工作流仍待验收，持续自动付费与部署待授权，正式依赖门槛保持。
       migration: 无数据库迁移、无公开 API 变更；回退须先暂停真实派发并核对在途任务及费用，保留原稿、账本和媒体保护。
+    paid_asr_closed_samples_20261220:
+      status: passed
+      scope: 用户授权申明辉本人 B 站及抖音各五个约 30 秒封存音频分片，最多十次请求、本次费用上限 2 元。仅隔离产品 Worker 及真实 DeepSeek ASR，正式在播与独立识别准确率不在本专项。
+      evidence: [docs/development/M1-03/paid-asr-20261220.md, docs/development/M1-03/evidence/paid-asr-20261220.json, docs/adr/ADR-151.md]
+      checks: 真实封存清单与正式库摘要一致，两场滚动前缀共 50 个 TS 逐片核验。首次无费用预检发现视频片界导致音频误判重叠；修复按实际音轨包 PTS 与终点及 PCM 映射，十份真实音频预检通过。实际十次调用、十个唯一请求号、十个成功 Task、原稿、锚点、费用记录与发布事件，供应商报告 303.249 秒，Worker P50 1753.5 毫秒、最近秩 P95 2735 毫秒。无重试、无未知费用；刊例价计算 0.06651668 元。Ruff、mypy 通过，定向单测 10 项、临时 PG17 定向 30 项通过。
+      limits: 抖音四段供应商返回空文本，其余六段共 653 字符，未做独立人工真值；账本为供应商返回用量与官方刊例价计算，实际账单待核对。十次授权已消费，未部署或新增持续付费权限，无正式数据库迁移；门禁均为空、未使用豁免。
     late_revision_archive:
       status: mock_only
       scope: Fake 时间轴修订已生成后归档校对稿或目标时间轴，扫描不补投、生成准备拒绝、发布事务回滚。历史版本、当前指针及事件保持不变。

@@ -4,6 +4,7 @@ import asyncio
 import io
 import wave
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,7 +15,7 @@ from pydantic import SecretStr
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.errors import FailureStage, ProviderCallError
 from finintel.ai.models import ASRRequest
-from finintel.recording.dispatch import _batches
+from finintel.recording.dispatch import _batches, _real_audio_start
 from finintel.transcription.audio import AudioSegment
 
 
@@ -154,6 +155,16 @@ def test_spool_groups_stable_across_gaps_and_checkpoints() -> None:
     ]
     assert _batches(records) == [(0, 2), (2, 5)]
     assert _batches([*records, (33000, 39000, 1, "")]) == [(0, 2), (2, 5), (5, 6)]
+
+
+def test_real_audio_start_preserves_packet_time_and_gap() -> None:
+    # 真实抖音批次的音频起点约 29.994 秒，视频片界 30.261 秒。
+    assert _real_audio_start(29994, 29995, Fraction(0)) == 29995
+    # 毫秒向上取整误差在连续批次上累积，不是音频重复。
+    assert _real_audio_start(122986, 122988, Fraction(0)) == 122988
+    assert _real_audio_start(123000, 122990, Fraction(12, 1000)) == 123002
+    with pytest.raises(ValueError, match="包时间重叠"):
+        _real_audio_start(122970, 122990, Fraction(-20, 1000))
 
 
 def test_explicit_fake_route_remains_available_when_real_asr_is_default(tmp_path: Path) -> None:

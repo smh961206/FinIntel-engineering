@@ -5,6 +5,7 @@ import hashlib
 import os
 import tempfile
 from datetime import UTC, datetime
+from fractions import Fraction
 from pathlib import Path
 from uuid import UUID
 
@@ -41,7 +42,9 @@ def _persist(root: Path, relative: Path, data: bytes, digest: str) -> None:
             os.close(directory)
 
 
-async def seal_audio(database: Database, root: Path, audio: AudioSegment) -> UUID:
+async def seal_audio(
+    database: Database, root: Path, audio: AudioSegment, *, packet_end: Fraction | None = None
+) -> UUID:
     info = ASRInput.from_wav(
         audio.wav,
         run_id=audio.run_id,
@@ -80,6 +83,12 @@ async def seal_audio(database: Database, root: Path, audio: AudioSegment) -> UUI
                 or blob.state != "ready"
             ):
                 raise ValueError("音频分片冲突或已释放")
+            if packet_end is not None:
+                old = segment.source_pts.get("audio_packet_end")
+                if old is not None and old != str(packet_end):
+                    raise ValueError("封存音频包终点冲突")
+                if old is None:
+                    segment.source_pts = {**segment.source_pts, "audio_packet_end": str(packet_end)}
             return artifact.id
         await db.execute(
             insert(MediaBlob)
@@ -123,7 +132,11 @@ async def seal_audio(database: Database, root: Path, audio: AudioSegment) -> UUI
                 start_ms=audio.start_ms,
                 end_ms=audio.end_ms,
                 precision="SEGMENT",
-                source_pts={"sample_count": audio.sample_count, "sample_rate": 16000},
+                source_pts={
+                    "sample_count": audio.sample_count,
+                    "sample_rate": 16000,
+                    **({"audio_packet_end": str(packet_end)} if packet_end is not None else {}),
+                },
             )
         )
         return output.id

@@ -137,7 +137,7 @@ def _audio_pts(piece: bytes) -> Fraction:
     return Fraction(streams[0]["time_base"]) * int(streams[0]["start_pts"])
 
 
-def _audio_span(parts: tuple[bytes, ...]) -> tuple[Fraction, Fraction]:
+def _audio_span(parts: tuple[bytes, ...]) -> tuple[Fraction, Fraction, Fraction]:
     """逐包复核待识别的真实音轨，不能把片内丢帧压缩成连续文字时间。"""
     result = subprocess.run(
         [
@@ -183,7 +183,18 @@ def _audio_span(parts: tuple[bytes, ...]) -> tuple[Fraction, Fraction]:
             raise ValueError("真实音轨存在未解析的包边界或缺口")
         previous = pts + length
         duration += length
-    return first, duration
+    assert previous is not None
+    return first, duration, previous
+
+
+def _real_audio_start(offset: int, previous_end: int, gap: Fraction | None) -> int:
+    """按音轨包边界判断连续性，整数毫秒取整和视频切片边界不构成音频重叠。"""
+    tolerance = Fraction(5, 1000)
+    if gap is not None and gap < -tolerance:
+        raise ValueError("真实音频批次包时间重叠，需核验媒体边界")
+    if gap is not None and gap > tolerance:
+        return max(offset, previous_end + round(gap * 1000))
+    return max(offset, previous_end)
 
 
 def dispatchable(real_sessions: tuple[UUID, ...] = ()) -> ColumnElement[bool]:
@@ -280,6 +291,7 @@ async def dispatch_audio(
                 first += len(_batches(prior_records))
     tasks = []
     origin = None
+    packet_end: Fraction | None = None
     samples = 0
     previous_end = records[0][0]
     for sequence, (index, end) in enumerate(_batches(records)):
@@ -288,11 +300,23 @@ async def dispatch_audio(
             prior_piece = done[sequence]
             samples += int(prior_piece.source_pts["sample_count"])
             previous_end = prior_piece.end_ms
+            if real:
+                stored = prior_piece.source_pts.get("audio_packet_end")
+                if isinstance(stored, str):
+                    packet_end = Fraction(stored)
+                else:
+                    # 旧版没有包终点证据。从对应的可信封存片补核验，不猜测时间。
+                    prior_parts = await asyncio.to_thread(_read, folder, index, batch)
+                    _, _, packet_end = await asyncio.to_thread(_audio_span, prior_parts)
             continue
         parts = await asyncio.to_thread(_read, folder, index, batch)
         span = None
+        next_packet_end = None
+        gap = None
         if real:
-            pts, span = await asyncio.to_thread(_audio_span, parts)
+            pts, span, next_packet_end = await asyncio.to_thread(_audio_span, parts)
+            if packet_end is not None:
+                gap = pts - packet_end
         else:
             pts = await asyncio.to_thread(_audio_pts, parts[0])
         if origin is None:
@@ -304,9 +328,7 @@ async def dispatch_audio(
         if not real and abs((pts - origin) * 16000 - samples) > 16:
             raise ValueError("音频 PTS 与累计样本数不连续，需重新核验缺口")
         offset = records[0][0] + round((pts - origin) * 1000)
-        if real and sequence and offset < previous_end - 1:
-            raise ValueError("真实音频批次时间重叠，需核验媒体边界")
-        start = max(previous_end, offset, batch[0][0] if real else 0)
+        start = _real_audio_start(offset, previous_end, gap) if real else max(previous_end, offset)
         sealed = await decode_spools(run.id, sequence, start, parts, tail=len(parts) < 5)
         if span is not None and abs(span - Fraction(sealed.sample_count, 16000)) > Fraction(
             5, 1000
@@ -314,7 +336,8 @@ async def dispatch_audio(
             raise ValueError("真实音轨包时长与 PCM 样本数不符")
         samples += sealed.sample_count
         previous_end = sealed.end_ms
-        artifact = await seal_audio(runtime.database, root, sealed)
+        artifact = await seal_audio(runtime.database, root, sealed, packet_end=next_packet_end)
+        packet_end = next_packet_end
         audio = AudioSegment.from_wav(
             sealed.wav,
             run_id=run.id,
