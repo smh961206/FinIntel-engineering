@@ -4540,8 +4540,9 @@ tasks:
       status: in_progress
       evidence: [docs/adr/ADR-148.md, docs/development/M1-02/continuity-148.md]
       scope: 双平台收件停滞与排空展示、FLV 续录并行复核、探测起点判定、抖音同场离线复核与共享请求、直播窗口转归档终点重播。
-      checks: 低优先级离线定向后端 240 通过。Chrome 仅用合成流验证停滞、未知、恢复、归档终点和重新播放。
-      remaining: 受保护对象自然结束前不发布。新版双平台真实长稳、自然断流恢复、开播和末帧证据、各种关场时序仍待复测。
+      checks: 后端离线 1154、独立 PG17 录制流水线 185、Web 350 通过。Chrome 合成流验证停滞、未知、恢复、归档终点和重新播放。
+      deployed: 4608c51 的 Collector 和 API 分别更新，部署前门禁均为空，未使用豁免。保留含本次修复的 Web 24c432e。七服务健康，正式监控、搜索和详情只读复核通过。
+      remaining: 新版双平台真实长稳、自然断流恢复、开播和末帧证据、各种关场时序仍待复测。
     continuity_147:
       status: in_progress
       evidence: [docs/adr/ADR-147.md, docs/development/M1-02/continuity-147.md]

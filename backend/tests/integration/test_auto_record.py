@@ -1393,12 +1393,13 @@ async def verify(
                                 assert stall_checked.is_set()
                                 assert stall_cancelled.is_set()
                                 # 第二条连接自然 EOF 时会独立发起新一轮复核。
-                                cast(AsyncMock, recorder.recheck).assert_any_await(
-                                    account,
-                                    session_id,
-                                    datetime.fromisoformat(
-                                        history[0].process_info["media_stall_at"]
-                                    ),
+                                # 录制器在独立事务中重读账号，按主键核对同一账号。
+                                checks = cast(AsyncMock, recorder.recheck).await_args_list
+                                checked_account, checked_session, checked_at = checks[0].args
+                                assert checked_account.id == account.id
+                                assert checked_session == session_id
+                                assert checked_at == datetime.fromisoformat(
+                                    history[0].process_info["media_stall_at"]
                                 )
                                 assert history[0].process_info["media_stall_count"] == 1
                                 assert history[0].process_info["media_prefetch_attempts"] == 1
