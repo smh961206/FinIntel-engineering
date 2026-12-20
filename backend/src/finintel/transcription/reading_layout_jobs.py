@@ -1,0 +1,481 @@
+"""Offline-first PT-026 jobs, using the ordinary AgentRuntime/Task and version store.
+
+Real provider calls remain disabled until a separate budget/scope pilot is approved.
+"""
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
+from finintel.ai.models import (
+    AgentLimits,
+    AgentOutcomeKind,
+    AgentRequest,
+    ApprovalSet,
+    PromptEnvelope,
+    RunMode,
+)
+from finintel.ai.providers import FakeProvider
+from finintel.ai.resources import canonical_sha256
+from finintel.ai.runtime import AgentRuntime
+from finintel.config.models import ReadingLayoutPilot
+from finintel.db.models import (
+    AgentRun,
+    Content,
+    Document,
+    DocumentVersion,
+    LiveSession,
+    PromptTemplate,
+    PromptVersion,
+    Task,
+    TaskAttempt,
+    TranscriptSegment,
+    UsageReservation,
+    VersionInput,
+)
+from finintel.runtime.models import EventTopic, ResourcePayload
+from finintel.runtime.service import TaskDraft, TaskRuntime, TaskView
+from finintel.runtime.states import TaskState
+from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
+
+from .reading_layout import (
+    SCHEMA_VERSION,
+    WINDOW_SIZE,
+    BoundarySelection,
+    SourceLine,
+    candidates,
+    compile_selection,
+    document_id,
+    fixture_selection,
+    input_digest,
+    target_lines,
+)
+
+KIND = "transcript.reading_layout"
+PROMPT = "PT-026"
+SIGNATURE = "PT-026:1.0.0:fake-v1"
+MODEL_ROLE = "live_reading_layout"
+
+
+class Window(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    content_id: UUID
+    part_no: int = Field(gt=0)
+    window: int = Field(ge=0)
+    digest: str
+    prompt_version_ids: tuple[UUID, UUID, UUID]
+    fake_output: BoundarySelection | None = None
+    pilot_hash: str | None = None
+
+
+async def read_window(
+    db: AsyncSession,
+    content_id: UUID,
+    part_no: int,
+    window: int,
+    *,
+    lock: bool = False,
+) -> tuple[SourceLine, ...]:
+    # Imported here so the read API can use the verifier without a dependency cycle.
+    from finintel.live_documents import line_query
+
+    segment = TranscriptSegment
+    first = max(0, window * WINDOW_SIZE - 1)
+    last = (window + 1) * WINDOW_SIZE
+    filters = (
+        segment.content_id == content_id,
+        segment.part_no == part_no,
+        segment.sequence_no >= first,
+        segment.sequence_no <= last,
+    )
+    if lock:
+        await db.execute(
+            select(segment.id).where(*filters).order_by(segment.sequence_no).with_for_update()
+        )
+    rows = (await db.execute(line_query(content_id).where(*filters))).mappings().all()
+    return tuple(SourceLine.model_validate(row) for row in rows)
+
+
+async def prompt_versions(db: AsyncSession) -> tuple[UUID, UUID, UUID]:
+    rows = dict(
+        (
+            await db.execute(
+                select(PromptTemplate.code, PromptVersion.id)
+                .join(PromptVersion, PromptVersion.template_id == PromptTemplate.id)
+                .where(
+                    PromptTemplate.code.in_(("G-001", "F-001", PROMPT)),
+                    PromptVersion.state == "published",
+                )
+            )
+        ).all()
+    )
+    if set(rows) != {"G-001", "F-001", PROMPT}:
+        raise ValueError("语义分段提示词版本未发布")
+    return rows["G-001"], rows["F-001"], rows[PROMPT]
+
+
+async def enqueue_reading_layout(
+    runtime: TaskRuntime,
+    content_id: UUID,
+    part_no: int,
+    window: int,
+    *,
+    fake_output: BoundarySelection | None = None,
+    pilot: ReadingLayoutPilot | None = None,
+) -> TaskView:
+    """Explicit offline entry point; the normal task worker runs and publishes it."""
+    if pilot is not None and fake_output is not None:
+        raise ValueError("真实分段不能注入 Fake 结果")
+    async with runtime.database.session() as db:
+        if pilot is not None:
+            await _authorize(db, content_id, pilot)
+        lines = await read_window(db, content_id, part_no, window)
+        prompts = await prompt_versions(db)
+    if not target_lines(lines, window):
+        raise ValueError("缺少目标逐字稿窗口")
+    spec = Window(
+        content_id=content_id,
+        part_no=part_no,
+        window=window,
+        digest=input_digest(lines),
+        prompt_version_ids=prompts,
+        fake_output=fake_output,
+        pilot_hash=canonical_sha256(pilot.model_dump(mode="json")) if pilot else None,
+    )
+    return await runtime.create_task(
+        TaskDraft(
+            kind=KIND,
+            queue="realtime_analysis",
+            workflow_key="transcript_reading",
+            workflow_version="1.0",
+            scope_key=str(document_id(content_id, part_no, window)),
+            node_id="semantic_boundaries",
+            content_id=content_id,
+            handler=KIND,
+            semantic_inputs=spec.model_dump(mode="json"),
+            config_signature=spec.pilot_hash or SIGNATURE,
+            external_side_effects=pilot is not None,
+        )
+    )
+
+
+async def _authorize(db: AsyncSession, content_id: UUID, pilot: ReadingLayoutPilot) -> None:
+    live = await db.get(LiveSession, pilot.session_id)
+    content = await db.get(Content, content_id)
+    if (
+        not live
+        or live.content_id != content_id
+        or not content
+        or content.archived_at
+        or content.merged_into_id
+    ):
+        raise ValueError("分段授权场次或内容不符")
+
+
+async def scan_reading_layouts(
+    runtime: TaskRuntime,
+    pilot: ReadingLayoutPilot,
+    after: UUID | None,
+) -> UUID | None:
+    """Each approved live window waits for following context; closing flushes the tail."""
+    async with runtime.database.session() as db:
+        live = await db.get(LiveSession, pilot.session_id)
+        if live is None:
+            return None
+        content_id = live.content_id
+        await _authorize(db, content_id, pilot)
+        ended = live.ended_at is not None
+        query = (
+            select(TranscriptSegment.id, TranscriptSegment.part_no, TranscriptSegment.sequence_no)
+            .where(TranscriptSegment.content_id == content_id)
+            .order_by(TranscriptSegment.id)
+            .limit(25)
+        )
+        if after:
+            query = query.where(TranscriptSegment.id > after)
+        rows = (await db.execute(query)).all()
+        keys = {(part, seq // WINDOW_SIZE) for _, part, seq in rows[:24]}
+        prompts = list(map(str, await prompt_versions(db)))
+        ready = []
+        for part, window in keys:
+            lines = await read_window(db, content_id, part, window)
+            targets = target_lines(lines, window)
+            if not targets or not any(line.text.strip() for line in targets):
+                continue
+            if not ended and not any(
+                line.sequence_no >= (window + 1) * WINDOW_SIZE for line in lines
+            ):
+                continue
+            doc = await db.get(Document, document_id(content_id, part, window))
+            version = (
+                await db.get(DocumentVersion, doc.current_version_id)
+                if doc and doc.current_version_id
+                else None
+            )
+            if version and (
+                version.origin == "human"
+                or (
+                    version.input_hash == input_digest(lines)
+                    and version.payload.get("prompt_version_ids") == prompts
+                    and not version.payload.get("simulated")
+                )
+            ):
+                continue
+            ready.append((part, window))
+    for part, window in ready:
+        await enqueue_reading_layout(runtime, content_id, part, window, pilot=pilot)
+    return rows[23][0] if len(rows) > 24 else None
+
+
+class ReadingLayoutHandler:
+    def __init__(self, runtime: AgentRuntime, pilot: ReadingLayoutPilot | None = None) -> None:
+        self.runtime = runtime
+        self.pilot = pilot
+
+    async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
+        context.lease.check()
+        try:
+            spec = Window.model_validate(context.manifest["semantic_inputs"])
+            pilot = self.pilot if spec.pilot_hash else None
+            simulated = spec.pilot_hash is None
+            role = "fast" if simulated else MODEL_ROLE
+            registration = self.runtime.providers.registration_for_role(role)
+            if context.task_kind != KIND or (
+                simulated and type(registration.provider) is not FakeProvider
+            ):
+                raise ValueError("分段任务或离线供应商不符")
+            if not simulated and (
+                pilot is None
+                or spec.pilot_hash != canonical_sha256(pilot.model_dump(mode="json"))
+                or context.manifest.get("config_signature") != spec.pilot_hash
+                or not isinstance(registration.provider, DeepSeekCorrectionProvider)
+                or spec.fake_output is not None
+            ):
+                raise ValueError("真实语义分段授权或模型不符")
+            task = await context.runtime.get_task(context.claim.task_id)
+            if task.task.content_id != spec.content_id:
+                raise ValueError("语义分段任务归属错误")
+            async with self.runtime.database.session() as db:
+                if await prompt_versions(db) != spec.prompt_version_ids:
+                    raise ValueError("排版提示词版本已变化")
+                if pilot:
+                    await _authorize(db, spec.content_id, pilot)
+                    prior = await db.scalar(
+                        select(UsageReservation.id)
+                        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                        .where(
+                            TaskAttempt.task_id == context.claim.task_id,
+                            UsageReservation.state.in_(
+                                ("reserved", "submitted", "unknown", "settled")
+                            ),
+                        )
+                        .limit(1)
+                    )
+                    if prior:
+                        raise WorkerExecutionError(
+                            "READING_PRIOR_USAGE",
+                            "已有分段费用需对账",
+                            retryable=False,
+                            side_effect_state="unknown",
+                        )
+                lines = await read_window(db, spec.content_id, spec.part_no, spec.window)
+            if input_digest(lines) != spec.digest:
+                raise ValueError("逐字稿窗口版本已变化")
+            options = candidates(lines, spec.window)
+            if not options:
+                return ExecutionOutcome(TaskState.SUCCESS, {"empty": True, "simulated": simulated})
+            sample = spec.fake_output or fixture_selection(options) if simulated else None
+            if sample:
+                compile_selection(options, sample)
+            texts = {line.id: line.text for line in lines}
+            envelope = PromptEnvelope(
+                task_code=PROMPT,
+                mode=RunMode.PIPELINE,
+                as_of=datetime.now(UTC),
+                knowledge_cutoff=None,
+                payload={
+                    "segments": [
+                        {
+                            "sequence_no": line.sequence_no,
+                            "text": line.text,
+                            "target": line.sequence_no // WINDOW_SIZE == spec.window,
+                        }
+                        for line in lines
+                    ],
+                    "candidates": [
+                        {
+                            "boundary_ref": option.boundary_ref,
+                            "kind": option.kind,
+                            "required": option.required,
+                            "before": texts[option.segment_id][
+                                max(0, option.offset - 18) : option.offset
+                            ],
+                            "after": texts[option.segment_id][option.offset : option.offset + 18],
+                        }
+                        for option in options
+                    ],
+                    "boundary_refs": [option.boundary_ref for option in options],
+                },
+            )
+            request = AgentRequest(
+                task_code=PROMPT,
+                model_role=role,
+                mode=RunMode.PIPELINE,
+                envelope=envelope,
+                limits=AgentLimits(max_rounds=1, max_tool_calls=0),
+                approvals=ApprovalSet(
+                    task_allowed_tools=frozenset(),
+                    user_authorized_tools=frozenset(),
+                    provider_capabilities=frozenset(),
+                ),
+                input_version_ids=tuple(dict.fromkeys(line.version_id for line in lines)),
+                fake_chat_outputs=(
+                    ({"decision": "final", "output": sample.model_dump(mode="json")},)
+                    if sample
+                    else ()
+                ),
+                reading_content_cap=(spec.content_id, pilot.limit_cny, pilot.max_calls)
+                if pilot
+                else None,
+            )
+        except (ValueError, TypeError, KeyError) as exc:
+            raise WorkerExecutionError(
+                "READING_LAYOUT_INPUT_INVALID",
+                "语义分段输入失效或未获授权",
+                retryable=False,
+                side_effect_state="none",
+            ) from exc
+
+        async def check() -> None:
+            context.lease.check()
+            async with self.runtime.database.session() as db:
+                if await prompt_versions(db) != spec.prompt_version_ids:
+                    raise ValueError("排版提示词版本已变化")
+                if pilot:
+                    await _authorize(db, spec.content_id, pilot)
+                    if (
+                        input_digest(
+                            await read_window(db, spec.content_id, spec.part_no, spec.window)
+                        )
+                        != spec.digest
+                    ):
+                        raise ValueError("语义分段源版本已变化")
+
+        async def before_send() -> None:
+            await context.runtime.record_side_effect_state(context.claim, "submitted")
+
+        result = await self.runtime.run(
+            request,
+            context.claim,
+            authority_check=check,
+            before_send=before_send if pilot else None,
+        )
+        if result.kind == AgentOutcomeKind.WAITING_BUDGET:
+            return ExecutionOutcome(TaskState.WAITING_BUDGET, {"wait_reason": "budget_waiting"})
+        if (
+            result.kind != AgentOutcomeKind.VALIDATED
+            or not result.output
+            or result.trace.simulated_cost != simulated
+            or result.trace.prompt_version_ids != spec.prompt_version_ids
+        ):
+            raise WorkerExecutionError(
+                "READING_LAYOUT_FAILED",
+                "分段结果未通过验证",
+                retryable=False,
+                side_effect_state="unknown" if result.trace.cost_unknown else "none",
+            )
+        try:
+            annotations = compile_selection(
+                options, BoundarySelection.model_validate(result.output)
+            )
+        except ValueError as exc:
+            raise WorkerExecutionError(
+                "READING_LAYOUT_INVALID",
+                "分段断点校验失败",
+                retryable=False,
+                side_effect_state="none",
+            ) from exc
+
+        async def publish(db: AsyncSession, task: Task) -> dict[str, object]:
+            # Scope and the lease are rechecked by the shared worker transaction.
+            if task.content_id != spec.content_id:
+                raise ValueError("分段归属变化")
+            content = await db.get(Content, spec.content_id, with_for_update=True)
+            if not content or content.archived_at or content.merged_into_id:
+                raise ValueError("分段内容不可用")
+            if pilot:
+                await _authorize(db, spec.content_id, pilot)
+            latest = await read_window(db, spec.content_id, spec.part_no, spec.window, lock=True)
+            if input_digest(latest) != spec.digest:
+                raise ValueError("迟到分段结果已过期")
+            identity = document_id(spec.content_id, spec.part_no, spec.window)
+            doc = await db.get(Document, identity, with_for_update=True)
+            if doc is None:
+                doc = Document(id=identity, kind="transcript", content_id=spec.content_id)
+                db.add(doc)
+                await db.flush()
+            elif (
+                doc.kind != "transcript"
+                or doc.content_id != spec.content_id
+                or doc.state != "active"
+            ):
+                raise ValueError("派生逐字稿身份冲突")
+            parent = (
+                await db.get(DocumentVersion, doc.current_version_id)
+                if doc.current_version_id
+                else None
+            )
+            if parent and (
+                parent.schema_version != SCHEMA_VERSION
+                or parent.origin == "human"
+                or (simulated and not parent.payload.get("simulated"))
+            ):
+                raise ValueError("不能覆盖人工或其它版本")
+            if (
+                parent
+                and parent.input_hash == spec.digest
+                and parent.payload.get("annotations") == annotations
+                and parent.payload.get("simulated") == simulated
+                and parent.payload.get("prompt_version_ids")
+                == list(map(str, spec.prompt_version_ids))
+            ):
+                return {"result_version_ids": [str(parent.id)], "simulated": simulated}
+            revision = DocumentVersion(
+                document_id=doc.id,
+                revision=parent.revision + 1 if parent else 1,
+                parent_version_id=parent.id if parent else None,
+                origin="ai",
+                input_hash=spec.digest,
+                schema_version=SCHEMA_VERSION,
+                payload={
+                    "annotations": annotations,
+                    "simulated": simulated,
+                    "prompt_version_ids": list(map(str, spec.prompt_version_ids)),
+                },
+                agent_run_id=result.trace.agent_run_id,
+            )
+            db.add(revision)
+            await db.flush()
+            doc.current_version_id = revision.id
+            for version in dict.fromkeys(line.version_id for line in latest):
+                db.add(
+                    VersionInput(
+                        version_id=revision.id, input_version_id=version, role="reading_source"
+                    )
+                )
+            await context.runtime.events.append(
+                db,
+                topic=EventTopic.DOCUMENT_UPDATED,
+                object_id=doc.id,
+                payload=ResourcePayload(resource_id=doc.id, revision=revision.revision).model_dump(
+                    mode="json"
+                ),
+            )
+            return {"result_version_ids": [str(revision.id)], "simulated": simulated}
+
+        return ExecutionOutcome(TaskState.SUCCESS, {}, publish=publish)

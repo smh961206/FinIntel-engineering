@@ -104,3 +104,7 @@ room_binding_revision
 TanStack Query 管理服务器数据，Zustand 仅管理标签页/布局/主题；全局 SSE coordinator 按 topic invalidate 或依据 version/sequence 局部 patch；独立浏览器标签协调共享连接（BroadcastChannel/leader 可选 POC，回退每页一连接），绝不为每个应用内标签页建立 EventSource。来源引用打开冻结版本/anchor，媒体清理只改变播放可用性。分页和新事件不强行跳转阅读位置；重试应复用 idempotency key。前端用 MSW 或契约 mock 生成请求、响应和异常 fixtures；构建阶段校验 openapi 及生成 TypeScript，不允许使用 any 规避核心 DTO。API 兼容变更新增可选字段/新 endpoint；破坏性变更提升协议版本。
 
 参考：[OpenAPI 3.1.1](https://spec.openapis.org/oas/v3.1.1.html)。
+
+## ADR-155 逐字稿阅读断点
+
+`GET /contents/{content_id}/transcript` 保留原 ASR 分片分页及起止时间接口。已发布且完整输入窗口仍匹配当前原稿/校对稿时，分片可附加 `reading_breaks`，其中 `sentence_ends`、`paragraph_ends` 是当前展示文字的 Unicode code point 结束偏移，`layout_version_id` 指向不可变派生布局，`simulated` 标明离线样本。布局缺失/失效时返回空值并允许前端临时分句。句子可跨源分片，点击使用第一源分片的真实时间；显示与复制时间按播放器回放原点换算。

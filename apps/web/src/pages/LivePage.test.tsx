@@ -1242,7 +1242,8 @@ it("整场搜索查到游标末尾，遇到已有命中仍查后页，不受引�
   expect(await screen.findByText("1 / 2", {}, { timeout: 3000 })).toBeVisible();
   expect(cursors).toEqual([null, "1", "2", "3", "4", "5", "6"]);
   await user.keyboard("{Enter}");
-  const active = screen.getAllByRole("article")[1];
+  expect(screen.getAllByRole("article")).toHaveLength(7);
+  const active = screen.getAllByRole("article")[6];
   expect(active).toHaveAttribute("aria-current", "true");
   expect(active).toHaveTextContent("关键词6");
   await user.keyboard("{Escape}");

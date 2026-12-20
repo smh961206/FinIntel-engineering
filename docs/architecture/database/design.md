@@ -84,7 +84,7 @@ Outbox 的领取使用 `FOR UPDATE SKIP LOCKED` 或队列库等效机制，更�
 | 金融证据 | evidence.id | 每次查询独立快照 |
 | 模型向量 | embedding_models.id | model_key + 维数/预处理版本 |
 
-发布修订时锁 documents，分配 revision，插入 parent_version_id，检查预期 current_version_id（乐观版本校验）；冲突返回 409 或创建待审版本，不静默覆盖。回滚是新版本引用旧输入，不删除版本；旧报告引用旧 Anchor/证据。原始识别稿不能被人工编辑；重新 ASR 是新的原始版本，校对稿独立。版本输入依赖和下游任务失效由事务 outbox 驱动；重新生成不强制自动覆盖人工修订。Prompt draft 可以编辑；已发布正文/参数/Schema 冻结，回滚发布新版本，事务切换旧 published 到 retired 与新 published。运行中的任务锁定使用版本，不跟随模板变更。原文段落偏移采用 Unicode code point 0-based 半开范围；前端 UTF-16 索引需转换。
+发布修订时锁 documents，分配 revision，插入 parent_version_id，检查预期 current_version_id（乐观版本校验）；冲突返回 409 或创建待审版本，不静默覆盖。回滚是新版本引用旧输入，不删除版本；旧报告引用旧 Anchor/证据。原始识别稿不能被人工编辑；重新 ASR 是新的原始版本，校对稿独立。 ADR-155 的语义阅读布局复用独立 `transcript` 文档与 `transcript-reading.v1` 派生版本，冻结来源及提示词版本；纯断点元数据不覆盖原稿或校对正文，也不创建估算的句级时间。版本输入依赖和下游任务失效由事务 outbox 驱动；重新生成不强制自动覆盖人工修订。Prompt draft 可以编辑；已发布正文/参数/Schema 冻结，回滚发布新版本，事务切换旧 published 到 retired 与新 published。运行中的任务锁定使用版本，不跟随模板变更。原文段落偏移采用 Unicode code point 0-based 半开范围；前端 UTF-16 索引需转换。
 
 阶段复用以 canonical serialization 后的输入 SHA256 + stage + config signature 为键，配置必须包含实际模型、版本、参数、提示词、词库、Schema、上下文、时间/视觉映射等影响结果的要素；事实核验另包含时点和证据有效期。stage_reuse 只登记成功且兼容版本；并发首次执行需在 task 幂等键上预先认领，不能仅在产物完成后建立唯一键；显式重跑生成新意图键，允许切换复用索引而不抹去历史。
 

@@ -28,7 +28,7 @@ from finintel.app_runtime import (
     RuntimeContext,
     queue_database_url,
 )
-from finintel.config.models import ASRNextLive, Role
+from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot, Role
 from finintel.db.models import ProviderConfig
 from finintel.db.session import Database
 from finintel.heartbeat import write_heartbeat
@@ -49,6 +49,9 @@ from finintel.transcription.entity import KIND as ENTITY_KIND
 from finintel.transcription.entity import EntityHandler
 from finintel.transcription.persistence import ASRHandler
 from finintel.transcription.pilot import resolve_correction_live
+from finintel.transcription.reading_layout_jobs import KIND as READING_LAYOUT_KIND
+from finintel.transcription.reading_layout_jobs import MODEL_ROLE as READING_LAYOUT_ROLE
+from finintel.transcription.reading_layout_jobs import ReadingLayoutHandler
 from finintel.transcription.real_correction import HANDLER as REAL_CORRECTION_HANDLER
 from finintel.transcription.real_correction import MODEL_ROLE as CORRECTION_ROLE
 from finintel.transcription.real_correction import RealCorrectionHandler
@@ -65,6 +68,7 @@ async def build_application_worker(
     real_sessions: tuple[UUID, ...] = (),
     next_live: ASRNextLive | None = None,
     real_correction: DeepSeekCorrectionProvider | None = None,
+    real_reading: DeepSeekCorrectionProvider | None = None,
 ) -> tuple[RuntimeWorkerApp, AIStack]:
     """Compose the offline AI handler into the production worker entrypoint."""
     stack = await build_fake_ai_stack(
@@ -74,22 +78,32 @@ async def build_application_worker(
     )
     if bool(real_asr) != bool(real_sessions or next_live) or (real_sessions and next_live):
         raise ValueError("真实识别适配器与授权场次必须同时配置")
-    if real_correction is not None:
+    correction_pilot = real_correction.pilot if real_correction else None
+    reading_pilot = real_reading.pilot if real_reading else None
+    if correction_pilot is not None and not isinstance(correction_pilot, CorrectionPilot):
+        raise ValueError("校对授权类型错误")
+    if reading_pilot is not None and not isinstance(reading_pilot, ReadingLayoutPilot):
+        raise ValueError("语义分段授权类型错误")
+    chat_provider = real_correction or real_reading
+    if chat_provider is not None:
         authorized = real_sessions
         if next_live is not None:
             async with database.session() as db:
                 selected = await resolve_correction_live(db, next_live)
             authorized = (selected,) if selected is not None else ()
-        if real_correction.pilot.session_id not in authorized:
-            raise ValueError("真实校对必须使用已经明确授权的识别场次")
-        chat_snapshot = {"config_version": "correction-chat-v1", **real_correction.pricing}
+        for pilot in (correction_pilot, reading_pilot):
+            if pilot is not None and pilot.session_id not in authorized:
+                raise ValueError("真实文字处理必须属于已经明确授权的识别场次")
+        if real_correction and real_reading and real_correction.pricing != real_reading.pricing:
+            raise ValueError("同一 Flash 路由须使用一致的已审核价格快照")
+        chat_snapshot = {"config_version": "correction-chat-v1", **chat_provider.pricing}
         async with database.session_factory.begin() as db:
             await db.execute(
                 insert(ProviderConfig)
                 .values(
                     provider="deepseek",
                     capability="chat",
-                    model_id=real_correction.model_id,
+                    model_id=chat_provider.model_id,
                     config=chat_snapshot,
                     active=True,
                 )
@@ -99,26 +113,31 @@ async def build_application_worker(
                 select(ProviderConfig).where(
                     ProviderConfig.provider == "deepseek",
                     ProviderConfig.capability == "chat",
-                    ProviderConfig.model_id == real_correction.model_id,
+                    ProviderConfig.model_id == chat_provider.model_id,
                 )
             )
             if chat_row is None or not chat_row.active or chat_row.config != chat_snapshot:
-                raise ValueError("校对配置与登记价格快照不一致")
+                raise ValueError("文字处理配置与登记价格快照不一致")
             chat_id = str(chat_row.id)
         stack.providers.register(
             ProviderRegistration(
                 capability=ProviderCapability.CHAT,
                 provider_name="deepseek",
-                model_id=real_correction.model_id,
+                model_id=chat_provider.model_id,
                 config_version="correction-chat-v1",
-                provider=real_correction,
+                provider=chat_provider,
                 provider_config_id=chat_id,
                 max_concurrency=1,
             )
         )
-        stack.providers.route_role(
-            CORRECTION_ROLE, provider_name="deepseek", model_id=real_correction.model_id
-        )
+        if correction_pilot:
+            stack.providers.route_role(
+                CORRECTION_ROLE, provider_name="deepseek", model_id=chat_provider.model_id
+            )
+        if reading_pilot:
+            stack.providers.route_role(
+                READING_LAYOUT_ROLE, provider_name="deepseek", model_id=chat_provider.model_id
+            )
     if real_asr is not None:
         model_id = "deepseek-tools-asr"
         config_version = "poc04-asr-v1"
@@ -181,16 +200,17 @@ async def build_application_worker(
             ENTITY_KIND: EntityHandler(),
             "live.partial_report": PartialReportHandler(stack.runtime),
             "live_correct": CorrectionHandler(stack.runtime),
+            READING_LAYOUT_KIND: ReadingLayoutHandler(stack.runtime, reading_pilot),
             **(
                 {
                     REAL_CORRECTION_HANDLER: RealCorrectionHandler(
                         stack.runtime,
-                        real_correction.pilot,
+                        correction_pilot,
                         config_dir / "ai/correction-glossary.yaml",
                         next_live=next_live,
                     )
                 }
-                if real_correction is not None
+                if correction_pilot is not None
                 else {}
             ),
             "live_asr": ASRHandler(
@@ -223,6 +243,7 @@ async def run_worker() -> None:
     deployment = context.settings.deployment
     real_asr = None
     real_correction = None
+    real_reading = None
     if context.settings.runtime.mode == "live_asr":
         assert deployment.asr_api_key_file
         assert deployment.asr_rate_per_hour
@@ -239,6 +260,11 @@ async def run_worker() -> None:
                 SecretStr(read_private_text(deployment.asr_api_key_file)),
                 deployment.correction_pilot,
             )
+        if deployment.reading_layout_pilot is not None:
+            real_reading = DeepSeekCorrectionProvider(
+                SecretStr(read_private_text(deployment.asr_api_key_file)),
+                deployment.reading_layout_pilot,
+            )
     real_sessions = deployment.asr_sessions if real_asr else ()
     worker, stack = await build_application_worker(
         database=context.database,
@@ -250,6 +276,7 @@ async def run_worker() -> None:
         real_sessions=real_sessions,
         next_live=deployment.asr_next_live,
         real_correction=real_correction,
+        real_reading=real_reading,
     )
     heartbeat_path = context.settings.deployment.heartbeat_file
 
@@ -276,6 +303,7 @@ async def run_worker() -> None:
                 real_asr_sessions=real_sessions,
                 next_live=deployment.asr_next_live,
                 correction_pilot=deployment.correction_pilot,
+                reading_layout_pilot=deployment.reading_layout_pilot,
                 correction_seed_path=deployment.config_dir / "ai/correction-glossary.yaml",
             ),
         ):
@@ -303,6 +331,8 @@ async def run_worker() -> None:
             await real_asr.close()
         if real_correction is not None:
             await real_correction.close()
+        if real_reading is not None:
+            await real_reading.close()
         await context.close()
 
 

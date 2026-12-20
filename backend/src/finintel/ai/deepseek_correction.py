@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from finintel.ai.errors import FailureStage, ProviderCallError, StrictJSONError
 from finintel.ai.models import ChatRequest, ChatResponse, ProviderEstimate, ProviderUsage
 from finintel.ai.strict_json import parse_strict_json, strict_dumps
-from finintel.config.models import CorrectionPilot
+from finintel.config.models import CorrectionPilot, ReadingLayoutPilot
 
 _ENDPOINT = "https://api.deepseek.com/chat/completions"
 _MODEL = "deepseek-flash"
@@ -65,7 +65,7 @@ class DeepSeekCorrectionProvider:
     def __init__(
         self,
         api_key: SecretStr,
-        pilot: CorrectionPilot,
+        pilot: CorrectionPilot | ReadingLayoutPilot,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:

@@ -5,6 +5,7 @@ import { CopyValue } from "../../components/CopyValue";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../components/ui/dialog";
 import { cn } from "../../lib/utils";
 import { offset } from "./playbackTime";
+import { keywordPattern, type ReadingSentence } from "./transcriptGroups";
 
 type Segment = ApiSchemas["TranscriptSegment"];
 type Topic = ApiSchemas["TimelineEntry"];
@@ -22,10 +23,12 @@ export function TranscriptCopy({
   lines,
   label,
   className,
+  origin = 0,
 }: {
   lines: readonly Segment[];
   label: string;
   className?: string;
+  origin?: number;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [options, setOptions] = useState(false);
@@ -49,7 +52,9 @@ export function TranscriptCopy({
           icon={ClipboardClock}
           label={expanded ? "带时间戳的原文" : label + "（带时间戳）"}
           value={() =>
-            lines.map((line) => `[${offset(line.start_ms, true)}] ${line.text}`).join("\n\n")
+            lines
+              .map((line) => `[${offset(line.start_ms - origin, true)}] ${line.text}`)
+              .join("\n\n")
           }
         />
       </>
@@ -97,7 +102,7 @@ export function TranscriptCopy({
               <>
                 <DialogDescription className="line-clamp-2 break-words">
                   {lines.length === 1 && lines[0]
-                    ? `[${offset(lines[0].start_ms, true)}] ${lines[0].text}`
+                    ? `[${offset(lines[0].start_ms - origin, true)}] ${lines[0].text}`
                     : "带时间戳时，每段文字前会附上该段的起始时间。"}
                 </DialogDescription>
                 <div className="mt-3">{actions(true)}</div>
@@ -114,21 +119,24 @@ function ReadingTime({
   item,
   onSeek,
   topic = false,
+  origin = 0,
 }: {
   item: Segment | Topic;
   onSeek: Seek;
   topic?: boolean;
+  origin?: number;
 }) {
   const { start_ms: start, end_ms: end } = item;
   if (start === null) return <span className="text-xs leading-6 text-muted">时间未知</span>;
-  const time = offset(start).replace(/^00:/, "");
-  const range = offset(start, true) + (end === null ? "" : " – " + offset(end, true));
+  const time = offset(start - origin).replace(/^00:/, "");
+  const range =
+    offset(start - origin, true) + (end === null ? "" : " – " + offset(end - origin, true));
   const style = "whitespace-nowrap text-[13px] leading-6 tabular-nums";
   return onSeek ? (
     <button
       type="button"
       title={`定位录像 · ${range}`}
-      aria-label={`${topic ? "定位主题录像" : "定位录像"} ${offset(start)}`}
+      aria-label={`${topic ? "定位主题录像" : "定位录像"} ${offset(start - origin)}`}
       onClick={() => onSeek(start)}
       className={cn(
         style,
@@ -165,65 +173,137 @@ function highlight(text: string, keyword: string, selected: boolean) {
   );
 }
 
-export const TranscriptRow = memo(function TranscriptRow({
-  line,
-  continuation,
-  current,
-  playing,
-  keyword,
-  onSeek,
-  ref,
-}: {
-  line: Segment;
-  continuation: boolean;
-  current: boolean;
-  playing: boolean;
-  keyword: string;
-  onSeek: Seek;
-  ref: React.Ref<HTMLElement>;
-}) {
-  return (
-    <article
-      ref={ref}
-      data-segment-id={line.id}
-      aria-current={current || (playing && "time")}
-      className={cn("group flow-root px-1 py-2", continuation && "pt-0")}
-    >
-      <TranscriptCopy
-        className={cn("float-right -my-1 -mr-1 ml-1", showOnHover)}
-        label="本段逐字稿"
-        lines={[line]}
-      />
-      {!continuation && (
-        <div className="mb-1 flex items-center gap-2 text-[13px] leading-6 text-muted">
-          <span
-            aria-hidden
-            className="grid size-5 place-items-center rounded-full bg-accent text-accent-foreground"
-          >
-            <AudioLines className="size-3.5" />
-          </span>
-          说话人
-          <ReadingTime item={line} onSeek={onSeek} />
-        </div>
-      )}
-      <p className="whitespace-pre-wrap break-words text-[length:var(--read-size)] leading-[var(--read-line)] text-zinc-700 dark:text-zinc-200">
-        {continuation && (
-          <span className="mr-2">
-            <ReadingTime item={line} onSeek={onSeek} />
-          </span>
+function transcriptHighlight(text: string, keyword: string, activeHit: number | undefined) {
+  if (!keyword) return text;
+  const parts: React.ReactNode[] = [];
+  let start = 0;
+  for (const [index, match] of Array.from(text.matchAll(keywordPattern(keyword))).entries()) {
+    parts.push(text.slice(start, match.index));
+    parts.push(
+      <mark
+        key={match.index}
+        data-active-search-hit={index === activeHit ? "true" : undefined}
+        className={cn(
+          "rounded-sm box-decoration-clone",
+          index === activeHit
+            ? "bg-orange-500 text-white dark:bg-orange-500"
+            : "bg-orange-100 text-orange-950 dark:bg-orange-900/60 dark:text-orange-100",
         )}
+      >
+        {match[0]}
+      </mark>,
+    );
+    start = match.index + match[0].length;
+  }
+  parts.push(text.slice(start));
+  return parts;
+}
+
+export const TranscriptParagraph = memo(function TranscriptParagraph({
+  lines,
+  currentId,
+  playingId,
+  keyword,
+  activeHit,
+  onSelect,
+  canSeek,
+  target,
+  origin,
+}: {
+  lines: readonly ReadingSentence[];
+  currentId: string | undefined;
+  playingId: string | undefined;
+  keyword: string;
+  activeHit: { lineId: string; occurrence: number } | undefined;
+  onSelect: (line: ReadingSentence) => void;
+  canSeek: (ms: number) => boolean;
+  target: React.Ref<HTMLElement>;
+  origin: number;
+}) {
+  const first = lines[0];
+  if (!first) return null;
+  const active =
+    lines.find((line) => line.id === currentId) ?? lines.find((line) => line.id === playingId);
+  const copied = active ? [active] : lines;
+  return (
+    <div
+      data-transcript-paragraph={first.id}
+      data-selected={active ? "true" : undefined}
+      className={cn(
+        "group my-1 rounded-lg border border-transparent px-2.5 py-2.5",
+        active && "border-sky-200 bg-sky-50/60 dark:border-accent/30 dark:bg-accent/5",
+      )}
+    >
+      <div className="mb-1 flex items-center gap-2 text-[13px] leading-6 text-muted">
         <span
-          data-source={line.start_ms}
-          className={cn(
-            !keyword &&
-              (current || playing) &&
-              "box-decoration-clone rounded-sm bg-sky-100 text-blue-950 dark:bg-accent-soft dark:text-blue-200",
-          )}
+          aria-hidden
+          className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-accent-foreground"
         >
-          {highlight(line.text, keyword, current)}
+          <AudioLines className="size-3.5" />
         </span>
-      </p>
-    </article>
+        说话人
+        <ReadingTime
+          item={first}
+          origin={origin}
+          onSeek={canSeek(first.start_ms) ? () => onSelect(first) : undefined}
+        />
+        <TranscriptCopy
+          className={cn("ml-auto -my-1", showOnHover)}
+          label={copied.length === 1 ? "本段逐字稿" : "本大段逐字稿"}
+          lines={copied}
+          origin={origin}
+        />
+      </div>
+      <div className="whitespace-pre-wrap break-words text-[length:var(--read-size)] leading-[var(--read-line)] text-zinc-700 dark:text-zinc-200">
+        {lines.map((line, index) => {
+          const current = line.id === currentId;
+          const playing = line.id === playingId;
+          return (
+            <article
+              key={line.id}
+              data-segment-id={line.id}
+              data-source-segment-ids={line.sourceIds.join(" ")}
+              data-source-char-start={line.sourceOffset}
+              aria-current={current || (playing && "time")}
+              className="inline"
+            >
+              {index > 0 && " "}
+              <span
+                ref={current ? target : null}
+                role="button"
+                tabIndex={0}
+                data-source={line.start_ms}
+                data-display-source={line.start_ms - origin}
+                data-playing-transcript={playing ? "true" : undefined}
+                title={`${offset(line.start_ms - origin, true)} · 分片级时间${line.complete ? "" : " · 句末待确认"}${canSeek(line.start_ms) ? " · 定位录像" : " · 录像不可用"}`}
+                aria-pressed={current || playing}
+                className={cn(
+                  "cursor-pointer select-text scroll-my-2 rounded-sm box-decoration-clone focus-visible:outline-2 focus-visible:outline-accent",
+                  current || playing
+                    ? "bg-sky-200/80 text-blue-950 dark:bg-accent-soft dark:text-blue-200"
+                    : "hover:bg-sky-100/70 dark:hover:bg-accent-soft",
+                )}
+                onClick={(event) => {
+                  if (!event.detail || !window.getSelection()?.toString()) onSelect(line);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    onSelect(line);
+                  }
+                }}
+              >
+                {transcriptHighlight(
+                  line.text,
+                  keyword,
+                  activeHit?.lineId === line.id ? activeHit.occurrence : undefined,
+                )}
+              </span>
+            </article>
+          );
+        })}
+      </div>
+    </div>
   );
 });
 

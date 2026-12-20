@@ -1,4 +1,4 @@
-version: 1.2.0
+version: 1.3.0
 status: proposal
 layers:
 - prompts/layers/global.md
@@ -419,6 +419,21 @@ templates:
   - segments
   - context
   output_schema: schemas/ai/transcript-term-proposals.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-026
+  name: 逐字稿语义句子与段落断点
+  version: 1.0.0
+  path: prompts/tasks/pt-026.md
+  required_payload_keys:
+  - segments
+  - candidates
+  - boundary_refs
+  output_schema: schemas/ai/transcript-reading-boundaries.schema.json
   model_role: fast
   allowed_tools: []
   allowed_modes:

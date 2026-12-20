@@ -17,6 +17,14 @@ from finintel.db.models import (
     TranscriptSegment,
 )
 from finintel.db.session import Database
+from finintel.transcription.reading_layout import (
+    SCHEMA_VERSION,
+    WINDOW_SIZE,
+    ReadingBreaks,
+    SourceLine,
+    document_id,
+    input_digest,
+)
 
 
 class Line(BaseModel):
@@ -30,6 +38,7 @@ class Line(BaseModel):
     corrected_version_id: UUID | None
     anchor_id: UUID
     text: str
+    reading_breaks: ReadingBreaks | None = None
 
 
 class Lines(BaseModel):
@@ -161,10 +170,63 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                     raise HTTPException(422, "逐字稿游标无效")
                 query = query.where(tuple_(segment.part_no, segment.sequence_no) > tuple(key))
             rows = (await db.execute(query.limit(limit + 1))).mappings().all()
-        try:
-            items = [Line.model_validate(row) for row in rows[:limit]]
-        except ValidationError as exc:
-            raise HTTPException(503, "原始稿或证据锚点缺失") from exc
+            try:
+                items = [Line.model_validate(row) for row in rows[:limit]]
+            except ValidationError as exc:
+                raise HTTPException(503, "原始稿或证据锚点缺失") from exc
+            # A derived layout can become stale after corrections or late neighbours.
+            # Validate the full frozen target/context window before exposing any annotation.
+            from finintel.transcription.reading_layout_jobs import read_window
+
+            windows = {(line.part_no, line.sequence_no // WINDOW_SIZE) for line in items}
+            layouts: dict[tuple[int, int], tuple[DocumentVersion, dict[UUID, SourceLine]]] = {}
+            for part, window in windows:
+                version = await db.scalar(
+                    select(DocumentVersion)
+                    .join(Document, Document.current_version_id == DocumentVersion.id)
+                    .where(
+                        Document.id == document_id(content_id, part, window),
+                        Document.content_id == content_id,
+                        Document.kind == "transcript",
+                        DocumentVersion.schema_version == SCHEMA_VERSION,
+                    )
+                )
+                if version is None:
+                    continue
+                try:
+                    snapshot = await read_window(db, content_id, part, window)
+                except ValidationError:
+                    continue
+                if version.input_hash == input_digest(snapshot):
+                    layouts[part, window] = (version, {source.id: source for source in snapshot})
+            for line in items:
+                entry = layouts.get((line.part_no, line.sequence_no // WINDOW_SIZE))
+                if not entry:
+                    continue
+                layout, sources = entry
+                if sources.get(line.id) != SourceLine.model_validate(
+                    line.model_dump(exclude={"reading_breaks"})
+                ):
+                    continue
+                annotations = layout.payload.get("annotations")
+                if not isinstance(annotations, dict):
+                    continue
+                raw_breaks = annotations.get(str(line.id))
+                if not isinstance(raw_breaks, dict):
+                    continue
+                try:
+                    breaks = ReadingBreaks.model_validate(
+                        {
+                            **raw_breaks,
+                            "layout_version_id": layout.id,
+                            "simulated": layout.payload.get("simulated", False),
+                        }
+                    )
+                    if any(offset > len(line.text) for offset in breaks.sentence_ends):
+                        continue
+                except ValidationError:
+                    continue
+                line.reading_breaks = breaks
         return Lines(items=items, next_cursor=str(items[-1].id) if len(rows) > limit else None)
 
     @router.get(

@@ -556,6 +556,7 @@ class AgentRuntime:
             amount=estimate.amount,
             agent_run_id=run_id,
             correction_content_cap=request.correction_content_cap,
+            reading_content_cap=request.reading_content_cap,
         )
         if isinstance(reservation, BudgetWaiting):
             raise BudgetAdmissionRejected(

@@ -14,13 +14,19 @@ import {
   ChevronUp,
   ChevronDown,
   ArrowRight,
+  LocateFixed,
   X,
   type LucideIcon,
 } from "lucide-react";
 
 import { documentGaps, withGaps } from "./InlineGaps";
-import { TimelineRow, TranscriptCopy, TranscriptRow } from "./ReadingItems";
-import { transcriptContinuations } from "./transcriptGroups";
+import { TimelineRow, TranscriptCopy, TranscriptParagraph } from "./ReadingItems";
+import {
+  groupTranscript,
+  keywordPattern,
+  transcriptSentences,
+  type ReadingSentence,
+} from "./transcriptGroups";
 import { TranscriptSearchProgress, type TranscriptPagination } from "./TranscriptSearch";
 import { useReading } from "./useReading";
 import { SelectionActions } from "./ReadingTools";
@@ -64,6 +70,7 @@ function references(topic: Topic, lines: Segment[]) {
 }
 
 const pageLimit = 5;
+const transcriptIdleMs = 5000;
 
 function ReadingPlaceholder({
   icon: Icon,
@@ -132,6 +139,7 @@ function covers(row: Pick<Topic, "start_ms" | "end_ms">, ms: number | null) {
 function hasVideoAt(playback: PlaybackView | undefined, ms: number | null) {
   if (!playback || ms === null) return false;
   ms = playback.resolve(ms);
+  if (playback.media_gaps?.some((gap) => covers(gap, ms))) return false;
   if (playback.live && covers(playback.live, ms)) return true;
   let left = 0;
   let right = playback.items.length;
@@ -160,12 +168,15 @@ function clampedSplit(percent: number, total: number) {
 interface TranscriptProps {
   panel: React.RefObject<HTMLDivElement | null>;
   onScroll: React.UIEventHandler<HTMLDivElement>;
+  onAutoScroll: (panel: HTMLDivElement) => void;
+  onManualScroll: () => void;
   reviewFilter: string | null;
+  keepVisibleId: string | undefined;
   onMissing: (id: string) => void;
   children: React.ReactNode;
 }
 
-type ReadingPosition = { row: Element; offset: number } | null;
+type ReadingPosition = { row: Element; offset: number; useText: boolean } | null;
 
 // 只有 DOM 更新前才能测得旧稿的位置。复用同一分片节点，不按估算行高或时间定位。
 class TranscriptPanel extends Component<TranscriptProps> {
@@ -174,7 +185,18 @@ class TranscriptPanel extends Component<TranscriptProps> {
     const node = panel.current;
     if (reviewFilter === null || reviewFilter !== previous.reviewFilter || !node?.clientHeight)
       return null;
-    const top = node.getBoundingClientRect().top;
+    const bounds = node.getBoundingClientRect();
+    const top = bounds.top;
+    const preferredId = previous.keepVisibleId;
+    if (preferredId) {
+      const preferred = Array.from(node.getElementsByTagName("article")).find(
+        (row) => row.dataset.segmentId === preferredId,
+      );
+      const rect = preferred?.querySelector("[data-source]")?.getBoundingClientRect();
+      if (preferred && rect && rect.top < bounds.bottom && rect.bottom > top) {
+        return { row: preferred, offset: rect.top - top, useText: true };
+      }
+    }
     let left = 0;
     // 只跟踪真实分片，忽略穿插的缺口提示。
     const articles = node.getElementsByTagName("article");
@@ -188,20 +210,44 @@ class TranscriptPanel extends Component<TranscriptProps> {
     }
     const row = articles.item(left);
     if (!row) return null;
-    return { row, offset: row.getBoundingClientRect().top - top };
+    return { row, offset: row.getBoundingClientRect().top - top, useText: false };
   }
 
   override componentDidUpdate(_prev: TranscriptProps, _state: unknown, position: ReadingPosition) {
     const panel = this.props.panel.current;
     if (!position || !panel?.clientHeight) return;
-    if (!panel.contains(position.row)) {
-      const id = position.row.getAttribute("data-segment-id");
-      // 修订后的正文可能不再匹配搜索词，只有正常阅读才报告原分片消失。
+    const id = position.row.getAttribute("data-segment-id");
+    let row: Element | undefined = panel.contains(position.row) ? position.row : undefined;
+    if (!row) {
+      const rows = Array.from(panel.getElementsByTagName("article"));
+      row = rows.find((node) => node.dataset.segmentId === id);
+      if (!row) {
+        const source = position.row.getAttribute("data-source-segment-ids")?.split(" ")[0];
+        const sourceOffset = Number(position.row.getAttribute("data-source-char-start") ?? 0);
+        const sourceRows = rows.filter(
+          (node) => source && node.dataset.sourceSegmentIds?.split(" ").includes(source),
+        );
+        row =
+          sourceRows
+            .filter(
+              (node) =>
+                node.dataset.sourceSegmentIds?.split(" ")[0] === source &&
+                Number(node.dataset.sourceCharStart ?? 0) <= sourceOffset,
+            )
+            .at(-1) ?? sourceRows[0];
+      }
+    }
+    if (!row) {
+      // 搜索期间优先保持命中定位，普通阅读中原分片消失才提示。
       if (id && !this.props.reviewFilter) this.props.onMissing(id);
       return;
     }
-    const offset = position.row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-    if (offset !== position.offset) panel.scrollTop += offset - position.offset;
+    const measured = position.useText ? (row.querySelector("[data-source]") ?? row) : row;
+    const offset = measured.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    if (offset !== position.offset) {
+      panel.scrollTop += offset - position.offset;
+      this.props.onAutoScroll(panel);
+    }
   }
 
   override render() {
@@ -209,6 +255,15 @@ class TranscriptPanel extends Component<TranscriptProps> {
       <div
         ref={this.props.panel}
         onScroll={this.props.onScroll}
+        onWheel={this.props.onManualScroll}
+        onTouchMove={this.props.onManualScroll}
+        onKeyDown={(event) => {
+          if (
+            event.target === event.currentTarget &&
+            ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)
+          )
+            this.props.onManualScroll();
+        }}
         tabIndex={0}
         aria-label="逐字稿分片"
         className="app-scrollbar min-h-36 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 text-sm empty:hidden focus-visible:-outline-offset-2 @[48rem]:min-h-0"
@@ -231,38 +286,76 @@ export function LiveWorkbench({
   pagination,
 }: Props) {
   const playback = useMemo(() => source && playbackView(source), [source]);
+  const hasVideo = !!(playback?.live || playback?.items.some((span) => span.kind === "VIDEO"));
   const lines = useMemo(
     () =>
-      [...new Map(segments.map((line) => [line.id, line])).values()].sort(
-        (a, b) => a.start_ms - b.start_ms || a.sequence_no - b.sequence_no,
-      ),
+      [...new Map(segments.map((line) => [line.id, line])).values()]
+        .filter((line) => line.text.trim().length > 0)
+        .sort((a, b) => a.start_ms - b.start_ms || a.sequence_no - b.sequence_no),
     [segments],
   );
   const current = timeline?.content_id === session.content_id ? timeline : undefined;
   const gaps = useMemo(() => documentGaps(current, playback), [current, playback]);
-  const continuations = useMemo(
-    () => transcriptContinuations(lines, gaps.transcript),
-    [lines, gaps],
-  );
+  const sentences = useMemo(() => transcriptSentences(lines, gaps.transcript), [lines, gaps]);
+  const paragraphs = useMemo(() => groupTranscript(sentences, gaps.transcript), [sentences, gaps]);
   const topics = useMemo(
     () => [...(current?.entries ?? [])].sort((a, b) => a.position - b.position),
     [current],
   );
   // 仅在跨过分片或主题边界时刷新正文，不跟随每次播放器时钟更新重绘。
   const [playingLine, setPlayingLine] = useState<string | undefined>();
+  const [needsPlaybackPage, setNeedsPlaybackPage] = useState(false);
+  const loadedEnd = useMemo(
+    () => segments.reduce((end, line) => Math.max(end, line.end_ms), 0),
+    [segments],
+  );
+  const lastPlaybackCursor = useRef<string | null>(null);
+  const preferredPlaybackLine = useRef<string | undefined>(undefined);
   const [playingTopic, setPlayingTopic] = useState<string | undefined>();
   const [replaying, setReplaying] = useState(false);
+  const playbackIntent = useRef({ play: false, muted: null as boolean | null });
   const browsing = useRef(false);
-  const autoScroll = useRef<{ panel: HTMLDivElement; top: number } | null>(null);
+  const autoScroll = useRef(new WeakMap<HTMLDivElement, number>());
+  const recordAutoScroll = useCallback((panel: HTMLDivElement) => {
+    autoScroll.current.set(panel, panel.scrollTop);
+  }, []);
+  const scrollPanel = useCallback(
+    (panel: HTMLDivElement, top: number) => {
+      const before = panel.scrollTop;
+      panel.scrollTop = top;
+      if (panel.scrollTop !== before) recordAutoScroll(panel);
+    },
+    [recordAutoScroll],
+  );
   const pendingReadingScroll = useRef<{ key: string; top: number } | null>(null);
   const readingScrollTimer = useRef<number | null>(null);
   const trackPosition = useCallback(
-    (ms: number | null, playing: boolean) => {
+    (ms: number | null, playing: boolean, wantsPlay: boolean, muted: boolean) => {
+      playbackIntent.current = { play: wantsPlay, muted };
       setReplaying(playing);
-      setPlayingLine(lines.find((line) => covers(line, ms))?.id);
+      setNeedsPlaybackPage(ms !== null && hasMore && ms >= loadedEnd);
+      const preferredId = preferredPlaybackLine.current;
+      const preferredSentence = preferredId
+        ? sentences.find((sentence) => sentence.id === preferredId)
+        : undefined;
+      const source =
+        (preferredSentence &&
+          lines.find(
+            (line) => preferredSentence.sourceIds.includes(line.id) && covers(line, ms),
+          )) ??
+        lines.find((line) => covers(line, ms));
+      const preferred =
+        source && preferredSentence?.sourceIds.includes(source.id) ? preferredSentence : undefined;
+      if (!preferred) preferredPlaybackLine.current = undefined;
+      setPlayingLine(
+        (
+          preferred ??
+          (source && sentences.find((sentence) => sentence.sourceIds.includes(source.id)))
+        )?.id,
+      );
       setPlayingTopic(topics.find((topic) => covers(topic, ms))?.entry_key);
     },
-    [lines, topics],
+    [lines, sentences, topics, hasMore, loadedEnd],
   );
   const tab = useTabIdentity();
   const savedTranscriptScroll = readTabValue<number>(tab, "live.reading.transcriptScroll", 0);
@@ -271,20 +364,63 @@ export function LiveWorkbench({
     transcript: savedTranscriptScroll,
     timeline: savedTimelineScroll,
   });
+  const [transcriptHold, setTranscriptHold] = useState<"manual" | "inspect" | null>(() =>
+    readTabValue<string>(tab, "live.reading.search", "").trim() ? "inspect" : null,
+  );
+  const transcriptHoldRef = useRef(transcriptHold);
+  const [playbackOutside, setPlaybackOutside] = useState(false);
+  const idleTimer = useRef<number | null>(null);
+  const holdTranscript = useCallback((reason: "manual" | "inspect") => {
+    if (idleTimer.current !== null) window.clearTimeout(idleTimer.current);
+    idleTimer.current = null;
+    transcriptHoldRef.current = reason;
+    setTranscriptHold(reason);
+    if (reason === "manual") {
+      idleTimer.current = window.setTimeout(() => {
+        idleTimer.current = null;
+        if (transcriptHoldRef.current === "manual") {
+          transcriptHoldRef.current = null;
+          setTranscriptHold(null);
+        }
+      }, transcriptIdleMs);
+    }
+  }, []);
+  const resumeTranscript = useCallback((respectManual = false) => {
+    if (respectManual && transcriptHoldRef.current === "manual") return;
+    if (idleTimer.current !== null) {
+      window.clearTimeout(idleTimer.current);
+      idleTimer.current = null;
+    }
+    transcriptHoldRef.current = null;
+    setTranscriptHold(null);
+  }, []);
+  useEffect(
+    () => () => {
+      if (idleTimer.current !== null) window.clearTimeout(idleTimer.current);
+    },
+    [],
+  );
   const [read, setRead] = useState<Set<string> | null>(() =>
     savedTranscriptScroll > 0 || savedTimelineScroll > 0 ? new Set() : null,
   );
-  const [request, setRequest] = useState<{ ms: number | null; revision: number; reveal?: boolean }>(
-    {
-      ms: null,
-      revision: 0,
-    },
-  );
+  const [request, setRequest] = useState<{
+    ms: number | null;
+    revision: number;
+    play: boolean;
+    muted: boolean | null;
+    reveal?: boolean;
+  }>({
+    ms: null,
+    revision: 0,
+    play: false,
+    muted: null,
+  });
   const seek = useCallback(
     (ms: number, reveal = false) => {
       if (!hasVideoAt(playback, ms)) return;
       browsing.current = false;
-      setRequest((old) => ({ ms, revision: old.revision + 1, reveal }));
+      const { play, muted } = playbackIntent.current;
+      setRequest((old) => ({ ms, revision: old.revision + 1, reveal, play, muted }));
     },
     [playback],
   );
@@ -299,36 +435,48 @@ export function LiveWorkbench({
   const [composing, setComposing] = useState(false);
   const restoreSearch = useRef<{ top: number; id?: string } | null>(null);
   const [resultId, setResultId] = useState<string | null>(null);
+  const [clickedLine, setClickedLine] = useState<string | null>(null);
   const [selected, setSelected] = useState<Selection | null>(null);
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [notice, setNotice] = useState("");
   const [missingRow, setMissingRow] = useState<string | null>(null);
   // 原行重新出现即结束本次提示，避免它以后在别处消失时再次误报。
-  if (missingRow && lines.some((line) => line.id === missingRow)) setMissingRow(null);
+  if (missingRow && sentences.some((line) => line.id === missingRow)) setMissingRow(null);
+  if (clickedLine && !sentences.some((line) => line.id === clickedLine)) setClickedLine(null);
   const transcript = useRef<HTMLDivElement>(null);
   const chronology = useRef<HTMLDivElement>(null);
   const target = useRef<HTMLElement>(null);
   const keyword = search.trim();
-  const visible = useMemo(() => {
-    if (!keyword) return lines;
-    const needle = keyword.toLowerCase();
-    return lines.filter((line) => line.text.toLowerCase().includes(needle));
-  }, [lines, keyword]);
-  const resultIndex = keyword
-    ? Math.max(
-        0,
-        visible.findIndex((line) => line.id === resultId),
-      )
-    : -1;
-  const result = visible[resultIndex];
-  // 迟到的修订可能在当前命中之前插入一段，不改变用户正在阅读的命中。
-  if (result && result.id !== resultId) setResultId(result.id);
-  const searchIncomplete = !!keyword && (hasMore || !!pagination?.failed || !!failures?.transcript);
+  const results = useMemo(() => {
+    if (!keyword) return [];
+    const pattern = keywordPattern(keyword);
+    return sentences.flatMap((line) =>
+      Array.from(line.text.matchAll(pattern), (_, occurrence) => ({
+        lineId: line.id,
+        occurrence,
+        key: `${line.id}:${occurrence}`,
+      })),
+    );
+  }, [sentences, keyword]);
+  const resultIndex = Math.max(
+    0,
+    results.findIndex((hit) => hit.key === resultId),
+  );
+  const result = results[resultIndex];
+  // 迟到的修订可能在当前命中之前插入文字，继续保留当前命中。
+  if (result && result.key !== resultId) setResultId(result.key);
+  const searchIncomplete =
+    !!keyword &&
+    (hasMore || !!loading?.transcript || !!pagination?.failed || !!failures?.transcript);
   const player = useRef<HTMLDivElement>(null);
   const active = topics.find((topic) => topic.entry_key === selected?.topicKey);
   const { available, total } = active ? references(active, lines) : { available: [], total: 0 };
   const index = available.findIndex((line) => line.anchor_id === selected?.anchorId);
   const match = available[index];
+  const matchedSentence =
+    match && sentences.find((sentence) => sentence.sourceIds.includes(match.id));
+  const currentLineId = clickedLine ?? result?.lineId ?? matchedSentence?.id;
+  const playingLineId = playback ? playingLine : undefined;
 
   const pause = useCallback(
     (reason?: "seek") => {
@@ -346,6 +494,19 @@ export function LiveWorkbench({
     [setLookup, setNotice],
   );
 
+  const reviewPlayback = useCallback(
+    (reason?: "seek") => {
+      pause(reason);
+      if (reason === "seek") {
+        stopLookup();
+        setSelected(null);
+        setClickedLine(null);
+        resumeTranscript(true);
+      }
+    },
+    [pause, stopLookup, setSelected, resumeTranscript],
+  );
+
   function switchPanel(name: typeof panelName) {
     stopLookup();
     setPanelName(name);
@@ -356,14 +517,16 @@ export function LiveWorkbench({
   function changeSearch(value: string) {
     if (!keyword && value.trim())
       restoreSearch.current = { top: transcript.current?.scrollTop ?? 0 };
-    if (!value.trim() && result && restoreSearch.current) restoreSearch.current.id = result.id;
+    if (!value.trim() && result && restoreSearch.current) restoreSearch.current.id = result.lineId;
     pause();
     browsing.current = true;
+    holdTranscript(value.trim() ? "inspect" : "manual");
     stopLookup();
     setMissingRow(null);
     setSearch(value);
     setSelected(null);
     setResultId(null);
+    setClickedLine(null);
   }
 
   function clearSearch() {
@@ -372,9 +535,13 @@ export function LiveWorkbench({
   }
 
   function moveResult(delta: number) {
-    if (!visible.length) return;
-    const line = visible[(resultIndex + delta + visible.length) % visible.length];
-    if (line) setResultId(line.id);
+    if (!results.length) return;
+    const hit = results[(resultIndex + delta + results.length) % results.length];
+    if (hit) {
+      holdTranscript("inspect");
+      setResultId(hit.key);
+      setClickedLine(null);
+    }
   }
 
   const root = useRef<HTMLDivElement>(null);
@@ -413,13 +580,48 @@ export function LiveWorkbench({
     (ms: number) => {
       stopLookup();
       setSelected(null);
+      setClickedLine(null);
       pause();
+      resumeTranscript();
       seek(ms, true);
     },
-    [pause, seek, stopLookup, setSelected],
+    [pause, seek, stopLookup, setSelected, resumeTranscript],
+  );
+
+  const canSeekLine = useCallback((ms: number) => hasVideoAt(playback, ms), [playback]);
+  const selectLine = useCallback(
+    (line: ReadingSentence) => {
+      stopLookup();
+      setSelected(null);
+      pause();
+      const playable = canSeekLine(line.start_ms);
+      setClickedLine(playable ? null : line.id);
+      if (keyword && keywordPattern(keyword).test(line.text) && result?.lineId !== line.id) {
+        setResultId(`${line.id}:0`);
+      }
+      if (playable) {
+        resumeTranscript();
+        preferredPlaybackLine.current = line.id;
+        setPlayingLine(line.id);
+        seek(line.start_ms, true);
+      } else holdTranscript("inspect");
+    },
+    [
+      stopLookup,
+      pause,
+      canSeekLine,
+      keyword,
+      seek,
+      setSelected,
+      result?.lineId,
+      holdTranscript,
+      resumeTranscript,
+    ],
   );
 
   function locate(topic: Topic, line?: Segment) {
+    holdTranscript("inspect");
+    setClickedLine(null);
     restoreSearch.current = null;
     setMissingRow(null);
     pause();
@@ -455,6 +657,7 @@ export function LiveWorkbench({
     if (found) {
       stopLookup();
       setMissingRow(null);
+      holdTranscript("inspect");
       seek(found.start_ms);
       setSelected({ topicKey: active.entry_key, anchorId: found.anchor_id });
       return;
@@ -469,18 +672,30 @@ export function LiveWorkbench({
     }
     setLookup({ ...lookup, cursors: new Set(lookup.cursors).add(pagination.cursor) });
     pagination.load();
-  }, [lookup, pagination, session.id, current?.version_id, active, available, seek, stopLookup]);
+  }, [
+    lookup,
+    pagination,
+    session.id,
+    current?.version_id,
+    active,
+    available,
+    seek,
+    stopLookup,
+    holdTranscript,
+  ]);
 
   const unseen = read ? lines.filter((line) => !read.has(line.id)).length : 0;
 
   function resetReview() {
     restoreSearch.current = null;
     browsing.current = false;
+    resumeTranscript(true);
     setMissingRow(null);
     stopLookup();
     setSelected(null);
+    setClickedLine(null);
     setSearch("");
-    setRead(null);
+    if (transcriptHold !== "manual") setRead(null);
   }
   function saveReadingScroll(key: string, top: number) {
     if (tab === null) return;
@@ -494,26 +709,67 @@ export function LiveWorkbench({
       }
     }, 160);
   }
+  // 当前播放小段可能与搜索命中或引用选段不同，始终按实际播放标记测量。
+  const syncTranscript = useCallback(
+    (follow: boolean) => {
+      const panel = transcript.current;
+      const row = panel?.querySelector('[data-playing-transcript="true"]');
+      if (panelName !== "逐字稿" || !panel?.clientHeight || !row) {
+        setPlaybackOutside(false);
+        return;
+      }
+      const bounds = panel.getBoundingClientRect();
+      const rect = row.getBoundingClientRect();
+      const within =
+        rect.height > bounds.height
+          ? rect.bottom > bounds.top && rect.top < bounds.bottom
+          : rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+      if (!within && follow && transcriptHoldRef.current === null) {
+        scrollPanel(
+          panel,
+          panel.scrollTop + rect.top - bounds.top - Math.max(8, (bounds.height - rect.height) / 4),
+        );
+        setPlaybackOutside(false);
+      } else setPlaybackOutside(!within);
+    },
+    [panelName, scrollPanel],
+  );
+
+  function returnToPlayback() {
+    stopLookup();
+    setSelected(null);
+    setClickedLine(null);
+    setMissingRow(null);
+    resumeTranscript();
+    syncTranscript(true);
+    transcript.current?.focus({ preventScroll: true });
+  }
+
   function reviewScroll({ currentTarget: panel }: React.UIEvent<HTMLDivElement>) {
-    const last = autoScroll.current;
-    autoScroll.current = null;
-    if (last?.panel === panel && last.top === panel.scrollTop) return;
+    const last = autoScroll.current.get(panel);
+    autoScroll.current.delete(panel);
+    if (last === panel.scrollTop) return;
     const distance = panel.scrollHeight - panel.scrollTop - panel.clientHeight;
+    const isTranscript = panel === transcript.current;
+    if (isTranscript) {
+      if (hasVideo) holdTranscript("manual");
+      syncTranscript(false);
+    }
     if (distance > 24 || replaying) browsing.current = true;
     if (distance > 24) pause();
-    // 阅读区滚到底只恢复文字跟随，不改变视频位置，也不打断搜索或引用定位。
+    // 无播放定位时，滚到底恢复原来的直播文字跟随。
     else if (
       distance <= 1 &&
       panel.scrollHeight > panel.clientHeight &&
+      (!isTranscript || !playingLine) &&
       !keyword &&
       !selected &&
+      !clickedLine &&
       !missingRow
     )
       setRead(null);
     saveReadingScroll(
-      panel === transcript.current
-        ? "live.reading.transcriptScroll"
-        : "live.reading.timelineScroll",
+      isTranscript ? "live.reading.transcriptScroll" : "live.reading.timelineScroll",
       distance > 24 ? panel.scrollTop : 0,
     );
   }
@@ -539,7 +795,8 @@ export function LiveWorkbench({
       transcriptPanel &&
       transcriptPanel.scrollHeight > transcriptPanel.clientHeight
     ) {
-      transcriptPanel.scrollTop = savedReadingScroll.current.transcript;
+      scrollPanel(transcriptPanel, savedReadingScroll.current.transcript);
+      if (hasVideo && !keyword) holdTranscript("manual");
       restoredReading.current.transcript = true;
     }
     const timelinePanel = chronology.current;
@@ -549,35 +806,107 @@ export function LiveWorkbench({
       timelinePanel &&
       timelinePanel.scrollHeight > timelinePanel.clientHeight
     ) {
-      timelinePanel.scrollTop = savedReadingScroll.current.timeline;
+      scrollPanel(timelinePanel, savedReadingScroll.current.timeline);
       restoredReading.current.timeline = true;
     }
-  }, [tab, lines.length, topics.length, panelName]);
+  }, [tab, lines.length, topics.length, panelName, scrollPanel, holdTranscript, hasVideo, keyword]);
 
   useLayoutEffect(() => {
     if (read || session.ended_at || replaying) return;
-    for (const panel of [transcript.current, chronology.current]) {
-      if (panel) panel.scrollTop = panel.scrollHeight;
+    const transcriptPanel = transcript.current;
+    if (transcriptPanel && !playingLine && !needsPlaybackPage && !transcriptHold) {
+      scrollPanel(transcriptPanel, transcriptPanel.scrollHeight);
     }
-  }, [read, segments, current, panelName, session.ended_at, replaying]);
+    const timelinePanel = chronology.current;
+    if (timelinePanel) scrollPanel(timelinePanel, timelinePanel.scrollHeight);
+  }, [
+    read,
+    segments,
+    current,
+    panelName,
+    session.ended_at,
+    replaying,
+    playingLine,
+    needsPlaybackPage,
+    transcriptHold,
+    scrollPanel,
+  ]);
 
-  // 回放只移动当前阅读面板。用户主动浏览后，下一次显式定位录像才恢复跟随。
+  // 暂停时拖动进度条也会报告位置。手动阅读期只刷新高亮和返回按钮。
   useLayoutEffect(() => {
-    if (!replaying || browsing.current || keyword || selected || missingRow) return;
-    const panel = panelName === "逐字稿" ? transcript.current : chronology.current;
+    syncTranscript(transcriptHold === null && !lookup);
+  }, [syncTranscript, playingLine, paragraphs, transcriptHold, lookup, loading?.transcript]);
+
+  useEffect(() => {
+    const panel = transcript.current;
+    if (panelName !== "逐字稿" || !panel || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => syncTranscript(transcriptHold === null && !lookup));
+    observer.observe(panel);
+    return () => observer.disconnect();
+  }, [syncTranscript, panelName, transcriptHold, lookup]);
+
+  // 目标时间超过当前分页范围时复用现有游标；搜索与引用仍拥有各自的分页控制权。
+  useEffect(() => {
+    if (!needsPlaybackPage) {
+      lastPlaybackCursor.current = null;
+      return;
+    }
+    if (
+      panelName !== "逐字稿" ||
+      transcriptHold ||
+      lookup ||
+      !pagination?.cursor ||
+      pagination.busy ||
+      pagination.failed ||
+      lastPlaybackCursor.current === pagination.cursor
+    )
+      return;
+    lastPlaybackCursor.current = pagination.cursor;
+    pagination.load();
+  }, [needsPlaybackPage, panelName, transcriptHold, lookup, pagination]);
+
+  // 主题阅读区沿用独立的原有回放跟随行为。
+  useLayoutEffect(() => {
+    if (
+      panelName !== "时间轴" ||
+      !replaying ||
+      browsing.current ||
+      keyword ||
+      selected ||
+      clickedLine ||
+      missingRow
+    )
+      return;
+    const panel = chronology.current;
     const row = panel?.querySelector('[aria-current="time"]');
     if (!panel?.clientHeight || !row || panel.contains(document.activeElement)) return;
     const bounds = panel.getBoundingClientRect();
     const rect = row.getBoundingClientRect();
     if (rect.top >= bounds.top && rect.bottom <= bounds.bottom) return;
-    panel.scrollTop += rect.top - bounds.top - Math.max(0, (bounds.height - rect.height) / 4);
-    autoScroll.current = { panel, top: panel.scrollTop };
-  }, [replaying, playingLine, playingTopic, panelName, keyword, selected, missingRow]);
+    scrollPanel(
+      panel,
+      panel.scrollTop + rect.top - bounds.top - Math.max(0, (bounds.height - rect.height) / 4),
+    );
+  }, [replaying, playingTopic, panelName, keyword, selected, clickedLine, missingRow, scrollPanel]);
 
   useLayoutEffect(() => {
-    if (selected && target.current) target.current.scrollIntoView({ block: "nearest" });
+    const panel = transcript.current;
+    const row = target.current;
+    if (selected && row && panel) {
+      if (panel.clientHeight) {
+        const bounds = panel.getBoundingClientRect();
+        const rect = row.getBoundingClientRect();
+        scrollPanel(
+          panel,
+          panel.scrollTop + rect.top - bounds.top - Math.max(8, (bounds.height - rect.height) / 4),
+        );
+      }
+      row.scrollIntoView({ block: "nearest" });
+      recordAutoScroll(panel);
+      syncTranscript(false);
+    }
     // 仅响应显式定位，分页补载和时间轴修订不移动阅读位置。
-  }, [selected]);
+  }, [selected, recordAutoScroll, scrollPanel, syncTranscript]);
 
   useLayoutEffect(() => {
     if (request.reveal) player.current?.scrollIntoView({ block: "nearest" });
@@ -586,12 +915,13 @@ export function LiveWorkbench({
     const panel = transcript.current;
     if (!panel) return;
     if (keyword) {
-      const row = target.current?.getBoundingClientRect();
+      const row = panel.querySelector('[data-active-search-hit="true"]')?.getBoundingClientRect();
       const bounds = panel.getBoundingClientRect();
       if (!row || !panel.clientHeight) return;
       if (row.top < bounds.top || row.height > bounds.height)
-        panel.scrollTop += row.top - bounds.top;
-      else if (row.bottom > bounds.bottom) panel.scrollTop += row.bottom - bounds.bottom;
+        scrollPanel(panel, panel.scrollTop + row.top - bounds.top - 8);
+      else if (row.bottom > bounds.bottom)
+        scrollPanel(panel, panel.scrollTop + row.bottom - bounds.bottom + 8);
     } else if (restoreSearch.current) {
       const { id, top } = restoreSearch.current;
       restoreSearch.current = null;
@@ -601,14 +931,17 @@ export function LiveWorkbench({
           (node) => node.dataset.segmentId === id,
         );
       if (row)
-        panel.scrollTop += row.getBoundingClientRect().top - panel.getBoundingClientRect().top;
-      else panel.scrollTop = top;
+        scrollPanel(
+          panel,
+          panel.scrollTop + row.getBoundingClientRect().top - panel.getBoundingClientRect().top - 8,
+        );
+      else scrollPanel(panel, top);
     }
-  }, [keyword, resultId]);
+    syncTranscript(false);
+  }, [keyword, resultId, panelName, scrollPanel, syncTranscript]);
 
   const compact =
     !lines.length && !topics.length && !gaps.topics.length && !selected && !missingRow;
-  const hasVideo = playback?.live || playback?.items.some((span) => span.kind === "VIDEO");
 
   const applySplit = useCallback((percent: number, total: number) => {
     const next = clampedSplit(percent, total);
@@ -732,7 +1065,9 @@ export function LiveWorkbench({
                 key={request.revision}
                 playback={playback}
                 start={request.ms}
-                onReview={pause}
+                startPlaying={request.play}
+                startMuted={request.muted}
+                onReview={reviewPlayback}
                 onLive={resetReview}
                 onPosition={trackPosition}
                 archivePending={
@@ -816,17 +1151,14 @@ export function LiveWorkbench({
               <div className="space-y-2 px-4 pt-1 pb-1.5 empty:hidden">
                 {(lines.length > 0 || hasMore || !!search) && (
                   <div className="flex items-center justify-between gap-2">
-                    <div className="relative min-w-0 flex-1">
-                      <Search
-                        aria-hidden
-                        className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted"
-                      />
+                    <div className="flex min-w-0 flex-1 items-center rounded-lg border border-border bg-surface focus-within:border-accent/60">
+                      <Search aria-hidden className="ml-2.5 size-4 shrink-0 text-muted" />
                       <Input
                         ref={searchInput}
                         type="search"
                         aria-label="搜索整场逐字稿"
-                        placeholder="搜索整场逐字稿"
-                        className="h-8 rounded-lg px-8 text-[13px] [&::-webkit-search-cancel-button]:hidden"
+                        placeholder="请输入关键词"
+                        className="h-8 min-w-0 flex-1 rounded-none border-0 bg-transparent px-2 text-[13px] focus:ring-0 [&::-webkit-search-cancel-button]:hidden"
                         value={search}
                         onCompositionStart={() => setComposing(true)}
                         onCompositionEnd={() => setComposing(false)}
@@ -844,55 +1176,64 @@ export function LiveWorkbench({
                           }
                         }}
                       />
-                      {search && (
-                        <Button
-                          variant="ghost"
-                          size="iconCompact"
-                          aria-label="清空逐字稿搜索"
-                          className="absolute top-0 right-0"
-                          onClick={clearSearch}
-                        >
-                          <X aria-hidden />
-                        </Button>
+                      {keyword && (
+                        <div className="flex shrink-0 items-center gap-0.5 pr-0.5">
+                          <span
+                            role="status"
+                            className="whitespace-nowrap px-1 text-xs tabular-nums text-muted"
+                          >
+                            <span className="sr-only">匹配 </span>
+                            {result ? resultIndex + 1 : 0} / {results.length}
+                            <span className="sr-only"> 处</span>
+                          </span>
+                          <Button
+                            size="iconCompact"
+                            variant="ghost"
+                            aria-label="上一处匹配"
+                            title="上一处匹配（Shift + Enter）"
+                            disabled={results.length < 2}
+                            onClick={() => moveResult(-1)}
+                          >
+                            <ChevronUp aria-hidden />
+                          </Button>
+                          <Button
+                            size="iconCompact"
+                            variant="ghost"
+                            aria-label="下一处匹配"
+                            title="下一处匹配（Enter）"
+                            disabled={results.length < 2}
+                            onClick={() => moveResult(1)}
+                          >
+                            <ChevronDown aria-hidden />
+                          </Button>
+                        </div>
                       )}
                     </div>
-                    {!keyword && lines.length > 0 && (
-                      <TranscriptCopy
-                        className="-mr-1"
-                        label={hasMore || pagination?.failed ? "已加载逐字稿" : "整场逐字稿"}
-                        lines={lines}
-                      />
-                    )}
-                    {keyword && result && (
-                      <div className="flex shrink-0 items-center">
-                        <span role="status" className="mr-auto text-xs tabular-nums text-secondary">
-                          <span className="sr-only">匹配 </span>
-                          {resultIndex + 1} / {visible.length}
-                          <span className="sr-only"> 段</span>
-                        </span>
-                        <Button
-                          size="iconCompact"
-                          variant="ghost"
-                          aria-label="上一处匹配"
-                          title="上一处匹配（Shift + Enter）"
-                          disabled={visible.length < 2}
-                          onClick={() => moveResult(-1)}
-                        >
-                          <ChevronUp aria-hidden />
-                        </Button>
-                        <Button
-                          size="iconCompact"
-                          variant="ghost"
-                          aria-label="下一处匹配"
-                          title="下一处匹配（Enter）"
-                          disabled={visible.length < 2}
-                          onClick={() => moveResult(1)}
-                        >
-                          <ChevronDown aria-hidden />
-                        </Button>
-                      </div>
+                    {search ? (
+                      <Button
+                        variant="secondary"
+                        size="compact"
+                        aria-label="清空逐字稿搜索"
+                        onClick={clearSearch}
+                      >
+                        取消
+                      </Button>
+                    ) : (
+                      lines.length > 0 && (
+                        <TranscriptCopy
+                          className="-mr-1"
+                          label={hasMore || pagination?.failed ? "已加载逐字稿" : "整场逐字稿"}
+                          lines={lines}
+                          origin={playback?.origin_ms ?? 0}
+                        />
+                      )
                     )}
                   </div>
+                )}
+                {keyword && !result && !searchIncomplete && (
+                  <p role="status" className="px-1 text-xs text-muted">
+                    没有找到匹配的内容
+                  </p>
                 )}
                 {selected && (
                   <div className="space-y-1 rounded-lg bg-accent-soft px-3 py-2 text-xs leading-5 text-secondary">
@@ -904,6 +1245,7 @@ export function LiveWorkbench({
                       onClick={() => {
                         stopLookup();
                         setSelected(null);
+                        resumeTranscript(true);
                         transcript.current?.focus({ preventScroll: true });
                       }}
                     >
@@ -935,6 +1277,7 @@ export function LiveWorkbench({
                         disabled={pagination.busy || pagination.failed}
                         onClick={() => {
                           setNotice("");
+                          holdTranscript("inspect");
                           setLookup({
                             sessionId: session.id,
                             timelineVersion: current.version_id,
@@ -988,7 +1331,7 @@ export function LiveWorkbench({
                   key={keyword}
                   pagination={pagination}
                   active={panelName === "逐字稿"}
-                  hasMatches={!!result}
+                  hasContent={!!lines.length}
                 />
               )}
               {failures?.transcript && !nextPageFailed && (
@@ -1008,65 +1351,86 @@ export function LiveWorkbench({
                   </Button>
                 </div>
               )}
-              <TranscriptPanel
-                panel={transcript}
-                onMissing={setMissingRow}
-                onScroll={reviewScroll}
-                reviewFilter={read ? keyword : null}
-              >
-                {loading?.transcript ? (
-                  <TextSkeleton label="正在加载分片" />
-                ) : !visible.length && keyword && !searchIncomplete ? (
-                  <ReadingPlaceholder
-                    icon={Search}
-                    title="没有找到匹配的内容"
-                    description="已搜索整场逐字稿，试试其他关键词。"
-                  >
-                    <Button size="compact" onClick={clearSearch}>
-                      清空搜索
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <TranscriptPanel
+                  panel={transcript}
+                  onAutoScroll={recordAutoScroll}
+                  onManualScroll={() => {
+                    if (hasVideo) holdTranscript("manual");
+                  }}
+                  onMissing={setMissingRow}
+                  onScroll={reviewScroll}
+                  reviewFilter={read ? keyword : null}
+                  keepVisibleId={transcriptHold === "inspect" ? currentLineId : undefined}
+                >
+                  {loading?.transcript ? (
+                    <TextSkeleton label="正在加载分片" />
+                  ) : !keyword &&
+                    !hasMore &&
+                    !lines.length &&
+                    !failures?.transcript &&
+                    !pagination?.failed &&
+                    !missingRow ? (
+                    <ReadingPlaceholder
+                      icon={AudioLines}
+                      title="暂无逐字稿"
+                      description={
+                        aiHint ??
+                        (hasVideo
+                          ? "可以先通过播放器回看本场录像。"
+                          : "转写完成后，可在这里阅读和搜索原文。")
+                      }
+                    >
+                      {topics.length > 0 && (
+                        <Button size="compact" onClick={() => switchPanel("时间轴")}>
+                          查看时间轴 <ArrowRight aria-hidden />
+                        </Button>
+                      )}
+                    </ReadingPlaceholder>
+                  ) : null}
+                  {withGaps(
+                    paragraphs,
+                    loading?.transcript || !lines.length ? [] : gaps.transcript,
+                    (paragraph) => (
+                      <TranscriptParagraph
+                        key={paragraph.lines[0]?.id}
+                        lines={paragraph.lines}
+                        origin={playback?.origin_ms ?? 0}
+                        target={target}
+                        currentId={
+                          paragraph.lines.some((line) => line.id === currentLineId)
+                            ? currentLineId
+                            : undefined
+                        }
+                        playingId={
+                          paragraph.lines.some((line) => line.id === playingLineId)
+                            ? playingLineId
+                            : undefined
+                        }
+                        keyword={keyword}
+                        activeHit={
+                          paragraph.lines.some((line) => line.id === result?.lineId)
+                            ? result
+                            : undefined
+                        }
+                        onSelect={selectLine}
+                        canSeek={canSeekLine}
+                      />
+                    ),
+                    playback?.origin_ms,
+                  )}
+                </TranscriptPanel>
+                {panelName === "逐字稿" &&
+                  (playbackOutside || (needsPlaybackPage && transcriptHold !== null)) && (
+                    <Button
+                      size="compact"
+                      className="absolute right-4 bottom-3 z-10 gap-1.5 rounded-full border-accent/20 bg-surface text-accent shadow-md hover:bg-accent-soft"
+                      onClick={returnToPlayback}
+                    >
+                      <LocateFixed aria-hidden /> 回到当前播放位置
                     </Button>
-                  </ReadingPlaceholder>
-                ) : !keyword &&
-                  !hasMore &&
-                  !lines.length &&
-                  !failures?.transcript &&
-                  !pagination?.failed &&
-                  !missingRow ? (
-                  <ReadingPlaceholder
-                    icon={AudioLines}
-                    title="暂无逐字稿"
-                    description={
-                      aiHint ??
-                      (hasVideo
-                        ? "可以先通过播放器回看本场录像。"
-                        : "转写完成后，可在这里阅读和搜索原文。")
-                    }
-                  >
-                    {topics.length > 0 && (
-                      <Button size="compact" onClick={() => switchPanel("时间轴")}>
-                        查看时间轴 <ArrowRight aria-hidden />
-                      </Button>
-                    )}
-                  </ReadingPlaceholder>
-                ) : null}
-                {withGaps(
-                  visible,
-                  keyword || loading?.transcript || !lines.length ? [] : gaps.transcript,
-                  (line) => (
-                    <TranscriptRow
-                      key={line.id}
-                      line={line}
-                      continuation={!keyword && continuations.has(line.id)}
-                      ref={line === (result ?? match) ? target : null}
-                      current={line === (result ?? match)}
-                      playing={!!playback && !result && !match && line.id === playingLine}
-                      keyword={keyword}
-                      onSeek={hasVideoAt(playback, line.start_ms) ? showPlayback : undefined}
-                    />
-                  ),
-                  playback?.origin_ms,
-                )}
-              </TranscriptPanel>
+                  )}
+              </div>
               {nextPageFailed && failures?.transcript && (
                 <div className="border-t border-border p-3">{failures.transcript}</div>
               )}

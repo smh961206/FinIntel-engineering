@@ -16,11 +16,11 @@ export interface TranscriptPagination {
 export function TranscriptSearchProgress({
   pagination,
   active,
-  hasMatches,
+  hasContent,
 }: {
   pagination: TranscriptPagination;
   active: boolean;
-  hasMatches: boolean;
+  hasContent: boolean;
 }) {
   const [paused, setPaused] = useState(false);
   const started = useRef(false);
@@ -42,7 +42,7 @@ export function TranscriptSearchProgress({
     <div
       className={cn(
         "flex items-center gap-2 px-4 text-xs text-muted",
-        hasMatches ? "justify-between" : "min-h-32 flex-1 flex-col justify-center",
+        hasContent ? "justify-between" : "min-h-32 flex-1 flex-col justify-center",
       )}
     >
       {failed ? (

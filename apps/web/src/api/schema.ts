@@ -3403,6 +3403,14 @@ export interface components {
             /** Format: uuid */
             anchor_id: string;
             text: string;
+            reading_breaks?: components["schemas"]["TranscriptReadingBreaks"] | null;
+        };
+        TranscriptReadingBreaks: {
+            /** Format: uuid */
+            layout_version_id: string;
+            sentence_ends: number[];
+            paragraph_ends: number[];
+            simulated: boolean;
         };
         TimelineEntry: {
             /** Format: uuid */

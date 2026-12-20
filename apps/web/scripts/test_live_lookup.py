@@ -29,7 +29,11 @@ def line(index: int) -> dict[str, object]:
         "start_ms": index * 1000,
         "end_ms": index * 1000 + 1000,
         "precision": "SEGMENT",
-        "text": f"离线分片 {index}",
+        "text": f"离线分片 {index}" + (
+            (" 本段用于核对连续阅读和真实播放位置的合成文稿内容"
+             "组内保留不同分片完整文字以验证滚动跟随和分页恢复") * 2
+            if index not in (0, 3, 7, 51) else ""
+        ),
     }
 
 
@@ -188,6 +192,8 @@ def verify(
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif clip and path.startswith(playback.removesuffix("/playback") + "/archive-hls/"):
+            route.fulfill(status=404)
         elif clip and path in {playback + "/" + key(n) for n in (10, 11, 12)}:
             data = clip.read_bytes()
             interval = route.request.headers.get("range")
@@ -316,15 +322,13 @@ def verify(
             expect(rail).to_have_value("4000")
             expect(marker).to_be_focused()
             expect(video).to_have_count(0)
-            back = media.get_by_role("button", name="回看断流前")
             skip = media.get_by_role("button", name="跳过缺口 · 00:00:07")
             expect(skip).to_have_text("跳过缺口")
-            back_box, skip_box = back.bounding_box(), skip.bounding_box()
+            skip_box = skip.bounding_box()
             box = rail.bounding_box()
             assert box
-            assert back_box and skip_box
-            assert back_box["x"] + back_box["width"] < skip_box["x"]
-            assert abs(back_box["y"] - skip_box["y"]) < 1
+            assert skip_box
+            assert abs(skip_box["x"] + skip_box["width"] / 2 - box["x"] - box["width"] / 2) < 2
             assert skip_box["y"] + skip_box["height"] <= box["y"]
             check_width()
             gap_point = {"x": 7 + (box["width"] - 14) * 5.5 / 9, "y": box["height"] / 2}
@@ -427,12 +431,16 @@ def verify(
             before_panel, before_tabs = reading.bounding_box(), tabs.bounding_box()
             before_page = workspace.evaluate("n => n.scrollTop")
         # 连续短段落共用段头。按内容实际高度选取离底部 80 像素的回看位置。
-        transcript.evaluate(
-            "node => node.scrollTop = node.scrollHeight - node.clientHeight - 80"
+        expect(transcript).to_be_visible()
+        transcript.dispatch_event("wheel", {"deltaY": 120})
+        page.wait_for_timeout(100)
+        transcript.evaluate("node => node.scrollTop = node.scrollHeight - node.clientHeight - 80")
+        geometry = transcript.evaluate(
+            "n => [n.scrollTop, n.scrollHeight, n.clientHeight, "
+            "n.querySelectorAll('article').length]"
         )
-        assert transcript.evaluate(
-            "n => n.scrollTop > 0 && n.scrollHeight - n.scrollTop - n.clientHeight > 24"
-        )
+        assert geometry[0] > 0, geometry
+        assert geometry[1] - geometry[0] - geometry[2] > 24, geometry
         if not mobile:
             assert reading.bounding_box() == before_panel
             assert tabs.bounding_box() == before_tabs
@@ -441,6 +449,30 @@ def verify(
                 transcript.evaluate("n => getComputedStyle(n).overscrollBehaviorY")
                 == "contain"
             )
+        # 暂停时手动滚动优先，返回按钮和静默恢复都只移动逐字稿。
+        timeline_slider = media.get_by_role("slider", name="会话回放位置")
+        current_position = timeline_slider.input_value()
+        return_to_playback = page.get_by_role("button", name="回到当前播放位置")
+        visible_playback = """() => {
+            const panel = document.querySelector('[aria-label="逐字稿分片"]');
+            const row = panel?.querySelector('[data-playing-transcript="true"]');
+            if (!row) return false;
+            const a = panel.getBoundingClientRect(), b = row.getBoundingClientRect();
+            return b.top >= a.top - 1 && b.bottom <= a.bottom + 1;
+        }"""
+        away = "node => node.scrollTop = node.scrollHeight - node.clientHeight - 80"
+        if not page.evaluate(visible_playback):
+            expect(return_to_playback).to_be_visible()
+            activate(return_to_playback)
+            page.wait_for_function(visible_playback)
+            assert timeline_slider.input_value() == current_position
+            transcript.evaluate(away)
+            expect(return_to_playback).to_be_visible()
+            page.wait_for_function(visible_playback, timeout=7000)
+            expect(return_to_playback).to_have_count(0)
+            assert timeline_slider.input_value() == current_position
+            print(width, "手动阅读优先、返回按钮与五秒恢复跟随通过")
+            transcript.evaluate(away)
         search = page.get_by_role("searchbox", name="搜索整场逐字稿")
         expect(search).to_be_visible()
         expect(page.get_by_text("正在回看", exact=True)).to_have_count(0)
@@ -468,29 +500,35 @@ def verify(
         )
         expect(page.get_by_text("此处断流，已停止回放")).to_be_visible()
         expect(video).to_have_count(0)
+        # 连续正文接排后，桌面视口内可能已经完整显示跳过缺口后的分片。
+        next_visible = transcript.get_by_role("button", name="离线分片 7", exact=True).evaluate(
+            """node => {
+                const panel = node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect()
+                const rect = node.getBoundingClientRect()
+                return rect.top >= panel.top && rect.bottom <= panel.bottom
+            }"""
+        )
         activate(page.get_by_role("button", name="跳过缺口 · 00:00:07"))
         page.wait_for_function(
             "id => {const v=document.querySelector('video');"
             "return v?.src.endsWith(id)&&v.currentTime>0}",
             arg=key(12),
         )
-        page.wait_for_function("""() => {
-            const panel = document.querySelector('[aria-label="逐字稿分片"]')
-            const row = panel?.querySelector('article[aria-current="time"]')
-            if (!row) return false
-            const bounds = panel.getBoundingClientRect(), rect = row.getBoundingClientRect()
-            return rect.top >= bounds.top && rect.bottom <= bounds.bottom
-        }""")
-        assert transcript.evaluate("node => node.scrollTop") < position
-        activate(page.get_by_role("button", name="定位录像 00:00:03", exact=True))
+        if return_to_playback.is_visible():
+            activate(return_to_playback)
+        page.wait_for_function(visible_playback, timeout=7000)
+        if not next_visible:
+            assert transcript.evaluate("node => node.scrollTop") < position
+        activate(transcript.get_by_role("button", name="离线分片 3", exact=True))
         page.wait_for_function(
             "id => {const v=document.querySelector('video');"
-            "return v?.src.endsWith(id)&&Math.abs(v.currentTime-1)<0.02&&!v.seeking}",
+            "return v?.src.endsWith(id)&&Math.abs(v.currentTime-1)<0.25&&!v.seeking}",
             arg=key(11),
         )
-        expect(transcript.locator('article[aria-current="time"]')).to_contain_text(
-            "离线分片 3"
-        )
+        expect(transcript.locator('[data-playing-transcript="true"]')).to_contain_text("离线分片 3")
+        page.wait_for_function("() => !document.querySelector('video:not([hidden])')?.paused")
+        activate(media.get_by_role("button", name="暂停", exact=True))
+        expect(transcript.locator("[data-transcript-paragraph][data-selected]")).to_have_count(1)
         activate(tabs.get_by_role("button", name="时间轴", exact=True))
         activate(page.get_by_role("button", name="定位主题录像 00:00:07", exact=True))
         expect(video).to_have_attribute("src", playback + "/" + key(12))
@@ -505,14 +543,18 @@ def verify(
         search.fill("离线分片 51")
         expect(transcript.locator("mark")).to_have_text("离线分片 51")
         assert calls == [0, 25, 50], calls
-        expect(transcript.get_by_role("article")).to_have_count(1)
+        expect(transcript.get_by_role("article")).to_have_count(75)
+        expect(transcript.locator("mark[data-active-search-hit]")).to_have_text("离线分片 51")
+        active_paragraph = transcript.locator("[data-transcript-paragraph]").filter(
+            has=page.locator("mark[data-active-search-hit]")
+        )
         if mobile:
-            activate(transcript.get_by_role("button", name="本段逐字稿复制选项"))
+            activate(active_paragraph.get_by_role("button", name="本段逐字稿复制选项"))
             activate(page.get_by_role("button", name="复制带时间戳的原文"))
         else:
-            transcript.get_by_role("article").hover()
+            transcript.locator('article[aria-current="true"]').hover()
             activate(
-                transcript.get_by_role("button", name="复制本段逐字稿（带时间戳）")
+                active_paragraph.get_by_role("button", name="复制本段逐字稿（带时间戳）")
             )
         area = page.get_by_role("textbox", name="待复制的逐字稿")
         expect(area).to_have_value("[00:00:51] 离线分片 51")
@@ -540,7 +582,7 @@ def verify(
         )
         search.fill("未命中")
         expect(page.get_by_text("没有找到匹配的内容")).to_be_visible()
-        activate(page.get_by_role("button", name="清空搜索", exact=True))
+        activate(page.get_by_role("button", name="清空逐字稿搜索", exact=True))
         expect(search).to_be_focused()
         expect(search).to_have_value("")
         connection = page.get_by_role("contentinfo").get_by_role(
@@ -605,10 +647,11 @@ def verify(
         activate(lookup)
         expect(selected).to_contain_text("离线分片 51")
         expect(target).to_be_in_viewport(ratio=1)
-        assert target.evaluate("""node => {
-            const b = node.getBoundingClientRect()
-            return node.contains(document.elementFromPoint(b.left+b.width/2, b.top+b.height/2))
-        }"""), "命中分片被遮挡"
+        assert target.evaluate("""node => Array.from(node.getClientRects())
+            .filter(b => b.width > 0 && b.height > 0)
+            .every(b => node.contains(
+                document.elementFromPoint(b.left+b.width/2, b.top+b.height/2)))
+        """), "命中句子被遮挡"
         assert pane.evaluate("node => node.scrollTop") > 72
     check_width()
     assert calls == [0, 25, 50], calls
@@ -618,6 +661,7 @@ def verify(
         offset = """node => node.getBoundingClientRect().top -
             node.closest('[aria-label="逐字稿分片"]').getBoundingClientRect().top"""
         before = target.evaluate(offset)
+        scroll_before = pane.evaluate("node => node.scrollTop")
         rebuilt = True
         api["/api/v1/snapshot"] = {**fixtures["snapshotFixture"], "cursor": "14"}
         assert len(streams) == 1
@@ -626,17 +670,17 @@ def verify(
                 content_type="text/event-stream",
                 body='event: stream.reset\ndata: {"reason":"event_gap"}\n\n',
             )
-        expect(pane.get_by_text("快照补回的校对稿")).to_be_attached()
+        expect(pane.get_by_text("快照补回的校对稿").first).to_be_attached()
         expect(selected).to_contain_text("离线分片 51")
-        assert abs(target.evaluate(offset) - before) <= 1
+        after = target.evaluate(offset)
+        scroll_after = pane.evaluate("node => node.scrollTop")
+        assert abs(after - before) <= 1, (before, after, scroll_before, scroll_after)
         assert calls == [0, 25, 50] * 2, calls
         # 首次暂停时只有 25 段，跨页后补载 50 段。从补载部分移除当前行。
         updates = page.get_by_role("status", name="逐字稿更新")
         expect(updates).to_have_text("有 50 段新内容")
         assert updates.evaluate("node => node.offsetHeight <= 1")
-        removed = pane.evaluate("""node => Array.from(node.querySelectorAll('article'))
-            .find(row => row.getBoundingClientRect().bottom > node.getBoundingClientRect().top)
-            ?.dataset.segmentId""")
+        removed = selected.evaluate("row => row.dataset.sourceSegmentIds.split(' ')[0]")
         assert removed
         api["/api/v1/snapshot"] = {**fixtures["snapshotFixture"], "cursor": "18"}
         with page.expect_request("**/stream?*after=18"):

@@ -107,7 +107,11 @@ function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])
     }
     return [["live"], queryKeys.snapshot];
   }
-  if (event.topic.startsWith("transcript.") || event.topic.startsWith("timeline.")) {
+  if (
+    event.topic.startsWith("transcript.") ||
+    event.topic.startsWith("timeline.") ||
+    event.topic === "document.updated"
+  ) {
     return [["documents"], ["contents"]];
   }
   if (event.topic.startsWith("intelligence.") || event.topic.startsWith("verification.")) {

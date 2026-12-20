@@ -412,6 +412,7 @@ tasks:
   status: in_progress
 - id: M1-04
   title: 实时增量时间轴与工作台
+  semantic_transcript: ADR-155，PT-026 语义段落、完整句子及原始 ASR 分片级回放定位；正式 Flash 试用需场次与预算授权。
   depends_on:
   - M1-03
   - M0-05

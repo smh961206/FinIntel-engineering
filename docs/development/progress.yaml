@@ -5631,6 +5631,32 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    transcript_semantic_sentences:
+      status: mock_only
+      scope: >-
+        ADR-155，用户批准独立 PT-026 Flash 语义分段、完整句子阅读和点击高亮；随后明确继续使用现有 ASR，只采用真实分片级时间定位。
+        句子可跨相邻分片，允许同一分片多句；显示和复制时间使用播放器回放原点，跳转使用第一源分片会话时间。保留句子与原分片映射、搜索、引用和播放跟随。
+        六片目标窗口加前后邻文，模型仅选择已登记 Unicode 断点，校验无未知/重复/乱序断点和缺口连续性。派生布局独立不可变版本，读接口验证冻结窗口及当前文字版本；失效时仍显示原文字和临时句子。独立真实场次预算与调用次数配置默认关闭，未经授权不发付费请求。
+      evidence: [docs/adr/ADR-155.md, backend/src/finintel/transcription/reading_layout.py, backend/src/finintel/transcription/reading_layout_jobs.py, backend/src/finintel/live_documents.py, backend/src/finintel/live_maintenance.py, backend/src/finintel/entrypoints/worker.py, prompts/tasks/pt-026.md, schemas/ai/transcript-reading-boundaries.schema.json, openapi.yaml, apps/web/src/pages/live/transcriptGroups.ts, apps/web/src/pages/live/ReadingItems.tsx, apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/ReadingTools.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, backend/tests/test_reading_layout.py, backend/tests/integration/test_reading_layout_pipeline.py]
+      checks: >-
+        先后定向 Web 203 项通过，最终 pnpm test LiveWorkbench.test.tsx LivePage.test.tsx --maxWorkers=1 两文件 130 项通过，最终 TypeScript 与 Vite 构建通过。
+        Chrome 沙箱合成媒体在 390、1440 像素通过搜索、跳转、点击高亮及手动阅读五秒恢复跟随，320 至 1440 像素五种宽度通过空稿与媒体回归；
+        最终构建在 320、390、1440 像素的六项跨页引用定位、停止查找及快照恢复场景通过。独立临时 PG17 Fake 与本地 HTTP Mock Flash 两项通过，语义分段/原有 ASR 与校对定向检查 27 项通过；
+        AI 契约 34 Schema、26 模板、14 工具通过，OpenAPI 官方验证、TS 类型生成、Ruff、变更模块 mypy 通过。
+      integration_gate: 临时数据库测试前实际部署四类保护对象查询为空，复测未发现非豁免对象；仅创建并清理独立临时内存卷容器，未修改已运行服务。
+      limits: 真实 ASR 只提供分片时长，不声称句级精确定位；未付费调用 Flash 验证语义质量，真实试用待明确场次与预算授权。未部署，无数据库迁移、Collector 或媒体变更。
+      rollback: 关闭独立语义分段试用并回退 Web/读取/Worker 增量，既有 ASR、校对、派生版本及账本保留。
+    transcript_playback_follow:
+      status: mock_only
+      scope: >-
+        2026-12-21 用户要求播放器进度与逐字稿双向定位、手动滚动优先及恢复跟随。播放和暂停定位均按真实 ASR 起止区间更新高亮；
+        当前小段可见时保留位置，离开视野时只滚动逐字稿正文。手动滚动、触摸、键盘浏览重置 5 秒静默计时，
+        高亮离开视野时显示返回当前播放位置，点击或计时结束恢复跟随；返回只移动文字。点击小段继承原播放、暂停及静音状态。
+        搜索与引用选择独立于实际播放高亮；超出已加载转写范围时沿用分页，缺口不猜测文字位置。
+      evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/ReadingItems.tsx, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+      checks: pnpm test src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2 五文件 195 项通过，pnpm typecheck、变更 TypeScript 文件 ESLint、Prettier、pnpm build --outDir /private/tmp/finintel-follow-build 和浏览器脚本 Ruff check 退出 0。390、1440 像素 Chrome 沙箱合成媒体测得手动阅读优先、返回按钮及五秒恢复跟随通过；完整 test_live_lookup.py 退出 0，另五个空稿和媒体场景及六个跨页查找、停止、恢复场景通过。
+      limits: 未访问真实平台、真实录像或移动真机，未部署。播放定位使用已有分片精度；缺失逐字稿不生成替代文字。无数据库、API 或采集变更。
+      rollback: 独立回退 Web 播放器、逐字稿跟随逻辑和 UI 规范，无迁移。
     transcript_paragraph_find:
       status: mock_only
       scope: >-

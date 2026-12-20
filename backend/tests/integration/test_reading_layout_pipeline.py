@@ -1,0 +1,200 @@
+"""PT-026、版本读取及独立费用作用域；Fake 与本地 HTTP Mock。"""
+
+import asyncio
+import json
+import os
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import pytest
+from fastapi import APIRouter, FastAPI
+from live_fixture import create_live
+from pydantic import SecretStr
+
+from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
+from finintel.ai.deepseek_asr import DeepSeekASRProvider
+from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
+from finintel.config.models import ReadingLayoutPilot
+from finintel.db.models import Document, DocumentVersion, SourceAnchor, TranscriptSegment
+from finintel.db.session import Database, DatabaseSettings
+from finintel.entrypoints.worker import build_application_worker
+from finintel.live_documents import mount_documents
+from finintel.runtime.config import load_runtime_config
+from finintel.transcription.reading_layout import BoundarySelection
+from finintel.transcription.reading_layout_jobs import enqueue_reading_layout
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17"),
+]
+ROOT = Path(__file__).resolve().parents[3]
+
+
+@pytest.mark.parametrize("real", [False, True])
+def test_reading_layout_publication_and_stale_version(real: bool) -> None:
+    asyncio.run(_pipeline(real))
+
+
+async def _pipeline(real: bool) -> None:
+    db = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    asr = None
+    chat = None
+    try:
+        _, content, session_id = await create_live(db)
+        async with db.session() as session, session.begin():
+            source_ids = []
+            for seq, body in enumerate(("这个观点还没有", "说完。另一个观点是黄金。")):
+                doc = Document(id=uuid4(), kind="raw_asr", content_id=content)
+                session.add(doc)
+                await session.flush()
+                ver = DocumentVersion(
+                    id=uuid4(),
+                    document_id=doc.id,
+                    revision=1,
+                    origin="source",
+                    body=body,
+                    schema_version="raw_asr.v1",
+                    input_hash=str(uuid4()),
+                )
+                session.add(ver)
+                await session.flush()
+                doc.current_version_id = ver.id
+                source = TranscriptSegment(
+                    id=uuid4(),
+                    content_id=content,
+                    raw_document_id=doc.id,
+                    part_no=1,
+                    sequence_no=seq,
+                    start_ms=seq * 30000,
+                    end_ms=(seq + 1) * 30000,
+                    precision="SEGMENT",
+                )
+                source_ids.append(source.id)
+                session.add_all(
+                    [
+                        source,
+                        SourceAnchor(
+                            source_version_id=ver.id,
+                            part_no=1,
+                            start_ms=source.start_ms,
+                            end_ms=source.end_ms,
+                            precision="SEGMENT",
+                            quote_text=body,
+                        ),
+                    ]
+                )
+        output = BoundarySelection(
+            sentence_end_refs=["s1:3", "s1:12"], paragraph_end_refs=["s1:12"]
+        )
+        pilot = None
+        calls = []
+        if real:
+            pilot = ReadingLayoutPilot(
+                session_id=session_id,
+                limit_cny="1",
+                max_calls=2,
+                price_version="correction-fixture",
+                input_per_million="2",
+                output_per_million="8",
+            )
+
+            def reply(request: httpx.Request) -> httpx.Response:
+                calls.append(request.url.path)
+                return httpx.Response(
+                    200,
+                    json={
+                        "id": "reading-fixture",
+                        "model": "deepseek-flash",
+                        "choices": [
+                            {
+                                "message": {
+                                    "content": json.dumps(
+                                        {
+                                            "decision": "final",
+                                            "output": output.model_dump(mode="json"),
+                                        }
+                                    )
+                                },
+                                "finish_reason": "stop",
+                            }
+                        ],
+                        "usage": {"prompt_tokens": 200, "completion_tokens": 50},
+                    },
+                )
+
+            asr = DeepSeekASRProvider(
+                Path("/private/tmp"),
+                SecretStr("fixture"),
+                rate_per_hour=FAKE_BUDGET_LIMITS.daily_limit / 10,
+                price_version="fixture",
+            )
+            chat = DeepSeekCorrectionProvider(
+                SecretStr("fixture"), pilot, transport=httpx.MockTransport(reply)
+            )
+        worker, _ = await build_application_worker(
+            database=db,
+            queue_database_url=os.environ["M004_APP_SYNC_DSN"],
+            config=load_runtime_config(ROOT),
+            config_dir=ROOT / "config",
+            budget_limits=FAKE_BUDGET_LIMITS,
+            real_asr=asr,
+            real_sessions=(session_id,) if real else (),
+            real_reading=chat,
+        )
+        assert len("说完。另一个观点是黄金。") == 12
+        task = await enqueue_reading_layout(
+            worker.runtime, content, 1, 0, fake_output=None if real else output, pilot=pilot
+        )
+        assert (
+            await worker.task_worker.execute(
+                task_id=task.task.id,
+                dispatch_generation=task.task.dispatch_generation,
+                worker_id="reading-layout-test",
+            )
+            == "completed:SUCCESS"
+        )
+        app = FastAPI()
+        router = APIRouter()
+        mount_documents(router, db)
+        app.include_router(router)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            url = f"/contents/{content}/transcript"
+            response = await client.get(url)
+            assert response.status_code == 200
+            first, second = response.json()["items"]
+            assert first["reading_breaks"]["sentence_ends"] == []
+            assert second["reading_breaks"]["sentence_ends"] == [3, 12]
+            assert second["reading_breaks"]["simulated"] is not real
+            assert calls == (["/chat/completions"] if real else [])
+            assert second["start_ms"] == 30000
+            async with db.session() as session, session.begin():
+                updated_source = await session.get(TranscriptSegment, source_ids[1])
+                assert updated_source is not None
+                doc = Document(id=uuid4(), kind="transcript", content_id=content)
+                session.add(doc)
+                await session.flush()
+                ver = DocumentVersion(
+                    id=uuid4(),
+                    document_id=doc.id,
+                    revision=1,
+                    origin="human",
+                    body="说完。另一个观点是白银。",
+                    schema_version="transcript-correction.v1",
+                    input_hash=str(uuid4()),
+                )
+                session.add(ver)
+                await session.flush()
+                doc.current_version_id = ver.id
+                updated_source.corrected_document_id = doc.id
+            assert all(
+                row["reading_breaks"] is None for row in (await client.get(url)).json()["items"]
+            )
+    finally:
+        if asr is not None:
+            await asr.close()
+        if chat is not None:
+            await chat.close()
+        await db.dispose()

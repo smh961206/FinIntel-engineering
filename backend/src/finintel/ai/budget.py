@@ -109,16 +109,29 @@ class BudgetService:
         at: datetime | None = None,
         asr_content_cap: tuple[uuid.UUID, Decimal] | None = None,
         correction_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
+        reading_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
     ) -> BudgetReservation | BudgetWaiting:
         if not request_key:
             raise ValueError("budget request_key is required")
         if not amount.is_finite() or amount < 0:
             raise ValueError("budget reservation must be a finite non-negative Decimal")
         moment = _aware(at)
-        if asr_content_cap is not None and correction_content_cap is not None:
-            raise ValueError("不能混用识别和校对试用额度")
-        scope = asr_content_cap or correction_content_cap
-        kind = "live_segment.asr" if asr_content_cap else "live_segment.correct"
+        scopes = [
+            scope
+            for scope in (asr_content_cap, correction_content_cap, reading_content_cap)
+            if scope is not None
+        ]
+        if len(scopes) > 1:
+            raise ValueError("不能混用识别、校对和语义分段试用额度")
+        scope = asr_content_cap or correction_content_cap or reading_content_cap
+        kind = (
+            "live_segment.asr"
+            if asr_content_cap
+            else "transcript.reading_layout"
+            if reading_content_cap
+            else "live_segment.correct"
+        )
+        call_cap = correction_content_cap or reading_content_cap
         async with UnitOfWork(self.database.session_factory) as uow:
             if scope is not None:
                 content_id, cap = scope[:2]
@@ -173,9 +186,7 @@ class BudgetService:
                     )
                 ).one()
                 assert total is not None
-                if total + amount > cap or (
-                    correction_content_cap is not None and calls >= correction_content_cap[2]
-                ):
+                if total + amount > cap or (call_cap is not None and calls >= call_cap[2]):
                     snapshot = _snapshot(day, month)
                     await uow.commit()
                     return BudgetWaiting(
@@ -183,7 +194,11 @@ class BudgetService:
                         max(Decimal(0), snapshot.month_available),
                         amount,
                         self.limits.currency,
-                        "asr_pilot_limit" if asr_content_cap else "correction_pilot_limit",
+                        "asr_pilot_limit"
+                        if asr_content_cap
+                        else "reading_layout_pilot_limit"
+                        if reading_content_cap
+                        else "correction_pilot_limit",
                     )
             reservation = await reserve_budget(
                 uow.session,

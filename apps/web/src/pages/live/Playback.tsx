@@ -120,6 +120,8 @@ export function Playback({
   playback,
   topics = [],
   start,
+  startPlaying = false,
+  startMuted = null,
   indexFailure,
   onReview,
   onLive,
@@ -132,10 +134,12 @@ export function Playback({
   topics?: ApiSchemas["TimelineEntry"][];
   playback: PlaybackView;
   start: number | null;
+  startPlaying?: boolean;
+  startMuted?: boolean | null;
   indexFailure?: React.ReactNode;
   onReview: (reason?: "seek") => void;
   onLive: () => void;
-  onPosition: (ms: number | null, replaying: boolean) => void;
+  onPosition: (ms: number | null, replaying: boolean, wantsPlay: boolean, muted: boolean) => void;
   recording: boolean;
   archivePending: boolean;
   liveConfirmed: boolean;
@@ -173,7 +177,7 @@ export function Playback({
           items.find((s) => s.kind === "VIDEO")?.start_ms ??
           0,
       ),
-      play: false,
+      play: start !== null && startPlaying,
       revision: 0,
       follow: start === null,
     };
@@ -183,12 +187,12 @@ export function Playback({
   );
   const [playing, setPlaying] = useState(false);
   const [mutedChoice, setMutedChoice] = useState<boolean | null>(() => recallMutedChoice());
-  const [muted, setMuted] = useState(() => mutedChoice ?? (!!live && start === null));
+  const [muted, setMuted] = useState(() => startMuted ?? mutedChoice ?? (!!live && start === null));
   const [volume, setVolume] = useState(() => Math.max(0, Math.min(1, recall("volume", 1))));
   const [rate, setRate] = useState(() => recall("rate", 1, rates));
   const [buffering, setBuffering] = useState(false);
   const [pendingSeek, setPendingSeek] = useState<"play" | "pause" | null>(() =>
-    live && start === null ? "play" : null,
+    (live && start === null) || (start !== null && startPlaying) ? "play" : null,
   );
   const wantsPlay = pendingSeek === null ? playing : pendingSeek === "play";
   const [reloading, setReloading] = useState(false);
@@ -357,8 +361,8 @@ export function Playback({
       ? position
       : null;
   useEffect(() => {
-    onPosition(readingTime, playing && !following);
-  }, [readingTime, playing, following, onPosition]);
+    onPosition(readingTime, playing && !following, wantsPlay, muted);
+  }, [readingTime, playing, following, wantsPlay, muted, onPosition]);
   function wake() {
     setIdle(false);
     window.clearTimeout(timer.current);

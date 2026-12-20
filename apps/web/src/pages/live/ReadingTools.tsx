@@ -33,7 +33,7 @@ export function SelectionActions({
         const text = part.toString().trim();
         if (!text) continue;
         parts.push(text);
-        const stamp = node.dataset.source;
+        const stamp = node.dataset.displaySource ?? node.dataset.source;
         quotes.push(
           "> " +
             (stamp ? "[" + offset(Number(stamp), true) + "] " : "") +

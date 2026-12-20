@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 from finintel.ai.providers import ProviderRegistry
-from finintel.config.models import ASRNextLive, CorrectionPilot
+from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
 from finintel.runtime.service import TaskRuntime
@@ -20,6 +20,7 @@ from finintel.transcription.candidates import load_seed
 from finintel.transcription.entity import EntitySample, scan_entities
 from finintel.transcription.holds import release_terminal_holds
 from finintel.transcription.pilot import resolve_correction_live, resolve_next_live
+from finintel.transcription.reading_layout_jobs import scan_reading_layouts
 from finintel.transcription.real_correction import scan_real_correction
 from finintel.transcription.schedule import CorrectionSample, scan_corrections
 
@@ -50,6 +51,7 @@ async def live_maintenance(
     real_asr_sessions: tuple[UUID, ...] = (),
     next_live: ASRNextLive | None = None,
     correction_pilot: CorrectionPilot | None = None,
+    reading_layout_pilot: ReadingLayoutPilot | None = None,
     correction_seed_path: Path | None = None,
 ) -> AsyncIterator[None]:
     """启动和回收独立扫描器。只有显式注入的离线样本可触发校对、实体关联或时间轴修订。"""
@@ -106,13 +108,27 @@ async def live_maintenance(
             return await scan_real_correction(runtime, correction_pilot, seed, after)
 
         stages["real-correction"] = real_correct
+    if reading_layout_pilot is not None:
+
+        async def reading(after: UUID | None) -> UUID | None:
+            if next_live is not None:
+                async with runtime.database.session() as db:
+                    selected = await resolve_correction_live(db, next_live)
+                if selected != reading_layout_pilot.session_id:
+                    return None
+            return await scan_reading_layouts(runtime, reading_layout_pilot, after)
+
+        stages["reading-layout"] = reading
     if entities:
         stages["entities"] = classify
     if samples:
         stages["timeline"] = revisions
     async with asyncio.TaskGroup() as group:
         tasks = [
-            group.create_task(_poll(name, scan), name=f"live-{name}")
+            group.create_task(
+                _poll(name, scan, interval=10 if name == "reading-layout" else 1),
+                name=f"live-{name}",
+            )
             for name, scan in stages.items()
         ]
         try:
