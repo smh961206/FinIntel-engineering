@@ -4479,7 +4479,8 @@ tasks:
       status: mock_only
       evidence: [docs/development/M1-02/douyin-bf681938-diagnostics.md, apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, apps/web/src/pages/LivePage.test.tsx, docs/design/ui-ux.md]
       summary: 李大霄 bf681938 场次只读排查，恢复后 51 个正式录像片，双轨缺口扫描已核验，临时直播分片仍待复核。OSError 具体 errno 和失败操作未记录。弹窗保留独立核验结论及证据范围，明确通用失败信息，优化时长与技术指标布局。
-      checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2 通过 190 项，pnpm typecheck、改动文件 ESLint、Prettier 检查及 pnpm exec vite build --outDir 临时目录均退出 0。真实场次排查为只读历史证据复核，未重扫媒体、未部署，无迁移。
+      checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2 通过 190 项，pnpm typecheck、改动文件 ESLint、Prettier 检查及 pnpm exec vite build --outDir 临时目录均退出 0。真实场次排查为只读历史证据复核，未重扫媒体，已发布 Web，无迁移。
+      deployment: d68631b 独立 Git 快照构建及 190 项测试均通过。finintel-demo 发布前初查、资源复制和首页切换前门禁均为空，未使用豁免。原子切换首页后首次 HTTP 404，重查挂载以及连续两次 HTTP 文件比对通过，healthz 正常，七服务健康。Collector 和 Web 启动时间均不变，发布后门禁为空。回滚入口 data/releases/diagnostic-clarity-d68631b/previous-index.html。真实浏览器复验仍待完成。
     recording_diagnostics_consolidation:
       status: mock_only
       evidence: [apps/web/src/pages/LivePage.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, apps/web/src/pages/live/Playback.tsx, apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/sessionPresentation.ts, docs/design/ui-ux.md, docs/adr/ADR-116.md, docs/adr/ADR-127.md, docs/adr/ADR-133.md]
