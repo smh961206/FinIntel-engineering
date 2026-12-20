@@ -474,14 +474,16 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     reading = page.locator("[data-reading-panel]")
     before = reading.bounding_box()
     sep_box = separator.bounding_box()
-    assert before and sep_box
+    assert before
+    assert sep_box
     expect(separator.get_by_test_id("split-divider-line")).to_have_count(0)
     handle = separator.get_by_test_id("split-divider-handle")
     expect(handle).to_have_count(1)
     bars = handle.get_by_test_id("split-divider-bar")
     expect(bars).to_have_count(2)
     handle_box = handle.bounding_box()
-    assert handle_box and 15 <= handle_box["width"] <= 17, handle_box
+    assert handle_box
+    assert 15 <= handle_box["width"] <= 17, handle_box
     assert 31 <= handle_box["height"] <= 33, handle_box
     assert (
         abs(handle_box["x"] + handle_box["width"] / 2 - (before["x"] + before["width"]))
@@ -496,14 +498,17 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
         < 1
     )
     handle_style = handle.evaluate(
-        "n => ({background: getComputedStyle(n).backgroundColor, border: getComputedStyle(n).borderTopWidth, radius: parseFloat(getComputedStyle(n).borderRadius)})"
+        """n => ({background: getComputedStyle(n).backgroundColor,
+        border: getComputedStyle(n).borderTopWidth,
+        radius: parseFloat(getComputedStyle(n).borderRadius)})"""
     )
     assert handle_style["background"] == "rgb(255, 255, 255)", handle_style
     assert handle_style["border"] == "1px", handle_style
     assert handle_style["radius"] >= handle_box["height"] / 2, handle_style
     for index in range(2):
         bar_box = bars.nth(index).bounding_box()
-        assert bar_box and 1.5 <= bar_box["width"] <= 2.5, bar_box
+        assert bar_box
+        assert 1.5 <= bar_box["width"] <= 2.5, bar_box
         assert 11 <= bar_box["height"] <= 13, bar_box
     metrics["split_handle_px"] = [
         round(handle_box["width"], 1),
@@ -521,7 +526,8 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     )
     page.mouse.up()
     after = reading.bounding_box()
-    assert after and after["width"] > before["width"] + 45, (before, after)
+    assert after
+    assert after["width"] > before["width"] + 45, (before, after)
     separator.focus()
     before_value = int(separator.get_attribute("aria-valuenow"))
     page.keyboard.press("ArrowLeft")
@@ -597,7 +603,10 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     )
     started = time.monotonic()
     page.get_by_label("搜索整场逐字稿").fill("性能尾段")
-    expect(page.get_by_role("article")).to_have_count(1)
+    transcript = page.get_by_label("逐字稿分片")
+    expect(transcript.get_by_role("article")).to_have_count(4000)
+    expect(transcript.locator("mark[data-active-search-hit]")).to_have_text("性能尾段")
+    expect(transcript.locator("mark")).to_have_count(1)
     metrics["long_transcript_search_ms"] = round((time.monotonic() - started) * 1000)
     metrics["long_transcript_marks"] = page.locator("mark").count()
 
@@ -606,7 +615,8 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     started = time.monotonic()
     page.goto(ORIGIN + "/live")
     page.wait_for_function(
-        'document.querySelectorAll(\'[aria-label="全部直播记录"] a[id^="live-row-"]\').length >= 29',
+        'document.querySelectorAll(\'[aria-label="全部直播记录"] a[id^="live-row-"]\')'
+        '.length >= 29',
         timeout=15_000,
     )
     metrics["large_history_ms"] = round((time.monotonic() - started) * 1000)
