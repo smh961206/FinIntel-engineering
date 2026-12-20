@@ -131,6 +131,7 @@ Base `/api/v1`. `openapi.yaml` 为机器契约；DTO 为业务投影，不是表
 | GET | /contents/{content_id}/timeline | getTimeline | documents | Timeline | — | 200 |
 | GET | /merges/{merge_id} | getMerge | contents | MergeOperation | — | 200 |
 | GET | /glossary | getGlossary | prompts | Glossary | — | 200 |
+| GET | /glossary/versions | listGlossaryVersions | prompts | GlossaryHistory | — | 200 |
 | POST | /glossary/versions | createGlossaryVersion | prompts | Glossary | GlossaryWrite | 200 |
 | GET | /glossary/versions/{id} | getGlossaryVersion | prompts | Glossary | — | 200 |
 | POST | /glossary/versions/{id}/publish | publishGlossary | prompts | Ack | — | 200 |

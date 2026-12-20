@@ -393,6 +393,7 @@ tasks:
   title: 实时ASR及校对
   real_asr_pilot: ADR-151，真实录制封存音频与 DeepSeek ASR 原稿发布的指定场次受控试用，真实调用及上线待授权，保留正式依赖与全部验收。
   next_live_pilot: ADR-152，申明辉抖音下一场一次性实时 ASR 验收，2元累计限额，独立Worker发布，保留其他录制保护及正式验收。
+  glossary_management: ADR-154，财经词库管理、全局及博主作用域、错词映射、版本发布和回滚；正式迁移与上线独立审核。
   quality_correction_pilot: ADR-153，可选音量对照及保守真实财经候选校对，独立真值、付费授权与录制保护门禁保留。
   depends_on:
   - M1-02

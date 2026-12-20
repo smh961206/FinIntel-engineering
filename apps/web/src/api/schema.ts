@@ -2184,7 +2184,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** listGlossaryVersions */
+        get: operations["listGlossaryVersions"];
         put?: never;
         /** createGlossaryVersion */
         post: operations["createGlossaryVersion"];
@@ -3427,24 +3428,51 @@ export interface components {
                 reason: string;
             }[];
         };
+        GlossaryTerm: {
+            term: string;
+            cues: string[];
+            approved_aliases: string[];
+        };
+        GlossaryVersionInfo: {
+            /** Format: uuid */
+            id: string | null;
+            /** Format: uuid */
+            creator_id: string | null;
+            /** Format: uuid */
+            base_version_id: string | null;
+            revision: number;
+            /** @enum {string} */
+            state: "seed" | "draft" | "published" | "retired";
+            /** Format: date-time */
+            created_at: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+        };
         Glossary: {
             /** Format: uuid */
-            id: string;
+            id: string | null;
+            /** Format: uuid */
+            creator_id: string | null;
+            /** Format: uuid */
+            base_version_id: string | null;
             revision: number;
-            state: string;
-            terms: {
-                term: string;
-                aliases: string[];
-                kind: string;
-            }[];
+            /** @enum {string} */
+            state: "seed" | "draft" | "published" | "retired";
+            /** Format: date-time */
+            created_at: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            terms: components["schemas"]["GlossaryTerm"][];
+        };
+        GlossaryHistory: {
+            items: components["schemas"]["GlossaryVersionInfo"][];
         };
         GlossaryWrite: {
+            /** Format: uuid */
+            creator_id: string | null;
+            /** Format: uuid */
             base_version_id: string | null;
-            terms: {
-                term: string;
-                aliases: string[];
-                kind: string;
-            }[];
+            terms: components["schemas"]["GlossaryTerm"][];
         };
         MergeOperation: {
             /** Format: uuid */
@@ -8557,7 +8585,9 @@ export interface operations {
     };
     getGlossary: {
         parameters: {
-            query?: never;
+            query?: {
+                creator_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8573,6 +8603,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Glossary"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listGlossaryVersions: {
+        parameters: {
+            query?: {
+                creator_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlossaryHistory"];
                 };
             };
             400: components["responses"]["HTTP400"];

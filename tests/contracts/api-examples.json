@@ -150,5 +150,9 @@
       "live_enabled": false,
       "publication_enabled": true
     }
-  }
+  },
+  {"schema":"GlossaryWrite","valid":true,"data":{"creator_id":null,"base_version_id":null,"terms":[{"term":"融资融券","cues":["两融"],"approved_aliases":["融资容券"]}]}},
+  {"schema":"GlossaryWrite","valid":false,"data":{"creator_id":null,"base_version_id":null,"terms":[{"term":"融资融券","aliases":["两融"],"kind":"term"}]}},
+  {"schema":"Glossary","valid":true,"data":{"id":null,"creator_id":null,"base_version_id":null,"revision":0,"state":"seed","created_at":null,"published_at":null,"terms":[]}},
+  {"schema":"GlossaryHistory","valid":true,"data":{"items":[]}}
 ]

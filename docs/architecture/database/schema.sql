@@ -324,9 +324,13 @@ CREATE TABLE glossary_versions (
     revision integer NOT NULL CHECK (revision>0),
     entries jsonb NOT NULL,
     checksum text NOT NULL,
+    state text NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','published','retired')),
+    base_version_id uuid REFERENCES glossary_versions(id),
+    published_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now() ,
     UNIQUE NULLS NOT DISTINCT (creator_id,revision)
 );
+CREATE UNIQUE INDEX uq_glossary_published_scope ON glossary_versions (creator_id) NULLS NOT DISTINCT WHERE state = 'published';
 
 -- 业务任务，不等于队列框架内部表
 CREATE TABLE tasks (

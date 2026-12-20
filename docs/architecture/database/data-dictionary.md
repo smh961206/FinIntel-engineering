@@ -375,10 +375,14 @@ ADR-029/M1-01 规定抖音先保存 `sec_uid` 和数字 `platform_user_id`，按
 | `revision` | `integer NOT NULL CHECK (revision>0)` | 版本号 |
 | `entries` | `jsonb NOT NULL` | 词条及来源 |
 | `checksum` | `text NOT NULL` | 规范快照哈希 |
+| `state` | `text NOT NULL DEFAULT 'draft'` | draft/published/retired |
+| `base_version_id` | `uuid REFERENCES glossary_versions(id)` | 草稿建立时的已发布版本 |
+| `published_at` | `timestamptz` | 确认发布时间；迁移旧版无记录保持空 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
 
 表级约束：
 - `UNIQUE NULLS NOT DISTINCT (creator_id,revision)`
+- 每作用域至多一个 published 版本（包含全局空作用域）
 
 ## tasks — 业务任务，不等于队列框架内部表
 | 字段 | SQL 类型及约束 | 语义 |

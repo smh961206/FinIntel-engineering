@@ -1,0 +1,54 @@
+import { api, type ApiSchemas, writeHeaders } from "./client";
+
+export type Glossary = ApiSchemas["Glossary"];
+export type GlossaryTerm = ApiSchemas["GlossaryTerm"];
+export type GlossaryVersion = ApiSchemas["GlossaryVersionInfo"];
+
+function required<T>(data: T | undefined): T {
+  if (!data) throw new Error("词库服务未返回数据");
+  return data;
+}
+
+function scope(creatorId: string | null) {
+  return { query: creatorId ? { creator_id: creatorId } : {} };
+}
+
+export async function readGlossary(creatorId: string | null, signal: AbortSignal) {
+  return required((await api.GET("/glossary", { params: scope(creatorId), signal })).data);
+}
+
+export async function listGlossaryVersions(creatorId: string | null, signal: AbortSignal) {
+  return required((await api.GET("/glossary/versions", { params: scope(creatorId), signal })).data);
+}
+
+export async function readGlossaryVersion(id: string) {
+  return required((await api.GET("/glossary/versions/{id}", { params: { path: { id } } })).data);
+}
+
+export async function saveGlossary(body: ApiSchemas["GlossaryWrite"], csrf: string, key: string) {
+  return required(
+    (
+      await api.POST("/glossary/versions", {
+        params: { header: writeHeaders(csrf, key) },
+        body,
+      })
+    ).data,
+  );
+}
+
+export async function publishGlossary(version: GlossaryVersion, csrf: string, key: string) {
+  if (!version.id) throw new Error("请先保存草稿");
+  return required(
+    (
+      await api.POST("/glossary/versions/{id}/publish", {
+        params: {
+          path: { id: version.id },
+          header: {
+            ...writeHeaders(csrf, key),
+            "If-Match": `"glossary-${version.id}-${version.revision}-${version.state}"`,
+          },
+        },
+      })
+    ).data,
+  );
+}

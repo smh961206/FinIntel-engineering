@@ -667,6 +667,14 @@ class GlossaryVersion(Base):
             postgresql_nulls_not_distinct=True,
         ),
         CheckConstraint("revision > 0", name="ck_glossary_revision_positive"),
+        CheckConstraint("state IN ('draft','published','retired')", name="ck_glossary_state"),
+        Index(
+            "uq_glossary_published_scope",
+            "creator_id",
+            unique=True,
+            postgresql_nulls_not_distinct=True,
+            postgresql_where=text("state = 'published'"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_primary_key()
@@ -676,6 +684,11 @@ class GlossaryVersion(Base):
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
     entries: Mapped[JsonObject] = mapped_column(JSONB, nullable=False)
     checksum: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'draft'"))
+    base_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUIDType, ForeignKey("finintel.glossary_versions.id")
+    )
+    published_at: Mapped[datetime | None] = optional_datetime()
     created_at: Mapped[datetime] = created_at_column()
 
 

@@ -31,6 +31,23 @@ def load_seed(path: Path) -> tuple[Term, ...]:
     return tuple(Term.model_validate(item) for item in data["terms"])
 
 
+def merge_terms(terms: tuple[Term, ...]) -> tuple[Term, ...]:
+    by_term: dict[str, Term] = {}
+    for item in terms:
+        previous = by_term.get(item.term)
+        if previous is None:
+            by_term[item.term] = item
+        else:
+            by_term[item.term] = Term(
+                term=item.term,
+                cues=tuple(dict.fromkeys((*previous.cues, *item.cues)))[:64],
+                approved_aliases=tuple(
+                    dict.fromkeys((*previous.approved_aliases, *item.approved_aliases))
+                )[:20],
+            )
+    return tuple(by_term.values())
+
+
 def relevant_terms(
     raw: str,
     neighbors: dict[str, str],
@@ -40,21 +57,8 @@ def relevant_terms(
     nearby = "\n".join(neighbors.values())
 
     def select(terms: tuple[Term, ...], limit: int) -> tuple[Term, ...]:
-        by_term: dict[str, Term] = {}
-        for item in terms:
-            previous = by_term.get(item.term)
-            if previous is None:
-                by_term[item.term] = item
-            else:
-                by_term[item.term] = Term(
-                    term=item.term,
-                    cues=tuple(dict.fromkeys((*previous.cues, *item.cues)))[:64],
-                    approved_aliases=tuple(
-                        dict.fromkeys((*previous.approved_aliases, *item.approved_aliases))
-                    )[:20],
-                )
         ranked = []
-        for item in by_term.values():
+        for item in merge_terms(terms):
             cues = {item.term, *item.cues, *item.approved_aliases} - {""}
             score = sum(3 * int(cue in raw) + int(cue in nearby) for cue in cues)
             if score:

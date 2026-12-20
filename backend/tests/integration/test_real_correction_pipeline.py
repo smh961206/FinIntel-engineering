@@ -140,6 +140,7 @@ async def _scenario(root: Path) -> None:
                 GlossaryVersion(
                     creator_id=creator,
                     revision=1,
+                    state="published",
                     entries=entries,
                     checksum=canonical_sha256(entries),
                 )

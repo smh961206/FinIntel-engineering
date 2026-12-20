@@ -6950,7 +6950,13 @@ paths:
       tags:
       - prompts
       summary: getGlossary
-      parameters: []
+      parameters:
+      - name: creator_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
       responses:
         '400':
           $ref: '#/components/responses/HTTP400'
@@ -6982,6 +6988,43 @@ paths:
                 type: string
               description: Strong revision token for mutable resource, immutable content hash for frozen resources.
   /glossary/versions:
+    get:
+      operationId: listGlossaryVersions
+      tags:
+      - prompts
+      summary: listGlossaryVersions
+      parameters:
+      - name: creator_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GlossaryHistory'
     post:
       operationId: createGlossaryVersion
       tags:
@@ -10296,71 +10339,110 @@ components:
       - content_id
       - entries
       - missing_ranges
-    Glossary:
+    GlossaryTerm:
+      type: object
+      additionalProperties: false
+      properties:
+        term:
+          type: string
+          minLength: 1
+          maxLength: 128
+        cues:
+          type: array
+          maxItems: 64
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+        approved_aliases:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+      required: [term, cues, approved_aliases]
+    GlossaryVersionInfo:
       type: object
       additionalProperties: false
       properties:
         id:
-          type: string
+          type: [string, 'null']
+          format: uuid
+        creator_id:
+          type: [string, 'null']
+          format: uuid
+        base_version_id:
+          type: [string, 'null']
           format: uuid
         revision:
           type: integer
           minimum: 0
         state:
           type: string
+          enum: [seed, draft, published, retired]
+        created_at:
+          type: [string, 'null']
+          format: date-time
+        published_at:
+          type: [string, 'null']
+          format: date-time
+      required: [id, creator_id, base_version_id, revision, state, created_at, published_at]
+    Glossary:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: [string, 'null']
+          format: uuid
+        creator_id:
+          type: [string, 'null']
+          format: uuid
+        base_version_id:
+          type: [string, 'null']
+          format: uuid
+        revision:
+          type: integer
+          minimum: 0
+        state:
+          type: string
+          enum: [seed, draft, published, retired]
+        created_at:
+          type: [string, 'null']
+          format: date-time
+        published_at:
+          type: [string, 'null']
+          format: date-time
         terms:
           type: array
           items:
-            type: object
-            additionalProperties: false
-            properties:
-              term:
-                type: string
-              aliases:
-                type: array
-                items:
-                  type: string
-              kind:
-                type: string
-            required:
-            - term
-            - aliases
-            - kind
-      required:
-      - id
-      - revision
-      - state
-      - terms
+            $ref: '#/components/schemas/GlossaryTerm'
+      required: [id, creator_id, base_version_id, revision, state, created_at, published_at, terms]
+    GlossaryHistory:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GlossaryVersionInfo'
+      required: [items]
     GlossaryWrite:
       type: object
       additionalProperties: false
       properties:
+        creator_id:
+          type: [string, 'null']
+          format: uuid
         base_version_id:
-          anyOf:
-          - type: string
-            format: uuid
-          - type: 'null'
+          type: [string, 'null']
+          format: uuid
         terms:
           type: array
+          maxItems: 5000
           items:
-            type: object
-            additionalProperties: false
-            properties:
-              term:
-                type: string
-              aliases:
-                type: array
-                items:
-                  type: string
-              kind:
-                type: string
-            required:
-            - term
-            - aliases
-            - kind
-      required:
-      - base_version_id
-      - terms
+            $ref: '#/components/schemas/GlossaryTerm'
+      required: [creator_id, base_version_id, terms]
     MergeOperation:
       type: object
       additionalProperties: false

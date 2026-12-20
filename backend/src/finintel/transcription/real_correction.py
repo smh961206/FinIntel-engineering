@@ -180,7 +180,7 @@ async def _glossary_ids(db: AsyncSession, creator_id: UUID) -> tuple[UUID, ...]:
     for owner in (None, creator_id):
         candidate = await db.scalar(
             select(GlossaryVersion.id)
-            .where(GlossaryVersion.creator_id == owner)
+            .where(GlossaryVersion.creator_id == owner, GlossaryVersion.state == "published")
             .order_by(GlossaryVersion.revision.desc())
             .limit(1)
         )
@@ -198,12 +198,15 @@ async def _dictionary(
         version = await db.get(GlossaryVersion, key)
         if (
             not version
+            or version.state == "draft"
             or version.creator_id not in (None, creator_id)
             or version.checksum != canonical_sha256(version.entries)
         ):
             raise ValueError("词库版本或来源无法核验")
         terms = [Term.model_validate(item) for item in version.entries["terms"]]
         target = global_terms if version.creator_id is None else creator_terms
+        if version.creator_id is None and version.entries.get("full_snapshot") is True:
+            target.clear()
         target.extend(terms)
     return tuple(global_terms), tuple(creator_terms)
 

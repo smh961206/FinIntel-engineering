@@ -687,7 +687,9 @@ it("抖音卡片仅保留公开抖音号和房间号复制，不展示头像、�
   window.history.replaceState({}, "", "/creators/" + creator.id);
   render(<App />);
   const card = within(await screen.findByRole("article"));
-  expect(card.queryByRole("link")).toBeNull();
+  const links = card.getAllByRole("link");
+  expect(links).toHaveLength(1);
+  expect(links[0]).toHaveAttribute("href", `/glossary/${creator.id}`);
   expect(card.queryByText(/旧昵称|UID|sec-test|刷新平台资料|更多账号信息/)).toBeNull();
   expect(document.querySelector("article img")).toBeNull();
   expect(card.getByText("333")).toBeVisible();

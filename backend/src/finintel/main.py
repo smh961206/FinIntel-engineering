@@ -43,6 +43,7 @@ from finintel.runtime.bootstrap import (
 )
 from finintel.runtime.fake_api import build_fake_task_router
 from finintel.runtime.snapshot import StorageSnapshot
+from finintel.transcription.glossary_api import build_glossary_router
 
 SESSION_COOKIE = "finintel_session"
 
@@ -241,6 +242,16 @@ def create_app(
                     active.database,
                     active.require_session_service().auth_request_digest,
                     socket=auth_socket,
+                    require_session=_require_session_dependency,
+                    require_csrf=_require_csrf_dependency,
+                ),
+                prefix="/api/v1",
+            )
+            application.include_router(
+                build_glossary_router(
+                    active.database,
+                    active.settings.deployment.config_dir / "ai/correction-glossary.yaml",
+                    active.require_session_service().auth_request_digest,
                     require_session=_require_session_dependency,
                     require_csrf=_require_csrf_dependency,
                 ),

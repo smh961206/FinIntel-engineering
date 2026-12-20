@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  BookOpenText,
   Bot,
   BriefcaseBusiness,
   ChartNoAxesCombined,
@@ -98,6 +99,13 @@ export const navigationItems: NavigationItem[] = [
     title: "提示词工程",
     description: "模板、版本、测试与发布",
     icon: BriefcaseBusiness,
+    group: "管理中心",
+  },
+  {
+    path: "/glossary",
+    title: "财经词库",
+    description: "全局与博主专用词库、校对映射和版本发布",
+    icon: BookOpenText,
     group: "管理中心",
   },
   {

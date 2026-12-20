@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Power, Layers3, CircleHelp } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { DetailPageHeader } from "../components/DetailPageHeader";
-import { useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import {
   creatorDetail,
   editCreator,
@@ -330,6 +330,9 @@ function Profile({ id }: { id: string }) {
                 </div>
               </DialogContent>
             </Dialog>
+            <Button asChild variant="secondary" size="compact">
+              <Link to={`/glossary/${creator.id}`}>专用词库</Link>
+            </Button>
             <ManagementAction creator={creator} recording={recording} disabled={disabled} />
           </>
         }
@@ -495,6 +498,9 @@ function Profile({ id }: { id: string }) {
                   replace
                   disabled={disabled || !creator.active || !connected}
                 />
+                <Button asChild variant="secondary" size="compact">
+                  <Link to={`/glossary/${creator.id}`}>专用词库</Link>
+                </Button>
                 <ManagementAction creator={creator} account={account} disabled={disabled} />
               </PlatformHeader>
               <div className="mx-3 mb-2 space-y-2 rounded-lg bg-surface-muted/65 px-3 py-2.5 @max-[340px]/account:mx-2 @max-[340px]/account:px-2 @max-[270px]/account:mx-1 @max-[270px]/account:px-1 @[360px]/account:mx-5">

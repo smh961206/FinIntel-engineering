@@ -16,6 +16,9 @@ const CreatorsPage = lazy(() =>
 const TasksPage = lazy(() =>
   import("./pages/TasksPage").then((module) => ({ default: module.TasksPage })),
 );
+const GlossaryPage = lazy(() =>
+  import("./pages/GlossaryPage").then((module) => ({ default: module.GlossaryPage })),
+);
 const SettingsPage = lazy(() =>
   import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })),
 );
@@ -164,6 +167,8 @@ export function AppRouter() {
             />
           }
         />
+        <Route path="glossary" element={<GlossaryPage />} />
+        <Route path="glossary/:creatorId" element={<GlossaryPage />} />
         <Route path="settings" element={<Navigate to="/settings/appearance" replace />} />
         <Route path="settings/:section" element={<SettingsPage />} />
         <Route
