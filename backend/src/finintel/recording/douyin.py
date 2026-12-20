@@ -190,13 +190,13 @@ def _urls(
     sdk = list(_sdk_urls(stream, hls=hls))
     urls = stream.get("hls_pull_url_map" if hls else "flv_pull_url")
     if prefer_origin:
-        # 参考实际 DouyinLiveRecorder 原画配置。使用官方返回的原画主轨，
-        # 不改写签名。其他清晰度仍可按原有候选次序续试。
+        # DouyinLiveRecorder 首先从官方直链映射选择原画。SDK 原画也可能
+        # 使用另一条 CDN 或签名，保留为独立备用候选。
+        if isinstance(urls, dict):
+            yield urls.get("ORIGIN"), False
         for quality, url, hevc in sdk:
             if quality == "origin":
                 yield url, hevc
-        if isinstance(urls, dict):
-            yield urls.get("ORIGIN"), False
     if isinstance(urls, dict):
         for quality in ("SD1", "SD2", "HD1", "FULL_HD1", "ORIGIN"):
             yield urls.get(quality), False

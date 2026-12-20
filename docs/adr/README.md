@@ -174,5 +174,6 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-138](ADR-138.md) | 下播确认期切换保护与抖音原画 FLV 及时获取 | proposed_pending_user_review |
 | [ADR-139](ADR-139.md) | 实测成功线路优先、原始输入首录时间及跨协议恢复 | proposed_pending_user_review |
 | [ADR-140](ADR-140.md) | 双平台录制媒体预警与快速恢复 | proposed_pending_user_review |
+| [ADR-141](ADR-141.md) | 抖音官方原画 FLV 顺序与有界开播探测 | proposed_pending_user_review |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

@@ -355,13 +355,23 @@ class LivePoll:
         async def hedge_uid() -> tuple[Observation | None, Observation | None]:
             # 长期房间探测慢时独立查询数字 UID。只有严格核验的 LIVE 才能提前交接；
             # 空响应、离线、临时异常都等待主入口复核。限频和本人验证立即传播。
+            result = None
             try:
                 result = await read_uid()
                 return result, await resolve_uid(result)
             except (Limited, VerificationStopped):
                 raise
-            except (OSError, ValueError, TimeoutError):
-                return None, None
+            except (OSError, ValueError) as exc:
+                # 已完成的失败探测也属于本轮的一次观测。此前丢弃结果后会再次
+                # 串行请求同一 UID/reflow，最坏等待两轮超时而推迟发现下一场。
+                if isinstance(exc, PollTemporary):
+                    diagnostic = exc.reason
+                elif isinstance(exc, TimeoutError):
+                    diagnostic = "NAV_TIMEOUT"
+                else:
+                    diagnostic = "STATUS_UNKNOWN" if result is None else "REFLOW_UNKNOWN"
+                unknown = Observation(error=diagnostic)
+                return (unknown, None) if result is None else (result, unknown)
 
         async def discover() -> tuple[
             Observation | None, str, Observation | None, Observation | None
@@ -606,13 +616,14 @@ class LivePoll:
                 diagnostic = (
                     result.error
                     if result.error
-                    in (
+                    in POLL_TEMPORARY_REASONS
+                    | {
                         "STATUS_UNKNOWN",
                         "REFLOW_UNKNOWN",
                         "TARGET_MISMATCH",
                         "BINDING",
                         "OFFLINE_UNCONFIRMED",
-                    )
+                    }
                     else "INVALID_RESPONSE"
                 )
                 reason = "BINDING" if result.error in ("TARGET_MISMATCH", "BINDING") else "ERROR"

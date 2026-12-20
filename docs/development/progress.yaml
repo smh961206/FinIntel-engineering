@@ -4472,6 +4472,13 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    startup_continuity_141_recheck:
+      status: in_progress
+      evidence: [docs/adr/ADR-141.md, docs/development/M1-02/startup-continuity-141-recheck.md, docs/development/M1-02/fast-recovery-140-recheck.md]
+      scope: 抖音官方直链ORIGIN FLV优先及UID/reflow失败探测单次使用，合并ADR-140双平台提前预警、动态失新识别、EOF主动复核及快连热恢复；B站保留ADR-139近期官方PLAY_URL成功优先。
+      checks: 完整非集成916项通过（223筛除，含Unix套接字）、实际隔离PG17完整管线171项通过、Ruff及7处源码mypy通过，Collector镜像离线入口导入通过。
+      deployment: continuity141，Collector 22b82ce44781，更新前及最终保护门禁为空、未使用豁免，七服务健康、七处实际源码摘要与测试快照一致，无迁移。抖音监控启用、OFFLINE错误0。
+      next: 双平台实播比较发现至首份媒体，持续与断流恢复、自然下播及WebUI真实直播回放；实际FLV 404线路原因、跨协议无缺口及五路72小时仍待验收。
     fast_recovery_140_recheck:
       status: mock_only
       evidence: [docs/adr/ADR-140.md, docs/development/M1-02/fast-recovery-140-recheck.md]

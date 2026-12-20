@@ -41,6 +41,10 @@ The upstream license text is reproduced in
 
 参考上列 MIT 提交的 `src/spider.py::get_bilibili_stream_data`，采用官方 `Room/playUrl` 的线路选择顺序。FinIntel 独立实现并保留当前官方身份、访问和 AVC 核验；未复制上游代码，无新增依赖。
 
+### ADR-141 抖音原画官方直链顺序
+
+参考上列 MIT 审计提交的 `src/stream.py::get_douyin_stream_url` 和 `main.py::select_source_url` 选择官方直链原画、FLV 优先的顺序。FinIntel 自行实现既有授权媒体门禁下的顺序调整，无上游源代码复制及新增依赖。
+
 ## BAAI `bge-small-zh-v1.5` model weights (POC-06)
 
 - Repository: https://huggingface.co/BAAI/bge-small-zh-v1.5
