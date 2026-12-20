@@ -6403,6 +6403,7 @@ tasks:
       production_checks: 正式 Chrome 登录，两项运行配置 V1 已发布及 Worker 已加载；实际价格、密钥录入控件无明文回显、历史版本入口通过。迁移前后两项价格、数据库版本、费用预留一致，新增真实付费调用0。
       protected: 各目标每次发布前及最终发布后门禁0受保护、0豁免，Collector/Scheduler/DB/auth-egress 原实例不变，全部七服务健康。
       release_evidence: docs/development/M1-06/managed-runtime-release-20261221.md
+      combined_release: 2026-12-21 03:16 等待外部服务中心与提示词工程两个对话完成后，基于已提交 08a669d 统一更新 API/Worker 的 OpenAPI 挂载及 Web 构建资源，角色源码保持各自已核验发布版本。ASR 与 Flash 已发布和已加载均为 V1，凭据已配置，统一发布后新增付费记录 0；完整记录见 M3-01 combined_release。
       remaining: 其他正式服务随相应业务模块纳管；额外模型/接口选择和真实供应商连接测试待批准。
   M2-01:
     status: not_started
@@ -6510,6 +6511,9 @@ tasks:
       paid_calls: 0
       production_deployment: deployed_8e0dab4_worker_api_web_healthy_static_and_routes_verified_login_required
       deployment_gate: empty_pre_each_update_post_no_exempt_no_running_tasks_collector_unchanged
+      combined_release: >-
+        2026-12-21 03:16 用户要求等待 M1-06 与 M3-01 均完成后统一发布。确认两个对话完成且功能及原发布记录已提交 d76e458/da80d1f、8e0dab4/08a669d。独立 Git archive 08a669d TypeScript/Vite 构建通过；Web 368 项通过、原直播列表搜索单项超时后独立复测通过；后端定向 48 项通过；设计、运行时与 AI 静态契约通过。提示词正式源文件 18 项摘要一致；统一只更新 API/Worker 的只读 OpenAPI 契约和 Web 发布资源，保留旧哈希静态资源。
+        发布前后及每个目标之前门禁均 0 受保护、0 豁免，Worker 无运行中任务；七项服务健康，75 项首页与静态 JS/CSS 摘要一致，HTTP 健康及管理页、提示词页 200，未登录 API 返回 401。正式库只读核对 ASR、Flash 已发布及已加载 V1，28 个提示词模板、28 个已发布版本，新增真实 DeepSeek 费用记录 0。Collector/Scheduler/DB/auth-egress 未重启，无迁移。发布目录 data/releases/combined-08a669d 保留基线与挂载配置。第三个独立监控任务 ADR-161 的代码及迁移未纳入此次发布。
     remaining: M2-05 正式历史样本和结果重跑、真实模型授权样本评测、AI-14 和 AT-011 完整验收。
   M3-02:
     status: not_started
