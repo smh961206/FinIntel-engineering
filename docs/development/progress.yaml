@@ -5553,11 +5553,12 @@ tasks:
   M1-03:
     status: in_progress
     quality_correction_153:
-      status: mock_only
+      status: in_progress
       scope: 用户要求优化识别质量和自动校对；可选增益、PT-025 候选、同场邻文、词库、真实 Flash 路由、受控预算与版本发布。
       evidence: [docs/adr/ADR-153.md, docs/development/M1-03/quality-correction-20261221.md, backend/src/finintel/transcription/quality.py, backend/src/finintel/transcription/real_correction.py, backend/tests/test_real_correction.py, backend/tests/integration/test_real_correction_pipeline.py]
       checks: 67 项定向单测通过，Ruff、mypy 与 AI 契约校验通过；前六段真实封存 WAV 增益预检保持长度、样本、时间，尚无真实识别对照。提交 a4b8c72 精确快照离线静态检查及候选镜像 finintel-asr-worker:a4b8c72 构建通过；正式新抖音房间在录保护门禁阻止共享 Docker 联调和部署，未使用豁免，七个服务仍健康且实例未变。
-      remaining: 真实付费范围、自动采纳规则待用户批准，临时 PG17 联调、真实识别对照及真实 Flash 在播校对待验收；未增加真实调用、未替换当前 Worker。保留 ADR-048 独立质量门槛。
+      integration: 用户已批准 20 次 ASR/Flash 合计、2 元累计及保守自动采纳；明确不采用 Whisper。原场次已停止封存、解绑后 INTERRUPTED，保护门禁为空。临时 PG17 首次 3 通过、1 失败，修正测试价格快照格式后定向复测 4 项通过、185 未选择，含已解绑历史场次只读原稿校对隔离。
+      remaining: 当前场次原始音视频已删除，100 个 ASR 原稿中 51 非空；本场无法重新 ASR 对照，替换样本范围待用户确认。正在准备独立 Worker 历史场次受控校对发布；保留 ADR-048 独立质量门槛。
     next_live_asr_152:
       status: in_progress
       scope: 用户批准申明辉抖音下一场实时 ASR 端到端验收，累计 2 元上限，独立 Worker 发布，保留其他在录保护。
@@ -5618,6 +5619,17 @@ tasks:
     remaining: 缺少可信检查点时的人工核查、人工对账界面、自动校对与实体任务编排、多进程压测和真实识别
   M1-04:
     status: in_progress
+    transcript_paragraph_find:
+      status: mock_only
+      scope: >-
+        2026-12-21 按用户两张参考图调整逐字稿。阅读正文连续接排非空 ASR 小段，大段头仅显示第一小段起点和通用说话人标签。
+        暂复用最多 4 段、90 秒、240 字及 1.5 秒停顿阈值，遇跨 P、跳号、重叠及已知缺口另起大段。点击小段按真实起点定位录像，
+        蓝色小段高亮及更浅的大段选中样式联动；空字符串及纯空白小段隐藏。全文内搜索保留大段、非命中文本及缺口，
+        每处字面匹配独立计数，当前深橙色、其他浅橙色，搜索框内上一处/下一处与取消按钮，保留分页、暂停、重试及阅读位置恢复。
+      evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/ReadingItems.tsx, apps/web/src/pages/live/transcriptGroups.ts, apps/web/src/pages/live/TranscriptSearch.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+      checks: pnpm test --maxWorkers=1 全量 22 文件 355 项通过，最终修改后 pnpm test LiveWorkbench.test.tsx LivePage.test.tsx --maxWorkers=2 两文件 126 项通过；pnpm build --outDir /private/tmp/finintel-transcript-final-build、变更 TypeScript 文件 ESLint 及 Prettier 均退出 0。390、1440 像素 Chrome 沙箱合成媒体测试通过点击定位、高亮、全文搜索、复制与清空搜索，另五种宽度空稿和媒体回归通过；修复引用定位留白后，以最终构建复测 320、390、1440 像素的六个跨页查找、停止与快照恢复场景通过。Python 浏览器脚本 Ruff check 退出 0。
+      limits: 现有 ASR DTO 无说话人身份字段；分组仅为阅读排版。未访问真实平台或真实媒体，未部署。无数据库、接口或录制修改。
+      rollback: 回退本次 Web 阅读组件、测试及 UI 规范即可；无迁移。
     playback_pip_continuous:
       status: mock_only
       scope: >-

@@ -48,7 +48,7 @@ from finintel.transcription.correction import CorrectionHandler
 from finintel.transcription.entity import KIND as ENTITY_KIND
 from finintel.transcription.entity import EntityHandler
 from finintel.transcription.persistence import ASRHandler
-from finintel.transcription.pilot import resolve_next_live
+from finintel.transcription.pilot import resolve_correction_live
 from finintel.transcription.real_correction import HANDLER as REAL_CORRECTION_HANDLER
 from finintel.transcription.real_correction import MODEL_ROLE as CORRECTION_ROLE
 from finintel.transcription.real_correction import RealCorrectionHandler
@@ -78,7 +78,7 @@ async def build_application_worker(
         authorized = real_sessions
         if next_live is not None:
             async with database.session() as db:
-                selected = await resolve_next_live(db, next_live)
+                selected = await resolve_correction_live(db, next_live)
             authorized = (selected,) if selected is not None else ()
         if real_correction.pilot.session_id not in authorized:
             raise ValueError("真实校对必须使用已经明确授权的识别场次")

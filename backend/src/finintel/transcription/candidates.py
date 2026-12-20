@@ -7,8 +7,10 @@ from typing import Annotated, Any
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-_PROTECTED = re.compile(
-    r"[0-9０-９a-zA-Z%％\-+年月日时分秒元亿万千百十零一二三四五六七八九涨跌升降亏盈增减不没无否未]|[点倍成手股吨美元港币]"
+_NUMERIC = re.compile(r"[0-9０-９a-zA-Z%％\-+亿万千百十零一二三四五六七八九]")
+_SEMANTIC = re.compile(
+    r"涨跌|上涨|下跌|升降|增加|减少|超过|低于|高于|不要|不会|没有|未|不|没|无|否|"
+    r"涨|跌|升|降|亏|盈|增|减|小时|分钟|日期|百分点|美元|港币|人民币|元|股|手|吨|倍|点"
 )
 
 
@@ -99,8 +101,9 @@ def apply_proposals(
             and not proposal["uncertain"]
             and original != replacement
             and approved.get(original) == replacement
-            and _PROTECTED.search(original) is None
-            and _PROTECTED.search(replacement) is None
+            and _NUMERIC.search(original) is None
+            and _NUMERIC.search(replacement) is None
+            and _SEMANTIC.findall(original) == _SEMANTIC.findall(replacement)
         )
         overlaps = any(
             other is not proposal

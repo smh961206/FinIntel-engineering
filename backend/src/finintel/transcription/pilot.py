@@ -6,13 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.config.models import ASRNextLive
-from finintel.db.models import Creator, LiveSession, PlatformAccount
+from finintel.db.models import Creator, LiveSession, PlatformAccount, RecordingRun
 
 
-async def resolve_next_live(db: AsyncSession, scope: ASRNextLive) -> UUID | None:
+async def _first_live(db: AsyncSession, scope: ASRNextLive) -> LiveSession | None:
     # 先锁定最早符合授权的场次。即使该场已结束或归档，绝不改选下一场。
-    selected = await db.scalar(
-        select(LiveSession.id)
+    return await db.scalar(
+        select(LiveSession)
         .where(
             LiveSession.creator_id == scope.creator_id,
             LiveSession.account_id == scope.account_id,
@@ -22,6 +22,10 @@ async def resolve_next_live(db: AsyncSession, scope: ASRNextLive) -> UUID | None
         .order_by(LiveSession.created_at, LiveSession.id)
         .limit(1)
     )
+
+
+async def resolve_next_live(db: AsyncSession, scope: ASRNextLive) -> UUID | None:
+    selected = await _first_live(db, scope)
     if selected is None:
         return None
     room = PlatformAccount.room_id if scope.platform == "bilibili" else PlatformAccount.web_rid
@@ -38,4 +42,38 @@ async def resolve_next_live(db: AsyncSession, scope: ASRNextLive) -> UUID | None
             room == scope.room_id,
         )
     )
-    return selected if verified is not None else None
+    return selected.id if verified is not None else None
+
+
+async def resolve_correction_live(db: AsyncSession, scope: ASRNextLive) -> UUID | None:
+    """经另外明确授权的已结束录制可校对，解绑不恢复 ASR 付费授权。"""
+    active = await resolve_next_live(db, scope)
+    if active is not None:
+        return active
+    selected = await _first_live(db, scope)
+    if (
+        selected is None
+        or selected.state not in {"CLOSED", "INTERRUPTED"}
+        or selected.ended_at is None
+    ):
+        return None
+    room = PlatformAccount.room_id if scope.platform == "bilibili" else PlatformAccount.web_rid
+    original = await db.scalar(
+        select(PlatformAccount.id)
+        .join(Creator, Creator.id == PlatformAccount.creator_id)
+        .where(
+            Creator.id == scope.creator_id,
+            Creator.name == scope.creator_name,
+            PlatformAccount.id == scope.account_id,
+            PlatformAccount.platform == scope.platform,
+            PlatformAccount.archived_at.is_not(None),
+            PlatformAccount.room_binding_state == "VERIFIED",
+            room == scope.room_id,
+        )
+    )
+    unfinished = await db.scalar(
+        select(RecordingRun.id)
+        .where(RecordingRun.session_id == selected.id, RecordingRun.ended_at.is_(None))
+        .limit(1)
+    )
+    return selected.id if original is not None and unfinished is None else None

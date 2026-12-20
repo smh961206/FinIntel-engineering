@@ -19,7 +19,7 @@ from finintel.timeline.trigger import scan_revisions
 from finintel.transcription.candidates import load_seed
 from finintel.transcription.entity import EntitySample, scan_entities
 from finintel.transcription.holds import release_terminal_holds
-from finintel.transcription.pilot import resolve_next_live
+from finintel.transcription.pilot import resolve_correction_live, resolve_next_live
 from finintel.transcription.real_correction import scan_real_correction
 from finintel.transcription.schedule import CorrectionSample, scan_corrections
 
@@ -100,7 +100,7 @@ async def live_maintenance(
         async def real_correct(after: UUID | None) -> UUID | None:
             if next_live is not None:
                 async with runtime.database.session() as db:
-                    selected = await resolve_next_live(db, next_live)
+                    selected = await resolve_correction_live(db, next_live)
                 if selected != correction_pilot.session_id:
                     return None
             return await scan_real_correction(runtime, correction_pilot, seed, after)

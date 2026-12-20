@@ -45,7 +45,7 @@ from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerEx
 
 from .candidates import Term, apply_proposals, load_seed, relevant_terms
 from .correction import CorrectionInput, _snapshot
-from .pilot import resolve_next_live
+from .pilot import resolve_correction_live
 
 KIND = "live_segment.correct"
 HANDLER = "live_correct_real"
@@ -330,7 +330,10 @@ class RealCorrectionHandler:
         dict[str, str],
     ]:
         session = await _session(db, self.pilot)
-        if self.next_live is not None and await resolve_next_live(db, self.next_live) != session.id:
+        if (
+            self.next_live is not None
+            and await resolve_correction_live(db, self.next_live) != session.id
+        ):
             raise ValueError("真实识别授权场次已变化")
         if (session.id, session.content_id) != (
             spec.session_id,

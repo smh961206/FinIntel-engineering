@@ -142,6 +142,22 @@ def test_candidates_reject_ambiguity_conflicting_alias_and_cross_boundary_duplic
     )
 
 
+def test_approved_full_name_alias_preserves_numeric_and_direction() -> None:
+    output = {
+        "segment_ref": "s",
+        "proposals": [
+            proposal("宁德时带", "宁德时代"),
+            proposal("上涨", "下跌"),
+            proposal("3%", "5%"),
+            proposal("元", "股"),
+        ],
+    }
+    approved = {"宁德时带": "宁德时代", "上涨": "下跌", "3%": "5%", "元": "股"}
+    result = apply_proposals("s", "宁德时带上涨3%元", output, approved, {})
+    assert result["corrected_text"] == "宁德时代上涨3%元"
+    assert len(result["edits"]) == 1
+
+
 def test_product_correction_envelope_compiles_with_context_and_glossary() -> None:
     segment = TranscriptSegment(id=uuid4(), part_no=1, start_ms=0, end_ms=30000)
     raw = DocumentVersion(id=uuid4(), body="现在关注融资容券。")

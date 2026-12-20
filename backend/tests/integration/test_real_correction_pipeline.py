@@ -115,7 +115,7 @@ async def _scenario(root: Path) -> None:
     provider = DeepSeekASRProvider(
         root,
         SecretStr("fixture"),
-        rate_per_hour=Decimal("0.5"),
+        rate_per_hour=FAKE_BUDGET_LIMITS.daily_limit / 10,
         price_version="fixture",
         transport=httpx.MockTransport(asr),
     )

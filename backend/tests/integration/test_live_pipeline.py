@@ -64,7 +64,7 @@ from finintel.runtime.queue import OutboxDispatcher, ProcrastinateGateway
 from finintel.runtime.service import TaskView
 from finintel.timeline import Batch, freeze_inputs, timeline_draft
 from finintel.transcription.correction import Correction, correction_draft
-from finintel.transcription.pilot import resolve_next_live
+from finintel.transcription.pilot import resolve_correction_live, resolve_next_live
 
 pytestmark = [
     pytest.mark.integration,
@@ -130,6 +130,53 @@ def test_real_asr_pipeline(tmp_path: Path) -> None:
 
 def test_next_asr_pipeline(tmp_path: Path) -> None:
     asyncio.run(_real_asr_pipeline(tmp_path, synthetic(48), pilot=True))
+
+
+def test_closed_archived_pilot_can_correct_but_cannot_resume_asr() -> None:
+    async def check() -> None:
+        database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            armed = datetime.now(UTC)
+            creator, _, session_id = await create_live(database)
+            async with database.session_factory.begin() as db:
+                live = await db.get(LiveSession, session_id)
+                assert live is not None
+                scope = ASRNextLive(
+                    creator_id=creator,
+                    creator_name="离线测试",
+                    account_id=live.account_id,
+                    platform="bilibili",
+                    room_id="123",
+                    armed_after=armed,
+                    limit_cny=Decimal("2"),
+                )
+                assert await resolve_next_live(db, scope) == session_id
+                account = await db.get(PlatformAccount, live.account_id)
+                assert account is not None
+                account.live_enabled = False
+                account.publication_enabled = False
+                account.archived_at = datetime.now(UTC)
+                live.state = "INTERRUPTED"
+                live.ended_at = datetime.now(UTC)
+                await db.flush()
+                assert await resolve_next_live(db, scope) is None
+                assert await resolve_correction_live(db, scope) == session_id
+                db.add(
+                    RecordingRun(
+                        id=uuid4(),
+                        session_id=session_id,
+                        run_no=1,
+                        fence=1,
+                        state="RECORDING",
+                        started_at=datetime.now(UTC),
+                    )
+                )
+                await db.flush()
+                assert await resolve_correction_live(db, scope) is None
+        finally:
+            await database.dispose()
+
+    asyncio.run(check())
 
 
 async def _real_asr_pipeline(root: Path, source: bytes, *, pilot: bool = False) -> None:
