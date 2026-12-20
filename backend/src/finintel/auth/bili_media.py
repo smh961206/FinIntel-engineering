@@ -421,13 +421,46 @@ async def serve_media(
                 key = UUID(scope)
                 if (session is not None and key != session) or key in busy:
                     return
-                media_host(url, platform, trusted_cdn=trusted_cdn)
+                hls = url.startswith("HLS ")
+                if hls:
+                    if not trusted_cdn:
+                        return
+                    from .hls_media import hls_host
+
+                    url = url[4:]
+                    hls_host(url, platform)
+                else:
+                    media_host(url, platform, trusted_cdn=trusted_cdn)
                 if (not trusted_cdn or platform == "douyin") and not continuous:
                     if attempts.get(key, 0) >= 1:
                         return
                     attempts[key] = attempts.get(key, 0) + 1
                 claimed = key
                 busy.add(key)
+            if hls:
+                from .hls_media import fetch_hls
+
+                try:
+                    status, final, body = await fetch_hls(url, resolve, room, platform)
+                except ValueError:
+                    writer.write(MEDIA_REDIRECT_REJECTED)
+                except (OSError, TimeoutError, h11.ProtocolError):
+                    writer.write(MEDIA_TEMPORARY)
+                else:
+                    if status == 200:
+                        address = final.encode("ascii")
+                        writer.write(MEDIA_OK + f"{len(address)} {len(body)}\n".encode() + address)
+                        writer.write(body)
+                    elif status in (401, 403):
+                        writer.write(MEDIA_DENIED)
+                    elif status in (412, 429):
+                        writer.write(MEDIA_LIMITED)
+                    elif status in (404, 410):
+                        writer.write(MEDIA_NOT_FOUND)
+                    else:
+                        writer.write(MEDIA_TEMPORARY)
+                await writer.drain()
+                return
             if platform == "douyin":
                 await relay(
                     url,

@@ -187,6 +187,7 @@ class PgLeaseStore:
         retry_precheck_run: UUID | None = None,
         auto_identity: str | None = None,
         resume: AutoRetry | None = None,
+        defer_archive: bool = False,
     ) -> None:
         self.rejected_preflight = rejected_preflight
         self.continue_from = continue_from
@@ -195,6 +196,7 @@ class PgLeaseStore:
         self.retry_precheck_run = retry_precheck_run
         self.auto_identity = auto_identity
         self.resume = resume
+        self.defer_archive = defer_archive
         self.database = database
         self.ttl = timedelta(seconds=30)
 
@@ -249,6 +251,17 @@ class PgLeaseStore:
             or prior.process_info.get("synthetic") is not False
         ):
             raise LeaseConflict("必须从本场最近的真实封存运行继续")
+        deferred = prior.process_info.get("deferred_archive")
+        if deferred is not None:
+            if (
+                prior.state != "STOPPED"
+                or not isinstance(deferred, dict)
+                or type(deferred.get("end_ms")) is not int
+                or deferred["end_ms"] <= prior.process_info.get("start_ms", 0)
+                or deferred.get("input") != prior.process_info.get("input_capture")
+            ):
+                raise LeaseConflict("待封存录像预约终点不符")
+            return deferred["end_ms"], prior.ended_at
         recovered = prior.state == "INTERRUPTED" and prior.process_info.get(
             "recovered_video_end_ms"
         )
@@ -276,6 +289,30 @@ class PgLeaseStore:
             end, ended = await self._continued_end(db, session_id)
             now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
             return end, end + max(0, (now - ended) // timedelta(milliseconds=1))
+
+    async def reserve_deferred(self, ticket: Ticket, reservation: dict[str, Any]) -> bool:
+        """仅自动续录的真实已关闭输入可以预约旧运行封存边界。"""
+        if not self.defer_archive:
+            return False
+        async with self.database.session() as db:
+            run = await db.get(RecordingRun, ticket.run_id)
+            if (
+                not run
+                or run.process_info.get("stop_reason")
+                not in ("STREAM_ENDED", "NETWORK", "TIMEOUT", "STATUS_STALE", "AUTH_UNKNOWN")
+                or run.process_info.get("manual_stop")
+            ):
+                return False
+        try:
+            await self.update(
+                ticket,
+                {"deferred_archive": reservation, "media_validation_state": "PENDING"},
+                terminal="STOPPED",
+            )
+        except LeaseConflict:
+            # 状态竞争时继续原同步封存路径，后续 update 仍会检查旧代租约。
+            return False
+        return True
 
     async def _failed_restart_origin(self, db: AsyncSession, live: LiveSession) -> datetime:
         prior = await db.get(RecordingRun, self.restart_failed_run)
@@ -612,6 +649,23 @@ class PgLeaseStore:
             info = dict(info)
             videos = info.pop("videos", ())
             previous_state = run.state
+            deferred = info.get("deferred_archive")
+            if deferred is not None and (
+                not self.defer_archive
+                or terminal != "STOPPED"
+                or not ticket.trial
+                or not isinstance(deferred, dict)
+                or run.process_info.get("manual_stop")
+                or not run.process_info.get("auto_identity")
+                or run.process_info.get("continuous") is not True
+                or run.process_info.get("stop_reason")
+                not in ("STREAM_ENDED", "NETWORK", "TIMEOUT", "STATUS_STALE", "AUTH_UNKNOWN")
+                or deferred.get("input") != run.process_info.get("input_capture")
+                or type(deferred.get("end_ms")) is not int
+                or deferred["end_ms"] <= run.process_info.get("start_ms", 0)
+                or not isinstance(deferred.get("video_csv_sha256"), str)
+            ):
+                raise LeaseConflict("异步封存预约不适用")
             run.process_info = {**run.process_info, **info}
             if (
                 terminal == "FAILED"
@@ -622,7 +676,9 @@ class PgLeaseStore:
             ):
                 # 用户取消尚未启动 FFmpeg 的录制，没有媒体需要封存。
                 terminal = "STOPPED"
-            elif terminal == "RECONNECT_WAIT" or (ticket.trial and terminal == "STOPPED"):
+            elif deferred is None and (
+                terminal == "RECONNECT_WAIT" or (ticket.trial and terminal == "STOPPED")
+            ):
                 await register_capture(db, ticket, videos, info.get("gaps", []), now)
                 run.process_info = {
                     k: v

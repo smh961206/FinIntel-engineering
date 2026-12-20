@@ -46,7 +46,13 @@ async def delete_blocker(
     # 离线、已中断的场次也可能仍在封存，不能仅检查当前监控状态。
     recording = await db.scalar(
         select(RecordingRun.state)
-        .where(RecordingRun.session_id.in_(sessions), RecordingRun.ended_at.is_(None))
+        .where(
+            RecordingRun.session_id.in_(sessions),
+            or_(
+                RecordingRun.ended_at.is_(None),
+                RecordingRun.process_info["deferred_archive"].astext.is_not(None),
+            ),
+        )
         .limit(1)
     )
     if recording is not None:

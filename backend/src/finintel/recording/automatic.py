@@ -37,12 +37,14 @@ class AutoRecorder:
         *,
         backup: PlayReader | None = None,
         reflow: DouyinReflowReader | None = None,
+        defer_archive: bool = False,
     ):
         self.db = db
         self.sessions = sessions
         self.read = read
         self.backup = backup
         self.reflow = reflow
+        self.defer_archive = defer_archive
         self.root = root
         self.socket = socket
         self.platform = platform
@@ -194,5 +196,17 @@ class AutoRecorder:
             retry_precheck_run=retry,
             auto_identity=identity,
             resume=resume,
+            defer_archive=self.defer_archive,
+            prefer_hls=bool(
+                last and resume and last.process_info.get("next_input_protocol") == "HLS"
+            ),
+            hls_previous=(
+                last.process_info["hls_boundary"]
+                if last
+                and resume
+                and last.process_info.get("input_capture")
+                and isinstance(last.process_info.get("hls_boundary"), dict)
+                else None
+            ),
         )
         await active(row, lease, session_id)

@@ -54,6 +54,17 @@ def recover_input(
         raise StoragePressure("原始直播恢复空间不足")
     with TemporaryDirectory(prefix=".capture-replay-", dir=folder) as temp:
         staging = Path(temp)
+        input_url = str(source)
+        protocols = "file"
+        if evidence.parts:
+            # 仅由已验证的本地分卷路径生成拼接清单，不允许网络或任意清单内容。
+            paths = evidence.paths(folder)
+            if any("\n" in str(p) or "\r" in str(p) for p in paths):
+                raise ValueError("原始直播分卷路径不符")
+            listing = staging / "input.parts"
+            listing.write_text("".join(f"file:{path}\n" for path in paths))
+            input_url = f"concatf:{listing}"
+            protocols = "file,concatf"
         process = subprocess.Popen(
             [
                 "ffmpeg",
@@ -65,11 +76,11 @@ def recover_input(
                 "-fflags",
                 "+discardcorrupt",
                 "-protocol_whitelist",
-                "file",
+                protocols,
                 "-f",
-                "flv",
+                evidence.media_format,
                 "-i",
-                str(source),
+                input_url,
                 "-map_metadata",
                 "-1",
                 "-fflags",

@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from sqlalchemy import select
@@ -36,6 +37,7 @@ from .bili import BiliBinding, BiliPoll
 from .bili_sources import DouyinReflowReader, PlayReader, bili_routes
 from .douyin import douyin_flvs, douyin_reflow_as_enter
 from .flv_continuity import FlvContinuity, FlvContinuityError
+from .hls_input import HlsInput, fetch_resource
 from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .reconcile import recover_real_prefix
@@ -149,6 +151,8 @@ def stop_reason(exc: Exception) -> tuple[str, bool]:
             return "NETWORK", True
         if str(exc) == "OFFLINE":
             return "OFFLINE", False
+        if str(exc) == "SWITCH_HLS":
+            return "STREAM_ENDED", True
         return "TARGET_CHANGED", False
     if isinstance(exc, TimeoutError):
         return "TIMEOUT", True
@@ -193,6 +197,9 @@ class BiliTrial:
         retry_precheck_run: UUID | None = None,
         auto_identity: str | None = None,
         resume: AutoRetry | None = None,
+        prefer_hls: bool = False,
+        hls_previous: dict[str, object] | None = None,
+        defer_archive: bool = False,
     ):
         if direct and (continue_from or rejected_preflight):
             raise ValueError("持续首录不能复用旧运行")
@@ -213,6 +220,9 @@ class BiliTrial:
         self.continuous = direct or continue_from is not None
         self.auto_identity = auto_identity
         self.resume = resume
+        self.prefer_hls = prefer_hls
+        self.hls_previous = hls_previous
+        self.defer_archive = defer_archive
         self.disconnected_at: datetime | None = (
             resume.since
             if resume
@@ -303,6 +313,10 @@ class BiliTrial:
         connect_round = -1
         media_connections = 0
         stream_reconnects = 0
+        source_hls: HlsInput | None = None
+        input_format = "flv"
+        source_locked = False
+        hls_terminal: Limited | None = None
 
         async def guard() -> None:
             record = await _require_current(self.sessions, previous)
@@ -413,6 +427,7 @@ class BiliTrial:
                             room,
                             attempt=self.restarts + connect_round,
                             automatic=self.auto_identity is not None,
+                            include_hls=self.auto_identity is not None,
                         )
                     except PreflightBlocked as exc:
                         category = str(exc)
@@ -457,6 +472,7 @@ class BiliTrial:
                         room,
                         attempt=self.restarts + connect_round,
                         automatic=self.auto_identity is not None,
+                        include_hls=self.auto_identity is not None,
                     )
                 except PreflightBlocked as exc:
                     # 解析器仅抛出固定分类。身份、权限和格式错误均不进入临时故障白名单。
@@ -516,7 +532,14 @@ class BiliTrial:
 
         async def open_source(*, prefer_cache: bool) -> None:
             """打开一条已核验媒体线路；同进程重连先复用本次已发布的候选。"""
-            nonlocal reader, writer, route_cache, connect_round, media_connections
+            nonlocal \
+                reader, \
+                writer, \
+                route_cache, \
+                connect_round, \
+                media_connections, \
+                source_hls, \
+                input_format
             connect_round += 1
             # 自动录制只把当前已读取的官方响应候选保存在内存。首连成功即开始
             # 录制，不为了预热未来线路而额外调用备用接口；同进程断线先复用本次
@@ -535,9 +558,15 @@ class BiliTrial:
             async def fresh_items() -> AsyncIterator[tuple[str, str]]:
                 nonlocal route_cache
                 route_cache = []
+                fallback = []
                 async for item in routes():
                     assert route_cache is not None
                     route_cache.append(item)
+                    if self.prefer_hls and not urlsplit(item[1]).path.endswith(".m3u8"):
+                        fallback.append(item)
+                        continue
+                    yield item
+                for item in fallback:
                     yield item
 
             for pass_no in range(passes):
@@ -565,6 +594,39 @@ class BiliTrial:
                         },
                     )
                     await guard()
+                    if urlsplit(url).path.endswith(".m3u8"):
+                        if source_locked:
+                            # FLV 与 HLS 的输入封装不能拼进同一个 FFmpeg 管道。
+                            # 交给同场新运行重新核验官方响应及 HLS 清单。
+                            await store.update(ticket, {"next_input_protocol": "HLS"})
+                            raise PreflightBlocked("SWITCH_HLS")
+
+                        async def fetch_hls_resource(address: str) -> tuple[str, bytes]:
+                            if source_locked:
+                                await ongoing()
+                            else:
+                                await guard()
+                            return await fetch_resource(
+                                self.socket, self.scope, room, address, self.platform
+                            )
+
+                        candidate = HlsInput(
+                            url, self.platform, fetch_hls_resource, self.hls_previous
+                        )
+                        try:
+                            fmt = await candidate.probe()
+                        except PreflightBlocked as exc:
+                            if str(exc) == "ACCESS_UNAVAILABLE":
+                                raise MediaPermissionDenied("PERMISSION_DENIED") from None
+                            failure = "HLS_REFERENCE_REJECTED"
+                            continue
+                        except (ConnectionError, TimeoutError, ValueError):
+                            failure = "NETWORK"
+                            continue
+                        await guard()
+                        source_hls, input_format = candidate, fmt
+                        await store.update(ticket, {"input_protocol": "HLS"})
+                        return
                     try:
                         reader, writer = await asyncio.open_unix_connection(self.socket)
                         writer.write(f"{self.scope} {room} {url}\n".encode())
@@ -621,7 +683,7 @@ class BiliTrial:
             raise PreflightBlocked(failure)
 
         async def prepare(active: Ticket) -> FeedGuard:
-            nonlocal ticket, attempted_ticket
+            nonlocal ticket, attempted_ticket, source_locked
             ticket = active
             attempted_ticket = active
             await store.update(ticket, {"reconnect_attempt": self.restarts})
@@ -631,6 +693,7 @@ class BiliTrial:
             for retry in range(3):
                 try:
                     await open_source(prefer_cache=False)
+                    source_locked = True
                     if retry:
                         await store.update(
                             ticket,
@@ -666,7 +729,30 @@ class BiliTrial:
             return isinstance(exc, PreflightBlocked) and str(exc) in TRANSIENT_CAPTURE_CODES
 
         async def chunks() -> AsyncIterator[bytes]:
-            nonlocal disconnected, stream_reconnects, writer
+            nonlocal disconnected, stream_reconnects, writer, hls_terminal
+            if source_hls is not None:
+                reason = "STREAM_ENDED"
+                try:
+                    async for piece in source_hls.chunks(ongoing):
+                        yield piece
+                except ManualStop:
+                    return
+                except Limited as exc:
+                    hls_terminal, reason = exc, "LIMITED"
+                except (ConnectionError, TimeoutError, SessionBlocked, PreflightBlocked) as exc:
+                    reason, _ = stop_reason(exc)
+                except ValueError:
+                    # 清单跳变或坏片必须独立封存已取得媒体，再从新鲜官方候选续录。
+                    reason = "STREAM_ENDED"
+                hls_boundary = source_hls.boundary()
+                await store.update(
+                    ticket,
+                    {
+                        "stop_reason": reason,
+                        **({"hls_boundary": hls_boundary} if hls_boundary else {}),
+                    },
+                )
+                return
             # 单场试录与手工指定续录保持原有一次连接语义；常态自动录制才启用
             # 同一 FFmpeg 进程内的自动上游续接。
             if not continuous or self.auto_identity is None:
@@ -825,6 +911,7 @@ class BiliTrial:
             retry_precheck_run=self.retry_precheck_run,
             auto_identity=self.auto_identity,
             resume=self.resume,
+            defer_archive=self.defer_archive,
         )
         log = logging.getLogger(__name__)
         try:
@@ -882,11 +969,13 @@ class BiliTrial:
                 result = await RecorderSupervisor(self.root, store, rolling=policy).capture(
                     session,
                     a.creator_id,
-                    TrialStream(chunks(), continuous=continuous),
+                    TrialStream(chunks(), continuous=continuous, input_format=lambda: input_format),
                     start_ms=start,
                     before_start=prepare,
                 )
             log.warning("录制已封存 segments=%d", len(result.videos))
+            if hls_terminal is not None:
+                raise hls_terminal
             if continuous and disconnected:
                 self.restarts += 1
                 self.reviewed_run = None

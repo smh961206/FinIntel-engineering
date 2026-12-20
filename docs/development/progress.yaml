@@ -4458,6 +4458,13 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    continuous_enhancements_129_recheck:
+      status: in_progress
+      scope: ADR-129，跨运行独立封存、FFmpeg在线派生重启、双平台官方HLS明文TS/fMP4备用、256MiB原始物理分卷。
+      evidence: [docs/adr/ADR-129.md, docs/development/M1-02/continuous-enhancements-129-recheck.md]
+      checks: 全量非集成877项、受控Unix套接字1项，临时PG17完整管线153项，HLS双平台定向六项和离线HLS13项均通过；已有公开录像摘要不变，独立旧运行封存和新录像并行、在线FFmpeg重启、跨卷前缀恢复均有本地证据。
+      deployment: hls129-hxz5ve6q，两次实际门禁均为空且待封存预约为零；仅更新auth-egress 51c510be793c、API 18aed8c27104、Collector a32b55bb5d5a，七服务健康，无迁移。10:39:46 B站轮询5秒且错误0，抖音按原单平台选择待切换。
+      next: 已请用户自然开播，真实双平台起中尾与WebUI完整复测；官方真实HLS、五路72小时及容量压力验收。
     continuous_capture_128_recheck:
       status: in_progress
       scope: ADR-128，双平台独立有界轮询、真实EOF复验、离线排空与同场恢复、原始输入持久检查点和启动失败保留媒体、真实媒体卷容量保护。

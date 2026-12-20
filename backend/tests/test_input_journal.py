@@ -54,7 +54,10 @@ def test_journal_capacity_stops_without_overwriting_input(tmp_path: Path) -> Non
     asyncio.run(exercise())
 
 
-def test_checkpoint_recovers_only_committed_prefix_and_retains_original(tmp_path: Path) -> None:
+@pytest.mark.parametrize("part_bytes", [8, 100])
+def test_checkpoint_recovers_only_committed_prefix_and_retains_original(
+    tmp_path: Path, part_bytes: int
+) -> None:
     prefix, tail = b"complete media bytes", b"uncommitted bytes"
     checkpoints: list[dict[str, object]] = []
 
@@ -65,7 +68,9 @@ def test_checkpoint_recovers_only_committed_prefix_and_retains_original(tmp_path
             raise OSError("input interrupted")
 
         with (
-            InputJournal(tmp_path, max_bytes=100, reserve_bytes=0) as journal,
+            InputJournal(
+                tmp_path, max_bytes=100, reserve_bytes=0, part_bytes=part_bytes
+            ) as journal,
             pytest.raises(OSError, match="input interrupted"),
         ):
             await journal.capture(
@@ -83,7 +88,13 @@ def test_checkpoint_recovers_only_committed_prefix_and_retains_original(tmp_path
     )
     recovered = verify_input(tmp_path, run="run", session="session", fence=1, evidence=proof)
     assert recovered.read_bytes() == prefix
-    assert (tmp_path / INPUT_NAME).read_bytes() == prefix + tail
+    assert (
+        b"".join(
+            p.read_bytes()
+            for p in (tmp_path / INPUT_NAME, *sorted(tmp_path.glob("capture-input-*.part")))
+        )
+        == prefix + tail
+    )
     assert (
         materialize_checkpoint(
             tmp_path,

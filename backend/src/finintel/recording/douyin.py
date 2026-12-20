@@ -76,7 +76,7 @@ def _hevc(codec: object) -> bool:
     return isinstance(codec, str) and codec.lower() in {"h265", "h.265", "hevc", "hev1", "hvc1"}
 
 
-def _sdk_urls(stream: dict[str, object]) -> Iterator[tuple[object, bool]]:
+def _sdk_urls(stream: dict[str, object], *, hls: bool = False) -> Iterator[tuple[object, bool]]:
     # 同一房间的官网播放器描述。只选主轨，保留原签名，不跟随其他 URL 字段。
     pulls = stream.get("pull_datas")
     core = stream.get("live_core_sdk_data")
@@ -100,15 +100,15 @@ def _sdk_urls(stream: dict[str, object]) -> Iterator[tuple[object, bool]]:
                 main = track.get("main")
                 if isinstance(main, dict) and not _blocked(main):
                     params = _object(main.get("sdk_params"))
-                    yield main.get("flv"), _hevc(params.get("VCodec"))
+                    yield main.get("hls" if hls else "flv"), _hevc(params.get("VCodec"))
 
 
-def _urls(stream: dict[str, object]) -> Iterator[tuple[object, bool]]:
-    urls = stream.get("flv_pull_url")
+def _urls(stream: dict[str, object], *, hls: bool = False) -> Iterator[tuple[object, bool]]:
+    urls = stream.get("hls_pull_url_map" if hls else "flv_pull_url")
     if isinstance(urls, dict):
         for quality in ("SD1", "SD2", "HD1", "FULL_HD1", "ORIGIN"):
             yield urls.get(quality), False
-    yield from _sdk_urls(stream)
+    yield from _sdk_urls(stream, hls=hls)
 
 
 def douyin_reflow_as_enter(
@@ -157,6 +157,7 @@ def douyin_flvs(
     *,
     attempt: int = 0,
     automatic: bool = False,
+    include_hls: bool = False,
 ) -> list[str]:
     """返回当前授权响应内全部通过安全核验的 AVC 候选，并按重连次数轮换起点。"""
     data = payload.get("data")
@@ -178,14 +179,22 @@ def douyin_flvs(
     rejected_hosts: set[str] = set()
     verified: dict[str, bool] = {}
     now = datetime.now(UTC)
-    for url, hevc in _urls(stream):
+    from finintel.auth.hls_media import hls_host
+
+    ordered = list(_urls(stream))
+    if include_hls and automatic:
+        ordered.extend(_urls(stream, hls=True))
+    for url, hevc in ordered:
         if not isinstance(url, str):
             continue
         # 仅升级首部协议。路径、编码、查询串及其中可能出现的 http:// 均原样保留。
         if url.startswith("http://"):
             url = "https://" + url[7:]
         try:
-            media_host(url, "douyin", trusted_cdn=automatic)
+            if urlsplit(url).path.endswith(".m3u8") and include_hls and automatic:
+                hls_host(url, "douyin")
+            else:
+                media_host(url, "douyin", trusted_cdn=automatic)
             params = parse_qsl(urlsplit(url).query, max_num_fields=128)
         except DouyinHostRejected as exc:
             rejected_hosts.add(str(exc))
@@ -208,8 +217,15 @@ def douyin_flvs(
                 "抖音 FLV 主机拒绝 reason=%s", ",".join(sorted(rejected_hosts))
             )
         raise PreflightBlocked("FLV_UNAVAILABLE")
-    offset = attempt % len(candidates)
-    return [*candidates[offset:], *candidates[:offset]]
+    # FLV 始终优先，分别在同协议的候选中轮换，明确回退由录制监管决定。
+    flvs = [url for url in candidates if not urlsplit(url).path.endswith(".m3u8")]
+    hls_urls = [url for url in candidates if urlsplit(url).path.endswith(".m3u8")]
+    result = []
+    for group in (flvs, hls_urls):
+        if group:
+            offset = attempt % len(group)
+            result.extend(group[offset:] + group[:offset])
+    return result
 
 
 def douyin_enter_live(
@@ -235,6 +251,7 @@ def douyin_enter_live(
         provider_room_id or "",
         web_rid,
         automatic=automatic,
+        include_hls=automatic,
     )
     assert provider_room_id is not None
     assert isinstance(room, dict)

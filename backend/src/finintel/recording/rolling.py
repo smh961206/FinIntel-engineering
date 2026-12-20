@@ -55,9 +55,22 @@ class RollingPolicy:
         # 生产双输出，MKV 与 TS 同时占用空间。只计本运行的普通文件。
         total = used
         if self.max_output_bytes is not None:
-            total = sum(
-                p.stat().st_size for p in folder.iterdir() if p.is_file() and not p.is_symlink()
-            )
+            # 在线重放的旧媒体和候选文件仍占盘。正式文件由硬链接发布，按物理
+            # inode 去重，避免同一已关闭媒体被重复计算。
+            files = list(folder.iterdir())
+            for directory in tuple(files):
+                if (
+                    directory.name.startswith((".processor-replay-", ".processor-failed-"))
+                    and directory.is_dir()
+                    and not directory.is_symlink()
+                ):
+                    files.extend(directory.iterdir())
+            sizes = {}
+            for path in files:
+                if path.is_file() and not path.is_symlink():
+                    stat = path.stat()
+                    sizes[(stat.st_dev, stat.st_ino)] = stat.st_size
+            total = sum(sizes.values())
         if (
             used > self.max_spool_bytes
             or (self.max_output_bytes is not None and total > self.max_output_bytes)
@@ -222,7 +235,7 @@ class RollingIndex:
         first_new = count + len(self.pending)
         required = first_new + 1 if publish_live else count + 5
         if not (self.folder / f"spool-{required:06d}.ts").exists():
-            return None
+            return self._refresh_closed_videos()
         with (self.folder / "spool.csv").open(encoding="utf-8", newline="") as stream:
             rows = list(csv.reader(line for line in stream if line.endswith("\n")))
         closed = len(rows)
@@ -232,7 +245,7 @@ class RollingIndex:
         limit = min(closed, first_new + 5) if publish_live else closed // 5 * 5
         target = limit // 5 * 5
         if limit <= first_new:
-            return None
+            return self._refresh_closed_videos()
         pending = list(self.pending)
         for i in range(first_new, limit):
             name, start, end = rows[i]
@@ -262,7 +275,7 @@ class RollingIndex:
         preview = {"hls_tail": pending, "media_started": True} if publish_live else {}
         if target == count:
             self.pending = pending
-            return preview
+            return {**preview, **(self._refresh_closed_videos() or {})} or None
         filename = f"rolling-{target // 5:06d}.json"
         gaps = spool_gaps(pieces, self.start_ms)
         videos = self._closed_videos(pieces[-1][2])
@@ -299,6 +312,17 @@ class RollingIndex:
                 else 0
             ),
         }
+
+    def _refresh_closed_videos(self) -> dict[str, Any] | None:
+        # MKV 切片的关闭和后继文件可能晚于对应 TS 批次。即使没有新 TS，
+        # 已落入可信 TS 区间的闭合录像也应在当前 fence 下补充发布。
+        if not self.pieces:
+            return None
+        videos = self._closed_videos(self.pieces[-1][2])
+        if len(videos) <= len(self.closed_videos):
+            return None
+        self.closed_videos = [Video(**video) for video in videos]
+        return {"sealed_videos": videos}
 
     def verify(self, segments: list[tuple[str, int, int, int]], digests: list[str]) -> None:
         for i, (left, right, size, digest) in enumerate(self.pending, len(self.pieces)):

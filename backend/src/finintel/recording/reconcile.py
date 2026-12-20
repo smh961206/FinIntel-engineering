@@ -62,7 +62,10 @@ def verify_prefix(root: Path, run: RecordingRun) -> str:
     if (
         type(batches) is not int
         or batches <= 0
-        or run.state not in ("RECORDING", "INTERRUPTED", "STOPPING")
+        or (
+            run.state not in ("RECORDING", "INTERRUPTED", "STOPPING")
+            and not (run.state == "STOPPED" and info.get("deferred_archive"))
+        )
     ):
         raise ValueError("封存批次不符")
     folder = root / run.id.hex

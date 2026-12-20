@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import DateTime, Select, Text, cast, func, literal, select, union_all
+from sqlalchemy import DateTime, Select, Text, cast, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql.elements import ColumnElement
@@ -121,7 +121,10 @@ async def live_delete_blocker(
         select(RecordingRun.id)
         .where(
             RecordingRun.session_id == session_id,
-            RecordingRun.state.in_(("STARTING", "RECORDING", "RECONNECT_WAIT", "STOPPING")),
+            or_(
+                RecordingRun.state.in_(("STARTING", "RECORDING", "RECONNECT_WAIT", "STOPPING")),
+                RecordingRun.process_info["deferred_archive"].astext.is_not(None),
+            ),
         )
         .limit(1)
     ):

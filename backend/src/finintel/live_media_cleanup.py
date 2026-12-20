@@ -101,6 +101,15 @@ async def prepare_live_media_cleanup(
     db: AsyncSession, live: LiveSession
 ) -> LiveMediaCleanupPlan | None:
     """在当前事务中释放录像引用，并为无其他引用的 Blob 标记 deleting。"""
+    if await db.scalar(
+        select(RecordingRun.id)
+        .where(
+            RecordingRun.session_id == live.id,
+            RecordingRun.process_info["deferred_archive"].astext.is_not(None),
+        )
+        .limit(1)
+    ):
+        raise LiveMediaCleanupBlocked("本场录像仍在独立封存，请等待完成后再删除。")
     run_ids = list(
         await db.scalars(
             select(RecordingRun.id)

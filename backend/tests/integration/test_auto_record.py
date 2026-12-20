@@ -2,10 +2,12 @@
 
 import asyncio
 import os
+import subprocess
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import pytest
@@ -163,6 +165,21 @@ def test_transient_offline_drains_still_arriving_media(tmp_path: Path, platform:
     asyncio.run(verify(tmp_path.resolve(), platform, False, False, "offline_drain"))
 
 
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+@pytest.mark.parametrize("format_name", ["mpegts", "fmp4"])
+def test_official_hls_fallback_persists_and_archives_complete_video(
+    tmp_path: Path, platform: Platform, format_name: str
+) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, f"hls_{format_name}"))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_active_flv_can_switch_to_hls_in_same_live_session(
+    tmp_path: Path, platform: Platform
+) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "hls_switch"))
+
+
 async def verify(
     root: Path, platform: Platform, restart: bool, process_failure: bool, fault: str = ""
 ) -> None:
@@ -205,6 +222,7 @@ async def verify(
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("finintel.auth.bili_media.relay", new_callable=AsyncMock) as relay,
+            patch("finintel.auth.hls_media.fetch_hls", new_callable=AsyncMock) as hls_fetch,
             # 既有合成流没有持续监控；专项场景会在 EOF 后更新真实临时库游标。
             patch(
                 "finintel.recording.bili_trial.EOF_RECHECK_SECONDS",
@@ -212,6 +230,43 @@ async def verify(
             ),
         ):
             path = Path(directory) / "media.sock"
+            if fault.startswith("hls_"):
+                media = Path(directory) / "fixture-hls"
+                media.mkdir()
+                await asyncio.to_thread(
+                    subprocess.run,
+                    [
+                        "ffmpeg",
+                        "-v",
+                        "error",
+                        "-f",
+                        "flv",
+                        "-i",
+                        "pipe:0",
+                        "-c",
+                        "copy",
+                        "-f",
+                        "hls",
+                        "-hls_time",
+                        "3",
+                        "-hls_list_size",
+                        "0",
+                        "-hls_segment_type",
+                        "mpegts" if fault == "hls_switch" else fault.removeprefix("hls_"),
+                        str(media / "index.m3u8"),
+                    ],
+                    input=source,
+                    check=True,
+                    timeout=15,
+                )
+
+                async def serve_hls(url, resolve, room, source_platform):
+                    assert source_platform == platform
+                    assert room == "123"
+                    resource = media / Path(urlsplit(url).path).name
+                    return 200, url, resource.read_bytes()
+
+                hls_fetch.side_effect = serve_hls
 
             async def send(
                 url: str, resolve: object, writer: asyncio.StreamWriter, **kwargs: object
@@ -223,7 +278,11 @@ async def verify(
                     assert url == "https://pull-cold-f5.douyincdn.com/live/test.flv?fixture=1"
                 if fault in ("partial_header", "partial_status"):
                     assert url.endswith(f"fixture={relay.await_count}")
-                if fault == "offline_drain":
+                if fault == "hls_switch" and relay.await_count == 1:
+                    writer.write(b"200\n" + source[: len(source) * 2 // 3])
+                elif fault.startswith("hls_"):
+                    writer.write(b"503\n")
+                elif fault == "offline_drain":
                     writer.write(b"200\n" + source[: len(source) // 2])
                     await writer.drain()
                     # 等已接收媒体的检查点提交，确保预检及正式录制已经开始。
@@ -326,6 +385,7 @@ async def verify(
                 path,
                 platform,
                 failed_id,
+                defer_archive=fault == "hls_switch",
                 backup=backup if fault in ("cdn", "backup", "denied", "redirect") else None,
                 reflow=reflow
                 if fault
@@ -467,6 +527,23 @@ async def verify(
                                 "playurl_info": {"playurl": {"stream": [stream]}},
                             },
                         }
+                    if fault.startswith("hls_"):
+                        if douyin:
+                            room["stream_url"]["hls_pull_url_map"] = {
+                                "SD1": "https://pull-flv-f26.douyinliving.com/index.m3u8?fixture=1"
+                            }
+                        else:
+                            read.return_value["data"]["playurl_info"]["playurl"]["stream"].append(
+                                {
+                                    "protocol_name": "http_hls",
+                                    "format": [
+                                        {
+                                            "format_name": "fmp4" if fault == "hls_fmp4" else "ts",
+                                            "codec": [{**codec, "base_url": "/index.m3u8?"}],
+                                        }
+                                    ],
+                                }
+                            )
                     if fault == "monitor_bili_hint":
                         recorder.prime_reflow(session_id, read.return_value, "bili_play_info")
                     if fault in (
@@ -594,6 +671,74 @@ async def verify(
                         # 状态响应，但仍保持同一个录制运行，不落成失败运行。
                         assert read.await_count == (0 if platform == "douyin" else 1)
                         assert relay.await_count == 2
+                        return
+                    if fault == "hls_switch":
+                        from finintel.recording.deferred_archive import finalize_deferred
+
+                        await recorder(account, lease, session_id)
+                        async with database.session_factory.begin() as db:
+                            previous = await db.scalar(
+                                select(RecordingRun).where(RecordingRun.session_id == session_id)
+                            )
+                            assert previous
+                            assert previous.process_info["next_input_protocol"] == "HLS"
+                            prior_id = previous.id
+                            current = await db.get(MonitorCursor, cursor.id)
+                            assert current
+                            current.last_success_at = datetime.now(UTC)
+                            current.cursor_data = {
+                                **current.cursor_data,
+                                "checked": current.last_success_at.isoformat(),
+                            }
+                        await recorder(account, lease, session_id)
+                        async with database.session() as db:
+                            history = list(
+                                (
+                                    await db.scalars(
+                                        select(RecordingRun)
+                                        .where(RecordingRun.session_id == session_id)
+                                        .order_by(RecordingRun.run_no)
+                                    )
+                                ).all()
+                            )
+                            assert len(history) == 2
+                            assert history[1].process_info["input_protocol"] == "HLS"
+                            second_id = history[1].id
+                        await finalize_deferred(database, root, prior_id)
+                        await finalize_deferred(database, root, second_id)
+                        async with database.session() as db:
+                            first_run = await db.get(RecordingRun, prior_id)
+                            second_run = await db.get(RecordingRun, second_id)
+                            assert first_run
+                            assert second_run
+                            assert first_run.process_info["manifest"] == "manifest.json"
+                            assert second_run.process_info["manifest"] == "manifest.json"
+                            assert (
+                                first_run.process_info["last_end_ms"]
+                                <= second_run.process_info["start_ms"]
+                            )
+                        index = await playback_index(database, session_id)
+                        assert sum(item.kind == "VIDEO" for item in index.items) >= 2
+                        return
+                    if fault.startswith("hls_"):
+                        await recorder(account, lease, session_id)
+                        async with database.session() as db:
+                            run = await db.scalar(
+                                select(RecordingRun).where(RecordingRun.session_id == session_id)
+                            )
+                            assert run
+                            assert run.state == "STOPPED"
+                            assert run.process_info["input_protocol"] == "HLS"
+                            proof = run.process_info["input_capture"]
+                            assert proof["format"] == ("mp4" if fault == "hls_fmp4" else "mpegts")
+                            assert (root / run.id.hex / proof["name"]).stat().st_size == proof[
+                                "size"
+                            ]
+                            assert run.process_info["last_end_ms"] >= 11000
+                        index = await playback_index(database, session_id)
+                        assert any(item.kind == "VIDEO" for item in index.items)
+                        assert relay.await_count >= 1
+                        assert hls_fetch.await_count >= 2
                         return
                     if fault == "offline_drain":
                         await recorder(account, lease, session_id)

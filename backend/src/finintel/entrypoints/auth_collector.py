@@ -26,6 +26,7 @@ from finintel.collection.live_poll import LivePoll
 from finintel.config.models import Role
 from finintel.recording.automatic import AutoRecorder
 from finintel.recording.bili_trial import BiliTrial
+from finintel.recording.deferred_archive import watch_deferred
 from finintel.recording.reconcile import watch_expired
 from finintel.runtime.bootstrap import require_recovery_marker
 
@@ -87,6 +88,14 @@ async def authorization_service(
                             workers = []
                             if monitor and isinstance(intercept, Path):
                                 if runtime.settings.runtime.mode == "auto_record":
+                                    workers.append(
+                                        group.create_task(
+                                            watch_deferred(
+                                                runtime.database,
+                                                runtime.settings.deployment.media_dir,
+                                            )
+                                        )
+                                    )
                                     workers.append(
                                         group.create_task(
                                             watch_expired(
@@ -152,6 +161,7 @@ async def authorization_service(
                                             runtime.settings.deployment.media_dir,
                                             intercept.with_name(platform + ".sock"),
                                             platform,
+                                            defer_archive=True,
                                             backup=adapter.play_backup
                                             if platform == "bilibili"
                                             else None,

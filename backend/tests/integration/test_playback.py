@@ -31,6 +31,132 @@ def test_live_playback(tmp_path: Path) -> None:
     asyncio.run(_play(tmp_path.resolve(), synthetic(66), synthetic(3)))
 
 
+def test_deferred_archive_commits_old_run_while_next_run_is_recording(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from finintel.db.models import MediaSegment, RecordingLease
+    from finintel.recording.deferred_archive import finalize_deferred
+    from finintel.recording.supervisor import TrialStream
+
+    def make_flv(seconds: int, frequency: int) -> bytes:
+        return subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-f",
+                "mpegts",
+                "-i",
+                "pipe:0",
+                "-c",
+                "copy",
+                "-bsf:a",
+                "aac_adtstoasc",
+                "-f",
+                "flv",
+                "pipe:1",
+            ],
+            input=synthetic(seconds, frequency=frequency),
+            stdout=subprocess.PIPE,
+            check=True,
+            timeout=15,
+        ).stdout
+
+    first, second = make_flv(13, 567), make_flv(19, 678)
+    root = tmp_path.resolve()
+
+    async def exercise() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        active, release = asyncio.Event(), asyncio.Event()
+        worker = None
+        try:
+            creator, _, sid = await create_live(database)
+            prior_store = PgLeaseStore(database, auto_identity="a" * 64, defer_archive=True)
+
+            async def first_chunks():
+                yield first
+
+            async def prior_prepare(ticket):
+                await prior_store.update(
+                    ticket, {"stop_reason": "STREAM_ENDED", "media_requested": True}
+                )
+                return None
+
+            first_result = await RecorderSupervisor(root, prior_store).capture(
+                Session(sid, datetime.now(UTC)),
+                creator,
+                TrialStream(first_chunks(), continuous=True),
+                start_ms=0,
+                before_start=prior_prepare,
+            )
+            assert not first_result.videos
+            async with database.session() as db:
+                prior = await db.get(RecordingRun, first_result.run_id)
+                assert prior
+                assert prior.state == "STOPPED"
+                assert prior.process_info["deferred_archive"]
+                assert not await db.scalar(
+                    select(MediaSegment.id).where(MediaSegment.run_id == prior.id)
+                )
+            next_store = PgLeaseStore(
+                database, continue_from=first_result.run_id, auto_identity="a" * 64
+            )
+            previous, start = await next_store.continuation(sid)
+
+            async def next_chunks():
+                yield second
+                active.set()
+                await release.wait()
+
+            async def next_prepare(ticket):
+                return None
+
+            worker = asyncio.create_task(
+                RecorderSupervisor(root, next_store).capture(
+                    replace(
+                        Session(sid, datetime.now(UTC)),
+                        last_end_ms=previous,
+                        gap_reason="DISCONNECT",
+                        gap_precision="WALL_CLOCK_ESTIMATE",
+                    ),
+                    creator,
+                    TrialStream(next_chunks(), continuous=True),
+                    start_ms=start,
+                    before_start=next_prepare,
+                )
+            )
+            await asyncio.wait_for(active.wait(), timeout=10)
+            await finalize_deferred(database, root, first_result.run_id)
+            async with database.session() as db:
+                prior = await db.get(RecordingRun, first_result.run_id)
+                assert prior
+                assert prior.process_info["manifest"] == "manifest.json"
+                assert "deferred_archive" not in prior.process_info
+                assert prior.process_info["last_end_ms"] == previous
+                assert await db.scalar(
+                    select(MediaSegment.id).where(MediaSegment.run_id == prior.id)
+                )
+                lease = await db.scalar(
+                    select(RecordingLease).where(RecordingLease.creator_id == creator)
+                )
+                assert lease
+                assert lease.owner_id != str(first_result.run_id)
+            assert not worker.done()
+            release.set()
+            result = await worker
+            assert result.videos[0].start_ms == start
+            # 重复对账不产生新媒体或覆盖原件。
+            await finalize_deferred(database, root, first_result.run_id)
+            assert (root / first_result.run_id.hex / "capture-input.flv").read_bytes() == first
+        finally:
+            release.set()
+            if worker is not None:
+                await asyncio.gather(worker, return_exceptions=True)
+            await database.dispose()
+
+    asyncio.run(exercise())
+
+
 def test_unclosed_input_checkpoint_recovers_without_overwriting_raw_media(tmp_path: Path) -> None:
     from finintel.recording.playback import playback_index
     from finintel.recording.reconcile import recover_real_prefix

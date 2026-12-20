@@ -234,7 +234,8 @@ def test_processor_start_failure_keeps_full_upstream_capture(
     asyncio.run(exercise())
 
 
-def test_raw_recovery_preserves_published_video_prefix(tmp_path: Path) -> None:
+@pytest.mark.parametrize("part_bytes", [64 * 1024, 256 * 1024**2])
+def test_raw_recovery_preserves_published_video_prefix(tmp_path: Path, part_bytes: int) -> None:
     from finintel.recording.input_journal import InputJournal
     from finintel.recording.input_recovery import recover_input
     from finintel.recording.rolling import RollingIndex, RollingPolicy
@@ -282,8 +283,12 @@ def test_raw_recovery_preserves_published_video_prefix(tmp_path: Path) -> None:
         async def chunks() -> AsyncIterator[bytes]:
             yield raw
 
-        with InputJournal(folder, max_bytes=len(raw), reserve_bytes=0) as journal:
-            await journal.capture(chunks())
+        with InputJournal(
+            folder, max_bytes=len(raw), reserve_bytes=0, part_bytes=part_bytes
+        ) as journal:
+            capture = asyncio.create_task(journal.capture(chunks()))
+            assert b"".join([part async for part in journal.chunks()]) == raw
+            await capture
             return await journal.evidence(str(ticket.run_id), str(ticket.session_id), ticket.fence)
 
     evidence = asyncio.run(write())
@@ -297,10 +302,11 @@ def test_raw_recovery_preserves_published_video_prefix(tmp_path: Path) -> None:
             "-f",
             "flv",
             "-i",
-            str(folder / "capture-input.flv"),
+            "pipe:0",
             *_output("video", "mkv", 60, resilient=True),
         ],
         cwd=folder,
+        input=raw,
         check=True,
         timeout=15,
     )

@@ -287,7 +287,8 @@ tasks:
   status: passed
 - id: M1-02
   priority: P0
-  continuous_capture_recheck: ADR-128，疑似下播持续已核验输入、同场新鲜LIVE恢复、EOF新观测后同运行换线、独立有界轮询、原始输入持久前缀和实际盘容量；保留真实平台、跨配置/跨文件轮转、实时派生重启、HLS备用专项验收。
+  continuity_fallback_archive: ADR-129，双平台AVC FLV失效后授权HLS TS/fMP4输入、256MiB原始物理分卷、在线派生重启、可信终点预约与旧运行独立封存；已公布证据、真实缺口和共享容量保护。
+  continuous_capture_recheck: ADR-128/129，疑似下播持续已核验输入、同场新鲜LIVE恢复、EOF新观测后同运行换线、独立有界轮询、原始输入持久前缀和实际盘容量；跨运行独立封存、实时派生重启、HLS备用及物理分卷进入验收，保留真实平台及五路72小时专项验收。
   capture_validation_isolation: ADR-127，单上游有界原始FLV持久输入、持续供流、滚动核验和租约/容量检查解耦；FFmpeg异常退出后继续接收，完整关闭证据支持独立恢复；未核验数据延迟发布，完整MKV可独立核验封存，真实异常及安全门禁仍停止；双平台共用，UI展示媒体待核验，原件和真实缺口保留。
   auto_record: ADR-074，B 站和抖音开启直播监控后每场自动录制，无需逐场授权。
   reflow_media_first: ADR-113，监控与官方 reflow 已确认同一 LIVE 场次并取得可用 AVC 媒体时立即进入录制，不等待 web/enter 的状态传播；enter 仅在未就绪或无可用候选时回退，目标、身份、权限和访问限制冲突立即停止。

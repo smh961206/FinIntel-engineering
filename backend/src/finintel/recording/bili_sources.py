@@ -91,7 +91,21 @@ async def bili_routes(
             yield "PLAY_INFO", url
             if not automatic:
                 return
-    # 即使首选线路表为空，也须由主接口确认有未加密的 AVC FLV 轨道。
+    if automatic:
+        from finintel.auth.hls_media import hls_host
+
+        for protocol, _, url in _entries(play):
+            if protocol not in ("HLS_TS", "HLS_FMP4") or url in seen:
+                continue
+            try:
+                hls_host(url, "bilibili")
+            except ValueError:
+                continue
+            expires = _expiry(url)
+            if not expires or expires > datetime.now(UTC):
+                seen.add(url)
+                yield "PLAY_INFO", url
+    # 主响应的已核验候选首先遍历完，再按需调用额外接口，避免备用接口过慢阻塞 HLS。
     if automatic and backup and any(track[0] == "FLV" for track in _avc_tracks(play)):
         for url in _backup_urls(await backup(), mid, room):
             if usable(url):
