@@ -9,6 +9,7 @@ from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -66,7 +67,7 @@ class Role(StrEnum):
 
 
 class RuntimeConfig(StrictModel):
-    mode: Literal["fake", "bili_trial", "auto_record"] = "fake"
+    mode: Literal["fake", "bili_trial", "auto_record", "live_asr"] = "fake"
     capture_enabled: bool = False
     paid_calls_enabled: bool = False
     timezone: str = "Asia/Shanghai"
@@ -74,10 +75,10 @@ class RuntimeConfig(StrictModel):
 
     @model_validator(mode="after")
     def require_safe_mode(self) -> RuntimeConfig:
-        if self.paid_calls_enabled or self.capture_enabled != (
+        if self.paid_calls_enabled != (self.mode == "live_asr") or self.capture_enabled != (
             self.mode in ("bili_trial", "auto_record")
         ):
-            raise ValueError("仅限单场试录或常态模式启用录制，禁止付费调用")
+            raise ValueError("录制和经授权的 ASR 必须显式使用对应运行模式")
         return self
 
 
@@ -301,9 +302,24 @@ class DeploymentSettings(StrictModel):
     export_dir: Path
     backup_dir: Path
     heartbeat_file: Path
+    asr_api_key_file: Path | None = None
+    asr_sessions: tuple[UUID, ...] = ()
+    asr_rate_per_hour: Decimal | None = Field(default=None, gt=0, max_digits=24, decimal_places=8)
+    asr_price_version: str | None = None
 
     @model_validator(mode="after")
     def role_key_boundaries(self) -> DeploymentSettings:
+        if self.role is not Role.WORKER and (
+            self.asr_api_key_file
+            or self.asr_sessions
+            or self.asr_rate_per_hour
+            or self.asr_price_version
+        ):
+            raise ValueError("ASR 授权配置仅属于 Worker")
+        if self.asr_api_key_file and self.asr_api_key_file.name in {
+            value.name for value in (self.database_password_file, self.provider_key_file) if value
+        }:
+            raise ValueError("ASR 接口凭据必须使用独立 secret 文件")
         expected: dict[Role, set[str]] = {
             Role.API: {"session_key_file", "provider_key_file"},
             Role.COLLECTOR: {"platform_key_file", "collector_db_password_file"},

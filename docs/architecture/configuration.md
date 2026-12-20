@@ -28,6 +28,7 @@ Pydantic Settings 叠加版本化 YAML、DB 白名单配置和部署环境，最
   `config.media.asr_temp_hours`。其他 `config.*` 键自动阻塞。
 - M0-03 仅接受 `mode=fake`，`capture_enabled=false`、`paid_calls_enabled=false`、
   `remote_enabled=false`。API Key 是否存在不改变模式。
+- ADR-151 提出 M1-03 的 Worker 专用 `live_asr` 受控模式。仅显式开启付费调用、指定场次、独立 secret file、价格快照和正数日/月人民币预算后允许启动。默认模式和其他服务配置沿用现状，真实启用待审核。
 - 日/月预算默认均精确为 `Decimal("0")`；负值、非法币种、月预算小于日预算均拒绝。
 - 队列并发必须为 1～32；配置校验失败不会发布 setup 成功或启动业务服务。
 - `public_origin` 必须为 loopback HTTP(S) 且存在于精确 Origin allowlist；Host 仅允许

@@ -293,3 +293,63 @@ def test_private_http_rejects_unsafe_overrides(tmp_path: Path, key: str, value: 
     env[key] = value
     with pytest.raises(ConfigLoadError):
         load_effective_settings(role=Role.API, config_dir=CONFIG_DIR, environment=env)
+
+
+def test_live_asr_requires_explicit_worker_scope_and_budget(tmp_path: Path) -> None:
+    env = environment(tmp_path)
+    env.pop("FININTEL_SESSION_KEY_FILE")
+    env.pop("FININTEL_PASSWORD_HASH_FILE")
+    env.update(
+        {
+            "FININTEL_MODE": "live_asr",
+            "FININTEL_PAID_CALLS_ENABLED": "true",
+            "FININTEL_ASR_API_KEY_FILE": str(tmp_path / "asr_key"),
+            "FININTEL_ASR_SESSIONS": "00000000-0000-0000-0000-000000000001",
+            "FININTEL_ASR_RATE_PER_HOUR": "0.78",
+            "FININTEL_ASR_PRICE_VERSION": "fixture",
+            "FININTEL_DAILY_LIMIT": "1",
+            "FININTEL_MONTHLY_LIMIT": "2",
+        }
+    )
+    settings = load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=env)
+    assert settings.runtime.paid_calls_enabled
+    assert len(settings.deployment.asr_sessions) == 1
+    for field in (
+        "FININTEL_ASR_API_KEY_FILE",
+        "FININTEL_ASR_SESSIONS",
+        "FININTEL_ASR_RATE_PER_HOUR",
+        "FININTEL_DAILY_LIMIT",
+        "FININTEL_PAID_CALLS_ENABLED",
+    ):
+        with pytest.raises(ConfigLoadError):
+            load_effective_settings(
+                role=Role.WORKER,
+                config_dir=CONFIG_DIR,
+                environment={key: val for key, val in env.items() if key != field},
+            )
+    with pytest.raises(ConfigLoadError):
+        load_effective_settings(role=Role.API, config_dir=CONFIG_DIR, environment=env)
+
+
+def test_live_asr_worker_heartbeat_requires_matching_explicit_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from finintel.healthcheck import _check_fake
+    from finintel.heartbeat import write_heartbeat
+
+    path = tmp_path / "heartbeat.json"
+    monkeypatch.setenv("FININTEL_HEARTBEAT_FILE", str(path))
+    monkeypatch.setenv("FININTEL_MODE", "live_asr")
+    monkeypatch.setenv("FININTEL_PAID_CALLS_ENABLED", "true")
+    write_heartbeat(
+        path,
+        role="worker",
+        runtime_mode="live_asr",
+        capture_enabled=False,
+        paid_calls_enabled=True,
+        business_runtime="ready",
+    )
+    assert _check_fake(Role.WORKER)["status"] == "ready"
+    monkeypatch.setenv("FININTEL_PAID_CALLS_ENABLED", "false")
+    with pytest.raises(RuntimeError, match="runtime mode mismatch"):
+        _check_fake(Role.WORKER)

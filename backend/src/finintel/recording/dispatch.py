@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import json
+import os
+import stat
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -10,6 +12,8 @@ from uuid import UUID
 
 from sqlalchemy import ColumnElement, String, and_, cast, func, or_, select
 
+from finintel.ai.deepseek_asr import DeepSeekASRProvider
+from finintel.ai.models import ProviderCapability
 from finintel.ai.providers import ProviderRegistry
 from finintel.db.models import MediaHold, MediaSegment, RecordingLease, RecordingRun, Task
 from finintel.live_media import seal_audio
@@ -18,17 +22,32 @@ from finintel.transcription import AudioSegment
 from finintel.transcription.persistence import enqueue_asr
 
 from .audio import decode_spools
+from .diagnostics import _folder
 
 
-def _manifest(folder: Path, run: RecordingRun) -> list[tuple[int, int, str]]:
+def _sealed_bytes(folder: Path, name: str, limit: int) -> bytes:
+    with _folder(folder) as directory:
+        fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+                raise ValueError("封存文件类型或大小不符")
+            return stream.read(limit + 1)
+
+
+def _manifest(
+    folder: Path, run: RecordingRun, *, real: bool = False
+) -> list[tuple[int, int, int, str]]:
     count = run.process_info["audio_batches"]
-    expected = "manifest.json" if run.state == "RECONNECT_WAIT" else f"rolling-{count:06d}.json"
+    if type(count) is not int or count <= 0:
+        raise ValueError("封存批次数量无效")
+    final = run.state == "RECONNECT_WAIT" or (
+        real and run.ended_at is not None and run.process_info.get("manifest") == "manifest.json"
+    )
+    expected = "manifest.json" if final else f"rolling-{count:06d}.json"
     if run.process_info.get("manifest") != expected:
         raise ValueError("清单路径不匹配")
-    path = folder / expected
-    if folder.is_symlink() or path.is_symlink() or path.stat().st_size > 4 * 1024**2:
-        raise ValueError("录制清单不可用")
-    raw = path.read_bytes()
+    raw = _sealed_bytes(folder, expected, 4 * 1024**2)
     if hashlib.sha256(raw).hexdigest() != run.process_info.get("manifest_sha256"):
         raise ValueError("录制清单摘要不符")
     data = json.loads(raw)
@@ -41,30 +60,50 @@ def _manifest(folder: Path, run: RecordingRun) -> list[tuple[int, int, str]]:
     pieces = [s for s in data["segments"] if s[0].startswith("spool-")]
     if not pieces or (len(pieces) + 4) // 5 != run.process_info["audio_batches"]:
         raise ValueError("录制清单片数不符")
-    if run.state != "RECONNECT_WAIT" and len(pieces) % 5:
+    if not final and len(pieces) % 5:
         raise ValueError("录制中的尾片不得提前发布")
     records = []
     for i, (piece, digest) in enumerate(zip(pieces, data["spool_sha256"], strict=True)):
         name, start, end, size = piece
-        if end <= start or name != f"spool-{i:06d}.ts" or (i and pieces[i - 1][2] != start):
+        if (
+            type(start) is not int
+            or type(end) is not int
+            or type(size) is not int
+            or start < 0
+            or end <= start
+            or size <= 0
+            or name != f"spool-{i:06d}.ts"
+            or (i and (pieces[i - 1][2] > start or (not real and pieces[i - 1][2] != start)))
+        ):
             raise ValueError("TS 顺序错误或存在缺口")
-        records.append((start, size, digest))
+        records.append((start, end, size, digest))
     return records
 
 
-def _read(folder: Path, offset: int, records: list[tuple[int, int, str]]) -> tuple[bytes, ...]:
-    if sum(item[1] for item in records) > 128 * 1024**2:
+def _read(folder: Path, offset: int, records: list[tuple[int, int, int, str]]) -> tuple[bytes, ...]:
+    if sum(item[2] for item in records) > 128 * 1024**2:
         raise ValueError("TS 批次超限")
     parts = []
-    for index, (_, size, digest) in enumerate(records, offset):
-        path = folder / f"spool-{index:06d}.ts"
-        if path.is_symlink() or not path.is_file() or path.stat().st_size != size:
-            raise ValueError("封存片不可用")
-        raw = path.read_bytes()
-        if hashlib.sha256(raw).hexdigest() != digest:
+    for index, (_, _, size, digest) in enumerate(records, offset):
+        raw = _sealed_bytes(folder, f"spool-{index:06d}.ts", size)
+        if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
             raise ValueError("封存片摘要不符")
         parts.append(raw)
     return tuple(parts)
+
+
+def _batches(records: list[tuple[int, int, int, str]]) -> list[tuple[int, int]]:
+    """固定五片窗口内按已公布缺口拆批，滚动清单增长不改变先前的分批。"""
+    batches = []
+    for start in range(0, len(records), 5):
+        end = min(start + 5, len(records))
+        left = start
+        for index in range(start + 1, end):
+            if records[index - 1][1] != records[index][0]:
+                batches.append((left, index))
+                left = index
+        batches.append((left, end))
+    return batches
 
 
 def _audio_pts(piece: bytes) -> Fraction:
@@ -98,7 +137,56 @@ def _audio_pts(piece: bytes) -> Fraction:
     return Fraction(streams[0]["time_base"]) * int(streams[0]["start_pts"])
 
 
-def dispatchable() -> ColumnElement[bool]:
+def _audio_span(parts: tuple[bytes, ...]) -> tuple[Fraction, Fraction]:
+    """逐包复核待识别的真实音轨，不能把片内丢帧压缩成连续文字时间。"""
+    result = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "pipe",
+            "-f",
+            "mpegts",
+            "-select_streams",
+            "a:0",
+            "-show_packets",
+            "-show_entries",
+            "packet=pts,duration,flags:stream=time_base",
+            "-of",
+            "json",
+            "pipe:0",
+        ],
+        input=b"".join(parts),
+        capture_output=True,
+        timeout=10,
+        check=True,
+    )
+    if result.stderr:
+        raise ValueError("真实音轨读取异常")
+    data = json.loads(result.stdout)
+    if len(data["streams"]) != 1 or not data["packets"]:
+        raise ValueError("真实音轨缺少可核验时间")
+    time_base = Fraction(data["streams"][0]["time_base"])
+    first = Fraction(data["packets"][0]["pts"]) * time_base
+    previous = None
+    duration = Fraction(0)
+    tolerance = Fraction(5, 1000)
+    for packet in data["packets"]:
+        pts = Fraction(packet["pts"]) * time_base
+        length = Fraction(packet["duration"]) * time_base
+        if (
+            "C" in packet["flags"]
+            or not 0 < length <= 1
+            or (previous is not None and abs(pts - previous) > tolerance)
+        ):
+            raise ValueError("真实音轨存在未解析的包边界或缺口")
+        previous = pts + length
+        duration += length
+    return first, duration
+
+
+def dispatchable(real_sessions: tuple[UUID, ...] = ()) -> ColumnElement[bool]:
     """过期运行须先完成异常对账。正常录制时只消费当前租约下已提交的前缀。"""
     active = (
         select(RecordingLease.id)
@@ -111,12 +199,22 @@ def dispatchable() -> ColumnElement[bool]:
         .correlate(RecordingRun)
         .exists()
     )
+    source = (
+        and_(
+            RecordingRun.session_id.in_(real_sessions),
+            RecordingRun.process_info["continuous"].as_boolean().is_(True),
+            RecordingRun.process_info["synthetic"].as_boolean().is_not(True),
+        )
+        if real_sessions
+        else RecordingRun.process_info["synthetic"].as_boolean().is_(True)
+    )
+    terminal = ("INTERRUPTED", "STOPPED") if real_sessions else ("INTERRUPTED", "RECONNECT_WAIT")
     return and_(
-        RecordingRun.process_info["synthetic"].as_boolean().is_(True),
+        source,
         or_(
             and_(RecordingRun.state == "RECORDING", RecordingRun.ended_at.is_(None), active),
             and_(
-                RecordingRun.state.in_(("INTERRUPTED", "RECONNECT_WAIT")),
+                RecordingRun.state.in_(terminal),
                 RecordingRun.ended_at.is_not(None),
             ),
         ),
@@ -130,19 +228,32 @@ async def dispatch_audio(
     run_id: UUID,
     *,
     missing_only: bool = False,
+    real_sessions: tuple[UUID, ...] = (),
 ) -> list[TaskView]:
+    real = bool(real_sessions)
+    provider = providers.registration(ProviderCapability.ASR).provider
+    if real != isinstance(provider, DeepSeekASRProvider):
+        raise ValueError("录制来源与识别供应商不匹配")
     async with runtime.database.session() as db:
-        run = await db.scalar(select(RecordingRun).where(RecordingRun.id == run_id, dispatchable()))
-        if not run:
-            raise ValueError("只处理本地已封存的合成批次")
-        previous = await db.scalars(
-            select(RecordingRun.process_info).where(
-                RecordingRun.session_id == run.session_id,
-                RecordingRun.run_no < run.run_no,
-                RecordingRun.state.in_(("INTERRUPTED", "RECONNECT_WAIT")),
-            )
+        run = await db.scalar(
+            select(RecordingRun).where(RecordingRun.id == run_id, dispatchable(real_sessions))
         )
-        first = sum(info["audio_batches"] for info in previous)
+        if not run:
+            raise ValueError("录制批次不在已授权的封存范围内")
+        previous_query = select(RecordingRun).where(
+            RecordingRun.session_id == run.session_id,
+            RecordingRun.run_no < run.run_no,
+        )
+        if not real:
+            previous_query = previous_query.where(
+                RecordingRun.state.in_(("INTERRUPTED", "RECONNECT_WAIT"))
+            )
+        previous = (await db.scalars(previous_query)).all()
+        if real and any(
+            p.ended_at is None or p.process_info.get("deferred_archive") for p in previous
+        ):
+            raise ValueError("前序录制尚未完成封存")
+        first = sum(p.process_info.get("audio_batches", 0) for p in previous) if not real else 0
         done: dict[int, MediaSegment] = {}
         if missing_only:
             existing = await db.scalars(
@@ -159,30 +270,48 @@ async def dispatch_audio(
             done = {piece.sequence_no: piece for piece in existing}
 
     folder = root / run.id.hex
-    records = await asyncio.to_thread(_manifest, folder, run)
+    records = await asyncio.to_thread(_manifest, folder, run, real=real)
+    if real:
+        for prior in previous:
+            if prior.process_info.get("audio_batches"):
+                prior_records = await asyncio.to_thread(
+                    _manifest, root / prior.id.hex, prior, real=True
+                )
+                first += len(_batches(prior_records))
     tasks = []
     origin = None
     samples = 0
     previous_end = records[0][0]
-    for index in range(0, len(records), 5):
-        batch = records[index : index + 5]
-        if index // 5 in done:
-            prior_piece = done[index // 5]
+    for sequence, (index, end) in enumerate(_batches(records)):
+        batch = records[index:end]
+        if sequence in done:
+            prior_piece = done[sequence]
             samples += int(prior_piece.source_pts["sample_count"])
             previous_end = prior_piece.end_ms
             continue
         parts = await asyncio.to_thread(_read, folder, index, batch)
-        pts = await asyncio.to_thread(_audio_pts, parts[0])
+        span = None
+        if real:
+            pts, span = await asyncio.to_thread(_audio_span, parts)
+        else:
+            pts = await asyncio.to_thread(_audio_pts, parts[0])
         if origin is None:
             if index:
                 initial = await asyncio.to_thread(_read, folder, 0, records[:1])
                 origin = await asyncio.to_thread(_audio_pts, initial[0])
             else:
                 origin = pts
-        if abs((pts - origin) * 16000 - samples) > 16:
+        if not real and abs((pts - origin) * 16000 - samples) > 16:
             raise ValueError("音频 PTS 与累计样本数不连续，需重新核验缺口")
-        start = max(previous_end, records[0][0] + round((pts - origin) * 1000))
-        sealed = await decode_spools(run.id, index // 5, start, parts, tail=len(parts) < 5)
+        offset = records[0][0] + round((pts - origin) * 1000)
+        if real and sequence and offset < previous_end - 1:
+            raise ValueError("真实音频批次时间重叠，需核验媒体边界")
+        start = max(previous_end, offset, batch[0][0] if real else 0)
+        sealed = await decode_spools(run.id, sequence, start, parts, tail=len(parts) < 5)
+        if span is not None and abs(span - Fraction(sealed.sample_count, 16000)) > Fraction(
+            5, 1000
+        ):
+            raise ValueError("真实音轨包时长与 PCM 样本数不符")
         samples += sealed.sample_count
         previous_end = sealed.end_ms
         artifact = await seal_audio(runtime.database, root, sealed)

@@ -1,4 +1,4 @@
-"""租约过期时，在任务和尝试行锁内核对 Fake ASR 的提交边界。"""
+"""租约过期时，在任务和尝试行锁内核对 ASR 的提交边界。"""
 
 from datetime import UTC, datetime
 
@@ -17,7 +17,7 @@ async def recover_asr_effect(db: AsyncSession, task: Task, attempt: TaskAttempt)
     if (
         task.input_manifest.get("runtime_handler") != "live_asr"
         or not isinstance(spec, dict)
-        or not str(spec.get("signature")).startswith("pcm16-v1:fake:")
+        or not str(spec.get("signature")).startswith(("pcm16-v1:fake:", "pcm16-v1:deepseek:"))
         or task.dispatch_generation != attempt.dispatch_generation
     ):
         return "unknown"
@@ -42,7 +42,8 @@ async def recover_asr_effect(db: AsyncSession, task: Task, attempt: TaskAttempt)
         len(runs) != 1
         or run.agent_kind != "asr"
         or run.input_manifest != spec
-        or run.model_snapshot.get("simulated") is not True
+        or run.model_snapshot.get("simulated")
+        is not str(spec["signature"]).startswith("pcm16-v1:fake:")
         or run.model_snapshot.get("signature") != spec["signature"]
     ):
         return "unknown"

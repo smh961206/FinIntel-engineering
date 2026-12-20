@@ -1,4 +1,4 @@
-"""仅扫描合成录制已提交的批次。已存在业务任务时由任务运行时决定是否重试。"""
+"""扫描已授权录制的提交批次。既有任务由运行时管理。"""
 
 import logging
 from pathlib import Path
@@ -22,6 +22,8 @@ async def recover_page(
     *,
     after: UUID | None = None,
     limit: int = 8,
+    real_sessions: tuple[UUID, ...] = (),
+    completed_manifests: dict[UUID, str] | None = None,
 ) -> UUID | None:
     """每轮只看有限个缺任务的 run。翻页绕过持续损坏的清单，不按文件名猜测进度。"""
     if not 1 <= limit <= 100:
@@ -41,10 +43,10 @@ async def recover_page(
     )
     info = RecordingRun.process_info
     query = (
-        select(RecordingRun.id)
+        select(RecordingRun.id, info["manifest_sha256"].astext)
         .where(
-            dispatchable(),
-            info["audio_batches"].as_integer() > registered,
+            dispatchable(real_sessions),
+            info["audio_batches"].as_integer() > (0 if real_sessions else registered),
         )
         .order_by(RecordingRun.id)
         .limit(limit)
@@ -52,11 +54,17 @@ async def recover_page(
     if after is not None:
         query = query.where(RecordingRun.id > after)
     async with runtime.database.session() as db:
-        pending = (await db.scalars(query)).all()
-    for run_id in pending:
+        pending = (await db.execute(query)).all()
+    for run_id, digest in pending:
+        if completed_manifests is not None and digest and completed_manifests.get(run_id) == digest:
+            continue
         try:
-            await dispatch_audio(runtime, providers, root, run_id, missing_only=True)
+            await dispatch_audio(
+                runtime, providers, root, run_id, missing_only=True, real_sessions=real_sessions
+            )
+            if completed_manifests is not None and digest:
+                completed_manifests[run_id] = digest
         except Exception as exc:
             # 保留故障媒体，避免把文件路径、清单内容或数据库参数写进日志。
             logger.warning("音频补投失败 run=%s error=%s", run_id, type(exc).__name__)
-    return pending[-1] if len(pending) == limit else None
+    return pending[-1][0] if len(pending) == limit else None

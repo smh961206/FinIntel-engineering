@@ -5552,6 +5552,13 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
   M1-03:
     status: in_progress
+    real_asr_pilot_151:
+      status: mock_only
+      scope: ADR-151，真实连续录制滚动清单及关场尾片接入独立音频派发，按授权场次、独立凭据、价格快照与预算注册 DeepSeek ASR，复用原始逐字稿、锚点、费用和 SSE 事务发布。
+      evidence: [docs/adr/ADR-151.md, docs/development/M1-03/real-asr.md, backend/src/finintel/recording/dispatch.py, backend/src/finintel/ai/deepseek_asr.py, backend/src/finintel/entrypoints/worker.py, backend/src/finintel/transcription/persistence.py, backend/tests/test_deepseek_asr.py, backend/tests/integration/test_live_pipeline.py]
+      checks: 真实接口 HTTP Mock、配置、原有供应商、转写及运行时契约定向 79 项通过；临时 PG17 完整 186 项通过，最终精确供应商路由增量定向 30 项通过、156 未选择，包括录制期间原稿发布与关场尾片、费用记录、锚点和事件。Web SSE 与 LivePage 51 项通过，uv lock --check --offline、Ruff、mypy、隔离快照静态设计检查通过。李大霄抖音 UNKNOWN 一度阻止测试，自然恢复后门禁为空再执行，未使用豁免。
+      remaining: 未真实调用或部署，用户审核 ADR、批准实际场次及预算后进行真实首批 ASR；复杂媒体缺口、真实并发、生产长稳及自动校对和实体工作流仍待验收，正式依赖门槛保持。
+      migration: 无数据库迁移、无公开 API 变更；回退须先暂停真实派发并核对在途任务及费用，保留原稿、账本和媒体保护。
     late_revision_archive:
       status: mock_only
       scope: Fake 时间轴修订已生成后归档校对稿或目标时间轴，扫描不补投、生成准备拒绝、发布事务回滚。历史版本、当前指针及事件保持不变。

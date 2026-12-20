@@ -95,39 +95,42 @@ it("任务状态变化时同步刷新该任务的执行记录", () => {
   bridge.dispose();
 });
 
-it("直播与逐字稿事件触发重新读取，保留当前已读内容", () => {
-  const client = new QueryClient();
-  const bridge = new QueryEventBridge(client);
-  const id = taskFixture.id;
-  const session = ["live", "detail", id];
-  const transcript = ["documents", id, "transcript"];
-  const timeline = ["documents", id, "timeline"];
-  for (const key of [session, transcript, timeline]) client.setQueryData(key, "已读");
-  bridge.apply({
-    ...taskUpdated,
-    topic: "live.recording.interrupted",
-    payload: {
-      session_id: id,
-      session_state: "ACTIVE",
-      recording_state: "RECONNECT_WAIT",
-      recorded_ms: 1234,
-    },
-  });
-  bridge.flushNow();
-  expect(client.getQueryState(session)?.isInvalidated).toBe(true);
-  expect(client.getQueryState(transcript)?.isInvalidated).toBe(false);
-  bridge.apply({
-    ...taskUpdated,
-    topic: "transcript.segment.corrected",
-    payload: { content_id: id, version_id: id, anchor_id: id, start_ms: 20, end_ms: 1234 },
-  });
-  bridge.flushNow();
-  for (const key of [transcript, timeline]) {
-    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
-    expect(client.getQueryData(key)).toBe("已读");
-  }
-  bridge.dispose();
-});
+it.each(["transcript.segment.created", "transcript.segment.corrected"] as const)(
+  "%s 触发直播逐字稿重新读取，保留当前已读内容",
+  (topic) => {
+    const client = new QueryClient();
+    const bridge = new QueryEventBridge(client);
+    const id = taskFixture.id;
+    const session = ["live", "detail", id];
+    const transcript = ["documents", id, "transcript"];
+    const timeline = ["documents", id, "timeline"];
+    for (const key of [session, transcript, timeline]) client.setQueryData(key, "已读");
+    bridge.apply({
+      ...taskUpdated,
+      topic: "live.recording.interrupted",
+      payload: {
+        session_id: id,
+        session_state: "ACTIVE",
+        recording_state: "RECONNECT_WAIT",
+        recorded_ms: 1234,
+      },
+    });
+    bridge.flushNow();
+    expect(client.getQueryState(session)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(transcript)?.isInvalidated).toBe(false);
+    bridge.apply({
+      ...taskUpdated,
+      topic,
+      payload: { content_id: id, version_id: id, anchor_id: id, start_ms: 20, end_ms: 1234 },
+    });
+    bridge.flushNow();
+    for (const key of [transcript, timeline]) {
+      expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+      expect(client.getQueryData(key)).toBe("已读");
+    }
+    bridge.dispose();
+  },
+);
 
 it("博主更新后重读场次身份，保留录像索引缓存", () => {
   const client = new QueryClient();

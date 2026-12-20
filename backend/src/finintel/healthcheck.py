@@ -55,12 +55,17 @@ def _check_fake(role: Role) -> dict[str, Any]:
         raise RuntimeError("runtime heartbeat is stale")
     if payload.get("role") != role.value:
         raise RuntimeError("runtime heartbeat role mismatch")
-    if payload.get("mode") != "fake":
-        raise RuntimeError("runtime is not in fake mode")
+    real_asr = (
+        role is Role.WORKER
+        and os.environ.get("FININTEL_MODE") == "live_asr"
+        and os.environ.get("FININTEL_PAID_CALLS_ENABLED", "").lower() == "true"
+    )
+    if payload.get("mode") != ("live_asr" if real_asr else "fake"):
+        raise RuntimeError("runtime mode mismatch")
     if payload.get("capture_enabled") is not False:
         raise RuntimeError("capture is unexpectedly enabled")
-    if payload.get("paid_calls_enabled") is not False:
-        raise RuntimeError("paid calls are unexpectedly enabled")
+    if payload.get("paid_calls_enabled") is not real_asr:
+        raise RuntimeError("runtime paid call configuration mismatch")
     business_runtime = payload.get("business_runtime")
     expected_runtime = "not_implemented" if role is Role.COLLECTOR else "ready"
     if business_runtime != expected_runtime:

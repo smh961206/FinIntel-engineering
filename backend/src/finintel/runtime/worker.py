@@ -39,11 +39,13 @@ class WorkerExecutionError(RuntimeErrorBase):
         *,
         retryable: bool,
         side_effect_state: str,
+        retry_after_seconds: float | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.retryable = retryable
         self.side_effect_state = side_effect_state
+        self.retry_after_seconds = retry_after_seconds
 
 
 class LeaseGuard:
@@ -280,6 +282,7 @@ class TaskWorker:
                     reason=str(error),
                     retryable=error.retryable,
                     side_effect_state=error.side_effect_state,
+                    retry_after_seconds=error.retry_after_seconds,
                 )
                 return f"failed:{error.code}"
             except RuntimeErrorBase:

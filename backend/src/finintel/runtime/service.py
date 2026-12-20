@@ -938,6 +938,7 @@ class TaskRuntime:
         retryable: bool,
         side_effect_state: str,
         partial_result: dict[str, object] | None = None,
+        retry_after_seconds: float | None = None,
     ) -> TaskView:
         if side_effect_state not in SAFE_SIDE_EFFECT_STATES | {"submitted", "unknown"}:
             raise ValueError(f"unsupported external side-effect state: {side_effect_state}")
@@ -977,7 +978,7 @@ class TaskRuntime:
                 ensure_task_transition(task.state, TaskState.RETRY_WAITING)
                 task.state = TaskState.RETRY_WAITING.value
                 task.control_reason = code
-                delay = self.retry_delay_seconds(claim)
+                delay = max(self.retry_delay_seconds(claim), retry_after_seconds or 0)
                 await uow.session.execute(
                     text(
                         """

@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import struct
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -12,9 +13,11 @@ import pytest
 from fastapi import FastAPI
 from live_fixture import create_live
 from live_fixture import synthetic as synthetic
+from pydantic import SecretStr
 from sqlalchemy import func, literal, select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
+from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.db.models import (
     Creator,
     DocumentVersion,
@@ -30,6 +33,8 @@ from finintel.db.models import (
     RecordingRun,
     Task,
     TaskDependency,
+    TranscriptSegment,
+    UsageLedger,
 )
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
@@ -112,6 +117,193 @@ async def _session_avatar() -> None:
 
 def test_live_pipeline(tmp_path: Path) -> None:
     asyncio.run(_pipeline(tmp_path, synthetic(32)))
+
+
+def test_real_asr_pipeline(tmp_path: Path) -> None:
+    """合成媒体模拟正式录制清单，真实接口的 HTTP 传输仍为本地 Mock。"""
+    asyncio.run(_real_asr_pipeline(tmp_path, synthetic(48)))
+
+
+async def _real_asr_pipeline(root: Path, source: bytes) -> None:
+    database = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
+    calls: list[int] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert str(request.url) == "https://api.deepseek.com/v1/tools/asr"
+        data = request.read()
+        start = data.index(b"RIFF")
+        samples = struct.unpack_from("<I", data, start + 40)[0] // 2
+        calls.append(samples)
+        return httpx.Response(
+            200,
+            json={
+                "request_id": f"fixture-{len(calls)}",
+                "text": f"第{len(calls)}段",
+                "duration_ms": samples // 16,
+            },
+        )
+
+    provider = DeepSeekASRProvider(
+        root,
+        SecretStr("test-key"),
+        rate_per_hour=FAKE_BUDGET_LIMITS.daily_limit / 10,
+        price_version="fixture",
+        transport=httpx.MockTransport(respond),
+    )
+    try:
+        creator, content, session = await create_live(database)
+        app, stack = await build_application_worker(
+            database=database,
+            queue_database_url=os.environ["M004_APP_SYNC_DSN"],
+            config=load_runtime_config(ROOT),
+            config_dir=ROOT / "config",
+            budget_limits=FAKE_BUDGET_LIMITS,
+            real_asr=provider,
+            real_sessions=(session,),
+        )
+        supervisor = RecorderSupervisor(
+            root, PgLeaseStore(database), rolling=RollingPolicy(readrate=4)
+        )
+        async with asyncio.TaskGroup() as group:
+            running = group.create_task(
+                supervisor.capture(Session(session, datetime.now(UTC)), creator, source, start_ms=0)
+            )
+            async with asyncio.timeout(30):
+                while not running.done():
+                    async with database.session() as db, db.begin():
+                        run = await db.scalar(
+                            select(RecordingRun)
+                            .where(
+                                RecordingRun.session_id == session,
+                                RecordingRun.state == "RECORDING",
+                                RecordingRun.process_info["audio_batches"].as_integer() > 0,
+                            )
+                            .with_for_update()
+                        )
+                        if run is not None:
+                            # 测试库的录制元数据模拟正式采集，文件仍由本地 FFmpeg 生成。
+                            run.process_info = {
+                                **run.process_info,
+                                "synthetic": False,
+                                "continuous": True,
+                            }
+                            run_id = run.id
+                            break
+                    await asyncio.sleep(0.1)
+                else:
+                    raise AssertionError("未观察到滚动封存")
+            with pytest.raises(ValueError, match="来源与识别供应商"):
+                await dispatch_audio(app.runtime, stack.providers, root, run_id)
+            completed_manifests: dict[UUID, str] = {}
+            await recover_page(
+                app.runtime,
+                stack.providers,
+                root,
+                real_sessions=(session,),
+                completed_manifests=completed_manifests,
+            )
+            assert run_id in completed_manifests
+            with patch("finintel.recording.recovery.dispatch_audio") as dispatch:
+                await recover_page(
+                    app.runtime,
+                    stack.providers,
+                    root,
+                    real_sessions=(session,),
+                    completed_manifests=completed_manifests,
+                )
+                dispatch.assert_not_called()
+            async with database.session() as db:
+                queued = await db.scalar(
+                    select(Task).where(Task.content_id == content, Task.kind == "live_segment.asr")
+                )
+                assert queued is not None
+            task = await app.runtime.get_task(queued.id)
+            assert (
+                await app.task_worker.execute(
+                    task_id=task.task.id,
+                    dispatch_generation=task.task.dispatch_generation,
+                    worker_id="real-asr-test",
+                )
+                == "completed:SUCCESS"
+            )
+            assert not running.done()
+            async with database.session() as db:
+                assert (
+                    await db.scalar(
+                        select(TranscriptSegment.id).where(TranscriptSegment.content_id == content)
+                    )
+                    is not None
+                )
+        capture = running.result()
+        async with database.session() as db, db.begin():
+            final = await db.get(RecordingRun, capture.run_id)
+            assert final is not None
+            final.state = "STOPPED"
+            final.process_info = {**final.process_info, "synthetic": False, "continuous": True}
+        (tail,) = await dispatch_audio(
+            app.runtime,
+            stack.providers,
+            root,
+            capture.run_id,
+            real_sessions=(session,),
+            missing_only=True,
+        )
+        assert (
+            await app.task_worker.execute(
+                task_id=tail.task.id,
+                dispatch_generation=tail.task.dispatch_generation,
+                worker_id="real-asr-test",
+            )
+            == "completed:SUCCESS"
+        )
+        assert (
+            await dispatch_audio(
+                app.runtime,
+                stack.providers,
+                root,
+                capture.run_id,
+                real_sessions=(session,),
+                missing_only=True,
+            )
+            == []
+        )
+        async with database.session() as db:
+            lines = (
+                await db.scalars(
+                    select(TranscriptSegment)
+                    .where(TranscriptSegment.content_id == content)
+                    .order_by(TranscriptSegment.sequence_no)
+                )
+            ).all()
+            assert [line.sequence_no for line in lines] == [0, 1]
+            assert lines[1].start_ms >= lines[0].end_ms
+            docs = (
+                await db.execute(line_query(content).order_by(TranscriptSegment.sequence_no))
+            ).all()
+            assert [line.text for line in docs] == ["第1段", "第2段"]
+            assert all(line.anchor_id for line in docs)
+            assert (
+                await db.scalar(
+                    select(func.count(UsageLedger.id)).where(
+                        UsageLedger.provider == "deepseek",
+                        UsageLedger.provider_request_id.in_(("fixture-1", "fixture-2")),
+                    )
+                )
+                == 2
+            )
+            assert (
+                await db.scalar(
+                    select(func.count(DomainEvent.event_id)).where(
+                        DomainEvent.topic == "transcript.segment.created",
+                        DomainEvent.payload["content_id"].astext == str(content),
+                    )
+                )
+                == 2
+            )
+        assert len(calls) == 2
+    finally:
+        await provider.close()
+        await database.dispose()
 
 
 async def _pipeline(root: Path, source: bytes) -> None:

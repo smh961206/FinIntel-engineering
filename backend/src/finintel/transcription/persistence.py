@@ -1,19 +1,21 @@
-"""封存音频的实时 ASR 任务。仅接入本机 Fake，真实网关仍关闭。"""
+"""封存音频的实时 ASR 任务及事务发布。"""
 
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.budget import BudgetService, BudgetWaiting
+from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.errors import AIError, FailureStage, ProviderCallError, ProviderPriceUnknown
 from finintel.ai.models import AgentRunState, ASRResponse, ProviderCapability
-from finintel.ai.providers import FakeProvider, ProviderRegistry
+from finintel.ai.providers import FakeProvider, ProviderRegistration, ProviderRegistry
 from finintel.db.models import (
     AgentRun,
+    Content,
     Document,
     DocumentVersion,
     LiveSession,
@@ -51,8 +53,10 @@ class Input(BaseModel):
     signature: str
 
 
-def _fake(providers: ProviderRegistry) -> tuple[FakeProvider, str]:
-    registration = providers.registration(ProviderCapability.ASR)
+def _fake(
+    providers: ProviderRegistry, registration: ProviderRegistration | None = None
+) -> tuple[FakeProvider, str]:
+    registration = registration or providers.registration(ProviderCapability.ASR)
     provider = registration.provider
     if type(provider) is not FakeProvider or registration.provider_name != "fake":
         raise ValueError("当前仅允许离线 Fake ASR")
@@ -67,6 +71,35 @@ def _fake(providers: ProviderRegistry) -> tuple[FakeProvider, str]:
         )
     )
     return provider, signature
+
+
+def _provider(
+    providers: ProviderRegistry, signature: str | None = None
+) -> tuple[FakeProvider | DeepSeekASRProvider, str, ProviderRegistration]:
+    if signature is None:
+        registration = providers.registration(ProviderCapability.ASR)
+    else:
+        prefix, name, model, _ = signature.split(":", 3)
+        if prefix != "pcm16-v1":
+            raise ValueError("识别输入版本无效")
+        registration = providers.registration(
+            ProviderCapability.ASR, provider_name=name, model_id=model
+        )
+    provider = registration.provider
+    if isinstance(provider, DeepSeekASRProvider) and registration.provider_name == "deepseek":
+        signature = ":".join(
+            (
+                "pcm16-v1",
+                registration.provider_name,
+                registration.model_id,
+                registration.config_version,
+                str(provider.rate_per_hour),
+                provider.price_version,
+            )
+        )
+        return provider, signature, registration
+    fake, fake_signature = _fake(providers, registration)
+    return fake, fake_signature, registration
 
 
 async def _media(db: AsyncSession, artifact_id: UUID, audio: AudioSegment) -> tuple[UUID, UUID]:
@@ -107,7 +140,7 @@ async def enqueue_asr(
     audio: AudioSegment,
     sequence_no: int,
 ) -> TaskView:
-    _, signature = _fake(providers)
+    _, signature, _ = _provider(providers)
     async with runtime.database.session() as db:
         content_id, _ = await _media(db, artifact_id, audio)
     spec = Input(
@@ -175,6 +208,10 @@ async def _publish(
 ) -> dict[str, object]:
     if task.content_id != spec.content_id or task.input_manifest != context.manifest:
         raise ValueError("任务输入已变化")
+    if not response.simulated:
+        content = await db.get(Content, spec.content_id, with_for_update=True)
+        if content is None or content.archived_at is not None or content.merged_into_id is not None:
+            raise ValueError("真实识别结果的归属已变化")
     # 跨 run 的不同序号也不能抢占同一封存音频。
     await db.scalar(
         select(MediaArtifact.id).where(MediaArtifact.id == spec.artifact_id).with_for_update()
@@ -239,19 +276,27 @@ async def _publish(
         "result_version_ids": [str(version.id)],
         "anchor_id": str(anchor.id),
         "ledger_id": str(ledger_id),
-        "simulated": True,
+        "simulated": response.simulated,
     }
 
 
 class ASRHandler:
-    def __init__(self, providers: ProviderRegistry, budgets: BudgetService):
+    def __init__(
+        self,
+        providers: ProviderRegistry,
+        budgets: BudgetService,
+        *,
+        real_sessions: tuple[UUID, ...] = (),
+    ):
         self.providers = providers
         self.budgets = budgets
+        self.real_sessions = real_sessions
 
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         try:
             spec = Input.model_validate(context.manifest["semantic_inputs"])
-            provider, signature = _fake(self.providers)
+            provider, signature, registration = _provider(self.providers, spec.signature)
+            simulated = isinstance(provider, FakeProvider)
             if signature != spec.signature or context.task_kind != "live_segment.asr":
                 raise ValueError("ASR 配置或任务类型不匹配")
             request = spec.audio.request(
@@ -261,10 +306,19 @@ class ASRHandler:
                 generation=0,
                 timeout_seconds=60,
             )
+            model_snapshot = {"signature": signature, "simulated": simulated}
+            if not simulated:
+                model_snapshot.update(
+                    {
+                        "provider": registration.provider_name,
+                        "model_id": registration.model_id,
+                        "provider_config_id": registration.provider_config_id,
+                    }
+                )
             run = AgentRun(
                 task_attempt_id=context.claim.attempt_id,
                 agent_kind="asr",
-                model_snapshot={"signature": signature, "simulated": True},
+                model_snapshot=model_snapshot,
                 input_manifest=spec.model_dump(mode="json"),
                 state=AgentRunState.RUNNING,
             )
@@ -273,6 +327,37 @@ class ASRHandler:
                 attempt = await db.get(TaskAttempt, context.claim.attempt_id)
                 await context.runtime._require_attempt_authority(db, task, attempt, context.claim)
                 await _authority(db, spec, context.claim.task_id)
+                if not simulated:
+                    session_id = await db.scalar(
+                        select(RecordingRun.session_id)
+                        .join(LiveSession, LiveSession.id == RecordingRun.session_id)
+                        .join(Content, Content.id == LiveSession.content_id)
+                        .where(
+                            RecordingRun.id == spec.audio.run_id,
+                            Content.archived_at.is_(None),
+                            Content.merged_into_id.is_(None),
+                            Content.id == spec.content_id,
+                        )
+                    )
+                    if session_id not in self.real_sessions:
+                        raise ValueError("场次不在真实识别授权范围内")
+                    # 不同录制补登或配置变化不可让同一序号/媒体另起一条付费识别。
+                    inputs = Task.input_manifest["semantic_inputs"]
+                    collision = await db.scalar(
+                        select(Task.id)
+                        .where(
+                            Task.id != context.claim.task_id,
+                            Task.kind == "live_segment.asr",
+                            Task.content_id == spec.content_id,
+                            or_(
+                                inputs["sequence_no"].as_integer() == spec.sequence_no,
+                                inputs["artifact_id"].astext == str(spec.artifact_id),
+                            ),
+                        )
+                        .limit(1)
+                    )
+                    if collision is not None:
+                        raise ValueError("识别输入已存在其他业务任务，需核对原任务")
                 assert task
                 assert attempt
                 previous = await receipt(db, task, attempt)
@@ -329,7 +414,14 @@ class ASRHandler:
                 state = AgentRunState.UNKNOWN_EXTERNAL
                 raise LeaseRevoked(authority.reason)
             # 提交与调用之间不得因注册表默认项切换而访问其他适配器。
-            if self.providers.registration(ProviderCapability.ASR).provider is not provider:
+            if (
+                self.providers.registration(
+                    ProviderCapability.ASR,
+                    provider_name=registration.provider_name,
+                    model_id=registration.model_id,
+                ).provider
+                is not provider
+            ):
                 await self.budgets.release_confirmed_not_sent(reservation.id)
                 raise WorkerExecutionError(
                     "ASR_CONFIG_CHANGED",
@@ -338,7 +430,11 @@ class ASRHandler:
                     side_effect_state="not_sent",
                 )
             try:
-                response = await self.providers.transcribe(request)
+                response = await self.providers.transcribe(
+                    request,
+                    provider_name=registration.provider_name,
+                    model_id=registration.model_id,
+                )
             except ProviderCallError as exc:
                 before = exc.stage == FailureStage.BEFORE_SEND and not exc.cost_unknown
                 if before:
@@ -350,14 +446,15 @@ class ASRHandler:
                     state = AgentRunState.UNKNOWN_EXTERNAL
                 raise WorkerExecutionError(
                     exc.code,
-                    "离线识别失败",
+                    "识别失败",
                     retryable=exc.retryable,
                     side_effect_state="not_sent" if before else "unknown",
+                    retry_after_seconds=exc.retry_after_seconds,
                 ) from exc
             if (
-                not response.simulated
+                response.simulated != simulated
                 or response.actual_cost is None
-                or provider.settings.unknown_actual_cost
+                or (isinstance(provider, FakeProvider) and provider.settings.unknown_actual_cost)
                 or response.cost_currency != estimate.currency
             ):
                 await self.budgets.mark_unknown(reservation.id)
@@ -375,18 +472,18 @@ class ASRHandler:
             ledger = await self.budgets.settle(
                 reservation.id,
                 actual_amount=response.actual_cost,
-                provider="fake",
+                provider=provider.provider_name,
                 provider_request_id=response.provider_request_id,
                 pricing_snapshot=estimate.pricing_snapshot,
                 usage=usage,
-                simulated=True,
+                simulated=simulated,
             )
             if response.duration_seconds != Decimal(spec.audio.sample_count) / 16000:
                 raise ValueError("音频时长不一致")
             state = AgentRunState.VALIDATED
         except AIError as exc:
             raise WorkerExecutionError(
-                exc.code, "离线识别异常", retryable=False, side_effect_state="unknown"
+                exc.code, "识别异常", retryable=False, side_effect_state="unknown"
             ) from exc
         finally:
             async with context.runtime.database.session_factory.begin() as db:

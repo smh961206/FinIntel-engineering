@@ -13,6 +13,7 @@ dependencies = [
   "h11>=0.16,<1",
   "h2==4.4.1",
   "httpcore[http2]==1.0.9",
+  "httpx>=0.28,<1",
   "jsonschema>=4.26,<5",
   "pgvector>=0.4,<1",
   "procrastinate[alembic]==3.12.0",
@@ -31,7 +32,6 @@ browser = [
 
 [dependency-groups]
 dev = [
-  "httpx>=0.28,<1",
   "mypy==2.4.1",
   "openapi-spec-validator>=0.9.0",
   "pip-audit>=2.10,<3",

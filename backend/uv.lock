@@ -397,6 +397,7 @@ dependencies = [
     { name = "h11" },
     { name = "h2" },
     { name = "httpcore", extra = ["http2"] },
+    { name = "httpx" },
     { name = "jsonschema" },
     { name = "pgvector" },
     { name = "procrastinate", extra = ["alembic"] },
@@ -415,7 +416,6 @@ browser = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "mypy" },
     { name = "openapi-spec-validator" },
     { name = "pip-audit" },
@@ -436,6 +436,7 @@ requires-dist = [
     { name = "h11", specifier = ">=0.16,<1" },
     { name = "h2", specifier = "==4.4.1" },
     { name = "httpcore", extras = ["http2"], specifier = "==1.0.9" },
+    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "jsonschema", specifier = ">=4.26,<5" },
     { name = "pgvector", specifier = ">=0.4,<1" },
     { name = "playwright", marker = "extra == 'browser'", specifier = "==1.66.0" },
@@ -451,7 +452,6 @@ provides-extras = ["browser"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.28,<1" },
     { name = "mypy", specifier = "==2.4.1" },
     { name = "openapi-spec-validator", specifier = ">=0.9.0" },
     { name = "pip-audit", specifier = ">=2.10,<3" },

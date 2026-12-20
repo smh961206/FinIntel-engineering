@@ -1,4 +1,4 @@
-"""Fake Worker 的独立维护循环。每条链路单独分页，不在任务间共享事务。"""
+"""Worker 的独立维护循环。每条链路单独分页，不在任务间共享事务。"""
 
 import asyncio
 import logging
@@ -43,8 +43,10 @@ async def live_maintenance(
     samples: tuple[Batch, ...] = (),
     corrections: tuple[CorrectionSample, ...] = (),
     entities: tuple[EntitySample, ...] = (),
+    real_asr_sessions: tuple[UUID, ...] = (),
 ) -> AsyncIterator[None]:
     """启动和回收独立扫描器。只有显式注入的离线样本可触发校对、实体关联或时间轴修订。"""
+    completed_manifests: dict[UUID, str] | None = {} if real_asr_sessions else None
 
     async def holds(after: UUID | None) -> UUID | None:
         _, cursor = await release_terminal_holds(runtime.database, after=after)
@@ -61,7 +63,14 @@ async def live_maintenance(
 
     stages: dict[str, Page] = {
         "recording": lambda after: reconcile_page(runtime.database, root, after=after),
-        "audio": lambda after: recover_page(runtime, providers, root, after=after),
+        "audio": lambda after: recover_page(
+            runtime,
+            providers,
+            root,
+            after=after,
+            real_sessions=real_asr_sessions,
+            completed_manifests=completed_manifests,
+        ),
         "holds": holds,
         "index": lambda after: index_page(runtime, after=after),
         "reports": lambda after: schedule_page(runtime, after=after),

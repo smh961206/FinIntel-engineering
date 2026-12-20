@@ -391,6 +391,7 @@ tasks:
   status: in_progress
 - id: M1-03
   title: 实时ASR及校对
+  real_asr_pilot: ADR-151，真实录制封存音频与 DeepSeek ASR 原稿发布的指定场次受控试用，真实调用及上线待授权，保留正式依赖与全部验收。
   depends_on:
   - M1-02
   - M0-06

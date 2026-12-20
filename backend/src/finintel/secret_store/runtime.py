@@ -20,6 +20,7 @@ SECRET_FIELDS = (
     "provider_key_file",
     "platform_key_file",
     "password_hash_file",
+    "asr_api_key_file",
 )
 
 

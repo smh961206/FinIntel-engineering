@@ -277,8 +277,12 @@ class ProviderRegistry:
         assert isinstance(provider, ChatProvider)
         return provider.estimate_chat(request)
 
-    async def transcribe(self, request: ASRRequest) -> ASRResponse:
-        registration = self.registration(ProviderCapability.ASR)
+    async def transcribe(
+        self, request: ASRRequest, *, provider_name: str | None = None, model_id: str | None = None
+    ) -> ASRResponse:
+        registration = self.registration(
+            ProviderCapability.ASR, provider_name=provider_name, model_id=model_id
+        )
         provider = registration.provider
         assert isinstance(provider, ASRProvider)
         return await self._call(

@@ -92,6 +92,10 @@ class EnvironmentOverrides(BaseSettings):
     monthly_limit: str | None = None
     budget_currency: str | None = None
     log_level: str | None = None
+    asr_api_key_file: Path | None = None
+    asr_sessions: str | None = None
+    asr_rate_per_hour: str | None = None
+    asr_price_version: str | None = None
 
     @classmethod
     def allowed_environment_names(cls) -> set[str]:
@@ -196,6 +200,10 @@ def _environment_values(
         "export_dir": env.export_dir or Path("/data/exports"),
         "backup_dir": env.backup_dir or Path("/data/backups"),
         "heartbeat_file": env.heartbeat_file or Path("/tmp/finintel-heartbeat.json"),
+        "asr_api_key_file": env.asr_api_key_file,
+        "asr_sessions": _csv_tuple(env.asr_sessions) or (),
+        "asr_rate_per_hour": env.asr_rate_per_hour,
+        "asr_price_version": env.asr_price_version,
     }
     deployment = _validate_model(DeploymentSettings, deployment_payload, "deployment")
     return env, deployment
@@ -307,6 +315,27 @@ def load_effective_settings(
         raise ConfigLoadError("config_dir values disagree between loader and environment")
     overlay = business_overlay(database_rows)
     effective = _apply_overrides(defaults, env, overlay)
+    if effective.runtime.mode == "live_asr" and (
+        role is not Role.WORKER
+        or env.mode != "live_asr"
+        or env.paid_calls_enabled is not True
+        or not deployment.asr_api_key_file
+        or not deployment.asr_sessions
+        or not deployment.asr_rate_per_hour
+        or not deployment.asr_price_version
+        or not deployment.asr_price_version.strip()
+        or effective.budget.currency != "CNY"
+        or effective.budget.daily_limit <= 0
+        or effective.budget.monthly_limit <= 0
+    ):
+        raise ConfigLoadError("真实 ASR 必须显式配置 Worker、场次、价格、凭据与预算")
+    if effective.runtime.mode != "live_asr" and (
+        deployment.asr_api_key_file
+        or deployment.asr_sessions
+        or deployment.asr_rate_per_hour
+        or deployment.asr_price_version
+    ):
+        raise ConfigLoadError("非真实 ASR 模式禁止配置试用凭据或场次")
     if effective.runtime.mode == "auto_record" and (
         role is not Role.COLLECTOR
         or env.mode != "auto_record"

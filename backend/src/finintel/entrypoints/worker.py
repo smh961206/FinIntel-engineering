@@ -1,10 +1,15 @@
-"""Durable Procrastinate worker entrypoint with Fake-only task handlers."""
+"""持久任务 Worker。真实 ASR 仅在显式授权范围内注册。"""
 
 from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
 from pathlib import Path
+from uuid import UUID
+
+from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from finintel.ai.bootstrap import (
     FAKE_BUDGET_LIMITS,
@@ -12,8 +17,10 @@ from finintel.ai.bootstrap import (
     build_fake_ai_stack,
 )
 from finintel.ai.budget import BudgetLimits
+from finintel.ai.deepseek_asr import DeepSeekASRProvider
+from finintel.ai.models import ProviderCapability
 from finintel.ai.prompts import PromptSeedImporter
-from finintel.ai.providers import FakeProvider, FakeProviderSettings
+from finintel.ai.providers import FakeProvider, FakeProviderSettings, ProviderRegistration
 from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
@@ -21,6 +28,7 @@ from finintel.app_runtime import (
     queue_database_url,
 )
 from finintel.config.models import Role
+from finintel.db.models import ProviderConfig
 from finintel.db.session import Database
 from finintel.heartbeat import write_heartbeat
 from finintel.live_maintenance import live_maintenance
@@ -30,6 +38,7 @@ from finintel.runtime.bootstrap import (
 )
 from finintel.runtime.config import RuntimeConfig
 from finintel.runtime.worker import RuntimeWorkerApp, build_runtime_worker
+from finintel.secret_store.files import read_private_text
 from finintel.timeline import TimelineHandler
 from finintel.timeline.partial_report import PartialReportHandler
 from finintel.timeline.report_index import KIND as INDEX_KIND
@@ -47,6 +56,8 @@ async def build_application_worker(
     config: RuntimeConfig,
     config_dir: Path,
     budget_limits: BudgetLimits,
+    real_asr: DeepSeekASRProvider | None = None,
+    real_sessions: tuple[UUID, ...] = (),
 ) -> tuple[RuntimeWorkerApp, AIStack]:
     """Compose the offline AI handler into the production worker entrypoint."""
     stack = await build_fake_ai_stack(
@@ -54,6 +65,51 @@ async def build_application_worker(
         repo_root=config_dir.parent,
         budget_limits=budget_limits,
     )
+    if bool(real_asr) != bool(real_sessions):
+        raise ValueError("真实识别适配器与授权场次必须同时配置")
+    if real_asr is not None:
+        model_id = "deepseek-tools-asr"
+        config_version = "poc04-asr-v1"
+        snapshot = {
+            "config_version": config_version,
+            "price_version": real_asr.price_version,
+            "rate_per_hour": str(real_asr.rate_per_hour),
+            "billing_unit": "ceil_second",
+        }
+        async with database.session_factory.begin() as db:
+            await db.execute(
+                insert(ProviderConfig)
+                .values(
+                    provider="deepseek",
+                    capability="asr",
+                    model_id=model_id,
+                    config=snapshot,
+                    active=True,
+                )
+                .on_conflict_do_nothing()
+            )
+            row = await db.scalar(
+                select(ProviderConfig).where(
+                    ProviderConfig.provider == "deepseek",
+                    ProviderConfig.capability == "asr",
+                    ProviderConfig.model_id == model_id,
+                )
+            )
+            if row is None or not row.active or row.config != snapshot:
+                raise ValueError("真实 ASR 配置与已登记价格快照不一致")
+            registration_id = str(row.id)
+        stack.providers.register(
+            ProviderRegistration(
+                capability=ProviderCapability.ASR,
+                provider_name="deepseek",
+                model_id=model_id,
+                config_version=config_version,
+                provider=real_asr,
+                provider_config_id=registration_id,
+                max_concurrency=config.queues.queues["realtime_asr"].concurrency,
+            ),
+            default=True,
+        )
     unknown = await build_fake_ai_stack(
         database,
         repo_root=config_dir.parent,
@@ -73,7 +129,7 @@ async def build_application_worker(
             ENTITY_KIND: EntityHandler(),
             "live.partial_report": PartialReportHandler(stack.runtime),
             "live_correct": CorrectionHandler(stack.runtime),
-            "live_asr": ASRHandler(stack.providers, stack.budgets),
+            "live_asr": ASRHandler(stack.providers, stack.budgets, real_sessions=real_sessions),
             "timeline.delta": TimelineHandler(stack.resources, stack.runtime),
             "ai_unknown": unknown.handler,
         },
@@ -98,12 +154,27 @@ async def run_worker() -> None:
             currency=context.settings.budget.currency,
         )
     )
+    deployment = context.settings.deployment
+    real_asr = None
+    if context.settings.runtime.mode == "live_asr":
+        assert deployment.asr_api_key_file
+        assert deployment.asr_rate_per_hour
+        assert deployment.asr_price_version
+        real_asr = DeepSeekASRProvider(
+            deployment.media_dir,
+            SecretStr(read_private_text(deployment.asr_api_key_file)),
+            rate_per_hour=deployment.asr_rate_per_hour,
+            price_version=deployment.asr_price_version,
+        )
+    real_sessions = deployment.asr_sessions if real_asr else ()
     worker, stack = await build_application_worker(
         database=context.database,
         queue_database_url=queue_database_url(context.settings),
         config=config,
         config_dir=context.settings.deployment.config_dir,
         budget_limits=budget_limits,
+        real_asr=real_asr,
+        real_sessions=real_sessions,
     )
     heartbeat_path = context.settings.deployment.heartbeat_file
 
@@ -124,7 +195,10 @@ async def run_worker() -> None:
         async with (
             worker.app.open_async(),
             live_maintenance(
-                worker.runtime, stack.providers, context.settings.deployment.media_dir
+                worker.runtime,
+                stack.providers,
+                context.settings.deployment.media_dir,
+                real_asr_sessions=real_sessions,
             ),
         ):
             await worker.app.run_worker_async(
@@ -147,6 +221,8 @@ async def run_worker() -> None:
         with suppress(asyncio.CancelledError):
             await heartbeat_task
         heartbeat_path.unlink(missing_ok=True)
+        if real_asr is not None:
+            await real_asr.close()
         await context.close()
 
 

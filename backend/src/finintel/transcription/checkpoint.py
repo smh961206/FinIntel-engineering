@@ -1,4 +1,4 @@
-"""以不可变费用账本中的摘要核验本机 ASR 响应。"""
+"""以不可变费用账本中的摘要核验 ASR 响应。"""
 
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -93,6 +93,11 @@ def verify_response(
     spec = task.input_manifest["semantic_inputs"]
     if not isinstance(spec, dict):
         raise ValueError("任务输入无效")
+    signature = str(spec.get("signature"))
+    provider = "fake" if signature.startswith("pcm16-v1:fake:") else "deepseek"
+    if not signature.startswith(f"pcm16-v1:{provider}:"):
+        raise ValueError("识别配置不合法")
+    simulated = provider == "fake"
     original = attempt.id == current.id
     if (
         ledger.usage.get(DIGEST) != canonical_sha256(data)
@@ -115,15 +120,15 @@ def verify_response(
         or run.agent_kind != "asr"
         or run.input_manifest != spec
         or run.model_snapshot.get("signature") != spec["signature"]
-        or run.model_snapshot.get("simulated") is not True
+        or run.model_snapshot.get("simulated") is not simulated
         or reservation.state != "settled"
-        or ledger.provider != "fake"
-        or ledger.usage.get("simulated") is not True
-        or ledger.usage.get("real_supplier_spend") is not False
+        or ledger.provider != provider
+        or ledger.usage.get("simulated") is not simulated
+        or ledger.usage.get("real_supplier_spend") is not (not simulated)
         or any(ledger.usage.get(k) != v for k, v in response.usage.model_dump(mode="json").items())
         or ledger.native_amount != response.actual_cost
         or ledger.native_currency != response.cost_currency
-        or not response.simulated
+        or response.simulated is not simulated
         or not response.provider_request_id
         or response.provider_request_id != ledger.provider_request_id
         or response.duration_seconds != Decimal(spec["audio"]["sample_count"]) / 16000

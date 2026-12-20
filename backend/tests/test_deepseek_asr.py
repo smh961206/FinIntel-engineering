@@ -1,0 +1,196 @@
+"""已核验 WAV、受控真实 ASR 合约及费用边界的离线测试。"""
+
+import asyncio
+import io
+import wave
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from finintel.ai.deepseek_asr import DeepSeekASRProvider
+from finintel.ai.errors import FailureStage, ProviderCallError
+from finintel.ai.models import ASRRequest
+from finintel.recording.dispatch import _batches
+from finintel.transcription.audio import AudioSegment
+
+
+def _audio(tmp_path: Path) -> tuple[ASRRequest, Path, bytes]:
+    stream = io.BytesIO()
+    with wave.open(stream, "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\x00\x00" * 16000)
+    data = stream.getvalue()
+    audio = AudioSegment.from_wav(data, run_id=uuid4(), seq=0, start_ms=0, sample_count=16000)
+    path = tmp_path / "audio" / audio.sha256[:2] / (audio.sha256 + ".wav")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(data)
+    return (
+        audio.request(
+            audio_ref=f"artifact:{uuid4()}",
+            preprocessing_version="pcm16-v1",
+            provider_config_hash="test",
+            generation=0,
+            timeout_seconds=10,
+        ),
+        path,
+        data,
+    )
+
+
+def test_deepseek_contract(tmp_path: Path) -> None:
+    request, _, wav = _audio(tmp_path)
+
+    async def run() -> None:
+        def respond(call: httpx.Request) -> httpx.Response:
+            assert str(call.url) == "https://api.deepseek.com/v1/tools/asr"
+            assert call.method == "POST"
+            assert call.headers["Authorization"] == "Bearer fixture-key"
+            assert b'name="file"; filename="audio.wav"' in call.read()
+            assert wav in call.read()
+            return httpx.Response(
+                200, json={"request_id": "fixture-1", "text": "示例转写", "duration_ms": 1000}
+            )
+
+        provider = DeepSeekASRProvider(
+            tmp_path,
+            SecretStr("fixture-key"),
+            rate_per_hour=Decimal("0.78"),
+            price_version="fixture",
+            transport=httpx.MockTransport(respond),
+        )
+        try:
+            estimate = provider.estimate_asr(request)
+            response = await provider.transcribe(request)
+            assert response.text == "示例转写"
+            assert response.provider_request_id == "fixture-1"
+            assert response.duration_seconds == 1
+            assert response.usage.audio_seconds == 1
+            assert response.actual_cost == estimate.amount == Decimal("0.00021667")
+            assert not response.simulated
+        finally:
+            await provider.close()
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    ("status", "stage", "unknown"),
+    [
+        (429, FailureStage.BEFORE_SEND, False),
+        (401, FailureStage.BEFORE_SEND, False),
+        (302, FailureStage.AFTER_SEND, True),
+        (503, FailureStage.AFTER_SEND, True),
+    ],
+)
+def test_deepseek_failure(tmp_path: Path, status: int, stage: FailureStage, unknown: bool) -> None:
+    request, _, _ = _audio(tmp_path)
+
+    async def run() -> None:
+        calls = []
+
+        def respond(call: httpx.Request) -> httpx.Response:
+            calls.append(call.url)
+            return httpx.Response(
+                status, headers={"Location": "https://example.invalid/", "Retry-After": "2"}
+            )
+
+        provider = DeepSeekASRProvider(
+            tmp_path,
+            SecretStr("fixture-key"),
+            rate_per_hour=Decimal("0.78"),
+            price_version="fixture",
+            transport=httpx.MockTransport(respond),
+        )
+        try:
+            with pytest.raises(ProviderCallError) as failure:
+                await provider.transcribe(request)
+            assert failure.value.stage == stage
+            assert failure.value.cost_unknown is unknown
+            assert len(calls) == 1
+            if status == 429:
+                assert failure.value.retry_after_seconds == 2
+        finally:
+            await provider.close()
+
+    asyncio.run(run())
+
+
+def test_corrupt_wav_never_sent(tmp_path: Path) -> None:
+    request, path, data = _audio(tmp_path)
+    path.write_bytes(data[:-1] + b"\x01")
+
+    async def run() -> None:
+        def reject(_: httpx.Request) -> httpx.Response:
+            pytest.fail("损坏音频不得发送")
+
+        provider = DeepSeekASRProvider(
+            tmp_path,
+            SecretStr("fixture-key"),
+            rate_per_hour=Decimal("0.78"),
+            price_version="fixture",
+            transport=httpx.MockTransport(reject),
+        )
+        try:
+            with pytest.raises(ProviderCallError) as failure:
+                await provider.transcribe(request)
+            assert failure.value.stage == FailureStage.BEFORE_SEND
+        finally:
+            await provider.close()
+
+    asyncio.run(run())
+
+
+def test_spool_groups_stable_across_gaps_and_checkpoints() -> None:
+    records = [
+        (0, 6000, 1, ""),
+        (6000, 12000, 1, ""),
+        (15000, 21000, 1, ""),
+        (21000, 27000, 1, ""),
+        (27000, 33000, 1, ""),
+    ]
+    assert _batches(records) == [(0, 2), (2, 5)]
+    assert _batches([*records, (33000, 39000, 1, "")]) == [(0, 2), (2, 5), (5, 6)]
+
+
+def test_explicit_fake_route_remains_available_when_real_asr_is_default(tmp_path: Path) -> None:
+    from finintel.ai.models import ProviderCapability
+    from finintel.ai.providers import ProviderRegistration, ProviderRegistry, register_fake_provider
+
+    request, _, _ = _audio(tmp_path)
+
+    async def run() -> None:
+        def reject(_: httpx.Request) -> httpx.Response:
+            pytest.fail("已有 Fake 任务不得转发到真实接口")
+
+        provider = DeepSeekASRProvider(
+            tmp_path,
+            SecretStr("fixture-key"),
+            rate_per_hour=Decimal("0.78"),
+            price_version="fixture",
+            transport=httpx.MockTransport(reject),
+        )
+        try:
+            registry = ProviderRegistry()
+            register_fake_provider(registry)
+            registry.register(
+                ProviderRegistration(
+                    capability=ProviderCapability.ASR,
+                    provider_name="deepseek",
+                    model_id="deepseek-tools-asr",
+                    config_version="fixture",
+                    provider=provider,
+                ),
+                default=True,
+            )
+            response = await registry.transcribe(
+                request, provider_name="fake", model_id="fake-model-v1"
+            )
+            assert response.simulated
+        finally:
+            await provider.close()
+
+    asyncio.run(run())
