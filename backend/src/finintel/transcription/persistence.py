@@ -78,6 +78,7 @@ def _fake(
 def _provider(
     providers: ProviderRegistry, signature: str | None = None
 ) -> tuple[FakeProvider | DeepSeekASRProvider, str, ProviderRegistration]:
+    requested_signature = signature
     if signature is None:
         registration = providers.registration(ProviderCapability.ASR)
     else:
@@ -99,6 +100,11 @@ def _provider(
                 provider.price_version,
             )
         )
+        # 历史任务仍使用原始 WAV，新任务才冻结可选增强版本。
+        if requested_signature == signature + ":gain-v1" or (
+            requested_signature is None and provider.preprocessing == "gain-v1"
+        ):
+            signature += ":gain-v1"
         return provider, signature, registration
     fake, fake_signature = _fake(providers, registration)
     return fake, fake_signature, registration
@@ -303,9 +309,10 @@ class ASRHandler:
             simulated = isinstance(provider, FakeProvider)
             if signature != spec.signature or context.task_kind != "live_segment.asr":
                 raise ValueError("ASR 配置或任务类型不匹配")
+            preprocessing = "gain-v1" if signature.endswith(":gain-v1") else "pcm16-v1"
             request = spec.audio.request(
                 audio_ref=f"artifact:{spec.artifact_id}",
-                preprocessing_version="pcm16-v1",
+                preprocessing_version=preprocessing,
                 provider_config_hash=signature,
                 generation=0,
                 timeout_seconds=60,

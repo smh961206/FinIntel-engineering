@@ -5,6 +5,7 @@ import math
 import os
 import re
 import stat
+from dataclasses import asdict
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal
 from email.utils import parsedate_to_datetime
@@ -18,6 +19,7 @@ from finintel.ai.errors import FailureStage, ProviderCallError
 from finintel.ai.models import ASRRequest, ASRResponse, ProviderEstimate, ProviderUsage
 from finintel.recording.diagnostics import _folder
 from finintel.transcription.audio import AudioSegment
+from finintel.transcription.quality import enhance_pcm16
 
 _ENDPOINT = "https://api.deepseek.com/v1/tools/asr"
 _MAX_RESPONSE = 1024 * 1024
@@ -55,6 +57,7 @@ class DeepSeekASRProvider:
         *,
         rate_per_hour: Decimal,
         price_version: str,
+        preprocessing: str = "pcm16-v1",
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if not api_key.get_secret_value() or not media_root.is_absolute():
@@ -64,6 +67,9 @@ class DeepSeekASRProvider:
         self.media_root = media_root
         self.rate_per_hour = rate_per_hour
         self.price_version = price_version
+        if preprocessing not in {"pcm16-v1", "gain-v1"}:
+            raise ValueError("未知音频预处理版本")
+        self.preprocessing = preprocessing
         self.client = httpx.AsyncClient(
             transport=transport,
             headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
@@ -84,6 +90,7 @@ class DeepSeekASRProvider:
             or re.fullmatch(r"[0-9a-f]{64}", digest) is None
             or type(samples) is not int
             or not 0 < samples <= 120 * 16000
+            or request.metadata.get("preprocessing", "pcm16-v1") not in ("pcm16-v1", "gain-v1")
         ):
             raise ProviderCallError(
                 "ASR_MEDIA_INVALID",
@@ -132,6 +139,10 @@ class DeepSeekASRProvider:
         digest, samples = self._input(request)
         try:
             data = await asyncio.to_thread(self._read, digest, samples)
+            quality = None
+            if request.metadata.get("preprocessing") == "gain-v1":
+                data, measured = await asyncio.to_thread(enhance_pcm16, data)
+                quality = asdict(measured)
         except (OSError, ValueError) as exc:
             raise ProviderCallError(
                 "ASR_MEDIA_INVALID",
@@ -209,4 +220,5 @@ class DeepSeekASRProvider:
             actual_cost=cost,
             cost_currency="CNY",
             simulated=False,
+            audio_quality=quality,
         )

@@ -1,0 +1,28 @@
+version: 1
+terms:
+  - term: 融资融券
+    cues: [融资, 融券, 两融]
+  - term: 逆周期调节
+    cues: [周期调节, 宏观调控, 逆周期]
+  - term: 股份回购
+    cues: [回购, 增持]
+  - term: 费城半导体指数
+    cues: [费半, 半导体, 海力士, 英伟达, 纳指]
+  - term: 恒生科技指数
+    cues: [恒科, 恒指, 恒生]
+  - term: 恒生指数
+    cues: [恒指, 港股, 恒生]
+  - term: 铠侠
+    cues: [软银, 海力士, 闪存]
+  - term: 零轴
+    cues: [指数, 涨跌幅]
+  - term: 科创50
+    cues: [科创, 创业板]
+  - term: 沪深300
+    cues: [沪深, 大盘指数]
+  - term: 中证1000
+    cues: [中证]
+  - term: 上证50
+    cues: [上证]
+  - term: 仓位
+    cues: [满仓]

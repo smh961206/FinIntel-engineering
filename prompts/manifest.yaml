@@ -1,4 +1,4 @@
-version: 1.1.0
+version: 1.2.0
 status: proposal
 layers:
 - prompts/layers/global.md
@@ -405,6 +405,20 @@ templates:
   - intelligence_items
   - candidate_events
   output_schema: schemas/ai/event-match.schema.json
+  model_role: fast
+  allowed_tools: []
+  allowed_modes:
+  - pipeline
+  planning_tools: []
+  thinking: disabled
+- code: PT-025
+  name: 实时财经逐字稿候选校对
+  version: 1.0.0
+  path: prompts/tasks/pt-025.md
+  required_payload_keys:
+  - segments
+  - context
+  output_schema: schemas/ai/transcript-term-proposals.schema.json
   model_role: fast
   allowed_tools: []
   allowed_modes:

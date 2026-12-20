@@ -1,0 +1,537 @@
+"""已授权真实原稿的异步候选校对，保持原文、费用与版本证据。"""
+
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+from pydantic import Field
+from sqlalchemy import func, select, tuple_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
+from finintel.ai.models import (
+    AgentLimits,
+    AgentOutcomeKind,
+    AgentRequest,
+    ApprovalSet,
+    PromptAnchor,
+    PromptEnvelope,
+    RunMode,
+)
+from finintel.ai.resources import canonical_sha256
+from finintel.ai.runtime import AgentRuntime
+from finintel.ai.validation import SemanticContext
+from finintel.config.models import ASRNextLive, CorrectionPilot
+from finintel.db.models import (
+    AgentRun,
+    Content,
+    Document,
+    DocumentVersion,
+    GlossaryVersion,
+    LiveSession,
+    SourceAnchor,
+    Task,
+    TaskAttempt,
+    TranscriptSegment,
+    UsageReservation,
+    VersionCitation,
+    VersionInput,
+)
+from finintel.runtime.models import EventTopic, TranscriptPayload
+from finintel.runtime.service import TaskDraft, TaskRuntime
+from finintel.runtime.states import TaskState
+from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
+
+from .candidates import Term, apply_proposals, load_seed, relevant_terms
+from .correction import CorrectionInput, _snapshot
+from .pilot import resolve_next_live
+
+KIND = "live_segment.correct"
+HANDLER = "live_correct_real"
+PROMPT = "PT-025"
+MODEL_ROLE = "live_correction"
+
+
+class RealCorrection(CorrectionInput):
+    session_id: UUID
+    content_id: UUID
+    neighbor_versions: dict[str, UUID] = Field(default_factory=dict)
+    glossary_versions: tuple[UUID, ...] = ()
+    seed_hash: str
+
+
+def build_envelope(
+    line: TranscriptSegment,
+    raw: DocumentVersion,
+    spec: RealCorrection,
+    nearby: dict[str, str],
+    selected: tuple[Term, ...],
+    personal: tuple[Term, ...],
+) -> PromptEnvelope:
+    return PromptEnvelope(
+        task_code=PROMPT,
+        mode=RunMode.PIPELINE,
+        as_of=datetime.now(UTC),
+        knowledge_cutoff=None,
+        payload={
+            "segment_refs": [str(line.id)],
+            "segments": [
+                {
+                    "segment_ref": str(line.id),
+                    "raw_text": raw.body,
+                    "anchor_refs": [str(spec.anchor_id)],
+                }
+            ],
+            "context": nearby,
+        },
+        anchors=(
+            PromptAnchor(
+                ref=str(spec.anchor_id),
+                text=raw.body,
+                location={
+                    "part_no": line.part_no,
+                    "start_ms": line.start_ms,
+                    "end_ms": line.end_ms,
+                },
+            ),
+        ),
+        glossary=tuple(
+            {"term": entry.term, "aliases": list(entry.approved_aliases)} for entry in selected
+        ),
+        creator_context={
+            "terms": [entry.term for entry in personal],
+            "aliases": {entry.term: list(entry.approved_aliases) for entry in personal},
+        },
+    )
+
+
+def task_id(raw_id: UUID) -> UUID:
+    return uuid5(NAMESPACE_URL, f"finintel:live-correction:{raw_id}")
+
+
+async def _session(db: AsyncSession, pilot: CorrectionPilot) -> LiveSession:
+    live = await db.scalar(
+        select(LiveSession)
+        .join(Content, Content.id == LiveSession.content_id)
+        .where(
+            LiveSession.id == pilot.session_id,
+            Content.kind == "live",
+            Content.archived_at.is_(None),
+            Content.merged_into_id.is_(None),
+        )
+    )
+    if not live:
+        raise ValueError("校对场次不在授权范围")
+    return live
+
+
+async def _asr_source(
+    db: AsyncSession, content_id: UUID, line_id: UUID, raw_id: UUID, anchor_id: UUID
+) -> UUID | None:
+    return await db.scalar(
+        select(Task.id)
+        .where(
+            Task.content_id == content_id,
+            Task.kind == "live_segment.asr",
+            Task.state == "SUCCESS",
+            Task.result_manifest.contains(
+                {
+                    "raw_version_id": str(raw_id),
+                    "segment_id": str(line_id),
+                    "anchor_id": str(anchor_id),
+                    "simulated": False,
+                }
+            ),
+        )
+        .limit(1)
+    )
+
+
+async def _neighbors(db: AsyncSession, line: TranscriptSegment) -> dict[str, tuple[UUID, str]]:
+    rows = (
+        await db.execute(
+            select(TranscriptSegment, DocumentVersion)
+            .join(Document, Document.id == TranscriptSegment.raw_document_id)
+            .join(DocumentVersion, DocumentVersion.id == Document.current_version_id)
+            .where(
+                TranscriptSegment.content_id == line.content_id,
+                TranscriptSegment.part_no == line.part_no,
+                TranscriptSegment.sequence_no.in_((line.sequence_no - 1, line.sequence_no + 1)),
+                Document.state == "active",
+                Document.kind == "raw_asr",
+            )
+        )
+    ).all()
+    result = {}
+    for segment, version in rows:
+        if version.payload.get("simulated") is not False:
+            continue
+        if segment.sequence_no < line.sequence_no and segment.end_ms == line.start_ms:
+            result["previous"] = (version.id, version.body[-300:])
+        elif segment.sequence_no > line.sequence_no and segment.start_ms == line.end_ms:
+            result["next"] = (version.id, version.body[:300])
+    return result
+
+
+async def _glossary_ids(db: AsyncSession, creator_id: UUID) -> tuple[UUID, ...]:
+    result = []
+    for owner in (None, creator_id):
+        candidate = await db.scalar(
+            select(GlossaryVersion.id)
+            .where(GlossaryVersion.creator_id == owner)
+            .order_by(GlossaryVersion.revision.desc())
+            .limit(1)
+        )
+        if candidate:
+            result.append(candidate)
+    return tuple(result)
+
+
+async def _dictionary(
+    db: AsyncSession, creator_id: UUID, ids: tuple[UUID, ...], seed: tuple[Term, ...]
+) -> tuple[tuple[Term, ...], tuple[Term, ...]]:
+    global_terms = list(seed)
+    creator_terms: list[Term] = []
+    for key in ids:
+        version = await db.get(GlossaryVersion, key)
+        if (
+            not version
+            or version.creator_id not in (None, creator_id)
+            or version.checksum != canonical_sha256(version.entries)
+        ):
+            raise ValueError("词库版本或来源无法核验")
+        terms = [Term.model_validate(item) for item in version.entries["terms"]]
+        target = global_terms if version.creator_id is None else creator_terms
+        target.extend(terms)
+    return tuple(global_terms), tuple(creator_terms)
+
+
+async def scan_real_correction(
+    runtime: TaskRuntime, pilot: CorrectionPilot, seed: tuple[Term, ...], after: UUID | None = None
+) -> UUID | None:
+    """每轮最多八段；同一原稿版本的确定任务 ID 防止扫描竞态重付费。"""
+    drafts: list[TaskDraft] = []
+    async with runtime.database.session() as db:
+        session = await _session(db, pilot)
+        scheduled = await db.scalar(
+            select(func.count(Task.id)).where(
+                Task.content_id == session.content_id,
+                Task.kind == KIND,
+                Task.input_manifest["runtime_handler"].astext == HANDLER,
+            )
+        )
+        remaining = pilot.max_calls - int(scheduled or 0)
+        if remaining <= 0:
+            return None
+        rows = select(TranscriptSegment, DocumentVersion, SourceAnchor.id).join(
+            Document, Document.id == TranscriptSegment.raw_document_id
+        )
+        rows = rows.join(DocumentVersion, DocumentVersion.id == Document.current_version_id).join(
+            SourceAnchor, SourceAnchor.source_version_id == DocumentVersion.id
+        )
+        rows = rows.where(
+            TranscriptSegment.content_id == session.content_id,
+            TranscriptSegment.corrected_document_id.is_(None),
+            Document.state == "active",
+            DocumentVersion.body != "",
+            DocumentVersion.payload["simulated"].as_boolean().is_(False),
+            SourceAnchor.start_ms == TranscriptSegment.start_ms,
+            SourceAnchor.end_ms == TranscriptSegment.end_ms,
+        )
+        if after is not None:
+            cursor = await db.get(TranscriptSegment, after)
+            if cursor is not None and cursor.content_id == session.content_id:
+                rows = rows.where(
+                    tuple_(TranscriptSegment.part_no, TranscriptSegment.sequence_no)
+                    > (cursor.part_no, cursor.sequence_no)
+                )
+        page = (
+            await db.execute(
+                rows.order_by(TranscriptSegment.part_no, TranscriptSegment.sequence_no).limit(8)
+            )
+        ).all()
+        for line, raw, anchor_id in page:
+            if len(drafts) >= remaining:
+                break
+            existing_task = await db.get(Task, task_id(raw.id))
+            if not raw.body.strip() or existing_task is not None:
+                continue
+            # 确认原稿由同一场已成功的真实 ASR Task 发布。
+            source = await _asr_source(db, session.content_id, line.id, raw.id, anchor_id)
+            if not source:
+                continue
+            spec = RealCorrection(
+                session_id=session.id,
+                content_id=session.content_id,
+                segment_id=line.id,
+                raw_version_id=raw.id,
+                anchor_id=anchor_id,
+                neighbor_versions={
+                    side: pair[0] for side, pair in (await _neighbors(db, line)).items()
+                },
+                glossary_versions=await _glossary_ids(db, session.creator_id),
+                seed_hash=canonical_sha256([entry.model_dump(mode="json") for entry in seed]),
+            )
+            drafts.append(
+                TaskDraft(
+                    task_id=task_id(raw.id),
+                    kind=KIND,
+                    queue="realtime_analysis",
+                    workflow_key="live_segment",
+                    workflow_version="0.5",
+                    scope_key=str(line.id),
+                    node_id="correct",
+                    content_id=session.content_id,
+                    handler=HANDLER,
+                    semantic_inputs=spec.model_dump(mode="json"),
+                    config_signature=canonical_sha256(
+                        {
+                            "prompt": PROMPT,
+                            "pilot": pilot.model_dump(mode="json"),
+                            "seed": spec.seed_hash,
+                        }
+                    ),
+                    external_side_effects=True,
+                )
+            )
+    for draft in drafts:
+        try:
+            await runtime.create_task(draft)
+        except IntegrityError:
+            async with runtime.database.session() as db:
+                if draft.task_id is None or await db.get(Task, draft.task_id) is None:
+                    raise
+    return page[-1][0].id if len(page) == 8 else None
+
+
+class RealCorrectionHandler:
+    def __init__(
+        self,
+        runtime: AgentRuntime,
+        pilot: CorrectionPilot,
+        seed_path: Path,
+        *,
+        next_live: ASRNextLive | None = None,
+    ) -> None:
+        self.runtime = runtime
+        self.pilot = pilot
+        self.seed = load_seed(seed_path)
+        self.next_live = next_live
+
+    async def _inputs(
+        self, db: AsyncSession, spec: RealCorrection, *, lock: bool = False
+    ) -> tuple[
+        TranscriptSegment,
+        DocumentVersion,
+        dict[str, str],
+        tuple[Term, ...],
+        tuple[Term, ...],
+        dict[str, str],
+    ]:
+        session = await _session(db, self.pilot)
+        if self.next_live is not None and await resolve_next_live(db, self.next_live) != session.id:
+            raise ValueError("真实识别授权场次已变化")
+        if (session.id, session.content_id) != (
+            spec.session_id,
+            spec.content_id,
+        ) or spec.base_version_id is not None:
+            raise ValueError("真实校对授权或基线不匹配")
+        if lock:
+            content = await db.get(Content, spec.content_id, with_for_update=True)
+            if (
+                content is None
+                or content.archived_at is not None
+                or content.merged_into_id is not None
+            ):
+                raise ValueError("校对内容已归档或归并")
+        line, raw, _, _ = await _snapshot(db, spec.content_id, spec, lock=lock)
+        if (
+            raw.payload.get("simulated") is not False
+            or not raw.body.strip()
+            or line.corrected_document_id is not None
+        ):
+            raise ValueError("校对必须依据尚未校对的非空真实原稿")
+        if await _asr_source(db, spec.content_id, line.id, raw.id, spec.anchor_id) is None:
+            raise ValueError("缺少真实识别任务成功凭据")
+        if spec.seed_hash != canonical_sha256(
+            [entry.model_dump(mode="json") for entry in self.seed]
+        ):
+            raise ValueError("词库种子版本已变化")
+        neighbors = await _neighbors(db, line)
+        context = {}
+        for side, version_id in spec.neighbor_versions.items():
+            if side not in neighbors or neighbors[side][0] != version_id:
+                raise ValueError("相邻原稿证据已变化")
+            context[side] = neighbors[side][1]
+        global_terms, creator_terms = await _dictionary(
+            db, session.creator_id, spec.glossary_versions, self.seed
+        )
+        selected, personal, approved = relevant_terms(
+            raw.body, context, global_terms, creator_terms
+        )
+        return line, raw, context, selected, personal, approved if self.pilot.auto_apply else {}
+
+    async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
+        try:
+            spec = RealCorrection.model_validate(context.manifest["semantic_inputs"])
+            registration = self.runtime.providers.registration_for_role(MODEL_ROLE)
+            if (
+                context.task_kind != KIND
+                or context.claim.task_id != task_id(spec.raw_version_id)
+                or not isinstance(registration.provider, DeepSeekCorrectionProvider)
+                or registration.provider.pilot != self.pilot
+                or context.manifest.get("config_signature")
+                != canonical_sha256(
+                    {
+                        "prompt": PROMPT,
+                        "pilot": self.pilot.model_dump(mode="json"),
+                        "seed": spec.seed_hash,
+                    }
+                )
+            ):
+                raise ValueError("校对模型或授权不匹配")
+            async with self.runtime.database.session() as db:
+                line, raw, nearby, selected, personal, approved = await self._inputs(db, spec)
+                prior = await db.scalar(
+                    select(UsageReservation.id)
+                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                    .where(
+                        TaskAttempt.task_id == context.claim.task_id,
+                        UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
+                    )
+                    .limit(1)
+                )
+                if prior:
+                    raise WorkerExecutionError(
+                        "CORRECTION_PRIOR_USAGE",
+                        "已有校对费用或未完成预留，需核对后恢复",
+                        retryable=False,
+                        side_effect_state="unknown",
+                    )
+            envelope = build_envelope(line, raw, spec, nearby, selected, personal)
+            request = AgentRequest(
+                task_code=PROMPT,
+                mode=RunMode.PIPELINE,
+                model_role=MODEL_ROLE,
+                envelope=envelope,
+                input_version_ids=(raw.id, *spec.neighbor_versions.values()),
+                limits=AgentLimits(
+                    max_rounds=1, max_tool_calls=0, max_output_tokens=1600, deadline_seconds=45
+                ),
+                approvals=ApprovalSet(
+                    task_allowed_tools=frozenset(),
+                    user_authorized_tools=frozenset(),
+                    provider_capabilities=frozenset(),
+                ),
+                correction_content_cap=(
+                    spec.content_id,
+                    self.pilot.limit_cny,
+                    self.pilot.max_calls,
+                ),
+            )
+        except (ValueError, KeyError, TypeError) as exc:
+            raise WorkerExecutionError(
+                "CORRECTION_INPUT_INVALID",
+                "校对输入、授权或词库无效",
+                retryable=False,
+                side_effect_state="not_sent",
+            ) from exc
+
+        async def check() -> None:
+            context.lease.check()
+            async with self.runtime.database.session() as db:
+                await self._inputs(db, spec)
+
+        async def before_send() -> None:
+            await context.runtime.record_side_effect_state(context.claim, "submitted")
+
+        result = await self.runtime.run(
+            request, context.claim, authority_check=check, before_send=before_send
+        )
+        if result.kind == AgentOutcomeKind.WAITING_BUDGET:
+            return ExecutionOutcome(
+                TaskState.WAITING_BUDGET, {"wait_reason": "correction_budget_waiting"}
+            )
+        if (
+            result.kind != AgentOutcomeKind.VALIDATED
+            or not result.output
+            or result.trace.simulated_cost
+        ):
+            raise WorkerExecutionError(
+                "CORRECTION_FAILED",
+                "真实校对候选未通过验证",
+                retryable=False,
+                side_effect_state="unknown" if result.trace.cost_unknown else "confirmed",
+            )
+        output = apply_proposals(str(line.id), raw.body, result.output, approved, nearby)
+        validated = {"segments": [output]}
+        path = "schemas/ai/transcript-correction.schema.json"
+        self.runtime.validator.validate_output(
+            validated, schema=self.runtime.resources.schema(path)
+        )
+        self.runtime.validator.semantic(
+            "PT-002",
+            validated,
+            SemanticContext(envelope=envelope, base_version_ref=None, approvals=request.approvals),
+            schema_path=path,
+        )
+
+        async def publish(db: AsyncSession, task: Task) -> dict[str, object]:
+            if task.content_id != spec.content_id or task.input_manifest != context.manifest:
+                raise ValueError("校对任务输入变化")
+            line, raw, _, _, _, _ = await self._inputs(db, spec, lock=True)
+            doc = Document(content_id=spec.content_id, kind="transcript")
+            db.add(doc)
+            await db.flush()
+            line.corrected_document_id = doc.id
+            version = DocumentVersion(
+                document_id=doc.id,
+                revision=1,
+                origin="ai",
+                body=output["corrected_text"],
+                payload={
+                    "task_code": PROMPT,
+                    "simulated": False,
+                    "segment": output,
+                    "proposals": result.output,
+                    "glossary_versions": [str(key) for key in spec.glossary_versions],
+                },
+                input_hash=canonical_sha256(spec.model_dump(mode="json")),
+                schema_version="transcript-correction.v1",
+                agent_run_id=result.trace.agent_run_id,
+                change_reason="受控实时财经校对",
+            )
+            db.add(version)
+            await db.flush()
+            doc.current_version_id = version.id
+            db.add(VersionInput(version_id=version.id, input_version_id=raw.id, role="raw_asr"))
+            for key in spec.neighbor_versions.values():
+                db.add(
+                    VersionInput(
+                        version_id=version.id, input_version_id=key, role="correction_context"
+                    )
+                )
+            db.add(VersionCitation(version_id=version.id, anchor_id=spec.anchor_id, position=0))
+            payload = TranscriptPayload(
+                content_id=spec.content_id,
+                anchor_id=spec.anchor_id,
+                version_id=version.id,
+                start_ms=line.start_ms,
+                end_ms=line.end_ms,
+            )
+            await context.runtime.events.append(
+                db,
+                topic=EventTopic.TRANSCRIPT_SEGMENT_CORRECTED,
+                object_id=line.id,
+                payload=payload.model_dump(mode="json"),
+            )
+            return {
+                "result_version_ids": [str(version.id)],
+                "anchor_id": str(spec.anchor_id),
+                "simulated": False,
+                "accepted_edits": len(output["edits"]),
+            }
+
+        return ExecutionOutcome(TaskState.SUCCESS, {}, publish=publish)

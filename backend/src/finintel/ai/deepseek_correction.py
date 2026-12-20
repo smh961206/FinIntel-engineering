@@ -1,0 +1,171 @@
+"""仅供受控实时校对角色使用的 DeepSeek JSON Chat 适配器。"""
+
+from decimal import ROUND_CEILING, Decimal
+from typing import Literal
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+
+from finintel.ai.errors import FailureStage, ProviderCallError
+from finintel.ai.models import ChatRequest, ChatResponse, ProviderEstimate, ProviderUsage
+from finintel.config.models import CorrectionPilot
+
+_ENDPOINT = "https://api.deepseek.com/chat/completions"
+_MODEL = "deepseek-flash"
+
+
+class _Message(BaseModel):
+    model_config = ConfigDict(strict=True, extra="ignore")
+    content: str | None
+
+
+class _Choice(BaseModel):
+    model_config = ConfigDict(strict=True, extra="ignore")
+    message: _Message
+    finish_reason: Literal["stop", "length", "content_filter", "tool_calls"]
+
+
+class _Usage(BaseModel):
+    model_config = ConfigDict(strict=True, extra="ignore")
+    prompt_tokens: int = Field(ge=0)
+    completion_tokens: int = Field(ge=0)
+
+
+class _Reply(BaseModel):
+    model_config = ConfigDict(strict=True, extra="ignore")
+    id: str = Field(min_length=1, max_length=256)
+    model: str = Field(min_length=1, max_length=256)
+    choices: list[_Choice] = Field(min_length=1, max_length=1)
+    usage: _Usage
+
+
+class DeepSeekCorrectionProvider:
+    provider_name = "deepseek"
+    model_id = _MODEL
+
+    def __init__(
+        self,
+        api_key: SecretStr,
+        pilot: CorrectionPilot,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        if not api_key.get_secret_value():
+            raise ValueError("缺少校对凭据")
+        self.pilot = pilot
+        self.client = httpx.AsyncClient(
+            transport=transport,
+            headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
+            follow_redirects=False,
+            trust_env=False,
+        )
+
+    async def close(self) -> None:
+        await self.client.aclose()
+
+    @property
+    def pricing(self) -> dict[str, str]:
+        return {
+            "price_version": self.pilot.price_version,
+            "input_per_million": str(self.pilot.input_per_million),
+            "output_per_million": str(self.pilot.output_per_million),
+            "policy": "peak_uncached_upper_bound",
+        }
+
+    def _cost(self, input_tokens: int, output_tokens: int) -> Decimal:
+        return (
+            (
+                input_tokens * self.pilot.input_per_million
+                + output_tokens * self.pilot.output_per_million
+            )
+            / 1000000
+        ).quantize(Decimal("0.00000001"), rounding=ROUND_CEILING)
+
+    def estimate_chat(self, request: ChatRequest) -> ProviderEstimate:
+        if request.model_id != _MODEL or request.max_output_tokens > 2500:
+            raise ProviderCallError(
+                "CORRECTION_INPUT_INVALID",
+                "校对模型或输出限额无效",
+                stage=FailureStage.BEFORE_SEND,
+                retryable=False,
+            )
+        # 保守使用 UTF-8 字节数加每条消息的协议开销，按无缓存高峰价预留。
+        input_upper_bound = 256 + sum(
+            len(message.content.encode()) + 64 for message in request.messages
+        )
+        return ProviderEstimate(
+            amount=self._cost(input_upper_bound, request.max_output_tokens),
+            currency="CNY",
+            pricing_snapshot=self.pricing,
+        )
+
+    async def complete(self, request: ChatRequest) -> ChatResponse:
+        estimate = self.estimate_chat(request)
+        payload = {
+            "model": _MODEL,
+            "messages": [{"role": item.role, "content": item.content} for item in request.messages],
+            "thinking": {"type": "disabled"},
+            "response_format": {"type": "json_object"},
+            "max_tokens": request.max_output_tokens,
+            "stream": False,
+        }
+        try:
+            async with self.client.stream(
+                "POST", _ENDPOINT, json=payload, timeout=request.timeout_seconds
+            ) as response:
+                if not response.is_success:
+                    rejected = response.status_code in {400, 401, 402, 403, 413, 429}
+                    raise ProviderCallError(
+                        "CORRECTION_HTTP_REJECTED" if rejected else "CORRECTION_HTTP_UNKNOWN",
+                        "校对服务返回异常状态",
+                        stage=FailureStage.BEFORE_SEND if rejected else FailureStage.AFTER_SEND,
+                        retryable=response.status_code == 429,
+                        cost_unknown=not rejected,
+                    )
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(body) + len(chunk) > 1024 * 1024:
+                        raise ValueError("校对响应超限")
+                    body.extend(chunk)
+                reply = _Reply.model_validate_json(bytes(body))
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise ProviderCallError(
+                "CORRECTION_CONNECT_FAILED",
+                "校对连接失败",
+                stage=FailureStage.BEFORE_SEND,
+                retryable=True,
+            ) from exc
+        except (httpx.HTTPError, ValidationError, ValueError) as exc:
+            raise ProviderCallError(
+                "CORRECTION_RESPONSE_UNKNOWN",
+                "校对响应无法确认",
+                stage=FailureStage.AFTER_SEND,
+                retryable=False,
+                cost_unknown=True,
+            ) from exc
+        cost = self._cost(reply.usage.prompt_tokens, reply.usage.completion_tokens)
+        if cost > estimate.amount:
+            raise ProviderCallError(
+                "CORRECTION_USAGE_UNKNOWN",
+                "校对费用超过预留",
+                stage=FailureStage.AFTER_SEND,
+                retryable=False,
+                cost_unknown=True,
+            )
+        choice = reply.choices[0]
+        return ChatResponse(
+            content=choice.message.content or "",
+            usage=ProviderUsage(
+                input_tokens=reply.usage.prompt_tokens,
+                output_tokens=reply.usage.completion_tokens,
+                requests=1,
+            ),
+            provider_request_id=reply.id,
+            model_version=reply.model,
+            finish_reason="tool_call"
+            if choice.finish_reason == "tool_calls"
+            else choice.finish_reason,
+            actual_cost=cost,
+            cost_currency="CNY",
+            pricing_snapshot=self.pricing,
+        )

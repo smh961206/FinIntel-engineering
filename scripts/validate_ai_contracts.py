@@ -29,7 +29,7 @@ def main():
         assert x['side_effect']=='read_only'
         assert (ROOT/x['input_schema']).is_file() and (ROOT/x['result_schema']).is_file()
     templates = {x['code']:x for x in m['templates']}
-    assert set(templates) == {f'PT-{i:03d}' for i in range(1,25)}
+    assert set(templates) == {f'PT-{i:03d}' for i in range(1,26)}
     for p in [*m['layers'],m['input_schema']]: assert (ROOT/p).is_file(), p
     for x in templates.values():
         for k in ['path','output_schema']: assert (ROOT/x[k]).is_file(),x[k]

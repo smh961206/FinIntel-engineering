@@ -34,12 +34,15 @@ from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 
 
-class Correction(BaseModel):
+class CorrectionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     segment_id: UUID
     raw_version_id: UUID
     base_version_id: UUID | None = None
     anchor_id: UUID
+
+
+class Correction(CorrectionInput):
     task_code: Literal["PT-001", "PT-002"]
     output: dict[str, Any]
 
@@ -60,7 +63,7 @@ def correction_draft(content_id: UUID, spec: Correction) -> TaskDraft:
 
 
 async def _snapshot(
-    db: AsyncSession, content_id: UUID, spec: Correction, *, lock: bool
+    db: AsyncSession, content_id: UUID, spec: CorrectionInput, *, lock: bool
 ) -> tuple[TranscriptSegment, DocumentVersion, Document | None, DocumentVersion | None]:
     line = await db.get(TranscriptSegment, spec.segment_id, with_for_update=lock)
     if not line or line.content_id != content_id:

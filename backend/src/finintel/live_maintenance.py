@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import UUID
 
 from finintel.ai.providers import ProviderRegistry
-from finintel.config.models import ASRNextLive
+from finintel.config.models import ASRNextLive, CorrectionPilot
 from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
 from finintel.runtime.service import TaskRuntime
@@ -16,9 +16,11 @@ from finintel.timeline import Batch
 from finintel.timeline.report_index import index_page
 from finintel.timeline.schedule import schedule_page
 from finintel.timeline.trigger import scan_revisions
+from finintel.transcription.candidates import load_seed
 from finintel.transcription.entity import EntitySample, scan_entities
 from finintel.transcription.holds import release_terminal_holds
 from finintel.transcription.pilot import resolve_next_live
+from finintel.transcription.real_correction import scan_real_correction
 from finintel.transcription.schedule import CorrectionSample, scan_corrections
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,8 @@ async def live_maintenance(
     entities: tuple[EntitySample, ...] = (),
     real_asr_sessions: tuple[UUID, ...] = (),
     next_live: ASRNextLive | None = None,
+    correction_pilot: CorrectionPilot | None = None,
+    correction_seed_path: Path | None = None,
 ) -> AsyncIterator[None]:
     """启动和回收独立扫描器。只有显式注入的离线样本可触发校对、实体关联或时间轴修订。"""
     completed_manifests: dict[UUID, str] | None = {} if real_asr_sessions or next_live else None
@@ -90,6 +94,18 @@ async def live_maintenance(
     }
     if corrections:
         stages["correction"] = correct
+    if correction_pilot is not None and correction_seed_path is not None:
+        seed = load_seed(correction_seed_path)
+
+        async def real_correct(after: UUID | None) -> UUID | None:
+            if next_live is not None:
+                async with runtime.database.session() as db:
+                    selected = await resolve_next_live(db, next_live)
+                if selected != correction_pilot.session_id:
+                    return None
+            return await scan_real_correction(runtime, correction_pilot, seed, after)
+
+        stages["real-correction"] = real_correct
     if entities:
         stages["entities"] = classify
     if samples:

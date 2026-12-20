@@ -108,25 +108,30 @@ class BudgetService:
         tool_call_id: uuid.UUID | None = None,
         at: datetime | None = None,
         asr_content_cap: tuple[uuid.UUID, Decimal] | None = None,
+        correction_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
     ) -> BudgetReservation | BudgetWaiting:
         if not request_key:
             raise ValueError("budget request_key is required")
         if not amount.is_finite() or amount < 0:
             raise ValueError("budget reservation must be a finite non-negative Decimal")
         moment = _aware(at)
+        if asr_content_cap is not None and correction_content_cap is not None:
+            raise ValueError("不能混用识别和校对试用额度")
+        scope = asr_content_cap or correction_content_cap
+        kind = "live_segment.asr" if asr_content_cap else "live_segment.correct"
         async with UnitOfWork(self.database.session_factory) as uow:
-            if asr_content_cap is not None:
-                content_id, cap = asr_content_cap
+            if scope is not None:
+                content_id, cap = scope[:2]
                 if not cap.is_finite() or cap <= 0 or agent_run_id is None:
-                    raise ValueError("场次 ASR 预算无效")
+                    raise ValueError("场次试用预算无效")
                 owner = await uow.session.scalar(
                     select(Task.content_id)
                     .join(TaskAttempt, TaskAttempt.task_id == Task.id)
                     .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
-                    .where(AgentRun.id == agent_run_id, Task.kind == "live_segment.asr")
+                    .where(AgentRun.id == agent_run_id, Task.kind == kind)
                 )
                 if owner != content_id:
-                    raise ValueError("场次 ASR 预算与任务归属不一致")
+                    raise ValueError("场次试用预算与任务归属不一致")
                 await uow.session.execute(
                     select(func.pg_advisory_xact_lock(func.hashtextextended(str(content_id), 0)))
                 )
@@ -142,22 +147,35 @@ class BudgetService:
                 return _reservation(existing, day.currency)
 
             day, month = await self._ensure_periods(uow.session, at=moment)
-            if asr_content_cap is not None:
-                content_id, cap = asr_content_cap
+            if scope is not None:
+                content_id, cap = scope[:2]
                 # 按整场次累计预留上界，跨日/月与未知费用均不能增加授权额度。
-                total = await uow.session.scalar(
-                    select(func.coalesce(func.sum(UsageReservation.estimated_amount), 0))
-                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
-                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
-                    .join(Task, Task.id == TaskAttempt.task_id)
-                    .where(
-                        Task.kind == "live_segment.asr",
-                        Task.content_id == content_id,
-                        UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
+                total, calls = (
+                    await uow.session.execute(
+                        select(
+                            func.coalesce(
+                                func.sum(UsageReservation.estimated_amount).filter(
+                                    UsageReservation.state.in_(
+                                        ("reserved", "submitted", "unknown", "settled")
+                                    )
+                                ),
+                                0,
+                            ),
+                            func.count(UsageReservation.id),
+                        )
+                        .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                        .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                        .join(Task, Task.id == TaskAttempt.task_id)
+                        .where(
+                            Task.kind == kind,
+                            Task.content_id == content_id,
+                        )
                     )
-                )
+                ).one()
                 assert total is not None
-                if total + amount > cap:
+                if total + amount > cap or (
+                    correction_content_cap is not None and calls >= correction_content_cap[2]
+                ):
                     snapshot = _snapshot(day, month)
                     await uow.commit()
                     return BudgetWaiting(
@@ -165,7 +183,7 @@ class BudgetService:
                         max(Decimal(0), snapshot.month_available),
                         amount,
                         self.limits.currency,
-                        "asr_pilot_limit",
+                        "asr_pilot_limit" if asr_content_cap else "correction_pilot_limit",
                     )
             reservation = await reserve_budget(
                 uow.session,

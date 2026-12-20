@@ -1,0 +1,34 @@
+# M1-03 · ASR 识别质量和自动校对
+
+用户要求优化真实识别质量、完成自动校对。继承 [在播一次性受控验收](next-live-deploy-20261220.md)，保持独立 Worker 和录制服务保护，不延伸此前单场 ASR 付费授权。
+
+## 原稿观察与音频候选
+
+2026-12-20 23:51，抖音新房间 `764416793518` 对应场次仍 ACTIVE/RECORDING。只读 SQL 返回 39 个原稿，其中 28 段空正文、11 段非空合计 546 字符。取该场前六个已登记 WAV，内存计算 PCM RMS、峰值及候选增益，未修改任何封存文件，未再次发送供应商。
+
+| 序号 | 原稿字符 | RMS（dBFS） | 峰值（dBFS） | 预处理增益（dB） |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 0 | -44.7 | -27.7 | 12.0 |
+| 1 | 31 | -34.6 | -6.3 | 5.3 |
+| 2 | 123 | -33.9 | -5.7 | 4.7 |
+| 3 | 0 | -33.0 | -7.6 | 6.6 |
+| 4 | 0 | -31.1 | -4.7 | 3.7 |
+| 5 | 0 | -31.6 | -11.4 | 10.4 |
+
+六段候选与输入字节长度、WAV 头部、PCM 样本数一致。音频电平不能证明话音存在，也不能证明增强后的识别质量。实际对照将使用同一原音频的原始 WAV 和增强 WAV，保留各自请求号与独立原稿证据，比较非空覆盖率、独立参考转写的 CER、关键财经术语召回和耗时。未授权重发和未核验增益不得上线启用。
+
+## 代码与保护
+
+- `transcription/quality.py` 与真实 ASR 适配器支持 `gain-v1`，默认保留原始输入。任务签名固定预处理策略，响应保存请求音频摘要及 RMS/峰值/增益，原始媒体不修改。
+- 新增 PT-025 提示词和候选 Schema。`transcription/real_correction.py` 在正式成功的 ASR 原稿后按场次分页补投，空正文跳过；冻结严格相邻的原始稿版本、词库快照及种子哈希。确定性 Task ID 去重，并限制本次试用的候选任务数量。
+- `transcription/candidates.py` 提供全局/博主词条召回、已登记词对与保护校验。种子 `config/ai/correction-glossary.yaml` 复用 POC-04 基础术语，现阶段无审核通过的全局错词映射。默认仅保留建议，真实自动采纳需审核并显式开启。
+- `ai/deepseek_correction.py` 接通 Flash Chat JSON 接口，模型路由仅用于真实校对。单场金额与请求次数预留、费用未知拒绝重送、发布前当前原稿与人工版本防覆盖、现有 SSE 事件和原稿时间锚点。原始 PT-001/002 Fake 路径保留。
+
+## 测试和现状
+
+- 在 backend 目录执行 `.venv/bin/pytest -q tests/test_real_correction.py tests/test_deepseek_asr.py tests/test_config.py tests/test_correction_inputs.py tests/test_transcription.py tests/test_ai_prompts.py tests/test_ai_strict_validation.py tests/test_live_maintenance.py --tb=short`，67 项通过，退出 0。验证增强 WAV 的原件保护、实际候选 prompt 编译、候选保护、HTTP Mock、费用、配置和已有 ASR 回归。
+- `backend/.venv/bin/python scripts/validate_ai_contracts.py` 通过，33 个 Schema、25 个模板、14 个工具；Ruff、mypy 对变更范围通过。契约静态检查不等于真实模型质量验证。
+- 已增加 `tests/integration/test_real_correction_pipeline.py`，覆盖同场真实路由 HTTP Mock、临时 PG17 原稿自动补投、并发去重、费用拒绝及实际原稿/校对稿读取。两次正式录制门禁均发现申明辉当前新抖音房间 ACTIVE、LIVE 游标、在录 run、有效 lease，均不满足唯一豁免；本轮没有启动共享 Docker 临时 PG17 联调，也没有部署 Worker。未使用豁免，未停止录制或重启现有服务。
+- 新的真实付费验收预算与自动采纳策略已向用户询问，尚待明确批准，故本轮新增真实 API 请求为零。保留原有一次性 ASR Worker 和既有费用授权。
+
+当前代码离线通过；真实 Flash、原始/增强音频同样本识别效果、正式在播校对发布与质量门槛为待验收。无数据库迁移或公开 API 变更。下一步在录制门禁自然通过后完成临时 PG17 联调，并在新付费授权范围内运行 A/B 验收，质量通过后仅独立发布 Worker。

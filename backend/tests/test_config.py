@@ -353,6 +353,35 @@ def test_live_asr_requires_explicit_worker_scope_and_budget(tmp_path: Path) -> N
     settings = load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=env)
     assert settings.deployment.asr_next_live is not None
     assert settings.deployment.asr_next_live.limit_cny == 2
+    correction = json.dumps(
+        {
+            "session_id": "00000000-0000-0000-0000-000000000001",
+            "limit_cny": "1",
+            "max_calls": 10,
+            "price_version": "fixture",
+            "input_per_million": "2",
+            "output_per_million": "8",
+        }
+    )
+    enabled = load_effective_settings(
+        role=Role.WORKER,
+        config_dir=CONFIG_DIR,
+        environment={
+            **env,
+            "FININTEL_CORRECTION_PILOT": correction,
+            "FININTEL_ASR_PREPROCESSING": "gain-v1",
+        },
+    )
+    assert enabled.deployment.correction_pilot is not None
+    assert enabled.deployment.correction_pilot.max_calls == 10
+    assert enabled.deployment.correction_pilot.auto_apply is False
+    assert enabled.deployment.asr_preprocessing == "gain-v1"
+    with pytest.raises(ConfigLoadError):
+        load_effective_settings(
+            role=Role.API,
+            config_dir=CONFIG_DIR,
+            environment={**environment(tmp_path), "FININTEL_CORRECTION_PILOT": correction},
+        )
 
 
 def test_live_asr_worker_heartbeat_requires_matching_explicit_mode(

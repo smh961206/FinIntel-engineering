@@ -5552,6 +5552,12 @@ tasks:
       - docs/architecture/live-room-binding-v2.md
   M1-03:
     status: in_progress
+    quality_correction_153:
+      status: mock_only
+      scope: 用户要求优化识别质量和自动校对；可选增益、PT-025 候选、同场邻文、词库、真实 Flash 路由、受控预算与版本发布。
+      evidence: [docs/adr/ADR-153.md, docs/development/M1-03/quality-correction-20261221.md, backend/src/finintel/transcription/quality.py, backend/src/finintel/transcription/real_correction.py, backend/tests/test_real_correction.py, backend/tests/integration/test_real_correction_pipeline.py]
+      checks: 67 项定向单测通过，Ruff、mypy 与 AI 契约校验通过；前六段真实封存 WAV 增益预检保持长度、样本、时间，尚无真实识别对照。正式新抖音房间在录保护门禁阻止共享 Docker 联调和部署，未使用豁免。
+      remaining: 真实付费范围、自动采纳规则待用户批准，临时 PG17 联调、真实识别对照及真实 Flash 在播校对待验收；未增加真实调用、未替换当前 Worker。保留 ADR-048 独立质量门槛。
     next_live_asr_152:
       status: in_progress
       scope: 用户批准申明辉抖音下一场实时 ASR 端到端验收，累计 2 元上限，独立 Worker 发布，保留其他在录保护。

@@ -222,6 +222,7 @@ class ASRResponse(FrozenModel):
     actual_cost: Decimal | None = None
     cost_currency: str | None = None
     simulated: bool = False
+    audio_quality: dict[str, Any] | None = None
 
 
 class OCRRequest(FrozenModel):
@@ -441,6 +442,7 @@ class AgentRequest(FrozenModel):
     result_schema: str | None = None
     fake_chat_outputs: tuple[dict[str, Any] | str, ...] = ()
     extra_metadata: dict[str, Any] = Field(default_factory=dict)
+    correction_content_cap: tuple[uuid.UUID, Decimal, int] | None = None
 
     @model_validator(mode="after")
     def validate_envelope_code(self) -> AgentRequest:

@@ -186,9 +186,9 @@ class AIResources:
         if len(tool_names) != 14 or len(self.tools.tools) != 14:
             raise ResourceError("tool registry must contain exactly 14 unique tools")
         if {item.code for item in self.manifest.templates} != {
-            f"PT-{index:03d}" for index in range(1, 25)
+            f"PT-{index:03d}" for index in range(1, 26)
         }:
-            raise ResourceError("prompt manifest must contain PT-001 through PT-024")
+            raise ResourceError("prompt manifest must contain PT-001 through PT-025")
         for template in self.manifest.templates:
             if template.model_role not in self.models.roles:
                 raise ResourceError(f"unknown model role in {template.code}")

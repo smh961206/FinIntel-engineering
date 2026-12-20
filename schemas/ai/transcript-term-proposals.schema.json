@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://finintel.local/schemas/ai/transcript-term-proposals/1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["segment_ref", "proposals"],
+  "properties": {
+    "segment_ref": {"type": "string", "minLength": 1, "maxLength": 128},
+    "proposals": {
+      "type": "array", "maxItems": 32,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["original", "replacement", "reason", "uncertain"],
+        "properties": {
+          "original": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "\\S"},
+          "replacement": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": "\\S"},
+          "reason": {"type": "string", "minLength": 1, "maxLength": 1000},
+          "uncertain": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

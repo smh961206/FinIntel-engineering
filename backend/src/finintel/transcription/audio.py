@@ -87,10 +87,13 @@ class AudioSegment:
         # 授权 Collector 导入任务调度时不应加载依赖该调度器的 AI 运行时。
         from finintel.ai.models import ASRRequest
 
+        metadata: dict[str, str | int] = {"sample_count": self.sample_count, "sha256": self.sha256}
+        if preprocessing_version != "pcm16-v1":
+            metadata["preprocessing"] = preprocessing_version
         return ASRRequest(
             request_key=hashlib.sha256(identity.encode()).hexdigest(),
             audio_ref=audio_ref,
             media_type="audio/wav",
             timeout_seconds=timeout_seconds,
-            metadata={"sample_count": self.sample_count, "sha256": self.sha256},
+            metadata=metadata,
         )

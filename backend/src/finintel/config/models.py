@@ -301,6 +301,16 @@ class ASRNextLive(StrictModel):
         return self
 
 
+class CorrectionPilot(StrictModel):
+    session_id: UUID
+    limit_cny: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
+    max_calls: int = Field(ge=1, le=1000)
+    price_version: str = Field(min_length=1)
+    input_per_million: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
+    output_per_million: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
+    auto_apply: bool = False
+
+
 class DeploymentSettings(StrictModel):
     role: Role
     config_dir: Path
@@ -324,6 +334,8 @@ class DeploymentSettings(StrictModel):
     asr_next_live: ASRNextLive | None = None
     asr_rate_per_hour: Decimal | None = Field(default=None, gt=0, max_digits=24, decimal_places=8)
     asr_price_version: str | None = None
+    asr_preprocessing: Literal["pcm16-v1", "gain-v1"] = "pcm16-v1"
+    correction_pilot: CorrectionPilot | None = None
 
     @model_validator(mode="after")
     def role_key_boundaries(self) -> DeploymentSettings:
@@ -333,6 +345,8 @@ class DeploymentSettings(StrictModel):
             or self.asr_next_live
             or self.asr_rate_per_hour
             or self.asr_price_version
+            or self.asr_preprocessing != "pcm16-v1"
+            or self.correction_pilot is not None
         ):
             raise ValueError("ASR 授权配置仅属于 Worker")
         if self.asr_sessions and self.asr_next_live:

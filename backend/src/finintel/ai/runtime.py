@@ -98,6 +98,7 @@ class AgentRuntime:
         claim: ClaimedAttempt,
         *,
         authority_check: AuthorityCheck | None = None,
+        before_send: AuthorityCheck | None = None,
     ) -> AgentRunOutcome:
         check = authority_check or _noop_authority
         await check()
@@ -145,6 +146,7 @@ class AgentRuntime:
                         compiled=compiled,
                         fake_output=fake_output,
                         authority_check=check,
+                        before_send=before_send or _noop_authority,
                     )
                     usage = _merge_usage(usage, chat.response.usage)
                     if chat.reservation_id is not None:
@@ -517,6 +519,7 @@ class AgentRuntime:
         compiled: CompiledPrompt,
         fake_output: dict[str, Any] | str | None,
         authority_check: AuthorityCheck,
+        before_send: AuthorityCheck,
     ) -> _ChatCall:
         schema = self.resources.schema_by_id(compiled.schema_id)
         metadata: dict[str, Any] = {}
@@ -552,6 +555,7 @@ class AgentRuntime:
             request_key=chat_request.request_key,
             amount=estimate.amount,
             agent_run_id=run_id,
+            correction_content_cap=request.correction_content_cap,
         )
         if isinstance(reservation, BudgetWaiting):
             raise BudgetAdmissionRejected(
@@ -561,6 +565,7 @@ class AgentRuntime:
         await self.budgets.mark_submitted(reservation.id)
         try:
             await authority_check()
+            await before_send()
         except Exception:
             await self.budgets.release_confirmed_not_sent(reservation.id)
             raise

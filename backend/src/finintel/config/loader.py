@@ -17,6 +17,7 @@ from sqlalchemy import text
 from finintel.config.models import (
     ASRNextLive,
     BusinessOverlay,
+    CorrectionPilot,
     DefaultsDocument,
     DeploymentSettings,
     EffectiveSettings,
@@ -98,6 +99,8 @@ class EnvironmentOverrides(BaseSettings):
     asr_next_live: str | None = None
     asr_rate_per_hour: str | None = None
     asr_price_version: str | None = None
+    asr_preprocessing: str | None = None
+    correction_pilot: str | None = None
 
     @classmethod
     def allowed_environment_names(cls) -> set[str]:
@@ -188,6 +191,11 @@ def _environment_values(
         asr_next_live = (
             ASRNextLive.model_validate_json(env.asr_next_live) if env.asr_next_live else None
         )
+        correction_pilot = (
+            CorrectionPilot.model_validate_json(env.correction_pilot)
+            if env.correction_pilot
+            else None
+        )
     except ValidationError as error:
         raise ConfigLoadError("下一场 ASR 授权配置无效") from error
     deployment_payload: dict[str, Any] = {
@@ -213,6 +221,8 @@ def _environment_values(
         "asr_next_live": asr_next_live,
         "asr_rate_per_hour": env.asr_rate_per_hour,
         "asr_price_version": env.asr_price_version,
+        "asr_preprocessing": env.asr_preprocessing or "pcm16-v1",
+        "correction_pilot": correction_pilot,
     }
     deployment = _validate_model(DeploymentSettings, deployment_payload, "deployment")
     return env, deployment
@@ -344,6 +354,8 @@ def load_effective_settings(
         or deployment.asr_next_live
         or deployment.asr_rate_per_hour
         or deployment.asr_price_version
+        or deployment.asr_preprocessing != "pcm16-v1"
+        or deployment.correction_pilot is not None
     ):
         raise ConfigLoadError("非真实 ASR 模式禁止配置试用凭据或场次")
     if effective.runtime.mode == "auto_record" and (
