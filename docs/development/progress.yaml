@@ -4458,14 +4458,22 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    playback_image_132_recheck:
+      status: passed
+      scope: ADR-132，专用回放API镜像FFmpeg/FFprobe及标准构建、镜像真实双轨烟测、本地API就绪门禁；12:01抖音短场实际原件派生、归档和WebUI回放。
+      evidence: [docs/adr/ADR-132.md, docs/development/M1-02/douyin-short-live-20261220-1201.md]
+      checks: 35项回放/归档单元测试通过；断网只读镜像实际合成MKV→MP4双轨解码通过；真实短场MKV正式MP4与TS派生并完整解码通过；实际API归档核验6162ms退出0，浏览器从头自然播放到尾且3.080秒正常定位，业务时间轴6162ms，播放器6.106秒。
+      deployment: playback132，仅API更新至34af0580d472；四项实际保护门禁全部为空，未使用豁免；Collector 271a46705532及其余服务保持运行，七服务健康，FFmpeg及FFprobe 6.1.1，原始文件摘要一致，无迁移。
+      next: 抖音真实长场开播至下播复验，含实时回放、持续录像、自然下播及首尾覆盖。
     douyin_discovery_131_recheck:
       status: in_progress
       scope: ADR-131，抖音长期房间自动发现及变更、HTTP/2受控直连、已核验房间快速开播发现与媒体未就绪独立重试、未确认离线继续检测。
-      evidence: [docs/adr/ADR-131.md, docs/development/M1-02/douyin-discovery-131-recheck.md]
+      evidence: [docs/adr/ADR-131.md, docs/development/M1-02/douyin-discovery-131-recheck.md, docs/development/M1-02/douyin-short-live-20261220-1201.md]
       checks: 定向203项、非集成886项、独立Unix套接字1项、临时PG17 M1管线157项、M1-01绑定15项通过；Ruff、mypy、两目标隔离镜像构建成功。
       real_douyin: 11:29至11:34复测未发现用户确认的直播，无新场次或录制运行，WebUI无本场录像；实际已核验长期房间来源DOUYIN_PROFILE，版本23。
       deployment: dlr131-http2，auth-egress 85c21a8a5d1b、Collector 271a46705532、API 25026e6dc666；两次实际录制保护门禁均为空，未使用豁免，七服务健康；三容器源码摘要与锁定依赖一致，真实enter/status协商HTTP/2，12:00:28至12:00:40连续三轮OFFLINE且错误0，完成间隔约6秒，无迁移。
-      next: 新版实际完整开播至下播复测，核验发现时延、首字节、持续原始录像、断流与误判下播、自然封存及WebUI状态和首中尾回放；保持双平台长场专项验收。
+      real_douyin_short: 用户开播后立即下播，12:01:12.521发现，176ms后创建录制运行，12:02:00.865正常停止，12:03:33.341正式关场。录像6162ms，原始HLS 702556字节与录像640475字节摘要一致，整段解码退出0并有一次视频DTS重复提示。WebUI头部状态正确，回放失败；已定位新版API runtime镜像未安装FFmpeg/FFprobe，归档核验退出1。实际开播及下播精确时刻未知，不能据此判误下播或整场无损。
+      next: API回放镜像及短场回放已按ADR-132复验通过；新版实际持续开播至下播复测，核验发现时延、首字节、持续原始录像、断流与误判下播、自然封存及WebUI状态和首中尾回放；保持双平台长场专项验收。
     offline_corroboration_130_recheck:
       status: in_progress
       scope: ADR-130，抖音错误OFFLINE独立房间复核、直连租约并发续签、双平台已有媒体持续采集、HLS同场刷新与跨运行续录、WebUI直播跟随18秒和确认结束时间。

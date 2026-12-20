@@ -11,6 +11,7 @@ cd "$repo_root"
 for image in \
   "finintel-backend:${tag_suffix}" \
   "finintel-collector:${tag_suffix}" \
+  "finintel-playback-api:${tag_suffix}" \
   "finintel-web:${tag_suffix}" \
   "finintel-maintenance:${tag_suffix}"
 do
@@ -28,6 +29,21 @@ docker run --rm \
   --entrypoint sh \
   "finintel-backend:${tag_suffix}" \
   -c 'python -c "from importlib.metadata import version; from finintel.main import app; import pyexpat; assert version(\"procrastinate\") == \"3.12.0\"; print(app.title, version(\"fastapi\"), version(\"procrastinate\"), pyexpat.EXPAT_VERSION)" && ldd /usr/bin/python3 | grep -q libexpat.so.1 && ! command -v uv && ! command -v ffmpeg && ! command -v psql'
+
+docker run --rm \
+  --network none \
+  --read-only \
+  --cap-drop ALL \
+  --security-opt no-new-privileges \
+  --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+  --entrypoint sh \
+  "finintel-playback-api:${tag_suffix}" \
+  -ec 'ffmpeg -version >/dev/null; ffprobe -version >/dev/null
+    ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=128x72:rate=10 -f lavfi -i sine=frequency=440 -t 1 -c:v libx264 -c:a aac /tmp/source.mkv
+    ffmpeg -nostdin -v error -i /tmp/source.mkv -map 0:v:0 -map 0:a:0 -c copy -movflags +faststart /tmp/replay.mp4
+    ffprobe -v error -show_entries stream=codec_name -of csv=p=0 /tmp/replay.mp4 | grep -qx h264
+    ffprobe -v error -show_entries stream=codec_name -of csv=p=0 /tmp/replay.mp4 | grep -qx aac
+    ffmpeg -nostdin -v error -xerror -i /tmp/replay.mp4 -f null -'
 
 docker run --rm \
   --network none \
@@ -84,4 +100,4 @@ done
 
 curl --fail --silent --head "http://127.0.0.1:${host_port}/" | grep -qi "content-security-policy"
 docker exec "$web_container" sh -c '! command -v curl && command -v wget >/dev/null'
-echo "PASS: ${platform} backend, collector, web and PG17 maintenance-client smoke"
+echo "PASS: ${platform} backend, playback API, collector, web and PG17 maintenance-client smoke"

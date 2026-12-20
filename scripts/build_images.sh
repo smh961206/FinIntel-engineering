@@ -23,6 +23,15 @@ docker buildx build \
   --file deploy/docker/backend.Dockerfile \
   .
 
+docker build \
+  --platform "$platform" \
+  --network none \
+  --pull=false \
+  --build-arg "FININTEL_IMAGE_TAG=${tag_suffix}" \
+  --tag "finintel-playback-api:${tag_suffix}" \
+  --file deploy/docker/playback.Dockerfile \
+  deploy/docker
+
 docker buildx build \
   --platform "$platform" \
   --tag "finintel-web:${tag_suffix}" \

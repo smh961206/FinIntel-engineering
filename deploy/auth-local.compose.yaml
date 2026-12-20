@@ -23,6 +23,8 @@ services:
       dockerfile: deploy/docker/playback.Dockerfile
       args:
         FININTEL_IMAGE_TAG: ${FININTEL_IMAGE_TAG:-linux-arm64}
+    healthcheck:
+      test: [CMD-SHELL, "command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null && exec python -m finintel.healthcheck --role api"]
   web:
     volumes:
       - ./apps/web/dist:/usr/share/nginx/html:ro
