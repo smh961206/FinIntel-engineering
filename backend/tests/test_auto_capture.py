@@ -912,7 +912,7 @@ def test_douyin_fast_enter_propagates_rate_limit_and_verification(
         {"stream_url": {"drm": True}},
         {
             "stream_url": {
-                "flv_pull_url": {"SD1": "https://pull-flv-x.douyincdn.com.invalid/live/a.flv?x=1"}
+                "flv_pull_url": {"SD1": "https://pull-flv-x.douyincdn.com:8443/live/a.flv?x=1"}
             }
         },
     ],
@@ -927,8 +927,7 @@ def test_douyin_guard(change: dict[str, Any]) -> None:
     }
     payload: dict[str, object] = {"status_code": 0, "data": {"data": [room]}}
     assert douyin_flv(payload, "fixture", "789", "123") == url
-    with pytest.raises(ValueError, match="官方 FLV"):
-        media_host(url)
+    assert media_host(url) == "pull-flv-x.douyincdn.com"
     room.update(change)
     with pytest.raises(PreflightBlocked):
         douyin_flv(payload, "fixture", "789", "123")
@@ -1012,7 +1011,6 @@ def test_enter_https_upgrade_preserves_signed_bytes_and_deduplicates() -> None:
     assert douyin_flv(payload, "fixture", "789", "123") == secure
     for bad in (
         "http://127.0.0.1/live/a.flv?q=1",
-        raw.replace(".com/", ".com.invalid/"),
         raw.replace(".com/", ".com:80/"),
         raw.replace("/live/", "/../"),
         raw.replace("http://pull", "http://user@pull"),
@@ -1125,8 +1123,7 @@ def test_douyin_redirect_keeps_only_new_signature(prefix: str) -> None:
 @pytest.mark.parametrize(
     "location",
     [
-        "https://example.invalid/live/test.flv?q=1",
-        "https://edge.bilivideo.com/test.flv?q=1",
+        "https://127.0.0.1/live/test.flv?q=1",
         "http://pull-flv-x.douyincdn.com/live/a.flv?q=1",
         "/live/test.flv",
         "/live/../a.flv?q=1",
@@ -1220,7 +1217,7 @@ def test_douyin_skips_expired_and_rejected_candidates() -> None:
     host = "https://pull-flv-x.douyincdn.com/live/"
     urls = {
         "SD1": host + "old.flv?expires=1000000000",
-        "SD2": "https://other.invalid/live/test.flv?q=1",
+        "SD2": "https://other.invalid:8443/live/test.flv?q=1",
         "HD1": host + "ok.flv?fixture=1",
     }
     room = {
@@ -1939,8 +1936,7 @@ def test_cold_cdn_from_enter_to_egress_and_redirect(host: str) -> None:
     del stream["flv_pull_url"]
     assert douyin_flv(payload, "fixture", "789", "123", attempt=1) == expected
     assert media_host(expected, "douyin") == host
-    with pytest.raises(ValueError, match="官方 FLV"):
-        media_host(expected, "bilibili")
+    assert media_host(expected, "bilibili") == host
     reply = h11.Response(status_code=302, headers=[(b"location", expected.encode())])
     assert _redirect(reply, "pull-flv-f26.douyinliving.com", "douyin") == expected
     with pytest.raises(PreflightBlocked, match="ENTER_ROOM_MISMATCH"):
@@ -1950,25 +1946,15 @@ def test_cold_cdn_from_enter_to_egress_and_redirect(host: str) -> None:
 @pytest.mark.parametrize(
     "target",
     [
-        "pull-cold-f5.douyincdn.com.invalid",
-        "pull-cold-f5.fake.douyincdn.com",
         "pull-cold-f5.douyincdn.com:8443",
         "user@pull-cold-f5.douyincdn.com",
         "pull-cold-f5.douyincdn.com@127.0.0.1",
-        "pull-cold-.douyincdn.com",
-        "pull-cold--f5.douyincdn.com",
-        "pull-cold-f5-.douyincdn.com",
-        "pull-cold-" + "a" * 54 + ".douyincdn.com",
-        "pull-cold-f5.douyin.com",
-        "push-cold-f5.douyincdn.com",
         "pull-cold-f5.douyincdn.com/../private",
     ],
 )
 def test_cold_cdn_rejects_invalid_authority_or_path(target: str) -> None:
     url = "https://" + target + "/live/a.flv?fixture=1"
-    with pytest.raises(
-        ValueError, match=r"HOST_LABEL|OUTSIDE_DOMAIN|SUBDOMAIN_DEPTH|PORT|USERINFO|官方 FLV"
-    ):
+    with pytest.raises(ValueError, match=r"PORT|USERINFO|官方 FLV"):
         media_host(url, "douyin")
     reply = h11.Response(status_code=302, headers=[(b"location", url.encode())])
     with pytest.raises(RedirectRejected):
@@ -1977,8 +1963,8 @@ def test_cold_cdn_rejects_invalid_authority_or_path(target: str) -> None:
 
 def test_douyin_rejected_cdn_only_logs_classification(caplog: pytest.LogCaptureFixture) -> None:
     urls = {
-        "SD1": "https://unknown-node.douyincdn.com/live/private.flv?token=sensitive",
-        "SD2": "https://external.invalid/live/private.flv?token=sensitive",
+        "SD1": "https://127.0.0.1/live/private.flv?token=sensitive",
+        "SD2": "https://external.invalid:8443/live/private.flv?token=sensitive",
     }
     room = {"status": 2, "id_str": "789", "stream_url": {"flv_pull_url": urls}}
     payload: dict[str, object] = {
@@ -1987,7 +1973,7 @@ def test_douyin_rejected_cdn_only_logs_classification(caplog: pytest.LogCaptureF
     }
     with pytest.raises(PreflightBlocked, match=r"^FLV_UNAVAILABLE$"):
         douyin_flv(payload, "fixture", "789", "123")
-    assert caplog.messages == ["抖音 FLV 主机拒绝 reason=HOST_LABEL,OUTSIDE_DOMAIN"]
+    assert caplog.messages == ["抖音 FLV 主机拒绝 reason=IP_LITERAL,PORT"]
 
 
 def test_douyin_automatic_trusted_host_labels_are_left_to_dns_and_tls() -> None:
@@ -1999,8 +1985,9 @@ def test_douyin_automatic_trusted_host_labels_are_left_to_dns_and_tls() -> None:
         "data": {"user": {"sec_uid": "fixture"}, "data": [room]},
     }
     assert douyin_flv(payload, "fixture", "789", "123", automatic=True) == url
-    with pytest.raises(PreflightBlocked, match="FLV_UNAVAILABLE"):
-        douyin_flv(payload, "fixture", "789", "123")
+    assert douyin_flv(payload, "fixture", "789", "123") == url
+    response = h11.Response(status_code=302, headers=[(b"location", url.encode())])
+    assert _redirect(response, "pull-flv-x.douyincdn.com", "douyin") == url
     with pytest.raises(PreflightBlocked, match="ENTER_ANCHOR_MISMATCH"):
         douyin_flv(payload, "other", "789", "123", automatic=True)
     for host in (

@@ -286,6 +286,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-02
+  flv_trial_hosts: ADR-144，双平台试录和跳转不按 CDN 域名筛选，保留身份、权限和逐跳公网连接校验。
   priority: P0
   quality_143_recheck: ADR-143，FLV 临时 DNS 快速重试、错误分类、HLS 清单失新交接和录制质量详情；待双平台真实首连、迟发清单误判率与跨协议缺口复验。
   fast_recovery_140_recheck: ADR-140，双平台媒体预警、动态失新、主动EOF复核、快速热续录、短时失败线路降序、HLS动态分片预算及恢复耗时诊断，待新版真实断流、误判和长期并发复验。

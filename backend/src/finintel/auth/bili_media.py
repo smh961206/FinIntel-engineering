@@ -153,45 +153,16 @@ class DouyinHostRejected(ValueError):
     """只传固定分类，不保留媒体 URL。"""
 
 
-# 只允许受信根域下的单层拉流节点。首个 DNS 标签最长 63 字节。
-_DOUYIN_CDN = (
-    r"pull-flv-[a-z0-9-]{1,54}\.(?:douyinliving|douyincdn)\.com"
-    r"|pull-cold-[a-z0-9](?:[a-z0-9-]{0,51}[a-z0-9])?\.douyincdn\.com"
-)
-
-
 def media_host(url: str, platform: Platform = "bilibili", *, trusted_cdn: bool = False) -> str:
     if len(url) > 8192 or not re.fullmatch(r"https://[!-~]+", url) or any(c in url for c in "#\\"):
         raise ValueError("媒体地址不符合要求")
     parts = urlsplit(url)
-    if trusted_cdn:
-        # 受信官方来源链已确定跳转来自平台响应；主机标签语法交给 DNS、证书和
-        # 实际对端校验，不再用 RFC 主机名格式重复限制平台使用的 CDN 标签。
-        if not parts.netloc or any(c in parts.netloc for c in "@[]:"):
-            reason = _authority_reason(parts.netloc, platform, False)
-            if platform == "douyin":
-                raise DouyinHostRejected(reason)
-            raise ValueError(reason)
-        try:
-            ip_address(parts.netloc.removesuffix("."))
-        except ValueError:
-            pass
-        else:
-            if platform == "douyin":
-                raise DouyinHostRejected("IP_LITERAL")
-            raise ValueError("IP_LITERAL")
-        if not _flv_path(parts.path, platform, trusted_cdn=True) or not parts.query:
-            raise ValueError("仅允许官方 FLV")
-        return parts.netloc
-    pattern = (
-        r"[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\.bilivideo\.com"
-        if platform == "bilibili"
-        else _DOUYIN_CDN
-    )
-    if len(parts.netloc) > 253 or not re.fullmatch(pattern, parts.netloc):
+    # 试录与常态录制共用媒体主机策略。每跳连接仍校验公网解析、证书和实际对端。
+    reason = _authority_reason(parts.netloc)
+    if reason:
         if platform == "douyin":
-            raise DouyinHostRejected(_authority_reason(parts.netloc, platform, False))
-        raise ValueError("仅允许官方 FLV")
+            raise DouyinHostRejected(reason)
+        raise ValueError(reason)
     if not _flv_path(parts.path, platform, trusted_cdn=trusted_cdn) or not parts.query:
         raise ValueError("仅允许官方 FLV")
     return parts.netloc
@@ -243,7 +214,7 @@ class RedirectRejected(ValueError):
     """只传固定原因码，不保存原始响应。"""
 
 
-def _authority_reason(authority: str, platform: Platform, trusted_cdn: bool) -> str:
+def _authority_reason(authority: str) -> str | None:
     """只记录错误类别，绝不输出重定向目标或查询。"""
     if not authority:
         return "EMPTY_HOST"
@@ -253,37 +224,11 @@ def _authority_reason(authority: str, platform: Platform, trusted_cdn: bool) -> 
         return "IP_LITERAL"
     if ":" in authority:
         return "PORT"
-    if trusted_cdn:
-        return _trusted_host_reason(authority)
-    if platform == "bilibili":
-        if not authority.endswith(".bilivideo.com"):
-            return "OUTSIDE_DOMAIN"
-        if authority.count(".") != 2:
-            return "SUBDOMAIN_DEPTH"
-        return "HOST_LABEL"
-    if not authority.endswith((".douyincdn.com", ".douyinliving.com")):
-        return "OUTSIDE_DOMAIN"
-    return "SUBDOMAIN_DEPTH" if authority.count(".") != 2 else "HOST_LABEL"
-
-
-def _trusted_host_reason(authority: str) -> str:
-    """把受信跳转的主机拒绝细分为固定类别，不保留任何原始标签。"""
-    if len(authority) > 253:
-        return "HOST_LABEL_LENGTH"
-    labels = authority.split(".")
-    if any(not label for label in labels):
-        return "HOST_LABEL_EMPTY"
-    if any(len(label) > 63 for label in labels):
-        return "HOST_LABEL_LENGTH"
-    if any(label.startswith("-") or label.endswith("-") for label in labels):
-        return "HOST_LABEL_HYPHEN_EDGE"
-    if any(not re.fullmatch(r"[A-Za-z0-9-]+", label) for label in labels):
-        return "HOST_LABEL_CHARACTER"
-    if len(labels) < 2:
-        return "SUBDOMAIN_DEPTH"
-    if len(labels[-1]) < 2 or not labels[-1].isalpha():
-        return "HOST_LABEL_SUFFIX"
-    return "HOST_LABEL"
+    try:
+        ip_address(authority.removesuffix("."))
+    except ValueError:
+        return None
+    return "IP_LITERAL"
 
 
 def _redirect(
@@ -323,7 +268,6 @@ def _redirect(
         authority = authority.lower().removesuffix(":443")
         if trusted_cdn and authority.endswith("."):
             # DNS 根点不改变目标身份；去掉后再用于证书 SNI、Host 头和逐跳解析。
-            # 连续根点或空标签仍会被后续主机校验拒绝。
             authority = authority[:-1]
         target = f"https://{authority}{parts.path}?{parts.query}"
     if not parts.query:
@@ -335,7 +279,7 @@ def _redirect(
     try:
         media_host(target, platform, trusted_cdn=trusted_cdn)
     except ValueError:
-        raise RedirectRejected(_authority_reason(authority, platform, trusted_cdn)) from None
+        raise RedirectRejected(_authority_reason(authority) or "FORMAT") from None
     return target
 
 

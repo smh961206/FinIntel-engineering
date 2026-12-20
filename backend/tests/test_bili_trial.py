@@ -16,8 +16,6 @@ from finintel.recording.preflight import PreflightBlocked
 @pytest.mark.parametrize(
     "host",
     [
-        "localhost",
-        "bilivideo.com.evil.com",
         "x.bilivideo.com:443",
         "bad@x.bilivideo.com",
         "127.0.0.1",
@@ -25,7 +23,7 @@ from finintel.recording.preflight import PreflightBlocked
     ],
 )
 def test_forbidden_host(host: str) -> None:
-    with pytest.raises(ValueError, match=r"媒体地址|官方 FLV"):
+    with pytest.raises(ValueError, match=r"媒体地址|官方 FLV|PORT|USERINFO|IP_LITERAL"):
         media_host("https://" + host + "/abc.flv?key=fixture")
 
 
@@ -70,7 +68,8 @@ def test_mixed_addresses() -> None:
         )
     ],
 )
-def test_trusted_host_labels_reach_dns_public_guard(platform: Platform, host: str) -> None:
+@pytest.mark.parametrize("automatic", [False, True])
+def test_host_labels_reach_dns_public_guard(platform: Platform, host: str, automatic: bool) -> None:
     """去掉标签语法限制后，非公网解析结果仍在连接前拒绝。"""
     with (
         patch("finintel.auth.bili_media._tcp_connection") as connect,
@@ -84,7 +83,7 @@ def test_trusted_host_labels_reach_dns_public_guard(platform: Platform, host: st
                 room="123",
                 platform=platform,
                 continuous=True,
-                trusted_cdn=True,
+                trusted_cdn=automatic,
             )
         )
     connect.assert_not_called()
@@ -397,10 +396,13 @@ def test_safe_retry(exc: Exception, reason: str, retry: bool) -> None:
         ("?key=2", "https://abc.bilivideo.com/d/old.flv?key=2"),
         ("http://abc.bilivideo.com/a.flv?k=1", "SCHEME"),
         ("https://cdn.bilivideo.com:8443/a.flv?k=1", "PORT"),
-        ("https://cdn.bilivideo.com.evil.example/a.flv?k=1", "OUTSIDE_DOMAIN"),
+        (
+            "https://cdn.bilivideo.com.evil.example/a.flv?k=1",
+            "https://cdn.bilivideo.com.evil.example/a.flv?k=1",
+        ),
         ("https://x@cdn.bilivideo.com/a.flv?k=1", "USERINFO"),
-        ("https://a.b.bilivideo.com/a.flv?k=1", "SUBDOMAIN_DEPTH"),
-        ("https://-cdn.bilivideo.com/a.flv?k=1", "HOST_LABEL"),
+        ("https://a.b.bilivideo.com/a.flv?k=1", "https://a.b.bilivideo.com/a.flv?k=1"),
+        ("https://-cdn.bilivideo.com/a.flv?k=1", "https://-cdn.bilivideo.com/a.flv?k=1"),
         ("../a.flv?k=1", "PATH_DOT"),
         ("//abc.bilivideo.com/a.flv", "QUERY"),
         ("//abc.bilivideo.com/a.m3u8?k=1", "PATH_SUFFIX"),

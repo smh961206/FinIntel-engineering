@@ -242,3 +242,10 @@ def test_egress_status(status: int, result: bytes, caplog: pytest.LogCaptureFixt
         peer.close.assert_called_once()
 
     asyncio.run(check())
+
+
+def test_trial_accepts_new_play_info_cdn_without_enabling_backup() -> None:
+    backup = AsyncMock()
+    urls = bili_routes(primary(), "456", "123", automatic=False, backup=backup)
+    assert asyncio.run(first(urls)) == ("PLAY_INFO", "https://edge.example/live.flv?a=1")
+    backup.assert_not_awaited()

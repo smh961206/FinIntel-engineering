@@ -4471,6 +4471,10 @@ tasks:
         - 按 ADR-062，AT-029 新增不自动回溯已验证。完整手动回溯留在 M2-01。
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
+    flv_trial_hosts_144:
+      status: mock_only
+      evidence: [docs/adr/ADR-144.md]
+      result: 六组离线测试 349 项通过，真实平台未验收。
     status: in_progress
     recording_quality_143:
       status: in_progress
