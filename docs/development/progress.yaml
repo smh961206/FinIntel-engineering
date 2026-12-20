@@ -5657,7 +5657,9 @@ tasks:
       checks: >-
         pnpm test transcriptGroups.test.ts LiveWorkbench.test.tsx LivePage.test.tsx --maxWorkers=1 三文件 134 项通过；最终新增上限等值断言后定向三项通过，包含同片多句、350 字与 120 秒限值、AI 合理段落保留、超限完整句及跨片时间映射。
         独立发布基线快照 TypeScript 和 Vite 构建通过，变更 TS ESLint 与 Prettier 通过。
-      limits: Web 阅读排版增量，未部署、未重新调用 AI 或修改正式文稿，无 API 和数据库迁移；真实页面复验待部署。
+      deployment: >-
+        2026-12-21 北京时间 02:12，将提交 2389176 的交互与段长控制合并发布到 finintel-demo。独立提交快照 pnpm build 及定向 134 项通过。四类保护对象部署前后均为空，未使用本人豁免。仅以 Compose 独立更新 Web 只读静态资源挂载，发布过程中并行任务另行更新 API，复核其发布目录为 external-services-asr-compat-20261221；本轮 Collector、Scheduler、DB、auth-egress 及当时 Worker 实例未改变。七服务健康，正式 HTTP 健康接口 200，22 项首页与 JS/CSS 文件摘要一致。发布目录 data/releases/transcript-refined-2389176 保留前后状态与挂载配置。
+      limits: 已发布 Web 阅读排版增量，未重新调用 AI 或修改正式文稿，无 API 和数据库迁移；真实录像页面复验待完成。
       rollback: 回退 transcriptGroups 阅读分组增量即可，保留全部来源数据与 AI 版本。
     transcript_reading_refinement:
       status: mock_only
@@ -5669,7 +5671,8 @@ tasks:
       checks: >-
         pnpm test LiveWorkbench.test.tsx LivePage.test.tsx --maxWorkers=1 两文件 131 项通过；独立发布基线快照复测 130 项通过，原有直播记录服务端搜索测试一次超时，单独复跑该项通过。
         独立快照 TypeScript 和 Vite 构建、变更 TS ESLint/Prettier、浏览器脚本 Ruff 均通过。Chrome 沙箱合成媒体 390、1440 像素双尺寸播放/搜索/复制/五秒跟随通过，320、390、1440 像素六项跨页引用定位与快照恢复通过。
-      limits: 本轮仅 Web 增量，未提交和部署、未访问真实平台或录像、未新增数据库迁移和 AI 调用。真实回放页面复验待部署后执行。
+      deployment: 与 transcript_paragraph_length 合并提交 2389176 并独立更新 Web，正式发布证据见相邻条目。
+      limits: 本轮 Web 增量已部署，未访问真实平台或录像、未新增数据库迁移和 AI 调用。真实回放页面复验待完成。
       rollback: 回退本轮 Web 阅读组件及配套 UI 规范，无迁移。
     transcript_playback_follow:
       status: mock_only
