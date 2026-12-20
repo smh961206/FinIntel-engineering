@@ -2,6 +2,7 @@ import { api, type ApiSchemas, writeHeaders } from "./client";
 
 export type ServicePolicy = ApiSchemas["ExternalServicePolicy"];
 export type PolicyVersion = ApiSchemas["ExternalServicePolicyVersion"];
+export type ServiceCatalogEntry = ApiSchemas["ExternalServiceCatalogEntry"];
 export type ServiceRegistration = ApiSchemas["ExternalServiceRegistration"];
 export type ServiceUsage = ApiSchemas["ExternalServiceUsage"];
 export type ExternalServicesState = ApiSchemas["ExternalServicesState"];

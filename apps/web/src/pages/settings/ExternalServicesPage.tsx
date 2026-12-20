@@ -1,5 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, CircleAlert, History, Plug, RefreshCw, Save, X } from "lucide-react";
+import {
+  Activity,
+  ChevronRight,
+  CircleAlert,
+  History,
+  Plug,
+  RefreshCw,
+  Save,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import { listCreators } from "../../api/creators";
 import { listLive } from "../../api/live";
@@ -11,6 +21,7 @@ import {
   type PolicyVersion,
   type ServicePolicy,
   type ServiceRegistration,
+  type ServiceCatalogEntry,
 } from "../../api/externalServices";
 import { ReadFailure } from "../../components/ReadFailure";
 import { Button } from "../../components/ui/button";
@@ -45,6 +56,7 @@ const providerNames: Record<string, string> = {
   deepseek: "DeepSeek",
   hithink: "同花顺",
   tushare: "Tushare",
+  longbridge: "Longbridge",
 };
 const taskNames: Record<string, string> = {
   "live_segment.asr": "实时语音识别",
@@ -65,8 +77,6 @@ const stateNames: Record<string, string> = {
   unknown: "待对账",
   released: "已释放",
 };
-const sections = ["服务与路由", "调用策略", "调用记录"] as const;
-type Section = (typeof sections)[number];
 type Draft = { base: number; policy: ServicePolicy; key: string };
 
 function Panel({
@@ -75,7 +85,7 @@ function Panel({
   children,
 }: {
   title: string;
-  description?: string;
+  description?: string | undefined;
   children: React.ReactNode;
 }) {
   return (
@@ -189,63 +199,152 @@ function ServiceInventory({
   data,
   policy,
   update,
+  openDetail,
 }: {
   data: ExternalServicesState;
   policy: ServicePolicy;
   update: (next: ServicePolicy) => void;
+  openDetail: (key: ServiceCatalogEntry["key"]) => void;
 }) {
+  const disabled = policy.disabled_service_keys ?? [];
+  const unmatched = data.providers.filter(
+    (provider) => !data.catalog.some((item) => item.registration_ids.includes(provider.id)),
+  );
   return (
     <div className="space-y-4">
-      <Panel
-        title="已登记外部服务"
-        description="模型与价格来自实际适配器登记快照。调用开关将在策略发布后影响新准入；连接状态与凭据由部署和真实验收确认。"
-      >
-        {data.providers.length ? (
+      {(
+        [
+          ["ai", "AI 服务"],
+          ["financial", "财经数据服务"],
+        ] as const
+      ).map(([category, title]) => (
+        <Panel
+          key={category}
+          title={title}
+          description={
+            category === "financial"
+              ? `A 股来源：${providerNames[data.a_share_provider]} · 港美股：Longbridge`
+              : undefined
+          }
+        >
           <div className="divide-y divide-border">
-            {data.providers.map((service) => (
+            {data.catalog
+              .filter((service) => service.category === category)
+              .map((service) => (
+                <div
+                  key={service.key}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5 sm:px-5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => openDetail(service.key)}
+                    className="min-w-0 rounded text-left focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <span className="flex flex-wrap items-center gap-2 font-medium">
+                      {service.name}
+                      <ChevronRight aria-hidden className="size-4 text-muted" />
+                    </span>
+                    <span className="mt-1 block text-xs text-secondary">{service.purpose}</span>
+                  </button>
+                  <div className="col-start-1 row-start-2 flex flex-wrap items-center gap-2 @3xl:col-auto @3xl:row-auto">
+                    <StatusBadge tone={service.registered_active ? "success" : "neutral"}>
+                      {service.registered_active
+                        ? "已登记"
+                        : service.registration_ids.length
+                          ? "登记未启用"
+                          : "待正式接入"}
+                    </StatusBadge>
+                    {service.source_selected !== null && (
+                      <Badge>{service.source_selected ? "当前 A 股来源" : "A 股备选"}</Badge>
+                    )}
+                  </div>
+                  <div className="col-start-2 row-start-1 flex items-center gap-2 @3xl:col-auto @3xl:row-auto">
+                    <span className="hidden text-xs text-secondary sm:inline">
+                      {disabled.includes(service.key) ? "限制调用" : "允许准入"}
+                    </span>
+                    <Switch
+                      label={`${service.name} 调用准入`}
+                      checked={!disabled.includes(service.key)}
+                      onChange={(value) =>
+                        update({
+                          ...policy,
+                          disabled_service_keys: value
+                            ? disabled.filter((key) => key !== service.key)
+                            : [...disabled, service.key],
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              ))}
+          </div>
+        </Panel>
+      ))}
+      {unmatched.length > 0 && (
+        <Panel title="其他登记配置">
+          <div className="divide-y divide-border">
+            {unmatched.map((service) => (
               <ServiceRow key={service.id} service={service} policy={policy} onChange={update} />
             ))}
           </div>
-        ) : (
-          <div className="py-9 px-4 text-center text-sm text-secondary">
-            暂无真实服务登记。启用并通过供应商接入验收后显示在此处。
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+function ServiceDetail({
+  service,
+  data,
+  policy,
+  update,
+}: {
+  service: ServiceCatalogEntry;
+  data: ExternalServicesState;
+  policy: ServicePolicy;
+  update: (next: ServicePolicy) => void;
+}) {
+  const registrations = data.providers.filter((row) => service.registration_ids.includes(row.id));
+  return (
+    <>
+      <DialogTitle>{service.name}</DialogTitle>
+      <DialogDescription>{service.purpose}</DialogDescription>
+      <dl className="my-4 grid gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-[100px_minmax(0,1fr)]">
+        <dt className="text-secondary">接口地址</dt>
+        <dd className="break-all">{service.endpoint}</dd>
+        <dt className="text-secondary">凭据类型</dt>
+        <dd>{service.credential_fields.join("、")} · 部署托管</dd>
+        {service.model_ids.length > 0 && (
+          <>
+            <dt className="text-secondary">模型</dt>
+            <dd>{service.model_ids.join("、")}</dd>
+          </>
+        )}
+        {service.poc && (
+          <>
+            <dt className="text-secondary">接入验证</dt>
+            <dd>{service.poc}</dd>
+          </>
+        )}
+        {service.qualification && (
+          <>
+            <dt className="text-secondary">使用约束</dt>
+            <dd>{service.qualification}</dd>
+          </>
+        )}
+      </dl>
+      <Panel title="适配器登记与计费">
+        {registrations.length ? (
+          <div className="divide-y divide-border">
+            {registrations.map((row) => (
+              <ServiceRow key={row.id} service={row} policy={policy} onChange={update} />
+            ))}
           </div>
+        ) : (
+          <p className="p-4 text-sm text-secondary">尚无正式适配器登记和价格快照。</p>
         )}
       </Panel>
-      <Panel
-        title="任务模型路由"
-        description="由当前适配器能力与部署授权约束。其他模型通过适配器验证后才可切换。"
-      >
-        <div className="divide-y divide-border">
-          {[
-            { name: "实时语音识别", kind: "asr" },
-            { name: "自动校对", kind: "chat" },
-            { name: "图文识别", kind: "ocr" },
-            { name: "联网检索", kind: "search" },
-            { name: "财经数据查询", kind: "financial" },
-          ].map((item) => {
-            const models = data.providers.filter(
-              (p) => p.capability === item.kind && p.registered_active,
-            );
-            return (
-              <div
-                key={item.kind}
-                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5"
-              >
-                <span className="text-sm font-medium">{item.name}</span>
-                {models.length ? (
-                  <span className="text-sm text-secondary">
-                    {models.map((m) => m.model_id).join("、")}
-                  </span>
-                ) : (
-                  <StatusBadge>尚未登记</StatusBadge>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </Panel>
-    </div>
+    </>
   );
 }
 
@@ -539,7 +638,10 @@ function PolicyWorkspace({
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const [draft, setDraft] = useTabState<Draft | null>("external-service-policy-draft", null);
-  const [section, setSection] = useTabState<Section>("external-service-section", "服务与路由");
+  const [strategyOpen, setStrategyOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [detailKey, setDetailKey] = useState<ServiceCatalogEntry["key"] | null>(null);
+  const detail = data.catalog.find((item) => item.key === detailKey);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [discard, setDiscard] = useState(false);
@@ -596,9 +698,19 @@ function PolicyWorkspace({
               </Badge>
               {draft && <StatusBadge tone="warning">未发布草稿</StatusBadge>}
             </div>
-            <p className="text-xs text-secondary">管理已登记服务、调用范围、附加预算和费用记录。</p>
+            <p className="text-xs text-secondary">
+              管理项目正式服务目录、调用授权及费用。开关发布后限制新调用。
+            </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setStrategyOpen(true)}>
+              <SlidersHorizontal aria-hidden />
+              调用策略
+            </Button>
+            <Button onClick={() => setUsageOpen(true)}>
+              <Activity aria-hidden />
+              调用记录
+            </Button>
             <Button onClick={() => setHistoryOpen(true)}>
               <History aria-hidden />
               版本历史
@@ -644,32 +756,42 @@ function PolicyWorkspace({
           </p>
         )}
       </div>
-      <div
-        className="flex flex-wrap gap-1 rounded-lg border border-border bg-surface-muted p-1"
-        role="group"
-        aria-label="外部服务管理分区"
+      <ServiceInventory data={data} policy={policy} update={update} openDetail={setDetailKey} />
+      <Dialog
+        open={!!detail}
+        onOpenChange={(open) => {
+          if (!open) setDetailKey(null);
+        }}
       >
-        {sections.map((item) => (
-          <Button
-            key={item}
-            size="compact"
-            variant={section === item ? "secondary" : "ghost"}
-            aria-pressed={section === item}
-            className={cn(section === item && "text-accent")}
-            onClick={() => setSection(item)}
-          >
-            {item === "调用记录" ? <Activity aria-hidden /> : null}
-            {item}
-          </Button>
-        ))}
-      </div>
-      {section === "服务与路由" ? (
-        <ServiceInventory data={data} policy={policy} update={update} />
-      ) : section === "调用策略" ? (
-        <PolicyEditor data={data} policy={policy} update={update} />
-      ) : (
-        <UsagePanel data={data} refresh={refresh} refreshing={refreshing} />
-      )}
+        {detail && (
+          <DialogContent className="@container max-h-[75vh] overflow-y-auto w-[min(840px,calc(100vw-24px))]">
+            <ServiceDetail service={detail} data={data} policy={policy} update={update} />
+          </DialogContent>
+        )}
+      </Dialog>
+      <Dialog open={strategyOpen} onOpenChange={setStrategyOpen}>
+        <DialogContent className="@container max-h-[80vh] overflow-y-auto w-[min(900px,calc(100vw-24px))]">
+          <DialogTitle>调用策略</DialogTitle>
+          <DialogDescription>调整调用范围及附加预算，完成编辑后可统一发布。</DialogDescription>
+          <div className="mt-4">
+            <PolicyEditor data={data} policy={policy} update={update} />
+          </div>
+          <div className="mt-4 flex justify-end">
+            <DialogClose asChild>
+              <Button variant="primary">完成编辑</Button>
+            </DialogClose>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={usageOpen} onOpenChange={setUsageOpen}>
+        <DialogContent className="@container max-h-[80vh] overflow-y-auto w-[min(1000px,calc(100vw-24px))]">
+          <DialogTitle>调用记录</DialogTitle>
+          <DialogDescription>实际调用费用与结算状态。</DialogDescription>
+          <div className="mt-4">
+            <UsagePanel data={data} refresh={refresh} refreshing={refreshing} />
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent className="max-h-[75vh] overflow-y-auto">
           <DialogTitle>调用策略版本历史</DialogTitle>
@@ -784,7 +906,8 @@ function PolicyWorkspace({
           <div className="mt-4 space-y-1 text-sm text-secondary">
             <p>调用状态：{policy.paused ? "暂停全部" : "允许已授权调用"}</p>
             <p>
-              限制服务：{policy.disabled_provider_ids.length} 个；范围：
+              限制服务：{(policy.disabled_service_keys ?? []).length} 个，另限制{" "}
+              {policy.disabled_provider_ids.length} 项登记配置；范围：
               {policy.scope === "authorized"
                 ? "部署授权"
                 : `${policy.scope_ids.length} 个${policy.scope === "creators" ? "博主" : "场次"}`}

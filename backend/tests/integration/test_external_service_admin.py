@@ -164,6 +164,23 @@ async def scenario() -> None:
             assert state.status_code == 200
             assert "DO-NOT-RETURN" not in state.text
             assert str(fake_id) not in state.text
+            catalog = {item["key"]: item for item in state.json()["catalog"]}
+            assert set(catalog) == {
+                "deepseek.asr",
+                "deepseek.flash",
+                "deepseek.pro",
+                "deepseek.search",
+                "deepseek.fetch",
+                "deepseek.ocr",
+                "hithink.financial",
+                "tushare.financial",
+                "longbridge.financial",
+            }
+            assert str(asr_id) in catalog["deepseek.asr"]["registration_ids"]
+            assert not catalog["deepseek.search"]["registered_active"]
+            assert catalog["hithink.financial"]["source_selected"] is True
+            assert catalog["tushare.financial"]["source_selected"] is False
+            assert state.json()["a_share_provider"] == "hithink"
             initial = state.json()["published"]
             assert initial["revision"] == 0
             assert (await client.get("/external-services/versions")).json()["items"][0][
@@ -180,7 +197,11 @@ async def scenario() -> None:
                     headers={"Idempotency-Key": key or str(uuid4())},
                 )
 
-            disabled = {**policy, "disabled_provider_ids": [str(real_id), str(asr_id)]}
+            disabled = {
+                **policy,
+                "disabled_provider_ids": [str(real_id)],
+                "disabled_service_keys": ["deepseek.asr"],
+            }
             key = str(uuid4())
             first = await publish(0, disabled, key)
             assert first.status_code == 200
@@ -192,7 +213,7 @@ async def scenario() -> None:
             assert denied.reason == "external_provider_disabled"
             legacy_denied = await reserve(legacy_asr)
             assert isinstance(legacy_denied, BudgetWaiting)
-            assert legacy_denied.reason == "external_provider_disabled"
+            assert legacy_denied.reason == "external_service_disabled"
             unregistered = await reserve(unregistered_asr)
             assert isinstance(unregistered, BudgetWaiting)
             assert unregistered.reason == "external_provider_unregistered"

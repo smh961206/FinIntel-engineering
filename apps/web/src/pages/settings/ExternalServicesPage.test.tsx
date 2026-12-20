@@ -27,6 +27,57 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   const versions = [initial];
   let publishedCount = 0;
   const state: ApiSchemas["ExternalServicesState"] = {
+    a_share_provider: "hithink",
+    catalog: [
+      {
+        key: "deepseek.asr",
+        name: "DeepSeek ASR",
+        provider: "deepseek",
+        category: "ai",
+        capabilities: ["asr"],
+        model_ids: [],
+        endpoint: "https://api.deepseek.com/v1/tools/asr",
+        purpose: "直播与作品音频转写",
+        credential_fields: ["API Key"],
+        poc: "POC-04",
+        qualification: "",
+        registration_ids: [id],
+        registered_active: true,
+        source_selected: null,
+      },
+      {
+        key: "deepseek.search",
+        name: "DeepSeek Search",
+        provider: "deepseek",
+        category: "ai",
+        capabilities: ["search"],
+        model_ids: [],
+        endpoint: "https://api.deepseek.com/v1/tools/search",
+        purpose: "联网检索",
+        credential_fields: ["API Key"],
+        poc: "POC-07",
+        qualification: "",
+        registration_ids: [],
+        registered_active: false,
+        source_selected: null,
+      },
+      {
+        key: "hithink.financial",
+        name: "同花顺 Financial-API",
+        provider: "hithink",
+        category: "financial",
+        capabilities: ["financial"],
+        model_ids: [],
+        endpoint: "https://fuyao.aicubes.cn",
+        purpose: "A 股行情",
+        credential_fields: ["API Key"],
+        poc: "POC-07",
+        qualification: "A 股单选来源",
+        registration_ids: [],
+        registered_active: false,
+        source_selected: true,
+      },
+    ],
     providers: [
       {
         id,
@@ -77,7 +128,8 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
       expect(body.base_revision).toBe(published.revision);
       expect(request.headers.get("Idempotency-Key")).toBeTruthy();
       expect(body.policy).toMatchObject({
-        disabled_provider_ids: [id],
+        disabled_provider_ids: [],
+        disabled_service_keys: ["deepseek.asr"],
         daily_limit: "0.5",
         monthly_limit: "1.5",
         scope: "sessions",
@@ -99,8 +151,13 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   const settings = screen.getByRole("navigation", { name: "设置分区" });
   await user.click(within(settings).getByRole("link", { name: "外部服务" }));
   await screen.findByRole("heading", { name: "外部服务管理" });
-  expect(screen.getByText("https://api.deepseek.com/v1/tools/asr")).toBeVisible();
-  const toggle = screen.getByRole("switch", { name: "deepseek-tools-asr 调用准入" });
+  expect(screen.getByText("DeepSeek Search")).toBeVisible();
+  expect(screen.getByText("当前 A 股来源")).toBeVisible();
+  expect(screen.queryByRole("group", { name: "外部服务管理分区" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /DeepSeek ASR/ }));
+  expect(screen.getAllByText("https://api.deepseek.com/v1/tools/asr")[0]).toBeVisible();
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
+  const toggle = screen.getByRole("switch", { name: "DeepSeek ASR 调用准入" });
   expect(toggle).toHaveAttribute("aria-checked", "true");
   await user.click(toggle);
   expect(toggle).toHaveAttribute("aria-checked", "false");
@@ -111,12 +168,14 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   await user.type(screen.getByRole("textbox", { name: "范围完整编号" }), session);
   await user.click(screen.getByRole("button", { name: "添加" }));
   expect(publishedCount).toBe(0);
+  await user.click(screen.getByRole("button", { name: "完成编辑" }));
   await user.click(screen.getByRole("button", { name: "发布策略" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认发布" }));
   await screen.findByText("V1 已发布");
   expect(publishedCount).toBe(1);
   await user.click(screen.getByRole("button", { name: "调用记录" }));
   expect(screen.getByText("0.0067 CNY", { exact: false })).toBeVisible();
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
   await user.click(screen.getByRole("button", { name: "版本历史" }));
   const dialog = screen.getByRole("dialog");
   await within(dialog).findByText("V0");

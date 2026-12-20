@@ -36,6 +36,41 @@ def verify(browser: Browser, width: int, height: int) -> None:
         },
     }
     state = {
+        "a_share_provider": "hithink",
+        "catalog": [
+            {
+                "key": "deepseek.asr",
+                "name": "DeepSeek ASR",
+                "provider": "deepseek",
+                "category": "ai",
+                "capabilities": ["asr"],
+                "model_ids": [],
+                "endpoint": "https://api.deepseek.com/v1/tools/asr",
+                "purpose": "直播与作品音频转写",
+                "credential_fields": ["API Key"],
+                "poc": "POC-04",
+                "qualification": "",
+                "registration_ids": [MODEL_ID],
+                "registered_active": True,
+                "source_selected": None,
+            },
+            {
+                "key": "longbridge.financial",
+                "name": "Longbridge（长桥）",
+                "provider": "longbridge",
+                "category": "financial",
+                "capabilities": ["financial"],
+                "model_ids": [],
+                "endpoint": "https://openapi.longbridge.com",
+                "purpose": "港美股只读行情",
+                "credential_fields": ["App Key", "App Secret", "Access Token"],
+                "poc": "POC-07",
+                "qualification": "",
+                "registration_ids": [],
+                "registered_active": False,
+                "source_selected": None,
+            },
+        ],
         "providers": [
             {
                 "id": MODEL_ID,
@@ -105,12 +140,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "link", name="外部服务"
     ).click()
     expect(page.get_by_role("heading", name="外部服务管理", exact=True)).to_be_visible()
-    expect(page.get_by_text("deepseek-tools-asr", exact=True).first).to_be_visible()
-    page.get_by_role("switch", name="deepseek-tools-asr 调用准入").click()
+    expect(page.get_by_text("Longbridge（长桥）", exact=True)).to_be_visible()
+    expect(page.get_by_role("group", name="外部服务管理分区")).to_have_count(0)
+    page.get_by_role("switch", name="DeepSeek ASR 调用准入").click()
     expect(page.get_by_text("未发布草稿")).to_be_visible()
     page.get_by_role("button", name="调用策略").click()
     expect(page.get_by_role("switch", name="暂停全部外部调用")).to_be_visible()
     page.get_by_role("textbox", name="每日附加上限（元）", exact=False).fill("1.25")
+    page.get_by_role("button", name="完成编辑").click()
     page.get_by_role("button", name="发布策略").click()
     expect(page.get_by_role("dialog")).to_be_visible()
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")

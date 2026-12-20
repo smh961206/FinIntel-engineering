@@ -3516,6 +3516,7 @@ export interface components {
         ExternalServicePolicy: {
             paused: boolean;
             disabled_provider_ids: string[];
+            disabled_service_keys?: components["schemas"]["ExternalServiceKey"][];
             /** @enum {string} */
             scope: "authorized" | "creators" | "sessions";
             scope_ids: string[];
@@ -3550,6 +3551,25 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        /** @enum {string} */
+        ExternalServiceKey: "deepseek.asr" | "deepseek.flash" | "deepseek.pro" | "deepseek.search" | "deepseek.fetch" | "deepseek.ocr" | "hithink.financial" | "tushare.financial" | "longbridge.financial";
+        ExternalServiceCatalogEntry: {
+            key: components["schemas"]["ExternalServiceKey"];
+            name: string;
+            provider: string;
+            /** @enum {string} */
+            category: "ai" | "financial";
+            capabilities: string[];
+            model_ids: string[];
+            endpoint: string;
+            purpose: string;
+            credential_fields: string[];
+            poc: string | null;
+            qualification: string;
+            registration_ids: string[];
+            registered_active: boolean;
+            source_selected: boolean | null;
+        };
         ExternalServiceUsage: {
             /** Format: uuid */
             reservation_id: string;
@@ -3565,6 +3585,9 @@ export interface components {
             created_at: string;
         };
         ExternalServicesState: {
+            catalog: components["schemas"]["ExternalServiceCatalogEntry"][];
+            /** @enum {string} */
+            a_share_provider: "hithink" | "tushare";
             providers: components["schemas"]["ExternalServiceRegistration"][];
             published: components["schemas"]["ExternalServicePolicyVersion"];
             budget: components["schemas"]["Budget"];

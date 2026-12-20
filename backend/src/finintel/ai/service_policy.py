@@ -10,6 +10,7 @@ from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from finintel.ai.service_catalog import ServiceKey, service_key_for
 from finintel.db.models import (
     AgentRun,
     Content,
@@ -30,6 +31,7 @@ class ServicePolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     paused: bool = False
     disabled_provider_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
+    disabled_service_keys: tuple[ServiceKey, ...] = Field(default=(), max_length=100)
     scope: Literal["authorized", "creators", "sessions"] = "authorized"
     scope_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
     daily_limit: MoneyText | None = Field(default=None, ge=0, max_digits=24, decimal_places=8)
@@ -43,6 +45,8 @@ class ServicePolicy(BaseModel):
             raise ValueError("范围编号不能重复")
         if len(set(self.disabled_provider_ids)) != len(self.disabled_provider_ids):
             raise ValueError("停用配置编号不能重复")
+        if len(set(self.disabled_service_keys)) != len(self.disabled_service_keys):
+            raise ValueError("限制服务不能重复")
         if (
             self.daily_limit is not None
             and self.monthly_limit is not None
@@ -107,6 +111,8 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
             select(
                 ProviderConfig.id,
                 ProviderConfig.provider,
+                ProviderConfig.capability,
+                ProviderConfig.model_id,
                 ProviderConfig.active,
                 AgentRun.model_snapshot["provider"].astext.label("snapshot_provider"),
                 AgentRun.model_snapshot["simulated"].as_boolean().label("snapshot_simulated"),
@@ -135,6 +141,10 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
         reason = "external_provider_unregistered"
     elif policy.paused:
         reason = "external_services_paused"
+    elif (
+        service_key_for(row.provider, row.capability, row.model_id) in policy.disabled_service_keys
+    ):
+        reason = "external_service_disabled"
     elif not row.active or row.id in policy.disabled_provider_ids:
         reason = "external_provider_disabled"
     elif policy.scope == "creators" and row.creator_id not in policy.scope_ids:

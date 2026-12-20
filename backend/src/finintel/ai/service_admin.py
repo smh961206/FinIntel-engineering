@@ -2,15 +2,19 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
+import yaml
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.ai.resources import DEFAULT_A_SHARE_PROVIDER, ModelRegistryConfig
+from finintel.ai.service_catalog import SERVICES, AShareProvider, ServiceDefinition, service_key_for
 from finintel.ai.service_policy import (
     HISTORY_PREFIX,
     POLICY_KEY,
@@ -70,7 +74,15 @@ class ServiceUsage(BaseModel):
     created_at: datetime
 
 
+class ServiceCatalogEntry(ServiceDefinition):
+    registration_ids: tuple[UUID, ...]
+    registered_active: bool
+    source_selected: bool | None
+
+
 class ExternalServicesState(BaseModel):
+    catalog: list[ServiceCatalogEntry]
+    a_share_provider: AShareProvider
     providers: list[ServiceRegistration]
     published: PolicyVersion
     budget: BudgetDTO
@@ -103,20 +115,42 @@ def provider_view(row: ProviderConfig) -> ServiceRegistration:
         for key in keys
         if isinstance(row.config.get(key), (int, float, str))
     }
+    key = service_key_for(row.provider, row.capability, row.model_id)
+    endpoint = next((entry.endpoint for entry in SERVICES if entry.key == key), None)
     return ServiceRegistration(
         id=row.id,
         provider=row.provider,
         capability=row.capability,
         model_id=row.model_id,
-        endpoint={
-            ("deepseek", "asr", "deepseek-tools-asr"): "https://api.deepseek.com/v1/tools/asr",
-            ("deepseek", "chat", "deepseek-flash"): "https://api.deepseek.com/chat/completions",
-        }.get((row.provider, row.capability, row.model_id)),
+        endpoint=endpoint,
         registered_active=row.active,
         credential_managed=row.secret_ref is not None or row.provider == "deepseek",
         pricing=pricing,
         created_at=row.created_at,
     )
+
+
+def project_catalog(
+    rows: list[ProviderConfig], a_share_provider: AShareProvider
+) -> list[ServiceCatalogEntry]:
+    catalog = []
+    for service in SERVICES:
+        matches = [
+            row
+            for row in rows
+            if service_key_for(row.provider, row.capability, row.model_id) == service.key
+        ]
+        catalog.append(
+            ServiceCatalogEntry(
+                **service.model_dump(),
+                registration_ids=tuple(row.id for row in matches),
+                registered_active=any(row.active for row in matches),
+                source_selected=service.provider == a_share_provider
+                if service.provider in ("hithink", "tushare")
+                else None,
+            )
+        )
+    return catalog
 
 
 async def validate_references(db: AsyncSession, policy: ServicePolicy) -> None:
@@ -186,20 +220,32 @@ def build_service_admin_router(
     *,
     require_session: Dependency,
     require_csrf: Dependency,
+    model_config_path: Path | None = None,
 ) -> APIRouter:
     router = APIRouter(tags=["settings"], dependencies=[Depends(require_session)])
+    a_share_provider = (
+        DEFAULT_A_SHARE_PROVIDER
+        if model_config_path is None
+        else ModelRegistryConfig.model_validate(
+            yaml.safe_load(model_config_path.read_text(encoding="utf-8"))
+        ).a_share_provider
+    )
 
     @router.get("/external-services", operation_id="getExternalServices")
     async def get_services() -> ExternalServicesState:
         async with database.session() as db:
-            rows = await db.scalars(
-                select(ProviderConfig)
-                .where(ProviderConfig.provider != "fake")
-                .order_by(
-                    ProviderConfig.provider, ProviderConfig.capability, ProviderConfig.model_id
+            rows = list(
+                await db.scalars(
+                    select(ProviderConfig)
+                    .where(ProviderConfig.provider != "fake")
+                    .order_by(
+                        ProviderConfig.provider, ProviderConfig.capability, ProviderConfig.model_id
+                    )
                 )
             )
             return ExternalServicesState(
+                catalog=project_catalog(rows, a_share_provider),
+                a_share_provider=a_share_provider,
                 providers=[provider_view(row) for row in rows],
                 published=await read_policy(db),
                 budget=await SnapshotService._budget(db),
@@ -228,7 +274,13 @@ def build_service_admin_router(
             "publishExternalServicePolicy",
             digest(f"external-services:{key}".encode()),
         )
-        checksum = digest(body.model_dump_json().encode())
+        # Preserve the canonical digest for requests issued by the previous API version.
+        serialized = (
+            body.model_dump_json()
+            if body.policy.disabled_service_keys
+            else body.model_dump_json(exclude={"policy": {"disabled_service_keys"}})
+        )
+        checksum = digest(serialized.encode())
         async with database.session() as db, db.begin():
             await db.execute(
                 insert(ApiIdempotency)
