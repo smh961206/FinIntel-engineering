@@ -6508,7 +6508,8 @@ tasks:
       browser: desktop_mobile_synthetic_ab_passed
       api_and_design_contracts: passed
       paid_calls: 0
-      production_deployment: not_run
+      production_deployment: deployed_8e0dab4_worker_api_web_healthy_static_and_routes_verified_login_required
+      deployment_gate: empty_pre_each_update_post_no_exempt_no_running_tasks_collector_unchanged
     remaining: M2-05 正式历史样本和结果重跑、真实模型授权样本评测、AI-14 和 AT-011 完整验收。
   M3-02:
     status: not_started
