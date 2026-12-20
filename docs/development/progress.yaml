@@ -5553,11 +5553,13 @@ tasks:
   M1-03:
     status: in_progress
     next_live_asr_152:
-      status: mock_only
+      status: in_progress
       scope: 用户批准申明辉抖音下一场实时 ASR 端到端验收，累计 2 元上限，独立 Worker 发布，保留其他在录保护。
-      evidence: [docs/adr/ADR-152.md, backend/src/finintel/transcription/pilot.py, backend/src/finintel/ai/budget.py, deploy/docker/asr-worker.Dockerfile, backend/tests/integration/test_live_pipeline.py]
+      evidence: [docs/adr/ADR-152.md, docs/development/M1-03/next-live-deploy-20261220.md, backend/src/finintel/transcription/pilot.py, backend/src/finintel/ai/budget.py, deploy/docker/asr-worker.Dockerfile, backend/tests/integration/test_live_pipeline.py]
       checks: 配置、ASR 定向 32 项通过，临时 PG17 两项定向通过，Mock HTTP 验证在播发布、累计额度拒绝续发及不改选第二场。
-      remaining: 真实 Worker 部署及本人下一场直播验收。
+      deployment: 2026-12-20 23:27 独立真实 Worker 镜像 finintel-asr-worker:046e7cd 已部署且健康；原房间账户已归档且未发生调用，用户确认新房间 764416793518，23:32 仅更新 Worker 一次性范围并启用本人抖音监控。两次实际部署录制保护门禁均为空、无豁免，另外六个服务的容器与启动时间均未变化。
+      live_ui_acceptance: 真实在播逐字稿端到端通过。23:37:22 时录制仍 ACTIVE/RECORDING，九个任务、原稿、锚点、唯一供应商请求、账本及事件均成功，识别覆盖 269826 毫秒；三段非空共 164 字符、六段空正文，刊例价累计计算 0.05893334 元，其他场次新增 DeepSeek 账本为零。实际 Chrome 登录后详情页可显示非空原稿、同页实时新增非空分片，并验证 29.824 秒录像定位。
+      remaining: 本次场次仍在播，关场尾片、最终费用及独立人工真值未完成；自动校对与长期付费权限尚未验收。
     real_asr_pilot_151:
       status: in_progress
       scope: ADR-151，真实连续录制滚动清单及关场尾片接入独立音频派发，按授权场次、独立凭据、价格快照与预算注册 DeepSeek ASR，复用原始逐字稿、锚点、费用和 SSE 事务发布。
