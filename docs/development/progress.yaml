@@ -4472,6 +4472,12 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    douyin_long_live_20261220_1611:
+      status: in_progress
+      evidence: [docs/development/M1-02/douyin-long-live-20261220-1611.md]
+      real: 用户约16:11开播约16:23下播；16:11:00.670发现、25.399ms建运行、16:11:10.725首HLS媒体，前三次HLS完整分片失新TIMEOUT；16:12:14.453恢复FLV并持续至16:22:51.791末实际媒体，16:23:00.134自然停录，16:23:13.485确认OFFLINE，16:25:16.685正常关场。137个在播采样全LIVE，113次独立观测中位6.055秒、最大18.636秒。
+      checks: 正式archive_check --require-disconnect退出0，四次14片681953ms、三处登记断流8333ms估算；原始93507925字节清单摘要一致，前三次HLS双轨解码摘要一致、FLV视频11544包音频15029包逐包顺序一致。实际WebUI顶部直播中及正常关场、FLV直播、断流暂停和跳过播放通过；中尾浏览器定位受自动化工具限制未完成。
+      remaining: FLV首连八次NETWORK及三次实际出口ConnectionResetError，三次HLS媒体失新，实际全程覆盖未通过；发现至自然停录比实际媒体长37.511秒，首尾平台精确时刻未知。WebUI已录时长含估算缺口，口径需明确。本轮未修改代码或部署，归档核验前保护门禁为空且未用豁免。
     startup_continuity_141_recheck:
       status: in_progress
       evidence: [docs/adr/ADR-141.md, docs/development/M1-02/startup-continuity-141-recheck.md, docs/development/M1-02/fast-recovery-140-recheck.md]
