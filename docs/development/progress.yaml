@@ -4472,6 +4472,12 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    douyin_long_live_20261220_1659:
+      status: in_progress
+      evidence: [docs/development/M1-02/douyin-long-live-20261220-1659.md]
+      real: 16:59:45.924 发现，FLV 首次 DNS_FAILED，3.071 秒收到 HLS。一次 PLAYLIST 失新后 17:01:34.484 收到 FLV，持续至正常下播，17:09:45 确认结束。88 次在播采样均为 LIVE。
+      checks: archive_check 退出 0，2 次 8 片 443697 毫秒。两份原始输入校验和双轨解码摘要通过，FLV 视频 6277 包、音频 8172 包按原顺序一致，片尾三次回退在归档中已修整。Chrome 实测顶部、在播回看、返回直播及播放到片尾。
+      remaining: FLV 首连失败、HLS 清单超时。跨协议 682 毫秒估算间隔实际缺失未知，视频片界 56 毫秒处音频连续仍停播，原始片尾重复内容保留。本轮只记录，未修复或部署。
     recovery_142_recheck:
       status: in_progress
       evidence: [docs/adr/ADR-142.md, docs/development/M1-02/recovery-142-recheck.md]
