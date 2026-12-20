@@ -4508,13 +4508,31 @@ tasks:
       evidence: [docs/development/M1-02/douyin-long-live-20261220-1821.md]
       real: 18:21:38.987 发现，FLV 首连 DNS 名称解析失败，2.271 秒收到 HLS，第 36 片等待超时。18:22:55.993 收到 FLV，后续两次重连。18:30:35 末次收件，用户确认正常下播，18:32:58 自然关闭。
       checks: 两次运行 24 片共 533804 毫秒，输入与归档核对及解码通过。两处重连跳时合计 810929 毫秒，Chrome 直播卡住，跳过异常后归档可播到末尾。实播未通过。真实跨协议及头尾覆盖未知。
+    douyin_long_live_20261220_1905:
+      status: in_progress
+      evidence: [docs/development/M1-02/douyin-long-live-20261220-1905.md]
+      real: 19:05:33.601 发现，2.582 秒首次 FLV 成功，DNS 失败 0。19:14:20.962 末次收件与用户所述下播时间相符，随后一次收件超时，19:15:08 首次确认 OFFLINE，19:17:10 自然关场。
+      checks: 单次运行 9 片 527260 毫秒。正式 API 索引覆盖率 100%，逐包核对 9485 个视频与 12349 个音频均匹配。Chrome 直播、回看、返回直播、归档跨片及末尾播放通过。
+      remaining: 下播时监控 UNKNOWN 期间顶部仍显示直播中与录制中。未验证真实点击开播时间、15 分钟长稳和在播断流恢复。保留双平台复验。
+    douyin_long_live_20261220_1922:
+      status: in_progress
+      evidence: [docs/development/M1-02/douyin-long-live-20261220-1922.md]
+      real: 19:22:39.822 发现，FLV 一次成功，2.022 秒收到媒体。本场 DNS 失败 0，HLS 0。19:27:59.567 末次收件，用户确认正常下播。随后一次收件超时，19:28:24.768 确认离线，19:30:26.691 自然关场。
+      checks: 单运行 6 片 318886 毫秒，索引跨度 318888 毫秒，2 毫秒片界自动衔接。原件与 6 片的 5735 个视频包和 7465 个音频包顺序与摘要均匹配，Chrome 直播、回看、返回直播及归档首中尾通过。
+      remaining: 收尾时顶部时长虚增，短暂显示在播却未录制。未达到 15 分钟，没有在播自然断流，开播端点击时间未知。本场未开 B 站。
+    continuity_148:
+      status: in_progress
+      evidence: [docs/adr/ADR-148.md, docs/development/M1-02/continuity-148.md]
+      scope: 双平台收件停滞与排空展示、FLV 续录并行复核、探测起点判定、抖音同场离线复核与共享请求、直播窗口转归档终点重播。
+      checks: 低优先级离线定向后端 240 通过。Chrome 仅用合成流验证停滞、未知、恢复、归档终点和重新播放。
+      remaining: 受保护对象自然结束前不发布。新版双平台真实长稳、自然断流恢复、开播和末帧证据、各种关场时序仍待复测。
     continuity_147:
       status: in_progress
       evidence: [docs/adr/ADR-147.md, docs/development/M1-02/continuity-147.md]
       scope: 双平台快速 DNS 复查、稳定 HLS 短片重读、FLV 重连首媒体计时与配置变更切段、派生回拨修复、关闭原件独立封存、直播跟随与累计时长。
       checks: 后端单测 1122、隔离 PG17 集成 183 和 Web 335 通过。Chrome 合成流跨 404766 毫秒断点后自动续播。详见验证记录。
       deployed: 755bc7b 分服务只读挂载更新及前端静态入口发布，门禁为空，未使用豁免。
-      remaining: 新版双平台真实开播、自然断流、持续录制、头尾覆盖及 WebUI 实播待验。未修改历史录像，授权状态证据不足时下播确认仍可能延迟。
+      remaining: 新版抖音两场首连、已收媒体逐包比对和回放通过。仍待更长实播、自然断流恢复、开播端首尾对照及 B 站复验。下播显示滞后转 ADR-148。
     recording_quality_143:
       status: in_progress
       evidence: [docs/adr/ADR-143.md, docs/development/M1-02/quality-143.md]

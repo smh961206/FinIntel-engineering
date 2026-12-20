@@ -183,3 +183,4 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-147](ADR-147.md) | 重连计时与原件独立封存 | proposed_pending_user_review |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。
+| [ADR-148](ADR-148.md) | 双平台收件停滞与下播确认 | proposed_pending_user_review |
