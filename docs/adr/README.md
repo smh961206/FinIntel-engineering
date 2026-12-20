@@ -180,5 +180,6 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-144](ADR-144.md) | 双平台 FLV 试录与自动录制共用 CDN 主机策略 | accepted |
 | [ADR-145](ADR-145.md) | 平台资源换域与凭证隔离 | proposed_pending_user_review |
 | [ADR-146](ADR-146.md) | 双平台清单重读、续录衔接与重复帧核验 | proposed_pending_user_review |
+| [ADR-147](ADR-147.md) | 重连计时与原件独立封存 | proposed_pending_user_review |
 
 新决策使用模板：背景、候选、选择、状态、约束、影响、迁移/回滚、验证证据、批准人及日期。不得用新增 ADR 默默覆盖用户确认。

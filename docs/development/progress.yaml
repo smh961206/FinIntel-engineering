@@ -4490,7 +4490,25 @@ tasks:
       scope: 双平台同一候选临时 DNS 重试限额、HLS 清单阻塞后同序号重读、在播续接提示、逐包音频片界证据、直播恢复与双轨重复派生修复。
       checks: 后端单测 1027、临时 PG17 完整 177 和新增定向 4、Web 323、并行发布后定向 220 通过。Chrome 合成流跨片及等待续录后自动播放通过。
       deployed: 5706d9a 分服务部署，门禁为空，未使用豁免。后续 14849fa 更新后复查运行文件。历史场 8 片封存通过，56 毫秒单轨片界允许衔接，682 毫秒断流估算保留。
-      remaining: 正式 Chrome 页面需要登录。真实新场首连、头尾覆盖、切换失新与自然恢复待两平台复测。旧场跨协议漏录时长未知。
+      remaining: 正式 Chrome 页面本场已登录。18:00 抖音实播首连与自然续录未通过，首尾覆盖、在播画面和双平台长稳待复测。旧场跨协议漏录时长未知。
+    douyin_long_live_20261220_1800:
+      status: in_progress
+      evidence: [docs/development/M1-02/douyin-long-live-20261220-1800.md]
+      real: 本场验收失败。18:00:22 发现，FLV 五次 DNS_NAME_NOT_FOUND，HLS 两次清单失败，发现后 18.122 秒收到 HLS、35.846 秒收到 FLV。18:01:56 起未再收件，18:02:02 中断。用户确认正常下播，18:09:32 首次 OFFLINE，18:11:34 自然 CLOSED。
+      checks: 正式 archive_check 退出 1，持续录制链不完整。Chrome 仅首段 16.281 秒可回放。FLV 原件 8084256 字节，核对检查点、8 片 TS、失败目录 MKV 前缀和双轨解码通过。FLV 实时播放未验。
+      remaining: 首连失败、配置变化后续录被前片核验阻塞、原件 1099 毫秒时间戳回拨、两处双轨时间空档、迟确认下播及未登记媒体提示待处理。本场记录复核结果。用户补充曾有网络波动，18:35:57 已标记删除文件，无法用新版本重放原件。
+    douyin_long_live_20261220_1821:
+      status: in_progress
+      evidence: [docs/development/M1-02/douyin-long-live-20261220-1821.md]
+      real: 18:21:38.987 发现，FLV 首连 DNS 名称解析失败，2.271 秒收到 HLS，第 36 片等待超时。18:22:55.993 收到 FLV，后续两次重连。18:30:35 末次收件，用户确认正常下播，18:32:58 自然关闭。
+      checks: 两次运行 24 片共 533804 毫秒，输入与归档核对及解码通过。两处重连跳时合计 810929 毫秒，Chrome 直播卡住，跳过异常后归档可播到末尾。实播未通过。真实跨协议及头尾覆盖未知。
+    continuity_147:
+      status: in_progress
+      evidence: [docs/adr/ADR-147.md, docs/development/M1-02/continuity-147.md]
+      scope: 双平台快速 DNS 复查、稳定 HLS 短片重读、FLV 重连首媒体计时与配置变更切段、派生回拨修复、关闭原件独立封存、直播跟随与累计时长。
+      checks: 后端单测 1122、隔离 PG17 集成 183 和 Web 335 通过。Chrome 合成流跨 404766 毫秒断点后自动续播。详见验证记录。
+      deployed: 755bc7b 分服务只读挂载更新及前端静态入口发布，门禁为空，未使用豁免。
+      remaining: 新版双平台真实开播、自然断流、持续录制、头尾覆盖及 WebUI 实播待验。未修改历史录像，授权状态证据不足时下播确认仍可能延迟。
     recording_quality_143:
       status: in_progress
       evidence: [docs/adr/ADR-143.md, docs/development/M1-02/quality-143.md]
