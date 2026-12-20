@@ -30,6 +30,7 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
     allowed_modes: ["pipeline"],
     created_at: "2026-12-20T00:00:00Z",
     change_reason: null,
+    etag: "fixture-published",
   };
   const planned: PromptTemplate = {
     ...template,
@@ -71,6 +72,7 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
         state: "draft",
         body: body.body,
         change_reason: body.change_reason,
+        etag: "fixture-draft",
       };
       return HttpResponse.json(draft);
     }),
@@ -112,4 +114,172 @@ it("优先显示已接入场景，保存独立草稿、对比和编译预览，�
   expect(await screen.findByText("关闭包含未保存提示词的标签？")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "取消关闭" }));
   expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("新的校对指令未保存");
+});
+
+it("独立 A/B 评测通过后可人工发布，并从历史版本回滚", async () => {
+  const user = userEvent.setup();
+  const template: PromptTemplate = {
+    id: "00000000-0000-4000-8000-000000000020",
+    key: "PT-020",
+    name: "知识库问答",
+    integration: "offline",
+    revision: 2,
+    published_version_id: "00000000-0000-4000-8000-000000000120",
+  };
+  let baseline: PromptVersion = {
+    id: template.published_version_id ?? "",
+    template_id: template.id,
+    revision: 1,
+    state: "published",
+    body: "原问答规则",
+    model_role: "fast",
+    schema_ref: "schemas/ai/answer.schema.json",
+    output_schema: { type: "object" },
+    required_payload_keys: ["question", "retrieval_results"],
+    allowed_modes: ["knowledge"],
+    created_at: "2026-12-21T00:00:00Z",
+    change_reason: null,
+    etag: "baseline-etag",
+  };
+  let draft: PromptVersion = {
+    ...baseline,
+    id: "00000000-0000-4000-8000-000000000220",
+    revision: 2,
+    state: "draft",
+    body: "新问答规则",
+    etag: "candidate-etag",
+  };
+  let restored: PromptVersion | null = null;
+  let review: ApiSchemas["PromptReview"] | null = null;
+  let published = false;
+  server.use(
+    http.get("*/api/v1/prompts", () =>
+      HttpResponse.json({
+        items: [
+          {
+            ...template,
+            revision: restored ? 3 : 2,
+            published_version_id: restored?.id ?? (published ? draft.id : baseline.id),
+          },
+        ],
+        next_cursor: null,
+      }),
+    ),
+    http.get("*/api/v1/prompts/:id/versions", () =>
+      HttpResponse.json({
+        items: [...(restored ? [restored] : []), draft, baseline],
+        next_cursor: null,
+      }),
+    ),
+    http.get("*/api/v1/prompt-versions/:id", ({ params }) =>
+      HttpResponse.json(
+        params.id === draft.id ? draft : params.id === restored?.id ? restored : baseline,
+      ),
+    ),
+    http.get("*/api/v1/prompts/:id/samples", () => HttpResponse.json({ items: [] })),
+    http.get("*/api/v1/prompts/:id/tests", () =>
+      HttpResponse.json({ items: review ? [review] : [] }),
+    ),
+    http.post("*/api/v1/prompts/:id/test", async ({ request }) => {
+      const data = (await request.json()) as ApiSchemas["PromptTest"];
+      expect(data.mode).toBe("replay");
+      expect(data.candidate_version_id).toBe(draft.id);
+      const side: ApiSchemas["PromptReviewSide"] = {
+        valid: true,
+        output: { sections: [] },
+        reason: null,
+        elapsed_ms: 1,
+        model: "示例模型",
+        agent_run_id: null,
+        input_tokens: null,
+        output_tokens: null,
+        cost_cny: null,
+        cost_unknown: false,
+      };
+      review = {
+        id: "00000000-0000-4000-8000-000000000320",
+        state: "SUCCESS",
+        candidate_version_id: draft.id,
+        baseline_version_id: baseline.id,
+        task_code: "PT-020",
+        created_at: baseline.created_at,
+        mode: "replay",
+        reason: null,
+        result: {
+          mode: "replay",
+          task_code: "PT-020",
+          baseline: side,
+          candidate: side,
+          sample_version_ids: ["00000000-0000-4000-8000-000000000420"],
+          safe_to_review: true,
+        },
+      };
+      return HttpResponse.json(
+        {
+          task_id: review.id,
+          state: "QUEUED",
+          status_url: "/tasks/test",
+          resource_id: null,
+          resource_url: null,
+        },
+        { status: 202 },
+      );
+    }),
+    http.post("*/api/v1/prompt-versions/:id/publish", async ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe("candidate-etag");
+      const body = (await request.json()) as ApiSchemas["PromptReleaseWrite"];
+      expect(body.test_task_ids).toEqual([review?.id]);
+      published = true;
+      baseline = { ...baseline, state: "retired", etag: "retired-etag" };
+      draft = { ...draft, state: "published", etag: "published-etag" };
+      return HttpResponse.json({ ok: true });
+    }),
+    http.post("*/api/v1/prompt-versions/:id/rollback", ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe("retired-etag");
+      restored = {
+        ...baseline,
+        id: "00000000-0000-4000-8000-000000000520",
+        state: "published",
+        revision: 3,
+        etag: "restored-etag",
+      };
+      draft = { ...draft, state: "retired" };
+      return HttpResponse.json({ ok: true });
+    }),
+  );
+  window.history.replaceState({}, "", "/prompts");
+  render(<App />);
+  await screen.findByRole("textbox", { name: "模板正文" });
+  await user.click(screen.getByRole("button", { name: /草稿 V2/ }));
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("新问答规则"),
+  );
+  await user.click(screen.getByRole("button", { name: "评测与发布" }));
+  expect(screen.getByRole("button", { name: "确认发布" })).toBeDisabled();
+  await user.type(
+    screen.getByRole("textbox", { name: "历史输入版本 ID" }),
+    "00000000-0000-4000-8000-000000000420",
+  );
+  await user.type(screen.getByRole("textbox", { name: "模型与参数说明" }), "示例模型");
+  // Paste JSON because braces are interpreted as keyboard commands by userEvent.type.
+  await user.click(screen.getByRole("textbox", { name: "A 基线输出 JSON" }));
+  await user.paste('{"sections":[]}');
+  await user.click(screen.getByRole("textbox", { name: "B 候选输出 JSON" }));
+  await user.paste('{"sections":[]}');
+  await user.click(screen.getByRole("button", { name: "开始离线 A/B 校验" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "确认发布" })).toBeEnabled());
+  await user.click(screen.getByRole("button", { name: "确认发布" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByRole("textbox", { name: "人工确认说明" }), "已核对");
+  await user.click(within(dialog).getByRole("button", { name: "发布" }));
+  await waitFor(() => expect(published).toBe(true));
+  await user.click(await screen.findByRole("button", { name: /历史版本 V1/ }));
+  await user.click(await screen.findByRole("button", { name: "回滚至此版本" }));
+  const rollbackDialog = await screen.findByRole("dialog");
+  await user.type(
+    within(rollbackDialog).getByRole("textbox", { name: "人工确认说明" }),
+    "恢复历史",
+  );
+  await user.click(within(rollbackDialog).getByRole("button", { name: "确认回滚" }));
+  await waitFor(() => expect(restored?.revision).toBe(3));
 });

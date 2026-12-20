@@ -19,6 +19,7 @@ from finintel.ai.budget import BudgetLimits
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
 from finintel.ai.models import ProviderCapability
+from finintel.ai.prompt_review import PromptReviewHandler
 from finintel.ai.prompts import PromptSeedImporter
 from finintel.ai.providers import FakeProvider, FakeProviderSettings, ProviderRegistration
 from finintel.ai.service_runtime import (
@@ -241,6 +242,9 @@ async def build_application_worker(
         config=config,
         handlers={
             "ai": stack.handler,
+            "prompt.review": PromptReviewHandler(
+                stack.runtime, config_dir / "ai/correction-glossary.yaml"
+            ),
             INDEX_KIND: ReportIndexHandler(),
             ENTITY_KIND: EntityHandler(),
             "live.partial_report": PartialReportHandler(stack.runtime),

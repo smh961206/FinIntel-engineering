@@ -83,6 +83,9 @@ UNKNOWN_SIDE_EFFECT_REASON = "unknown_external_side_effect"
 TASK_KIND_LABELS = {
     "runtime.fake": "运行时模拟任务",
     "ai.fake": "AI 模拟任务",
+    "prompt.test": "提示词样本回放",
+    "prompt.test.correction": "提示词校对 A/B 评测",
+    "prompt.test.reading": "提示词排版 A/B 评测",
     "live_segment.asr": "直播音频转写",
     "live_segment.correct": "直播逐字稿校对",
     "live_segment.classify_entities": "财经实体识别",
@@ -1253,6 +1256,8 @@ class TaskRuntime:
         request_key: str | None = None,
     ) -> TaskView:
         source = await self.get_task(task_id)
+        if source.task.kind.startswith("prompt.test"):
+            raise RerunNotAllowed("提示词评测须在提示词工程重新选择样本并确认费用范围")
         if source.task.kind in {
             "live_segment.asr",
             "live_segment.correct",

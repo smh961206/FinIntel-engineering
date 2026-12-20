@@ -84,3 +84,93 @@ export async function previewPrompt(
     ).data,
   );
 }
+
+export type PromptReview = ApiSchemas["PromptReview"];
+export type PromptReviewSide = ApiSchemas["PromptReviewSide"];
+
+export async function listPromptTests(id: string, signal: AbortSignal) {
+  return required(
+    (
+      await api.GET("/prompts/{id}/tests", {
+        params: { path: { id } },
+        signal,
+      })
+    ).data,
+  );
+}
+
+export async function listPromptSamples(id: string, taskCode: string, signal: AbortSignal) {
+  return required(
+    (
+      await api.GET("/prompts/{id}/samples", {
+        params: { path: { id }, query: { task_code: taskCode } },
+        signal,
+      })
+    ).data,
+  );
+}
+
+export async function listPromptRuns(id: string, signal: AbortSignal) {
+  return required(
+    (
+      await api.GET("/prompts/{id}/runs", {
+        params: { path: { id }, query: { limit: 50 } },
+        signal,
+      })
+    ).data,
+  );
+}
+
+export async function testPrompt(
+  id: string,
+  body: ApiSchemas["PromptTest"],
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/prompts/{id}/test", {
+        params: { path: { id }, header: writeHeaders(csrf, key) },
+        body,
+      })
+    ).data,
+  );
+}
+
+export async function publishPrompt(
+  version: PromptVersion,
+  body: ApiSchemas["PromptReleaseWrite"],
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/prompt-versions/{id}/publish", {
+        params: {
+          path: { id: version.id },
+          header: { ...writeHeaders(csrf, key), "If-Match": version.etag },
+        },
+        body,
+      })
+    ).data,
+  );
+}
+
+export async function rollbackPrompt(
+  version: PromptVersion,
+  body: ApiSchemas["PromptRollbackWrite"],
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/prompt-versions/{id}/rollback", {
+        params: {
+          path: { id: version.id },
+          header: { ...writeHeaders(csrf, key), "If-Match": version.etag },
+        },
+        body,
+      })
+    ).data,
+  );
+}

@@ -5,27 +5,56 @@ from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Select, func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.errors import ResultVersionConflict
 from finintel.ai.models import PromptEnvelope, RunMode
-from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService
+from finintel.ai.prompt_review import (
+    REAL_KINDS,
+    REVIEW_KIND,
+    REVIEW_KINDS,
+    ReviewResult,
+    ReviewSpec,
+    ReviewWrite,
+    build_spec,
+    current_snapshot,
+    frozen_snapshots,
+)
+from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService, _version_hash
 from finintel.ai.resources import AIResources
-from finintel.db.models import ApiIdempotency, AuditLog, PromptTemplate, PromptVersion
+from finintel.db.models import (
+    AgentPromptVersion,
+    AgentRun,
+    ApiIdempotency,
+    AuditLog,
+    Content,
+    PromptTemplate,
+    PromptVersion,
+    ProviderConfig,
+    Task,
+    TaskAttempt,
+    UsageLedger,
+    UsageReservation,
+)
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
 from finintel.runtime.api import Dependency
+from finintel.runtime.models import Accepted, Ack
+from finintel.runtime.service import TaskDraft, TaskRuntime
+from finintel.runtime.states import TaskState
 
 Integration = Literal["pilot", "offline", "planned", "shared"]
 State = Literal["draft", "published", "retired"]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+Match = Annotated[str, Header(alias="If-Match")]
 
 
 class Template(BaseModel):
@@ -55,6 +84,7 @@ class Version(BaseModel):
     allowed_modes: tuple[str, ...]
     created_at: datetime
     change_reason: str | None
+    etag: str
 
 
 class VersionPage(BaseModel):
@@ -90,6 +120,208 @@ class Preview(BaseModel):
     schema_hash: str
 
 
+class ReleaseWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_published_version_id: UUID
+    test_task_ids: tuple[UUID, ...] = Field(min_length=1, max_length=100)
+    review_note: str = Field(min_length=1, max_length=500)
+
+
+class RollbackWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_published_version_id: UUID
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class ReviewView(BaseModel):
+    id: UUID
+    state: TaskState
+    task_code: str
+    mode: Literal["replay", "provider"]
+    candidate_version_id: UUID
+    baseline_version_id: UUID
+    created_at: datetime
+    result: ReviewResult | None
+    reason: str | None
+
+
+class ReviewPage(BaseModel):
+    items: list[ReviewView]
+
+
+class SampleView(BaseModel):
+    id: UUID
+    task_code: str
+    content_id: UUID
+    created_at: datetime
+    provider: str
+    content_title: str
+    input_version_ids: tuple[UUID, ...]
+
+
+class SamplePage(BaseModel):
+    items: list[SampleView]
+
+
+class RunView(BaseModel):
+    id: UUID
+    task_code: str
+    provider: str
+    model: str
+    state: str
+    version_id: UUID
+    revision: int
+    created_at: datetime
+    finished_at: datetime | None
+    cost_cny: str
+    cost_unknown: bool
+    compiled_prompt: str | None
+
+
+class RunPage(BaseModel):
+    items: list[RunView]
+
+
+def version_etag(version: PromptVersion) -> str:
+    return f'"prompt-{version.id}-{version.state}-{_version_hash(version)}"'
+
+
+def review_view(task: Task) -> ReviewView:
+    spec = ReviewSpec.model_validate(task.input_manifest["semantic_inputs"])
+    report = task.result_manifest.get("prompt_review")
+    return ReviewView(
+        id=task.id,
+        state=TaskState(task.state),
+        task_code=spec.request.task_code,
+        mode=spec.request.mode,
+        candidate_version_id=spec.request.candidate_version_id,
+        baseline_version_id=spec.request.baseline_version_id,
+        created_at=task.created_at,
+        result=ReviewResult.model_validate(report) if report else None,
+        reason=task.control_reason,
+    )
+
+
+async def claim_receipt(
+    db: AsyncSession, digest: Callable[[bytes], str], operation: str, key: str, payload: str
+) -> ApiIdempotency:
+    identity = ("local", operation, digest(key.encode()))
+    checksum = digest(payload.encode())
+    await db.execute(
+        insert(ApiIdempotency)
+        .values(
+            actor_scope=identity[0],
+            operation_id=identity[1],
+            idempotency_key=identity[2],
+            request_digest=checksum,
+            expires_at=datetime.now(UTC) + timedelta(days=7),
+        )
+        .on_conflict_do_nothing()
+    )
+    receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
+    if receipt is None or receipt.request_digest != checksum:
+        raise HTTPException(409, "幂等键已用于其他请求")
+    return receipt
+
+
+async def lock_template_versions(
+    db: AsyncSession, version_id: UUID, match: str, expected: UUID
+) -> tuple[PromptTemplate, PromptVersion, list[PromptVersion]]:
+    # 公共层发布与任务模板发布在同一短事务内互斥，验证证据时基线稳定。
+    await db.execute(
+        select(PromptTemplate.id)
+        .where(PromptTemplate.creator_id.is_(None))
+        .order_by(PromptTemplate.code)
+        .with_for_update()
+    )
+    version = await get_version(db, version_id)
+    template = await get_template(db, version.template_id)
+    versions = list(
+        (
+            await db.scalars(select(PromptVersion).where(PromptVersion.template_id == template.id))
+        ).all()
+    )
+    active = next((row for row in versions if row.state == "published"), None)
+    if version_etag(version) != match or active is None or active.id != expected:
+        raise HTTPException(412, "版本或当前发布基线已更新，请刷新")
+    return template, version, versions
+
+
+async def check_release_evidence(
+    db: AsyncSession,
+    resources: AIResources,
+    template: PromptTemplate,
+    candidate: PromptVersion,
+    body: ReleaseWrite,
+) -> None:
+    required = (
+        {template.code}
+        if template.layer == "task"
+        else {spec.code for spec in resources.manifest.templates if spec.integration != "planned"}
+    )
+    passed: set[str] = set()
+    for id in set(body.test_task_ids):
+        task = await db.get(Task, id)
+        if task is None or task.kind not in REVIEW_KINDS or task.state != TaskState.SUCCESS:
+            continue
+        spec = ReviewSpec.model_validate(task.input_manifest["semantic_inputs"])
+        if spec.template_id != template.id or spec.request.candidate_version_id != candidate.id:
+            continue
+        report = ReviewResult.model_validate(task.result_manifest.get("prompt_review"))
+        if not report.safe_to_review or spec.request.task_code not in required:
+            continue
+        active = await current_snapshot(db, resources, spec.request.task_code)
+        if tuple(v.id for v in active.versions) != spec.baseline_ids:
+            continue
+        try:
+            await frozen_snapshots(db, resources, spec)
+        except ValueError:
+            continue
+        # 已纳入真实试用的场景需要真实供应商测试，手动回放不能代替该门槛。
+        if report.mode != spec.request.mode:
+            continue
+        if active.template.integration == "pilot":
+            if (
+                report.mode != "provider"
+                or task.kind != REAL_KINDS.get(spec.request.task_code)
+                or report.baseline.agent_run_id is None
+                or report.candidate.agent_run_id is None
+                or report.baseline.cost_unknown
+                or report.candidate.cost_unknown
+            ):
+                continue
+            old_run = await db.get(AgentRun, report.baseline.agent_run_id)
+            new_run = await db.get(AgentRun, report.candidate.agent_run_id)
+            if (
+                old_run is None
+                or new_run is None
+                or old_run.model_snapshot != new_run.model_snapshot
+                or old_run.model_snapshot.get("provider") != "deepseek"
+                or old_run.state != "VALIDATED"
+                or new_run.state != "VALIDATED"
+            ):
+                continue
+            provider = (
+                await db.get(ProviderConfig, new_run.provider_config_id)
+                if new_run.provider_config_id
+                else None
+            )
+            if (
+                provider is None
+                or not provider.active
+                or provider.config.get("config_version")
+                != new_run.model_snapshot.get("config_version")
+                or str(provider.config.get("runtime_revision", 1))
+                != str(new_run.model_snapshot.get("runtime_revision", 1))
+            ):
+                continue
+        passed.add(spec.request.task_code)
+    if required - passed:
+        raise HTTPException(
+            409, "缺少基线一致且通过校验的评测：" + "、".join(sorted(required - passed))
+        )
+
+
 def template_integration(resources: AIResources, row: PromptTemplate) -> Integration:
     if row.layer != "task":
         return "shared"
@@ -112,6 +344,7 @@ def version_view(resources: AIResources, template: PromptTemplate, row: PromptVe
         allowed_modes=spec.allowed_modes if spec else (),
         created_at=row.created_at,
         change_reason=reason if isinstance(reason, str) else None,
+        etag=version_etag(row),
     )
 
 
@@ -166,6 +399,7 @@ def build_prompt_admin_router(
     repo_root: Path,
     digest: Callable[[bytes], str],
     *,
+    task_runtime: TaskRuntime | None = None,
     require_session: Dependency,
     require_csrf: Dependency,
 ) -> APIRouter:
@@ -225,32 +459,20 @@ def build_prompt_admin_router(
             )
 
     @router.get("/prompt-versions/{id}", operation_id="getPromptVersion")
-    async def read_version(id: UUID) -> Version:
+    async def read_version(id: UUID, response: Response) -> Version:
         async with database.session() as db:
             row = await get_version(db, id)
             template = await get_template(db, row.template_id)
+            response.headers["ETag"] = version_etag(row)
             return version_view(resources(), template, row)
 
     @router.post("/prompts/{id}/versions", operation_id="createPromptDraft", dependencies=writes)
     async def create_draft(id: UUID, body: DraftWrite, idempotency_key: Key) -> Version:
         async with UnitOfWork(database.session_factory) as uow:
             db = uow.session
-            identity = ("local", "createPromptDraft", digest(idempotency_key.encode()))
-            checksum = digest(f"{id}:{body.model_dump_json()}".encode())
-            await db.execute(
-                insert(ApiIdempotency)
-                .values(
-                    actor_scope=identity[0],
-                    operation_id=identity[1],
-                    idempotency_key=identity[2],
-                    request_digest=checksum,
-                    expires_at=datetime.now(UTC) + timedelta(days=7),
-                )
-                .on_conflict_do_nothing()
+            receipt = await claim_receipt(
+                db, digest, "createPromptDraft", idempotency_key, f"{id}:{body.model_dump_json()}"
             )
-            receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
-            if receipt is None or receipt.request_digest != checksum:
-                raise HTTPException(409, "幂等键已用于其他请求")
             if receipt.response_body is not None:
                 return Version.model_validate(receipt.response_body)
             template = await get_template(db, id)
@@ -313,5 +535,254 @@ def build_prompt_admin_router(
         return Preview(
             system_message=system.content, data_message=data.content, schema_hash=result.schema_hash
         )
+
+    @router.get("/prompts/{id}/samples", operation_id="listPromptSamples")
+    async def list_samples(id: UUID, task_code: str) -> SamplePage:
+        async with database.session() as db:
+            template = await get_template(db, id)
+            if template.layer == "task" and template.code != task_code:
+                raise HTTPException(422, "历史样本场景不匹配")
+            rows = (
+                await db.execute(
+                    select(AgentRun, Task.content_id, Content.title)
+                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                    .join(Task, Task.id == TaskAttempt.task_id)
+                    .join(Content, Content.id == Task.content_id)
+                    .where(
+                        Content.archived_at.is_(None),
+                        AgentRun.agent_kind == task_code,
+                        AgentRun.state == "VALIDATED",
+                        Task.content_id.is_not(None),
+                        ~Task.kind.in_(REVIEW_KINDS),
+                    )
+                    .order_by(AgentRun.created_at.desc())
+                    .limit(50)
+                )
+            ).all()
+            return SamplePage(
+                items=[
+                    SampleView(
+                        id=run.id,
+                        task_code=run.agent_kind,
+                        content_id=owner,
+                        created_at=run.created_at,
+                        provider=str(run.model_snapshot.get("provider", "")),
+                        content_title=title,
+                        input_version_ids=tuple(run.input_manifest.get("input_version_ids", [])),
+                    )
+                    for run, owner, title in rows
+                    if owner is not None
+                ]
+            )
+
+    @router.post(
+        "/prompts/{id}/test", operation_id="testPrompt", dependencies=writes, status_code=202
+    )
+    async def test_prompt(
+        id: UUID, body: ReviewWrite, idempotency_key: Key, response: Response
+    ) -> Accepted:
+        if task_runtime is None:
+            raise HTTPException(503, "评测任务调度未接入")
+        key = digest(f"prompt-review:{idempotency_key}".encode())
+        task_id = uuid5(NAMESPACE_URL, key)
+        checksum = digest(f"{id}:{body.model_dump_json()}".encode())
+
+        async def existing() -> Task | None:
+            async with database.session() as db:
+                row = await db.get(Task, task_id)
+                if row is not None and row.input_manifest.get("request_digest") != checksum:
+                    raise HTTPException(409, "幂等键已用于其他评测")
+                return row
+
+        row = await existing()
+        if row is None:
+            async with database.session() as db:
+                template = await get_template(db, id)
+                try:
+                    spec = await build_spec(db, resources(), template, body)
+                except (ValueError, KeyError) as error:
+                    raise HTTPException(422, str(error)) from error
+            draft = TaskDraft(
+                task_id=task_id,
+                kind=REAL_KINDS[body.task_code] if body.mode == "provider" else REVIEW_KIND,
+                queue="batch_analysis",
+                workflow_key="prompt.review",
+                workflow_version="1",
+                scope_key=key,
+                node_id="compare_versions",
+                semantic_inputs=spec.model_dump(mode="json"),
+                config_signature="prompt-review-v1",
+                input_manifest={"request_digest": checksum},
+                handler="prompt.review",
+                content_id=spec.content_id,
+                external_side_effects=body.mode == "provider",
+            )
+            try:
+                row = (await task_runtime.create_task(draft)).task
+            except IntegrityError:
+                row = await existing()
+                if row is None:
+                    raise
+            if row.input_manifest.get("request_digest") != checksum:
+                raise HTTPException(409, "幂等键已用于其他评测")
+        response.headers["Location"] = f"/api/v1/tasks/{row.id}"
+        return Accepted(
+            task_id=row.id,
+            state=TaskState(row.state),
+            status_url=f"/api/v1/tasks/{row.id}",
+            resource_id=id,
+            resource_url=f"/prompts/{id}",
+        )
+
+    @router.get("/prompts/{id}/tests", operation_id="listPromptTests")
+    async def list_tests(id: UUID) -> ReviewPage:
+        async with database.session() as db:
+            await get_template(db, id)
+            rows = (
+                await db.scalars(
+                    select(Task)
+                    .where(
+                        Task.kind.in_(REVIEW_KINDS),
+                        Task.input_manifest["semantic_inputs"]["template_id"].astext == str(id),
+                    )
+                    .order_by(Task.created_at.desc())
+                    .limit(100)
+                )
+            ).all()
+            return ReviewPage(items=[review_view(row) for row in rows])
+
+    @router.post("/prompt-versions/{id}/publish", operation_id="publishPrompt", dependencies=writes)
+    async def publish(id: UUID, body: ReleaseWrite, idempotency_key: Key, if_match: Match) -> Ack:
+        if not body.review_note.strip():
+            raise HTTPException(422, "请输入人工评审说明")
+        async with UnitOfWork(database.session_factory) as uow:
+            db = uow.session
+            receipt = await claim_receipt(
+                db,
+                digest,
+                "publishPrompt",
+                idempotency_key,
+                f"{id}:{if_match}:{body.model_dump_json()}",
+            )
+            if receipt.response_body is not None:
+                return Ack.model_validate(receipt.response_body)
+            template, candidate, versions = await lock_template_versions(
+                db, id, if_match, body.expected_published_version_id
+            )
+            if candidate.state != "draft":
+                raise HTTPException(409, "只能发布已经评审的草稿")
+            await check_release_evidence(db, resources(), template, candidate, body)
+            await PromptVersionService(database, resources()).publish_locked(
+                db, candidate, versions
+            )
+            db.add(
+                AuditLog(
+                    actor="local",
+                    operation="prompt.published",
+                    object_id=candidate.id,
+                    changes={
+                        "review_note": body.review_note,
+                        "test_task_ids": [str(id) for id in body.test_task_ids],
+                    },
+                )
+            )
+            receipt.response_status = 200
+            receipt.response_body = Ack().model_dump(mode="json")
+            await uow.commit()
+            return Ack()
+
+    @router.post(
+        "/prompt-versions/{id}/rollback", operation_id="rollbackPrompt", dependencies=writes
+    )
+    async def rollback(id: UUID, body: RollbackWrite, idempotency_key: Key, if_match: Match) -> Ack:
+        if not body.reason.strip():
+            raise HTTPException(422, "请输入回滚原因")
+        async with UnitOfWork(database.session_factory) as uow:
+            db = uow.session
+            receipt = await claim_receipt(
+                db,
+                digest,
+                "rollbackPrompt",
+                idempotency_key,
+                f"{id}:{if_match}:{body.model_dump_json()}",
+            )
+            if receipt.response_body is not None:
+                return Ack.model_validate(receipt.response_body)
+            template, target, versions = await lock_template_versions(
+                db, id, if_match, body.expected_published_version_id
+            )
+            active = next(row for row in versions if row.state == "published")
+            if target.state != "retired" or target.output_schema != active.output_schema:
+                raise HTTPException(409, "历史版本与当前输出契约不兼容，请重新评测")
+            restored = await PromptVersionService(database, resources()).rollback_locked(
+                db, template, target, versions, body.reason
+            )
+            db.add(
+                AuditLog(
+                    actor="local",
+                    operation="prompt.rollback",
+                    object_id=restored.id,
+                    changes={"target_id": str(target.id), "reason": body.reason},
+                )
+            )
+            receipt.response_status = 200
+            receipt.response_body = Ack().model_dump(mode="json")
+            await uow.commit()
+            return Ack()
+
+    @router.get("/prompts/{id}/runs", operation_id="listPromptRuns")
+    async def list_runs(id: UUID, limit: Limit = 50) -> RunPage:
+        async with database.session() as db:
+            await get_template(db, id)
+            rows = (
+                await db.execute(
+                    select(AgentRun, PromptVersion)
+                    .join(AgentPromptVersion, AgentPromptVersion.agent_run_id == AgentRun.id)
+                    .join(PromptVersion, PromptVersion.id == AgentPromptVersion.prompt_version_id)
+                    .where(PromptVersion.template_id == id)
+                    .order_by(AgentRun.created_at.desc())
+                    .limit(limit)
+                )
+            ).all()
+            ids = [run.id for run, _ in rows]
+            costs = dict(
+                (
+                    await db.execute(
+                        select(UsageReservation.agent_run_id, func.sum(UsageLedger.budget_amount))
+                        .join(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+                        .where(UsageReservation.agent_run_id.in_(ids))
+                        .group_by(UsageReservation.agent_run_id)
+                    )
+                ).all()
+            )
+            unknown = set(
+                (
+                    await db.scalars(
+                        select(UsageReservation.agent_run_id).where(
+                            UsageReservation.agent_run_id.in_(ids),
+                            UsageReservation.state.in_(("unknown", "reserved", "submitted")),
+                        )
+                    )
+                ).all()
+            )
+            return RunPage(
+                items=[
+                    RunView(
+                        id=run.id,
+                        task_code=run.agent_kind,
+                        provider=str(run.model_snapshot.get("provider", "")),
+                        model=str(run.model_snapshot.get("model_id", "")),
+                        state=run.state,
+                        version_id=version.id,
+                        revision=version.revision,
+                        created_at=run.created_at,
+                        finished_at=run.finished_at,
+                        cost_cny=str(costs.get(run.id) or 0),
+                        cost_unknown=run.id in unknown,
+                        compiled_prompt=run.compiled_prompt,
+                    )
+                    for run, version in rows
+                ]
+            )
 
     return router

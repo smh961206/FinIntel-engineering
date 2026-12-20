@@ -1,0 +1,36 @@
+# M3-01 提示词工程评测、发布及回滚
+
+## 实施范围
+
+用户于 2026-12-21 确认继续完成剩余功能，提前实施 M3-01 的现有场景离线开发，完整验收保留 M2-05 及 AI-14 质量门槛。本轮新增独立评测 Task、历史运行选择、同样本 A/B 输出并排、校验和费用记录、发布确认、回滚及执行日志。
+
+- 离线模式支持输入冻结历史样本版本、同模型说明和导入的 A/B 输出，执行 Prompt Compiler、Schema 和领域规则，本地评测不会调用供应商。
+- 真实模式优先支持 PT-025、PT-026，选择已验证的历史运行，精确重建输入和核验历史 envelope hash。当前 Worker 必须具有同一已结束场次的现有试用授权；用户提交本次评测费用上限，真实 A/B 共享原场次限额和系统预算。未授权、样本变化、模型配置变化或未知费用时停止。
+- 测试只生成独立 Task 和运行追踪，不修改正式业务结果。已接入真实试用的模板须取得真实评测证据；离线回放不能代替真实质量验收。发布须人工确认并验证当前基线、候选和公共层的冻结版本，事务切换唯一发布指针。回滚生成新版本并保留历史。
+- PT-026 队列冻结旧提示词状态可继续使用，旧结果不得覆盖较新结果，发布本身不会自动触发已完成原稿窗口的付费重跑。
+- 不新增数据库表或迁移。真实模型调用需要明确授权，正式部署仍执行录制保护门禁。
+
+## 主要文件
+
+- backend/src/finintel/ai/prompt_review.py、prompt_admin.py、prompts.py、runtime.py、budget.py
+- backend/src/finintel/entrypoints/worker.py、main.py、runtime/service.py、transcription/reading_layout_jobs.py
+- apps/web/src/api/prompts.ts、schema.ts、pages/PromptReviewPanel.tsx、pages/PromptsPage.tsx
+- openapi.yaml、ADR-158、提示词技术设计及开发计划
+- backend/tests/integration/test_prompt_review.py、test_real_correction_pipeline.py、test_reading_layout_pipeline.py、apps/web/src/pages/PromptsPage.test.tsx、apps/web/scripts/test_prompts_browser.py
+
+## 验收与限制
+
+本阶段使用 Fake、HTTP Mock 及独立临时 PostgreSQL 17；真实供应商行为及质量、M2-05 的历史样本管理/业务结果重跑、AI-14 完整真实评测仍待正式验收。用户未批准新付费测试范围和额度，本轮真实供应商调用为零。
+
+| 验证项 | 实际结果 |
+|---|---|
+| Python 编译及断点单测 tests/test_ai_prompts.py tests/test_reading_layout.py | 12 passed |
+| 独立 PG17：test_prompt_review、test_prompt_admin、旧提示词导入/发布回滚、PT-025 HTTP Mock A/B 与低预算拒发、PT-026 原流水线和 HTTP Mock A/B | 7 passed |
+| 前端 Vitest：提示词工程、页头、标签及词库 | 34 passed |
+| TypeScript、目标文件 ESLint、Vite build、生成类型检查 | 退出码 0 |
+| Chrome 保持沙箱，合成响应桌面 1440×900、手机 390×844 | 编辑、编译、A/B、标签关闭保护及布局通过 |
+| OpenAPI、运行时、AI 及设计静态检查 | 136 路径、162 Schema、67 契约样本；58 任务、195 验收/POC ID、160 ADR 通过 |
+
+实际验证使用独立源码快照，不混入成长中的其他博主功能改动。四次独立 PG17 启动前的正式录制保护复查均无非豁免保护对象；临时库已移除，未启动真实模型调用。无需新增迁移。正式发布与回滚需用户在界面确认，真实模型测试须使用当前已获授权的场次和明确额度；本轮没有真实样本质量得分。
+
+正式 M3-01 保持 in_progress，待 M2-05、AI-14、AT-011 及真实模型质量验收后通过。

@@ -5,7 +5,17 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Braces, FileText, History, Save, Search, TestTube, GitCompareArrows } from "lucide-react";
+import {
+  Braces,
+  FileText,
+  History,
+  Save,
+  Search,
+  TestTube,
+  GitCompareArrows,
+  FlaskConical,
+  ListChecks,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
@@ -18,6 +28,7 @@ import {
   type PromptTemplate,
   type PromptVersion,
 } from "../api/prompts";
+import { PromptReviewPanel, PromptRunsPanel } from "./PromptReviewPanel";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { PageHeader } from "../components/PageHeader";
 import { ReadFailure } from "../components/ReadFailure";
@@ -57,7 +68,7 @@ type Copy = {
   reason: string;
   key: string;
 };
-type View = "editor" | "compare" | "preview";
+type View = "editor" | "compare" | "preview" | "review" | "runs";
 
 function VersionBadge({ version }: { version: PromptVersion }) {
   return (
@@ -257,6 +268,8 @@ function PromptEditor({
               { key: "editor", label: "提示词正文", icon: FileText },
               { key: "compare", label: "版本对比", icon: GitCompareArrows },
               { key: "preview", label: "编译预览", icon: TestTube },
+              { key: "review", label: "评测与发布", icon: FlaskConical },
+              { key: "runs", label: "执行日志", icon: ListChecks },
             ] as const
           ).map(({ key, label, icon: Icon }) => (
             <Button
@@ -415,6 +428,21 @@ function PromptEditor({
             )}
           </div>
         )}
+        {view === "review" &&
+          (working ? (
+            <p className="p-4 text-sm text-warning">请先保存修改或放弃修改，再进行评测与发布。</p>
+          ) : (
+            <PromptReviewPanel
+              key={version.id}
+              template={template}
+              version={version}
+              onChanged={() => {
+                setSelectedVersion(null);
+                setCopy(null);
+              }}
+            />
+          ))}
+        {view === "runs" && <PromptRunsPanel template={template} />}
       </section>
       <aside className="min-w-0 space-y-3">
         <section className={cn(panel, "p-4")}>
@@ -550,7 +578,7 @@ export function PromptsPage() {
       )}
 
       <div className="rounded-lg border border-border bg-surface px-4 py-3 text-sm text-secondary">
-        草稿和编译检查已开放。正式发布及回滚将在历史样本评测接入后开放。
+        草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受现有授权和预算限制，回滚保留历史版本。
       </div>
       {query.isPending ? (
         <InlineLoading label="读取提示词目录" />

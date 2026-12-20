@@ -46,8 +46,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "allowed_modes": ["pipeline"],
         "created_at": "2026-12-21T00:00:00Z",
         "change_reason": None,
+        "etag": "fixture-published",
     }
     draft: dict[str, object] | None = None
+    review: dict[str, object] | None = None
     responses = {
         "/api/v1/session": fixtures["sessionFixture"],
         "/api/v1/health": fixtures["healthFixture"],
@@ -66,7 +68,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     errors: list[str] = []
 
     def intercept(route: Route) -> None:
-        nonlocal draft
+        nonlocal draft, review
         url = urlsplit(route.request.url)
         if url.netloc != "prompts.invalid":
             route.abort()
@@ -92,6 +94,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
                     "state": "draft",
                     "body": body["body"],
                     "change_reason": body["change_reason"],
+                    "etag": "fixture-draft",
                 }
                 route.fulfill(json=draft)
             else:
@@ -108,6 +111,68 @@ def verify(browser: Browser, width: int, height: int) -> None:
                     "data_message": "示例样本",
                     "schema_hash": "fixture",
                 }
+            )
+        elif url.path == f"/api/v1/prompts/{TEMPLATE}/samples":
+            route.fulfill(
+                json={
+                    "items": [
+                        {
+                            "id": "00000000-0000-4000-8000-000000000325",
+                            "task_code": "PT-025",
+                            "content_id": TEMPLATE,
+                            "content_title": "合成历史样本",
+                            "created_at": original["created_at"],
+                            "provider": "deepseek",
+                            "input_version_ids": [VERSION],
+                        }
+                    ]
+                }
+            )
+        elif url.path == f"/api/v1/prompts/{TEMPLATE}/tests":
+            route.fulfill(json={"items": [review] if review else []})
+        elif url.path == f"/api/v1/prompts/{TEMPLATE}/test":
+            data = route.request.post_data_json
+            assert data["candidate_version_id"] == DRAFT
+            assert data["max_cost_cny"] == "0.1"
+            side = {
+                "valid": True,
+                "output": {"segment_ref": "s01", "proposals": []},
+                "reason": None,
+                "elapsed_ms": 100,
+                "model": "fixture",
+                "agent_run_id": None,
+                "input_tokens": 10,
+                "output_tokens": 5,
+                "cost_cny": "0.0001",
+                "cost_unknown": False,
+            }
+            review = {
+                "id": "00000000-0000-4000-8000-000000000425",
+                "state": "SUCCESS",
+                "task_code": "PT-025",
+                "mode": "provider",
+                "candidate_version_id": DRAFT,
+                "baseline_version_id": VERSION,
+                "created_at": original["created_at"],
+                "reason": None,
+                "result": {
+                    "mode": "provider",
+                    "task_code": "PT-025",
+                    "sample_version_ids": [VERSION],
+                    "baseline": side,
+                    "candidate": side,
+                    "safe_to_review": True,
+                },
+            }
+            route.fulfill(
+                status=202,
+                json={
+                    "task_id": review["id"],
+                    "state": "QUEUED",
+                    "status_url": "/api/v1/tasks/test",
+                    "resource_id": TEMPLATE,
+                    "resource_url": "/prompts",
+                },
             )
         elif url.path in responses:
             route.fulfill(json=responses[url.path])
@@ -136,6 +201,15 @@ def verify(browser: Browser, width: int, height: int) -> None:
     page.get_by_role("button", name="编译预览").click()
     page.get_by_role("button", name="编译检查").click()
     expect(page.get_by_text("编译预览已生成")).to_be_visible()
+    page.get_by_role("button", name="评测与发布").click()
+    page.get_by_label("历史运行").select_option("00000000-0000-4000-8000-000000000325")
+    page.get_by_role("spinbutton", name="本次费用上限").fill("0.1")
+    page.get_by_role("button", name="授权并开始真实 A/B 测试").click()
+    expect(page.get_by_role("button", name="确认发布")).to_be_enabled()
+    expect(page.get_by_text("发布基线 A")).to_be_visible()
+    expect(page.get_by_text("候选版本 B")).to_be_visible()
+    dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
+    assert dims[1] <= dims[0], dims
     page.get_by_role("button", name="提示词正文").click()
     editor.fill("未保存文本")
     page.get_by_role("button", name="关闭 提示词工程").click()
@@ -145,7 +219,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
     assert dims[1] <= dims[0], dims
     assert not errors, errors
-    print(f"{width}×{height} 提示词编辑、草稿、编译、标签关闭保护及布局通过")
+    print(f"{width}×{height} 提示词编辑、编译、A/B、标签关闭保护及布局通过")
     context.close()
 
 

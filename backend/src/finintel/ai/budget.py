@@ -134,6 +134,14 @@ class BudgetService:
             else "live_segment.correct"
         )
         call_cap = correction_content_cap or reading_content_cap
+        # 提示词 A/B 的真实调用与原场次校对或排版共用授权额度。
+        scope_kinds = (
+            (kind, "prompt.test.correction")
+            if correction_content_cap
+            else (kind, "prompt.test.reading")
+            if reading_content_cap
+            else (kind,)
+        )
         async with UnitOfWork(self.database.session_factory) as uow:
             if scope is not None:
                 content_id, cap = scope[:2]
@@ -143,7 +151,7 @@ class BudgetService:
                     select(Task.content_id)
                     .join(TaskAttempt, TaskAttempt.task_id == Task.id)
                     .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
-                    .where(AgentRun.id == agent_run_id, Task.kind == kind)
+                    .where(AgentRun.id == agent_run_id, Task.kind.in_(scope_kinds))
                 )
                 if owner != content_id:
                     raise ValueError("场次试用预算与任务归属不一致")
@@ -199,7 +207,7 @@ class BudgetService:
                         .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
                         .join(Task, Task.id == TaskAttempt.task_id)
                         .where(
-                            Task.kind == kind,
+                            Task.kind.in_(scope_kinds),
                             Task.content_id == content_id,
                         )
                     )

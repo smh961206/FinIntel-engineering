@@ -46,6 +46,7 @@ from .reading_layout import (
     SCHEMA_VERSION,
     WINDOW_SIZE,
     BoundarySelection,
+    Candidate,
     SourceLine,
     candidates,
     compile_selection,
@@ -199,7 +200,6 @@ async def scan_reading_layouts(
             query = query.where(TranscriptSegment.id > after)
         rows = (await db.execute(query)).all()
         keys = {(part, seq // WINDOW_SIZE) for _, part, seq in rows[:24]}
-        prompts = list(map(str, await prompt_versions(db)))
         ready = []
         for part, window in keys:
             lines = await read_window(db, content_id, part, window)
@@ -220,15 +220,71 @@ async def scan_reading_layouts(
                 version.origin == "human"
                 or (
                     version.input_hash == input_digest(lines)
-                    and version.payload.get("prompt_version_ids") == prompts
                     and not version.payload.get("simulated")
                 )
             ):
+                continue
+            pending = await db.scalar(
+                select(Task.id)
+                .where(
+                    Task.kind == KIND,
+                    Task.content_id == content_id,
+                    Task.input_manifest["scope_key"].astext
+                    == str(document_id(content_id, part, window)),
+                    Task.input_manifest["semantic_inputs"]["digest"].astext == input_digest(lines),
+                    Task.state.in_(
+                        (
+                            "PENDING",
+                            "QUEUED",
+                            "RUNNING",
+                            "WAITING_DEPENDENCY",
+                            "WAITING_BUDGET",
+                            "WAITING_AUTH",
+                            "RETRY_WAITING",
+                        )
+                    ),
+                )
+                .limit(1)
+            )
+            if pending:
                 continue
             ready.append((part, window))
     for part, window in ready:
         await enqueue_reading_layout(runtime, content_id, part, window, pilot=pilot)
     return rows[23][0] if len(rows) > 24 else None
+
+
+def build_reading_envelope(
+    lines: tuple[SourceLine, ...], options: tuple[Candidate, ...], spec: Window
+) -> PromptEnvelope:
+    texts = {line.id: line.text for line in lines}
+    return PromptEnvelope(
+        task_code=PROMPT,
+        mode=RunMode.PIPELINE,
+        as_of=datetime.now(UTC),
+        knowledge_cutoff=None,
+        payload={
+            "segments": [
+                {
+                    "sequence_no": line.sequence_no,
+                    "text": line.text,
+                    "target": line.sequence_no // WINDOW_SIZE == spec.window,
+                }
+                for line in lines
+            ],
+            "candidates": [
+                {
+                    "boundary_ref": option.boundary_ref,
+                    "kind": option.kind,
+                    "required": option.required,
+                    "before": texts[option.segment_id][max(0, option.offset - 18) : option.offset],
+                    "after": texts[option.segment_id][option.offset : option.offset + 18],
+                }
+                for option in options
+            ],
+            "boundary_refs": [option.boundary_ref for option in options],
+        },
+    )
 
 
 class ReadingLayoutHandler:
@@ -260,8 +316,6 @@ class ReadingLayoutHandler:
             if task.task.content_id != spec.content_id:
                 raise ValueError("语义分段任务归属错误")
             async with self.runtime.database.session() as db:
-                if await prompt_versions(db) != spec.prompt_version_ids:
-                    raise ValueError("排版提示词版本已变化")
                 if pilot:
                     await _authorize(db, spec.content_id, pilot)
                     prior = await db.scalar(
@@ -292,36 +346,8 @@ class ReadingLayoutHandler:
             sample = spec.fake_output or fixture_selection(options) if simulated else None
             if sample:
                 compile_selection(options, sample)
-            texts = {line.id: line.text for line in lines}
-            envelope = PromptEnvelope(
-                task_code=PROMPT,
-                mode=RunMode.PIPELINE,
-                as_of=datetime.now(UTC),
-                knowledge_cutoff=None,
-                payload={
-                    "segments": [
-                        {
-                            "sequence_no": line.sequence_no,
-                            "text": line.text,
-                            "target": line.sequence_no // WINDOW_SIZE == spec.window,
-                        }
-                        for line in lines
-                    ],
-                    "candidates": [
-                        {
-                            "boundary_ref": option.boundary_ref,
-                            "kind": option.kind,
-                            "required": option.required,
-                            "before": texts[option.segment_id][
-                                max(0, option.offset - 18) : option.offset
-                            ],
-                            "after": texts[option.segment_id][option.offset : option.offset + 18],
-                        }
-                        for option in options
-                    ],
-                    "boundary_refs": [option.boundary_ref for option in options],
-                },
-            )
+            envelope = build_reading_envelope(lines, options, spec)
+            frozen = await self.runtime.prompts.historical_snapshot(PROMPT, spec.prompt_version_ids)
             request = AgentRequest(
                 task_code=PROMPT,
                 model_role=role,
@@ -354,8 +380,6 @@ class ReadingLayoutHandler:
         async def check() -> None:
             context.lease.check()
             async with self.runtime.database.session() as db:
-                if await prompt_versions(db) != spec.prompt_version_ids:
-                    raise ValueError("排版提示词版本已变化")
                 if pilot:
                     await _authorize(db, spec.content_id, pilot)
                     if (
@@ -374,6 +398,7 @@ class ReadingLayoutHandler:
             context.claim,
             authority_check=check,
             before_send=before_send if pilot else None,
+            frozen_snapshot=frozen,
         )
         if result.kind == AgentOutcomeKind.WAITING_BUDGET:
             return ExecutionOutcome(TaskState.WAITING_BUDGET, {"wait_reason": "budget_waiting"})
@@ -436,6 +461,14 @@ class ReadingLayoutHandler:
                 or (simulated and not parent.payload.get("simulated"))
             ):
                 raise ValueError("不能覆盖人工或其它版本")
+            if (
+                parent
+                and parent.input_hash == spec.digest
+                and parent.payload.get("prompt_version_ids")
+                != list(map(str, spec.prompt_version_ids))
+                and await prompt_versions(db) != spec.prompt_version_ids
+            ):
+                raise ValueError("旧提示词结果不能覆盖更新的排版版本")
             if (
                 parent
                 and parent.input_hash == spec.digest

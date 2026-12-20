@@ -1,0 +1,596 @@
+"""独立提示词评测任务：冻结 A/B 版本，保护正式数据与付费试用授权。"""
+
+import re
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from time import perf_counter
+from typing import Any, Literal, cast
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
+from finintel.ai.errors import AgentLimitExceeded, AIError
+from finintel.ai.models import (
+    AgentLimits,
+    AgentOutcomeKind,
+    AgentRequest,
+    ApprovalSet,
+    PromptEnvelope,
+    RunMode,
+)
+from finintel.ai.prompts import PromptSnapshot, _version_hash
+from finintel.ai.resources import AIResources, canonical_sha256
+from finintel.ai.runtime import AgentRuntime
+from finintel.ai.validation import SemanticContext
+from finintel.config.models import CorrectionPilot, ReadingLayoutPilot
+from finintel.db.models import (
+    AgentRun,
+    DocumentVersion,
+    LiveSession,
+    PromptTemplate,
+    PromptVersion,
+    SourceAnchor,
+    Task,
+    TaskAttempt,
+    TranscriptSegment,
+    UsageLedger,
+    UsageReservation,
+)
+from finintel.runtime.states import TaskState
+from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
+from finintel.transcription.candidates import load_seed, relevant_terms
+from finintel.transcription.reading_layout import (
+    candidates,
+    input_digest,
+)
+from finintel.transcription.reading_layout_jobs import (
+    Window,
+    _authorize,
+    build_reading_envelope,
+    read_window,
+)
+from finintel.transcription.real_correction import (
+    RealCorrection,
+    _asr_source,
+    _dictionary,
+    _neighbors,
+    _session,
+    build_envelope,
+)
+
+REVIEW_KIND = "prompt.test"
+REAL_KINDS = {"PT-025": "prompt.test.correction", "PT-026": "prompt.test.reading"}
+REVIEW_KINDS = (REVIEW_KIND, *REAL_KINDS.values())
+Mode = Literal["replay", "provider"]
+
+
+class ReviewWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    candidate_version_id: UUID
+    baseline_version_id: UUID
+    task_code: str = Field(pattern=r"^PT-[0-9]{3}$")
+    mode: Mode
+    sample_version_ids: tuple[UUID, ...] = Field(default=(), max_length=100)
+    source_run_id: UUID | None = None
+    envelope: PromptEnvelope | None = None
+    baseline_output: dict[str, Any] | None = None
+    candidate_output: dict[str, Any] | None = None
+    model_label: str | None = Field(default=None, max_length=128)
+    max_cost_cny: Decimal | None = Field(default=None, gt=0, max_digits=24, decimal_places=8)
+
+    @model_validator(mode="after")
+    def validate_mode(self) -> "ReviewWrite":
+        if self.mode == "replay":
+            if (
+                self.envelope is None
+                or self.envelope.task_code != self.task_code
+                or self.baseline_output is None
+                or self.candidate_output is None
+                or not self.model_label
+                or not self.model_label.strip()
+                or self.source_run_id is not None
+                or self.max_cost_cny is not None
+            ):
+                raise ValueError("离线回放须提供样本 envelope、两组输出与模型说明")
+        elif (
+            self.source_run_id is None
+            or self.max_cost_cny is None
+            or self.envelope is not None
+            or self.baseline_output is not None
+            or self.candidate_output is not None
+            or self.model_label is not None
+            or self.sample_version_ids
+            or self.task_code not in REAL_KINDS
+        ):
+            raise ValueError("真实 A/B 须选择已支持的历史运行并明确本次费用上限")
+        if len(set(self.sample_version_ids)) != len(self.sample_version_ids):
+            raise ValueError("历史样本版本不得重复")
+        if len(self.model_dump_json()) > 250_000:
+            raise ValueError("评测样本超过 250 KB")
+        return self
+
+
+class ReviewSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    template_id: UUID
+    request: ReviewWrite
+    baseline_ids: tuple[UUID, UUID, UUID]
+    candidate_ids: tuple[UUID, UUID, UUID]
+    baseline_hashes: tuple[str, str, str]
+    candidate_hashes: tuple[str, str, str]
+    content_id: UUID | None = None
+
+
+class ReviewSide(BaseModel):
+    valid: bool
+    output: dict[str, Any] | None = None
+    reason: str | None = None
+    elapsed_ms: int
+    model: str
+    agent_run_id: UUID | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cost_cny: str | None = None
+    cost_unknown: bool = False
+
+
+class ReviewResult(BaseModel):
+    mode: Mode
+    task_code: str
+    sample_version_ids: tuple[UUID, ...]
+    baseline: ReviewSide
+    candidate: ReviewSide
+    safe_to_review: bool
+
+
+async def frozen_snapshots(
+    db: AsyncSession, resources: AIResources, spec: ReviewSpec
+) -> tuple[PromptSnapshot, PromptSnapshot]:
+    def build(ids: tuple[UUID, UUID, UUID], hashes: tuple[str, str, str]) -> PromptSnapshot:
+        rows = tuple(versions[id] for id in ids)
+        if tuple(_version_hash(v) for v in rows) != hashes:
+            raise ValueError("评测版本内容已变化")
+        return PromptSnapshot(
+            task=rows[2],
+            global_layer=rows[0],
+            finance_layer=rows[1],
+            template=resources.manifest.template(spec.request.task_code),
+        )
+
+    ids = set(spec.baseline_ids + spec.candidate_ids)
+    versions = {
+        row.id: row
+        for row in (await db.scalars(select(PromptVersion).where(PromptVersion.id.in_(ids)))).all()
+    }
+    if set(versions) != ids:
+        raise ValueError("评测版本已不存在")
+    return build(spec.baseline_ids, spec.baseline_hashes), build(
+        spec.candidate_ids, spec.candidate_hashes
+    )
+
+
+async def current_snapshot(
+    db: AsyncSession, resources: AIResources, task_code: str
+) -> PromptSnapshot:
+    rows = dict(
+        (
+            await db.execute(
+                select(PromptTemplate.code, PromptVersion)
+                .join(PromptVersion, PromptVersion.template_id == PromptTemplate.id)
+                .where(
+                    PromptTemplate.code.in_(("G-001", "F-001", task_code)),
+                    PromptVersion.state == "published",
+                )
+            )
+        ).all()
+    )
+    if set(rows) != {"G-001", "F-001", task_code}:
+        raise ValueError("缺少已发布的任务或公共层版本")
+    return PromptSnapshot(
+        rows[task_code], rows["G-001"], rows["F-001"], resources.manifest.template(task_code)
+    )
+
+
+async def source_task(db: AsyncSession, run_id: UUID, task_code: str) -> tuple[AgentRun, Task]:
+    row = (
+        await db.execute(
+            select(AgentRun, Task)
+            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+            .join(Task, Task.id == TaskAttempt.task_id)
+            .where(
+                AgentRun.id == run_id,
+                AgentRun.agent_kind == task_code,
+                ~Task.kind.in_(REVIEW_KINDS),
+            )
+        )
+    ).one_or_none()
+    if row is None or row.Task.content_id is None or row.AgentRun.state != "VALIDATED":
+        raise ValueError("历史运行不存在、未通过验证或没有正式内容归属")
+    return row.AgentRun, row.Task
+
+
+async def build_spec(
+    db: AsyncSession, resources: AIResources, template: PromptTemplate, body: ReviewWrite
+) -> ReviewSpec:
+    baseline = await current_snapshot(db, resources, body.task_code)
+    index = {"G-001": 0, "F-001": 1, body.task_code: 2}.get(template.code)
+    if index is None or baseline.versions[index].id != body.baseline_version_id:
+        raise ValueError("评测场景或发布基线已变化")
+    candidate = await db.get(PromptVersion, body.candidate_version_id)
+    if candidate is None or candidate.template_id != template.id or candidate.state == "published":
+        raise ValueError("请选择当前模板的草稿或历史版本")
+    candidate_rows = list(baseline.versions)
+    candidate_rows[index] = candidate
+    content_id = None
+    if body.source_run_id:
+        _, task = await source_task(db, body.source_run_id, body.task_code)
+        content_id = task.content_id
+    if body.sample_version_ids:
+        found = set(
+            (
+                await db.scalars(
+                    select(DocumentVersion.id).where(
+                        DocumentVersion.id.in_(body.sample_version_ids)
+                    )
+                )
+            ).all()
+        )
+        if found != set(body.sample_version_ids):
+            raise ValueError("历史样本版本不存在")
+    return ReviewSpec(
+        template_id=template.id,
+        request=body,
+        baseline_ids=cast(tuple[UUID, UUID, UUID], tuple(v.id for v in baseline.versions)),
+        candidate_ids=cast(tuple[UUID, UUID, UUID], tuple(v.id for v in candidate_rows)),
+        baseline_hashes=cast(
+            tuple[str, str, str], tuple(_version_hash(v) for v in baseline.versions)
+        ),
+        candidate_hashes=cast(
+            tuple[str, str, str], tuple(_version_hash(v) for v in candidate_rows)
+        ),
+        content_id=content_id,
+    )
+
+
+def validate_domain(template: str, envelope: PromptEnvelope, output: dict[str, Any]) -> None:
+    """保留受控试用发布前的额外领域不变量。"""
+    if template == "PT-025":
+        segments = envelope.payload["segments"]
+        if len(segments) != 1 or output["segment_ref"] != segments[0]["segment_ref"]:
+            raise ValueError("候选校对返回了样本外分片")
+        raw = segments[0]["raw_text"]
+        for proposal in output["proposals"]:
+            if proposal["original"] not in raw:
+                raise ValueError("候选原词不在真实原稿")
+            if not proposal["uncertain"] and re.findall(r"\d+", proposal["original"]) != re.findall(
+                r"\d+", proposal["replacement"]
+            ):
+                raise ValueError("候选校对未经依据修改数字")
+    if template == "PT-026":
+        options = envelope.payload["candidates"]
+        refs = [item["boundary_ref"] for item in options]
+        sentences, paragraphs = output["sentence_end_refs"], output["paragraph_end_refs"]
+        for chosen in (sentences, paragraphs):
+            if len(set(chosen)) != len(chosen) or any(ref not in refs for ref in chosen):
+                raise ValueError("重复或未知语义断点")
+            if chosen != sorted(chosen, key=refs.index):
+                raise ValueError("断点顺序错误")
+        if not set(paragraphs) <= set(sentences):
+            raise ValueError("段落必须结束于完整句子")
+        if not {item["boundary_ref"] for item in options if item["required"]} <= set(paragraphs):
+            raise ValueError("缺少必须的断点")
+
+
+NO_TOOLS = ApprovalSet(
+    task_allowed_tools=frozenset(),
+    user_authorized_tools=frozenset(),
+    provider_capabilities=frozenset(),
+)
+
+
+class PromptReviewHandler:
+    def __init__(self, runtime: AgentRuntime, seed_path: Path) -> None:
+        self.runtime = runtime
+        self.seed_path = seed_path
+
+    async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
+        context.lease.check()
+        spec = ReviewSpec.model_validate(context.manifest["semantic_inputs"])
+        async with self.runtime.database.session() as db:
+            baseline, candidate = await frozen_snapshots(db, self.runtime.resources, spec)
+        body = spec.request
+        if body.mode == "replay":
+            if context.task_kind != REVIEW_KIND:
+                raise ValueError("离线评测任务类型不符")
+            assert body.envelope is not None
+            assert body.baseline_output is not None
+            assert body.candidate_output is not None
+            samples = body.sample_version_ids
+            old = self.replay_side(
+                baseline, body.envelope, body.baseline_output, body.model_label or ""
+            )
+            new = self.replay_side(
+                candidate, body.envelope, body.candidate_output, body.model_label or ""
+            )
+        else:
+            if context.task_kind != REAL_KINDS[body.task_code]:
+                raise ValueError("真实评测任务类型不符")
+            try:
+                request = await self.provider_request(spec)
+            except (AIError, ValueError, KeyError, TypeError) as error:
+                raise WorkerExecutionError(
+                    "PROMPT_REVIEW_SOURCE_UNAVAILABLE",
+                    str(error)[:500],
+                    retryable=False,
+                    side_effect_state="not_sent",
+                ) from error
+            samples = request.input_version_ids
+            # Avoid duplicate paid calls after a retry, recovery, or partial result.
+            async with self.runtime.database.session() as db:
+                prior = await db.scalar(
+                    select(UsageReservation.id)
+                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                    .where(
+                        TaskAttempt.task_id == context.claim.task_id,
+                        UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
+                    )
+                    .limit(1)
+                )
+            if prior:
+                raise WorkerExecutionError(
+                    "PROMPT_REVIEW_PRIOR_USAGE",
+                    "历史评测已经有费用或预留，请对账后新建评测",
+                    retryable=False,
+                    side_effect_state="unknown",
+                )
+            registration = self.runtime.providers.registration_for_role(request.model_role)
+            model_identity = (
+                registration.provider_name,
+                registration.model_id,
+                registration.config_version,
+                registration.provider_config_id,
+            )
+            old = await self.provider_side(context, spec, baseline, request, model_identity)
+            if old.cost_unknown:
+                raise WorkerExecutionError(
+                    "PROMPT_REVIEW_UNKNOWN_USAGE",
+                    "基线调用费用未知，请先对账",
+                    retryable=False,
+                    side_effect_state="unknown",
+                )
+            if old.output is None:
+                new = ReviewSide(
+                    valid=False,
+                    reason="基线未获得可比输出，候选模型未调用",
+                    elapsed_ms=0,
+                    model=old.model,
+                )
+            else:
+                new = await self.provider_side(context, spec, candidate, request, model_identity)
+            if new.cost_unknown:
+                raise WorkerExecutionError(
+                    "PROMPT_REVIEW_UNKNOWN_USAGE",
+                    "候选调用费用未知，请先对账",
+                    retryable=False,
+                    side_effect_state="unknown",
+                )
+        report = ReviewResult(
+            mode=body.mode,
+            task_code=body.task_code,
+            sample_version_ids=samples,
+            baseline=old,
+            candidate=new,
+            safe_to_review=old.valid and new.valid and bool(samples),
+        )
+        return ExecutionOutcome(
+            TaskState.SUCCESS if old.valid and new.valid else TaskState.PARTIAL_SUCCESS,
+            {
+                "prompt_review": report.model_dump(mode="json"),
+                "result_resource_url": f"/prompts/{spec.template_id}",
+            },
+        )
+
+    def replay_side(
+        self, snapshot: PromptSnapshot, envelope: PromptEnvelope, output: dict[str, Any], model: str
+    ) -> ReviewSide:
+        start = perf_counter()
+        reason = None
+        try:
+            compiled = self.runtime.compiler.compile(snapshot, envelope)
+            self.runtime.validator.validate_output(output, schema=compiled.output_schema)
+            self.runtime.validator.semantic(
+                snapshot.template.code,
+                output,
+                SemanticContext(envelope, envelope.payload.get("base_version_ref"), NO_TOOLS),
+                schema_path=snapshot.template.output_schema,
+            )
+            validate_domain(snapshot.template.code, envelope, output)
+        except (AIError, ValueError, KeyError, TypeError) as error:
+            reason = str(error)[:500]
+        return ReviewSide(
+            valid=reason is None,
+            output=output,
+            reason=reason,
+            elapsed_ms=round((perf_counter() - start) * 1000),
+            model=model,
+        )
+
+    async def provider_request(self, spec: ReviewSpec) -> AgentRequest:
+        body = spec.request
+        assert body.source_run_id is not None
+        role = "live_correction" if body.task_code == "PT-025" else "live_reading_layout"
+        registration = self.runtime.providers.registration_for_role(role)
+        if not isinstance(registration.provider, DeepSeekCorrectionProvider):
+            raise ValueError("当前 Worker 未配置该场景的真实评测授权")
+        pilot = registration.provider.pilot
+        async with self.runtime.database.session() as db:
+            run, task = await source_task(db, body.source_run_id, body.task_code)
+            if task.content_id != spec.content_id:
+                raise ValueError("历史样本归属已变化")
+            assert task.content_id is not None
+            live = await db.get(LiveSession, pilot.session_id)
+            if (
+                live is None
+                or live.content_id != task.content_id
+                or live.ended_at is None
+                or live.state not in ("CLOSED", "INTERRUPTED")
+            ):
+                raise ValueError("仅允许已经结束且目前仍获试用授权的场次")
+            source_as_of = datetime.fromisoformat(str(run.input_manifest["as_of"]))
+            correction_cap = reading_cap = None
+            if body.task_code == "PT-025" and isinstance(pilot, CorrectionPilot):
+                await _session(db, pilot)
+                source = RealCorrection.model_validate(task.input_manifest["semantic_inputs"])
+                line = await db.get(TranscriptSegment, source.segment_id)
+                raw = await db.get(DocumentVersion, source.raw_version_id)
+                anchor = await db.get(SourceAnchor, source.anchor_id)
+                if (
+                    source.session_id != live.id
+                    or source.content_id != live.content_id
+                    or line is None
+                    or line.content_id != live.content_id
+                    or raw is None
+                    or raw.document_id != line.raw_document_id
+                    or anchor is None
+                    or anchor.source_version_id != raw.id
+                    or anchor.quote_text != raw.body
+                    or raw.payload.get("simulated") is not False
+                    or await _asr_source(db, source.content_id, line.id, raw.id, anchor.id) is None
+                ):
+                    raise ValueError("历史校对原稿证据无法核验")
+                neighbors = await _neighbors(db, line)
+                nearby = {}
+                for side, version_id in source.neighbor_versions.items():
+                    if side not in neighbors or neighbors[side][0] != version_id:
+                        raise ValueError("历史相邻原稿版本已变化")
+                    nearby[side] = neighbors[side][1]
+                seed = load_seed(self.seed_path)
+
+                if source.seed_hash != canonical_sha256(
+                    [entry.model_dump(mode="json") for entry in seed]
+                ):
+                    raise ValueError("历史词库种子已变化")
+                terms, creator = await _dictionary(
+                    db, live.creator_id, source.glossary_versions, seed
+                )
+                selected, personal, _ = relevant_terms(raw.body, nearby, terms, creator)
+                envelope = build_envelope(line, raw, source, nearby, selected, personal)
+                inputs = (raw.id, *source.neighbor_versions.values())
+                correction_cap = (task.content_id, pilot.limit_cny, pilot.max_calls)
+            elif body.task_code == "PT-026" and isinstance(pilot, ReadingLayoutPilot):
+                await _authorize(db, task.content_id, pilot)
+                window = Window.model_validate(task.input_manifest["semantic_inputs"])
+                if window.content_id != task.content_id:
+                    raise ValueError("历史语义分段归属不匹配")
+                lines = await read_window(db, window.content_id, window.part_no, window.window)
+                if input_digest(lines) != window.digest:
+                    raise ValueError("历史语义分段窗口已变化")
+                options = candidates(lines, window.window)
+                envelope = build_reading_envelope(lines, options, window)
+                inputs = tuple(dict.fromkeys(line.version_id for line in lines))
+                reading_cap = (task.content_id, pilot.limit_cny, pilot.max_calls)
+            else:
+                raise ValueError("真实评测模型与授权场景不匹配")
+        envelope = envelope.model_copy(update={"as_of": source_as_of})
+        if canonical_sha256(envelope.model_dump(mode="json")) != run.input_manifest.get(
+            "envelope_hash"
+        ):
+            raise ValueError("无法精确重建历史输入，请选择其他样本")
+        return AgentRequest(
+            task_code=body.task_code,
+            model_role=role,
+            mode=RunMode.PIPELINE,
+            envelope=envelope,
+            input_version_ids=inputs,
+            approvals=NO_TOOLS,
+            limits=AgentLimits(
+                max_rounds=1, max_tool_calls=0, max_output_tokens=1600, deadline_seconds=45
+            ),
+            correction_content_cap=correction_cap,
+            reading_content_cap=reading_cap,
+        )
+
+    async def provider_side(
+        self,
+        context: ExecutionContext,
+        spec: ReviewSpec,
+        snapshot: PromptSnapshot,
+        request: AgentRequest,
+        model_identity: tuple[str, str, str, str | None],
+    ) -> ReviewSide:
+        start = perf_counter()
+        max_cost = spec.request.max_cost_cny
+        assert max_cost is not None
+
+        async def check() -> None:
+            context.lease.check()
+            registration = self.runtime.providers.registration_for_role(request.model_role)
+            if (
+                registration.provider_name,
+                registration.model_id,
+                registration.config_version,
+                registration.provider_config_id,
+            ) != model_identity:
+                raise AgentLimitExceeded("评测模型配置已变化")
+            # Revalidate pilot and frozen sample immediately before each provider send.
+            current = await self.provider_request(spec)
+            if current != request:
+                raise AgentLimitExceeded("历史样本或授权发生变化")
+
+        async def before_send() -> None:
+            async with self.runtime.database.session() as db:
+                reserved = await db.scalar(
+                    select(func.coalesce(func.sum(UsageReservation.estimated_amount), 0))
+                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                    .where(
+                        TaskAttempt.task_id == context.claim.task_id,
+                        UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
+                    )
+                )
+            if reserved is None or reserved > max_cost:
+                raise AgentLimitExceeded("超过本次评测费用上限")
+            await context.runtime.record_side_effect_state(context.claim, "submitted")
+
+        model = self.runtime.providers.registration_for_role(request.model_role).model_id
+        result = await self.runtime.run(
+            request,
+            context.claim,
+            authority_check=check,
+            before_send=before_send,
+            frozen_snapshot=snapshot,
+        )
+        reason = result.reason
+        valid = (
+            result.kind == AgentOutcomeKind.VALIDATED
+            and not result.trace.simulated_cost
+            and result.output is not None
+        )
+        if valid and result.output is not None:
+            try:
+                validate_domain(request.task_code, request.envelope, result.output)
+            except (ValueError, KeyError, TypeError) as error:
+                reason, valid = str(error), False
+        async with self.runtime.database.session() as db:
+            cost = await db.scalar(
+                select(func.coalesce(func.sum(UsageLedger.budget_amount), 0)).where(
+                    UsageLedger.reservation_id.in_(result.trace.reservation_ids),
+                )
+            )
+        return ReviewSide(
+            valid=valid,
+            output=result.output,
+            reason=reason,
+            elapsed_ms=round((perf_counter() - start) * 1000),
+            model=model,
+            agent_run_id=result.trace.agent_run_id,
+            input_tokens=result.trace.token_usage.input_tokens,
+            output_tokens=result.trace.token_usage.output_tokens,
+            cost_cny=None if result.trace.cost_unknown else str(cost or 0),
+            cost_unknown=result.trace.cost_unknown,
+        )

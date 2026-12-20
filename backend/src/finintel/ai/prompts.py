@@ -252,45 +252,36 @@ class PromptVersionService:
 
     async def publish(self, version_id: uuid.UUID) -> PromptVersion:
         async with UnitOfWork(self.database.session_factory) as uow:
-            version = await uow.session.scalar(
-                select(PromptVersion).where(PromptVersion.id == version_id).with_for_update()
+            code = await uow.session.scalar(
+                select(PromptTemplate.code)
+                .join(PromptVersion, PromptVersion.template_id == PromptTemplate.id)
+                .where(PromptVersion.id == version_id)
             )
-            if version is None:
+            if code is None:
                 raise PromptNotFound("prompt version does not exist")
-            template = await uow.session.scalar(
-                select(PromptTemplate)
-                .where(PromptTemplate.id == version.template_id)
-                .with_for_update()
-            )
-            if template is None:
-                raise PromptNotFound("prompt template does not exist")
-            if version.state == "retired":
-                raise PromptVariableError("a retired prompt version cannot be republished")
-            if version.output_schema:
-                _validate_output_schema(version.output_schema)
-            published = list(
-                (
-                    await uow.session.execute(
-                        select(PromptVersion)
-                        .where(
-                            PromptVersion.template_id == template.id,
-                            PromptVersion.state == "published",
-                        )
-                        .with_for_update()
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            for current in published:
-                current.state = "retired"
-            if published:
-                await uow.flush()
-            version.state = "published"
-            version.published_at = datetime.now(UTC)
-            await uow.flush()
+            _, versions = await self._template_and_versions(uow.session, code, lock=True)
+            version = next(item for item in versions if item.id == version_id)
+            await self.publish_locked(uow.session, version, versions)
             await uow.commit()
             return version
+
+    async def publish_locked(
+        self, session: AsyncSession, version: PromptVersion, versions: list[PromptVersion]
+    ) -> None:
+        if version.state == "published":
+            return
+        if version.state != "draft":
+            raise PromptVariableError("a retired prompt version cannot be republished")
+        _reject_unsafe_template(version.body)
+        if version.output_schema:
+            _validate_output_schema(version.output_schema)
+        for current in versions:
+            if current.state == "published":
+                current.state = "retired"
+        await session.flush()
+        version.state = "published"
+        version.published_at = datetime.now(UTC)
+        await session.flush()
 
     async def rollback(
         self,
@@ -305,29 +296,42 @@ class PromptVersionService:
                 target = next(item for item in versions if item.revision == target_revision)
             except StopIteration as error:
                 raise PromptNotFound("target prompt revision does not exist") from error
-            revision = max(item.revision for item in versions) + 1
-            rollback = PromptVersion(
-                template_id=template.id,
-                revision=revision,
-                body=target.body,
-                variables={
-                    **target.variables,
-                    "rollback_of_revision": target.revision,
-                    "rollback_reason": reason,
-                },
-                output_schema=target.output_schema,
-                state="published",
-                published_at=datetime.now(UTC),
-            )
-            published = [item for item in versions if item.state == "published"]
-            for current in published:
-                current.state = "retired"
-            if published:
-                await uow.flush()
-            uow.session.add(rollback)
-            await uow.flush()
+            rollback = await self.rollback_locked(uow.session, template, target, versions, reason)
             await uow.commit()
             return rollback
+
+    async def rollback_locked(
+        self,
+        session: AsyncSession,
+        template: PromptTemplate,
+        target: PromptVersion,
+        versions: list[PromptVersion],
+        reason: str,
+    ) -> PromptVersion:
+        _reject_unsafe_template(target.body)
+        if target.output_schema:
+            _validate_output_schema(target.output_schema)
+        rollback = PromptVersion(
+            template_id=template.id,
+            revision=max(item.revision for item in versions) + 1,
+            body=target.body,
+            variables={
+                **target.variables,
+                "rollback_of_revision": target.revision,
+                "rollback_reason": reason,
+                "change_reason": "回滚：" + reason,
+            },
+            output_schema=target.output_schema,
+            state="published",
+            published_at=datetime.now(UTC),
+        )
+        for current in versions:
+            if current.state == "published":
+                current.state = "retired"
+        await session.flush()
+        session.add(rollback)
+        await session.flush()
+        return rollback
 
     async def diff(
         self,
@@ -357,22 +361,23 @@ class PromptVersionService:
 
     async def published_snapshot(self, task_code: str) -> PromptSnapshot:
         async with UnitOfWork(self.database.session_factory) as uow:
-            task_template = await uow.session.scalar(
-                select(PromptTemplate).where(PromptTemplate.code == task_code)
+            found = dict(
+                (
+                    await uow.session.execute(
+                        select(PromptTemplate.code, PromptVersion)
+                        .join(PromptVersion, PromptVersion.template_id == PromptTemplate.id)
+                        .where(
+                            PromptTemplate.code.in_(("G-001", "F-001", task_code)),
+                            PromptVersion.state == "published",
+                        )
+                    )
+                ).all()
             )
-            global_template = await uow.session.scalar(
-                select(PromptTemplate).where(PromptTemplate.code == "G-001")
-            )
-            finance_template = await uow.session.scalar(
-                select(PromptTemplate).where(PromptTemplate.code == "F-001")
-            )
-            if task_template is None:
-                raise PromptNotFound(f"prompt template is not imported: {task_code}")
-            if global_template is None or finance_template is None:
-                raise PromptNotFound("global or finance prompt layer is not imported")
-            task = await _published_version(uow.session, task_template.id)
-            global_layer = await _published_version(uow.session, global_template.id)
-            finance_layer = await _published_version(uow.session, finance_template.id)
+            if set(found) != {"G-001", "F-001", task_code}:
+                raise PromptNotPublished("任务或公共层尚无已发布版本")
+            task = found[task_code]
+            global_layer = found["G-001"]
+            finance_layer = found["F-001"]
             await uow.commit()
         spec = self.resources.manifest.template(task_code)
         return PromptSnapshot(
@@ -380,6 +385,28 @@ class PromptVersionService:
             global_layer=global_layer,
             finance_layer=finance_layer,
             template=spec,
+        )
+
+    async def historical_snapshot(
+        self, task_code: str, ids: tuple[uuid.UUID, uuid.UUID, uuid.UUID]
+    ) -> PromptSnapshot:
+        """Load the previously published versions frozen by a queued business task."""
+        async with self.database.session() as db:
+            rows = (
+                await db.execute(
+                    select(PromptTemplate.code, PromptVersion)
+                    .join(PromptVersion, PromptVersion.template_id == PromptTemplate.id)
+                    .where(
+                        PromptVersion.id.in_(ids), PromptVersion.state.in_(("published", "retired"))
+                    )
+                )
+            ).all()
+        by_id = {version.id: (code, version) for code, version in rows}
+        if len(by_id) != 3 or tuple(by_id[id][0] for id in ids) != ("G-001", "F-001", task_code):
+            raise PromptNotPublished("冻结的提示词版本不可用")
+        global_layer, finance_layer, task = (by_id[id][1] for id in ids)
+        return PromptSnapshot(
+            task, global_layer, finance_layer, self.resources.manifest.template(task_code)
         )
 
     async def _template_and_versions(
@@ -492,21 +519,6 @@ class PromptCompiler:
                 CompiledMessage(role="user", content=untrusted, trust="untrusted_data"),
             ),
         )
-
-
-async def _published_version(
-    session: AsyncSession,
-    template_id: uuid.UUID,
-) -> PromptVersion:
-    version = await session.scalar(
-        select(PromptVersion).where(
-            PromptVersion.template_id == template_id,
-            PromptVersion.state == "published",
-        )
-    )
-    if version is None:
-        raise PromptNotPublished("prompt template has no published version")
-    return version
 
 
 def _template_variables(

@@ -254,6 +254,7 @@ def create_app(
                     active.database,
                     active.settings.deployment.config_dir.parent,
                     active.require_session_service().auth_request_digest,
+                    task_runtime=task_runtime,
                     require_session=_require_session_dependency,
                     require_csrf=_require_csrf_dependency,
                 ),

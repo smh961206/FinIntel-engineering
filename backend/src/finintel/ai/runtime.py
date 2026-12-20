@@ -46,7 +46,7 @@ from finintel.ai.models import (
     ToolCallState,
     ToolResultEnvelope,
 )
-from finintel.ai.prompts import PromptCompiler, PromptVersionService
+from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService
 from finintel.ai.providers import ProviderRegistry
 from finintel.ai.resources import AIResources, canonical_sha256
 from finintel.ai.strict_json import strict_dumps
@@ -99,10 +99,18 @@ class AgentRuntime:
         *,
         authority_check: AuthorityCheck | None = None,
         before_send: AuthorityCheck | None = None,
+        frozen_snapshot: PromptSnapshot | None = None,
     ) -> AgentRunOutcome:
         check = authority_check or _noop_authority
         await check()
-        snapshot = await self.prompts.published_snapshot(request.task_code)
+        snapshot = frozen_snapshot or await self.prompts.published_snapshot(request.task_code)
+        if (
+            any(version.state == "draft" for version in snapshot.versions)
+            and claim.input_manifest.get("runtime_handler") != "prompt.review"
+        ):
+            raise ValueError("生产任务不得执行草稿版本")
+        if snapshot.template.code != request.task_code:
+            raise ValueError("提示词快照与执行场景不符")
         compiled = self.compiler.compile(snapshot, request.envelope)
         registration = self.providers.registration_for_role(request.model_role)
         run_id = await self._create_run(

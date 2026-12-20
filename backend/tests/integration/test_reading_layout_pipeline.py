@@ -1,8 +1,10 @@
 """PT-026、版本读取及独立费用作用域；Fake 与本地 HTTP Mock。"""
 
 import asyncio
+import hashlib
 import json
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,15 +13,26 @@ import pytest
 from fastapi import APIRouter, FastAPI
 from live_fixture import create_live
 from pydantic import SecretStr
+from sqlalchemy import select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
+from finintel.ai.prompt_admin import build_prompt_admin_router
 from finintel.config.models import ReadingLayoutPilot
-from finintel.db.models import Document, DocumentVersion, SourceAnchor, TranscriptSegment
+from finintel.db.models import (
+    AgentRun,
+    Document,
+    DocumentVersion,
+    LiveSession,
+    SourceAnchor,
+    TaskAttempt,
+    TranscriptSegment,
+)
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import mount_documents
+from finintel.runtime.api import install_runtime_exception_handlers
 from finintel.runtime.config import load_runtime_config
 from finintel.transcription.reading_layout import BoundarySelection
 from finintel.transcription.reading_layout_jobs import enqueue_reading_layout
@@ -36,7 +49,11 @@ def test_reading_layout_publication_and_stale_version(real: bool) -> None:
     asyncio.run(_pipeline(real))
 
 
-async def _pipeline(real: bool) -> None:
+def test_reading_prompt_review() -> None:
+    asyncio.run(_pipeline(True, review=True))
+
+
+async def _pipeline(real: bool, review: bool = False) -> None:
     db = Database(DatabaseSettings(dsn=os.environ["M004_APP_ASYNC_DSN"]))
     asr = None
     chat = None
@@ -93,7 +110,7 @@ async def _pipeline(real: bool) -> None:
             pilot = ReadingLayoutPilot(
                 session_id=session_id,
                 limit_cny="1",
-                max_calls=2,
+                max_calls=4 if review else 2,
                 price_version="correction-fixture",
                 input_per_million="2",
                 output_per_million="8",
@@ -104,7 +121,7 @@ async def _pipeline(real: bool) -> None:
                 return httpx.Response(
                     200,
                     json={
-                        "id": "reading-fixture",
+                        "id": f"reading-fixture-{len(calls)}",
                         "model": "deepseek-flash",
                         "choices": [
                             {
@@ -154,6 +171,99 @@ async def _pipeline(real: bool) -> None:
             )
             == "completed:SUCCESS"
         )
+        if review:
+            async with db.session_factory.begin() as session:
+                live = await session.get(LiveSession, session_id)
+                assert live is not None
+                live.state = "CLOSED"
+                live.platform_state = "OFFLINE"
+                live.ended_at = datetime.now(UTC)
+                run = await session.scalar(
+                    select(AgentRun)
+                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                    .where(TaskAttempt.task_id == task.task.id)
+                )
+                assert run is not None
+                source_run_id = str(run.id)
+            api = FastAPI()
+            install_runtime_exception_handlers(api)
+
+            async def auth() -> None:
+                pass
+
+            api.include_router(
+                build_prompt_admin_router(
+                    db,
+                    ROOT,
+                    lambda value: hashlib.sha256(value).hexdigest(),
+                    task_runtime=worker.runtime,
+                    require_session=auth,
+                    require_csrf=auth,
+                )
+            )
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=api), base_url="http://test"
+            ) as client:
+
+                def key() -> dict[str, str]:
+                    return {"Idempotency-Key": str(uuid4())}
+
+                catalog = (await client.get("/prompts", params={"limit": 100})).json()["items"]
+                template = next(item for item in catalog if item["key"] == "PT-026")
+                path = f"/prompts/{template['id']}"
+                versions = (await client.get(path + "/versions")).json()["items"]
+                base = next(v for v in versions if v["state"] == "published")
+                draft = (
+                    await client.post(
+                        path + "/versions",
+                        headers=key(),
+                        json={
+                            "base_version_id": versions[0]["id"],
+                            "body": base["body"] + "\n排版评测",
+                            "model_role": base["model_role"],
+                            "schema_ref": base["schema_ref"],
+                            "change_reason": "评测",
+                        },
+                    )
+                ).json()
+                start = await client.post(
+                    path + "/test",
+                    headers=key(),
+                    json={
+                        "candidate_version_id": draft["id"],
+                        "baseline_version_id": base["id"],
+                        "task_code": "PT-026",
+                        "mode": "provider",
+                        "source_run_id": source_run_id,
+                        "max_cost_cny": "0.2",
+                    },
+                )
+                assert start.status_code == 202, start.text
+                from uuid import UUID
+
+                test = (await worker.runtime.get_task(UUID(start.json()["task_id"]))).task
+                assert (
+                    await worker.task_worker.execute(
+                        task_id=test.id,
+                        dispatch_generation=test.dispatch_generation,
+                        worker_id="reading-review-fixture",
+                    )
+                    == "completed:SUCCESS"
+                )
+                report = (await client.get(path + "/tests")).json()["items"][0]["result"]
+                assert report["safe_to_review"]
+                assert len(calls) == 3
+                release = await client.post(
+                    f"/prompt-versions/{draft['id']}/publish",
+                    headers={**key(), "If-Match": draft["etag"]},
+                    json={
+                        "expected_published_version_id": base["id"],
+                        "test_task_ids": [str(test.id)],
+                        "review_note": "HTTP Mock 评测人工确认",
+                    },
+                )
+                assert release.status_code == 200, release.text
+            return
         app = FastAPI()
         router = APIRouter()
         mount_documents(router, db)

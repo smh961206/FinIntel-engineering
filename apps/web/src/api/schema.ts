@@ -1846,6 +1846,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/prompts/{id}/samples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** listPromptSamples */
+        get: operations["listPromptSamples"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/prompts/{id}/tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** listPromptTests */
+        get: operations["listPromptTests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/prompts/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** listPromptRuns */
+        get: operations["listPromptRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/prompts/{id}/test": {
         parameters: {
             query?: never;
@@ -3199,6 +3250,7 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             change_reason: string | null;
+            etag: string;
         };
         PromptWrite: {
             /** Format: uuid */
@@ -3223,8 +3275,115 @@ export interface components {
         PromptTest: {
             /** Format: uuid */
             candidate_version_id: string;
-            baseline_version_id: string | null;
+            /** Format: uuid */
+            baseline_version_id: string;
+            task_code: string;
+            /** @enum {string} */
+            mode: "replay" | "provider";
+            sample_version_ids?: string[];
+            /** Format: uuid */
+            source_run_id?: string;
+            envelope?: {
+                [key: string]: unknown;
+            };
+            baseline_output?: {
+                [key: string]: unknown;
+            };
+            candidate_output?: {
+                [key: string]: unknown;
+            };
+            model_label?: string;
+            max_cost_cny?: string;
+        };
+        PromptReleaseWrite: {
+            /** Format: uuid */
+            expected_published_version_id: string;
+            test_task_ids: string[];
+            review_note: string;
+        };
+        PromptRollbackWrite: {
+            /** Format: uuid */
+            expected_published_version_id: string;
+            reason: string;
+        };
+        PromptReviewSide: {
+            valid: boolean;
+            output: {
+                [key: string]: unknown;
+            } | null;
+            reason: string | null;
+            elapsed_ms: number;
+            model: string;
+            /** Format: uuid */
+            agent_run_id: string | null;
+            input_tokens: number | null;
+            output_tokens: number | null;
+            cost_cny: string | null;
+            cost_unknown: boolean;
+        };
+        PromptReviewResult: {
+            /** @enum {string} */
+            mode: "replay" | "provider";
+            task_code: string;
             sample_version_ids: string[];
+            baseline: components["schemas"]["PromptReviewSide"];
+            candidate: components["schemas"]["PromptReviewSide"];
+            safe_to_review: boolean;
+        };
+        PromptReview: {
+            /** Format: uuid */
+            id: string;
+            state: string;
+            task_code: string;
+            /** @enum {string} */
+            mode: "replay" | "provider";
+            /** Format: uuid */
+            candidate_version_id: string;
+            /** Format: uuid */
+            baseline_version_id: string;
+            /** Format: date-time */
+            created_at: string;
+            result: components["schemas"]["PromptReviewResult"] | null;
+            reason: string | null;
+        };
+        PromptReviewPage: {
+            items: components["schemas"]["PromptReview"][];
+        };
+        PromptSample: {
+            /** Format: uuid */
+            id: string;
+            task_code: string;
+            /** Format: uuid */
+            content_id: string;
+            /** Format: date-time */
+            created_at: string;
+            provider: string;
+            content_title: string;
+            input_version_ids: string[];
+        };
+        PromptSamplePage: {
+            items: components["schemas"]["PromptSample"][];
+        };
+        PromptRun: {
+            /** Format: uuid */
+            id: string;
+            task_code: string;
+            provider: string;
+            model: string;
+            state: string;
+            /** Format: uuid */
+            version_id: string;
+            revision: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            cost_cny: string;
+            cost_unknown: boolean;
+            compiled_prompt: string | null;
+        };
+        PromptRunPage: {
+            items: components["schemas"]["PromptRun"][];
         };
         Provider: {
             /** Format: uuid */
@@ -8091,7 +8250,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptReleaseWrite"];
+            };
+        };
         responses: {
             /** @description Success */
             200: {
@@ -8110,6 +8273,91 @@ export interface operations {
             412: components["responses"]["HTTP412"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listPromptSamples: {
+        parameters: {
+            query: {
+                task_code: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptSamplePage"];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            422: components["responses"]["HTTP422"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listPromptTests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptReviewPage"];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            422: components["responses"]["HTTP422"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listPromptRuns: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptRunPage"];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            422: components["responses"]["HTTP422"];
             503: components["responses"]["HTTP503"];
         };
     };
@@ -8166,7 +8414,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptRollbackWrite"];
+            };
+        };
         responses: {
             /** @description Success */
             200: {

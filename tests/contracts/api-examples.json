@@ -162,5 +162,9 @@
   {"schema":"PromptWrite","valid":true,"data":{"base_version_id":"00000000-0000-4000-8000-000000000125","body":"校对指令","model_role":"fast","schema_ref":"schemas/ai/transcript-term-proposals.schema.json","change_reason":"审阅"}},
   {"schema":"PromptWrite","valid":false,"data":{"body":"校对指令","model_role":"fast","schema_ref":"schemas/ai/transcript-term-proposals.schema.json","change_reason":"审阅"}},
   {"schema":"PromptPreviewWrite","valid":true,"data":{"version_id":"00000000-0000-4000-8000-000000000125","payload":{"segments":[],"context":{}}}},
-  {"schema":"PromptPreviewWrite","valid":false,"data":{"version_id":"00000000-0000-4000-8000-000000000125","payload":[]}}
+  {"schema":"PromptPreviewWrite","valid":false,"data":{"version_id":"00000000-0000-4000-8000-000000000125","payload":[]}},
+  {"schema":"PromptTest","valid":true,"data":{"candidate_version_id":"00000000-0000-4000-8000-000000000025","baseline_version_id":"00000000-0000-4000-8000-000000000125","task_code":"PT-025","mode":"provider","source_run_id":"00000000-0000-4000-8000-000000000025","max_cost_cny":"0.02"}},
+  {"schema":"PromptTest","valid":false,"data":{"candidate_version_id":"00000000-0000-4000-8000-000000000025","baseline_version_id":"00000000-0000-4000-8000-000000000125","task_code":"PT-025","mode":"invalid","source_run_id":"00000000-0000-4000-8000-000000000025","max_cost_cny":"0.02"}},
+  {"schema":"PromptReleaseWrite","valid":true,"data":{"expected_published_version_id":"00000000-0000-4000-8000-000000000125","test_task_ids":["00000000-0000-4000-8000-000000000025"],"review_note":"人工评审通过"}},
+  {"schema":"PromptReleaseWrite","valid":false,"data":{"expected_published_version_id":"00000000-0000-4000-8000-000000000125","test_task_ids":[],"review_note":"缺少评测"}}
 ]

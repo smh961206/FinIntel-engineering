@@ -6490,8 +6490,26 @@ tasks:
       paid_calls: 0
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
-    status: not_started
-    evidence: []
+    status: in_progress
+    scope: 用户批准提前实施现有场景历史样本 A/B、独立测试、发布回滚及执行记录；主要功能已通过离线回归，保留 M2-05 与真实质量验收。
+    evidence:
+      - docs/adr/ADR-158.md
+      - docs/ai/evaluation.md
+      - docs/development/M3-01/report.md
+      - backend/tests/integration/test_prompt_review.py
+      - backend/tests/integration/test_real_correction_pipeline.py
+      - backend/tests/integration/test_reading_layout_pipeline.py
+      - apps/web/src/pages/PromptsPage.test.tsx
+      - apps/web/scripts/test_prompts_browser.py
+    verification:
+      python_unit: 12_passed
+      isolated_pg17: 7_passed_including_http_mock_ab_publish_rollback_and_budget_gate
+      targeted_web: 34_passed
+      browser: desktop_mobile_synthetic_ab_passed
+      api_and_design_contracts: passed
+      paid_calls: 0
+      production_deployment: not_run
+    remaining: M2-05 正式历史样本和结果重跑、真实模型授权样本评测、AI-14 和 AT-011 完整验收。
   M3-02:
     status: not_started
     evidence: []

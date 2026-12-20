@@ -614,6 +614,8 @@ tasks:
   - M3-00
   - M0-06
   - M2-05
+  offline_depends_on: [M3-00, M0-06]
+  scope: 用户批准提前完成提示词评测、发布回滚及运行记录；现有场景优先接入，保留 M2-05 与真实质量验收门槛。
   deliverable: 模板树、测试、版本发布、rollback、schema、A/B评测
   acceptance:
   - AT-011
@@ -624,7 +626,7 @@ tasks:
   - UI-019
   - UI-026
   approval: offline
-  status: not_started
+  status: in_progress
 - id: M3-02
   title: 财经情报与事件聚合
   depends_on:
