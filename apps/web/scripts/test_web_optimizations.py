@@ -412,19 +412,26 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     progress = summary.get_by_role("progressbar")
     card_box = summary.bounding_box()
     progress_box = progress.bounding_box()
-    assert card_box and progress_box
-    blank_below_progress = (
-        card_box["y"]
-        + card_box["height"]
-        - (progress_box["y"] + progress_box["height"])
-    )
-    assert blank_below_progress < 40, blank_below_progress
+    assert card_box
+    assert progress_box
+    content_box = page.get_by_role("region", name="任务内容").bounding_box()
+    assert content_box
+    assert abs(content_box["y"] - card_box["y"]) < 2
+    assert abs(content_box["height"] - card_box["height"]) < 2
+    outputs_box = page.get_by_role("region", name="产出与关联").bounding_box()
+    history_box = page.get_by_role("region", name="执行记录").bounding_box()
+    assert outputs_box
+    assert history_box
+    assert abs(outputs_box["y"] - history_box["y"]) < 2
+    assert abs(outputs_box["height"] - history_box["height"]) < 2
     stat_tops = [
         summary.get_by_text(label, exact=True).bounding_box()["y"]
         for label in ("尝试次数", "最近更新", "可调度时间")
     ]
     assert max(stat_tops) - min(stat_tops) < 2, stat_tops
-    metrics["task_summary_tail_px"] = round(blank_below_progress, 1)
+    gap_to_metrics = stat_tops[0] - (progress_box["y"] + progress_box["height"])
+    assert 0 <= gap_to_metrics < 40, gap_to_metrics
+    metrics["task_summary_metric_gap_px"] = round(gap_to_metrics, 1)
 
     page.get_by_test_id("global-search-trigger").click()
     dialog = page.get_by_role("dialog", name="全局搜索")

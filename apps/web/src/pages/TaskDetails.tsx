@@ -1,12 +1,14 @@
 import { ReadFailure } from "../components/ReadFailure";
+import { PanelTitle } from "../components/PanelHeader";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import {
+  Activity,
   ChevronDown,
   CircleAlert,
   ExternalLink,
   History,
+  FileText,
   PackageCheck,
-  SlidersHorizontal,
 } from "lucide-react";
 import { useState } from "react";
 import { queryKeys } from "../api/queryKeys";
@@ -18,7 +20,14 @@ import { Badge, StatusBadge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { terminalTaskStates } from "../components/taskStatus";
 import { cn, formatBeijingTime } from "../lib/utils";
-import { safeResultUrl, taskProgressLabel, taskStateDescription } from "./taskPresentation";
+import {
+  safeResultUrl,
+  taskDescription,
+  taskOutputLabel,
+  taskProgressLabel,
+  taskSource,
+  taskStateDescription,
+} from "./taskPresentation";
 
 export function TaskIdentifier({ id }: { id: string }) {
   const [manual, setManual] = useState<string | null>(null);
@@ -73,91 +82,136 @@ const reasonLabels = new Map([
   ["success_dependency_not_successful", "前置任务未成功完成"],
 ]);
 
+export function TaskContent({ task }: { task: Task }) {
+  const context = task.context;
+  const source = taskSource(task);
+  return (
+    <section
+      className="surface-panel @container flex min-w-0 flex-col overflow-hidden"
+      aria-label="任务内容"
+    >
+      <PanelTitle
+        icon={FileText}
+        title="任务内容"
+        summary={
+          context?.simulated === true ? (
+            <Badge className="border-warning/35 text-warning">模拟结果</Badge>
+          ) : undefined
+        }
+        link={
+          context?.live_session_id
+            ? { to: `/live/${context.live_session_id}`, label: "查看直播详情" }
+            : undefined
+        }
+      />
+      <div className="flex flex-1 flex-col gap-3 p-4">
+        <p className="text-sm leading-6 text-secondary">{taskDescription(task.kind)}</p>
+        <dl className="flex flex-1 flex-col divide-y divide-border rounded-lg border border-border text-sm">
+          <div className="grid grid-cols-[4rem_minmax(0,1fr)] flex-1 items-start content-center gap-3 px-3 py-3">
+            <dt className="pt-0.5 text-xs text-muted">处理对象</dt>
+            <dd className="min-w-0">
+              <span className="block break-words font-medium text-ink">
+                {context?.content_title || (task.content_id ? "关联内容名称未获取" : "未关联内容")}
+              </span>
+              {source && <span className="mt-1 block text-xs text-secondary">{source}</span>}
+            </dd>
+          </div>
+          <div className="grid grid-cols-[4rem_minmax(0,1fr)] flex-1 items-start content-center gap-3 px-3 py-2.5">
+            <dt className="pt-0.5 text-xs text-muted">处理范围</dt>
+            <dd className="break-words font-medium text-ink tabular-nums">
+              {context?.scope || "未登记具体处理范围"}
+            </dd>
+          </div>
+          <div className="grid grid-cols-[4rem_minmax(0,1fr)] flex-1 items-start content-center gap-3 px-3 py-2.5">
+            <dt className="pt-0.5 text-xs text-muted">预期产出</dt>
+            <dd className="break-words font-medium text-ink">{taskOutputLabel(task.kind)}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  );
+}
+
 export function TaskSummary({ task }: { task: Task }) {
   const percent = task.progress === null ? null : Math.round(task.progress * 100);
   const failed = task.state === "FAILED" || task.state === "PARTIAL_SUCCESS";
   return (
-    <section className="surface-panel min-w-0 overflow-hidden" aria-label="执行概况">
-      <div className="grid @3xl:grid-cols-[minmax(0,1.55fr)_minmax(20rem,1fr)]">
-        <div className="min-w-0 p-4 @lg:p-5">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold text-ink">执行概况</h2>
-              <p className="mt-1 max-w-2xl text-sm leading-6 text-secondary">
-                {taskStateDescription(task)}
-              </p>
-            </div>
-            <div className="shrink-0 text-right tabular-nums">
-              <div
-                className={cn(
-                  "font-semibold",
-                  percent === null ? "text-lg text-secondary" : "text-3xl leading-none text-ink",
-                )}
-              >
-                {taskProgressLabel(task)}
-              </div>
-              {percent !== null && <div className="mt-1 text-[11px] text-muted">完成度</div>}
-            </div>
-          </div>
-          {percent === null && task.state === "RUNNING" && (
-            <div role="progressbar" aria-label="执行进度" className="fi-track mt-4 h-1.5" />
-          )}
-          {percent !== null && (
-            <div
-              role="progressbar"
-              aria-label="执行进度"
-              aria-valuenow={percent}
-              className="mt-4 h-1.5 overflow-hidden rounded-full bg-surface-muted"
-            >
-              <div
-                className={cn(
-                  "h-full rounded-full transition-[width]",
-                  task.state === "SUCCESS" ? "bg-success" : failed ? "bg-danger" : "bg-accent",
-                )}
-                style={{ width: String(percent) + "%" }}
-              />
-            </div>
-          )}
-          {(task.reason || task.missing_inputs.length > 0) && (
+    <section
+      className="surface-panel @container flex min-w-0 flex-col overflow-hidden"
+      aria-label="执行概况"
+    >
+      <PanelTitle icon={Activity} title="执行概况" />
+      <div className="flex flex-1 flex-col justify-between p-4">
+        <div className="flex items-start justify-between gap-3">
+          <p className="min-w-0 text-sm leading-6 text-secondary">{taskStateDescription(task)}</p>
+          <div className="shrink-0 text-right tabular-nums">
             <div
               className={cn(
-                "mt-4 flex items-start gap-2 rounded-[6px] border px-3 py-2.5 text-sm",
-                failed || task.missing_inputs.length
-                  ? "border-warning/20 bg-warning/10 text-warning"
-                  : "border-border bg-surface-muted/60 text-secondary",
+                "font-semibold",
+                percent === null ? "text-base text-secondary" : "text-2xl leading-none text-ink",
               )}
             >
-              <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <div className="min-w-0 space-y-1 break-all">
-                {task.reason && <p>状态说明：{reasonLabels.get(task.reason) ?? task.reason}</p>}
-                {task.missing_inputs.length > 0 && (
-                  <p>缺失输入：{task.missing_inputs.join("、")}</p>
-                )}
-              </div>
+              {taskProgressLabel(task)}
             </div>
-          )}
+            {percent !== null && <div className="mt-1 text-[11px] text-muted">完成度</div>}
+          </div>
         </div>
-        <dl className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-x-4 gap-y-3 border-t border-border bg-surface-muted/45 p-4 text-sm @lg:p-5 @3xl:border-t-0 @3xl:border-l">
-          <div className="min-w-0">
-            <dt className="text-xs text-secondary">尝试次数</dt>
-            <dd className="mt-1 font-medium text-ink tabular-nums">
-              {task.attempt_no === 0 ? "尚未开始" : `${task.attempt_no} 次`}
-            </dd>
+        {percent === null && task.state === "RUNNING" && (
+          <div role="progressbar" aria-label="执行进度" className="fi-track mt-4 h-1.5" />
+        )}
+        {percent !== null && (
+          <div
+            role="progressbar"
+            aria-label="执行进度"
+            aria-valuenow={percent}
+            className="mt-4 h-1.5 overflow-hidden rounded-full bg-surface-muted"
+          >
+            <div
+              className={cn(
+                "h-full rounded-full transition-[width]",
+                task.state === "SUCCESS" ? "bg-success" : failed ? "bg-danger" : "bg-accent",
+              )}
+              style={{ width: String(percent) + "%" }}
+            />
           </div>
-          <div className="min-w-0">
-            <dt className="text-xs text-secondary">最近更新</dt>
-            <dd className="mt-1 font-medium text-ink tabular-nums">
-              <time dateTime={task.updated_at}>{formatBeijingTime(task.updated_at)}</time>
-            </dd>
+        )}
+        {(task.reason || task.missing_inputs.length > 0) && (
+          <div
+            className={cn(
+              "mt-4 flex items-start gap-2 rounded-[6px] border px-3 py-2.5 text-sm",
+              failed || task.missing_inputs.length
+                ? "border-warning/20 bg-warning/10 text-warning"
+                : "border-border bg-surface-muted/60 text-secondary",
+            )}
+          >
+            <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <div className="min-w-0 space-y-1 break-all">
+              {task.reason && <p>状态说明：{reasonLabels.get(task.reason) ?? task.reason}</p>}
+              {task.missing_inputs.length > 0 && <p>缺失输入：{task.missing_inputs.join("、")}</p>}
+            </div>
           </div>
-          <div className="min-w-0">
-            <dt className="text-xs text-secondary">可调度时间</dt>
-            <dd className="mt-1 font-medium text-ink tabular-nums">
-              <time dateTime={task.available_at}>{formatBeijingTime(task.available_at)}</time>
-            </dd>
-          </div>
-        </dl>
+        )}
       </div>
+      <dl className="grid grid-cols-[repeat(auto-fit,minmax(5rem,1fr))] gap-x-4 gap-y-3 border-t border-border bg-surface-muted/45 p-4 text-sm">
+        <div className="min-w-0">
+          <dt className="text-xs text-secondary">尝试次数</dt>
+          <dd className="mt-1 font-medium text-ink tabular-nums">
+            {task.attempt_no === 0 ? "尚未开始" : `${task.attempt_no} 次`}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-secondary">最近更新</dt>
+          <dd className="mt-1 font-medium text-ink tabular-nums">
+            <time dateTime={task.updated_at}>{formatBeijingTime(task.updated_at)}</time>
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-secondary">可调度时间</dt>
+          <dd className="mt-1 font-medium text-ink tabular-nums">
+            <time dateTime={task.available_at}>{formatBeijingTime(task.available_at)}</time>
+          </dd>
+        </div>
+      </dl>
     </section>
   );
 }
@@ -175,7 +229,7 @@ function AttemptRow({ attempt }: { attempt: Attempt }) {
   const failed = !!attempt.error_code || ["FAILED", "ABORTED", "LOST"].includes(attempt.state);
   return (
     <details className="group min-w-0">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-4 hover:bg-surface-muted/60 focus-visible:outline-offset-[-2px] @lg:px-5 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 transition-colors hover:bg-surface-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 flex-1 space-y-1.5">
           <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
             第 {attempt.attempt_no} 次尝试
@@ -249,20 +303,23 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
     ).values(),
   ];
   return (
-    <section className="surface-panel relative min-w-0 overflow-hidden">
+    <section
+      className="surface-panel relative flex min-w-0 flex-1 flex-col overflow-hidden"
+      aria-label="执行记录"
+    >
       <RefreshLine active={history.isRefetching} />
-      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-4 @lg:px-5">
-        <div className="flex items-center gap-2">
-          <History aria-hidden className="size-4 text-accent" />
-          <h2 className="font-semibold">执行记录</h2>
-          {history.data && (
+      <PanelTitle
+        icon={History}
+        title="执行记录"
+        summary={
+          history.data && (
             <Badge>
               {attempts.length}
               {history.hasNextPage ? "+" : ""}
             </Badge>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
       {history.isPending ? (
         <RowSkeletons label="正在读取执行记录" layout="history" />
       ) : (
@@ -281,7 +338,9 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
             </div>
           )}
           {!history.isError && attempts.length === 0 && (
-            <p className="px-4 py-10 text-center text-sm text-secondary">暂无执行记录</p>
+            <p className="grid flex-1 place-items-center px-4 py-10 text-center text-sm text-secondary">
+              暂无执行记录
+            </p>
           )}
           <div className="divide-y divide-border">
             {attempts.map((attempt) => (
@@ -290,7 +349,7 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
           </div>
           {history.hasNextPage && !history.isError && (
             <Button
-              className="w-full"
+              className="mt-auto w-full"
               variant="ghost"
               disabled={history.isFetching}
               loading={history.isFetchingNextPage}
@@ -309,85 +368,92 @@ export function ExecutionHistory({ taskId }: { taskId: string }) {
 export function TaskOutputs({ task }: { task: Task }) {
   const terminal = terminalTaskStates.includes(task.state);
   const resultUrl = safeResultUrl(task.result_resource_url);
+  const versions = task.result_version_ids;
   return (
-    <section className="surface-panel min-w-0 p-4 @lg:p-5" aria-label="产出与关联">
-      <h2 className="flex items-center gap-2 font-semibold">
-        <PackageCheck className="size-4 text-accent" aria-hidden />
-        产出与关联
-      </h2>
-      <dl className="mt-4 space-y-4 text-sm">
-        <div className="min-w-0">
-          <dt className="text-xs text-secondary">关联内容</dt>
-          <dd className="mt-1.5">
-            {task.content_id ? (
-              <CopyableReference label="关联内容 ID" value={task.content_id} />
-            ) : (
-              <span className="text-muted">未关联内容</span>
-            )}
-          </dd>
-        </div>
-        <div className="min-w-0">
-          <dt className="text-xs text-secondary">结果版本</dt>
-          <dd className="mt-1.5">
-            {task.result_version_ids.length > 0 ? (
-              <ul className="space-y-2">
-                {task.result_version_ids.map((id, index) => (
-                  <li key={id} className="min-w-0">
-                    <span className="mb-1 block text-[11px] text-muted">版本 {index + 1}</span>
-                    <CopyableReference label={`结果版本 ${index + 1} ID`} value={id} />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="rounded-[6px] border border-dashed border-border bg-surface-muted/35 px-3 py-3">
-                <p className="text-xs font-medium text-secondary">暂无结果版本</p>
-                <p className="mt-1 text-xs leading-5 text-muted">
-                  {terminal
-                    ? "该任务没有单独登记结果版本。"
-                    : "任务产出结果后，版本标识会显示在这里。"}
-                </p>
-              </div>
-            )}
-          </dd>
-        </div>
-        {resultUrl && (
-          <div className="min-w-0">
-            <dt className="text-xs text-secondary">结果入口</dt>
-            <dd className="mt-1.5">
-              <a
-                href={resultUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-accent hover:underline"
-              >
-                打开结果资源
-                <ExternalLink aria-hidden className="size-3.5" />
-              </a>
-            </dd>
+    <section
+      className="surface-panel flex min-w-0 flex-1 flex-col overflow-hidden"
+      aria-label="产出与关联"
+    >
+      <PanelTitle
+        icon={PackageCheck}
+        title="产出与关联"
+        summary={
+          resultUrl && (
+            <a
+              href={resultUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-xs text-accent hover:underline"
+            >
+              打开结果资源 <ExternalLink aria-hidden className="size-3.5" />
+            </a>
+          )
+        }
+      />
+      <div className="flex-1 space-y-3 p-4 text-sm">
+        {task.context?.result_summary && (
+          <div className="rounded-lg border border-border bg-surface-muted/45 px-3 py-3">
+            <p className="text-xs text-muted">实际产出</p>
+            <p className="mt-1 break-words font-semibold text-ink">{task.context.result_summary}</p>
           </div>
         )}
-      </dl>
+        {!versions.length && (
+          <div className="rounded-lg border border-dashed border-border px-3 py-3">
+            <p className="text-xs font-medium text-secondary">暂无结果版本</p>
+            <p className="mt-1 text-xs leading-5 text-muted">
+              {terminal ? "该任务没有单独登记结果版本。" : "任务产出结果后，版本标识会显示在这里。"}
+            </p>
+          </div>
+        )}
+        {(task.content_id || versions.length > 0) && (
+          <details className="group/versions overflow-hidden rounded-lg border border-border">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-sm font-medium transition-colors hover:bg-surface-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
+              <span>
+                {versions.length > 0 ? `结果版本（${versions.length} 个）` : "关联内容 ID"}
+              </span>
+              <ChevronDown
+                aria-hidden
+                className="size-4 shrink-0 text-muted transition-transform group-open/versions:rotate-180"
+              />
+            </summary>
+            <div className="space-y-3 border-t border-border bg-surface-muted/30 p-3">
+              {task.content_id && (
+                <div className="min-w-0">
+                  <p className="mb-1.5 text-xs text-secondary">关联内容 ID</p>
+                  <CopyableReference label="关联内容 ID" value={task.content_id} />
+                </div>
+              )}
+              {versions.length > 0 && (
+                <ul className="space-y-2">
+                  {versions.map((id, index) => (
+                    <li key={id} className="min-w-0">
+                      <p className="mb-1.5 text-xs text-secondary">版本 {index + 1}</p>
+                      <CopyableReference label={`结果版本 ${index + 1} ID`} value={id} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </details>
+        )}
+        {!task.content_id && <p className="text-xs text-muted">未关联内容</p>}
+      </div>
+      <TaskInfo task={task} />
     </section>
   );
 }
 
-export function TaskInfo({ task }: { task: Task }) {
+function TaskInfo({ task }: { task: Task }) {
   return (
-    <section className="surface-panel min-w-0 p-4 @lg:p-5" aria-label="任务信息">
-      <h2 className="flex items-center gap-2 font-semibold">
-        <SlidersHorizontal className="size-4 text-accent" aria-hidden />
-        任务信息
-      </h2>
-      <dl className="mt-4 space-y-2.5 text-sm">
+    <section className="border-t border-border bg-surface-muted/45 p-4" aria-label="任务信息">
+      <dl className="grid grid-cols-2 gap-3 text-sm">
         {[
           ["任务版本", `第 ${task.revision} 版`],
           ["允许取消", task.cancel_allowed ? "是" : "否"],
         ].map(([label, value]) => (
-          <div key={label} className="flex flex-wrap justify-between gap-x-2 gap-y-1">
-            <dt className="text-secondary">{label}</dt>
-            <dd className="min-w-0 break-all text-right font-medium text-ink tabular-nums">
-              {value}
-            </dd>
+          <div key={label} className="min-w-0">
+            <dt className="text-xs text-secondary">{label}</dt>
+            <dd className="mt-1 break-words font-medium text-ink tabular-nums">{value}</dd>
           </div>
         ))}
       </dl>

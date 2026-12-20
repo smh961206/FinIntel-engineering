@@ -9129,6 +9129,11 @@ components:
           - type: string
             format: uuid
           - type: 'null'
+        context:
+          description: 任务中心只读业务上下文。由关联内容、直播场次及允许展示的任务输入字段组成，历史或非查询响应可缺省。
+          anyOf:
+          - $ref: '#/components/schemas/TaskContext'
+          - type: 'null'
         state:
           type: string
           enum:
@@ -9203,6 +9208,29 @@ components:
       - result_resource_url
       - missing_inputs
       - cancel_allowed
+    TaskContext:
+      type: object
+      additionalProperties: false
+      properties:
+        content_title:
+          type: [string, 'null']
+        creator_name:
+          type: [string, 'null']
+        platform:
+          enum: [bilibili, douyin, null]
+        live_session_id:
+          type: [string, 'null']
+          format: uuid
+        scope:
+          type: [string, 'null']
+          description: 已知处理范围（如分片、时间段或逐字稿窗口），未知时为 null。
+        result_summary:
+          type: [string, 'null']
+          description: 基于已登记结果的实际产出摘要。
+        simulated:
+          type: [boolean, 'null']
+          description: 已登记的模拟结果标志，未知时为 null。
+      required: [content_title, creator_name, platform, live_session_id, scope, result_summary, simulated]
     Attempt:
       type: object
       additionalProperties: false

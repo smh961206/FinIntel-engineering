@@ -345,3 +345,77 @@ it.each(["取消", "重跑"])("%s 需确认，关闭确认框不会提交", asyn
   await user.click(screen.getByRole("button", { name: "确认" + label }));
   await waitFor(() => expect(writes).toBe(1));
 });
+
+it("展示真实任务的处理对象、范围、产出并可按博主和任务名称搜索", async () => {
+  const user = userEvent.setup();
+  const versionId = "00000000-0000-4000-8000-000000000444";
+  const task = {
+    ...taskFixture,
+    kind: "live_segment.correct",
+    content_id: "00000000-0000-4000-8000-000000000333",
+    state: "SUCCESS",
+    progress: 1,
+    result_version_ids: [versionId],
+    context: {
+      content_title: "年度策略复盘",
+      creator_name: "海风财经",
+      platform: "bilibili",
+      live_session_id: "00000000-0000-4000-8000-000000000222",
+      scope: "第 1 段 · 分片 #12 · 00:24:00–00:26:00",
+      result_summary: "采纳 3 处校对修改",
+      simulated: false,
+    },
+  };
+  server.use(
+    http.get("*/api/v1/tasks", () => HttpResponse.json({ items: [task], next_cursor: null })),
+    http.get(endpoint, () => HttpResponse.json(task)),
+    http.get(endpoint + "/attempts", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  window.history.replaceState({}, "", "/tasks");
+  render(<App />);
+  const list = within(await screen.findByTestId("tasks-page"));
+  const row = await list.findByRole("link", { name: /直播逐字稿校对/ });
+  const rowFields = within(row);
+  expect(rowFields.getByText("年度策略复盘", { exact: true })).toHaveAttribute(
+    "title",
+    "年度策略复盘",
+  );
+  expect(rowFields.getByText("B站 · 海风财经", { exact: true })).toHaveAttribute(
+    "title",
+    "B站 · 海风财经",
+  );
+  expect(rowFields.getByText("年度策略复盘", { exact: true }).parentElement).toBe(
+    rowFields.getByText("B站 · 海风财经", { exact: true }).parentElement,
+  );
+  expect(rowFields.getByText("第 1 段 · 分片 #12", { exact: true }).parentElement).toHaveAttribute(
+    "title",
+    task.context.scope,
+  );
+  expect(rowFields.getByText("00:24:00–00:26:00", { exact: true })).toBeVisible();
+  expect(row).toHaveTextContent("采纳 3 处校对修改");
+  await user.type(list.getByLabelText("搜索任务"), "海风财经 校对");
+  expect(row).toBeVisible();
+  await user.click(row);
+  const content = within(await screen.findByRole("region", { name: "任务内容" }));
+  expect(content.getByText("校对后逐字稿")).toBeVisible();
+  expect(content.getByText("年度策略复盘")).toBeVisible();
+  expect(content.getByText(task.context.scope)).toBeVisible();
+  expect(content.getByRole("link", { name: "查看直播详情" })).toHaveAttribute(
+    "href",
+    `/live/${task.context.live_session_id}`,
+  );
+  const outputs = within(screen.getByRole("region", { name: "产出与关联" }));
+  expect(outputs.getByText("采纳 3 处校对修改")).toBeVisible();
+  expect(
+    within(outputs.getByRole("region", { name: "任务信息" })).getByText("任务版本"),
+  ).toBeVisible();
+  const resultVersions = outputs.getByText("结果版本（1 个）");
+  expect(resultVersions).toBeVisible();
+  expect(outputs.getByText(versionId)).not.toBeVisible();
+  await user.click(resultVersions);
+  expect(outputs.getByText(versionId)).toBeVisible();
+  await user.click(outputs.getByRole("button", { name: "复制结果版本 1 ID" }));
+  expect(await navigator.clipboard.readText()).toBe(versionId);
+  await user.click(resultVersions);
+  expect(outputs.getByText(versionId)).not.toBeVisible();
+});

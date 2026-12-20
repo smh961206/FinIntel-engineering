@@ -191,12 +191,25 @@ class StreamResetPayload(BaseModel):
     snapshot_url: Literal["/api/v1/snapshot"] = "/api/v1/snapshot"
 
 
+class TaskContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content_title: str | None = None
+    creator_name: str | None = None
+    platform: Literal["bilibili", "douyin"] | None = None
+    live_session_id: uuid.UUID | None = None
+    scope: str | None = None
+    result_summary: str | None = None
+    simulated: bool | None = None
+
+
 class TaskDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: uuid.UUID
     kind: str
     content_id: uuid.UUID | None
+    context: TaskContext | None = None
     state: TaskState
     control: TaskControl
     reason: str | None

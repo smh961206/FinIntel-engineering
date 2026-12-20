@@ -3057,6 +3057,8 @@ export interface components {
             id: string;
             kind: string;
             content_id: string | null;
+            /** @description 任务中心只读业务上下文。由关联内容、直播场次及允许展示的任务输入字段组成，历史或非查询响应可缺省。 */
+            context?: components["schemas"]["TaskContext"] | null;
             /** @enum {string} */
             state: "PENDING" | "QUEUED" | "RUNNING" | "WAITING_DEPENDENCY" | "WAITING_BUDGET" | "WAITING_AUTH" | "RETRY_WAITING" | "PARTIAL_SUCCESS" | "FAILED" | "CANCELLED" | "SUCCESS";
             /** @enum {string} */
@@ -3073,6 +3075,20 @@ export interface components {
             result_resource_url: string | null;
             missing_inputs: string[];
             cancel_allowed: boolean;
+        };
+        TaskContext: {
+            content_title: string | null;
+            creator_name: string | null;
+            /** @enum {unknown} */
+            platform: "bilibili" | "douyin" | null;
+            /** Format: uuid */
+            live_session_id: string | null;
+            /** @description 已知处理范围（如分片、时间段或逐字稿窗口），未知时为 null。 */
+            scope: string | null;
+            /** @description 基于已登记结果的实际产出摘要。 */
+            result_summary: string | null;
+            /** @description 已登记的模拟结果标志，未知时为 null。 */
+            simulated: boolean | null;
         };
         Attempt: {
             /** Format: uuid */

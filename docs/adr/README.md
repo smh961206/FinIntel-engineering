@@ -193,6 +193,7 @@ ID 之间只建立同一博主、有原文证据、由用户确认的语义系�
 | [ADR-153](ADR-153.md) | 实时 ASR 音量对照及财经术语候选校对 | accepted |
 | [ADR-154](ADR-154.md) | 财经词库管理与版本发布 | accepted |
 | [ADR-155](ADR-155.md) | 逐字稿语义段落、完整句子与分片级回放定位 | accepted |
+| [ADR-156](ADR-156.md) | 下播覆盖率与整场标准总结的前端展示 | accepted |
 | [ADR-157](ADR-157.md) | 外部服务管理中心与调用准入策略 | accepted |
 | [ADR-158](ADR-158.md) | 已接入 AI 场景的提示词集中管理 | accepted |
 | [ADR-159](ADR-159.md) | 外部服务正式目录及设置页导航 | accepted |

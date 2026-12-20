@@ -62,3 +62,14 @@ def test_creator_search_keeps_account_exists_correlated_to_creator() -> None:
     assert "finintel.platform_accounts.platform = 'bilibili'" in query
     assert "LIKE '%%财经%%'" in query
     assert creator_search_filter("") is None
+
+
+def test_task_search_correlates_content_creator_and_live_platform() -> None:
+    clause = task_search_filter("海风 校对 B站")
+    assert clause is not None
+    query = postgres(select(Task).where(clause))
+    assert "finintel.contents.id = finintel.tasks.content_id" in query
+    assert "finintel.creators.name" in query
+    assert "finintel.live_sessions.platform_title" in query
+    assert "finintel.tasks.kind = 'live_segment.correct'" in query
+    assert "finintel.platform_accounts.platform = 'bilibili'" in query

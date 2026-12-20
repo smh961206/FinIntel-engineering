@@ -30,9 +30,9 @@ import { useSession } from "../session/SessionProvider";
 import { TaskColumns, TaskIcon, TaskRow } from "./TaskRow";
 import {
   TaskSummary,
+  TaskContent,
   ExecutionHistory,
   TaskIdentifier,
-  TaskInfo,
   TaskOutputs,
 } from "./TaskDetails";
 import {
@@ -43,7 +43,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../components/ui/dialog";
-import { controlLabels, taskPlatform, taskStateGroups, taskTitle } from "./taskPresentation";
+import {
+  controlLabels,
+  taskPlatform,
+  taskSource,
+  taskStateGroups,
+  taskTitle,
+} from "./taskPresentation";
 import { Input } from "../components/ui/input";
 import { useLayoutStore } from "../stores/layoutStore";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
@@ -114,8 +120,8 @@ function TaskListPage() {
   const uniqueItems = [...new Map(items.map((task) => [task.id, task])).values()];
 
   const matches = uniqueItems.filter((task) => {
-    const platform = taskPlatform(task.kind);
-    return [
+    const platform = task.context?.platform ?? taskPlatform(task.kind);
+    const fields = [
       `#${task.id}`,
       task.kind,
       taskTitle(task.kind),
@@ -123,13 +129,19 @@ function TaskListPage() {
       taskStateLabels[task.state],
       controlLabels[task.control],
       task.content_id ?? "",
+      task.context?.content_title ?? "",
+      task.context?.creator_name ?? "",
+      taskSource(task),
       task.reason ?? "",
       task.available_at,
       formatBeijingTime(task.available_at),
       task.updated_at,
       formatBeijingTime(task.updated_at),
       platform === "bilibili" ? "B站" : platform === "douyin" ? "抖音" : "",
-    ].some((value) => value.toLowerCase().includes(query));
+    ];
+    return query
+      .split(/\s+/)
+      .every((term) => fields.some((value) => value.toLowerCase().includes(term)));
   });
   const reset = () => {
     setSearch("");
@@ -173,17 +185,17 @@ function TaskListPage() {
             {matches.length}
             {tasksQuery.hasNextPage && !query ? "+" : ""}项
           </span>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative min-w-0 flex-1">
-              <Search aria-hidden className="absolute top-3 left-3 size-4 text-muted" />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative order-2 w-full @[700px]:w-72">
+              <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted" />
               <Input
                 aria-label="搜索任务"
-                placeholder="搜索任务名称、类型、状态或编号"
-                className="h-10 pr-10 pl-10"
+                placeholder="搜索任务、博主、直播标题或编号"
+                className="px-9"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Escape") setSearch("");
+                  if (event.key === "Escape" && !event.nativeEvent.isComposing) setSearch("");
                 }}
               />
               {search && (
@@ -191,18 +203,18 @@ function TaskListPage() {
                   variant="ghost"
                   size="iconCompact"
                   aria-label="清空搜索"
-                  className="absolute top-1 right-1"
+                  className="absolute top-0.5 right-1"
                   onClick={() => setSearch("")}
                 >
                   <X aria-hidden />
                 </Button>
               )}
             </div>
-            <div className="w-full [&>span]:w-full sm:w-auto sm:[&>span]:w-auto">
+            <div className="w-full [&>span]:w-full @[700px]:w-auto @[700px]:[&>span]:w-auto">
               <Select
                 id="task-state-filter"
                 aria-label="状态筛选"
-                className="h-10 w-full min-w-0 sm:w-auto sm:min-w-44"
+                className="w-full min-w-0 @[700px]:w-auto @[700px]:min-w-44"
                 value={state}
                 onChange={(event) => setStateFilter(event.target.value as Task["state"] | "")}
               >
@@ -375,7 +387,7 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
     <div className="@container relative space-y-5" data-testid="task-detail-page">
       <DetailPageHeader
         title={taskTitle(task.kind)}
-        avatar={<TaskIcon kind={task.kind} large />}
+        avatar={<TaskIcon kind={task.kind} platform={task.context?.platform} large />}
         showAvatarOnMobile
         status={<TaskStatusBadge state={task.state} control={terminal ? "none" : task.control} />}
         actions={
@@ -475,15 +487,17 @@ function TaskDetailPage({ taskId }: { taskId: string }) {
           操作失败：{problemText(action.error)}
         </p>
       )}
-      <div className="relative">
+      <div className="relative grid items-stretch gap-4 @4xl:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)]">
         <RefreshLine active={action.isPending || taskQuery.isRefetching} />
+        <TaskContent task={task} />
         <TaskSummary task={task} />
       </div>
-      <div className="grid items-start gap-4 @4xl:grid-cols-[minmax(0,1.65fr)_minmax(18rem,1fr)]">
-        <ExecutionHistory taskId={task.id} />
-        <aside className="grid min-w-0 gap-4" aria-label="任务产出与信息">
+      <div className="grid items-stretch gap-4 @4xl:grid-cols-[minmax(0,1.45fr)_minmax(20rem,1fr)]">
+        <div className="order-2 flex min-w-0 @4xl:order-1">
+          <ExecutionHistory taskId={task.id} />
+        </div>
+        <aside className="order-1 flex min-w-0 @4xl:order-2" aria-label="任务产出与信息">
           <TaskOutputs task={task} />
-          <TaskInfo task={task} />
         </aside>
       </div>
     </div>

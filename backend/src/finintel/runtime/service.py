@@ -59,7 +59,7 @@ from finintel.runtime.errors import (
     TaskNotFound,
 )
 from finintel.runtime.events import DomainEventWriter
-from finintel.runtime.models import EventTopic, TaskDTO, TaskPayload
+from finintel.runtime.models import EventTopic, TaskContext, TaskDTO, TaskPayload
 from finintel.runtime.states import (
     TASK_TERMINAL_STATES,
     AttemptState,
@@ -70,6 +70,7 @@ from finintel.runtime.states import (
     ensure_task_transition,
     is_terminal_task_state,
 )
+from finintel.runtime.task_context import context_search, read_task_contexts
 from finintel.search import contains, label_selected, search_terms
 from finintel.transcription.capacity import asr_capacity
 
@@ -82,6 +83,13 @@ UNKNOWN_SIDE_EFFECT_REASON = "unknown_external_side_effect"
 TASK_KIND_LABELS = {
     "runtime.fake": "运行时模拟任务",
     "ai.fake": "AI 模拟任务",
+    "live_segment.asr": "直播音频转写",
+    "live_segment.correct": "直播逐字稿校对",
+    "live_segment.classify_entities": "财经实体识别",
+    "transcript.reading_layout": "逐字稿语义分段",
+    "timeline.delta": "直播主题时间轴更新",
+    "live.partial_report": "直播阶段报告生成",
+    "live.partial_report.index": "直播报告索引",
 }
 
 TASK_STATE_LABELS = {
@@ -119,6 +127,7 @@ def task_search_filter(query: str | None) -> ColumnElement[bool] | None:
             contains(Task.control, term),
             contains(Task.control_reason, term),
             contains(Task.content_id, term),
+            context_search(term),
             contains(Task.updated_at, term),
             contains(Task.available_at, term),
             contains(
@@ -244,6 +253,7 @@ class TaskView:
     task: Task
     attempt_no: int
     delete_blocker: str | None = None
+    context: TaskContext | None = None
 
     def dto(self) -> TaskDTO:
         manifest = dict(self.task.result_manifest)
@@ -265,6 +275,7 @@ class TaskView:
             id=self.task.id,
             kind=self.task.kind,
             content_id=self.task.content_id,
+            context=self.context,
             state=TaskState(self.task.state),
             control=TaskControl(self.task.control),
             reason=self.task.control_reason,
@@ -471,8 +482,14 @@ class TaskRuntime:
                 raise TaskNotFound(f"task does not exist: {task_id}")
             attempt_no = await self._latest_attempt_no(uow.session, task_id)
             blocker = await task_delete_blocker(uow.session, task) if visible_only else None
+            contexts = await read_task_contexts(uow.session, [task]) if visible_only else {}
             await uow.commit()
-            return TaskView(task=task, attempt_no=attempt_no, delete_blocker=blocker)
+            return TaskView(
+                task=task,
+                attempt_no=attempt_no,
+                delete_blocker=blocker,
+                context=contexts.get(task.id),
+            )
 
     async def list_tasks(
         self,
@@ -513,9 +530,15 @@ class TaskRuntime:
                 last = rows[-1]
                 next_cursor = _encode_cursor(last.created_at, last.id)
             attempts = await self._attempt_numbers(uow.session, [row.id for row in rows])
+            contexts = await read_task_contexts(uow.session, rows)
             await uow.commit()
             return (
-                [TaskView(task=row, attempt_no=attempts.get(row.id, 0)) for row in rows],
+                [
+                    TaskView(
+                        task=row, attempt_no=attempts.get(row.id, 0), context=contexts.get(row.id)
+                    )
+                    for row in rows
+                ],
                 next_cursor,
             )
 

@@ -7,10 +7,74 @@ export const controlLabels = {
   cancel_requested: "取消中",
 } satisfies Record<Task["control"], string>;
 
+const taskKinds: Record<string, { title: string; description: string; output: string }> = {
+  "runtime.fake": {
+    title: "运行时模拟任务",
+    description: "验证后台队列、进度更新及失败重试。",
+    output: "模拟执行记录",
+  },
+  "ai.fake": {
+    title: "AI 模拟任务",
+    description: "验证模拟 AI 请求、结果生成和费用结算。",
+    output: "模拟 AI 回答",
+  },
+  "live_segment.asr": {
+    title: "直播音频转写",
+    description: "将录制音频转换为带时间定位的原始逐字稿。",
+    output: "原始逐字稿",
+  },
+  "live_segment.correct": {
+    title: "直播逐字稿校对",
+    description: "根据原始转写和上下文校对财经术语与识别错误。",
+    output: "校对后逐字稿",
+  },
+  "live_segment.classify_entities": {
+    title: "财经实体识别",
+    description: "检查校对后的逐字稿并识别相关财经实体。",
+    output: "实体关联记录",
+  },
+  "transcript.reading_layout": {
+    title: "逐字稿语义分段",
+    description: "根据逐字稿上下文整理完整句子和阅读段落。",
+    output: "逐字稿阅读分段",
+  },
+  "timeline.delta": {
+    title: "直播主题时间轴更新",
+    description: "根据逐字稿更新直播主题及对应的证据区间。",
+    output: "主题时间轴版本",
+  },
+  "live.partial_report": {
+    title: "直播阶段报告生成",
+    description: "基于已有覆盖范围与逐字稿生成可引用的阶段报告。",
+    output: "直播阶段报告",
+  },
+  "live.partial_report.index": {
+    title: "直播报告索引",
+    description: "为已生成的直播报告登记可检索的索引。",
+    output: "报告索引",
+  },
+};
+
 export function taskTitle(kind: string) {
-  if (kind === "runtime.fake") return "运行时模拟任务";
-  if (kind === "ai.fake") return "AI 模拟任务";
-  return kind;
+  return taskKinds[kind]?.title ?? kind;
+}
+
+export function taskDescription(kind: string) {
+  return taskKinds[kind]?.description ?? "该任务尚无业务说明，可通过类型、关联内容和执行记录识别。";
+}
+
+export function taskOutputLabel(kind: string) {
+  return taskKinds[kind]?.output ?? "任务结果";
+}
+
+export function taskSource(task: Task) {
+  const platform = task.context?.platform ?? taskPlatform(task.kind);
+  return [
+    platform === "bilibili" ? "B站" : platform === "douyin" ? "抖音" : null,
+    task.context?.creator_name,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function taskPlatform(kind: string) {
