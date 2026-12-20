@@ -5558,7 +5558,9 @@ tasks:
       evidence: [docs/adr/ADR-153.md, docs/development/M1-03/quality-correction-20261221.md, backend/src/finintel/transcription/quality.py, backend/src/finintel/transcription/real_correction.py, backend/tests/test_real_correction.py, backend/tests/integration/test_real_correction_pipeline.py]
       checks: 67 项定向单测通过，Ruff、mypy 与 AI 契约校验通过；前六段真实封存 WAV 增益预检保持长度、样本、时间，尚无真实识别对照。提交 a4b8c72 精确快照离线静态检查及候选镜像 finintel-asr-worker:a4b8c72 构建通过；正式新抖音房间在录保护门禁阻止共享 Docker 联调和部署，未使用豁免，七个服务仍健康且实例未变。
       integration: 用户已批准 20 次 ASR/Flash 合计、2 元累计及保守自动采纳；明确不采用 Whisper。原场次已停止封存、解绑后 INTERRUPTED，保护门禁为空。临时 PG17 首次 3 通过、1 失败，修正测试价格快照格式后定向复测 4 项通过、185 未选择，含已解绑历史场次只读原稿校对隔离。
-      remaining: 当前场次原始音视频已删除，100 个 ASR 原稿中 51 非空；本场无法重新 ASR 对照，替换样本范围待用户确认。正在准备独立 Worker 历史场次受控校对发布；保留 ADR-048 独立质量门槛。
+      real_asr_comparison: 用户另行批准先前 B 站封存副本，五段原始/增强配对 10 次均成功、费用计算 0.06673334 元；原始组与先前结果逐字一致，增强组两段相同、三段变化，两组均非空，无独立真值证明增强效果。部署保持原始 PCM，未使用 Whisper。
+      real_correction_deployment: 00:37 仅部署 e3a8af6 Worker，八次真实 Flash 2 SUCCESS、6 FAILED，费用已结算；修正 PT-025 v1.0.1、单片稳定短引用及裸候选 JSON 无损封装，45 项单测、临时 PG17 两项复测通过。00:42 仅部署 c35ae9b Worker，提示词 revision 2，剩余两次真实 Flash 均成功。总 Flash 十次（4 SUCCESS、6 FAILED）、费用计算 0.029982 元，四个原稿对应校对版本和发布事件，零自动采纳；真实 API DTO 返回100段/51非空/4校对版本。浏览器认证未续期，未声称页面端实际校对渲染通过。两次部署门禁为空、无豁免，其他六服务实例与启动时间未变化，七服务健康。
+      remaining: 本轮真实 ASR/Flash 合计20次、刊例价计算0.09671534元，保守预留0.31214134元，授权次数耗尽，其他场次新增付费为零。实际语音质量独立真值、财经词对实际自动采纳、真实在播自动校对及全量上线仍待验收。不得以最后两次成功覆盖先前六次失败，保留 ADR-048 质量门槛。
     next_live_asr_152:
       status: in_progress
       scope: 用户批准申明辉抖音下一场实时 ASR 端到端验收，累计 2 元上限，独立 Worker 发布，保留其他在录保护。
