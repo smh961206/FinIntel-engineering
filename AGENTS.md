@@ -26,6 +26,7 @@
 - 小步提交。先检查已有文件和测试，提供计划、实现、测试、更新文档；不批量生成空壳或伪实现。不存在的 endpoint/数据不可用应明确报错，不用虚假成功掩盖。
 - Python: uv锁定、Ruff、mypy、pytest；TypeScript strict、pnpm锁定、ESLint/Prettier、Vitest、Playwright。边界强类型，async I/O，CPU/FFmpeg隔离，不在事务内等待外部调用。所有时间 aware UTC，业务 Asia/Shanghai，金额 Decimal。
 - 新 API 先修改/评审 OpenAPI、DTO和契约样本；生成 TS 类型，禁止手写重复类型；数据库只用 Alembic 增量，原始参考 DDL 不直接用于正式库。改 Prompt/Schema 必须同步版本、manifest、评测。旧版本兼容或显式迁移。
+- 提示词工程接入（ADR-158）：后续每个使用 AI 提示词的业务模块在本模块任务中同步接入，不延后集中补做。优先复用已登记的 PT 模板，新增场景同步登记 manifest、任务模板、输入变量、模型角色、输出 Schema、接入状态及评测；实际调用经统一 Prompt Compiler 加载并冻结发布版本，在提示词工程菜单能查询对应模板及版本，验收记录目录可见、版本冻结及输出校验的实际证据。尚未接入的能力保持规划状态，完整发布评测与真实供应商授权沿用原门槛。
 - 测试默认 Fake、fixture、临时 DB，禁止真实账号/付费/平台网络，除非用户显式授权具体 POC、预算和范围。不得把 mock、静态 lint、跳过测试当通过；记录命令、退出码、证据及未测事项。
 - 不读取/输出真实密钥到模型、日志、Git 或测试快照。用 `.env.example` 和 secret file 引用；不运行 destructive restore、清理、生产迁移、`docker compose down -v`，不自动开放公网。不得禁用浏览器沙箱以掩盖 POC 失败。
 - 修改安全、供应商、数据库、工作流语义或已确认产品范围须 ADR + 测试 + 用户审核。开源复用记录 commit、文件、许可、NOTICE、SBOM；不直接复制三个参考项目的数据库/前端。
