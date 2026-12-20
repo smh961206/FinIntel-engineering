@@ -4556,19 +4556,19 @@ tasks:
       deployed: 4608c51 的 Collector 和 API 分别更新，部署前门禁均为空，未使用豁免。保留含本次修复的 Web 24c432e。七服务健康，正式监控、搜索和详情只读复核通过。
       remaining: 新版双平台真实长稳、自然断流恢复、开播和末帧证据、各种关场时序仍待复测。
     collector_startup_monitor_149:
-      status: mock_only
+      status: in_progress
       evidence: [docs/adr/ADR-149.md, backend/src/finintel/auth/channel.py, backend/src/finintel/auth/platform_sessions.py, backend/src/finintel/entrypoints/auth_collector.py, backend/src/finintel/collection/live_poll.py, backend/src/finintel/live_read.py, backend/tests/test_identity_recovery.py, backend/tests/test_recording_read.py, backend/tests/test_auto_capture.py, backend/tests/integration/test_collector_credentials.py]
       scope: 用户进一步要求双平台统一；启动身份复核不阻塞直播传输租约签发，两平台共用后台复核周期、新鲜监控状态投影、明确授权限制和同场直播续租规则。普通身份授权流程仍独立。
       checks: 四组定向 pytest 261 通过，退出 0。独立 CPU 限额 1 的临时 PG17 17.12 迁移、队列及角色检查通过，两平台 LIVE/OFFLINE 与凭证复核变化定向 2 通过、14 未选择，退出 0。Ruff、格式与源代码及三组类型严谨测试文件 mypy 通过。扩展检查 test_auto_capture.py 存在已有方法赋值、无类型注解等存量 mypy 报错，未修改无关测试。
-      deployment: 未发布。临时 PG 回归前曾遇到李大霄抖音 UNKNOWN 保护游标，等待自然恢复后重新检查，仅申明辉 B 站 SUSPECT_END 豁免场次。未停止或重启任何正式服务。
-      remaining: 用户已批准提交部署，正式安全窗口分服务发布后观察双平台首次成功监听和自然开播录制。平台临时网络错误及真实限频仍可能延长检测恢复时间；无需数据库迁移。
+      deployment: 35a6c59 已发布。奇点财情 B 站 UNKNOWN 初次阻止 Collector 更新，等待自然恢复后两服务更新门禁仅有申明辉抖音指定房间豁免对象。Collector 21:22:33、API 21:23:37 启动，七服务健康，源码与提交一致；见 docs/development/M1-02/monitor-recovery-149-150.md。
+      remaining: 正式 API 与数据库已复核三个监控账号正常，两平台凭据 VALID、真实观测与当前凭证一致；首次请求准确恢复耗时、临时 UNKNOWN 下的自然投影和双平台长稳自然直播待验。无需数据库迁移。
     monitor_temporary_recovery_150:
-      status: mock_only
+      status: in_progress
       evidence: [docs/adr/ADR-150.md, backend/src/finintel/collection/live_poll.py, backend/tests/test_auto_capture.py, backend/tests/test_douyin_discovery_retries.py, backend/tests/test_douyin_offline.py, backend/tests/integration/test_collector_credentials.py]
       scope: 双平台固定临时故障前两次按 5 秒重试，第 3～4 次 10 秒，持续临时故障空闲 15 秒/同场最多 10 秒；保留原导航超时/离线不确定的 5 秒复核及正常平台限频。B 站慢主入口或临时错误有界官方房间补查；抖音已跟踪场次的两条慢探测提前并行复核，明确异常不被其他结果覆盖。
       checks: 四组监控定向 pytest 首轮 195 通过，补充冲突和超时回归后最终 197 通过。ADR-149 和 ADR-150 联合六组回归首次 290 通过、1 失败，失败为并行录制质量字段改动增加 last_candidate_failure/stop_error 后的既有详情断言，未修改该在途质量任务。仅排除该断言用例后复跑 290 通过、1 未选择，退出 0。 用户批准发布后，隔离其他并行修改的精确提交候选六组联合回归 292 通过、无排除，退出 0；21 个文件候选范围的源程序与类型测试通过。隔离临时 PG17 迁移、队列及角色检查通过，双平台直连和重试游标、Retry-After 定向 4 通过、14 未选择，退出 0。Ruff、格式和源代码及类型严谨测试文件 mypy 通过。
-      deployment: 未发布。临时 PG 回归前只读门禁仅发现申明辉抖音指定房间 ACTIVE、LIVE、未结束录制和有效租约豁免对象，未停止或重启正式服务。
-      remaining: 用户已批准提交部署，真实平台恢复验收待完成。保留临时网络错误和限频不可保证固定恢复时间的边界。无数据库迁移。
+      deployment: 与 ADR-149 同一提交 35a6c59 分服务部署，实际使用申明辉抖音指定房间豁免，未操作其他受保护对象，七服务健康；见 docs/development/M1-02/monitor-recovery-149-150.md。
+      remaining: 真实李大霄抖音 21:24:02.269 OFFLINE_UNCONFIRMED 后 21:24:08.043 成功离线，约 5.77 秒；三个监控均正常 5 秒周期。B 站备用复核自然触发、长稳与实际开播/录制验收仍待完成。无数据库迁移。
     continuity_147:
       status: in_progress
       evidence: [docs/adr/ADR-147.md, docs/development/M1-02/continuity-147.md]
