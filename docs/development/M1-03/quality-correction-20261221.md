@@ -28,7 +28,8 @@
 
 - 在 backend 目录执行 `.venv/bin/pytest -q tests/test_real_correction.py tests/test_deepseek_asr.py tests/test_config.py tests/test_correction_inputs.py tests/test_transcription.py tests/test_ai_prompts.py tests/test_ai_strict_validation.py tests/test_live_maintenance.py --tb=short`，67 项通过，退出 0。验证增强 WAV 的原件保护、实际候选 prompt 编译、候选保护、HTTP Mock、费用、配置和已有 ASR 回归。
 - `backend/.venv/bin/python scripts/validate_ai_contracts.py` 通过，33 个 Schema、25 个模板、14 个工具；Ruff、mypy 对变更范围通过。契约静态检查不等于真实模型质量验证。
-- 已增加 `tests/integration/test_real_correction_pipeline.py`，覆盖同场真实路由 HTTP Mock、临时 PG17 原稿自动补投、并发去重、费用拒绝及实际原稿/校对稿读取。两次正式录制门禁均发现申明辉当前新抖音房间 ACTIVE、LIVE 游标、在录 run、有效 lease，均不满足唯一豁免；本轮没有启动共享 Docker 临时 PG17 联调，也没有部署 Worker。未使用豁免，未停止录制或重启现有服务。
+- 提交 `a4b8c72` 的精确 Git archive 运行 `validate_final_design.py` 和 `validate_ai_contracts.py` 均通过。锁定 HTTPX wheel 摘要核验通过，以 `docker build --network=none --pull=false -t finintel-asr-worker:a4b8c72 data/releases/m103-quality-20261221/context` 构建成功，镜像摘要 `sha256:775107122b66570a7fd6eb704dec583ce2b1eaf962475fe58074b7b1db8a16e0`，构建内 Worker 导入及 FFmpeg/FFprobe 检查通过。构建后只读核对在运七个服务均健康，容器 ID 及启动时间与上一轮部署记录一致，门禁依旧阻止发布。
+- 已增加 `tests/integration/test_real_correction_pipeline.py`，覆盖同场真实路由 HTTP Mock、临时 PG17 原稿自动补投、并发去重、费用拒绝及实际原稿/校对稿读取。本轮多次正式录制门禁均发现申明辉当前新抖音房间 ACTIVE、LIVE 游标、在录 run、有效 lease，均不满足唯一豁免；本轮没有启动共享 Docker 临时 PG17 联调，也没有部署 Worker。未使用豁免，未停止录制或重启现有服务。
 - 新的真实付费验收预算与自动采纳策略已向用户询问，尚待明确批准，故本轮新增真实 API 请求为零。保留原有一次性 ASR Worker 和既有费用授权。
 
 当前代码离线通过；真实 Flash、原始/增强音频同样本识别效果、正式在播校对发布与质量门槛为待验收。无数据库迁移或公开 API 变更。下一步在录制门禁自然通过后完成临时 PG17 联调，并在新付费授权范围内运行 A/B 验收，质量通过后仅独立发布 Worker。
