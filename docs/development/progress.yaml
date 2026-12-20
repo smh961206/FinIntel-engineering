@@ -1776,7 +1776,10 @@ tasks:
         - {command: 定向 ESLint、Prettier、Ruff 检查, exit_code: 0}
         - {command: cd backend && .venv/bin/python /tmp/finintel-task-center-check.py, exit_code: 0, scope: 沙箱 Chrome 以 fixture 拦截全部 API，390/768/1440 像素明暗主题六组合验证中文搜索、详情入口、产出摘要及无横向溢出}
       acceptance: UI-001/UI-002/UI-031 相关界面回归通过；FLOW-09 契约离线检查通过。
-      remaining: 未连接真实 PostgreSQL 验证新增读取查询，未部署、未执行真实平台或付费模型调用。
+      deployment: >-
+        2026-12-21 北京时间 02:37 按用户授权部署工作区源码提交 e0173d3，另提交 bbc2c0b 与 96ffe8f 两个仅测试修订。独立提交快照 TypeScript/Vite 构建、全量 Web 26 文件 368 项、后端任务上下文/搜索/OpenAPI 定向 13 项、AI/运行时/设计静态契约、生成 API、变更源 Ruff/mypy/ESLint 均通过。Chrome 沙箱整套体验回归通过，4000 句搜索保留全文并仅命中 1 处。
+        finintel-demo 仅独立更新 API、Web，四类录制保护对象部署前后均为空，未使用本人豁免；Collector、Worker、Scheduler、DB、auth-egress 容器与启动时间保持一致。正式 HTTP 健康 200、25 项首页和 JS/CSS 摘要一致，七个服务健康。实际 API 容器使用 PostgreSQL 只读事务查询 20 项任务，20 项业务上下文及关联内容；抖音搜索匹配 120 项。发布目录 data/releases/workspace-e0173d3 保留基线、挂载及发布后状态。
+      remaining: 正式数据读取及发布已验证；实际登录页面交互复验待执行，未执行真实平台或付费模型调用。
       rollback: 仅向后兼容的读取契约和展示调整，无数据库迁移或任务执行规则变化；可回退对应前后端版本。
     task_compact_layout:
       status: mock_only
@@ -1798,7 +1801,7 @@ tasks:
         - {command: cd apps/web && pnpm exec vite build --outDir /tmp/finintel-task-center-dist, exit_code: 0}
         - {command: cd backend && .venv/bin/python /tmp/finintel-task-center-check.py, exit_code: 0, scope: 沙箱 Chrome 拦截 API，320/390/768/1440 像素两种主题验证两行布局、详情响应式分栏、版本展开收起、搜索与横向溢出}
         - {command: cd backend && .venv/bin/python ../apps/web/scripts/test_web_optimizations.py /tmp/finintel-task-center-dist, exit_code: 1, scope: 任务中心分栏及交互检查已运行通过，后续直播整场逐字稿搜索测试期望 1 条实际 4000 条失败}
-      acceptance: UI-001/UI-002/UI-031 相关任务中心界面回归通过，真实服务未部署。
+      acceptance: UI-001/UI-002/UI-031 相关任务中心界面回归通过，已随 task_business_context 发布，完整体验浏览器回归复测通过。
       rollback: 仅前端布局与交互调整，无接口及数据库迁移影响。
     task_field_columns_equal_panels:
       status: mock_only
@@ -1820,7 +1823,7 @@ tasks:
         - {command: cd apps/web && pnpm exec vite build --outDir /tmp/finintel-task-center-dist, exit_code: 0}
         - {command: cd backend && .venv/bin/python /tmp/finintel-task-center-check.py, exit_code: 0, scope: 沙箱 Chrome 模拟 API 验证 320/390/768/1280/1440 五种宽度及明暗主题，桌面列头对齐、上下两组卡片分别等高、版本展开引起的同步增高和无横向溢出}
         - {command: cd backend && .venv/bin/python ../apps/web/scripts/test_web_optimizations.py /tmp/finintel-task-center-dist, exit_code: 1, scope: 任务中心新等高断言已通过，后续直播整场逐字稿搜索仍期望 1 条实际 4000 条失败}
-      acceptance: UI-001/UI-002/UI-031 任务中心相关界面回归通过，尚未真实部署。
+      acceptance: UI-001/UI-002/UI-031 任务中心相关界面回归通过，已随 task_business_context 发布，完整体验浏览器回归复测通过。
       rollback: 仅前端展示及交互修改，无接口或数据库迁移影响。
     task_grouped_columns:
       status: mock_only
@@ -1831,7 +1834,7 @@ tasks:
         - {command: 定向 ESLint 与 Prettier 检查, exit_code: 0}
         - {command: cd apps/web && pnpm exec vite build --outDir /tmp/finintel-task-center-dist, exit_code: 0}
         - {command: cd backend && .venv/bin/python /tmp/finintel-task-center-check.py, exit_code: 0, scope: 沙箱 Chrome 模拟 API，320/390/768/1280/1440 像素两种主题验证关联内容双行、独立范围、列头对齐、详情等高和无横向溢出}
-      acceptance: UI-001/UI-002/UI-031 相关任务中心展示回归通过，尚未部署。
+      acceptance: UI-001/UI-002/UI-031 相关任务中心展示回归通过，已随 task_business_context 发布。
       rollback: 仅前端列表列布局调整，无接口或数据库迁移影响。
     web_full_search_and_date_filters:
       status: mock_only
