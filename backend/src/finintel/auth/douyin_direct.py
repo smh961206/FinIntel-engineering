@@ -18,6 +18,10 @@ from finintel.auth.gateway import (
     Request,
 )
 from finintel.auth.gateway import exchange as gateway_exchange
+from finintel.auth.live_endpoints import ENTER_ENDPOINT as ENTER_ENDPOINT
+from finintel.auth.live_endpoints import REFERER as REFERER
+from finintel.auth.live_endpoints import REFLOW_ENDPOINT as REFLOW_ENDPOINT
+from finintel.auth.live_endpoints import STATUS_ENDPOINT as STATUS_ENDPOINT
 from finintel.auth.poll_errors import Limited, temporary_http_error
 
 type Document = dict[str, object]
@@ -33,11 +37,6 @@ APP_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0"
 )
-STATUS_ENDPOINT = "https://live.douyin.com/webcast/distribution/check_user_live_status/"
-ENTER_ENDPOINT = "https://live.douyin.com/webcast/room/web/enter/"
-REFLOW_ENDPOINT = "https://webcast.amemv.com/webcast/room/reflow/info/"
-REFERER = "https://live.douyin.com/"
-
 # Cookie 名使用 RFC 6265 引用的 HTTP token 字符；值必须是可直接放进请求头的
 # 可打印 ASCII，且不能包含分隔 Cookie 的分号。
 _COOKIE_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}")

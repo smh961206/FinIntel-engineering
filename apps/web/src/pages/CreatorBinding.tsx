@@ -213,7 +213,7 @@ export function BindForm({
           </div>
           {url && !valid && (
             <p id="profile-help" className="text-xs text-warning">
-              请使用该平台的个人主页直链，去掉问号后的分享参数。直播间链接不可用。
+              请粘贴个人主页或官方分享短链，可保留分享参数。直播间链接不可用。
             </p>
           )}
           <Failure error={bind.error} />

@@ -52,6 +52,7 @@ def test_asset_cannot_receive_cookie_or_override_host() -> None:
     req = Request(
         platform="bilibili",
         url="https://s1.hdslb.com/static/login.js",
+        resource="asset",
         headers={
             "cookie": "fixture",
             "authorization": "fixture",
@@ -64,7 +65,7 @@ def test_asset_cannot_receive_cookie_or_override_host() -> None:
     assert b"fixture" not in raw
     assert b"wrong.invalid" not in raw
     assert b"host: s1.hdslb.com" in raw
-    assert b"referer: https://passport.bilibili.com/" in raw
+    assert b"referer:" not in raw
 
 
 def test_only_identity_and_read_endpoints() -> None:
@@ -81,6 +82,7 @@ def test_avatar_download_has_no_browser_headers() -> None:
     req = Request(
         platform="bilibili",
         url=url,
+        resource="avatar",
         headers={
             "cookie": "test",
             "referer": "https://www.bilibili.com",
@@ -92,14 +94,14 @@ def test_avatar_download_has_no_browser_headers() -> None:
     assert b"host: i0.hdslb.com" in raw
     assert not any(k in raw for k in (b"cookie:", b"referer:", b"origin:", b"user-agent:"))
     for bad in (
-        url + "?a=1",
-        url.replace("/face/", "/other/"),
-        url.replace("com/", "com.example/"),
+        url.replace("com/", "com@other.example/"),
         url.replace("https:", "http:"),
         url.replace("i0.hdslb.com", "127.0.0.1"),
     ):
         with pytest.raises(ValueError, match=r"^$"):
-            request_bytes(Request(platform="bilibili", url=bad), h11.Connection(h11.CLIENT))
+            request_bytes(
+                Request(platform="bilibili", url=bad, resource="avatar"), h11.Connection(h11.CLIENT)
+            )
 
 
 def test_douyin_challenge_get_only_from_home() -> None:
@@ -452,11 +454,12 @@ def test_passport_scripts_require_valid_entry_and_same_current_grant() -> None:
         asyncio.run(run())
 
 
-def test_douyin_nested_avatar_is_anonymous_and_path_limited() -> None:
+def test_douyin_nested_avatar_is_anonymous_and_requires_explicit_purpose() -> None:
     url = "https://p3-pc.douyinpic.com/aweme/100x100/avatar-group/" + "a" * 48 + ".jpeg?x=1"
     for size in ("100x100", "720x720"):
         req = Request(
             platform="douyin",
+            resource="avatar",
             url=url.replace("100x100", size),
             headers={"cookie": "private", "referer": "https://www.douyin.com/"},
         )
@@ -604,6 +607,7 @@ def test_direct_fetch_keeps_only_safe_error_status_and_never_set_cookie() -> Non
     ) as reader:
         headers, body = asyncio.run(fetch(direct_request(), AsyncMock(return_value=("1.1.1.1",))))
     reader.assert_awaited_once()
+    assert reader.await_args is not None
     assert "connection" not in reader.await_args.args[1]
     assert body == b"{}"
     assert headers[DIRECT_STATUS_HEADER] == "429"

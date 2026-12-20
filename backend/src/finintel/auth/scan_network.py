@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import h11
 
-from finintel.auth.egress import Resolver, public
+from finintel.auth.egress import Resolver, public, public_hostname
 
 if TYPE_CHECKING:
     from playwright.async_api import ProxySettings
@@ -20,8 +20,6 @@ if TYPE_CHECKING:
 type Stream = tuple[asyncio.StreamReader, asyncio.StreamWriter]
 type Connections = set[asyncio.Task[None]]
 
-_LABEL = rb"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-_HOST = re.compile(rb"(?:" + _LABEL + rb"\.)+[a-z]{2,63}")
 _ERRORS = (
     OSError,
     ValueError,
@@ -32,11 +30,7 @@ _ERRORS = (
 
 
 def valid_host(host: bytes) -> bool:
-    return (
-        len(host) <= 253
-        and _HOST.fullmatch(host) is not None
-        and not host.endswith((b".localhost", b".local", b".internal", b".home.arpa"))
-    )
+    return host.isascii() and public_hostname(host.decode("ascii"))
 
 
 async def connect_public(host: str, resolver: Resolver) -> Stream:

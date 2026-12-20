@@ -65,7 +65,10 @@ export function ManagementAction({
   const valid =
     old &&
     validProfileUrl(old.platform, url) &&
-    url.trim().replace(/\/$/, "") !== old.profile_url.replace(/\/$/, "");
+    url
+      .trim()
+      .replace(/[?#].*$/, "")
+      .replace(/\/$/, "") !== old.profile_url.replace(/\/$/, "");
   const check = () => void client.invalidateQueries({ queryKey: [...root, "detail", creator.id] });
   const cause = (account ?? creator).delete_blocker;
   const reason = replace
@@ -192,7 +195,9 @@ export function ManagementAction({
                 aria-invalid={!!url && !valid}
               />
               {url && !valid && (
-                <span className="text-xs text-warning">请输入同平台其他账号的完整主页地址。</span>
+                <span className="text-xs text-warning">
+                  请输入同平台其他账号的主页或官方分享短链。
+                </span>
               )}
             </label>
           ) : credentials.isPending ? (

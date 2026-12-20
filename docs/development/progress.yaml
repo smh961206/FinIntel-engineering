@@ -2736,6 +2736,10 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression, exit_code: 0, result: 100 段音频、12 段校对、12 份 OCR、166 条历史用量记录匹配}
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
+    platform_domains_145:
+      status: mock_only
+      evidence: [docs/adr/ADR-145.md, backend/tests/test_platform_domains.py, apps/web/src/pages/creatorConfig.test.ts]
+      result: 双平台域名专项及关联回归，后端 450 项与单独重跑的 Unix 套接字 1 项通过，前端 46 项通过。未部署，真实扫码、分享跳转、资源换域和录制待验。
     status: passed
     retired_monitor_cleanup:
       status: mock_only
@@ -4471,6 +4475,10 @@ tasks:
         - 按 ADR-062，AT-029 新增不自动回溯已验证。完整手动回溯留在 M2-01。
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
+    platform_domains_145:
+      status: mock_only
+      evidence: [docs/adr/ADR-145.md, backend/tests/test_platform_domains.py, apps/web/src/pages/creatorConfig.test.ts]
+      result: 双平台域名专项及关联回归，后端 450 项与单独重跑的 Unix 套接字 1 项通过，前端 46 项通过。未部署，真实扫码、分享跳转、资源换域和录制待验。
     flv_trial_hosts_144:
       status: mock_only
       evidence: [docs/adr/ADR-144.md]

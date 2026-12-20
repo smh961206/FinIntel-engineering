@@ -12,30 +12,21 @@ from ipaddress import IPv6Address, ip_address
 from urllib.parse import urlsplit
 
 from finintel.auth.challenge_images import image_candidate
+from finintel.auth.live_endpoints import BILI_LIVE, DOUYIN_LIVE, DOUYIN_REFLOW
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.verification_followup import followup
 
 type Resolver = Callable[[str], Awaitable[tuple[str, ...]]]
-ASSETS = {
-    "bilibili": frozenset({"s1.hdslb.com"}),
-    "douyin": frozenset(
-        {
-            "lf-douyin-pc-web.douyinstatic.com",
-            "lf6-cdn-tos.douyinstatic.com",
-            "lf-cdn-tos.bytescm.com",
-            "lf-security.bytegoofy.com",
-        }
-    ),
-}
+# 仅供登录态隔离及业务入口核验。匿名资源不查此表。
 HOSTS = {
     "bilibili": {
         "passport.bilibili.com",
         "www.bilibili.com",
         "api.bilibili.com",
         "space.bilibili.com",
-        "api.live.bilibili.com",
+        BILI_LIVE,
     },
-    "douyin": {"www.douyin.com", "live.douyin.com", "webcast.amemv.com"},
+    "douyin": {"www.douyin.com", DOUYIN_LIVE, DOUYIN_REFLOW},
 }
 
 
@@ -52,32 +43,35 @@ def challenge_submit(platform: Platform, url: str) -> bool:
     )
 
 
-def avatar_url(platform: Platform, url: str) -> bool:
-    """独立的头像白名单，不授权页面或脚本使用这些来源。"""
-    if platform == "bilibili":
-        return bool(
-            re.fullmatch(
-                r"https://i[012]\.hdslb\.com/bfs/face/[a-fA-F0-9]{32,64}\.(?:jpg|jpeg|png|webp)",
-                url,
-            )
-        )
-    # 抖音 PC 主页也会返回尺寸下再分一级目录的 JPEG 头像。
-    if re.fullmatch(
-        r"https://p3-pc\.douyinpic\.com/aweme/(?:100x100|720x720)/"
-        r"[A-Za-z0-9_-]{8,32}/[A-Za-z0-9_-]{8,160}\.jpeg(?:\?[A-Za-z0-9_%=&+-]{1,1024})?",
-        url,
+def resource_url(url: str) -> bool:
+    """平台引用的匿名资源。域名可轮换，目标仍须逐跳通过公网与 TLS 校验。"""
+    if not re.fullmatch(r"https://[!-~]{1,8184}", url) or "\\" in url or "#" in url:
+        return False
+    try:
+        host = urlsplit(url).netloc
+    except ValueError:
+        return False
+    return public_hostname(host.removesuffix(":443"))
+
+
+def public_hostname(host: str) -> bool:
+    name = host.lower().removesuffix(".")
+    if (
+        "." not in name
+        or not name.isascii()
+        or not name.isprintable()
+        or any(c in name for c in " @[]:%/?#\\")
+        or name.endswith((".localhost", ".local", ".internal", ".home.arpa"))
     ):
+        return False
+    try:
+        ip_address(name)
+    except ValueError:
         return True
-    return bool(
-        re.fullmatch(
-            r"https://p(?:3|9|26)(?:-pc)?\.douyinpic\.com/aweme/(?:100x100|200x200|720x720)"
-            r"/[A-Za-z0-9_-]{8,160}(?:\.(?:jpg|jpeg|png|webp))?(?:\?[A-Za-z0-9_%=&+-]{1,1024})?",
-            url,
-        )
-    )
+    return False
 
 
-def allowed(platform: Platform, url: str, *, assets: bool = False) -> bool:
+def allowed(platform: Platform, url: str) -> bool:
     if (
         not url.startswith("https://")
         or "\\" in url
@@ -86,7 +80,7 @@ def allowed(platform: Platform, url: str, *, assets: bool = False) -> bool:
         return False
     try:
         host = urlsplit(url).netloc
-        return host in HOSTS[platform] or (assets and host in ASSETS[platform])
+        return host in HOSTS[platform]
     except ValueError:
         return False
 
@@ -112,17 +106,21 @@ def public(value: str) -> bool:
     return True
 
 
-async def pin(platform: Platform, url: str, resolve: Resolver, *, image: bool = False) -> Pin:
-    if not (
-        allowed(platform, url, assets=True)
-        or avatar_url(platform, url)
+async def pin(
+    platform: Platform, url: str, resolve: Resolver, *, image: bool = False, anonymous: bool = False
+) -> Pin:
+    if anonymous:
+        if not resource_url(url):
+            raise OSError("资源地址无效")
+    elif not (
+        allowed(platform, url)
         or challenge_read(platform, url)
         or challenge_submit(platform, url)
         or followup(platform, url) is not None
         or (image and image_candidate(platform, url))
     ):
         raise OSError("平台来源不符")
-    host = urlsplit(url).netloc
+    host = urlsplit(url).netloc.removesuffix(":443")
     try:
         async with asyncio.timeout(3):
             answers = await resolve(host)
@@ -135,10 +133,10 @@ async def pin(platform: Platform, url: str, resolve: Resolver, *, image: bool = 
 
 @asynccontextmanager
 async def pinned_tls(
-    platform: Platform, url: str, resolve: Resolver, *, image: bool = False
+    platform: Platform, url: str, resolve: Resolver, *, image: bool = False, anonymous: bool = False
 ) -> AsyncIterator[tuple[asyncio.StreamReader, asyncio.StreamWriter]]:
     """仅供单次连接使用。没有 HTTP 自动重定向、代理环境变量或域名重试。"""
-    target = await pin(platform, url, resolve, image=image)
+    target = await pin(platform, url, resolve, image=image, anonymous=anonymous)
     context = ssl.create_default_context()
     async with asyncio.timeout(5):
         reader, writer = await asyncio.open_connection(

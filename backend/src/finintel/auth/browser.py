@@ -25,14 +25,21 @@ from finintel.auth.egress import (
     HOSTS,
     Pin,
     Resolver,
-    avatar_url,
     challenge_read,
     challenge_submit,
     pin,
+    resource_url,
 )
 from finintel.auth.egress import allowed as allowed
 from finintel.auth.gateway import Request, exchange, permitted
 from finintel.auth.handoff import ManualSession, Rejected
+from finintel.auth.live_endpoints import (
+    BILI_LIVE,
+    REFERER,
+    REFLOW_ENDPOINT,
+    ROOM_ENDPOINT,
+    STATUS_ENDPOINT,
+)
 from finintel.auth.nickname import VerifiedNickname, mask_nickname
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, Verdict
@@ -174,6 +181,24 @@ async def controlled(
     manual: ManualSession | None = None,
 ) -> None:
     request = route.request
+    # 只有官方文档实际引用的静态资源才走匿名出口，不能用作业务接口。
+    if platform == "bilibili" and request.resource_type in {
+        "script",
+        "stylesheet",
+        "font",
+        "image",
+    }:
+        if request.method != "GET" or not allowed(platform, request.frame.url):
+            await route.abort()
+            return
+        try:
+            reply, body = await exchange(
+                Request(platform=platform, url=request.url, resource="asset"), path
+            )
+            await route.fulfill(status=200, headers=reply, body=body)
+        except (OSError, ValueError, asyncio.IncompleteReadError):
+            await route.abort()
+        return
     submit = challenge_submit(platform, request.url)
     extra = followup(platform, request.url)
     form = extra == FORM
@@ -570,6 +595,14 @@ class BrowserAdapter:
             )
             return Verdict.UNKNOWN
 
+    async def resolve_profile(self, platform: Platform, url: str) -> str:
+        if not isinstance(self.intercept, Path):
+            raise OSError("分享短链出口未配置")
+        _, target = await exchange(
+            Request(platform=platform, url=url.split("#", 1)[0], resource="share"), self.intercept
+        )
+        return target.decode("ascii")
+
     async def _space(self, mid: str, state: bytes) -> Document:
         if not decimal_id(mid):
             raise ValueError("无效 UID")
@@ -640,7 +673,7 @@ class BrowserAdapter:
                 url = face.removeprefix("http://")
                 if url != face:
                     url = "https://" + url
-                if avatar_url(platform, url):
+                if resource_url(url):
                     return url, public_profile(user.get("name"))
         else:
             user, actual = await self._douyin_profile(external, state)
@@ -650,19 +683,21 @@ class BrowserAdapter:
                 urls = obj(user.get(field)).get("url_list")
                 if isinstance(urls, list):
                     for url in urls:
-                        if isinstance(url, str) and avatar_url(platform, url):
+                        if isinstance(url, str) and resource_url(url):
                             return url, public_profile(user.get("nickname"), user.get("unique_id"))
         raise LookupError
 
     async def avatar_png(self, platform: Platform, url: str) -> bytes:
-        if not avatar_url(platform, url):
+        if not resource_url(url):
             raise LookupError
         if not isinstance(self.intercept, Path):
             raise OSError("头像出口未配置")
         if platform == "douyin":
             headers, body = await self.douyin.public_image(url)
         else:
-            headers, body = await exchange(Request(platform=platform, url=url), self.intercept)
+            headers, body = await exchange(
+                Request(platform=platform, url=url, resource="avatar"), self.intercept
+            )
         return await self.thumbnail(
             platform, headers.get("content-type", "").split(";")[0].lower(), body
         )
@@ -697,7 +732,7 @@ class BrowserAdapter:
         if not decimal_id(room_id) or not isinstance(self.intercept, Path):
             raise ValueError("无效直播间或出口")
         url = (
-            "https://api.live.bilibili.com/xlive/web-room/v2/index/getRoomPlayInfo"
+            f"https://{BILI_LIVE}/xlive/web-room/v2/index/getRoomPlayInfo"
             f"?room_id={room_id}&protocol=0%2C1&format=0%2C1%2C2&codec=0%2C1&qn=150&platform=web&ptype=8"
         )
         return await self._play_api(room_id, state, url)
@@ -707,7 +742,7 @@ class BrowserAdapter:
         if not decimal_id(room_id) or not isinstance(self.intercept, Path):
             raise ValueError("无效直播间或出口")
         url = (
-            "https://api.live.bilibili.com/room/v1/Room/playUrl"
+            f"https://{BILI_LIVE}/room/v1/Room/playUrl"
             f"?cid={room_id}&qn=150&platform=web&https_url_req=1"
         )
         return await self._play_api(room_id, state, url)
@@ -717,7 +752,7 @@ class BrowserAdapter:
             raise ValueError("无效直播出口")
         try:
             async with browser_proxy(
-                self.intercept.with_name("scan.sock"), only_host=b"api.live.bilibili.com"
+                self.intercept.with_name("scan.sock"), only_host=BILI_LIVE.encode("ascii")
             ) as proxy:
                 ctx = await self.browser.new_context(
                     storage_state=json.loads(state),
@@ -779,7 +814,7 @@ class BrowserAdapter:
             return await self._get(
                 "bilibili",
                 state,
-                "https://api.live.bilibili.com/room/v1/Room/get_info?room_id=" + room,
+                ROOM_ENDPOINT + "?room_id=" + room,
             )
         except Error:
             raise OSError("直播间信息读取失败") from None
@@ -807,7 +842,7 @@ class BrowserAdapter:
                     self._direct_outcome("enter")
                     return data
                 self._direct_outcome("enter", "schema")
-        return await self.douyin.read(state, "https://live.douyin.com/" + room, ENTER)
+        return await self.douyin.read(state, REFERER + room, ENTER)
 
     async def douyin_status(self, uid: str, state: bytes) -> Document:
         if not decimal_id(uid):
@@ -825,8 +860,7 @@ class BrowserAdapter:
         return await self._get(
             "douyin",
             state,
-            "https://live.douyin.com/webcast/distribution/check_user_live_status/"
-            f"?user_ids={uid}&aid=6383&distribution_scenes=254&channel=test",
+            STATUS_ENDPOINT + f"?user_ids={uid}&aid=6383&distribution_scenes=254&channel=test",
         )
 
     async def douyin_reflow(self, room_id: str, sec_uid: str, state: bytes) -> Document:
@@ -845,8 +879,8 @@ class BrowserAdapter:
         return await self._get(
             "douyin",
             state,
-            "https://webcast.amemv.com/webcast/room/reflow/info/"
-            f"?room_id={room_id}&sec_user_id={sec_uid}&live_id=1&type_id=0&app_id=1128",
+            REFLOW_ENDPOINT
+            + f"?room_id={room_id}&sec_user_id={sec_uid}&live_id=1&type_id=0&app_id=1128",
         )
 
 

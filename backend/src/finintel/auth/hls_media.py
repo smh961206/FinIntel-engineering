@@ -32,7 +32,7 @@ def hls_host(url: str, platform: Platform) -> str:
 
 
 def hls_reference(base: str, reference: str, platform: Platform) -> str:
-    """只接受清单中同源或平台已知 CDN 的完整 HTTPS 资源。"""
+    """跨域分片与跳转按目标逐跳核验，不依赖 CDN 名单。"""
     if (
         not reference
         or "\\" in reference
@@ -43,14 +43,8 @@ def hls_reference(base: str, reference: str, platform: Platform) -> str:
     if any(part in (".", "..") for part in urlsplit(reference).path.split("/")):
         raise ValueError("HLS 路径穿越")
     target = urljoin(base, reference)
-    host = hls_host(target, platform)
-    permitted = (
-        (".bilivideo.com", ".bilivideo.cn", ".bilibili.com")
-        if platform == "bilibili"
-        else (".douyincdn.com", ".douyinliving.com")
-    )
-    if host.lower() != hls_host(base, platform).lower() and not host.lower().endswith(permitted):
-        raise ValueError("HLS 跨来源引用被拒绝")
+    hls_host(base, platform)
+    hls_host(target, platform)
     return target
 
 

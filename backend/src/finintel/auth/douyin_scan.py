@@ -461,7 +461,7 @@ class DouyinScan:
                 reason = "image_load"
             elif challenge_read("douyin", request.url):
                 reason = "challenge_load"
-            elif not allowed("douyin", request.url, assets=True):
+            elif not allowed("douyin", request.url):
                 reason = "origin"
             elif not permitted("douyin", request.url):
                 reason = "path"

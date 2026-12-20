@@ -8,7 +8,8 @@ import os
 import socket
 from contextlib import AsyncExitStack
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
+from typing import Literal
+from urllib.parse import parse_qsl, urljoin, urlsplit
 from uuid import UUID
 
 import h11
@@ -18,15 +19,22 @@ from finintel.auth.bili_media import direct_capture, serve_media
 from finintel.auth.challenge_images import ImagePermissions, digest, image_candidate
 from finintel.auth.douyin_http import read_signed
 from finintel.auth.egress import (
-    ASSETS,
     Resolver,
     allowed,
-    avatar_url,
     challenge_read,
     challenge_submit,
     pinned_tls,
+    resource_url,
+)
+from finintel.auth.live_endpoints import (
+    ENTER_ENDPOINT,
+    REFERER,
+    REFLOW_ENDPOINT,
+    ROOM_ENDPOINT,
+    STATUS_ENDPOINT,
 )
 from finintel.auth.platform_credentials import Platform
+from finintel.auth.profile_links import profile_target
 from finintel.auth.scan_network import serve_scan
 from finintel.auth.verification_followup import (
     CREDENTIAL_HEADERS,
@@ -47,7 +55,6 @@ READS = {
         "/x/passport-login/web/qrcode/poll",
     },
     "api.bilibili.com": {"/x/web-interface/nav", "/x/space/wbi/acc/info", "/x/frontend/finger/spi"},
-    "api.live.bilibili.com": {"/room/v1/Room/get_info"},
     "www.douyin.com": {
         "/",
         "/aweme/v1/web/user/profile/self/",
@@ -55,14 +62,10 @@ READS = {
         "/passport/web/get_qrcode/",
         "/passport/web/check_qrconnect/",
     },
-    "live.douyin.com": {"/webcast/distribution/check_user_live_status/"},
-    "webcast.amemv.com": {"/webcast/room/reflow/info/"},
 }
 DIRECT_READS = {
-    ("live.douyin.com", "/webcast/distribution/check_user_live_status/"): frozenset(
-        {"user_ids", "aid", "distribution_scenes", "channel", "a_bogus"}
-    ),
-    ("live.douyin.com", "/webcast/room/web/enter/"): frozenset(
+    STATUS_ENDPOINT: frozenset({"user_ids", "aid", "distribution_scenes", "channel", "a_bogus"}),
+    ENTER_ENDPOINT: frozenset(
         {
             "aid",
             "app_name",
@@ -78,7 +81,7 @@ DIRECT_READS = {
             "a_bogus",
         }
     ),
-    ("webcast.amemv.com", "/webcast/room/reflow/info/"): frozenset(
+    REFLOW_ENDPOINT: frozenset(
         {
             "room_id",
             "sec_user_id",
@@ -115,18 +118,19 @@ class Request(BaseModel):
     scope: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$", repr=False)
     url: str = Field(max_length=8192, repr=False)
     headers: dict[str, str] = Field(default_factory=dict, repr=False)
+    resource: Literal["asset", "avatar", "share"] | None = None
     direct: bool = Field(default=False, strict=True, repr=False)
 
 
 def permitted(platform: Platform, url: str) -> bool:
-    if not allowed(platform, url, assets=True):
+    if not allowed(platform, url):
         return False
     parsed = urlsplit(url)
     host, path = parsed.netloc, parsed.path
     if parsed.fragment or "%" in path or "//" in path or ".." in path:
         return False
-    if host in ASSETS[platform]:
-        return path.endswith((".js", ".css", ".woff2"))
+    if url.partition("?")[0] in {ROOM_ENDPOINT, STATUS_ENDPOINT, REFLOW_ENDPOINT}:
+        return True
     if path in READS.get(host, set()):
         return True
     if host == "space.bilibili.com":
@@ -142,7 +146,7 @@ def direct_permitted(url: str) -> bool:
     if not allowed("douyin", url):
         return False
     parsed = urlsplit(url)
-    expected = DIRECT_READS.get((parsed.netloc, parsed.path))
+    expected = DIRECT_READS.get(url.partition("?")[0])
     if (
         expected is None
         or parsed.username is not None
@@ -179,11 +183,11 @@ def direct_permitted(url: str) -> bool:
 
 def direct_referer(url: str, value: str) -> bool:
     parsed = urlsplit(url)
-    if parsed.netloc == "live.douyin.com" and parsed.path == "/webcast/room/web/enter/":
+    if url.partition("?")[0] == ENTER_ENDPOINT:
         params = dict(parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=32))
         web_rid = params.get("web_rid", "")
-        return bool(web_rid) and value == "https://live.douyin.com/" + web_rid
-    return value == "https://live.douyin.com/"
+        return bool(web_rid) and value == REFERER + web_rid
+    return value == REFERER
 
 
 def signed_headers(req: Request) -> dict[str, str]:
@@ -232,6 +236,16 @@ async def resolve(host: str) -> tuple[str, ...]:
 
 
 def request_bytes(req: Request, connection: h11.Connection, *, image: bool = False) -> bytes:
+    if req.resource and (
+        req.direct
+        or req.scope
+        or req.submission
+        or image
+        or not resource_url(req.url)
+        or (req.resource == "asset" and req.platform != "bilibili")
+        or (req.resource == "share" and profile_target(req.platform, req.url) is not None)
+    ):
+        raise ValueError
     direct = req.direct
     if direct and (
         req.platform != "douyin"
@@ -240,7 +254,7 @@ def request_bytes(req: Request, connection: h11.Connection, *, image: bool = Fal
         or not direct_permitted(req.url)
     ):
         raise ValueError
-    avatar = avatar_url(req.platform, req.url)
+    anonymous = req.resource is not None
     submit = challenge_submit(req.platform, req.url)
     extra = followup(req.platform, req.url)
     challenge = submit or challenge_read(req.platform, req.url) or extra is not None
@@ -255,7 +269,7 @@ def request_bytes(req: Request, connection: h11.Connection, *, image: bool = Fal
         raise ValueError
     if (
         not image
-        and not avatar
+        and not anonymous
         and not challenge
         and not permitted(req.platform, req.url)
         and not (direct and direct_permitted(req.url))
@@ -275,17 +289,17 @@ def request_bytes(req: Request, connection: h11.Connection, *, image: bool = Fal
         return data
     headers = {"host": url.netloc, "connection": "close", "accept-encoding": "identity"}
     for key in ("accept", "user-agent", "accept-language", "origin", "referer", "cookie"):
-        if avatar or image:
+        if anonymous or image:
             break
         value = req.headers.get(key)
-        if not value or (key == "cookie" and (challenge or url.netloc in ASSETS[req.platform])):
+        if not value or (key == "cookie" and challenge):
             continue
         if key in {"origin", "referer"}:
             if not allowed(req.platform, value):
                 continue
             value = "https://" + urlsplit(value).netloc + ("/" if key == "referer" else "")
         headers[key] = value
-    target = url.path + ("?" + url.query if url.query else "")
+    target = (url.path or "/") + ("?" + url.query if url.query else "")
     payload = b""
     if req.submission:
         payload = base64.b64decode(req.submission, validate=True)
@@ -323,7 +337,7 @@ async def check_form_origin(req: Request, resolver: Resolver) -> None:
     if followup(req.platform, req.url) != FORM:
         raise ValueError
     url = urlsplit(req.url)
-    target = url.path + ("?" + url.query if url.query else "")
+    target = (url.path or "/") + ("?" + url.query if url.query else "")
     conn = h11.Connection(h11.CLIENT, max_incomplete_event_size=32768)
     request = h11.Request(
         method="OPTIONS",
@@ -376,7 +390,35 @@ async def check_form_origin(req: Request, resolver: Resolver) -> None:
 async def fetch(
     req: Request, resolver: Resolver, images: ImagePermissions | None = None
 ) -> tuple[dict[str, str], bytes]:
+    if req.resource is None:
+        return await _fetch_once(req, resolver, images)
+    seen: set[str] = set()
+    for _ in range(5):
+        if req.url in seen:
+            raise OSError("资源跳转循环")
+        seen.add(req.url)
+        try:
+            return await _fetch_once(req, resolver, None)
+        except _ResourceRedirect as redirect:
+            target = urljoin(req.url, redirect.location).split("#", 1)[0]
+            if req.resource == "share" and profile_target(req.platform, target) is not None:
+                return {}, target.split("?", 1)[0].encode("ascii")
+            req = Request(platform=req.platform, url=target, resource=req.resource)
+    raise OSError("资源跳转超限")
+
+
+class _ResourceRedirect(Exception):
+    def __init__(self, location: str) -> None:
+        super().__init__("匿名资源跳转")
+        self.location = location
+
+
+async def _fetch_once(
+    req: Request, resolver: Resolver, images: ImagePermissions | None
+) -> tuple[dict[str, str], bytes]:
     if req.direct:
+        if req.resource:
+            raise ValueError
         return await fetch_signed(req, resolver)
     conn = h11.Connection(h11.CLIENT, max_incomplete_event_size=32768)
     image = bool(req.scope and image_candidate(req.platform, req.url))
@@ -388,7 +430,7 @@ async def fetch(
         if req.submission:
             logging.getLogger(__name__).warning("douyin_exchange rejected=request_format")
         raise
-    avatar = avatar_url(req.platform, req.url)
+    anonymous = req.resource is not None
     submit = challenge_submit(req.platform, req.url)
     extra = followup(req.platform, req.url)
     challenge = submit or challenge_read(req.platform, req.url) or extra is not None
@@ -414,7 +456,10 @@ async def fetch(
         raise ValueError
     headers: dict[str, str] = {}
     body = bytearray()
-    async with pinned_tls(req.platform, req.url, resolver, image=image) as (reader, writer):
+    async with pinned_tls(req.platform, req.url, resolver, image=image, anonymous=anonymous) as (
+        reader,
+        writer,
+    ):
         writer.write(raw)
         await writer.drain()
         while True:
@@ -422,6 +467,13 @@ async def fetch(
             if event is h11.NEED_DATA:
                 conn.receive_data(await reader.read(65536))
             elif isinstance(event, h11.Response):
+                if anonymous and event.status_code in {301, 302, 303, 307, 308}:
+                    destinations = [v for k, v in event.headers if k == b"location"]
+                    if len(destinations) != 1 or not destinations[0]:
+                        raise OSError("资源跳转无效")
+                    raise _ResourceRedirect(destinations[0].decode("ascii"))
+                if req.resource == "share":
+                    raise OSError("分享短链未返回主页跳转")
                 if event.status_code != 200:
                     if submit or extra:
                         logging.getLogger(__name__).warning(
@@ -436,15 +488,13 @@ async def fetch(
                         raise OSError("不支持该响应编码")
                     if image and name not in {"content-type", "access-control-allow-origin"}:
                         continue
-                    if avatar and name != "content-type":
+                    if req.resource == "avatar" and name != "content-type":
                         continue
                     if name not in RESPONSE_HEADERS:
                         continue
                     if name == "set-cookie" and submit:
                         logging.getLogger(__name__).warning("douyin_exchange stage=cookie_filtered")
-                    if name == "set-cookie" and (
-                        challenge or urlsplit(req.url).netloc in ASSETS[req.platform]
-                    ):
+                    if name == "set-cookie" and (challenge or anonymous):
                         continue
                     if name in headers and name != "set-cookie":
                         if submit:
@@ -456,7 +506,9 @@ async def fetch(
                         headers[name] + "\n" if name in headers else ""
                     ) + value.decode("latin1")
             elif isinstance(event, h11.Data):
-                if len(body) + len(event.data) > (2 * 1024 * 1024 if avatar or image else LIMIT):
+                if len(body) + len(event.data) > (
+                    2 * 1024 * 1024 if req.resource == "avatar" or image else LIMIT
+                ):
                     raise OSError("响应过大")
                 body.extend(event.data)
             elif isinstance(event, h11.EndOfMessage):

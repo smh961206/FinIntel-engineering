@@ -7541,7 +7541,7 @@ components:
           type: string
           format: uri
           maxLength: 512
-          pattern: '^https://(space[.]bilibili[.]com/[1-9][0-9]*|www[.]douyin[.]com/user/[A-Za-z0-9_-]+)/?$'
+          pattern: '^https://(?:(?:space[.]bilibili[.]com/[1-9][0-9]*|m[.]bilibili[.]com/space/[1-9][0-9]*|b23[.]tv/[A-Za-z0-9_-]+)|(?:(?:(?:www|m)[.])?douyin[.]com/user/[A-Za-z0-9_-]+|v[.]douyin[.]com/[A-Za-z0-9_-]+))/?(?:[?#][^\s\\]*)?$'
         live_enabled:
           type: boolean
           default: true
@@ -7563,10 +7563,10 @@ components:
       oneOf:
       - properties:
           platform: {const: bilibili}
-          profile_url: {pattern: '^https://space[.]bilibili[.]com/[1-9][0-9]*/?$'}
+          profile_url: {pattern: '^https://(?:space[.]bilibili[.]com/[1-9][0-9]*|m[.]bilibili[.]com/space/[1-9][0-9]*|b23[.]tv/[A-Za-z0-9_-]+)/?(?:[?#][^\s\\]*)?$'}
       - properties:
           platform: {const: douyin}
-          profile_url: {pattern: '^https://www[.]douyin[.]com/user/[A-Za-z0-9_-]+/?$'}
+          profile_url: {pattern: '^https://(?:(?:(?:www|m)[.])?douyin[.]com/user/[A-Za-z0-9_-]+|v[.]douyin[.]com/[A-Za-z0-9_-]+)/?(?:[?#][^\s\\]*)?$'}
     AccountPatch:
       type: object
       additionalProperties: false

@@ -14,15 +14,16 @@ from playwright.async_api import Browser, BrowserContext, Error, Response, Route
 from playwright.async_api import TimeoutError as BrowserTimeout
 
 from finintel.auth.douyin_scan import LOGIN, DouyinScan, InvalidObservation
-from finintel.auth.egress import allowed, avatar_url
+from finintel.auth.egress import allowed, resource_url
 from finintel.auth.gateway import Request, exchange
 from finintel.auth.handoff import BusinessVerification, ManualSession, Rejected
+from finintel.auth.live_endpoints import ENTER_ENDPOINT, REFERER
 from finintel.auth.platform_sessions import SessionBlocked, Unauthorized, douyin_guard
 from finintel.auth.poll_errors import EnterUnavailable, Limited, PollTemporary, VerificationStopped
 from finintel.auth.scan_network import browser_proxy
 
 type Document = dict[str, object]
-ENTER = "https://live.douyin.com/webcast/room/web/enter/"
+ENTER = ENTER_ENDPOINT
 SELF = LOGIN + "aweme/v1/web/user/profile/self/"
 
 
@@ -52,7 +53,7 @@ def _room_asset(url: str, kind: str) -> bool:
     # 播放页会通过 fetch 预加载静态模块，不能只按 script 类型识别。
     return (
         kind in ("fetch", "xhr", "other")
-        and (parts.netloc == "live.douyin.com" or parts.netloc.endswith(".douyinstatic.com"))
+        and resource_url(url)
         and path.endswith((".js", ".mjs", ".wasm", ".css", ".json"))
     )
 
@@ -115,13 +116,14 @@ class DouyinSession:
             raise OSError("抖音授权已变更")
 
     async def public_image(self, url: str) -> tuple[dict[str, str], bytes]:
-        if not self.path or not avatar_url("douyin", url):
+        if not self.path or not resource_url(url):
             raise OSError("无效头像来源")
         epoch = self.epoch
         async with self.lock:
             await self._check(epoch)
             result = await exchange(
-                Request(platform="douyin", url=url), self.path.with_name("egress.sock")
+                Request(platform="douyin", url=url, resource="avatar"),
+                self.path.with_name("egress.sock"),
             )
             await self._check(epoch)
             return result
@@ -205,7 +207,7 @@ class DouyinSession:
     async def read(self, state: bytes, url: str, endpoint: str | None = None) -> Document:
         """同授权同目标只共享在途结果。等待者取消不影响正在操作的页面。"""
         if endpoint == ENTER:
-            rid = url.removeprefix("https://live.douyin.com/")
+            rid = url.removeprefix(REFERER)
             if rid == url or not rid.isascii() or not rid.isdecimal():
                 raise OSError("抖音直播间无效")
         elif not allowed("douyin", url) or (endpoint and not endpoint.startswith(LOGIN)):

@@ -12,9 +12,16 @@ export function roomNumberFor(account: Account) {
 }
 
 export function validProfileUrl(target: keyof typeof platform, url: string) {
+  const value = url.trim();
+  if (value.length > 512 || /[\s\\]/.test(value)) return false;
+  const [link = ""] = value.split(/[?#]/, 1);
   return target === "bilibili"
-    ? /^https:\/\/space\.bilibili\.com\/[1-9][0-9]*\/?$/.test(url.trim())
-    : /^https:\/\/www\.douyin\.com\/user\/[A-Za-z0-9_-]+\/?$/.test(url.trim());
+    ? /^https:\/\/(?:space\.bilibili\.com\/[1-9][0-9]*|m\.bilibili\.com\/space\/[1-9][0-9]*|b23\.tv\/[A-Za-z0-9_-]+)\/?$/.test(
+        link,
+      )
+    : /^https:\/\/(?:(?:(?:www|m)\.)?douyin\.com\/user\/[A-Za-z0-9_-]+|v\.douyin\.com\/[A-Za-z0-9_-]+)\/?$/.test(
+        link,
+      );
 }
 
 export function roomErrorMessage(account: Account, canManage: boolean) {

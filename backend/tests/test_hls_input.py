@@ -38,9 +38,9 @@ def test_rejects_unsafe_hls_resource(url: str) -> None:
         hls_host(url, "bilibili")
 
 
-def test_rejects_untrusted_or_encrypted_hls_references() -> None:
-    with pytest.raises(ValueError, match="HLS 跨来源"):
-        hls_reference(BASE, "https://unrelated.example/segment.ts", "bilibili")
+def test_cross_domain_hls_still_rejects_encrypted_playlists() -> None:
+    target = "https://unrelated.example/segment.ts"
+    assert hls_reference(BASE, target, "bilibili") == target
     encrypted = MEDIA.replace(b"#EXTINF:6,", b'#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:6,', 1)
     with pytest.raises(PreflightBlocked, match="ACCESS_UNAVAILABLE"):
         parse_playlist(encrypted, BASE, "bilibili")

@@ -1,9 +1,8 @@
 """授权后绑定博主账号。所有外部请求在数据库事务外完成。"""
 
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
@@ -11,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.auth.platform_credentials import Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked
+from finintel.auth.profile_links import profile_id as profile_id
+from finintel.auth.profile_links import profile_target
 from finintel.collection.binding import Bind, Refresh, Replacement, StaleBinding
 from finintel.collection.creator_events import bump_creator as bump_creator
 from finintel.collection.creator_events import notify_creator as notify_creator
@@ -33,6 +34,11 @@ class ProfileIdentity:
     bilibili_candidate: str | None = None
 
 
+@runtime_checkable
+class ShareResolver(Protocol):
+    async def resolve_profile(self, platform: Platform, url: str) -> str: ...
+
+
 class ProfileAdapter(Protocol):
     async def profile_identity(
         self, platform: Platform, external_uid: str, state: bytes
@@ -42,17 +48,6 @@ class ProfileAdapter(Protocol):
     async def douyin_reflow(
         self, room_id: str, sec_uid: str, state: bytes
     ) -> dict[str, object]: ...
-
-
-def profile_id(platform: Platform, url: str) -> str:
-    patterns = {
-        "bilibili": r"https://space\.bilibili\.com/([1-9][0-9]*)/?",
-        "douyin": r"https://www\.douyin\.com/user/([A-Za-z0-9_-]+)/?",
-    }
-    match = re.fullmatch(patterns[platform], url)
-    if not match:
-        raise ValueError("请使用对应平台的博主主页地址")
-    return match[1]
 
 
 def can_edit_room(account: PlatformAccount) -> bool:
@@ -83,7 +78,7 @@ async def replacement_source(
     db: AsyncSession,
     creator_id: UUID,
     platform: Platform,
-    external: str,
+    external: str | None,
     target: Replacement,
     *,
     lock: bool,
@@ -126,7 +121,7 @@ class AccountStore:
         publications: bool,
         command: Bind | None = None,
     ) -> UUID:
-        external = profile_id(platform, url)
+        external = profile_target(platform, url)
         replacement = command.replacement if command else None
         async with self._db.session() as db:
             creator = await db.get(Creator, creator_id)
@@ -137,6 +132,14 @@ class AccountStore:
                     db, creator_id, platform, external, replacement, lock=False
                 )
         lease = await self._sessions.acquire(platform)
+        if external is None:
+            adapter = self._adapter
+            if not isinstance(adapter, ShareResolver):
+                raise ValueError("当前适配器不支持分享短链")
+            target = await self._sessions.request(
+                platform, lease, lambda _: adapter.resolve_profile(platform, url)
+            )
+            external = profile_id(platform, target)
         identity = await self._sessions.request(
             platform, lease, lambda state: self._adapter.profile_identity(platform, external, state)
         )

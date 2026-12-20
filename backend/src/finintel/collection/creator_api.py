@@ -13,13 +13,13 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.auth.channel import call_collector
+from finintel.auth.profile_links import profile_target
 from finintel.collection.accounts import (
     archive_account,
     bump_creator,
     can_edit_room,
     change_live,
     notify_creator,
-    profile_id,
 )
 from finintel.collection.after_live import configure, tracked
 from finintel.collection.binding import Bind, Refresh, Replacement
@@ -215,14 +215,15 @@ def build_creator_router(
                 raise HTTPException(409, str(exc)) from exc
 
     async def execute(cmd: Bind | Refresh) -> AccountView:
+        external = None
         if isinstance(cmd, Bind):
             try:
-                external = profile_id(cmd.body.platform, cmd.body.profile_url)
+                external = profile_target(cmd.body.platform, cmd.body.profile_url)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
         if socket is None:
             raise HTTPException(503, "平台核验服务未启用，无法绑定或刷新账号")
-        if isinstance(cmd, Bind):
+        if isinstance(cmd, Bind) and external is not None:
             conflict = await binding_conflict(database, cmd, external)
             if conflict:
                 raise HTTPException(409, conflict)
@@ -230,7 +231,7 @@ def build_creator_router(
         if reply.status == 200 and reply.account:
             return reply.account
         # 核验期间其他请求可能先完成绑定，数据库唯一约束仍是最终保障。
-        if reply.status == 409 and isinstance(cmd, Bind):
+        if reply.status == 409 and isinstance(cmd, Bind) and external is not None:
             conflict = await binding_conflict(database, cmd, external)
             if conflict:
                 raise HTTPException(409, conflict)

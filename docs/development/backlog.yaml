@@ -251,6 +251,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-01
+  platform_domains_145: ADR-145，扫码及资料资源换域、匿名头像和同平台主页分享链接。
   title: 博主与双平台授权
   creator_tab: 按用户要求，博主详情标签显示「博主详情 · 档案名称」，取消人物图标，改名后同步更新，悬停保留短 ID。
   creator_name_dialog: 博主档案名称通过弹窗修改，保留取消、保存与版本冲突处理。
@@ -286,6 +287,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-02
+  platform_domains_145: ADR-145，发现与取流共用官方入口，HLS 分片、清单及跳转逐跳核验，不依赖 CDN 名单。
   flv_trial_hosts: ADR-144，双平台试录和跳转不按 CDN 域名筛选，保留身份、权限和逐跳公网连接校验。
   priority: P0
   continuity_146_recheck: ADR-146，双平台 FLV 临时解析、清单重读、续录标记、短片界证据和派生去重已部署。待新版双平台自然首录、断流恢复和首尾覆盖复验。
