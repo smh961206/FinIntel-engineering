@@ -540,11 +540,14 @@ def verify(
             "离线分片 7"
         )
         activate(page.get_by_role("button", name="关闭引用定位"))
+        before_search = timeline_slider.input_value()
         search.fill("离线分片 51")
         expect(transcript.locator("mark")).to_have_text("离线分片 51")
         assert calls == [0, 25, 50], calls
         expect(transcript.get_by_role("article")).to_have_count(75)
         expect(transcript.locator("mark[data-active-search-hit]")).to_have_text("离线分片 51")
+        assert timeline_slider.input_value() == before_search
+        expect(transcript.locator('article[aria-current="true"]')).to_have_count(0)
         active_paragraph = transcript.locator("[data-transcript-paragraph]").filter(
             has=page.locator("mark[data-active-search-hit]")
         )
@@ -552,7 +555,7 @@ def verify(
             activate(active_paragraph.get_by_role("button", name="本段逐字稿复制选项"))
             activate(page.get_by_role("button", name="复制带时间戳的原文"))
         else:
-            transcript.locator('article[aria-current="true"]').hover()
+            transcript.locator("mark[data-active-search-hit]").hover()
             activate(
                 active_paragraph.get_by_role("button", name="复制本段逐字稿（带时间戳）")
             )

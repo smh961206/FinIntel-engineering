@@ -1244,7 +1244,7 @@ it("整场搜索查到游标末尾，遇到已有命中仍查后页，不受引�
   await user.keyboard("{Enter}");
   expect(screen.getAllByRole("article")).toHaveLength(7);
   const active = screen.getAllByRole("article")[6];
-  expect(active).toHaveAttribute("aria-current", "true");
+  expect(active?.querySelector('[data-active-search-hit="true"]')).toBeInTheDocument();
   expect(active).toHaveTextContent("关键词6");
   await user.keyboard("{Escape}");
   expect(screen.getAllByRole("article")).toHaveLength(7);
@@ -1279,7 +1279,9 @@ it("搜索未完成时不误报无结果，重试同一游标后继续，保留�
   expect(screen.queryByText("没有找到匹配的内容")).toBeNull();
   await user.click(retry);
   expect(await screen.findByText("2 / 2", {}, { timeout: 3000 })).toBeVisible();
-  expect(screen.getAllByRole("article")[1]).toHaveAttribute("aria-current", "true");
+  expect(
+    screen.getAllByRole("article")[1]?.querySelector('[data-active-search-hit="true"]'),
+  ).toBeInTheDocument();
   expect(cursors).toEqual([null, "b", "b", "c"]);
 });
 

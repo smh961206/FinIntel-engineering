@@ -475,7 +475,7 @@ export function LiveWorkbench({
   const match = available[index];
   const matchedSentence =
     match && sentences.find((sentence) => sentence.sourceIds.includes(match.id));
-  const currentLineId = clickedLine ?? result?.lineId ?? matchedSentence?.id;
+  const currentLineId = clickedLine ?? matchedSentence?.id;
   const playingLineId = playback ? playingLine : undefined;
 
   const pause = useCallback(
@@ -540,7 +540,6 @@ export function LiveWorkbench({
     if (hit) {
       holdTranscript("inspect");
       setResultId(hit.key);
-      setClickedLine(null);
     }
   }
 
@@ -709,7 +708,7 @@ export function LiveWorkbench({
       }
     }, 160);
   }
-  // 当前播放小段可能与搜索命中或引用选段不同，始终按实际播放标记测量。
+  // 按实际播放句定位，尽量在视口上三分之一留出后续文稿的阅读空间。
   const syncTranscript = useCallback(
     (follow: boolean) => {
       const panel = transcript.current;
@@ -724,11 +723,13 @@ export function LiveWorkbench({
         rect.height > bounds.height
           ? rect.bottom > bounds.top && rect.top < bounds.bottom
           : rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
-      if (!within && follow && transcriptHoldRef.current === null) {
-        scrollPanel(
-          panel,
-          panel.scrollTop + rect.top - bounds.top - Math.max(8, (bounds.height - rect.height) / 4),
-        );
+      const readingTop = Math.max(0, Math.min(bounds.height / 3, bounds.height - rect.height - 8));
+      if (
+        follow &&
+        transcriptHoldRef.current === null &&
+        (!within || rect.top > bounds.top + readingTop + 1)
+      ) {
+        scrollPanel(panel, panel.scrollTop + rect.top - bounds.top - readingTop);
         setPlaybackOutside(false);
       } else setPlaybackOutside(!within);
     },
@@ -745,6 +746,10 @@ export function LiveWorkbench({
     transcript.current?.focus({ preventScroll: true });
   }
 
+  function holdManualReading() {
+    if (hasVideo && !(keyword && transcriptHoldRef.current === "inspect")) holdTranscript("manual");
+  }
+
   function reviewScroll({ currentTarget: panel }: React.UIEvent<HTMLDivElement>) {
     const last = autoScroll.current.get(panel);
     autoScroll.current.delete(panel);
@@ -752,7 +757,7 @@ export function LiveWorkbench({
     const distance = panel.scrollHeight - panel.scrollTop - panel.clientHeight;
     const isTranscript = panel === transcript.current;
     if (isTranscript) {
-      if (hasVideo) holdTranscript("manual");
+      holdManualReading();
       syncTranscript(false);
     }
     if (distance > 24 || replaying) browsing.current = true;
@@ -915,6 +920,7 @@ export function LiveWorkbench({
     const panel = transcript.current;
     if (!panel) return;
     if (keyword) {
+      if (transcriptHoldRef.current !== "inspect") return;
       const row = panel.querySelector('[data-active-search-hit="true"]')?.getBoundingClientRect();
       const bounds = panel.getBoundingClientRect();
       if (!row || !panel.clientHeight) return;
@@ -938,7 +944,7 @@ export function LiveWorkbench({
       else scrollPanel(panel, top);
     }
     syncTranscript(false);
-  }, [keyword, resultId, panelName, scrollPanel, syncTranscript]);
+  }, [keyword, resultId, panelName, transcriptHold, scrollPanel, syncTranscript]);
 
   const compact =
     !lines.length && !topics.length && !gaps.topics.length && !selected && !missingRow;
@@ -1355,13 +1361,13 @@ export function LiveWorkbench({
                 <TranscriptPanel
                   panel={transcript}
                   onAutoScroll={recordAutoScroll}
-                  onManualScroll={() => {
-                    if (hasVideo) holdTranscript("manual");
-                  }}
+                  onManualScroll={holdManualReading}
                   onMissing={setMissingRow}
                   onScroll={reviewScroll}
                   reviewFilter={read ? keyword : null}
-                  keepVisibleId={transcriptHold === "inspect" ? currentLineId : undefined}
+                  keepVisibleId={
+                    transcriptHold === "inspect" ? (result?.lineId ?? currentLineId) : undefined
+                  }
                 >
                   {loading?.transcript ? (
                     <TextSkeleton label="正在加载分片" />

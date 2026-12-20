@@ -872,17 +872,20 @@ it("逐字稿匹配可按段前后循环，输入法确认不跳段，清空后�
   await user.type(input, "目标");
   expect(screen.getByText("1 / 2")).toHaveTextContent("匹配 1 / 2 处");
   const [one, two] = screen.getAllByRole("article");
-  expect(one).toHaveAttribute("aria-current", "true");
+  const activeHit = () => document.querySelector<HTMLElement>('[data-active-search-hit="true"]');
+  expect(one).toContainElement(activeHit());
+  expect(one).toHaveAttribute("aria-current", "false");
   fireEvent.keyDown(input, { key: "Enter", isComposing: true });
-  expect(one).toHaveAttribute("aria-current", "true");
+  expect(one).toContainElement(activeHit());
   await user.keyboard("{Enter}");
-  expect(two).toHaveAttribute("aria-current", "true");
+  expect(two).toContainElement(activeHit());
   await user.keyboard("{Shift>}{Enter}{/Shift}");
-  expect(one).toHaveAttribute("aria-current", "true");
+  expect(one).toContainElement(activeHit());
   await user.click(screen.getByRole("button", { name: "上一处匹配" }));
-  expect(two).toHaveAttribute("aria-current", "true");
+  expect(two).toContainElement(activeHit());
+  expect(two).toHaveAttribute("aria-current", "false");
   await user.click(screen.getByRole("button", { name: "下一处匹配" }));
-  expect(one).toHaveAttribute("aria-current", "true");
+  expect(one).toContainElement(activeHit());
   await user.click(input);
   await user.keyboard("{Escape}");
   expect(input).toHaveValue("");
@@ -1371,6 +1374,11 @@ it("播放进度双向联动，手动滚动优先，返回按钮和五秒静止�
     });
     const slider = screen.getByRole("slider", { name: "会话回放位置" });
     const returnButton = () => screen.getByRole("button", { name: "回到当前播放位置" });
+    // 已经完全可见、但在正文下半部的句子也应向上对齐。
+    panel.scrollTop = 90;
+    fireEvent.change(slider, { target: { value: "3500" } });
+    expect(rows[1]?.getBoundingClientRect().top).toBeLessThanOrEqual(34);
+    expect(panel.scrollTop).toBeGreaterThan(90);
     fireEvent.change(slider, { target: { value: "6200" } });
     expect(rows[2]).toHaveAttribute("data-playing-transcript", "true");
     expect(panel.scrollTop).toBeGreaterThan(200);
@@ -1401,6 +1409,62 @@ it("播放进度双向联动，手动滚动优先，返回按钮和五秒静止�
     expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("6000");
     expect(rows[2]).toHaveAttribute("data-playing-transcript", "true");
     expect(screen.getByRole("button", { name: "暂停" })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("搜索结果独立于播放高亮，浏览期间不抢播放位置，点击匹配句才定位录像", async () => {
+  vi.useFakeTimers();
+  try {
+    const middle = {
+      ...first,
+      id: "middle",
+      sequence_no: 2,
+      start_ms: 3000,
+      end_ms: 6000,
+      text: "黄金观点。",
+    };
+    const tail = { ...last, sequence_no: 4, start_ms: 6000, end_ms: 9000, text: "黄金回顾。" };
+    render(
+      <LiveWorkbench
+        session={{ ...session, ended_at: session.detected_at }}
+        segments={[{ ...first, end_ms: 3000 }, middle, tail]}
+        playback={{
+          session_id: session.id,
+          items: [{ kind: "VIDEO", segment_id: "a", start_ms: 0, end_ms: 10000 }],
+        }}
+        timeline={null}
+      />,
+    );
+    const panel = screen.getByLabelText("逐字稿分片");
+    Object.defineProperties(panel, { clientHeight: { value: 100 }, scrollHeight: { value: 600 } });
+    panel.getBoundingClientRect = () => new DOMRect(0, 0, 300, 100);
+    const rows = [first.text, middle.text, tail.text].map((name, i) => {
+      const row = screen.getByRole("button", { name });
+      row.getBoundingClientRect = () => new DOMRect(0, i * 150 - panel.scrollTop, 200, 24);
+      return row;
+    });
+    const slider = screen.getByRole("slider", { name: "会话回放位置" });
+    fireEvent.change(slider, { target: { value: "1500" } });
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "黄金" } });
+    fireEvent.click(screen.getByRole("button", { name: "下一处匹配" }));
+    expect(slider).toHaveValue("1500");
+    expect(rows[0]).toHaveAttribute("data-playing-transcript", "true");
+    expect(rows[2]).toHaveAttribute("aria-pressed", "false");
+    expect(rows[2]?.querySelector('mark[data-active-search-hit="true"]')).toHaveTextContent("黄金");
+    expect(rows[2]?.closest("[data-transcript-paragraph]")).not.toHaveAttribute("data-selected");
+    fireEvent.scroll(panel, { target: { scrollTop: 275 } });
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(panel.scrollTop).toBe(275);
+    expect(screen.getByRole("button", { name: "回到当前播放位置" })).toBeVisible();
+    const match = rows[2];
+    if (!match) throw new Error("缺少当前搜索命中");
+    fireEvent.click(match);
+    expect(screen.getByRole("slider", { name: "会话回放位置" })).toHaveValue("6000");
+    expect(rows[2]).toHaveAttribute("data-playing-transcript", "true");
+    expect(rows[2]).toHaveAttribute("aria-pressed", "true");
+    expect(rows[0]).not.toHaveAttribute("data-playing-transcript");
   } finally {
     vi.useRealTimers();
   }
@@ -1551,7 +1615,7 @@ it("连续小段接排为大段，单击正文高亮并定位录像，搜索保�
   expect(screen.getAllByText("说话人")).toHaveLength(1);
   expect(screen.getAllByRole("article")).toHaveLength(2);
   expect(articles[1]).toHaveAttribute("data-segment-id", second.id);
-  expect(articles[1]).toHaveAttribute("aria-current", "true");
+  expect(articles[1]).toHaveAttribute("aria-current", "time");
   expect(screen.getByText(first.text)).toBeVisible();
   expect(screen.getByText("回顾").tagName).toBe("MARK");
 });
@@ -1680,6 +1744,7 @@ it("首录前等待已从播放器时间原点扣除，句子时间和复制时�
   const second = screen.getByRole("button", { name: "第二句。" });
   expect(second).toHaveAttribute("data-source", "6000");
   expect(second).toHaveAttribute("data-display-source", "1000");
+  expect(second).toHaveAttribute("title", "分片级时间 00:00:01 – 00:00:04 · 定位录像");
   await user.click(second);
   const slider = screen.getByRole("slider", { name: "会话回放位置" });
   expect(slider).toHaveValue("6000");

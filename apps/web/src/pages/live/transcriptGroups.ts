@@ -19,6 +19,13 @@ export interface TranscriptParagraph {
   lines: ReadingSentence[];
 }
 
+const preferredParagraphCharacters = 240;
+const minimumPreferredCharacters = 120;
+const preferredParagraphSentences = 6;
+const preferredParagraphMs = 90_000;
+const maxParagraphCharacters = 350;
+const maxParagraphMs = 120_000;
+
 function continuous(previous: Segment, line: Segment, gaps: readonly Gap[]) {
   return (
     line.part_no === previous.part_no &&
@@ -130,6 +137,7 @@ export function groupTranscript(sentences: readonly ReadingSentence[], gaps: rea
   const groups: TranscriptParagraph[] = [];
   let characters = 0;
   for (const [index, line] of sentences.entries()) {
+    const length = Array.from(line.text).length;
     const previous = sentences[index - 1];
     const group = groups.at(-1);
     const first = group?.lines[0];
@@ -140,17 +148,65 @@ export function groupTranscript(sentences: readonly ReadingSentence[], gaps: rea
     const fallbackSplit =
       previous &&
       !previous.semanticEnd &&
+      group &&
       first &&
-      (characters + line.text.length > 240 ||
-        line.end_ms - first.start_ms > 90_000 ||
+      (characters + length > preferredParagraphCharacters ||
+        (characters >= minimumPreferredCharacters &&
+          group.lines.length >= preferredParagraphSentences) ||
+        line.end_ms - first.start_ms > preferredParagraphMs ||
         (!sameSource && line.start_ms - previous.end_ms > 1500));
     if (!group || !adjacent || previous.paragraphEnd || fallbackSplit) {
       groups.push({ start_ms: line.start_ms, lines: [line] });
-      characters = line.text.length;
+      characters = length;
     } else {
       group.lines.push(line);
-      characters += line.text.length;
+      characters += length;
     }
+  }
+  return groups.flatMap(limitParagraphLength);
+}
+
+// AI 段落保留语义边界；只有超长时才在已有完整句子之间重新排版。
+function limitParagraphLength(paragraph: TranscriptParagraph): TranscriptParagraph[] {
+  let remainingCharacters = paragraph.lines.reduce(
+    (total, line) => total + Array.from(line.text).length,
+    0,
+  );
+  const end = paragraph.lines.at(-1)?.end_ms ?? paragraph.start_ms;
+  if (remainingCharacters <= maxParagraphCharacters && end - paragraph.start_ms <= maxParagraphMs)
+    return [paragraph];
+
+  const groups: TranscriptParagraph[] = [];
+  let group: TranscriptParagraph | undefined;
+  let characters = 0;
+  for (const line of paragraph.lines) {
+    const length = Array.from(line.text).length;
+    if (group) {
+      const duration = line.end_ms - group.start_ms;
+      const remainingIsLong =
+        remainingCharacters > maxParagraphCharacters || end - group.start_ms > maxParagraphMs;
+      const preferredSplit =
+        remainingIsLong &&
+        ((characters >= minimumPreferredCharacters &&
+          (characters + length > preferredParagraphCharacters ||
+            group.lines.length >= preferredParagraphSentences)) ||
+          (group.lines.length >= 3 && duration > preferredParagraphMs));
+      if (
+        characters + length > maxParagraphCharacters ||
+        duration > maxParagraphMs ||
+        preferredSplit
+      ) {
+        remainingCharacters -= characters;
+        group = undefined;
+      }
+    }
+    if (!group) {
+      group = { start_ms: line.start_ms, lines: [] };
+      groups.push(group);
+      characters = 0;
+    }
+    group.lines.push(line);
+    characters += length;
   }
   return groups;
 }

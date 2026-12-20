@@ -5648,6 +5648,29 @@ tasks:
         2026-12-21 北京时间 01:47，按用户授权部署提交 4cf3c52 至 finintel-demo。独立 Git archive Web 构建通过，旧 API 镜像缺少 HTTPX，复用已核验锁定 wheel 无网络构建 finintel-transcript-api:4cf3c52 后 API 与 Worker 无网络导入和 AI 契约校验通过。仅独立重建 API、Worker、Web，其他四个服务实例及启动时间不变。部署各步骤前后四类录制保护对象均为空，未使用本人豁免。七个服务健康，正式 HTTP 健康接口 200，20 项首页和 JS/CSS 文件摘要一致；实际 API 句子契约、Worker PT-026 资源及数据库提示词登记均通过。Worker 启动后的 DeepSeek 新增账本及语义分段任务均为 0。发布目录 data/releases/transcript-4cf3c52 保留前后服务信息和增量挂载配置。
       limits: 真实 ASR 只提供分片时长，不声称句级精确定位；未付费调用 Flash 验证语义质量，真实试用待明确场次与预算授权。实际已发布服务健康，真实录像页面复验待完成；无数据库迁移、Collector 或媒体变更。
       rollback: 关闭独立语义分段试用并回退 Web/读取/Worker 增量，既有 ASR、校对、派生版本及账本保留。
+    transcript_paragraph_length:
+      status: mock_only
+      scope: >-
+        2026-12-21 用户确认阅读段长约束。优先保留既有 AI 语义段落，参考 3～6 句、120～240 字；超过 350 个 Unicode 字符或首末真实 ASR 分片跨度超过 120 秒时仅在完整句子边界拆段。
+        超长段优先在接近理想长度的句子边界排版，剩余段符合上限后保留语义结束位置。单句自身超限时独立显示，原文、句子标识、时间锚点、AI 派生版本和提示词不变。
+      evidence: [apps/web/src/pages/live/transcriptGroups.ts, apps/web/src/pages/live/transcriptGroups.test.ts, docs/adr/ADR-155.md, docs/design/ui-ux.md]
+      checks: >-
+        pnpm test transcriptGroups.test.ts LiveWorkbench.test.tsx LivePage.test.tsx --maxWorkers=1 三文件 134 项通过；最终新增上限等值断言后定向三项通过，包含同片多句、350 字与 120 秒限值、AI 合理段落保留、超限完整句及跨片时间映射。
+        独立发布基线快照 TypeScript 和 Vite 构建通过，变更 TS ESLint 与 Prettier 通过。
+      limits: Web 阅读排版增量，未部署、未重新调用 AI 或修改正式文稿，无 API 和数据库迁移；真实页面复验待部署。
+      rollback: 回退 transcriptGroups 阅读分组增量即可，保留全部来源数据与 AI 版本。
+    transcript_reading_refinement:
+      status: mock_only
+      scope: >-
+        2026-12-21 用户确认优化四项阅读交互。实际播放或明确选择的完整句子浅蓝高亮、所属段落采用更淡蓝底及边框，搜索命中仅用深浅橙色表示；
+        自动跟随优先把当前句起点保持在正文上三分之一，手动阅读优先及五秒恢复规则保留。主动搜索期间暂停跟随，上下匹配只移动正文，点击完整句才定位录像。
+        段头仍显示第一句实际源分片起点，悬停句子显示首末来源分片真实时间范围及精度，播放器使用相同回放原点。搜索期间保留复制命中句、分页和跨页引用能力。
+      evidence: [apps/web/src/pages/live/LiveWorkbench.tsx, apps/web/src/pages/live/ReadingItems.tsx, apps/web/src/pages/live/LiveWorkbench.test.tsx, apps/web/src/pages/LivePage.test.tsx, apps/web/scripts/test_live_lookup.py, docs/design/ui-ux.md]
+      checks: >-
+        pnpm test LiveWorkbench.test.tsx LivePage.test.tsx --maxWorkers=1 两文件 131 项通过；独立发布基线快照复测 130 项通过，原有直播记录服务端搜索测试一次超时，单独复跑该项通过。
+        独立快照 TypeScript 和 Vite 构建、变更 TS ESLint/Prettier、浏览器脚本 Ruff 均通过。Chrome 沙箱合成媒体 390、1440 像素双尺寸播放/搜索/复制/五秒跟随通过，320、390、1440 像素六项跨页引用定位与快照恢复通过。
+      limits: 本轮仅 Web 增量，未提交和部署、未访问真实平台或录像、未新增数据库迁移和 AI 调用。真实回放页面复验待部署后执行。
+      rollback: 回退本轮 Web 阅读组件及配套 UI 规范，无迁移。
     transcript_playback_follow:
       status: mock_only
       scope: >-

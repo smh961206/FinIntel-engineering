@@ -183,6 +183,7 @@ function transcriptHighlight(text: string, keyword: string, activeHit: number | 
       <mark
         key={match.index}
         data-active-search-hit={index === activeHit ? "true" : undefined}
+        aria-current={index === activeHit ? "true" : undefined}
         className={cn(
           "rounded-sm box-decoration-clone",
           index === activeHit
@@ -224,14 +225,16 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
   if (!first) return null;
   const active =
     lines.find((line) => line.id === currentId) ?? lines.find((line) => line.id === playingId);
-  const copied = active ? [active] : lines;
+  const found = lines.find((line) => line.id === activeHit?.lineId);
+  const copyLine = found ?? active;
+  const copied = copyLine ? [copyLine] : lines;
   return (
     <div
       data-transcript-paragraph={first.id}
       data-selected={active ? "true" : undefined}
       className={cn(
         "group my-1 rounded-lg border border-transparent px-2.5 py-2.5",
-        active && "border-sky-200 bg-sky-50/60 dark:border-accent/30 dark:bg-accent/5",
+        active && "border-sky-100/80 bg-sky-50/50 dark:border-accent/20 dark:bg-accent/5",
       )}
     >
       <div className="mb-1 flex items-center gap-2 text-[13px] leading-6 text-muted">
@@ -275,12 +278,12 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
                 data-source={line.start_ms}
                 data-display-source={line.start_ms - origin}
                 data-playing-transcript={playing ? "true" : undefined}
-                title={`${offset(line.start_ms - origin, true)} · 分片级时间${line.complete ? "" : " · 句末待确认"}${canSeek(line.start_ms) ? " · 定位录像" : " · 录像不可用"}`}
+                title={`分片级时间 ${offset(line.start_ms - origin, true)} – ${offset(line.end_ms - origin, true)}${line.complete ? "" : " · 句末待确认"}${canSeek(line.start_ms) ? " · 定位录像" : " · 录像不可用"}`}
                 aria-pressed={current || playing}
                 className={cn(
                   "cursor-pointer select-text scroll-my-2 rounded-sm box-decoration-clone focus-visible:outline-2 focus-visible:outline-accent",
                   current || playing
-                    ? "bg-sky-200/80 text-blue-950 dark:bg-accent-soft dark:text-blue-200"
+                    ? "bg-sky-200/70 text-blue-950 dark:bg-accent-soft dark:text-blue-200"
                     : "hover:bg-sky-100/70 dark:hover:bg-accent-soft",
                 )}
                 onClick={(event) => {
