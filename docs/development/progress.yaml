@@ -4479,7 +4479,8 @@ tasks:
       status: mock_only
       evidence: [apps/web/src/pages/live/SessionInfo.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, docs/design/ui-ux.md]
       summary: 详情将跨度和录制质量移入录制诊断弹窗，已核验缺失保留页头提示。保留断流恢复与跳过缺口操作。
-      checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=1 通过 174 项，pnpm typecheck、改动文件 ESLint 和 Prettier 检查均退出 0。未部署，jsdom 无真实媒体播放，待浏览器复验。
+      checks: apps/web 下 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=1 通过 174 项，pnpm typecheck、改动文件 ESLint 和 Prettier 检查均退出 0。jsdom 无真实媒体播放，待浏览器复验。
+      deployment: ab7f260 独立构建 pnpm run build 退出 0。finintel-demo 三次只读门禁均为空，未使用豁免。仅发布 Web 静态资源并原子切换首页，保留同名旧调试映射。HTTP 首页、全部 JS 与 CSS 对比一致，healthz 正常，七服务健康。未重启容器，无迁移。回滚可使用 data/releases/diagnostics-ab7f260/previous-index.html。
     platform_domains_145:
       status: mock_only
       evidence: [docs/adr/ADR-145.md, backend/tests/test_platform_domains.py, apps/web/src/pages/creatorConfig.test.ts]
