@@ -132,9 +132,23 @@ export async function getPlayback(session_id: string, signal: AbortSignal) {
   return playback;
 }
 
+export function expectsLiveMedia(session: ApiSchemas["LiveSession"]) {
+  return (
+    !session.ended_at &&
+    !["CLOSED", "INTERRUPTED"].includes(session.session_state) &&
+    session.recording_stop_reason !== "MANUAL" &&
+    ["STARTING", "RECORDING", "RETRY_WAIT", "RECONNECT_WAIT"].includes(session.recording_state)
+  );
+}
+
+export function livePlaybackInterval(session: ApiSchemas["LiveSession"]) {
+  if (session.ended_at) return false;
+  return expectsLiveMedia(session) ? 5000 : 30000;
+}
+
 export function liveDetailInterval(session?: ApiSchemas["LiveSession"]) {
   if (session?.session_state === "CLOSED")
     return ["PENDING", "RUNNING"].includes(session.ai_state) ? 30000 : false;
   if (session?.session_state === "INTERRUPTED" && session.delete_blocker === null) return false;
-  return ["STARTING", "RECORDING"].includes(session?.recording_state ?? "") ? 5000 : 30000;
+  return session && expectsLiveMedia(session) ? 5000 : 30000;
 }

@@ -71,6 +71,9 @@ class Processor:
                         piece = timeline.feed(piece)
                     process.stdin.write(piece)
                     await process.stdin.drain()
+                if timeline is not None and (tail := timeline.finish()):
+                    process.stdin.write(tail)
+                    await process.stdin.drain()
                 delivered = True
             except (BrokenPipeError, ConnectionResetError):
                 pass
@@ -260,9 +263,11 @@ async def record_continuous(
                                 ticket,
                                 {
                                     "derived_timestamps": {
-                                        "version": 2,
+                                        "version": 3,
                                         "adjusted_tags": processor.timeline.adjusted,
                                         "rebased_epochs": processor.timeline.rebased_epochs,
+                                        "duplicate_groups": processor.timeline.duplicate_groups,
+                                        "duplicate_tags": processor.timeline.duplicate_tags,
                                     }
                                 },
                             )

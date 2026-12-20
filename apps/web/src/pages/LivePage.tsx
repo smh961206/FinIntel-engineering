@@ -15,7 +15,14 @@ import { useLiveMonitors } from "./useLiveMonitors";
 import { liveSessionRows, useLiveSessions } from "./useLiveSessions";
 import { useParams } from "react-router-dom";
 import type { ApiSchemas } from "../api/client";
-import { getLive, getPlayback, getTimeline, getTranscript, liveDetailInterval } from "../api/live";
+import {
+  getLive,
+  getPlayback,
+  getTimeline,
+  getTranscript,
+  liveDetailInterval,
+  livePlaybackInterval,
+} from "../api/live";
 import { isProblemError } from "../api/client";
 import { DeleteRecord } from "../components/DeleteRecord";
 import { DetailNotFound } from "../components/DetailNotFound";
@@ -124,11 +131,7 @@ function Documents({ session }: { session: Session }) {
   const playback = useQuery({
     queryKey: ["live", session.id, "playback"],
     queryFn: ({ signal }) => getPlayback(session.id, signal),
-    refetchInterval: session.ended_at
-      ? false
-      : session.recording_state === "RECORDING"
-        ? 5000
-        : 30000,
+    refetchInterval: livePlaybackInterval(session),
   });
   const transcript = useInfiniteQuery({
     queryKey: ["documents", id, "transcript"],

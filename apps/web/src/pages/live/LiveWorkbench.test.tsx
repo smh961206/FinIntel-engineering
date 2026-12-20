@@ -516,10 +516,11 @@ function splitPlayback(
   };
 }
 
-it.each([1, 2, 3, 4, 5, 6, 33, 34])(
+it.each([1, 2, 3, 4, 5, 6, 33, 34, 35, 56, 100])(
   "相邻归档间 %i 毫秒 PTS 间隔预载续播，拖入间隔落到后片真实起点",
   (ms) => {
-    const playback = splitPlayback(ms);
+    const proof = ms > 34 ? { audio_continuous: true } : {};
+    const playback = splitPlayback(ms, proof);
     render(
       <LiveWorkbench session={session} segments={[]} timeline={undefined} playback={playback} />,
     );
@@ -536,9 +537,25 @@ it.each([1, 2, 3, 4, 5, 6, 33, 34])(
     fireEvent.change(rail, { target: { value: String(62999 + ms - 1) } });
     expect(rail).toHaveValue(String(62999 + ms));
     expect(video()).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/b");
-    expect(playback).toEqual(splitPlayback(ms));
+    expect(playback).toEqual(splitPlayback(ms, proof));
   },
 );
+
+it("音频连续证据仅适用于有界的 PTS 视频片界，不允许跨断流、估算或不可用录像", () => {
+  for (const source of [
+    splitPlayback(56),
+    splitPlayback(56, { audio_continuous: false }),
+    splitPlayback(101, { audio_continuous: true }),
+    splitPlayback(56, { audio_continuous: true, gap_cause: "DISCONNECT" }),
+    splitPlayback(56, { audio_continuous: true, gap_cause: "MANUAL_STOP" }),
+    splitPlayback(56, { audio_continuous: true, gap_precision: "WALL_CLOCK_ESTIMATE" }),
+    splitPlayback(56, { audio_continuous: true, kind: "UNAVAILABLE" }),
+  ]) {
+    const view = playbackView(source);
+    expect(view.items).toEqual(source.items);
+    expect(view.resolve(63000)).toBe(63000);
+  }
+});
 
 it.each([
   [35, "UNKNOWN", "PTS", "录像缺口"],

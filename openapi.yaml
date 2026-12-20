@@ -7971,6 +7971,9 @@ components:
         kind: {type: string, enum: [VIDEO, GAP, UNAVAILABLE]}
         gap_cause: {type: [string, 'null'], enum: [DISCONNECT, CAPTURE_PAUSE, MANUAL_STOP, UNKNOWN, null]}
         gap_precision: {type: [string, 'null'], enum: [PTS, WALL_CLOCK_ESTIMATE, UNKNOWN, null]}
+        audio_continuous:
+          type: boolean
+          description: 仅在同一运行相邻归档之间不超过 100 毫秒的 PTS 视频片界有逐包音频连续证据时为真。保留真实视频区间。
         segment_id: {type: [string, 'null'], format: uuid}
         start_ms: {type: integer, minimum: 0}
         end_ms: {type: [integer, 'null'], minimum: 1}

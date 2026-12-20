@@ -7,6 +7,7 @@ import re
 import socket
 import ssl
 from collections.abc import Coroutine, Mapping
+from dataclasses import dataclass
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,7 @@ LIMIT = 32 * 1024**2
 MAX_RECONNECTS = 3
 MAX_REDIRECTS = 3
 FIRST_ADDRESS_SECONDS = 2.0
+DNS_RETRY_SECONDS = 1.5
 _FAILURE_DETAILS = frozenset(
     {
         "DNS_TIMEOUT",
@@ -209,11 +211,14 @@ async def relay(
     if not decimal_id(room) or len(room) > 32:
         raise ValueError("标准房间号无效")
     seen: set[str] = set()
+    dns_retry = _FlvDnsRetry()
     limit = 5 if trusted_cdn and platform == "bilibili" else MAX_REDIRECTS
     for hop in range(limit + 1):
         seen.add(url)
         try:
-            target = await _request(url, resolve, client, room, continuous, platform, trusted_cdn)
+            target = await _request(
+                url, resolve, client, room, continuous, platform, trusted_cdn, dns_retry
+            )
         except _StartupFailure as exc:
             reason = str(exc) if str(exc) in _FAILURE_DETAILS else "NETWORK"
             logging.getLogger(__name__).warning(
@@ -358,6 +363,13 @@ def media_headers(host: str, room: str, platform: Platform) -> list[tuple[str, s
     return headers
 
 
+@dataclass(slots=True)
+class _FlvDnsRetry:
+    """同一个 FLV 候选的所有跳转仅共享一次快速重试。"""
+
+    used: bool = False
+
+
 def _dns_reason(exc: OSError) -> str:
     if isinstance(exc, TimeoutError):
         return "DNS_TIMEOUT"
@@ -370,7 +382,11 @@ def _dns_reason(exc: OSError) -> str:
 
 
 async def _media_addresses(
-    host: str, resolve: Resolver, *, flv_deadline: float | None = None
+    host: str,
+    resolve: Resolver,
+    *,
+    flv_deadline: float | None = None,
+    dns_retry: _FlvDnsRetry | None = None,
 ) -> tuple[str, ...]:
     clock = asyncio.get_running_loop().time
     log = logging.getLogger(__name__)
@@ -380,7 +396,15 @@ async def _media_addresses(
         before = clock()
         try:
             async with asyncio.timeout_at(deadline):
+                if attempt == 2:
+                    # 抖动及再次解析共用截止时间。调度过晚时也不能再提交 DNS 请求。
+                    await asyncio.sleep(random.uniform(0.2, 0.5))
+                    before = clock()
+                if before >= deadline:
+                    raise TimeoutError
                 addresses = await resolve(host)
+                if clock() >= deadline:
+                    raise TimeoutError
         except asyncio.CancelledError:
             log.warning("媒体首连取消 stage=DNS")
             raise
@@ -389,15 +413,19 @@ async def _media_addresses(
             code = exc.errno if isinstance(exc.errno, int) else None
         else:
             if addresses:
+                if not all(public(ip) for ip in addresses):
+                    raise ValueError("非公网出口")
                 if attempt == 2:
                     log.info("媒体 DNS 重试成功 elapsed_ms=%d", round((clock() - started) * 1000))
-                break
+                return tuple(dict.fromkeys(str(ip_address(ip)) for ip in addresses))
             reason, code = "DNS_EMPTY_RESULT", None
+        failed_at = clock()
         retry = (
             flv_deadline is not None
             and attempt == 1
             and reason == "DNS_TEMPORARY_FAILURE"
-            and flv_deadline - clock() >= 1.5
+            and flv_deadline - failed_at >= DNS_RETRY_SECONDS
+            and (dns_retry is None or not dns_retry.used)
         )
         log.warning(
             "媒体 DNS 失败 reason=%s errno=%s attempt=%d elapsed_ms=%d retry=%s",
@@ -410,13 +438,10 @@ async def _media_addresses(
         if not retry:
             raise _StartupFailure(reason)
         # 额外等待和第二次解析合计最多 1.5 秒，不能重新开始连接预算。
-        deadline = min(deadline, clock() + 1.5)
-        await asyncio.sleep(random.uniform(0.2, 0.5))
-    else:
-        raise _StartupFailure("DNS_FAILED")
-    if not all(public(ip) for ip in addresses):
-        raise ValueError("非公网出口")
-    return tuple(dict.fromkeys(str(ip_address(ip)) for ip in addresses))
+        if dns_retry is not None:
+            dns_retry.used = True
+        deadline = min(deadline, failed_at + DNS_RETRY_SECONDS)
+    raise _StartupFailure("DNS_FAILED")
 
 
 def _verified_peer(peer: object, ip: str) -> bool:
@@ -508,12 +533,15 @@ async def _request(
     continuous: bool,
     platform: Platform,
     trusted_cdn: bool,
+    dns_retry: _FlvDnsRetry,
 ) -> str | None:
     host = media_host(url, platform, trusted_cdn=trusted_cdn)
     clock = asyncio.get_running_loop().time
     deadline = clock() + 6
     try:
-        addresses = await _media_addresses(host, resolve, flv_deadline=deadline)
+        addresses = await _media_addresses(
+            host, resolve, flv_deadline=deadline, dns_retry=dns_retry
+        )
         context = ssl.create_default_context()
         for index, ip in enumerate(addresses):
             # 同一域名的 TLS 成功不保证该节点能送出媒体。为下一个已核验地址

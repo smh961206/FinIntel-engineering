@@ -291,9 +291,14 @@ def check_run(root: Path, run: RecordingRun, rows: list[tuple[Video, MediaBlob]]
     if info.get("media_gap_validation") == "PENDING":
         raise ValueError("媒体缺口待核验")
     if info.get("media_gap_validation") == "VERIFIED":
-        actual = scan_media_gaps(root / run.id.hex, tuple(v for v, _ in rows), info["start_ms"])
+        joins: list[list[int]] = []
+        actual = scan_media_gaps(
+            root / run.id.hex, tuple(v for v, _ in rows), info["start_ms"], audio_joins=joins
+        )
         if [asdict(gap) for gap in actual] != info.get("media_gaps"):
             raise ValueError("媒体缺口核验与运行证据不一致")
+        if "audio_joins" in info and info["audio_joins"] != joins:
+            raise ValueError("音频片界核验与运行证据不一致")
     if run.state == "INTERRUPTED" and info.get("recovered_video_end_ms"):
         if (
             info.get("ts_recovery")

@@ -462,3 +462,76 @@ def test_blocked_playlist_is_cancelled_at_early_deadline_only_with_standby() -> 
             stream.warn.assert_called_once()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    ("platform", "base"),
+    [("bilibili", BASE), ("douyin", "https://pull-flv-x.douyincdn.com/live/a.m3u8?fixture=1")],
+)
+@pytest.mark.parametrize("recovered", [True, False])
+def test_hung_playlist_reopens_once_before_handoff_without_skipping(
+    platform: Platform, base: str, recovered: bool
+) -> None:
+    from finintel.recording.hls_input import _HlsProgress
+
+    async def exercise() -> None:
+        first, second = b"G" + b"a" * 187, b"G" + b"b" * 187
+        initial = MEDIA.split(b"#EXTINF:6,\n11.ts")[0]
+        original = _HlsProgress.start
+        opened = 0
+        released = 0
+        media: list[str] = []
+
+        def short_window(self: _HlsProgress, now: float, target: float) -> None:
+            original(self, now, target)
+            self.playlist_wait = 0.03
+            self.deadline = self.early_at = now + 1.7
+
+        async def fetch(url: str) -> tuple[str, bytes]:
+            nonlocal opened, released
+            if url != base:
+                media.append(url.split("/")[-1])
+                return url, first if url.endswith("10.ts") else second
+            opened += 1
+            if opened == 1:
+                return url, initial
+            if opened == 3:
+                assert released == 1
+                if recovered:
+                    return url, MEDIA
+            try:
+                await asyncio.Event().wait()
+                raise AssertionError("应取消阻塞的清单请求")
+            finally:
+                released += 1
+
+        source = HlsInput(base, platform, fetch)
+        source.warn = Mock()
+        source.recovered = AsyncMock()
+        source.standby_ready = lambda: True
+        with patch.object(_HlsProgress, "start", short_window):
+            await source.probe()
+            stream = source.chunks(AsyncMock())
+            assert await anext(stream) == first
+            # 仅加速轮询等待，真实 asyncio 定时器仍能取消挂起请求。
+            with patch("asyncio.sleep", new_callable=AsyncMock):
+                if recovered:
+                    assert await anext(stream) == second
+                    assert [p async for p in stream] == []
+                    assert media == ["10.ts", "11.ts"]
+                    assert source.next_sequence == 12
+                    source.recovered.assert_awaited_once()
+                else:
+                    with pytest.raises(MediaStalled):
+                        await anext(stream)
+                    assert media == ["10.ts"]
+                    assert source.next_sequence == 11
+                    assert released == 2
+                    source.recovered.assert_not_awaited()
+                    with pytest.raises(MediaStalled):
+                        source.refresh_deadline()
+        assert opened == 3
+        assert source.diagnostics()["hls_playlist_retries"] == 1
+        source.warn.assert_called_once()
+
+    asyncio.run(exercise())

@@ -18,7 +18,7 @@ def gap(start: int, end: int, cause: str = "UNKNOWN") -> PlaybackSpan:
         segment_id=None,
         start_ms=start,
         end_ms=end,
-        gap_cause=cause,  # type: ignore[arg-type]
+        gap_cause=cause,
         gap_precision="PTS",
     )
 
@@ -63,3 +63,72 @@ def test_archive_program_ignores_unavailable_and_non_anchor_request() -> None:
     assert len(archive_program(index, UUID(first)) or ()) == 1
     assert len(archive_program(index, UUID(third)) or ()) == 1
     assert archive_program(index, UUID(missing)) is None
+
+
+def test_proven_audio_boundary_is_joined_without_changing_coverage() -> None:
+    from finintel.recording.acceptance import metrics
+
+    first, second = str(UUID(int=1)), str(UUID(int=2))
+    for width, proof, cause, join in (
+        (56, True, "UNKNOWN", True),
+        (100, True, "UNKNOWN", True),
+        (56, False, "UNKNOWN", False),
+        (101, True, "UNKNOWN", False),
+        (56, True, "DISCONNECT", False),
+        (4, True, "CAPTURE_PAUSE", False),
+    ):
+        boundary = gap(60000, 60000 + width, cause)
+        boundary.audio_continuous = proof
+        spans = [video(first, 0, 60000), boundary, video(second, 60000 + width, 120000 + width)]
+        index = LivePlayback(session_id=UUID(first), items=spans)
+        assert len(archive_program(index, UUID(second)) or ()) == 1 + int(join)
+        assert metrics(index)["indexed_video_ms"] == 120000
+        assert metrics(index)["join_ms"] == (width if join else 0)
+    index = LivePlayback(
+        session_id=UUID(first), items=[video(first, 0, 60000), video(second, 60001, 120000)]
+    )
+    assert len(archive_program(index, UUID(first)) or ()) == 1
+
+
+def test_boundary_requires_same_verified_run_and_known_ownership() -> None:
+    from finintel.db.models import RecordingRun
+    from finintel.recording.playback import _audio_boundaries
+
+    a, b = UUID(int=1), UUID(int=2)
+    run = RecordingRun(
+        id=a,
+        process_info={
+            "media_gap_validation": "VERIFIED",
+            "audio_joins": [[1000, 1056], [2000, 2200], [1, True], "invalid"],
+        },
+    )
+    assert _audio_boundaries([run], {1000: a}, {1056: a}) == {(1000, 1056)}
+    assert not _audio_boundaries([run], {1000: a}, {1056: b})
+    assert not _audio_boundaries([run], {1000: a}, {})
+    run.process_info["media_gap_validation"] = "PENDING"
+    assert not _audio_boundaries([run], {1000: a}, {1056: a})
+
+
+def test_live_continuation_projects_same_reason_as_final_archive() -> None:
+    from finintel.db.models import RecordingRun
+    from finintel.recording.live_hls import LiveWindow
+    from finintel.recording.playback import _live_gap
+
+    prior, current = UUID(int=1), UUID(int=2)
+    window = LiveWindow(run_id=current, start_ms=95834, end_ms=102000)
+    run = RecordingRun(
+        id=current,
+        process_info={
+            "continued_from": str(prior),
+            "previous_end_ms": 95152,
+            "start_ms": 95834,
+            "gap_reason": "DISCONNECT",
+            "gap_precision": "WALL_CLOCK_ESTIMATE",
+        },
+    )
+    bridge = _live_gap(95152, window, [run], prior)
+    assert (bridge.gap_cause, bridge.gap_precision) == ("DISCONNECT", "WALL_CLOCK_ESTIMATE")
+    assert bridge.end_ms == bridge.start_ms + 682
+    assert not bridge.audio_continuous
+    assert _live_gap(95151, window, [run], prior).gap_cause == "UNKNOWN"
+    assert _live_gap(95152, window, [run], current).gap_cause == "UNKNOWN"

@@ -474,3 +474,94 @@ def test_dns_retry_respects_remaining_budget_and_public_address_check() -> None:
             sleep.assert_awaited_once()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("platform", ["douyin", "bilibili"])
+@pytest.mark.parametrize("first_used_retry", [True, False])
+def test_redirects_share_one_flv_dns_retry(platform: Platform, first_used_retry: bool) -> None:
+    async def exercise() -> None:
+        transient = socket.gaierror(socket.EAI_AGAIN, "private_fixture")
+        good = ("8.8.8.8",)
+        lookup = AsyncMock(
+            side_effect=[*([transient] if first_used_retry else []), good, transient, good]
+        )
+        redirect = upstream(
+            good[0],
+            b"HTTP/1.1 302 Found\r\nLocation: https://next.example/main.flv?fixture=1\r\n\r\n",
+        )
+        client = Mock(spec=asyncio.StreamWriter)
+        with (
+            patch("asyncio.sleep", new_callable=AsyncMock) as sleep,
+            patch(
+                "finintel.auth.bili_media._connect_address",
+                side_effect=[redirect, upstream(good[0], OK + b"FLV")],
+            ) as dial,
+        ):
+            await relay(
+                URL,
+                lookup,
+                client,
+                room="123",
+                platform=platform,
+                continuous=True,
+                trusted_cdn=True,
+                diagnostics=True,
+            )
+        sleep.assert_awaited_once()
+        assert lookup.await_count == 3
+        assert lookup.await_args_list[-1].args == ("next.example",)
+        if first_used_retry:
+            dial.assert_awaited_once()
+            assert written(client) == b"503\nDNS_TEMPORARY_FAILURE\n"
+        else:
+            assert dial.await_count == 2
+            assert written(client) == b"200\nFLV"
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("stage", ["backoff", "second_lookup"])
+def test_flv_dns_retry_time_includes_backoff_and_lookup(stage: str) -> None:
+    from finintel.auth.bili_media import _media_addresses
+
+    async def exercise() -> None:
+        seen: list[str] = []
+        blocked = asyncio.Event()
+
+        async def lookup(host: str) -> tuple[str, ...]:
+            seen.append(host)
+            if len(seen) == 1:
+                raise socket.gaierror(socket.EAI_AGAIN, "private_fixture")
+            await blocked.wait()
+            return ("8.8.8.8",)
+
+        async def backoff(_delay: float) -> None:
+            if stage == "backoff":
+                await blocked.wait()
+
+        with (
+            patch("finintel.auth.bili_media.DNS_RETRY_SECONDS", 0.03),
+            patch("asyncio.sleep", side_effect=backoff),
+        ):
+            async with asyncio.timeout(1):
+                with pytest.raises(ConnectionError, match="DNS_TIMEOUT"):
+                    await _media_addresses(
+                        "edge.example", lookup, flv_deadline=asyncio.get_running_loop().time() + 6
+                    )
+        assert len(seen) == (1 if stage == "backoff" else 2)
+
+    asyncio.run(exercise())
+
+
+def test_hls_dns_does_not_spend_flv_retry_budget() -> None:
+    async def exercise() -> None:
+        lookup = AsyncMock(side_effect=socket.gaierror(socket.EAI_AGAIN, "private_fixture"))
+        with (
+            patch("asyncio.sleep", new_callable=AsyncMock) as sleep,
+            pytest.raises(ConnectionError, match="DNS_TEMPORARY_FAILURE"),
+        ):
+            await connect_media_tls("edge.example", lookup)
+        sleep.assert_not_awaited()
+        lookup.assert_awaited_once()
+
+    asyncio.run(exercise())

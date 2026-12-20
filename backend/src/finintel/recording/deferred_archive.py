@@ -232,6 +232,7 @@ async def finalize_deferred(database: Database, root: Path, run_id: UUID) -> Non
                         {
                             "media_gap_validation": manifest["media_gap_validation"],
                             "media_gaps": manifest.get("media_gaps", []),
+                            "audio_joins": manifest.get("audio_joins", []),
                         }
                         if "media_gap_validation" in manifest
                         else {}

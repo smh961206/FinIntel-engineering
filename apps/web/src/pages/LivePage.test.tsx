@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 
 import { readingText } from "./live/readingExport";
-import { liveDetailInterval } from "../api/live";
+import { liveDetailInterval, livePlaybackInterval } from "../api/live";
 import { App } from "../App";
 import type { ApiSchemas } from "../api/client";
 import { BrowserEventSource } from "../test/setup";
@@ -100,14 +100,14 @@ it("直播资料各自加载，慢请求不误报空态且已到达的逐字稿�
     expect(screen.getByText("正在读取录像索引")).toBeInTheDocument();
     expect(
       screen.queryByText(
-        /暂无时间轴主题|时间轴数据不可用|缺口信息不可用|录像索引不可用|暂无可回看的内容/,
+        /暂无时间轴主题|时间轴数据不可用|缺口信息不可用|录像索引不可用|暂无可回看的内容|正在等待续录片段/,
       ),
     ).toBeNull();
   } finally {
     release();
   }
   expect(await screen.findByText("本周回顾")).toBeVisible();
-  expect(await screen.findByText("暂无可播放的本地视频")).toBeVisible();
+  expect(await screen.findByText("正在等待续录片段")).toBeVisible();
   expect(screen.getByText(first.text)).toBeVisible();
 });
 
@@ -1002,12 +1002,14 @@ it("资料全部失败时保留各模块，重试录像索引不触发逐字稿�
     expect(await within(panel).findByRole("button", { name: "重试" + resource })).toBeVisible();
   }
   expect(
-    screen.queryByText(/暂无可回看|暂无逐字稿|时间轴数据不可用|暂无可播放的本地视频/),
+    screen.queryByText(
+      /暂无可回看|暂无逐字稿|时间轴数据不可用|暂无可播放的本地视频|正在等待续录片段/,
+    ),
   ).toBeNull();
   const before = reads;
   online = true;
   await user.click(screen.getByRole("button", { name: "重试录像索引" }));
-  expect(await screen.findByText("暂无可播放的本地视频")).toBeVisible();
+  expect(await screen.findByText("正在等待续录片段")).toBeVisible();
   expect(screen.queryByRole("button", { name: "重试录像索引" })).toBeNull();
   expect(reads).toBe(before);
 });
@@ -1190,9 +1192,23 @@ it("已停止跟踪且无待处理事项时停止轮询，封存或任务未完�
   expect(liveDetailInterval({ ...stopped, session_state: "CLOSED", ai_state: "SUCCESS" })).toBe(
     false,
   );
-  expect(liveDetailInterval({ ...session, recording_state: "RECORDING" })).toBe(5000);
-  expect(liveDetailInterval({ ...session, recording_state: "STARTING" })).toBe(5000);
+  expect(livePlaybackInterval({ ...stopped, ended_at: session.detected_at })).toBe(false);
 });
+
+it.each(["STARTING", "RECORDING", "RETRY_WAIT", "RECONNECT_WAIT"])(
+  "%s 时详情和播放索引同步每 5 秒更新，停止跟踪或手动停录后降频",
+  (recording_state) => {
+    const current = { ...session, recording_state };
+    for (const interval of [liveDetailInterval, livePlaybackInterval]) {
+      expect(interval(current)).toBe(5000);
+      expect(interval({ ...current, session_state: "INTERRUPTED" })).toBe(30000);
+      expect(interval({ ...current, recording_stop_reason: "MANUAL" })).toBe(30000);
+    }
+    const closed = { ...current, session_state: "CLOSED", ended_at: session.detected_at };
+    expect(liveDetailInterval(closed)).toBe(30000);
+    expect(livePlaybackInterval(closed)).toBe(false);
+  },
+);
 
 it("整场搜索查到游标末尾，遇到已有命中仍查后页，不受引用查找五页限制", async () => {
   const user = userEvent.setup();

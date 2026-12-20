@@ -7,7 +7,7 @@ import os
 import re
 import stat
 import subprocess
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
@@ -34,7 +34,7 @@ from finintel.db.session import Database
 from .diagnostics import _folder
 from .lease import TS_VIDEO
 from .live_hls import LiveWindow, mount_hls, snapshot
-from .media_discontinuity import MEDIA_DISCONTINUITY
+from .media_discontinuity import MAX_AUDIO_JOIN_MS, MEDIA_DISCONTINUITY
 
 LIMIT = 64 * 1024**2
 MAX_SPANS = 8192
@@ -47,6 +47,7 @@ class PlaybackSpan(BaseModel):
     start_ms: int
     end_ms: int | None
     gap_cause: Literal["DISCONNECT", "CAPTURE_PAUSE", "MANUAL_STOP", "UNKNOWN"] | None = None
+    audio_continuous: bool = False
     gap_precision: Literal["PTS", "WALL_CLOCK_ESTIMATE", "UNKNOWN"] | None = None
 
 
@@ -94,56 +95,46 @@ def playback_origin(spans: list[PlaybackSpan], runs: list[RecordingRun]) -> int:
     return 0
 
 
-def archive_program(index: LivePlayback, anchor: UUID) -> tuple[PlaybackSpan, ...] | None:
-    """返回包含指定正式录像的连续可播段，忽略播放器已衔接的毫秒片界。"""
-    spans = index.items
-    joined: list[PlaybackSpan] = []
-    for position, span in enumerate(spans):
-        before = spans[position - 1] if position else None
-        after = spans[position + 1] if position + 1 < len(spans) else None
-        if (
-            span.kind == "GAP"
-            and span.gap_cause == "UNKNOWN"
-            and span.gap_precision == "PTS"
-            and span.end_ms is not None
-            and 0 < span.end_ms - span.start_ms <= MAX_JOIN_MS
-            and before is not None
-            and after is not None
-            and before.kind == "VIDEO"
-            and before.segment_id is not None
-            and before.end_ms == span.start_ms
-            and after.kind == "VIDEO"
-            and after.segment_id is not None
-            and after.start_ms == span.end_ms
-        ):
-            continue
-        joined.append(span)
-    found = next(
-        (i for i, span in enumerate(joined) if span.kind == "VIDEO" and span.segment_id == anchor),
-        None,
+def joins_boundary(items: list[PlaybackSpan], i: int) -> bool:
+    """与浏览器、只读验收共用相邻归档的片界规则。"""
+    if not 0 < i < len(items) - 1:
+        return False
+    left, gap, right = items[i - 1 : i + 2]
+    limit = MAX_AUDIO_JOIN_MS if gap.audio_continuous else MAX_JOIN_MS
+    return (
+        gap.kind == "GAP"
+        and gap.gap_cause == "UNKNOWN"
+        and gap.gap_precision == "PTS"
+        and gap.end_ms is not None
+        and 0 < gap.end_ms - gap.start_ms <= limit
+        and left.end_ms == gap.start_ms
+        and right.start_ms == gap.end_ms
+        and all(
+            s.kind == "VIDEO" and s.segment_id and s.end_ms is not None and s.end_ms > s.start_ms
+            for s in (left, right)
+        )
     )
-    if found is None:
-        return None
-    left = right = found
-    while left > 0:
-        current, previous = joined[left], joined[left - 1]
-        if (
-            current.kind != "VIDEO"
-            or previous.kind != "VIDEO"
-            or current.start_ms - (previous.end_ms or 0) > MAX_JOIN_MS
+
+
+def archive_program(index: LivePlayback, anchor: UUID) -> tuple[PlaybackSpan, ...] | None:
+    """仅拼接紧邻录像或明确允许自动衔接的片界。"""
+    program: list[PlaybackSpan] = []
+    found = False
+    for i, span in enumerate(index.items):
+        if joins_boundary(index.items, i):
+            continue
+        if span.kind != "VIDEO" or (
+            program
+            and program[-1].end_ms != span.start_ms
+            and not joins_boundary(index.items, i - 1)
         ):
-            break
-        left -= 1
-    while right + 1 < len(joined):
-        current, following = joined[right], joined[right + 1]
-        if (
-            current.kind != "VIDEO"
-            or following.kind != "VIDEO"
-            or following.start_ms - (current.end_ms or 0) > MAX_JOIN_MS
-        ):
-            break
-        right += 1
-    return tuple(joined[left : right + 1])
+            if found:
+                break
+            program.clear()
+        if span.kind == "VIDEO":
+            program.append(span)
+            found |= span.segment_id == anchor
+    return tuple(program) if found else None
 
 
 def archive_playlist(program: tuple[PlaybackSpan, ...]) -> bytes:
@@ -339,6 +330,55 @@ def _status(
     return 200
 
 
+def _audio_boundaries(
+    runs: Sequence[RecordingRun], owners: dict[int, UUID], starts: dict[int, UUID]
+) -> set[tuple[int, int]]:
+    result = set()
+    for run in runs:
+        info = run.process_info
+        pairs = info.get("audio_joins")
+        if info.get("media_gap_validation") != "VERIFIED" or not isinstance(pairs, list):
+            continue
+        for pair in pairs:
+            if (
+                not isinstance(pair, list)
+                or len(pair) != 2
+                or not all(type(v) is int for v in pair)
+            ):
+                continue
+            left, right = pair
+            if (
+                0 < right - left <= MAX_AUDIO_JOIN_MS
+                and owners.get(left) == starts.get(right) == run.id
+            ):
+                result.add((left, right))
+    return result
+
+
+def _live_gap(
+    start: int, window: LiveWindow, runs: Sequence[RecordingRun], prior_id: UUID | None
+) -> PlaybackSpan:
+    """直播续录尚未封存时，用当前租约所属运行的已核验续接位置。"""
+    gap = PlaybackSpan(
+        kind="GAP", segment_id=None, start_ms=start, end_ms=window.start_ms, gap_cause="UNKNOWN"
+    )
+    for run in runs:
+        info = run.process_info
+        if (
+            run.id == window.run_id
+            and prior_id is not None
+            and info.get("continued_from") == str(prior_id)
+            and info.get("previous_end_ms") == start
+            and info.get("start_ms") == window.start_ms
+            and info.get("gap_reason") in ("DISCONNECT", "CAPTURE_PAUSE")
+            and info.get("gap_precision") == "WALL_CLOCK_ESTIMATE"
+        ):
+            gap.gap_cause = info["gap_reason"]
+            gap.gap_precision = "WALL_CLOCK_ESTIMATE"
+            break
+    return gap
+
+
 async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
     async with database.session_factory.begin() as db:
         await db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
@@ -347,9 +387,13 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
         now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
         rows = await db.execute(_videos(session_id).limit(MAX_SPANS + 1))
         spans = []
+        owners: dict[int, UUID] = {}
+        starts: dict[int, UUID] = {}
         for row in rows:
             seg, art, blob, run, content = row
             ready = _status(seg, art, blob, run, content, now) == 200
+            if ready:
+                owners[seg.end_ms] = starts[seg.start_ms] = run.id
             spans.append(
                 PlaybackSpan(
                     kind="VIDEO" if ready else "UNAVAILABLE",
@@ -369,6 +413,7 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
             )
         ).all()
         media_gaps = []
+        boundaries = _audio_boundaries(runs, owners, starts)
         for g in gaps:
             if g.reason == MEDIA_DISCONTINUITY:
                 media_gaps.append(
@@ -388,6 +433,9 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
                     segment_id=None,
                     start_ms=g.start_ms,
                     end_ms=g.end_ms,
+                    audio_continuous=g.reason == "MEDIA_GAP"
+                    and g.precision == "PTS"
+                    and (g.start_ms, g.end_ms) in boundaries,
                     gap_cause=cast(
                         Literal["DISCONNECT", "CAPTURE_PAUSE", "MANUAL_STOP", "UNKNOWN"], g.reason
                     )
@@ -412,15 +460,7 @@ async def playback_index(database: Database, session_id: UUID) -> LivePlayback:
         if end is None or end > window.start_ms:
             window = None
         elif end < window.start_ms:
-            spans.append(
-                PlaybackSpan(
-                    kind="GAP",
-                    segment_id=None,
-                    start_ms=end,
-                    end_ms=window.start_ms,
-                    gap_cause="UNKNOWN",
-                )
-            )
+            spans.append(_live_gap(end, window, runs, owners.get(end)))
     return LivePlayback(
         session_id=session_id,
         items=spans,

@@ -141,6 +141,27 @@ def test_deferred_archive_commits_old_run_while_next_run_is_recording(tmp_path: 
                 )
                 assert lease
                 assert lease.owner_id != str(first_result.run_id)
+                assert prior.process_info["media_gap_validation"] == "VERIFIED"
+                assert prior.process_info["audio_joins"] == []
+                from unittest.mock import AsyncMock, patch
+                from uuid import UUID
+
+                from finintel.recording.live_hls import LiveWindow, Snapshot
+                from finintel.recording.playback import playback_index
+
+                # 只替代滚动尾片的发布时间，其余运行、续接位置和租约来自真实 PG。
+                window = LiveWindow(
+                    run_id=UUID(lease.owner_id), start_ms=start, end_ms=start + 6000
+                )
+                published = Snapshot(window, sid, lease.fence, "", "")
+                with patch(
+                    "finintel.recording.playback.snapshot", AsyncMock(return_value=published)
+                ):
+                    index = await playback_index(database, sid)
+                assert index.live == window
+                assert start > previous
+                assert index.items[-1].gap_cause == "DISCONNECT"
+                assert index.items[-1].gap_precision == "WALL_CLOCK_ESTIMATE"
             assert not worker.done()
             release.set()
             result = await worker
@@ -284,6 +305,7 @@ async def _play(root: Path, source: bytes, tail: bytes) -> None:
                 end_ms=end + 5000,
                 gap_cause="DISCONNECT",
                 gap_precision="PTS",
+                audio_continuous=False,
             )
             async with database.session_factory.begin() as db:
                 saved = (

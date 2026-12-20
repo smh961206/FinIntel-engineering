@@ -25,7 +25,8 @@ export function gapLabel(span: ApiSchemas["PlaybackSpan"]) {
 
 type Span = ApiSchemas["PlaybackSpan"];
 
-export const MAX_JOIN_MS = 34;
+const MAX_JOIN_MS = 34;
+const MAX_AUDIO_CONTINUOUS_JOIN_MS = 100;
 // 本地媒体分片约六秒，预留三个完整片段以跟随可信直播边界。
 export const LIVE_SYNC_SECONDS = 18;
 
@@ -69,7 +70,8 @@ export function playbackView(source: ApiSchemas["LivePlayback"]) {
       !Number.isSafeInteger(start) ||
       !Number.isSafeInteger(end) ||
       end <= start ||
-      end - start > MAX_JOIN_MS ||
+      // 旧场次沿用 ADR-089。更长的单轨片界必须有后端逐包音频连续证据。
+      end - start > (span.audio_continuous === true ? MAX_AUDIO_CONTINUOUS_JOIN_MS : MAX_JOIN_MS) ||
       before?.end_ms !== start ||
       after?.start_ms !== end ||
       !isArchive(before) ||

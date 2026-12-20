@@ -27,6 +27,7 @@ import { SelectionActions } from "./ReadingTools";
 import { Playback } from "./Playback";
 import { playbackView, type PlaybackView } from "./playbackTime";
 import type { ApiSchemas } from "../../api/client";
+import { expectsLiveMedia } from "../../api/live";
 import { Button } from "../../components/ui/button";
 import { TextSkeleton } from "../../components/Loading";
 import { InlineLoading, Skeleton } from "../../components/ui/skeleton";
@@ -733,7 +734,11 @@ export function LiveWorkbench({
                 onReview={pause}
                 onLive={resetReview}
                 onPosition={trackPosition}
-                recording={session.recording_state === "RECORDING"}
+                recording={expectsLiveMedia(session)}
+                retrying={
+                  session.recorded_ms > 0 &&
+                  ["RETRY_WAIT", "RECONNECT_WAIT"].includes(session.recording_state)
+                }
               />
             </div>
           )}

@@ -876,9 +876,9 @@ class BiliTrial:
                         yield hls_prefix.pop(0)
                     async for piece in stream:
                         yield piece
-            except MediaStalled:
+            except (TimeoutError, ConnectionError):
                 prepared = await cancel_prefetch(check_terminal=True)
-                self.handoff = prepared_flv(prepared)
+                self.handoff = prepared_flv(prepared, margin=3)
                 raise
             finally:
                 await cancel_prefetch(check_terminal=True)
@@ -1286,9 +1286,15 @@ class BiliTrial:
                                 ),
                             },
                         )
-                        if isinstance(exc, MediaStalled):
+                        if isinstance(exc, MediaStalled) or (
+                            retryable
+                            and self.handoff is not None
+                            and isinstance(exc, (TimeoutError, ConnectionError))
+                            and source_hls.diagnostics().get("hls_stall_phase") == "PLAYLIST"
+                        ):
                             # 完整分片已经失新，尽快封存当前输入并优先探测新 FLV。
-                            # 普通 HTTP 临时错误仍可在序号一致时同一输入内续接。
+                            # 清单已耗尽本地重试且预警拿到 FLV 时也直接交接。
+                            # 已知序号的分片仍先在原时限内刷新签名，抢救同一片。
                             break
                     except ValueError:
                         # 清单跳变或坏片必须独立封存已取得媒体，再从新鲜官方候选续录。
@@ -1301,7 +1307,7 @@ class BiliTrial:
                     candidate = None
                     try:
                         await refresh_guard()
-                        async with asyncio.timeout(15):
+                        async with asyncio.timeout_at(source_hls.refresh_deadline()):
                             async for source, url in routes(refresh_guard, hls_only=True):
                                 if not urlsplit(url).path.endswith(".m3u8"):
                                     continue
@@ -1340,10 +1346,12 @@ class BiliTrial:
                         break
                     if candidate is None:
                         break
+                    self.handoff = None
                     prior, source_hls = source_hls, candidate
                     stream_reconnects += 1
                     await store.update(ticket, {"stream_reconnect_count": stream_reconnects})
                 hls_boundary = source_hls.boundary()
+                retries = source_hls.diagnostics().get("hls_playlist_retries")
                 disconnected = retryable and reason != "STREAM_ENDED"
                 if disconnected:
                     self.disconnected_at = datetime.now(UTC)
@@ -1360,6 +1368,7 @@ class BiliTrial:
                             else {}
                         ),
                         **({"hls_boundary": hls_boundary} if hls_boundary else {}),
+                        **({"hls_playlist_retries": retries} if retries else {}),
                     },
                 )
                 return

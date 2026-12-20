@@ -205,6 +205,13 @@ def test_hls_network_interruption_refreshes_same_recording(
 
 
 @pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_dns_failure_then_hung_playlist_keeps_every_ts_in_one_run(
+    tmp_path: Path, platform: Platform
+) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "hls_reopen"))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
 def test_hls_empty_start_preserves_automatic_retry(tmp_path: Path, platform: Platform) -> None:
     asyncio.run(verify(tmp_path.resolve(), platform, False, False, "hls_no_media"))
 
@@ -316,6 +323,7 @@ async def verify(
                         in (
                             "hls_switch",
                             "hls_refresh",
+                            "hls_reopen",
                             "hls_retry_flv",
                             "hls_fresh_flv",
                             "hls_no_media",
@@ -330,14 +338,29 @@ async def verify(
                 )
 
                 failures = 0
+                playlists = 0
+                closed = False
                 media_sequence = 0
                 failed_part = sorted(media.glob("*.ts"))[1] if fault == "hls_refresh" else None
 
                 async def serve_hls(url, resolve, room, source_platform):
-                    nonlocal failures
+                    nonlocal failures, playlists, closed
                     assert source_platform == platform
                     assert room == "123"
                     resource = media / Path(urlsplit(url).path).name
+                    if fault == "hls_reopen" and resource.suffix == ".m3u8":
+                        assert relay.await_count >= 1
+                        playlists += 1
+                        if playlists == 1:
+                            # 初次仅发布第一片。下次挂起，原连接释放后才返回完整清单。
+                            listing = resource.read_bytes()
+                            return 200, url, listing[: listing.index(b".ts\n") + 4]
+                        if playlists == 2:
+                            try:
+                                await asyncio.Event().wait()
+                            finally:
+                                closed = True
+                        assert closed
                     if fault == "hls_no_media" and resource.suffix == ".ts":
                         return 503, url, b""
                     if fault == "hls_repeated" and resource.suffix == ".m3u8":
@@ -372,6 +395,8 @@ async def verify(
                     assert url.endswith(f"fixture={relay.await_count}")
                 if fault == "hls_switch" and relay.await_count == 1:
                     writer.write(b"200\n" + source[: len(source) * 2 // 3])
+                elif fault == "hls_reopen":
+                    writer.write(b"503\nDNS_TEMPORARY_FAILURE\n")
                 elif fault == "hls_repeated":
                     writer.write(
                         b"200\n" + source if relay.await_count == 9 else b"503\nHTTP_RESET\n"
@@ -1171,6 +1196,23 @@ async def verify(
                                 "size"
                             ]
                             assert run.process_info["last_end_ms"] >= 11000
+                            if fault == "hls_reopen":
+                                assert playlists == 3
+                                assert closed
+                                assert run.process_info["last_candidate_failure"].endswith(
+                                    ":FLV:DNS_TEMPORARY_FAILURE"
+                                )
+                                assert run.process_info["hls_playlist_retries"] == 1
+                                assert "hls_failure" not in run.process_info
+                                ordered = [
+                                    media / line
+                                    for line in (media / "index.m3u8").read_text().splitlines()
+                                    if line.endswith(".ts")
+                                ]
+                                assert len(ordered) > 1
+                                assert (root / run.id.hex / proof["name"]).read_bytes() == b"".join(
+                                    part.read_bytes() for part in ordered
+                                )
                             if fault == "hls_refresh":
                                 assert failures == 3
                                 assert run.process_info["stream_reconnect_count"] == 1

@@ -2626,6 +2626,8 @@ export interface components {
             gap_cause?: "DISCONNECT" | "CAPTURE_PAUSE" | "MANUAL_STOP" | "UNKNOWN" | null;
             /** @enum {string|null} */
             gap_precision?: "PTS" | "WALL_CLOCK_ESTIMATE" | "UNKNOWN" | null;
+            /** @description 仅在同一运行相邻归档之间不超过 100 毫秒的 PTS 视频片界有逐包音频连续证据时为真。保留真实视频区间。 */
+            audio_continuous?: boolean;
             /** Format: uuid */
             segment_id: string | null;
             start_ms: number;

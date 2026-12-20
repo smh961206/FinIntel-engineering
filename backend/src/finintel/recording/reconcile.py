@@ -707,6 +707,7 @@ async def recover_real_prefix(
             if gap_evidence:
                 info["media_gap_validation"] = gap_evidence["media_gap_validation"]
                 info["media_gaps"] = gap_evidence.get("media_gaps", [])
+                info["audio_joins"] = gap_evidence.get("audio_joins", [])
             if registered and extra_count:
                 ended_exists = await db.scalar(
                     select(DomainEvent.event_id)

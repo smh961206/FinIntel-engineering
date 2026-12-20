@@ -22,7 +22,7 @@ from finintel.secret_store.runtime import normalize_runtime_secrets
 
 from .archive_check import audit
 from .observation import observe
-from .playback import LivePlayback, PlaybackSpan, playback_index
+from .playback import LivePlayback, joins_boundary, playback_index
 from .reconnect_evidence import ReconnectEvidence
 
 _REASONS = frozenset(
@@ -69,28 +69,6 @@ def _reason(run: RecordingRun) -> str:
     return "UNKNOWN"
 
 
-def _joins(items: list[PlaybackSpan], i: int) -> bool:
-    gap = items[i]
-    if not (
-        0 < i < len(items) - 1
-        and gap.kind == "GAP"
-        and gap.gap_cause == "UNKNOWN"
-        and gap.gap_precision == "PTS"
-        and gap.end_ms is not None
-        and 0 < gap.end_ms - gap.start_ms <= 34
-    ):
-        return False
-    left, right = items[i - 1], items[i + 1]
-    return (
-        left.end_ms == gap.start_ms
-        and right.start_ms == gap.end_ms
-        and all(
-            s.kind == "VIDEO" and s.segment_id and s.end_ms is not None and s.end_ms > s.start_ms
-            for s in (left, right)
-        )
-    )
-
-
 def metrics(index: LivePlayback) -> dict[str, object]:
     """分母为索引原点至末端。缺片、未标注空档或重叠时不发布覆盖率。"""
     items = index.items
@@ -107,7 +85,7 @@ def metrics(index: LivePlayback) -> dict[str, object]:
         if span.kind == "VIDEO" and span.segment_id:
             recorded += stop - span.start_ms
             videos += 1
-        elif _joins(items, i):
+        elif joins_boundary(items, i):
             joined += 1
             joined_ms += stop - span.start_ms
         else:

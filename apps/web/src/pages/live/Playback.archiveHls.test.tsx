@@ -73,6 +73,53 @@ it("归档连续段用一条 HLS 清单，跨过 60 秒片界仍是同一个 vid
   expect(engines).toHaveLength(1);
 });
 
+it("已核验音频连续的 56 毫秒视频片界按归档时间续播，保留真实会话时间", async () => {
+  const source: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [
+      { kind: "VIDEO", segment_id: "first", start_ms: 276018, end_ms: 336018 },
+      {
+        kind: "GAP",
+        segment_id: null,
+        start_ms: 336018,
+        end_ms: 336074,
+        gap_cause: "UNKNOWN",
+        gap_precision: "PTS",
+        audio_continuous: true,
+      },
+      { kind: "VIDEO", segment_id: "second", start_ms: 336074, end_ms: 396074 },
+    ],
+  };
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={source} />);
+  await waitFor(() => expect(engines).toHaveLength(1));
+  const video = screen.getByLabelText("录像播放器");
+  fireEvent.playing(video);
+  fireEvent.timeUpdate(video, { target: { currentTime: 60.5 } });
+  const slider = screen.getByLabelText("会话回放位置");
+  expect(slider).toHaveValue("336574");
+  expect(screen.getByLabelText("录像播放器")).toBe(video);
+  fireEvent.change(slider, { target: { value: "336050" } });
+  expect(slider).toHaveValue("336074");
+  await waitFor(() => expect(engines[1]?.options).toEqual({ startPosition: 60 }));
+});
+
+it("归档间仅有数值差而缺少明确 PTS 间隔时不合并 HLS 清单", () => {
+  const source: ApiSchemas["LivePlayback"] = {
+    session_id: session.id,
+    items: [
+      { kind: "VIDEO", segment_id: "first", start_ms: 0, end_ms: 60000 },
+      { kind: "VIDEO", segment_id: "second", start_ms: 60001, end_ms: 120001 },
+    ],
+  };
+  render(<LiveWorkbench session={session} segments={[]} timeline={null} playback={source} />);
+  const video = screen.getByLabelText("录像播放器");
+  expect(video).toHaveAttribute("src", "/api/v1/live-sessions/session/playback/first");
+  fireEvent.playing(video);
+  expect(document.querySelector("video[hidden]")).toBeNull();
+  fireEvent.ended(video);
+  expect(screen.getByText("此处没有已登记录像")).toBeVisible();
+});
+
 it("片内媒体缺口在回放提示并可跳到恢复点，保留原始可播放分片", async () => {
   const withGap: ApiSchemas["LivePlayback"] = {
     ...playback,

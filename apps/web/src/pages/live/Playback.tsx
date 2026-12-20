@@ -24,7 +24,6 @@ import {
   gapDurationLabel,
   gapLabel,
   LIVE_SYNC_SECONDS,
-  MAX_JOIN_MS,
   offset as clock,
   type PlaybackView,
 } from "./playbackTime";
@@ -54,8 +53,7 @@ function archiveProgramAt(items: readonly Span[], index: number, resolve: (ms: n
       previous.kind !== "VIDEO" ||
       !previous.segment_id ||
       previous.end_ms === null ||
-      (current.start_ms !== resolve(previous.end_ms) &&
-        (current.start_ms < previous.end_ms || current.start_ms - previous.end_ms > MAX_JOIN_MS))
+      current.start_ms !== resolve(previous.end_ms)
     ) {
       break;
     }
@@ -70,8 +68,7 @@ function archiveProgramAt(items: readonly Span[], index: number, resolve: (ms: n
       current.end_ms === null ||
       following.kind !== "VIDEO" ||
       !following.segment_id ||
-      (following.start_ms !== resolve(current.end_ms) &&
-        (following.start_ms < current.end_ms || following.start_ms - current.end_ms > MAX_JOIN_MS))
+      following.start_ms !== resolve(current.end_ms)
     ) {
       break;
     }
@@ -128,6 +125,7 @@ export function Playback({
   onLive,
   onPosition,
   recording,
+  retrying,
 }: {
   topics?: ApiSchemas["TimelineEntry"][];
   playback: PlaybackView;
@@ -137,6 +135,7 @@ export function Playback({
   onLive: () => void;
   onPosition: (ms: number | null, replaying: boolean) => void;
   recording: boolean;
+  retrying: boolean;
 }) {
   const { live, session_id, resolve } = playback;
   const origin = playback.origin_ms;
@@ -175,7 +174,9 @@ export function Playback({
       follow: start === null,
     };
   });
-  const [position, setPosition] = useState(seek.ms);
+  const [position, setPosition] = useState(() =>
+    live && seek.follow ? Math.max(live.start_ms, live.end_ms - LIVE_SYNC_SECONDS * 1000) : seek.ms,
+  );
   const [playing, setPlaying] = useState(false);
   const [mutedChoice, setMutedChoice] = useState<boolean | null>(() => recallMutedChoice());
   const [muted, setMuted] = useState(() => mutedChoice ?? (!!live && start === null));
@@ -228,33 +229,52 @@ export function Playback({
   function toggleMuted() {
     chooseMuted(!muted);
   }
-  // HLS 退场后用最后播放的会话时间落到归档，避免退回首片或之前的拖动起点。
-  const [run, setRun] = useState(live?.run_id);
-  if (run !== live?.run_id) {
-    setRun(live?.run_id);
+  // 录制续接时，播放索引可能先撤下旧窗口，再发布新窗口。保留跟随意图，
+  // 但不把用户暂停或已开始的回看带到下一次运行。
+  const [source, setSource] = useState({
+    run: live?.run_id,
+    start: live?.start_ms,
+    waiting: retrying && !live,
+  });
+  if (source.run !== live?.run_id) {
+    const wait = !live && recording && seek.follow && !delayed;
+    setSource({ run: live?.run_id, start: live?.start_ms, waiting: wait });
     setReloading(false);
-    if (run && (!live || !seek.follow || delayed)) {
+    if (live && seek.follow && !delayed) {
+      // 默认静音只用于尚未选择过的用户；手动取消静音后重连不覆盖。
+      if (mutedChoice !== false) setMuted(true);
+      setPosition(Math.max(live.start_ms, live.end_ms - LIVE_SYNC_SECONDS * 1000));
+      setOutside(false);
+      setFinished(false);
+      setError("");
+      setHint("");
+      setPlaying(false);
+      setBuffering(false);
+      setPendingSeek("play");
+    } else if (source.start != null && (seek.follow || seek.ms >= source.start)) {
+      // 回看旧直播窗口或正常关场时按最后播放位置落到归档。原本就在
+      // 归档中回看的播放器不换源，避免打断播放、暂停和画中画。
       const ms = resolve(position);
       setSeek({
         ...seek,
         ms,
-        follow: false,
+        follow: wait,
         play: wantsPlay,
         revision: seek.revision + 1,
       });
       setPendingSeek(canLoadAt(ms) ? (wantsPlay ? "play" : "pause") : null);
       setError("");
+      setHint("");
       setBuffering(false);
       setPlaying(false);
-    } else if (live && seek.follow) {
-      // 默认静音只用于尚未选择过的用户；手动取消静音后重连不覆盖。
-      if (mutedChoice !== false) setMuted(true);
-      setFinished(false);
-      setError("");
-      setPlaying(false);
-      setBuffering(false);
-      setPendingSeek("play");
     }
+  }
+  const waiting = !live && recording && seek.follow && (source.waiting || retrying);
+  function stopFollowing() {
+    setSeek((old) => ({ ...old, play: false, follow: false }));
+    setPendingSeek(null);
+    setPlaying(false);
+    onReview();
   }
   const followSource = !!live && seek.follow;
   const following = followSource && !delayed;
@@ -293,8 +313,9 @@ export function Playback({
       : null
     : items.find((s) => s.kind === "VIDEO" && s.start_ms > (current?.start_ms ?? seek.ms));
   const playable =
-    archiveActive ||
-    (current?.kind === "VIDEO" && current.segment_id && current.end_ms !== null && !outside);
+    !waiting &&
+    (archiveActive ||
+      (current?.kind === "VIDEO" && current.segment_id && current.end_ms !== null && !outside));
   const base = "/api/v1/live-sessions/" + encodeURIComponent(session_id);
   const cursor = following ? end : position;
   const mediaGaps = playback.media_gaps ?? [];
@@ -429,6 +450,7 @@ export function Playback({
   function toggle() {
     const video = frame.current?.querySelector("video:not([hidden])");
     if (!(video instanceof HTMLVideoElement)) return;
+    if (!live && seek.follow) setSeek((old) => ({ ...old, follow: false }));
     if (finished) jump(items.find((item) => item.kind === "VIDEO")?.start_ms ?? 0, true);
     else if (pendingSeek !== null) {
       const play = !wantsPlay;
@@ -617,13 +639,24 @@ export function Playback({
                 <span className="absolute bottom-2 left-2 size-1 rounded-full bg-accent/40" />
               </div>
               <p className="text-sm font-semibold text-ink">
-                {recording ? "正在等待首批可播放的直播片段" : "暂无可播放的本地视频"}
+                {waiting
+                  ? "正在等待续录片段"
+                  : recording
+                    ? "正在等待首批可播放的直播片段"
+                    : "暂无可播放的本地视频"}
               </p>
               <p className="mt-1 max-w-64 text-xs leading-5 text-muted">
-                {recording
-                  ? "录制片段生成后，会在这里自动显示。"
-                  : "当前场次暂无可回看的本地录像。"}
+                {waiting
+                  ? "直播源恢复后将自动跟随。"
+                  : recording
+                    ? "录制片段生成后，会在这里自动显示。"
+                    : "当前场次暂无可回看的本地录像。"}
               </p>
+              {waiting && (
+                <Button size="compact" onClick={stopFollowing}>
+                  暂停跟随
+                </Button>
+              )}
             </div>
           </div>
         </section>
@@ -754,7 +787,9 @@ export function Playback({
                   }
                 }}
                 onPlay={() => {
-                  if (active && !following) onReview();
+                  if (!active || following) return;
+                  if (!live && seek.follow) setSeek((old) => ({ ...old, follow: false }));
+                  onReview();
                 }}
                 onWaiting={() => {
                   if (active) setBuffering(true);
@@ -821,7 +856,7 @@ export function Playback({
                     jump(stop, continuous, true);
                     return;
                   }
-                  if (stream) {
+                  if (stream && following) {
                     jump(end, true);
                     return;
                   }
@@ -834,7 +869,14 @@ export function Playback({
               />
             );
           })}
-        {error ? (
+        {waiting ? (
+          <div role="status" className="z-10 mb-14 space-y-2 px-3 text-center text-sm">
+            <p>正在等待续录片段，直播源恢复后将自动跟随。</p>
+            <Button size="compact" onClick={stopFollowing}>
+              暂停跟随
+            </Button>
+          </div>
+        ) : error ? (
           <div className="z-10 mx-4 mb-14 rounded-lg bg-surface p-4">
             <ReadFailure
               name={following ? "直播播放" : "录像播放"}

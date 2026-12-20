@@ -71,6 +71,7 @@ def recover_input(
                             size += len(chunk)
                             if size % (8 * 1024**2) < len(chunk):
                                 _check_replay_space(folder, staging, policy)
+                out.write(timeline.finish())
             _check_replay_space(folder, staging, policy)
             input_url = str(normalized)
         elif evidence.parts:

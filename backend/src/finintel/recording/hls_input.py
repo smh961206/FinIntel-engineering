@@ -201,6 +201,7 @@ class _HlsProgress:
     def __init__(self, target: float):
         self.gaps: deque[float] = deque(maxlen=8)
         self.warnings = 0
+        self.playlist_retries = 0
         self.phase = "PLAYLIST"
         self.start(asyncio.get_running_loop().time(), target)
 
@@ -209,6 +210,8 @@ class _HlsProgress:
         self.repeats = 0
         self.warned = False
         self.downloading = False
+        self.retried_playlist = False
+        self.playlist_wait = max(2.0, min(4.0, target))
         # 至少容纳一次清单迟发及后续下载；近期真实间隔可放宽预算。重复清单
         # 不能通过修改 TARGETDURATION 延长当前等待期限。
         expected = max(1.5 * MEDIA_IDLE_SECONDS, 2.5 * target, 1.5 * max(self.gaps, default=0))
@@ -267,7 +270,20 @@ class HlsInput:
             "hls_playlist_repeats": progress.repeats,
             "hls_next_sequence": self.next_sequence,
             "hls_warning_count": progress.warnings,
+            **(
+                {"hls_playlist_retries": progress.playlist_retries}
+                if progress.playlist_retries
+                else {}
+            ),
         }
+
+    def refresh_deadline(self) -> float:
+        """刷新官方地址和探测新清单不能获得新的失新预算。"""
+        now = asyncio.get_running_loop().time()
+        if self._progress is None:
+            return now + 15
+        self._progress.remaining(now)
+        return min(now + 15, self._progress.deadline)
 
     @property
     def identity(self) -> str:
@@ -371,8 +387,19 @@ class HlsInput:
                     # 只通知旁路预取，保留正在读取的同一响应。
                     warning = loop.call_at(progress.warning_at, progress.warn, self.warn)
             early = None
+            # 清单请求可能卡在半开的连接上。留出一次串行重读的时间，
+            # 不取消已公布分片的下载，不因重读而改变序号或延长媒体期限。
+            retry_at = now + progress.playlist_wait
+            short_read = (
+                phase == "PLAYLIST"
+                and received
+                and not progress.retried_playlist
+                and retry_at + 1.5 < progress.early_at
+            )
             try:
-                async with asyncio.timeout_at(progress.deadline) as timer:
+                async with asyncio.timeout_at(
+                    retry_at if short_read else progress.deadline
+                ) as timer:
                     if phase == "PLAYLIST" and progress.early_at < progress.deadline:
 
                         def check_standby() -> None:
@@ -384,6 +411,11 @@ class HlsInput:
                     return await self.fetch(url)
             except TimeoutError:
                 progress.remaining(loop.time())
+                if short_read and timer.expired():
+                    progress.retried_playlist = True
+                    progress.playlist_retries += 1
+                    if self.warn and not progress.warned:
+                        progress.warn(self.warn)
                 raise
             finally:
                 if early is not None:

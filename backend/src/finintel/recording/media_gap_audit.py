@@ -37,6 +37,7 @@ class Plan:
     run: RecordingRun
     videos: tuple[Video, ...]
     gaps: list[dict[str, Any]]
+    audio_joins: list[list[int]]
 
 
 async def _closed(db: AsyncSession, sid: UUID, *, lock: bool = False) -> None:
@@ -93,8 +94,9 @@ def _prepare(root: Path, run: RecordingRun, videos: tuple[Video, ...]) -> Plan:
         path = folder / video.name
         if path.stat().st_size != video.size or sealed_digest(path) != video.digest:
             raise ValueError("录像原件摘要不符")
-    gaps = [asdict(gap) for gap in scan_media_gaps(folder, videos, info["start_ms"])]
-    return Plan(run, videos, gaps)
+    joins: list[list[int]] = []
+    evidence = scan_media_gaps(folder, videos, info["start_ms"], audio_joins=joins)
+    return Plan(run, videos, [asdict(gap) for gap in evidence], joins)
 
 
 async def audit_media_gaps(
@@ -115,7 +117,10 @@ async def audit_media_gaps(
     ]
     if not plans or any(run.ended_at is None for run, _ in snapshots):
         raise ValueError("缺少完整关闭的录像运行")
-    evidence = [{"run": str(plan.run.id), "gaps": plan.gaps} for plan in plans]
+    evidence = [
+        {"run": str(plan.run.id), "gaps": plan.gaps, "audio_joins": plan.audio_joins}
+        for plan in plans
+    ]
     if not apply:
         return evidence
 
@@ -135,6 +140,20 @@ async def audit_media_gaps(
             if info.get("media_gap_validation") == "VERIFIED":
                 if info.get("media_gaps") != plan.gaps:
                     raise ValueError("已核验缺口与当前包证据不一致")
+                if info.get("audio_joins", []) == plan.audio_joins:
+                    continue
+                if "audio_joins" in info:
+                    raise ValueError("已核验音频片界与当前包证据不一致")
+                # 旧场仅补充新证据，不改此前的缺口、分片和封存清单。
+                info["audio_joins"] = plan.audio_joins
+                run.process_info = info
+                changed.append(
+                    {
+                        "run": str(run.id),
+                        "audio_joins": plan.audio_joins,
+                        "manifest_sha256": info["manifest_sha256"],
+                    }
+                )
                 continue
             for gap in plan.gaps:
                 existing = await db.scalar(
@@ -149,12 +168,18 @@ async def audit_media_gaps(
                     db.add(RecordingGap(session_id=sid, **gap))
             info["media_gap_validation"] = "VERIFIED"
             info["media_gaps"] = plan.gaps
+            info["audio_joins"] = plan.audio_joins
             info["gaps"] = [
                 g for g in info.get("gaps", []) if g["reason"] != MEDIA_DISCONTINUITY
             ] + plan.gaps
             run.process_info = info
             changed.append(
-                {"run": str(run.id), "gaps": plan.gaps, "manifest_sha256": info["manifest_sha256"]}
+                {
+                    "run": str(run.id),
+                    "gaps": plan.gaps,
+                    "audio_joins": plan.audio_joins,
+                    "manifest_sha256": info["manifest_sha256"],
+                }
             )
         if changed:
             db.add(
