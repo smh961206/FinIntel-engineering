@@ -63,18 +63,17 @@ class AutoRecorder:
             for key, value in self.reflow_hints.items()
             if now - value[0] <= timedelta(seconds=30)
         }
-        if session_id not in self.reflow_hints:
-            self.reflow_hints[session_id] = (now, kind, dict(payload))
+        # 较新的同场官方响应替换旧签名，避免重连时优先使用即将过期的媒体地址。
+        self.reflow_hints[session_id] = (now, kind, dict(payload))
         while len(self.reflow_hints) > 32:
             oldest = min(self.reflow_hints, key=lambda key: self.reflow_hints[key][0])
             self.reflow_hints.pop(oldest, None)
 
     def _reflow_hint(self, session_id: UUID) -> tuple[str, dict[str, object]] | None:
-        entry = self.reflow_hints.get(session_id)
+        entry = self.reflow_hints.pop(session_id, None)
         if entry is None:
             return None
         if datetime.now(UTC) - entry[0] > timedelta(seconds=30):
-            self.reflow_hints.pop(session_id, None)
             return None
         return entry[1], entry[2]
 

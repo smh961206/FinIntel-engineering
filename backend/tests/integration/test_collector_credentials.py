@@ -1225,8 +1225,8 @@ def test_verified_douyin_enter_discovers_live_before_uid_status() -> None:
                 assert cursor
                 assert cursor.state == "LIVE"
                 assert cursor.cursor_data["provider_room_id"] == "111"
-            assert poll.capture_hints[live.id][0] == "enter"
-            assert poll.capture_hints[live.id][1]["status_code"] == 0
+            assert poll.capture_hints[live.id][1] == "enter"
+            assert poll.capture_hints[live.id][2]["status_code"] == 0
         finally:
             await context.close()
 

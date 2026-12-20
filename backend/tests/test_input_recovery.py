@@ -1,6 +1,7 @@
 """真实本地 FLV、进程中断及原始输入恢复，不访问平台。"""
 
 import asyncio
+import errno
 import json
 import subprocess
 from collections.abc import AsyncIterator
@@ -159,6 +160,76 @@ def test_raw_input_survives_processor_exit_and_recovers_full_video(
                 check=True,
                 timeout=15,
             )
+
+    asyncio.run(exercise())
+
+
+def test_source_failure_commits_last_fsynced_prefix_before_ending_run(
+    tmp_path: Path, flv: bytes
+) -> None:
+    import hashlib
+
+    async def exercise() -> None:
+        store = Store()
+        session = Session(uuid4(), datetime.now(UTC))
+
+        async def chunks() -> AsyncIterator[bytes]:
+            yield flv[: len(flv) // 2]
+            yield flv[len(flv) // 2 :]
+            raise ConnectionResetError("synthetic interrupted source")
+
+        async def prepare(ticket: Ticket) -> None:
+            return None
+
+        with pytest.raises(ConnectionResetError, match="synthetic interrupted source"):
+            await RecorderSupervisor(tmp_path, store).capture(
+                session,
+                uuid4(),
+                TrialStream(chunks(), continuous=True),
+                start_ms=0,
+                before_start=prepare,
+            )
+        assert store.info["input_checkpoint"] == {
+            "size": len(flv),
+            "sha256": hashlib.sha256(flv).hexdigest(),
+        }
+        assert store.terminal == "FAILED"
+        assert (tmp_path / store.ticket.run_id.hex / "capture-input.flv").read_bytes() == flv
+
+    asyncio.run(exercise())
+
+
+def test_processor_start_failure_keeps_full_upstream_capture(
+    tmp_path: Path, flv: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def exercise() -> None:
+        store = Store()
+
+        async def failed_spawn(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
+            raise OSError(errno.EAGAIN, "fixture subprocess temporarily unavailable")
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", failed_spawn)
+
+        async def chunks() -> AsyncIterator[bytes]:
+            for offset in range(0, len(flv), 1024):
+                yield flv[offset : offset + 1024]
+                await asyncio.sleep(0)
+
+        async def prepare(ticket: Ticket) -> None:
+            return None
+
+        result = await RecorderSupervisor(tmp_path, store).capture(
+            Session(uuid4(), datetime.now(UTC)),
+            uuid4(),
+            TrialStream(chunks(), continuous=True),
+            start_ms=0,
+            before_start=prepare,
+        )
+        assert (tmp_path / result.run_id.hex / "capture-input.flv").read_bytes() == flv
+        assert store.info["ffmpeg_error_code"] == "START_FAILED"
+        assert store.info["media_validation_state"] == "PARTIAL"
+        assert store.terminal == "STOPPED"
+        assert result.videos[-1].end_ms >= 7900
 
     asyncio.run(exercise())
 

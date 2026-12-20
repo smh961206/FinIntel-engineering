@@ -66,12 +66,15 @@ class RollingPolicy:
             raise StoragePressure("录制磁盘保护已触发")
 
 
-def live_rolling_policy() -> RollingPolicy:
-    # 原始输入、原 MKV、TS 及故障后的独立恢复 MKV 各有界，保留原双输出容量。
+def live_rolling_policy(root: Path) -> RollingPolicy:
+    # 真实直播的文件上限应由实际媒体卷容量决定。固定 8 GiB 可能在高码率
+    # 长直播仍有充足磁盘的情况下强制停录。多个在录任务仍共用物理安全余量。
+    reserve = 5 * 1024**3
+    limit = max(1, shutil.disk_usage(root).total - reserve)
     return RollingPolicy(
-        reserve_bytes=5 * 1024**3,
-        max_spool_bytes=8 * 1024**3,
-        max_output_bytes=32 * 1024**3,
+        reserve_bytes=reserve,
+        max_spool_bytes=limit,
+        max_output_bytes=limit,
     )
 
 

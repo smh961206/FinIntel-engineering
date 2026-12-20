@@ -33,6 +33,7 @@ from finintel.db.session import Database, DatabaseSettings
 from finintel.recording.acceptance import inspect_session, next_session, watch
 from finintel.recording.archive_check import check_reconnections
 from finintel.recording.automatic import AutoRecorder
+from finintel.recording.bili_trial import BiliTrial
 from finintel.recording.lease import PgLeaseStore, Ticket
 from finintel.recording.observation import sample
 from finintel.recording.playback import playback_index
@@ -111,7 +112,7 @@ def test_auto_record_recovery(tmp_path: Path, fault: str) -> None:
     asyncio.run(verify(tmp_path.resolve(), "bilibili", False, fault.startswith("orphan"), fault))
 
 
-@pytest.mark.parametrize("fault", ["precheck_retry", "partial_header"])
+@pytest.mark.parametrize("fault", ["precheck_retry", "partial_header", "partial_status"])
 def test_bili_uses_same_in_run_transient_recovery(tmp_path: Path, fault: str) -> None:
     # 与抖音一致：监控响应已核实 LIVE 后，预检固定网络/首包瞬时故障在同一
     # 运行内快速复验；首个合法前缀中断的候选被丢弃，剩余已核验候选可成功。
@@ -128,6 +129,7 @@ def test_bili_uses_same_in_run_transient_recovery(tmp_path: Path, fault: str) ->
         "enter_review",
         "douyin_redirect_review",
         "partial_header",
+        "partial_status",
         "midstream_cut",
         "reflow_ready",
         "reflow_fallback",
@@ -147,6 +149,18 @@ def test_bili_uses_same_in_run_transient_recovery(tmp_path: Path, fault: str) ->
 )
 def test_douyin_record_recovery(tmp_path: Path, fault: str) -> None:
     asyncio.run(verify(tmp_path.resolve(), "douyin", False, fault.startswith("orphan"), fault))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_clean_eof_uses_fresh_live_observation_before_reconnecting(
+    tmp_path: Path, platform: Platform
+) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "clean_eof"))
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_transient_offline_drains_still_arriving_media(tmp_path: Path, platform: Platform) -> None:
+    asyncio.run(verify(tmp_path.resolve(), platform, False, False, "offline_drain"))
 
 
 async def verify(
@@ -191,6 +205,11 @@ async def verify(
         with (
             tempfile.TemporaryDirectory() as directory,
             patch("finintel.auth.bili_media.relay", new_callable=AsyncMock) as relay,
+            # 既有合成流没有持续监控；专项场景会在 EOF 后更新真实临时库游标。
+            patch(
+                "finintel.recording.bili_trial.EOF_RECHECK_SECONDS",
+                8.0 if fault == "clean_eof" else 0.0,
+            ),
         ):
             path = Path(directory) / "media.sock"
 
@@ -202,9 +221,35 @@ async def verify(
                 assert kwargs.get("platform", "bilibili") == platform
                 if fault == "enter_review":
                     assert url == "https://pull-cold-f5.douyincdn.com/live/test.flv?fixture=1"
-                if fault == "partial_header":
+                if fault in ("partial_header", "partial_status"):
                     assert url.endswith(f"fixture={relay.await_count}")
-                if fault == "midstream_cut" and relay.await_count == 1:
+                if fault == "offline_drain":
+                    writer.write(b"200\n" + source[: len(source) // 2])
+                    await writer.drain()
+                    # 等已接收媒体的检查点提交，确保预检及正式录制已经开始。
+                    async with asyncio.timeout(8):
+                        while True:
+                            async with database.session_factory.begin() as db:
+                                run = await db.scalar(
+                                    select(RecordingRun)
+                                    .where(RecordingRun.session_id == session_id)
+                                    .order_by(RecordingRun.run_no.desc())
+                                )
+                                if run and run.process_info.get("input_checkpoint"):
+                                    current = await db.get(MonitorCursor, cursor.id)
+                                    assert current
+                                    current.state = "OFFLINE"
+                                    current.last_success_at = datetime.now(UTC)
+                                    current.cursor_data = {
+                                        **current.cursor_data,
+                                        "offline_since": current.last_success_at.isoformat(),
+                                    }
+                                    break
+                            await asyncio.sleep(0.05)
+                    # 触发一次进流守卫，仍应接收后半段而非因单次 OFFLINE 丢弃。
+                    await asyncio.sleep(2.1)
+                    writer.write(source[len(source) // 2 :])
+                elif fault == "midstream_cut" and relay.await_count == 1:
                     writer.write(b"200\n" + source[: len(source) * 2 // 3])
                 elif fault == "midstream_cut":
                     writer.write(b"200\n" + source)
@@ -214,6 +259,8 @@ async def verify(
                     writer.write(b"200\n" + source)
                 elif fault == "partial_header" and relay.await_count == 1:
                     writer.write(b"200\nFL")
+                elif fault == "partial_status" and relay.await_count == 1:
+                    writer.write(b"20")
                 elif (
                     (fault == "network" and relay.await_count == 1)
                     or (fault == "orphan_network" and relay.await_count == 2)
@@ -234,6 +281,27 @@ async def verify(
                 else:
                     writer.write(b"200\n" + source)
                 await writer.drain()
+                if fault == "clean_eof" and relay.await_count == 2:
+                    # 已核验第二连接且写入全部素材，随后确认为真正下播。
+                    async with asyncio.timeout(5):
+                        while True:
+                            async with database.session_factory.begin() as db:
+                                run = await db.scalar(
+                                    select(RecordingRun)
+                                    .where(RecordingRun.session_id == session_id)
+                                    .order_by(RecordingRun.run_no.desc())
+                                )
+                                if run and run.process_info.get("stream_reconnect_count") == 1:
+                                    current = await db.get(MonitorCursor, cursor.id)
+                                    assert current
+                                    current.state = "OFFLINE"
+                                    current.last_success_at = datetime.now(UTC)
+                                    current.cursor_data = {
+                                        **current.cursor_data,
+                                        "offline_since": current.last_success_at.isoformat(),
+                                    }
+                                    break
+                            await asyncio.sleep(0.02)
 
             relay.side_effect = send
             read = AsyncMock()
@@ -347,7 +415,7 @@ async def verify(
                                     "SD1": "https://pull-flv-f26.douyinliving.com/live/test.flv?fixture=1"
                                 }
                             }
-                        if fault in ("enter", "partial_header", "enter_conflict"):
+                        if fault in ("enter", "partial_header", "partial_status", "enter_conflict"):
                             if fault != "enter_conflict":
                                 del room["owner"]
                             user = {
@@ -371,7 +439,14 @@ async def verify(
                                 {"host": "https://test.media.example", "extra": "fixture=1"}
                             ],
                         }
-                        if fault in ("cdn", "backup", "denied", "redirect", "partial_header"):
+                        if fault in (
+                            "cdn",
+                            "backup",
+                            "denied",
+                            "redirect",
+                            "partial_header",
+                            "partial_status",
+                        ):
                             codec["url_info"] = [
                                 {"host": "https://test.media.example", "extra": "fixture=1"},
                                 {"host": "https://edge.example", "extra": "fixture=2"},
@@ -520,8 +595,61 @@ async def verify(
                         assert read.await_count == (0 if platform == "douyin" else 1)
                         assert relay.await_count == 2
                         return
-                    if fault == "midstream_cut":
+                    if fault == "offline_drain":
                         await recorder(account, lease, session_id)
+                        async with database.session() as db:
+                            run = await db.scalar(
+                                select(RecordingRun).where(RecordingRun.session_id == session_id)
+                            )
+                            assert run
+                            assert run.state == "STOPPED"
+                            assert run.process_info["stop_reason"] == "OFFLINE"
+                            assert run.process_info["input_capture"]["size"] == len(source)
+                            assert (root / run.id.hex / "capture-input.flv").read_bytes() == source
+                        assert relay.await_count == 1
+                        return
+                    if fault in ("midstream_cut", "clean_eof"):
+                        eof_waiting = asyncio.Event()
+                        original_live = BiliTrial._live
+
+                        async def observe_eof_wait(
+                            trial,
+                            binding,
+                            *,
+                            observed_after=None,
+                            original_live=original_live,
+                            eof_waiting=eof_waiting,
+                        ):
+                            live = await original_live(
+                                trial, binding, observed_after=observed_after
+                            )
+                            if observed_after is not None and not live and relay.await_count == 1:
+                                eof_waiting.set()
+                            return live
+
+                        async def confirm_next_sample(eof_waiting=eof_waiting) -> None:
+                            await eof_waiting.wait()
+                            async with database.session_factory.begin() as db:
+                                current = await db.get(MonitorCursor, cursor.id)
+                                assert current
+                                current.last_success_at = datetime.now(UTC)
+                                current.cursor_data = {
+                                    **current.cursor_data,
+                                    "checked": current.last_success_at.isoformat(),
+                                }
+
+                        monitor = (
+                            asyncio.create_task(confirm_next_sample())
+                            if fault == "clean_eof"
+                            else None
+                        )
+                        try:
+                            with patch.object(BiliTrial, "_live", observe_eof_wait):
+                                await recorder(account, lease, session_id)
+                        finally:
+                            if monitor:
+                                monitor.cancel()
+                                await asyncio.gather(monitor, return_exceptions=True)
                         async with database.session() as db:
                             history = (
                                 await db.scalars(
@@ -544,7 +672,7 @@ async def verify(
                             assert segment.end_ms - segment.start_ms > 18_000
                         assert relay.await_count == 2
                         return
-                    if platform == "bilibili" and fault == "partial_header":
+                    if platform == "bilibili" and fault in ("partial_header", "partial_status"):
                         await recorder(account, lease, session_id)
                         async with database.session() as db:
                             history = (
@@ -704,7 +832,12 @@ async def verify(
                                     select(MediaSegment.id).where(MediaSegment.run_id == sealed.id)
                                 )
                             return
-                        if douyin and fault in ("network", "not_found", "partial_header"):
+                        if douyin and fault in (
+                            "network",
+                            "not_found",
+                            "partial_header",
+                            "partial_status",
+                        ):
                             # 同一官方响应中的首候选临时失败后，应在本轮立即尝试
                             # 下一候选并成功录制，不再等下一次 LIVE 轮询。
                             assert relay.await_count == 2
@@ -924,10 +1057,7 @@ async def verify(
                                 assert (
                                     history[0].process_info["media_failure"] == "REDIRECT_REJECTED"
                                 )
-                                assert (
-                                    history[0].process_info["media_attempts"]
-                                    == redirect_relays
-                                )
+                                assert history[0].process_info["media_attempts"] == redirect_relays
                             elif fault == "denied":
                                 assert history[0].state == "PERMISSION_REVIEW"
                             elif fault in (

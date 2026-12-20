@@ -132,6 +132,22 @@ def test_encrypted_tag() -> None:
     asyncio.run(check())
 
 
+@pytest.mark.parametrize("has_tag_header", [False, True])
+def test_flv_eof_distinguishes_tag_boundary_from_missing_payload(has_tag_header: bool) -> None:
+    from finintel.recording.bili_trial import FlvBoundaryEOF, flv_tags
+
+    async def check() -> None:
+        reader = asyncio.StreamReader()
+        if has_tag_header:
+            reader.feed_data(bytes([9, 0, 0, 1]) + bytes(7))
+        reader.feed_eof()
+        with pytest.raises(asyncio.IncompleteReadError) as error:
+            await anext(flv_tags(reader, AsyncMock(), continuous=True))
+        assert isinstance(error.value, FlvBoundaryEOF) is not has_tag_header
+
+    asyncio.run(check())
+
+
 def test_trial_mode() -> None:
     assert RuntimeConfig(mode="bili_trial", capture_enabled=True).capture_enabled
     with pytest.raises(ValueError, match="单场试录"):

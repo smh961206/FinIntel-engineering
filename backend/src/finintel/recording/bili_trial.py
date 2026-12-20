@@ -52,6 +52,7 @@ from .supervisor import (
 
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
 STATUS_REFRESH_AFTER_GRACE_SECONDS = 45
+EOF_RECHECK_SECONDS = 8.0
 TRANSIENT_CAPTURE_CODES = frozenset(
     {
         "STATUS_STALE",
@@ -69,6 +70,10 @@ TRANSIENT_CAPTURE_CODES = frozenset(
         "FLV_UNAVAILABLE",
     }
 )
+
+
+class FlvBoundaryEOF(asyncio.IncompleteReadError):
+    """对端在读取下一个标签头之前关闭，区别于已接收标签头的截断。"""
 
 
 async def _douyin_header(reader: asyncio.StreamReader) -> bool:
@@ -95,8 +100,13 @@ async def flv_tags(
     loop = asyncio.get_running_loop()
     check = loop.time() + 2
     while True:
-        async with asyncio.timeout(18):
-            tag = await reader.readexactly(11)
+        try:
+            async with asyncio.timeout(18):
+                tag = await reader.readexactly(11)
+        except asyncio.IncompleteReadError as exc:
+            if not exc.partial:
+                raise FlvBoundaryEOF(exc.partial, exc.expected) from exc
+            raise
         size = int.from_bytes(tag[1:4])
         if tag[0] not in (8, 9, 18) or size > 4 * 1024**2 or tag[8:] != bytes(3):
             raise ValueError("FLV 标签无效")
@@ -231,7 +241,7 @@ class BiliTrial:
         self.socket = socket
         self.used = False
 
-    async def _live(self, binding: BiliBinding) -> bool:
+    async def _live(self, binding: BiliBinding, *, observed_after: datetime | None = None) -> bool:
         async with self.db.session() as db:
             cursor = await db.scalar(
                 select(MonitorCursor).where(
@@ -247,6 +257,7 @@ class BiliTrial:
                 and cursor.cursor_data.get("revision") == binding.revision
                 and cursor.last_success_at
                 and timedelta(0) <= now - cursor.last_success_at <= timedelta(seconds=75)
+                and (observed_after is None or cursor.last_success_at > observed_after)
                 and (not self.resume or cursor.last_success_at > self.resume.observed_after)
                 and (
                     self.disconnected_at is None or (cursor.last_success_at > self.disconnected_at)
@@ -301,13 +312,13 @@ class BiliTrial:
             if not self.sessions.current(lease, record):
                 raise PreflightBlocked("LEASE_STALE")
 
-        async def ongoing() -> None:
+        async def ongoing(*, draining: bool = True) -> None:
             nonlocal lease, previous, status_grace_until
             # 仅续期同一份授权，重新扫码或更换账号均终止。
             was_grace = lease.grace
             current = await self.sessions.maintain_recording(self.platform, lease)
             if current.credential_id != lease.credential_id or current.digest != lease.digest:
-                raise PreflightBlocked("LEASE_STALE")
+                raise PreflightBlocked("TARGET_CHANGED")
             now = datetime.now(UTC)
             if current.grace and not was_grace:
                 status_grace_until = now + timedelta(
@@ -315,15 +326,20 @@ class BiliTrial:
                 )
             lease = current
             previous = replace(previous, lease=current)
-            await _target(self.db, ticket, previous, feeding=True)
+            try:
+                await _target(self.db, ticket, previous, feeding=True)
+            except ManualStop:
+                raise
+            except PreflightBlocked:
+                # 这里是现有媒体连接的实时身份门禁，无启动前的非阻塞行锁。
+                # 真实目标变化不能当作临时取流失败进入同进程无限重连。
+                raise PreflightBlocked("TARGET_CHANGED") from None
             async with self.db.session() as db:
                 cursor = await db.scalar(
                     select(MonitorCursor).where(
                         MonitorCursor.account_id == a.id, MonitorCursor.kind == "live"
                     )
                 )
-                if cursor and cursor.state == "OFFLINE":
-                    raise PreflightBlocked("OFFLINE")
                 if (
                     not cursor
                     or cursor.cursor_data.get("session_id") != str(session_id)
@@ -334,7 +350,17 @@ class BiliTrial:
                     or cursor.cursor_data.get("revision") != binding.revision
                     or cursor.cursor_data.get("reason") in ("AUTH", "BINDING", "VERIFY", "PAUSED")
                 ):
-                    raise PreflightBlocked("TARGET_STALE")
+                    raise PreflightBlocked("TARGET_CHANGED")
+                if cursor.state == "OFFLINE":
+                    since = cursor.cursor_data.get("offline_since")
+                    # 当前已授权连接仍交付完整标签时，允许自然排空；禁止从已
+                    # 离线房间重新连接，持续离线两分钟也必须结束当前连接。
+                    if (
+                        not draining
+                        or not isinstance(since, str)
+                        or now - datetime.fromisoformat(since) >= timedelta(seconds=120)
+                    ):
+                        raise PreflightBlocked("OFFLINE")
                 fresh = status_fresh(cursor.last_success_at, now, status_grace_until)
                 if not current.grace and cursor.state == "LIVE" and fresh:
                     status_grace_until = None
@@ -544,10 +570,15 @@ class BiliTrial:
                         writer.write(f"{self.scope} {room} {url}\n".encode())
                         await writer.drain()
                         status = await reader.readexactly(4)
-                    except (ConnectionError, TimeoutError):
+                    except (
+                        asyncio.IncompleteReadError,
+                        ConnectionError,
+                        TimeoutError,
+                        FileNotFoundError,
+                    ):
                         failure = "NETWORK"
                         await discard_source()
-                        if retry_douyin:
+                        if switch_bili or retry_douyin:
                             continue
                         raise
                     if status == MEDIA_DENIED:
@@ -682,7 +713,10 @@ class BiliTrial:
                         yield HEADER
                         first = False
                     else:
-                        gap = continuity.begin(resumed=True, now=resume_at)
+                        # 只有 FLV 头或脚本元数据时尚无媒体时间轴，继续使用首连解码配置。
+                        gap = continuity.begin(
+                            resumed=continuity.max_timestamp is not None, now=resume_at
+                        )
                         await store.update(
                             ticket,
                             {
@@ -692,6 +726,7 @@ class BiliTrial:
                         )
                     reason = "STREAM_ENDED"
                     retryable = True
+                    clean_eof_at = None
                     try:
                         async for tag in flv_tags(reader, ongoing, continuous=True):
                             try:
@@ -714,12 +749,11 @@ class BiliTrial:
                         PreflightBlocked,
                     ) as exc:
                         reason, _ = stop_reason(exc)
-                        # 对端在完整标签边界正常结束流时先正常封存本段，再由已发现
-                        # 直播的热任务快速建立下一段；只有半截标签、连接异常或
-                        # 读超时才判定为可在同一个 FFmpeg 进程中续接的断流。
-                        retryable = reconnectable(exc) and not (
-                            isinstance(exc, asyncio.IncompleteReadError) and not exc.partial
-                        )
+                        # 完整标签边界 EOF 也可能是 CDN 换线；优先保持同一运行，
+                        # 新连接前由 ongoing/guard 复核同场仍为 LIVE。
+                        retryable = reconnectable(exc)
+                        if isinstance(exc, FlvBoundaryEOF):
+                            clean_eof_at = datetime.now(UTC)
                     if not retryable:
                         disconnected = False
                         await store.update(ticket, {"stop_reason": reason})
@@ -730,10 +764,29 @@ class BiliTrial:
                     # 全部失效才重新查询授权，并把整个恢复时间如实写进 FLV 时间戳。
                     log.warning("媒体上游重连 reason=%s count=%d", reason, stream_reconnects + 1)
                     await discard_source()
+                    if clean_eof_at is not None:
+                        # CDN 正常 EOF 与真实下播具有相同字节边界。不得用 EOF 前的
+                        # LIVE 缓存重新打开刚结束的流，等待下一次独立同场观测。
+                        deadline = loop.time() + EOF_RECHECK_SECONDS
+                        try:
+                            while True:
+                                await ongoing(draining=False)
+                                if await self._live(binding, observed_after=clean_eof_at):
+                                    break
+                                if loop.time() >= deadline:
+                                    await store.update(ticket, {"stop_reason": "STREAM_ENDED"})
+                                    return
+                                await asyncio.sleep(min(0.25, deadline - loop.time()))
+                        except ManualStop:
+                            return
+                        except (SessionBlocked, PreflightBlocked) as exc:
+                            next_reason, _ = stop_reason(exc)
+                            await store.update(ticket, {"stop_reason": next_reason})
+                            return
                     delay = 0.25
                     while True:
                         try:
-                            await ongoing()
+                            await ongoing(draining=False)
                             await open_source(prefer_cache=True)
                             stream_reconnects += 1
                             resume_at = loop.time()
@@ -824,7 +877,7 @@ class BiliTrial:
                     gap_precision="WALL_CLOCK_ESTIMATE",
                 )
             if continuous:
-                policy = live_rolling_policy()
+                policy = live_rolling_policy(self.root)
             async with asyncio.timeout(None if continuous else 55):
                 result = await RecorderSupervisor(self.root, store, rolling=policy).capture(
                     session,

@@ -31,7 +31,7 @@ from finintel.db.session import Database
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
-from .input_journal import InputEvidence
+from .input_journal import InputEvidence, materialize_checkpoint
 from .input_recovery import recover_input
 from .lease import LeaseConflict, Ticket, Video, _register_video, register_capture
 from .packet_edges import edges
@@ -404,18 +404,33 @@ async def recover_real_prefix(
         if (
             reviewed_spool is None
             and not tail.final
-            and snapshot.process_info.get("input_capture")
+            and (
+                snapshot.process_info.get("input_capture")
+                or snapshot.process_info.get("input_checkpoint")
+            )
             and not snapshot.process_info.get("recovered_video_end_ms")
         ):
             try:
                 from .session import Session
 
-                evidence = InputEvidence.from_metadata(snapshot.process_info["input_capture"])
                 origin = snapshot.process_info["start_ms"]
                 ticket = Ticket(
                     creator_id, session_id, run_id, snapshot.run_no, snapshot.fence, True
                 )
                 folder = root / run_id.hex
+                policy = live_rolling_policy(root)
+                if snapshot.process_info.get("input_capture"):
+                    evidence = InputEvidence.from_metadata(snapshot.process_info["input_capture"])
+                else:
+                    evidence = await asyncio.to_thread(
+                        materialize_checkpoint,
+                        folder,
+                        run=str(run_id),
+                        session=str(session_id),
+                        fence=snapshot.fence,
+                        checkpoint=snapshot.process_info["input_checkpoint"],
+                        reserve_bytes=policy.reserve_bytes,
+                    )
                 index = RollingIndex(folder, ticket, origin)
                 index.closed_videos = list(tail.videos)
                 session = Session(
@@ -435,7 +450,7 @@ async def recover_real_prefix(
                     origin,
                     index,
                     evidence,
-                    live_rolling_policy(),
+                    policy,
                     (fd,),
                 )
                 marker = manifest["raw_recovery"]
@@ -683,6 +698,7 @@ async def recover_real_prefix(
                 )
             if raw_recovery is not None:
                 info["raw_recovery"] = raw_recovery
+                info["input_capture"] = raw_recovery["input"]
                 info["media_validation_state"] = "PARTIAL"
                 db.add(
                     AuditLog(

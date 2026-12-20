@@ -358,7 +358,16 @@ def automatic_retry(
                 return None
             since = datetime.fromisoformat(str(info["orphaned_at"]))
         elif run.state == "STOPPED":
-            if reason not in ("NETWORK", "TIMEOUT", "STREAM_ENDED", "STATUS_STALE", "AUTH_UNKNOWN"):
+            # OFFLINE 只结束这一份输入。若随后出现新的同场 LIVE，开录门禁
+            # 仍须检查其新鲜时间、身份、场次及租约，允许继续原场次。
+            if reason not in (
+                "NETWORK",
+                "TIMEOUT",
+                "STREAM_ENDED",
+                "STATUS_STALE",
+                "AUTH_UNKNOWN",
+                "OFFLINE",
+            ):
                 return None
             if "disconnected_at" in info:
                 since = datetime.fromisoformat(str(info["disconnected_at"]))

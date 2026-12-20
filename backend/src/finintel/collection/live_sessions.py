@@ -171,7 +171,23 @@ async def observe_session(
                 )
             )
         ):
-            # 保留游标归属，录制协程观察到下播后先封存，下一轮再处理会话。
+            # 录制协程先排空仍在送达的媒体。连续官方离线证据仍按采样时间累计，
+            # 未知或恢复 LIVE 清零；封存后会话可以沿用已达到的确认窗口。
+            since = None
+            if result.status == "OFFLINE":
+                old = prior.get("offline_since")
+                if (
+                    cursor.state == "OFFLINE"
+                    and prior.get("revision") == account.room_binding_revision
+                    and cursor.last_success_at
+                    and now - cursor.last_success_at <= timedelta(seconds=75)
+                    and isinstance(old, str)
+                ):
+                    since = old
+                else:
+                    since = now.isoformat()
+            if since is not None:
+                return {"session_id": str(live.id), "offline_since": since}
             return {"session_id": str(live.id)}
         if (
             live.account_id != account.id

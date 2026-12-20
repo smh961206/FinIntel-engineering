@@ -617,6 +617,8 @@ class PgLeaseStore:
                 terminal == "FAILED"
                 and run.process_info.get("manual_stop")
                 and not run.process_info.get("pid")
+                and not run.process_info.get("input_capture")
+                and not run.process_info.get("input_checkpoint")
             ):
                 # 用户取消尚未启动 FFmpeg 的录制，没有媒体需要封存。
                 terminal = "STOPPED"
@@ -643,6 +645,7 @@ class PgLeaseStore:
                             and run.process_info.get("media_validation_state") == "PENDING"
                         )
                         or run.process_info.get("input_capture")
+                        or run.process_info.get("input_checkpoint")
                     )
                     else terminal
                 )

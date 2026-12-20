@@ -1,6 +1,7 @@
 """双平台自动录制的开关、房间归属和媒体边界。"""
 
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -164,6 +165,53 @@ def test_douyin_monitor_uses_verified_enter_for_fast_first_media() -> None:
 def test_live_monitors_share_five_second_period(platform: Any) -> None:
     poller = LivePoll(Mock(), Mock(), Mock(), platform)
     assert poller.period == 5.0
+
+
+@pytest.mark.parametrize("platform", ["bilibili", "douyin"])
+def test_due_accounts_poll_independently_with_bounded_concurrency(platform: Any) -> None:
+    async def exercise() -> None:
+        accounts = [PlatformAccount(id=uuid4(), platform=platform) for _ in range(3)]
+        db = Mock()
+        result = Mock()
+        result.all.return_value = [(account, None) for account in accounts]
+        db.execute = AsyncMock(return_value=result)
+        db.scalar = AsyncMock(return_value=None)
+
+        @asynccontextmanager
+        async def session():
+            yield db
+
+        database = Mock()
+        database.session = session
+        entered = [asyncio.Event() for _ in accounts]
+        release = [asyncio.Event() for _ in accounts]
+
+        async with asyncio.TaskGroup() as group:
+            poller = LivePoll(database, Mock(), Mock(), platform, background=group)
+
+            async def probe(account):
+                index = accounts.index(account)
+                entered[index].set()
+                await release[index].wait()
+
+            poller._poll = AsyncMock(side_effect=probe)
+            await poller.tick()
+            await asyncio.wait_for(entered[0].wait(), timeout=1)
+            await asyncio.wait_for(entered[1].wait(), timeout=1)
+            assert not entered[2].is_set()
+            await poller.tick()
+            assert len(poller.poll_tasks) == 2
+            release[1].set()
+            await poller.poll_tasks[accounts[1].id]
+            # 已完成账号下一轮尚未到期，只调度另一待处理账号。
+            result.all.return_value = [(accounts[0], None), (accounts[2], None)]
+            await poller.tick()
+            await asyncio.wait_for(entered[2].wait(), timeout=1)
+            assert not release[0].is_set()
+            release[0].set()
+            release[2].set()
+
+    asyncio.run(exercise())
 
 
 def test_bilibili_monitor_hands_verified_response_to_same_capture_in_memory() -> None:
@@ -1059,6 +1107,16 @@ def test_hot_retry_uses_immediate_exponential_backoff_only_for_recoverable_runs(
     closed.state = "STOPPED"
     closed.process_info = {**closed.process_info, "stop_reason": "OFFLINE"}
     assert hot_retry_delay(closed, now) is None
+    # 仅普通监控重新报告同场 LIVE 时进入 AutoRecorder 的恢复门禁。
+    from finintel.recording.retry import automatic_retry
+
+    resume = automatic_retry(closed, "a" * 64, now)
+    assert resume
+    assert resume.anchor == closed.id
+    assert resume.observed_after == closed.ended_at
+    assert automatic_retry(closed, "changed", now) is None
+    closed.process_info["manual_stop"] = True
+    assert automatic_retry(closed, "a" * 64, now) is None
 
 
 def test_hot_retry_survives_no_media_reflow_lease_race_but_not_target_change() -> None:
@@ -1112,6 +1170,9 @@ def test_verified_monitor_reflow_is_primed_for_same_capture_only() -> None:
     recorder.prime_reflow(first, payload)
     assert recorder._reflow_hint(first) == ("reflow", payload)
     assert recorder._reflow_hint(second) is None
+    replacement: dict[str, object] = {"data": {"room": {"id": 56}}}
+    recorder.prime_reflow(first, replacement, "enter")
+    assert recorder._reflow_hint(first) == ("enter", replacement)
 
     primed = Mock()
 
@@ -1124,9 +1185,11 @@ def test_verified_monitor_reflow_is_primed_for_same_capture_only() -> None:
 
     async def exercise() -> None:
         poller = LivePoll(Mock(), Mock(), Mock(), "douyin", on_live=Capture())
-        poller.capture_hints[first] = ("enter", payload)
-        poller._hot_retry_delay = AsyncMock(return_value=None)
-        await poller._capture(Mock(spec=PlatformAccount), Mock(spec=SessionLease), first)
+        account, lease = Mock(spec=PlatformAccount), Mock(spec=SessionLease)
+        poller.capture_hints[first] = (datetime.now(UTC), "enter", payload)
+        poller._hot_retry_delay = AsyncMock(side_effect=[0, None])
+        poller.poll = AsyncMock(return_value=(account, lease, first))
+        await poller._capture(account, lease, first)
         primed.assert_called_once_with(first, payload, "enter")
         assert first not in poller.capture_hints
 

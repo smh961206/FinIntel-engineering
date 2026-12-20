@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 from .rolling import StoragePressure, publish_manifest, sealed_digest
@@ -24,10 +25,11 @@ class InputEvidence:
     size: int
     digest: str
     manifest_digest: str
+    name: str = INPUT_NAME
 
     def metadata(self) -> dict[str, Any]:
         return {
-            "name": INPUT_NAME,
+            "name": self.name,
             "size": self.size,
             "sha256": self.digest,
             "manifest_sha256": self.manifest_digest,
@@ -37,14 +39,16 @@ class InputEvidence:
     def from_metadata(cls, value: object) -> "InputEvidence":
         if (
             not isinstance(value, dict)
-            or value.get("name") != INPUT_NAME
             or type(value.get("size")) is not int
             or value["size"] <= 0
             or not isinstance(value.get("sha256"), str)
             or not isinstance(value.get("manifest_sha256"), str)
         ):
             raise ValueError("原始直播输入证据不符")
-        return cls(value["size"], value["sha256"], value["manifest_sha256"])
+        name = value.get("name")
+        if name not in (INPUT_NAME, f"capture-prefix-{value['size']}.flv"):
+            raise ValueError("原始直播输入路径不符")
+        return cls(value["size"], value["sha256"], value["manifest_sha256"], name)
 
 
 async def _disk[T](operation: Callable[[], T]) -> T:
@@ -94,15 +98,27 @@ class InputJournal:
         if sync:
             os.fsync(self.fd)
 
-    async def capture(self, chunks: AsyncIterator[bytes]) -> None:
+    async def capture(
+        self,
+        chunks: AsyncIterator[bytes],
+        *,
+        checkpoint: Callable[[int, str], None] | None = None,
+    ) -> None:
         clock = asyncio.get_running_loop().time
         last_sync = clock()
         synced_size = 0
+        last_checkpoint = clock() - 5
+        checkpoint_size = 0
         try:
             async for piece in chunks:
                 if not piece:
                     continue
-                sync = (
+                commit = (
+                    checkpoint is not None
+                    and self.size + len(piece) > 13
+                    and (clock() - last_checkpoint >= 5)
+                )
+                sync = commit or (
                     not self.size
                     or self.size + len(piece) - synced_size >= SYNC_BYTES
                     or clock() - last_sync >= 1
@@ -113,13 +129,22 @@ class InputJournal:
                 if sync:
                     last_sync, synced_size = clock(), self.size
                 self.changed.set()
+                if commit and checkpoint is not None:
+                    # 这里只承诺已 fsync 的完整输入块，数据库写入须通过现有 fence。
+                    checkpoint(self.size, self._digest.hexdigest())
+                    last_checkpoint = clock()
+                    checkpoint_size = self.size
             await _disk(lambda: os.fsync(self.fd))
+            if checkpoint is not None and self.size > max(13, checkpoint_size):
+                checkpoint(self.size, self._digest.hexdigest())
             self.complete = True
         finally:
             # 即使守卫、容量或任务取消终止输入，仍保存已经完整写入的证据。
             try:
                 if self.size and not self.complete:
                     await _disk(lambda: os.fsync(self.fd))
+                    if checkpoint is not None and self.size > max(13, checkpoint_size):
+                        checkpoint(self.size, self._digest.hexdigest())
             finally:
                 self.finished = True
                 self.changed.set()
@@ -164,15 +189,17 @@ def verify_input(
     folder: Path, *, run: str, session: str, fence: int, evidence: InputEvidence
 ) -> Path:
     """恢复前复核完整关闭标记、运行代次、原始输入摘要和大小。"""
-    marker = folder / INPUT_MANIFEST
-    source = folder / INPUT_NAME
+    if evidence.name not in (INPUT_NAME, f"capture-prefix-{evidence.size}.flv"):
+        raise ValueError("原始直播输入路径不符")
+    source = folder / evidence.name
+    marker = source.with_suffix(".json")
     if folder.is_symlink() or marker.is_symlink() or marker.stat().st_size > 4096:
         raise ValueError("原始直播清单不可用")
     if sealed_digest(marker) != evidence.manifest_digest or json.loads(marker.read_bytes()) != {
         "run": run,
         "session": session,
         "fence": fence,
-        "name": INPUT_NAME,
+        "name": evidence.name,
         "size": evidence.size,
         "sha256": evidence.digest,
     }:
@@ -184,3 +211,56 @@ def verify_input(
     ):
         raise ValueError("原始直播输入证据不符")
     return source
+
+
+def materialize_checkpoint(
+    folder: Path, *, run: str, session: str, fence: int, checkpoint: object, reserve_bytes: int
+) -> InputEvidence:
+    """原录制锁已释放时仅复制数据库已提交摘要对应的连续前缀，原件保留。"""
+    if (
+        not isinstance(checkpoint, dict)
+        or type(checkpoint.get("size")) is not int
+        or checkpoint["size"] <= 13
+        or not isinstance(checkpoint.get("sha256"), str)
+    ):
+        raise ValueError("原始直播检查点不可用")
+    size, expected = checkpoint["size"], checkpoint["sha256"]
+    source = folder / INPUT_NAME
+    name = f"capture-prefix-{size}.flv"
+    target = folder / name
+    marker = target.with_suffix(".json")
+    if folder.is_symlink() or source.is_symlink() or source.stat().st_size < size:
+        raise ValueError("原始直播检查点长度不符")
+    if not target.exists():
+        if shutil.disk_usage(folder).free < reserve_bytes + size:
+            raise StoragePressure("原始直播检查点恢复空间不足")
+        digest = hashlib.sha256()
+        with source.open("rb") as stream, NamedTemporaryFile(dir=folder) as temp:
+            remaining = size
+            while remaining:
+                chunk = stream.read(min(remaining, 1024**2))
+                if not chunk:
+                    raise ValueError("原始直播检查点不完整")
+                digest.update(chunk)
+                temp.write(chunk)
+                remaining -= len(chunk)
+            if digest.hexdigest() != expected:
+                raise ValueError("原始直播检查点摘要不符")
+            temp.flush()
+            os.fsync(temp.fileno())
+            os.link(temp.name, target)
+    if target.is_symlink() or target.stat().st_size != size or sealed_digest(target) != expected:
+        raise ValueError("原始直播检查点摘要不符")
+    data = {
+        "run": run,
+        "session": session,
+        "fence": fence,
+        "name": name,
+        "size": size,
+        "sha256": expected,
+    }
+    if not marker.exists():
+        publish_manifest(marker, data)
+    evidence = InputEvidence(size, expected, sealed_digest(marker), name)
+    verify_input(folder, run=run, session=session, fence=fence, evidence=evidence)
+    return evidence

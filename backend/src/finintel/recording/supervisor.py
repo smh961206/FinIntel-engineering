@@ -555,30 +555,42 @@ class RecorderSupervisor:
     ) -> tuple[InputEvidence, bool] | None:
         live = isinstance(source, TrialStream)
         continuous = isinstance(source, TrialStream) and source.continuous
-        process = await asyncio.create_subprocess_exec(
-            "ffmpeg",
-            "-nostdin",
-            "-v",
-            "error",
-            # 参考 DouyinLiveRecorder 对真实直播的容错：丢弃损坏包并保留能解开
-            # 的后续媒体，不再用 -xerror 把输入中的单次异常升级为整场退出。
-            *(["-fflags", "+discardcorrupt"] if live else ["-xerror"]),
-            "-n",
-            "-protocol_whitelist",
-            "pipe",
-            "-f",
-            "flv" if live else "mpegts",
-            "-i",
-            "pipe:0",
-            *_output("video", "mkv", 60, resilient=live),
-            *_output("spool", "ts", 6, resilient=live),
-            cwd=folder,
-            pass_fds=fds,
-            start_new_session=True,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE if live else asyncio.subprocess.DEVNULL,
-        )
+        try:
+            process = await asyncio.create_subprocess_exec(
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                # 实播容错：丢弃坏包，保留可解析的后续媒体。
+                *(["-fflags", "+discardcorrupt"] if live else ["-xerror"]),
+                "-n",
+                "-protocol_whitelist",
+                "pipe",
+                "-f",
+                "flv" if live else "mpegts",
+                "-i",
+                "pipe:0",
+                *_output("video", "mkv", 60, resilient=live),
+                *_output("spool", "ts", 6, resilient=live),
+                cwd=folder,
+                pass_fds=fds,
+                start_new_session=True,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE if live else asyncio.subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            # 派生器启动失败时，已经核验的上游仍可直接持久化；真正的本地
+            # 存储/权限故障继续走原停录门禁。
+            if not (isinstance(source, TrialStream) and source.continuous) or exc.errno in (
+                errno.ENOSPC,
+                errno.EDQUOT,
+                errno.EACCES,
+                errno.EPERM,
+            ):
+                raise
+            logger.warning("录制派生进程启动失败，持续保存原始输入 type=%s", type(exc).__name__)
+            return await self._capture_raw_only(folder, ticket, source, before_feed), True
         stderr_tail = bytearray()
 
         async def drain_stderr() -> None:
@@ -591,6 +603,7 @@ class RecorderSupervisor:
         diagnostics = asyncio.create_task(drain_stderr()) if live else None
         early_exit = False
         input_evidence: InputEvidence | None = None
+        pending_input_checkpoint: dict[str, object] | None = None
         try:
             timeout: float | None = 60
             if isinstance(source, TrialStream):
@@ -637,7 +650,14 @@ class RecorderSupervisor:
                             max_bytes=self.policy.max_spool_bytes,
                             reserve_bytes=self.policy.reserve_bytes,
                         ) as journal:
-                            producer = asyncio.create_task(journal.capture(source.chunks))
+
+                            def checkpoint_input(size: int, digest: str) -> None:
+                                nonlocal pending_input_checkpoint
+                                pending_input_checkpoint = {"size": size, "sha256": digest}
+
+                            producer = asyncio.create_task(
+                                journal.capture(source.chunks, checkpoint=checkpoint_input)
+                            )
                             consumer = asyncio.create_task(consume(journal.chunks()))
                             try:
                                 await producer
@@ -724,9 +744,22 @@ class RecorderSupervisor:
                                     heartbeat = clock() + 5
                                 next_check = clock() + interval
                             check = None
-                        if clock() >= heartbeat:
+                        if clock() >= heartbeat or pending_input_checkpoint is not None:
+                            # 原始写入只更新内存检查点。数据库延迟不会阻塞输入生产者。
+                            input_checkpoint, pending_input_checkpoint = (
+                                pending_input_checkpoint,
+                                None,
+                            )
                             await self.store.update(
-                                ticket, {"media_started": (folder / "video-000000.mkv").exists()}
+                                ticket,
+                                {
+                                    "media_started": (folder / "video-000000.mkv").exists(),
+                                    **(
+                                        {"input_checkpoint": input_checkpoint}
+                                        if input_checkpoint
+                                        else {}
+                                    ),
+                                },
                             )
                             heartbeat = clock() + 5
                         if (
@@ -753,6 +786,13 @@ class RecorderSupervisor:
                         with suppress(ProcessLookupError):
                             process.kill()
                         await process.wait()
+                    # 供流因容量、网络或取消退出时，最后一次 fsync 可能发生在
+                    # 监管循环退出之后。从旧代租约发布该前缀，再结束运行。
+                    if pending_input_checkpoint is not None:
+                        with suppress(LeaseConflict):
+                            await self.store.update(
+                                ticket, {"input_checkpoint": pending_input_checkpoint}
+                            )
                     if check is not None:
                         # FFmpeg 已退出，等待当前本地核验线程收尾，绝不发布迟到结果。
                         await asyncio.gather(check, return_exceptions=True)
@@ -801,3 +841,54 @@ class RecorderSupervisor:
                     diagnostics.cancel()
                 await asyncio.gather(diagnostics, return_exceptions=True)
         return None
+
+    async def _capture_raw_only(
+        self, folder: Path, ticket: Ticket, source: TrialStream, before_feed: FeedGuard | None
+    ) -> InputEvidence:
+        if before_feed is not None:
+            await before_feed()
+        await self.store.update(
+            ticket,
+            {
+                "media_validation_state": "PENDING",
+                "ffmpeg_error_code": "START_FAILED",
+                "recoverable_failure": "RecorderProcessFailed",
+            },
+        )
+        pending: dict[str, object] | None = None
+
+        def checkpoint(size: int, digest: str) -> None:
+            nonlocal pending
+            pending = {"size": size, "sha256": digest}
+
+        with InputJournal(
+            folder, max_bytes=self.policy.max_spool_bytes, reserve_bytes=self.policy.reserve_bytes
+        ) as journal:
+            producer = asyncio.create_task(journal.capture(source.chunks, checkpoint=checkpoint))
+            clock = asyncio.get_running_loop().time
+            heartbeat = clock() + 5
+            try:
+                while not producer.done():
+                    await asyncio.wait({producer}, timeout=1)
+                    await asyncio.to_thread(self.policy.check, folder)
+                    if pending is not None or clock() >= heartbeat:
+                        saved, pending = pending, None
+                        await self.store.update(
+                            ticket,
+                            {
+                                "media_started": journal.size > 13,
+                                **({"input_checkpoint": saved} if saved else {}),
+                            },
+                        )
+                        heartbeat = clock() + 5
+                await producer
+                proof = await journal.evidence(
+                    str(ticket.run_id), str(ticket.session_id), ticket.fence
+                )
+                await self.store.update(
+                    ticket, {"input_capture": proof.metadata(), "media_started": True}
+                )
+                return proof
+            finally:
+                producer.cancel()
+                await asyncio.gather(producer, return_exceptions=True)

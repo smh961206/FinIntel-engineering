@@ -4458,6 +4458,13 @@ tasks:
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
     status: in_progress
+    continuous_capture_128_recheck:
+      status: in_progress
+      scope: ADR-128，双平台独立有界轮询、真实EOF复验、离线排空与同场恢复、原始输入持久检查点和启动失败保留媒体、真实媒体卷容量保护。
+      evidence: [docs/adr/ADR-128.md, docs/development/M1-02/continuous-capture-128-recheck.md]
+      checks: 独立非集成后端861项加单独Unix套接字1项全部通过。原始输入检查点和FFmpeg启动失败定向通过，Ruff、mypy通过。最终临时PG17管线144项通过，100.59秒，退出0；两平台OFFLINE排空与完整EOF同场新鲜LIVE换线、未登记尾部保留均通过。M101临时数据库14项通过，外围旧迁移检查退出1。
+      deployment: continuity128-0x481x7q，实际四项保护门禁为空，无保护或豁免对象。仅更新API 85933479df27及Collector 4ff8b16ab4a0，七服务健康，无迁移；10:06:36 B站5秒轮询正常、错误0，抖音仍按原单平台选择关闭。
+      next: 真实双平台自然开播关场及WebUI起中尾回放；保留跨运行并行封存、实时派生重启、备用HLS、长场容量与五路72小时专项验收。
     media_decoupling_127_recheck:
       status: in_progress
       scope: ADR-127，双平台共用持续输入、媒体核验独立调度、原始FLV持久输入和独立MKV归档，兼容核验状态投影及回放证据。

@@ -31,6 +31,95 @@ def test_live_playback(tmp_path: Path) -> None:
     asyncio.run(_play(tmp_path.resolve(), synthetic(66), synthetic(3)))
 
 
+def test_unclosed_input_checkpoint_recovers_without_overwriting_raw_media(tmp_path: Path) -> None:
+    from finintel.recording.playback import playback_index
+    from finintel.recording.reconcile import recover_real_prefix
+    from finintel.recording.supervisor import TrialStream
+    from finintel.recording.tail import verify_tail
+
+    root = tmp_path.resolve()
+    flv = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-f",
+            "mpegts",
+            "-i",
+            "pipe:0",
+            "-c",
+            "copy",
+            "-bsf:a",
+            "aac_adtstoasc",
+            "-f",
+            "flv",
+            "pipe:1",
+        ],
+        input=synthetic(17),
+        stdout=subprocess.PIPE,
+        check=True,
+        timeout=15,
+    ).stdout
+
+    async def exercise() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            creator, _, sid = await create_live(database)
+
+            async def chunks():
+                yield flv
+                # 模拟在数据库已经确认检查点但尚未正常关闭原始输入时发生故障。
+                async with asyncio.timeout(10):
+                    while True:
+                        async with database.session() as db:
+                            run = await db.scalar(
+                                select(RecordingRun).where(RecordingRun.session_id == sid)
+                            )
+                            if run and run.process_info.get("input_checkpoint"):
+                                break
+                        await asyncio.sleep(0.05)
+                raise OSError("fixture collector interruption")
+
+            async def prepare(ticket):
+                return None
+
+            with pytest.raises(OSError, match="fixture collector interruption"):
+                await RecorderSupervisor(root, PgLeaseStore(database)).capture(
+                    Session(sid, datetime.now(UTC)),
+                    creator,
+                    TrialStream(chunks(), continuous=True),
+                    start_ms=0,
+                    before_start=prepare,
+                )
+            async with database.session() as db:
+                run = await db.scalar(select(RecordingRun).where(RecordingRun.session_id == sid))
+                assert run
+                assert run.state == "INTERRUPTED"
+                assert "input_capture" not in run.process_info
+                assert run.process_info["input_checkpoint"]["size"] == len(flv)
+                run_id = run.id
+            folder = root / run_id.hex
+            # 真正的强制退出可能发生在磁盘写入后、检查点事务提交前。模拟在
+            # 最后已提交前缀之后仍有未登记字节，恢复不得改写原件或消费该后缀。
+            assert (folder / "capture-input.flv").read_bytes() == flv
+            with (folder / "capture-input.flv").open("ab") as raw:
+                raw.write(b"uncommitted suffix")
+            assert (folder / "capture-input.flv").read_bytes() == flv + b"uncommitted suffix"
+            await recover_real_prefix(database, root, sid, run_id)
+            async with database.session() as db:
+                run = await db.get(RecordingRun, run_id)
+                assert run
+                assert run.process_info["raw_recovery"]
+                assert verify_tail(root, run).videos[-1].end_ms >= 16900
+            index = await playback_index(database, sid)
+            assert index.items[0].kind == "VIDEO"
+            assert (folder / "capture-input.flv").read_bytes() == flv + b"uncommitted suffix"
+        finally:
+            await database.dispose()
+
+    asyncio.run(exercise())
+
+
 async def _play(root: Path, source: bytes, tail: bytes) -> None:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:

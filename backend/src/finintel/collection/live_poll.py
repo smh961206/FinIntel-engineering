@@ -1,4 +1,4 @@
-"""仅在 Collector 单实例锁内启动。每个平台一个串行调度循环。"""
+"""仅在 Collector 单实例锁内启动，按账号独立调度有界的平台探测。"""
 
 import asyncio
 import logging
@@ -45,6 +45,7 @@ from finintel.recording.retry import automatic_retry
 
 PERIOD = 5
 HOT_RETRY_MAX = 30.0
+POLL_CONCURRENCY = 2
 
 
 class Reader(Protocol):
@@ -78,6 +79,9 @@ def backoff(errors: int, *, base: float = PERIOD) -> float:
 def hot_retry_delay(run: RecordingRun, now: datetime) -> float | None:
     """发现后仍可自动续录时，Collector 立即保持热重试并指数退避。"""
     info = run.process_info
+    if info.get("stop_reason") == "OFFLINE":
+        # 已离线时由常规轮询取得新鲜同场 LIVE，再恢复录制；不额外热探测离线房间。
+        return None
     identity = info.get("auto_identity")
     if not isinstance(identity, str) or not identity:
         return None
@@ -129,7 +133,10 @@ class LivePoll:
         self.on_live = on_live
         self.background = background
         self.captures: dict[UUID, asyncio.Task[None]] = {}
-        self.capture_hints: dict[UUID, tuple[str, dict[str, object]]] = {}
+        self.poll_tasks: dict[UUID, asyncio.Task[None]] = {}
+        self.poll_locks: dict[UUID, asyncio.Lock] = {}
+        self.poll_slots = asyncio.Semaphore(POLL_CONCURRENCY)
+        self.capture_hints: dict[UUID, tuple[datetime, str, dict[str, object]]] = {}
         self.confirmed: dict[UUID, tuple[int, str]] = {}
         self.title_checks: dict[UUID, tuple[int, datetime]] = {}
         self.enter_probe_failures: dict[UUID, str] = {}
@@ -319,6 +326,12 @@ class LivePoll:
         return douyin_reflow(data, a.external_uid, single)
 
     async def poll(self, a: Account) -> tuple[Account, SessionLease, UUID] | None:
+        if self.background is None:
+            return await self._poll(a)
+        async with self.poll_locks.setdefault(a.id, asyncio.Lock()), self.poll_slots:
+            return await self._poll(a)
+
+    async def _poll(self, a: Account) -> tuple[Account, SessionLease, UUID] | None:
         started = datetime.now(UTC)
         verified: tuple[SessionLease, ActiveCredential] | None = None
         reason = None
@@ -394,7 +407,11 @@ class LivePoll:
         if session_id and result.source is not None:
             # 官方响应已由监控在同一租约和门禁下取得；只保存在内存，供本次
             # 自动录制优先使用，不能写入日志、游标或数据库。
-            self.capture_hints[session_id] = (result.source_kind or "reflow", result.source)
+            self.capture_hints[session_id] = (
+                started,
+                result.source_kind or "reflow",
+                result.source,
+            )
         if session_id and self.on_live and verified:
             if self.background:
                 if session_id not in self.captures:
@@ -434,10 +451,15 @@ class LivePoll:
         assert self.on_live
         while True:
             stop_hot = False
-            hint = self.capture_hints.get(session_id)
+            # 每份监控响应只交接一次；反复 prime 同一旧响应会错误延长其有效期。
+            hint = self.capture_hints.pop(session_id, None)
             prime = getattr(self.on_live, "prime_reflow", None)
-            if hint is not None and callable(prime):
-                prime(session_id, hint[1], hint[0])
+            if (
+                hint is not None
+                and callable(prime)
+                and datetime.now(UTC) - hint[0] <= timedelta(seconds=30)
+            ):
+                prime(session_id, hint[2], hint[1])
             try:
                 await self.on_live(a, lease, session_id)
             except Limited as exc:
@@ -591,12 +613,13 @@ class LivePoll:
                     if delay is not None and delay > 0
                     else backoff(errors, base=self.period)
                 )
-                if reason == "ERROR" and errors >= 4:
-                    # 仅明确临时故障进入 15 分钟冷却后低频探测。其他拒绝仍需人工处理。
-                    if transient_probe(self.platform, diagnostic):
-                        wait = 900.0
-                    else:
-                        reason = "PAUSED"
+                if reason == "ERROR" and transient_probe(self.platform, diagnostic):
+                    # 同场已被发现时优先修复状态观测，防止健康媒体流仅因轮询
+                    # 退避超过录制守卫的有效期而停止。空闲房间仍有更宽的退避。
+                    tracking = bool(session_data.get("session_id"))
+                    wait = min(wait, 10.0 if tracking else 30.0)
+                elif reason == "ERROR" and errors >= 4:
+                    reason = "PAUSED"
             cursor.next_poll_at = (
                 None
                 if reason in ("PAUSED", "VERIFY", "BINDING")
@@ -717,6 +740,10 @@ class LivePoll:
                 return 5
         due = []
         for a, c in rows:
+            if a.id in self.poll_tasks or (
+                a.id in self.poll_locks and self.poll_locks[a.id].locked()
+            ):
+                continue
             if c and c.cursor_data.get("revision") == a.room_binding_revision:
                 if recovered(a, c):
                     due.append((now, a))
@@ -728,9 +755,28 @@ class LivePoll:
                 due.append((now, a))
         if not due:
             return 1
+        if self.background is not None:
+            slots = POLL_CONCURRENCY - len(self.poll_tasks)
+            for _, account in sorted(due, key=lambda item: item[0])[: max(0, slots)]:
+                self.poll_tasks[account.id] = self.background.create_task(
+                    self._scheduled_poll(account)
+                )
+            return 1
         target = min(due, key=lambda item: item[0])[1]
         await self.poll(target)
         return max(1, self.period / len(rows) - (datetime.now(UTC) - now).total_seconds())
+
+    async def _scheduled_poll(self, account: Account) -> None:
+        try:
+            await self.poll(account)
+        except Changed:
+            pass
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "直播检测暂停 %s %s", self.platform, type(exc).__name__
+            )
+        finally:
+            self.poll_tasks.pop(account.id, None)
 
     async def run(self) -> None:
         while True:

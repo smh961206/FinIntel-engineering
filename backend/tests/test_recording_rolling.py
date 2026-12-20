@@ -440,6 +440,27 @@ def test_exact_free_space_thresholds(tmp_path: Path, delta: int) -> None:
             policy.check(tmp_path)
 
 
+def test_live_policy_uses_actual_volume_capacity_and_preserves_disk_floor(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from finintel.recording.rolling import live_rolling_policy
+
+    gib = 1024**3
+    disk = SimpleNamespace(total=128 * gib, free=64 * gib)
+    with patch("finintel.recording.rolling.shutil.disk_usage", return_value=disk):
+        policy = live_rolling_policy(tmp_path)
+        assert policy.max_spool_bytes == 123 * gib
+        assert policy.max_output_bytes == 123 * gib
+        # 以容量检查模拟超过旧 8 GiB 的输入规模，无需创建巨型测试文件。
+        policy.admit(tmp_path, 9 * gib)
+        disk.free = 5 * gib
+        policy.check(tmp_path)
+        disk.free -= 1
+        with pytest.raises(StoragePressure, match="磁盘保护"):
+            policy.check(tmp_path)
+
+
 @pytest.mark.parametrize("delta", [-1, 0, 1])
 def test_spool_limit_is_per_run_and_preserves_files(tmp_path: Path, delta: int) -> None:
     policy = RollingPolicy(reserve_bytes=0, max_spool_bytes=256)
