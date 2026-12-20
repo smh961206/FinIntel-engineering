@@ -7,7 +7,6 @@ from contextlib import suppress
 from pathlib import Path
 from uuid import UUID
 
-from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -22,13 +21,26 @@ from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
 from finintel.ai.models import ProviderCapability
 from finintel.ai.prompts import PromptSeedImporter
 from finintel.ai.providers import FakeProvider, FakeProviderSettings, ProviderRegistration
+from finintel.ai.service_runtime import (
+    RuntimeServiceKey,
+    StoredRuntimeVersion,
+    mark_loaded,
+    open_credential,
+    prepare_runtime,
+)
 from finintel.app_runtime import (
     CURRENT_MIGRATION_REVISION,
     EXPECTED_BUSINESS_TABLES,
     RuntimeContext,
     queue_database_url,
 )
-from finintel.config.models import ASRNextLive, CorrectionPilot, ReadingLayoutPilot, Role
+from finintel.config.models import (
+    ASRNextLive,
+    CorrectionPilot,
+    DeploymentSettings,
+    ReadingLayoutPilot,
+    Role,
+)
 from finintel.db.models import ProviderConfig
 from finintel.db.session import Database
 from finintel.heartbeat import write_heartbeat
@@ -39,7 +51,7 @@ from finintel.runtime.bootstrap import (
 )
 from finintel.runtime.config import RuntimeConfig
 from finintel.runtime.worker import RuntimeWorkerApp, build_runtime_worker
-from finintel.secret_store.files import read_private_text
+from finintel.secret_store.crypto import CredentialCipher
 from finintel.timeline import TimelineHandler
 from finintel.timeline.partial_report import PartialReportHandler
 from finintel.timeline.report_index import KIND as INDEX_KIND
@@ -69,6 +81,7 @@ async def build_application_worker(
     next_live: ASRNextLive | None = None,
     real_correction: DeepSeekCorrectionProvider | None = None,
     real_reading: DeepSeekCorrectionProvider | None = None,
+    runtime_configs: dict[RuntimeServiceKey, StoredRuntimeVersion] | None = None,
 ) -> tuple[RuntimeWorkerApp, AIStack]:
     """Compose the offline AI handler into the production worker entrypoint."""
     stack = await build_fake_ai_stack(
@@ -85,6 +98,8 @@ async def build_application_worker(
     if reading_pilot is not None and not isinstance(reading_pilot, ReadingLayoutPilot):
         raise ValueError("语义分段授权类型错误")
     chat_provider = real_correction or real_reading
+    managed_flash = runtime_configs.get("deepseek.flash") if runtime_configs else None
+    managed_asr = runtime_configs.get("deepseek.asr") if runtime_configs else None
     if chat_provider is not None:
         authorized = real_sessions
         if next_live is not None:
@@ -96,7 +111,15 @@ async def build_application_worker(
                 raise ValueError("真实文字处理必须属于已经明确授权的识别场次")
         if real_correction and real_reading and real_correction.pricing != real_reading.pricing:
             raise ValueError("同一 Flash 路由须使用一致的已审核价格快照")
-        chat_snapshot = {"config_version": "correction-chat-v1", **chat_provider.pricing}
+        chat_version = managed_flash.adapter_version if managed_flash else "correction-chat-v1"
+        chat_snapshot = {"config_version": chat_version, **chat_provider.pricing}
+        if managed_flash and managed_flash.revision > 1:
+            chat_snapshot.update(
+                {
+                    "runtime_revision": str(managed_flash.revision),
+                    "endpoint": managed_flash.values.endpoint,
+                }
+            )
         async with database.session_factory.begin() as db:
             await db.execute(
                 insert(ProviderConfig)
@@ -116,7 +139,13 @@ async def build_application_worker(
                     ProviderConfig.model_id == chat_provider.model_id,
                 )
             )
-            if chat_row is None or not chat_row.active or chat_row.config != chat_snapshot:
+            if chat_row is None or not chat_row.active:
+                raise ValueError("文字处理适配器登记未启用")
+            if managed_flash:
+                chat_row.config = chat_snapshot
+                chat_row.secret_ref = str(managed_flash.credential_ref)
+                await mark_loaded(db, managed_flash)
+            elif chat_row.config != chat_snapshot:
                 raise ValueError("文字处理配置与登记价格快照不一致")
             chat_id = str(chat_row.id)
         stack.providers.register(
@@ -124,7 +153,8 @@ async def build_application_worker(
                 capability=ProviderCapability.CHAT,
                 provider_name="deepseek",
                 model_id=chat_provider.model_id,
-                config_version="correction-chat-v1",
+                config_version=chat_version,
+                runtime_revision=managed_flash.revision if managed_flash else None,
                 provider=chat_provider,
                 provider_config_id=chat_id,
                 max_concurrency=1,
@@ -139,14 +169,22 @@ async def build_application_worker(
                 READING_LAYOUT_ROLE, provider_name="deepseek", model_id=chat_provider.model_id
             )
     if real_asr is not None:
-        model_id = "deepseek-tools-asr"
-        config_version = "poc04-asr-v1"
+        model_id = real_asr.model_id
+        config_version = managed_asr.adapter_version if managed_asr else "poc04-asr-v1"
         snapshot = {
             "config_version": config_version,
             "price_version": real_asr.price_version,
             "rate_per_hour": str(real_asr.rate_per_hour),
             "billing_unit": "ceil_second",
         }
+        if managed_asr and managed_asr.revision > 1:
+            snapshot.update(
+                {
+                    "runtime_revision": str(managed_asr.revision),
+                    "endpoint": managed_asr.values.endpoint,
+                    "preprocessing": real_asr.preprocessing,
+                }
+            )
         async with database.session_factory.begin() as db:
             await db.execute(
                 insert(ProviderConfig)
@@ -166,7 +204,13 @@ async def build_application_worker(
                     ProviderConfig.model_id == model_id,
                 )
             )
-            if row is None or not row.active or row.config != snapshot:
+            if row is None or not row.active:
+                raise ValueError("ASR 适配器登记未启用")
+            if managed_asr:
+                row.config = snapshot
+                row.secret_ref = str(managed_asr.credential_ref)
+                await mark_loaded(db, managed_asr)
+            elif row.config != snapshot:
                 raise ValueError("真实 ASR 配置与已登记价格快照不一致")
             registration_id = str(row.id)
         stack.providers.register(
@@ -175,6 +219,7 @@ async def build_application_worker(
                 provider_name="deepseek",
                 model_id=model_id,
                 config_version=config_version,
+                runtime_revision=managed_asr.revision if managed_asr else None,
                 provider=real_asr,
                 provider_config_id=registration_id,
                 max_concurrency=config.queues.queues["realtime_asr"].concurrency,
@@ -223,6 +268,61 @@ async def build_application_worker(
     return worker, stack
 
 
+async def load_managed_providers(
+    database: Database,
+    cipher: CredentialCipher,
+    deployment: DeploymentSettings,
+) -> tuple[
+    DeepSeekASRProvider,
+    DeepSeekCorrectionProvider | None,
+    DeepSeekCorrectionProvider | None,
+    dict[RuntimeServiceKey, StoredRuntimeVersion],
+]:
+    correction_pilot = deployment.correction_pilot
+    reading_pilot = deployment.reading_layout_pilot
+    real_correction = None
+    real_reading = None
+    installation, runtime_configs = await prepare_runtime(database, cipher, deployment)
+    asr = runtime_configs["deepseek.asr"]
+    values = asr.values
+    assert values.rate_per_hour is not None
+    assert values.preprocessing is not None
+    real_asr = DeepSeekASRProvider(
+        deployment.media_dir,
+        open_credential(asr, cipher, installation),
+        rate_per_hour=values.rate_per_hour,
+        price_version=values.price_version,
+        preprocessing=values.preprocessing,
+        endpoint=values.endpoint,
+        model_id=values.model_id,
+    )
+    if correction_pilot or reading_pilot:
+        flash = runtime_configs["deepseek.flash"]
+        prices = {
+            "price_version": flash.values.price_version,
+            "input_per_million": flash.values.input_per_million,
+            "output_per_million": flash.values.output_per_million,
+        }
+        key = open_credential(flash, cipher, installation)
+        if correction_pilot is not None:
+            correction_pilot = correction_pilot.model_copy(update=prices)
+            real_correction = DeepSeekCorrectionProvider(
+                key,
+                correction_pilot,
+                endpoint=flash.values.endpoint,
+                model_id=flash.values.model_id,
+            )
+        if reading_pilot is not None:
+            reading_pilot = reading_pilot.model_copy(update=prices)
+            real_reading = DeepSeekCorrectionProvider(
+                key,
+                reading_pilot,
+                endpoint=flash.values.endpoint,
+                model_id=flash.values.model_id,
+            )
+    return real_asr, real_correction, real_reading, runtime_configs
+
+
 async def run_worker() -> None:
     context = await RuntimeContext.build(Role.WORKER)
     config = runtime_config_from_environment()
@@ -244,27 +344,20 @@ async def run_worker() -> None:
     real_asr = None
     real_correction = None
     real_reading = None
+    runtime_configs = None
+    correction_pilot = deployment.correction_pilot
+    reading_pilot = deployment.reading_layout_pilot
     if context.settings.runtime.mode == "live_asr":
-        assert deployment.asr_api_key_file
-        assert deployment.asr_rate_per_hour
-        assert deployment.asr_price_version
-        real_asr = DeepSeekASRProvider(
-            deployment.media_dir,
-            SecretStr(read_private_text(deployment.asr_api_key_file)),
-            rate_per_hour=deployment.asr_rate_per_hour,
-            price_version=deployment.asr_price_version,
-            preprocessing=deployment.asr_preprocessing,
+        assert context.provider_cipher is not None
+        real_asr, real_correction, real_reading, runtime_configs = await load_managed_providers(
+            context.database, context.provider_cipher, deployment
         )
-        if deployment.correction_pilot is not None:
-            real_correction = DeepSeekCorrectionProvider(
-                SecretStr(read_private_text(deployment.asr_api_key_file)),
-                deployment.correction_pilot,
-            )
-        if deployment.reading_layout_pilot is not None:
-            real_reading = DeepSeekCorrectionProvider(
-                SecretStr(read_private_text(deployment.asr_api_key_file)),
-                deployment.reading_layout_pilot,
-            )
+        if real_correction:
+            assert isinstance(real_correction.pilot, CorrectionPilot)
+            correction_pilot = real_correction.pilot
+        if real_reading:
+            assert isinstance(real_reading.pilot, ReadingLayoutPilot)
+            reading_pilot = real_reading.pilot
     real_sessions = deployment.asr_sessions if real_asr else ()
     worker, stack = await build_application_worker(
         database=context.database,
@@ -277,6 +370,7 @@ async def run_worker() -> None:
         next_live=deployment.asr_next_live,
         real_correction=real_correction,
         real_reading=real_reading,
+        runtime_configs=runtime_configs,
     )
     heartbeat_path = context.settings.deployment.heartbeat_file
 
@@ -302,8 +396,8 @@ async def run_worker() -> None:
                 context.settings.deployment.media_dir,
                 real_asr_sessions=real_sessions,
                 next_live=deployment.asr_next_live,
-                correction_pilot=deployment.correction_pilot,
-                reading_layout_pilot=deployment.reading_layout_pilot,
+                correction_pilot=correction_pilot,
+                reading_layout_pilot=reading_pilot,
                 correction_seed_path=deployment.config_dir / "ai/correction-glossary.yaml",
             ),
         ):

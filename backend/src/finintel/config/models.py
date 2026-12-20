@@ -301,23 +301,31 @@ class ASRNextLive(StrictModel):
         return self
 
 
-class CorrectionPilot(StrictModel):
+class FlashPilotPricing(StrictModel):
+    # Optional only after the management-center configuration has been imported.
+    price_version: str | None = Field(default=None, min_length=1)
+    input_per_million: Decimal | None = Field(default=None, gt=0, max_digits=24, decimal_places=8)
+    output_per_million: Decimal | None = Field(default=None, gt=0, max_digits=24, decimal_places=8)
+
+    @model_validator(mode="after")
+    def complete_legacy_pricing(self) -> FlashPilotPricing:
+        pricing = (self.price_version, self.input_per_million, self.output_per_million)
+        if any(pricing) and not all(pricing):
+            raise ValueError("Flash 首次导入价格必须完整配置")
+        return self
+
+
+class CorrectionPilot(FlashPilotPricing):
     session_id: UUID
     limit_cny: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
     max_calls: int = Field(ge=1, le=1000)
-    price_version: str = Field(min_length=1)
-    input_per_million: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
-    output_per_million: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
     auto_apply: bool = False
 
 
-class ReadingLayoutPilot(StrictModel):
+class ReadingLayoutPilot(FlashPilotPricing):
     session_id: UUID
     limit_cny: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
     max_calls: int = Field(ge=1, le=1000)
-    price_version: str = Field(min_length=1)
-    input_per_million: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
-    output_per_million: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
 
 
 class DeploymentSettings(StrictModel):

@@ -2212,6 +2212,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/external-services/runtime-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取已发布和已加载的正式服务运行配置 */
+        get: operations["getExternalRuntimeConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/external-services/runtime-config/{service_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 发布服务运行配置的下一版本 */
+        post: operations["publishExternalRuntimeConfig"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/glossary": {
         parameters: {
             query?: never;
@@ -3528,6 +3562,39 @@ export interface components {
                 end_ms: number;
                 reason: string;
             }[];
+        };
+        /** @enum {string} */
+        ExternalRuntimeServiceKey: "deepseek.asr" | "deepseek.flash";
+        ExternalRuntimeServiceValues: {
+            /** @enum {string} */
+            endpoint: "https://api.deepseek.com/v1/tools/asr" | "https://api.deepseek.com/chat/completions";
+            /** @enum {string} */
+            model_id: "deepseek-tools-asr" | "deepseek-flash";
+            price_version: string;
+            rate_per_hour: string | null;
+            /** @enum {string|null} */
+            preprocessing: "pcm16-v1" | "gain-v1" | null;
+            input_per_million: string | null;
+            output_per_million: string | null;
+        };
+        ExternalRuntimeServiceVersion: {
+            key: components["schemas"]["ExternalRuntimeServiceKey"];
+            revision: number;
+            /** Format: date-time */
+            published_at: string;
+            values: components["schemas"]["ExternalRuntimeServiceValues"];
+            credential_configured: boolean;
+        };
+        ExternalRuntimeServiceState: {
+            key: components["schemas"]["ExternalRuntimeServiceKey"];
+            published: components["schemas"]["ExternalRuntimeServiceVersion"];
+            loaded_revision: number | null;
+            versions: components["schemas"]["ExternalRuntimeServiceVersion"][];
+        };
+        ExternalRuntimeServiceWrite: {
+            base_revision: number;
+            values: components["schemas"]["ExternalRuntimeServiceValues"];
+            api_key?: string | null;
         };
         ExternalServicePolicy: {
             paused: boolean;
@@ -8890,6 +8957,62 @@ export interface operations {
             412: components["responses"]["HTTP412"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getExternalRuntimeConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalRuntimeServiceState"][];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+        };
+    };
+    publishExternalRuntimeConfig: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                service_key: components["schemas"]["ExternalRuntimeServiceKey"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalRuntimeServiceWrite"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalRuntimeServiceVersion"];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            409: components["responses"]["HTTP409"];
+            422: components["responses"]["HTTP422"];
             503: components["responses"]["HTTP503"];
         };
     };

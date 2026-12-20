@@ -92,6 +92,21 @@ def verify(browser: Browser, width: int, height: int) -> None:
         },
         "recent_usage": [],
     }
+    runtime_version = {
+        "key": "deepseek.asr",
+        "revision": 1,
+        "published_at": "2026-12-21T00:00:00Z",
+        "credential_configured": True,
+        "values": {
+            "endpoint": "https://api.deepseek.com/v1/tools/asr",
+            "model_id": "deepseek-tools-asr",
+            "price_version": "fixture",
+            "rate_per_hour": "0.8",
+            "preprocessing": "pcm16-v1",
+            "input_per_million": None,
+            "output_per_million": None,
+        },
+    }
     responses = {
         "/api/v1/session": fixtures["sessionFixture"],
         "/api/v1/health": fixtures["healthFixture"],
@@ -99,6 +114,14 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/live-monitors": {"items": []},
         "/api/v1/external-services": state,
+        "/api/v1/external-services/runtime-config": [
+            {
+                "key": "deepseek.asr",
+                "published": runtime_version,
+                "loaded_revision": 1,
+                "versions": [runtime_version],
+            }
+        ],
         "/api/v1/external-services/versions": {"items": [initial]},
     }
     bundle = WEB / "dist"
@@ -142,6 +165,15 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_role("heading", name="外部服务管理", exact=True)).to_be_visible()
     expect(page.get_by_text("Longbridge（长桥）", exact=True)).to_be_visible()
     expect(page.get_by_role("group", name="外部服务管理分区")).to_have_count(0)
+    page.get_by_role("button", name="DeepSeek ASR", exact=False).click()
+    expect(page.get_by_role("heading", name="运行配置")).to_be_visible()
+    expect(page.get_by_text("Worker 已加载 V1")).to_be_visible()
+    expect(page.get_by_label("更换 API Key")).to_have_attribute("type", "password")
+    expect(page.get_by_label("更换 API Key")).to_have_value("")
+    dialog = page.get_by_role("dialog")
+    assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
+    dialog.get_by_role("button", name="关闭").click()
+
     page.get_by_role("switch", name="DeepSeek ASR 调用准入").click()
     expect(page.get_by_text("未发布草稿")).to_be_visible()
     page.get_by_role("button", name="调用策略").click()

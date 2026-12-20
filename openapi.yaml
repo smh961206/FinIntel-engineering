@@ -7106,6 +7106,70 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ExternalServicePolicyWrite'
+  /external-services/runtime-config:
+    get:
+      operationId: getExternalRuntimeConfig
+      tags: [settings]
+      summary: 读取已发布和已加载的正式服务运行配置
+      responses:
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ExternalRuntimeServiceState'
+  /external-services/runtime-config/{service_key}:
+    post:
+      operationId: publishExternalRuntimeConfig
+      tags: [settings]
+      summary: 发布服务运行配置的下一版本
+      parameters:
+        - name: service_key
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ExternalRuntimeServiceKey'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalRuntimeServiceWrite'
+      responses:
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalRuntimeServiceVersion'
   /glossary:
     get:
       operationId: getGlossary
@@ -10613,6 +10677,82 @@ components:
       - content_id
       - entries
       - missing_ranges
+    ExternalRuntimeServiceKey:
+      type: string
+      enum: [deepseek.asr, deepseek.flash]
+    ExternalRuntimeServiceValues:
+      type: object
+      additionalProperties: false
+      properties:
+        endpoint:
+          type: string
+          enum: ['https://api.deepseek.com/v1/tools/asr', 'https://api.deepseek.com/chat/completions']
+        model_id:
+          type: string
+          enum: [deepseek-tools-asr, deepseek-flash]
+        price_version:
+          type: string
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^:\s]+$'
+        rate_per_hour:
+          type: [string, 'null']
+        preprocessing:
+          type: [string, 'null']
+          enum: [pcm16-v1, gain-v1, null]
+        input_per_million:
+          type: [string, 'null']
+        output_per_million:
+          type: [string, 'null']
+      required: [endpoint, model_id, price_version, rate_per_hour, preprocessing, input_per_million, output_per_million]
+    ExternalRuntimeServiceVersion:
+      type: object
+      additionalProperties: false
+      properties:
+        key:
+          $ref: '#/components/schemas/ExternalRuntimeServiceKey'
+        revision:
+          type: integer
+          minimum: 1
+        published_at:
+          type: string
+          format: date-time
+        values:
+          $ref: '#/components/schemas/ExternalRuntimeServiceValues'
+        credential_configured:
+          type: boolean
+      required: [key, revision, published_at, values, credential_configured]
+    ExternalRuntimeServiceState:
+      type: object
+      additionalProperties: false
+      properties:
+        key:
+          $ref: '#/components/schemas/ExternalRuntimeServiceKey'
+        published:
+          $ref: '#/components/schemas/ExternalRuntimeServiceVersion'
+        loaded_revision:
+          type: [integer, 'null']
+          minimum: 1
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExternalRuntimeServiceVersion'
+      required: [key, published, loaded_revision, versions]
+    ExternalRuntimeServiceWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        base_revision:
+          type: integer
+          minimum: 1
+        values:
+          $ref: '#/components/schemas/ExternalRuntimeServiceValues'
+        api_key:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+      required: [base_revision, values]
     ExternalServicePolicy:
       type: object
       additionalProperties: false

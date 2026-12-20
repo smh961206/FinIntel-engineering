@@ -67,11 +67,26 @@ class DeepSeekCorrectionProvider:
         api_key: SecretStr,
         pilot: CorrectionPilot | ReadingLayoutPilot,
         *,
+        endpoint: str = _ENDPOINT,
+        model_id: str = _MODEL,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if not api_key.get_secret_value():
             raise ValueError("缺少校对凭据")
+        if endpoint != _ENDPOINT or model_id != _MODEL:
+            raise ValueError("Flash 接口或模型未经批准")
+        self.endpoint = endpoint
+        self.model_id = model_id
+        if (
+            pilot.price_version is None
+            or pilot.input_per_million is None
+            or pilot.output_per_million is None
+        ):
+            raise ValueError("缺少管理中心已加载的 Flash 价格")
         self.pilot = pilot
+        self.price_version = pilot.price_version
+        self.input_per_million = pilot.input_per_million
+        self.output_per_million = pilot.output_per_million
         self.client = httpx.AsyncClient(
             transport=transport,
             headers={"Authorization": f"Bearer {api_key.get_secret_value()}"},
@@ -85,23 +100,20 @@ class DeepSeekCorrectionProvider:
     @property
     def pricing(self) -> dict[str, str]:
         return {
-            "price_version": self.pilot.price_version,
-            "input_per_million": str(self.pilot.input_per_million),
-            "output_per_million": str(self.pilot.output_per_million),
+            "price_version": self.price_version,
+            "input_per_million": str(self.input_per_million),
+            "output_per_million": str(self.output_per_million),
             "policy": "peak_uncached_upper_bound",
         }
 
     def _cost(self, input_tokens: int, output_tokens: int) -> Decimal:
         return (
-            (
-                input_tokens * self.pilot.input_per_million
-                + output_tokens * self.pilot.output_per_million
-            )
+            (input_tokens * self.input_per_million + output_tokens * self.output_per_million)
             / 1000000
         ).quantize(Decimal("0.00000001"), rounding=ROUND_CEILING)
 
     def estimate_chat(self, request: ChatRequest) -> ProviderEstimate:
-        if request.model_id != _MODEL or request.max_output_tokens > 2500:
+        if request.model_id != self.model_id or request.max_output_tokens > 2500:
             raise ProviderCallError(
                 "CORRECTION_INPUT_INVALID",
                 "校对模型或输出限额无效",
@@ -121,7 +133,7 @@ class DeepSeekCorrectionProvider:
     async def complete(self, request: ChatRequest) -> ChatResponse:
         estimate = self.estimate_chat(request)
         payload = {
-            "model": _MODEL,
+            "model": self.model_id,
             "messages": [{"role": item.role, "content": item.content} for item in request.messages],
             "thinking": {"type": "disabled"},
             "response_format": {"type": "json_object"},
@@ -130,7 +142,7 @@ class DeepSeekCorrectionProvider:
         }
         try:
             async with self.client.stream(
-                "POST", _ENDPOINT, json=payload, timeout=request.timeout_seconds
+                "POST", self.endpoint, json=payload, timeout=request.timeout_seconds
             ) as response:
                 if not response.is_success:
                     rejected = response.status_code in {400, 401, 402, 403, 413, 429}

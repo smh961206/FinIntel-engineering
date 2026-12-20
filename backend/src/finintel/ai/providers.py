@@ -149,6 +149,7 @@ class ProviderRegistration:
     provider: Provider
     max_concurrency: int = 2
     provider_config_id: str | None = None
+    runtime_revision: int | None = None
 
     def __post_init__(self) -> None:
         if self.max_concurrency < 1:

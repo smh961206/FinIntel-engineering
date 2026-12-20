@@ -342,15 +342,17 @@ def load_effective_settings(
         raise ConfigLoadError("config_dir values disagree between loader and environment")
     overlay = business_overlay(database_rows)
     effective = _apply_overrides(defaults, env, overlay)
+    legacy_asr = (
+        deployment.asr_api_key_file,
+        deployment.asr_rate_per_hour,
+        deployment.asr_price_version,
+    )
     if effective.runtime.mode == "live_asr" and (
         role is not Role.WORKER
         or env.mode != "live_asr"
         or env.paid_calls_enabled is not True
-        or not deployment.asr_api_key_file
         or not (deployment.asr_sessions or deployment.asr_next_live)
-        or not deployment.asr_rate_per_hour
-        or not deployment.asr_price_version
-        or not deployment.asr_price_version.strip()
+        or (any(legacy_asr) and not all(legacy_asr))
         or effective.budget.currency != "CNY"
         or effective.budget.daily_limit <= 0
         or effective.budget.monthly_limit <= 0

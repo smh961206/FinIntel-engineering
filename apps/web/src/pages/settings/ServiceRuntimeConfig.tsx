@@ -1,0 +1,272 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import {
+  loadRuntimeConfig,
+  publishRuntimeConfig,
+  type RuntimeServiceKey,
+  type RuntimeServiceState,
+} from "../../api/externalServices";
+import { ReadFailure } from "../../components/ReadFailure";
+import { Badge, StatusBadge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { Input } from "../../components/ui/input";
+import { Select } from "../../components/ui/select";
+import { InlineLoading } from "../../components/ui/skeleton";
+import { formatBeijingTime, newIdempotencyKey } from "../../lib/utils";
+import { useSession } from "../../session/SessionProvider";
+
+const configQuery = ["external-services", "runtime-config"] as const;
+const priceValid = (value: string) => /^\d{1,16}(\.\d{1,8})?$/.test(value) && Number(value) > 0;
+
+function RuntimeForm({ state }: { state: RuntimeServiceState }) {
+  const client = useQueryClient();
+  const { csrfToken } = useSession();
+  const [base, setBase] = useState(state.published.revision);
+  const [values, setValues] = useState(state.published.values);
+  const [apiKey, setApiKey] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [history, setHistory] = useState("");
+  const [notice, setNotice] = useState("");
+  const mutation = useMutation({
+    mutationFn: (key: string) =>
+      publishRuntimeConfig(
+        state.key,
+        { base_revision: base, values, ...(apiKey ? { api_key: apiKey } : {}) },
+        csrfToken,
+        key,
+      ),
+    onSuccess: async (version) => {
+      setBase(version.revision);
+      setValues(version.values);
+      setApiKey("");
+      setConfirm(false);
+      setHistory("");
+      setNotice(`V${version.revision} 已发布，等待 Worker 在安全窗口加载。`);
+      await client.invalidateQueries({ queryKey: ["external-services"] });
+    },
+  });
+  const asr = state.key === "deepseek.asr";
+  const valid =
+    /^[^:\s]{1,128}$/.test(values.price_version) &&
+    (asr
+      ? priceValid(values.rate_per_hour ?? "")
+      : priceValid(values.input_per_million ?? "") &&
+        priceValid(values.output_per_million ?? "")) &&
+    (!apiKey || !/\s/.test(apiKey));
+  const dirty = JSON.stringify(values) !== JSON.stringify(state.published.values) || !!apiKey;
+  const stale = base !== state.published.revision;
+  const change = () => {
+    setConfirm(false);
+    setNotice("");
+    mutation.reset();
+  };
+  return (
+    <div className="surface-panel p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">运行配置</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge>已发布 V{state.published.revision}</Badge>
+          <StatusBadge
+            tone={state.loaded_revision === state.published.revision ? "success" : "warning"}
+          >
+            {state.loaded_revision === state.published.revision
+              ? `Worker 已加载 V${state.loaded_revision}`
+              : state.loaded_revision
+                ? `已加载 V${state.loaded_revision} · 待生效`
+                : "待 Worker 加载"}
+          </StatusBadge>
+        </div>
+      </div>
+      <p className="mt-2 text-xs text-secondary">
+        发布后在安全窗口独立更新 Worker 时加载；正在执行和待处理的任务保留原配置。
+      </p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 text-xs text-secondary">
+          <span>模型</span>
+          <Input aria-label="运行模型" value={values.model_id} readOnly />
+        </label>
+        <label className="space-y-1 text-xs text-secondary">
+          <span>价格版本</span>
+          <Input
+            aria-label="价格版本"
+            value={values.price_version}
+            maxLength={128}
+            onChange={(e) => {
+              change();
+              setValues({ ...values, price_version: e.target.value });
+            }}
+          />
+        </label>
+        {asr ? (
+          <>
+            <label className="space-y-1 text-xs text-secondary">
+              <span>每小时价格（元）</span>
+              <Input
+                aria-label="每小时价格（元）"
+                inputMode="decimal"
+                value={values.rate_per_hour ?? ""}
+                onChange={(e) => {
+                  change();
+                  setValues({ ...values, rate_per_hour: e.target.value });
+                }}
+              />
+            </label>
+            <label className="space-y-1 text-xs text-secondary">
+              <span>音频预处理</span>
+              <Select
+                aria-label="音频预处理"
+                value={values.preprocessing ?? "pcm16-v1"}
+                onChange={(e) => {
+                  change();
+                  setValues({
+                    ...values,
+                    preprocessing: e.target.value === "gain-v1" ? "gain-v1" : "pcm16-v1",
+                  });
+                }}
+              >
+                <option value="pcm16-v1">标准 PCM</option>
+                <option value="gain-v1">音量增强</option>
+              </Select>
+            </label>
+          </>
+        ) : (
+          <>
+            <label className="space-y-1 text-xs text-secondary">
+              <span>百万输入 Token 价格（元）</span>
+              <Input
+                aria-label="百万输入 Token 价格（元）"
+                inputMode="decimal"
+                value={values.input_per_million ?? ""}
+                onChange={(e) => {
+                  change();
+                  setValues({ ...values, input_per_million: e.target.value });
+                }}
+              />
+            </label>
+            <label className="space-y-1 text-xs text-secondary">
+              <span>百万输出 Token 价格（元）</span>
+              <Input
+                aria-label="百万输出 Token 价格（元）"
+                inputMode="decimal"
+                value={values.output_per_million ?? ""}
+                onChange={(e) => {
+                  change();
+                  setValues({ ...values, output_per_million: e.target.value });
+                }}
+              />
+            </label>
+          </>
+        )}
+        <label className="space-y-1 text-xs text-secondary sm:col-span-2">
+          <span>API Key · {state.published.credential_configured ? "已加密托管" : "待配置"}</span>
+          <Input
+            aria-label="更换 API Key"
+            type="password"
+            autoComplete="new-password"
+            maxLength={4096}
+            placeholder="输入新密钥以更换，留空沿用当前密钥"
+            value={apiKey}
+            onChange={(e) => {
+              change();
+              setApiKey(e.target.value);
+            }}
+          />
+        </label>
+      </div>
+      <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
+        <label className="min-w-[200px] space-y-1 text-xs text-secondary">
+          <span>历史运行配置</span>
+          <Select
+            aria-label="历史运行配置"
+            value={history}
+            onChange={(e) => {
+              const revision = e.target.value;
+              setHistory(revision);
+              const version = state.versions.find((item) => String(item.revision) === revision);
+              if (version) {
+                change();
+                setBase(state.published.revision);
+                setValues(version.values);
+                setApiKey("");
+              }
+            }}
+          >
+            <option value="">载入历史参数</option>
+            {state.versions.map((version) => (
+              <option key={version.revision} value={version.revision}>
+                V{version.revision} · {formatBeijingTime(version.published_at)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <Button
+          variant="primary"
+          disabled={!valid || !dirty || stale || mutation.isPending}
+          onClick={() => setConfirm(true)}
+        >
+          发布运行配置
+        </Button>
+      </div>
+      {stale && (
+        <p role="alert" className="mt-3 text-sm text-warning">
+          已有新版本，请关闭明细后重新打开。
+        </p>
+      )}
+      {confirm && (
+        <div className="mt-3 rounded-md border border-border bg-surface-muted p-3">
+          <p className="text-sm">
+            确认发布新的运行配置？现有授权与预算限制仍然生效，加载前保留当前运行版本。
+          </p>
+          <div className="mt-3 flex justify-end gap-2">
+            <Button disabled={mutation.isPending} onClick={() => setConfirm(false)}>
+              继续编辑
+            </Button>
+            <Button
+              variant="primary"
+              loading={mutation.isPending}
+              disabled={stale || !valid}
+              onClick={() => mutation.mutate(newIdempotencyKey())}
+            >
+              确认发布运行配置
+            </Button>
+          </div>
+        </div>
+      )}
+      {notice && (
+        <p role="status" className="mt-3 text-sm text-success">
+          {notice}
+        </p>
+      )}
+      {mutation.error && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {mutation.error.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function ServiceRuntimeConfig({ serviceKey }: { serviceKey: RuntimeServiceKey }) {
+  const query = useQuery({
+    queryKey: configQuery,
+    queryFn: ({ signal }) => loadRuntimeConfig(signal),
+  });
+  if (query.isPending) return <InlineLoading label="正在读取运行配置" />;
+  if (query.isError)
+    return (
+      <ReadFailure
+        name="运行配置"
+        retry={() => {
+          void query.refetch();
+        }}
+      />
+    );
+  const state = query.data.find((item) => item.key === serviceKey);
+  if (!state)
+    return (
+      <p className="rounded-lg border border-border p-3 text-sm text-secondary">
+        待迁移现有运行配置。
+      </p>
+    );
+  return <RuntimeForm state={state} />;
+}

@@ -26,6 +26,15 @@ from finintel.ai.service_policy import (
     read_policy,
     registered_provider_join,
 )
+from finintel.ai.service_runtime import (
+    RuntimeServiceKey,
+    RuntimeServiceState,
+    RuntimeServiceVersion,
+    RuntimeServiceWrite,
+    publish_runtime,
+    runtime_state,
+)
+from finintel.auth.platform_sessions import installation_id
 from finintel.db.models import (
     AgentRun,
     ApiIdempotency,
@@ -45,6 +54,7 @@ from finintel.db.session import Database
 from finintel.runtime.api import Dependency
 from finintel.runtime.models import BudgetDTO
 from finintel.runtime.snapshot import SnapshotService
+from finintel.secret_store.crypto import CredentialCipher
 
 Key = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
 
@@ -221,6 +231,7 @@ def build_service_admin_router(
     require_session: Dependency,
     require_csrf: Dependency,
     model_config_path: Path | None = None,
+    provider_cipher: CredentialCipher | None = None,
 ) -> APIRouter:
     router = APIRouter(tags=["settings"], dependencies=[Depends(require_session)])
     a_share_provider = (
@@ -251,6 +262,58 @@ def build_service_admin_router(
                 budget=await SnapshotService._budget(db),
                 recent_usage=await recent_usage(db),
             )
+
+    @router.get("/external-services/runtime-config", operation_id="getExternalRuntimeConfig")
+    async def get_runtime_config() -> list[RuntimeServiceState]:
+        async with database.session() as db:
+            return await runtime_state(db)
+
+    @router.post(
+        "/external-services/runtime-config/{service_key}",
+        operation_id="publishExternalRuntimeConfig",
+        dependencies=[Depends(require_csrf)],
+    )
+    async def write_runtime_config(
+        service_key: RuntimeServiceKey,
+        body: RuntimeServiceWrite,
+        key: Key,
+    ) -> RuntimeServiceVersion:
+        if provider_cipher is None:
+            raise HTTPException(503, "凭据加密服务不可用")
+        install = await installation_id(database)
+        identity = (
+            "local",
+            "publishExternalRuntimeConfig",
+            digest(f"external-runtime:{service_key}:{key}".encode()),
+        )
+        request_digest = digest(
+            body.model_dump_json(exclude={"api_key"}).encode()
+            + (digest(body.api_key.get_secret_value().encode()).encode() if body.api_key else b"")
+        )
+        async with database.session_factory.begin() as db:
+            await db.execute(
+                insert(ApiIdempotency)
+                .values(
+                    actor_scope=identity[0],
+                    operation_id=identity[1],
+                    idempotency_key=identity[2],
+                    request_digest=request_digest,
+                    expires_at=datetime.now(UTC) + timedelta(days=7),
+                )
+                .on_conflict_do_nothing()
+            )
+            receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
+            if receipt is None or receipt.request_digest != request_digest:
+                raise HTTPException(409, "幂等键已用于其他请求")
+            if receipt.response_body is not None:
+                return RuntimeServiceVersion.model_validate(receipt.response_body)
+            try:
+                version = await publish_runtime(db, service_key, body, provider_cipher, install)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from None
+            receipt.response_status = 200
+            receipt.response_body = version.model_dump(mode="json")
+            return version
 
     @router.get("/external-services/versions", operation_id="listExternalServiceVersions")
     async def get_versions() -> PolicyHistory:

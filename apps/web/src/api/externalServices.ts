@@ -35,3 +35,27 @@ export async function publishExternalPolicy(
     ).data,
   );
 }
+
+export type RuntimeServiceKey = ApiSchemas["ExternalRuntimeServiceKey"];
+export type RuntimeServiceValues = ApiSchemas["ExternalRuntimeServiceValues"];
+export type RuntimeServiceState = ApiSchemas["ExternalRuntimeServiceState"];
+
+export async function loadRuntimeConfig(signal: AbortSignal) {
+  return required((await api.GET("/external-services/runtime-config", { signal })).data);
+}
+
+export async function publishRuntimeConfig(
+  serviceKey: RuntimeServiceKey,
+  body: ApiSchemas["ExternalRuntimeServiceWrite"],
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/external-services/runtime-config/{service_key}", {
+        params: { path: { service_key: serviceKey }, header: writeHeaders(csrf, key) },
+        body,
+      })
+    ).data,
+  );
+}

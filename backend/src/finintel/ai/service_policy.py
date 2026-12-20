@@ -114,6 +114,8 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
                 ProviderConfig.capability,
                 ProviderConfig.model_id,
                 ProviderConfig.active,
+                ProviderConfig.config["runtime_revision"].astext.label("current_runtime_revision"),
+                AgentRun.model_snapshot["runtime_revision"].astext.label("run_runtime_revision"),
                 AgentRun.model_snapshot["provider"].astext.label("snapshot_provider"),
                 AgentRun.model_snapshot["simulated"].as_boolean().label("snapshot_simulated"),
                 Content.creator_id,
@@ -139,6 +141,11 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
     reason = None
     if row.provider in (None, "fake"):
         reason = "external_provider_unregistered"
+    elif row.current_runtime_revision and (
+        row.run_runtime_revision != row.current_runtime_revision
+        and not (row.current_runtime_revision == "1" and row.run_runtime_revision is None)
+    ):
+        reason = "external_runtime_config_stale"
     elif policy.paused:
         reason = "external_services_paused"
     elif (

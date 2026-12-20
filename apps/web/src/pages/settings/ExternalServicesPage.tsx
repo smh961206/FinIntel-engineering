@@ -39,6 +39,7 @@ import { InlineLoading } from "../../components/ui/skeleton";
 import { cn, formatBeijingTime, newIdempotencyKey } from "../../lib/utils";
 import { useSession } from "../../session/SessionProvider";
 import { useTabState } from "../../stores/tabState";
+import { ServiceRuntimeConfig } from "./ServiceRuntimeConfig";
 
 const root = ["external-services"] as const;
 const capabilityNames: Record<string, string> = {
@@ -313,7 +314,7 @@ function ServiceDetail({
         <dt className="text-secondary">接口地址</dt>
         <dd className="break-all">{service.endpoint}</dd>
         <dt className="text-secondary">凭据类型</dt>
-        <dd>{service.credential_fields.join("、")} · 部署托管</dd>
+        <dd>{service.credential_fields.join("、")}</dd>
         {service.model_ids.length > 0 && (
           <>
             <dt className="text-secondary">模型</dt>
@@ -333,6 +334,11 @@ function ServiceDetail({
           </>
         )}
       </dl>
+      {(service.key === "deepseek.asr" || service.key === "deepseek.flash") && (
+        <div className="mb-4">
+          <ServiceRuntimeConfig serviceKey={service.key} />
+        </div>
+      )}
       <Panel title="适配器登记与计费">
         {registrations.length ? (
           <div className="divide-y divide-border">

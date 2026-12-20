@@ -376,6 +376,29 @@ def test_live_asr_requires_explicit_worker_scope_and_budget(tmp_path: Path) -> N
     assert enabled.deployment.correction_pilot.max_calls == 10
     assert enabled.deployment.correction_pilot.auto_apply is False
     assert enabled.deployment.asr_preprocessing == "gain-v1"
+    managed_env = {
+        key: val
+        for key, val in env.items()
+        if key
+        not in {
+            "FININTEL_ASR_API_KEY_FILE",
+            "FININTEL_ASR_RATE_PER_HOUR",
+            "FININTEL_ASR_PRICE_VERSION",
+        }
+    }
+    managed_env["FININTEL_CORRECTION_PILOT"] = json.dumps(
+        {
+            "session_id": "00000000-0000-0000-0000-000000000001",
+            "limit_cny": "1",
+            "max_calls": 10,
+        }
+    )
+    managed = load_effective_settings(
+        role=Role.WORKER, config_dir=CONFIG_DIR, environment=managed_env
+    )
+    assert managed.deployment.asr_api_key_file is None
+    assert managed.deployment.correction_pilot is not None
+    assert managed.deployment.correction_pilot.price_version is None
     with pytest.raises(ConfigLoadError):
         load_effective_settings(
             role=Role.API,

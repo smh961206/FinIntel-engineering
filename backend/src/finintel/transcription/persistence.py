@@ -328,6 +328,11 @@ class ASRHandler:
                         "provider": registration.provider_name,
                         "model_id": registration.model_id,
                         "provider_config_id": registration.provider_config_id,
+                        **(
+                            {"runtime_revision": registration.runtime_revision}
+                            if registration.runtime_revision is not None
+                            else {}
+                        ),
                     }
                 )
             run = AgentRun(

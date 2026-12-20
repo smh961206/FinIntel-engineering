@@ -276,6 +276,7 @@ def create_app(
                     require_session=_require_session_dependency,
                     require_csrf=_require_csrf_dependency,
                     model_config_path=active.settings.deployment.config_dir / "ai/models.yaml",
+                    provider_cipher=active.provider_cipher,
                 ),
                 prefix="/api/v1",
             )

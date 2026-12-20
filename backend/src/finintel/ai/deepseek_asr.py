@@ -58,12 +58,18 @@ class DeepSeekASRProvider:
         rate_per_hour: Decimal,
         price_version: str,
         preprocessing: str = "pcm16-v1",
+        endpoint: str = _ENDPOINT,
+        model_id: str = "deepseek-tools-asr",
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if not api_key.get_secret_value() or not media_root.is_absolute():
             raise ValueError("缺少 ASR 凭据或媒体目录")
         if not rate_per_hour.is_finite() or rate_per_hour <= 0 or not price_version.strip():
             raise ValueError("需要明确的 ASR 价格快照")
+        if endpoint != _ENDPOINT or model_id != "deepseek-tools-asr":
+            raise ValueError("ASR 接口或模型未经批准")
+        self.endpoint = endpoint
+        self.model_id = model_id
         self.media_root = media_root
         self.rate_per_hour = rate_per_hour
         self.price_version = price_version
@@ -153,7 +159,7 @@ class DeepSeekASRProvider:
         try:
             async with self.client.stream(
                 "POST",
-                _ENDPOINT,
+                self.endpoint,
                 files={"file": ("audio.wav", data, "audio/wav")},
                 timeout=request.timeout_seconds,
             ) as response:

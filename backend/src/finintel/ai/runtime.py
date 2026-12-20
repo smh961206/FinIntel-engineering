@@ -114,6 +114,11 @@ class AgentRuntime:
                 "model_id": registration.model_id,
                 "config_version": registration.config_version,
                 "provider_config_id": registration.provider_config_id,
+                **(
+                    {"runtime_revision": registration.runtime_revision}
+                    if registration.runtime_revision is not None
+                    else {}
+                ),
                 "role": request.model_role,
             },
         )
