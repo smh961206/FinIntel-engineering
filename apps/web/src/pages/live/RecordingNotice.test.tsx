@@ -826,11 +826,48 @@ it("仅有停录和分片复核信息时也能打开诊断并复制，页头不�
   await user.hover(screen.getByText("已结束 · 录制中断"));
   expect(screen.queryByText(/录制或封存失败|分片待复核|累计自动重试/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "录制诊断" }));
-  expect(screen.getByText("录制或封存失败")).toBeVisible();
-  expect(screen.getByText("录像已核验，部分直播分片待复核")).toBeVisible();
+  expect(screen.getByText("录制流程异常结束（具体错误未提供）")).toBeVisible();
+  expect(screen.getByText("已独立核验")).toBeVisible();
+  expect(screen.getByText("部分分片待复核")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
   const copied = await navigator.clipboard.readText();
   expect(copied).toContain("累计自动重试 2 次");
-  expect(copied).toContain("部分直播分片待复核");
-  expect(copied).toContain("录制或封存失败");
+  expect(copied).toContain("临时直播分片 部分分片待复核");
+  expect(copied).toContain("录制流程异常结束（具体错误未提供）");
+});
+
+it("正式录像缺口扫描已完成时，临时分片待复核不覆盖已核验的缺口结论", async () => {
+  const user = userEvent.setup();
+  const session = {
+    ...sample,
+    recording_state: "INTERRUPTED",
+    recording_stop_reason: "FAILURE" as const,
+    recording_validation_state: "PARTIAL" as const,
+    recorded_ms: 3024189,
+    recording_elapsed_ms: 3024205,
+    recording_quality: {
+      runs: 1,
+      last_protocol: "FLV" as const,
+      first_media_ms: 1082,
+      dns_failed_candidates: 5,
+      hls_stalls: 0,
+      longest_receipt_interval_ms: null,
+      last_recovery_ms: null,
+      verified_gap_count: 0,
+      verified_gap_ms: 0,
+      incomplete: false,
+    },
+  };
+  render(<SessionInfo name="博主" session={session} detail gapPending />);
+  await user.click(screen.getByRole("button", { name: "录制诊断" }));
+  expect(screen.getByText("已核验范围内未发现缺口")).toBeVisible();
+  expect(screen.getByText("已独立核验")).toBeVisible();
+  expect(screen.getByText("部分分片待复核")).toBeVisible();
+  expect(screen.getByText(/整场缺失时长未知/)).toBeVisible();
+  expect(screen.queryByText("暂无已确认缺口")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
+  const copied = await navigator.clipboard.readText();
+  expect(copied).toContain("已核验范围内未发现缺口");
+  expect(copied).toContain("正式录像文件 已独立核验");
+  expect(copied).toContain("临时直播分片 部分分片待复核");
 });

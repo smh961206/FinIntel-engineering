@@ -1528,5 +1528,5 @@ it("仅回放索引报告核验未完成时，诊断弹窗可用且画面无核�
   expect(await screen.findByLabelText("录像播放器")).toBeVisible();
   expect(screen.queryByText(/媒体缺口待核验|尚未核验完成/)).toBeNull();
   await userEvent.setup().click(await screen.findByRole("button", { name: "录制诊断" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("录像完整性尚未核验完成");
+  expect(screen.getByRole("dialog")).toHaveTextContent("回放索引存在待核验的媒体或归档记录");
 });

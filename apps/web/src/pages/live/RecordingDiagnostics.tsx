@@ -29,7 +29,7 @@ const reasons: Record<NonNullable<Session["recording_stop_reason"]>, string> = {
   PERMISSION_DENIED: "媒体服务器拒绝访问",
   PRECHECK: "录制启动检查未通过",
   STORAGE: "存储空间不足",
-  FAILURE: "录制或封存失败",
+  FAILURE: "录制流程异常结束（具体错误未提供）",
 };
 
 function seconds(ms: number | null) {
@@ -47,11 +47,16 @@ export function RecordingDiagnostics({
   const attempts = s.reconnect_attempt ?? 0;
   const rows = [
     ...(s.recording_validation_state === "PARTIAL"
-      ? [["分片核验", "录像已核验，部分直播分片待复核"]]
+      ? [
+          ["正式录像文件", "已独立核验"],
+          ["临时直播分片", "部分分片待复核"],
+        ]
       : []),
-    ...(gapPending || s.recording_validation_state === "PENDING"
-      ? [["录像完整性", "尚未核验完成"]]
-      : []),
+    ...(s.recording_validation_state === "PENDING"
+      ? [["录像归档与核验", "尚未完成"]]
+      : gapPending && s.recording_validation_state !== "PARTIAL"
+        ? [["回放索引", "存在待核验的媒体或归档记录"]]
+        : []),
     ...(reason && !["RECORDING", "STARTING", "STOPPING"].includes(s.recording_state)
       ? [[s.recording_state === "RETRY_WAIT" ? "上次尝试" : "停录原因", reasons[reason]]]
       : []),
@@ -119,16 +124,22 @@ function DiagnosticReport({
   const [manual, setManual] = useState<string | null>(null);
   const q = s.recording_quality;
   const gap = q && q.verified_gap_count > 0;
+  // 回放索引的待核验标记还涵盖临时分片和延期归档。
+  // 缺口扫描的结论单独取自录制质量汇总，避免把已核验结果覆盖为未知。
   const incomplete = pending || q?.incomplete;
   const Icon = gap ? CircleAlert : q && !incomplete ? CircleCheck : Info;
   const result = !q
     ? "暂无缺口核验数据"
     : gap
       ? `已确认 ${q.verified_gap_count} 处缺失 · 共 ${seconds(q.verified_gap_ms)}`
-      : incomplete
+      : q.incomplete
         ? "暂无已确认缺口"
         : "已核验范围内未发现缺口";
-  const note = incomplete ? "核验依据不足，整场缺失时长未知。" : "";
+  const note = incomplete
+    ? q && !q.incomplete
+      ? "已登记录像的双轨缺口核验已完成。仍有媒体或归档证据待复核，整场缺失时长未知。"
+      : "核验依据不足，整场缺失时长未知。"
+    : "";
   const run = q ? `${q.runs} 次运行${q.last_protocol ? " · 最近使用 " + q.last_protocol : ""}` : "";
   const spanLabel = raw
     ? "采集跨度"
@@ -136,6 +147,7 @@ function DiagnosticReport({
       ? "已确认时间轴跨度"
       : "时间轴跨度";
   const spanValue = span === null ? "" : raw ? "约" + offset(span) : offset(span, true);
+  const durationValue = s.recorded_ms > 0 ? offset(s.recorded_ms, true) : "";
   const groups = q
     ? [
         {
@@ -155,7 +167,7 @@ function DiagnosticReport({
         },
       ]
     : [];
-  if (rows.length) groups.unshift({ title: "录制与核验", rows });
+
   const spanNote =
     span === null
       ? ""
@@ -174,7 +186,9 @@ function DiagnosticReport({
       run,
       result,
       note,
+      durationValue && `已录时长 ${durationValue}`,
       spanValue && `${spanLabel} ${spanValue}`,
+      ...rows.map((row) => row.join(" ")),
       ...groups.flatMap((group) => group.rows.map((row) => row.join(" "))),
       spanNote,
       explanation,
@@ -190,7 +204,7 @@ function DiagnosticReport({
         role="region"
         className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 focus-visible:-outline-offset-2 sm:p-5"
       >
-        <div className="space-y-2 rounded-lg bg-surface-muted p-3">
+        <div className="space-y-3 rounded-lg border bg-surface-muted/60 p-3 sm:p-4">
           <div className="flex items-start gap-2">
             <Icon
               aria-hidden
@@ -206,25 +220,57 @@ function DiagnosticReport({
           </div>
           {run && <p className="pl-6 text-xs text-secondary">{run}</p>}
         </div>
-        {spanValue && (
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <span className="text-secondary">{spanLabel}</span>
-            <strong className="text-base font-semibold">{spanValue}</strong>
-          </div>
+        {(durationValue || spanValue) && (
+          <dl className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+            {durationValue && (
+              <div className="min-w-0 rounded-lg border px-3 py-2">
+                <dt className="text-xs text-secondary">已录时长</dt>
+                <dd className="mt-1 text-base font-semibold">{durationValue}</dd>
+              </div>
+            )}
+            {spanValue && (
+              <div className="min-w-0 rounded-lg border px-3 py-2">
+                <dt className="text-xs text-secondary">{spanLabel}</dt>
+                <dd className="mt-1 text-base font-semibold">{spanValue}</dd>
+              </div>
+            )}
+          </dl>
         )}
-        {groups.map(({ title, rows }) => (
-          <section key={title}>
-            <h3 className="mb-1 font-semibold">{title}</h3>
-            <dl className="divide-y">
+        {rows.length > 0 && (
+          <section className="space-y-1">
+            <h3 className="font-semibold">录制结果与核验</h3>
+            <dl className="divide-y rounded-lg border px-3">
               {rows.map(([label, value]) => (
-                <div key={label} className="flex flex-wrap justify-between gap-x-3 py-2">
-                  <dt className="text-secondary">{label}</dt>
-                  <dd className={value === "暂无记录" ? "text-muted" : "font-medium"}>{value}</dd>
+                <div
+                  key={label}
+                  className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2.5"
+                >
+                  <dt className="shrink-0 text-secondary">{label}</dt>
+                  <dd className="min-w-0 break-words font-medium">{value}</dd>
                 </div>
               ))}
             </dl>
           </section>
-        ))}
+        )}
+        {groups.length > 0 && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {groups.map(({ title, rows }) => (
+              <section key={title} className="min-w-0 rounded-lg border p-3">
+                <h3 className="mb-1 font-semibold">{title}</h3>
+                <dl className="divide-y">
+                  {rows.map(([label, value]) => (
+                    <div key={label} className="flex flex-wrap justify-between gap-x-3 py-2">
+                      <dt className="text-secondary">{label}</dt>
+                      <dd className={value === "暂无记录" ? "text-muted" : "font-medium"}>
+                        {value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
+        )}
         {(spanNote || explanation) && (
           <details
             onToggle={(event) => {
