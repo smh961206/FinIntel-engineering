@@ -4484,7 +4484,7 @@ tasks:
       evidence: [docs/adr/ADR-140.md, docs/development/M1-02/fast-recovery-140-recheck.md]
       scope: 双平台FLV提前预取、动态媒体失新、EOF主动复核、第一轮快速续录、失败主机短时降序、HLS动态分片预算及首个新媒体到达诊断。
       checks: 专项非集成276项、隔离PG17专项12项及完整管线171项、全量非集成912项、独立Unix串行连接1项及Ruff、7处源码mypy通过。
-      deployment: 本轮未更新正式服务，隔离测试前四类录制保护门禁全空，未使用豁免，无迁移。
+      deployment: eof140-on141-n1r08ba1，保留ADR-141运行版本并补齐AutoRecorder EOF主动复核回调；仅Collector更新为a545ae311bf3，七服务健康、其他六实例不变、实际七处源码及授权ready核验通过，发布前后保护门禁全空、未使用豁免，无迁移。抖音监控启用OFFLINE错误0，真实复验待用户开播。
       next: 双平台真实自然断流及长场、实际媒体缺口及误切换率、平台请求次数、五路72小时仍待验证。
     continuity_139_recheck:
       status: in_progress
