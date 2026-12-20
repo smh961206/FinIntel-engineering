@@ -287,6 +287,7 @@ tasks:
   status: passed
 - id: M1-02
   priority: P0
+  fast_recovery_140_recheck: ADR-140，双平台媒体预警、动态失新、主动EOF复核、快速热续录、短时失败线路降序、HLS动态分片预算及恢复耗时诊断，待新版真实断流、误判和长期并发复验。
   offline_corroboration_recheck: ADR-130，已跟踪抖音明确OFFLINE独立房间复核、并发直连授权提前续签、双平台监控失新保持已核验媒体、HLS同场刷新及直播跟随目标缓冲18秒；保留真实缺口和真实平台复验。
   douyin_discovery_recheck: ADR-131，保留数字UID与reflow自动解析及更新长期房间，已核验房间enter快速发现、受控HTTP/2直连、媒体未就绪重试、未确认离线继续检测；待真实抖音完整开播下播复验。
   playback_image_recheck: ADR-132，专用回放API镜像同时提供FFmpeg和FFprobe，固化构建、真实转封装烟测及本地API就绪检查，复验短场封存和WebUI回放。

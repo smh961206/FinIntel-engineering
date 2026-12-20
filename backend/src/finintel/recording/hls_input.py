@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import re
+from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -269,13 +270,21 @@ class HlsInput:
         next_sequence = self.next_sequence
         clock = asyncio.get_running_loop().time
         last_media = clock()
+        segment_gaps: deque[float] = deque(maxlen=8)
         init_digest = None
         received = prior is not None
+
+        def media_budget() -> float:
+            # 目标分片时长预留一半抖动余量；近期慢分片可以提高预算，仍以完整
+            # 分片为进度证据，空清单、初始化和重复下载不重置截止时间。
+            expected = 1.5 * playlist.target + min(1.0, playlist.target / 4)
+            observed = 1.5 * max(segment_gaps, default=0.0)
+            return max(min(6.0, MEDIA_IDLE_SECONDS), min(30.0, max(expected, observed)))
 
         async def next_resource(url: str) -> tuple[str, bytes]:
             # 同一完整分片的重试、初始化片和空清单共用同一个媒体失新期限。
             # 长目标分片允许更宽预算，但单次网络请求不能越过该期限。
-            budget = max(MEDIA_IDLE_SECONDS, min(30.0, 2 * playlist.target))
+            budget = media_budget()
             try:
                 async with asyncio.timeout_at(last_media + budget):
                     return await self.fetch(url)
@@ -336,13 +345,17 @@ class HlsInput:
                 yield data
                 next_sequence = sequence + 1
                 self.next_sequence = next_sequence
-                last_media = clock()
+                arrived = clock()
+                if received:
+                    segment_gaps.append(arrived - last_media)
+                last_media = arrived
                 received = True
             if playlist.ended:
                 return
-            if clock() - last_media >= max(MEDIA_IDLE_SECONDS, min(30.0, 2 * playlist.target)):
+            remaining = last_media + media_budget() - clock()
+            if remaining <= 0:
                 raise MediaStalled("HLS_MEDIA_STALLED")
-            await asyncio.sleep(max(0.5, min(3.0, playlist.target / 2)))
+            await asyncio.sleep(min(remaining, max(0.5, min(3.0, playlist.target / 2))))
             for attempt in range(3):
                 await guard()
                 try:

@@ -205,6 +205,8 @@ async def authorization_service(
                                         if automatic or (trial and trial.continuous)
                                         else None,
                                     )
+                                    if recorder is not None:
+                                        recorder.recheck = poller.recheck_capture
                                     workers.append(group.create_task(poller.run()))
                             try:
                                 yield server, browser

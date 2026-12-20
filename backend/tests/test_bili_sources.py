@@ -10,13 +10,22 @@ import pytest
 from finintel.auth.bili_media import relay
 from finintel.auth.platform_sessions import SessionBlocked
 from finintel.auth.poll_errors import Limited
-from finintel.recording.bili_sources import bili_routes
+from finintel.recording.bili_sources import bili_routes, preferred_routes, route_host_key
 from finintel.recording.preflight import PreflightBlocked
 from finintel.recording.supervisor import MediaPermissionDenied
 
 
 async def first(urls: AsyncIterator[tuple[str, str]]) -> tuple[str, str]:
     return await anext(urls)
+
+
+def test_failed_host_is_deprioritized_without_removing_fallback() -> None:
+    primary = "https://a.edge.example/live/test.flv?fixture=1"
+    other = "https://b.edge.example/live/test.flv?fixture=2"
+    host = route_host_key(primary)
+    assert preferred_routes([other, primary], host) == [primary, other]
+    assert preferred_routes([primary, other], host, {host}) == [other, primary]
+    assert preferred_routes([primary], host, {host}) == [primary]
 
 
 def primary(**changes: object) -> dict[str, Any]:

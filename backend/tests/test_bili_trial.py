@@ -169,6 +169,52 @@ def test_flv_open_connection_without_media_triggers_shared_stall() -> None:
         asyncio.run(exercise())
 
 
+def test_flv_warning_preserves_partial_tag_when_media_recovers() -> None:
+    from finintel.recording.bili_trial import flv_tags
+    from test_flv_continuity import tag
+
+    async def exercise() -> None:
+        reader = asyncio.StreamReader()
+        warned = asyncio.Event()
+        recovered = AsyncMock()
+        video = tag(9, 20, b"\x17\x01\x00\x00\x00frame")
+        reader.feed_data(video[:14])
+        stream = flv_tags(
+            reader, AsyncMock(), continuous=True, warn=warned.set, recovered=recovered
+        )
+        pending = asyncio.create_task(anext(stream))
+        await asyncio.wait_for(warned.wait(), 1)
+        assert not pending.done()
+        reader.feed_data(video[14:])
+        assert await pending == video
+        recovered.assert_awaited_once()
+        await stream.aclose()
+
+    with patch("finintel.recording.bili_trial.MEDIA_IDLE_SECONDS", 0.2):
+        asyncio.run(exercise())
+
+
+def test_adaptive_media_deadline_and_duplicate_timestamp() -> None:
+    from finintel.recording.media_progress import MediaProgress
+
+    progress = MediaProgress(0, 8, 15)
+    assert progress.deadline() == 8
+    for index in range(1, 12):
+        progress.observe("video", index, index / 10)
+        progress.observe("audio", index, index / 10)
+    assert progress.deadline() == pytest.approx(5.1)
+    assert progress.warning_at() == pytest.approx(3.1)
+    progress.observe("video", 11, 3.0)
+    assert progress.deadline() == pytest.approx(5.1)
+    # 活动音轨持续到达时，冻结的视频轨仍会在自己的 8 秒失新期限触发换线。
+    for index in range(12, 80):
+        progress.observe("audio", index, index / 10)
+    assert progress.deadline() == pytest.approx(9.1)
+    progress.observe("audio", 80, 11.0)
+    # 单轨已失新，其他轨道较大的抖动不能推迟失效判定。
+    assert progress.deadline() == pytest.approx(9.1)
+
+
 def test_trial_mode() -> None:
     assert RuntimeConfig(mode="bili_trial", capture_enabled=True).capture_enabled
     with pytest.raises(ValueError, match="单场试录"):

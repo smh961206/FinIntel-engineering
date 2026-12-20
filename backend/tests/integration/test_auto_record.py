@@ -327,6 +327,8 @@ async def verify(
 
                 hls_fetch.side_effect = serve_hls
 
+            stalled_upstream = asyncio.Event()
+
             async def send(
                 url: str, resolve: object, writer: asyncio.StreamWriter, **kwargs: object
             ) -> None:
@@ -399,7 +401,11 @@ async def verify(
                     if fault == "media_stall":
                         await writer.drain()
                         # 连接保持打开直到采集器主动关闭。出口必须取消旧上游并释放同场槽位。
-                        await asyncio.Event().wait()
+                        stalled_upstream.set()
+                        try:
+                            await asyncio.Event().wait()
+                        finally:
+                            stalled_upstream.clear()
                 elif fault in ("midstream_cut", "media_stall"):
                     writer.write(b"200\n" + source)
                 elif fault == "precheck_retry" and relay.await_count == 1:
@@ -1026,6 +1032,14 @@ async def verify(
                         assert relay.await_count == 1
                         return
                     if fault in ("midstream_cut", "clean_eof", "media_stall"):
+                        if fault == "media_stall":
+
+                            async def read_during_stall(*args: object) -> object:
+                                if read.await_count == 2:
+                                    assert stalled_upstream.is_set(), "官方备用查询应早于关闭旧流"
+                                return read.return_value
+
+                            read.side_effect = read_during_stall
                         eof_waiting = asyncio.Event()
                         original_live = BiliTrial._live
 
@@ -1055,18 +1069,14 @@ async def verify(
                                     "checked": current.last_success_at.isoformat(),
                                 }
 
-                        monitor = (
-                            asyncio.create_task(confirm_next_sample())
-                            if fault == "clean_eof"
-                            else None
-                        )
-                        try:
-                            with patch.object(BiliTrial, "_live", observe_eof_wait):
-                                await recorder(account, lease, session_id)
-                        finally:
-                            if monitor:
-                                monitor.cancel()
-                                await asyncio.gather(monitor, return_exceptions=True)
+                        if fault == "clean_eof":
+
+                            async def recheck_capture(*args: object) -> None:
+                                await confirm_next_sample()
+
+                            recorder.recheck = AsyncMock(side_effect=recheck_capture)
+                        with patch.object(BiliTrial, "_live", observe_eof_wait):
+                            await recorder(account, lease, session_id)
                         async with database.session() as db:
                             history = (
                                 await db.scalars(
@@ -1082,6 +1092,9 @@ async def verify(
                             assert "media_failure" not in history[0].process_info
                             if fault == "media_stall":
                                 assert history[0].process_info["media_stall_count"] == 1
+                                assert history[0].process_info["media_prefetch_attempts"] == 1
+                                assert history[0].process_info["last_stream_recovery_ms"] >= 0
+                                assert history[0].process_info["last_stream_input_gap_ms"] > 0
                                 assert history[0].process_info["media_gap_validation"] == "VERIFIED"
                                 media_gap = await db.scalar(
                                     select(RecordingGap).where(
@@ -1098,6 +1111,8 @@ async def verify(
                             # 12 秒源后总时长应超过 18 秒，不能只留下第二次连接。
                             assert segment.end_ms - segment.start_ms > 18_000
                         assert relay.await_count == 2
+                        if fault == "clean_eof":
+                            assert recorder.recheck.await_count >= 1
                         if fault == "media_stall":
                             index = await playback_index(database, session_id)
                             assert index.media_gaps

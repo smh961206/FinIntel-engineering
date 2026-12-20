@@ -4,9 +4,10 @@ import asyncio
 import contextlib
 import logging
 import subprocess
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from math import ceil
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -48,11 +49,12 @@ from .bili_sources import (
     preferred_routes,
     route_host_key,
 )
+from .candidates import _expiry
 from .douyin import douyin_flvs, douyin_reflow_as_enter
 from .flv_continuity import FlvContinuity, FlvContinuityError, media_track
 from .hls_input import HlsInput, HlsNetworkFailure, fetch_resource
 from .lease import LeaseConflict, PgLeaseStore, Ticket
-from .media_progress import MEDIA_IDLE_SECONDS, TRACK_IDLE_SECONDS, MediaStalled
+from .media_progress import MEDIA_IDLE_SECONDS, TRACK_IDLE_SECONDS, MediaProgress, MediaStalled
 from .preflight import ManualStop, PreflightBlocked, _require_current, _target
 from .reconcile import recover_real_prefix
 from .retry import TRANSIENT_PREFLIGHT_STATUS, AutoRetry
@@ -69,6 +71,8 @@ from .supervisor import (
 HEADER = b"FLV\x01\x05\x00\x00\x00\x09\x00\x00\x00\x00"
 STATUS_REFRESH_AFTER_GRACE_SECONDS = 45
 EOF_RECHECK_SECONDS = 8.0
+FAST_CONNECT_SECONDS = 5.0
+FAST_HEADER_SECONDS = 3.0
 TRANSIENT_CAPTURE_CODES = frozenset(
     {
         "STATUS_STALE",
@@ -92,10 +96,10 @@ class FlvBoundaryEOF(asyncio.IncompleteReadError):
     """对端在读取下一个标签头之前关闭，区别于已接收标签头的截断。"""
 
 
-async def _douyin_header(reader: asyncio.StreamReader) -> bool:
+async def _douyin_header(reader: asyncio.StreamReader, budget: float = 8) -> bool:
     """仅在媒体 200 后，首包网络中断或有效前缀被截断时允许等待同场换线。"""
     try:
-        async with asyncio.timeout(8):
+        async with asyncio.timeout(budget):
             header = await reader.readexactly(len(HEADER))
     except asyncio.IncompleteReadError as exc:
         if not HEADER.startswith(exc.partial):
@@ -109,29 +113,45 @@ async def _douyin_header(reader: asyncio.StreamReader) -> bool:
 
 
 async def flv_tags(
-    reader: asyncio.StreamReader, guard: FeedGuard, *, continuous: bool = False
+    reader: asyncio.StreamReader,
+    guard: FeedGuard,
+    *,
+    continuous: bool = False,
+    warn: Callable[[], None] | None = None,
+    recovered: FeedGuard | None = None,
 ) -> AsyncIterator[bytes]:
     """逐枚读取完整 FLV 标签；不自行补头，供首连和同进程换线共用。"""
     first = None
     loop = asyncio.get_running_loop()
     check = loop.time() + 2
-    last_media = {"audio": loop.time(), "video": loop.time()}
+    progress = MediaProgress(loop.time(), MEDIA_IDLE_SECONDS, TRACK_IDLE_SECONDS)
+    warned = False
+
+    async def read(size: int, deadline: float) -> bytes:
+        nonlocal warned
+        if continuous and warn and not warned and progress.warning_at() < deadline:
+            if loop.time() >= progress.warning_at():
+                warned = True
+                warn()
+            else:
+                try:
+                    async with asyncio.timeout_at(progress.warning_at()):
+                        return await reader.readexactly(size)
+                except TimeoutError:
+                    # readexactly 取消时保留未消费的缓冲。预警仅启动元数据查询，
+                    # 本次完整标签仍使用原 hard deadline，避免丢掉迟来的有效帧。
+                    warned = True
+                    warn()
+        async with asyncio.timeout_at(deadline):
+            return await reader.readexactly(size)
+
     while True:
-        # 总媒体停顿 8 秒或任意单轨 15 秒无完整媒体帧即换线。脚本、解码配置和
-        # 半截标签都不刷新期限。整枚标签共享截止时间，避免慢读无限拖延。
-        deadline = (
-            min(
-                max(last_media.values()) + MEDIA_IDLE_SECONDS,
-                min(last_media.values()) + TRACK_IDLE_SECONDS,
-            )
-            if continuous
-            else loop.time() + 18
-        )
+        # 脚本、解码配置和半截标签均不刷新完整媒体截止时间。
+        deadline = progress.deadline() if continuous else loop.time() + 18
         if continuous and loop.time() >= deadline:
             raise MediaStalled("FLV_MEDIA_STALLED")
         try:
-            async with asyncio.timeout_at(deadline):
-                tag = await reader.readexactly(11)
+            tag = await read(11, deadline)
         except asyncio.IncompleteReadError as exc:
             if not exc.partial:
                 raise FlvBoundaryEOF(exc.partial, exc.expected) from exc
@@ -150,8 +170,7 @@ async def flv_tags(
             if not continuous and stamp - first >= 20000:
                 return
         try:
-            async with asyncio.timeout_at(deadline):
-                payload = await reader.readexactly(size + 4)
+            payload = await read(size + 4, deadline)
         except TimeoutError:
             if continuous:
                 raise MediaStalled("FLV_MEDIA_STALLED") from None
@@ -161,7 +180,11 @@ async def flv_tags(
         complete = tag + payload
         track = media_track(complete)
         if track:
-            last_media[track] = loop.time()
+            progress.observe(track, stamp, loop.time())
+        if warned and loop.time() < progress.warning_at():
+            warned = False
+            if recovered:
+                await recovered()
         if loop.time() >= check:
             await guard()
             check = loop.time() + 2
@@ -241,6 +264,7 @@ class BiliTrial:
         resume: AutoRetry | None = None,
         hls_previous: dict[str, object] | None = None,
         defer_archive: bool = False,
+        recheck: Callable[[PlatformAccount, UUID, datetime], Awaitable[None]] | None = None,
     ):
         if direct and (continue_from or rejected_preflight):
             raise ValueError("持续首录不能复用旧运行")
@@ -265,6 +289,7 @@ class BiliTrial:
         self.resume = resume
         self.hls_previous = hls_previous
         self.defer_archive = defer_archive
+        self.recheck = recheck
         self.disconnected_at: datetime | None = (
             resume.since
             if resume
@@ -356,6 +381,8 @@ class BiliTrial:
         connect_round = -1
         media_connections = 0
         candidate_failures: dict[str, int] = {}
+        failed_hosts: dict[str, float] = {}
+        connected_host: str | None = None
         flv_attempts = 0
         hls_attempts = 0
         stream_reconnects = 0
@@ -421,6 +448,12 @@ class BiliTrial:
                         or now - datetime.fromisoformat(since) >= timedelta(seconds=120)
                     ):
                         raise PreflightBlocked("OFFLINE")
+                if not draining and cursor.cursor_data.get("reason") == "LIMITED":
+                    # 主动预取不能跨过监控已登记的平台冷却期限。
+                    remaining = (
+                        (cursor.next_poll_at - now).total_seconds() if cursor.next_poll_at else 0
+                    )
+                    raise Limited(str(max(0, ceil(remaining))))
                 fresh = status_fresh(cursor.last_success_at, now, status_grace_until)
                 if not current.grace and cursor.state == "LIVE" and fresh:
                     status_grace_until = None
@@ -436,6 +469,10 @@ class BiliTrial:
             check: FeedGuard = guard, *, hls_only: bool = False
         ) -> AsyncGenerator[tuple[str, str], None]:
             nonlocal bili_hint_used, douyin_hint_used
+            now = asyncio.get_running_loop().time()
+            discouraged = {host for host, failed in failed_hosts.items() if now - failed < 30}
+            if source_locked and connected_host is not None:
+                discouraged.add(connected_host)
 
             async def fetch(read: PlayReader) -> dict[str, object]:
                 async def refresh(state: bytes) -> dict[str, object]:
@@ -453,7 +490,7 @@ class BiliTrial:
                 def order_flv(urls: list[str]) -> list[str]:
                     flv = [url for url in urls if not urlsplit(url).path.endswith(".m3u8")]
                     hls = [url for url in urls if urlsplit(url).path.endswith(".m3u8")]
-                    return [*preferred_routes(flv, preferred_host), *hls]
+                    return [*preferred_routes(flv, preferred_host, discouraged), *hls]
 
                 alternate_consumed = False
                 try:
@@ -652,6 +689,7 @@ class BiliTrial:
                     prefer_hls=hls_only,
                     prefer_backup=self.preferred_source == "PLAY_URL" and connect_round == 0,
                     preferred_host=self.preferred_host if connect_round == 0 else None,
+                    discouraged_hosts=discouraged,
                 ):
                     yield item
             except PollTemporary as exc:
@@ -667,33 +705,99 @@ class BiliTrial:
             nonlocal writer
             if writer is None:
                 return
+            # 私有出口在收到客户端 EOF 后取消旧请求，并在释放 busy 槽位后关闭
+            # 响应端。等待该 EOF 作为交接确认，避免固定 sleep 或抢占仍在用的槽位。
+            if not reader.at_eof() and writer.can_write_eof():
+                with contextlib.suppress(OSError, RuntimeError, TimeoutError):
+                    writer.write_eof()
+                    async with asyncio.timeout(0.25):
+                        while await reader.read(65536):
+                            pass
             writer.close()
             with contextlib.suppress(OSError, TimeoutError):
                 async with asyncio.timeout(2):
                     await writer.wait_closed()
-            # 让出口侧处理协程完成关闭和计数，避免紧邻的下一候选读到旧状态。
-            await asyncio.sleep(0.01)
             writer = None
+
+        prefetched_routes: AsyncGenerator[tuple[str, str], None] | None = None
+        prefetched_first: asyncio.Task[tuple[str, str]] | None = None
+        last_prefetch: float | None = None
+        prefetch_attempts = 0
+
+        def warn_source() -> None:
+            nonlocal prefetched_routes, prefetched_first, last_prefetch, prefetch_attempts
+            now = asyncio.get_running_loop().time()
+            if prefetched_first is not None or (
+                last_prefetch is not None and now - last_prefetch < 5
+            ):
+                return
+            last_prefetch = now
+            prefetch_attempts += 1
+            candidates = routes(refresh_guard)
+            prefetched_routes = candidates
+
+            async def first_candidate() -> tuple[str, str]:
+                return await anext(candidates)
+
+            # 只预取并核验官方候选，当前媒体连接继续读取，绝不并行连接 CDN。
+            prefetched_first = asyncio.create_task(first_candidate())
+
+        async def cancel_prefetch(*, check_terminal: bool = False) -> None:
+            nonlocal prefetched_first, prefetched_routes
+            first, candidates = prefetched_first, prefetched_routes
+            prefetched_first = prefetched_routes = None
+            if first is None or candidates is None:
+                return
+            if not first.done():
+                first.cancel()
+            result = (await asyncio.gather(first, return_exceptions=True))[0]
+            await candidates.aclose()
+            if check_terminal and isinstance(result, Exception):
+                if isinstance(
+                    result, (PollTemporary, TimeoutError, ConnectionError, StopAsyncIteration)
+                ):
+                    return
+                if isinstance(result, EnterUnavailable) and result.reason in ENTER_RECOVERABLE:
+                    return
+                if isinstance(result, SessionBlocked) and str(result) in ("STALE", "UNKNOWN"):
+                    # 预取与在录续租可以交叠；旧流恢复后仍由 ongoing 核验当前租约。
+                    return
+                if isinstance(result, PreflightBlocked) and str(result) in (
+                    TRANSIENT_CAPTURE_CODES | {"ROOM_UNAVAILABLE", "OFFLINE"}
+                ):
+                    # 现有媒体恢复时仍允许自然排空，不能用短暂取流异常作下播证据。
+                    return
+                raise result
+
+        async def recovered_source() -> None:
+            await cancel_prefetch(check_terminal=True)
 
         rejected_urls: set[str] = set()
 
-        async def candidate_failed(source: str, protocol: str, reason: str) -> None:
+        async def candidate_failed(source: str, protocol: str, reason: str, url: str) -> None:
+            now = asyncio.get_running_loop().time()
+            expired = [host for host, failed in failed_hosts.items() if now - failed >= 30]
+            for host in expired:
+                failed_hosts.pop(host)
+            failed_hosts[route_host_key(url)] = now
             key = f"{source}:{protocol}:{reason}"
             candidate_failures[key] = candidate_failures.get(key, 0) + 1
             await store.update(ticket, {"candidate_failures": dict(candidate_failures)})
 
         async def connected(source: str, url: str, protocol: str) -> None:
+            nonlocal connected_host
+            connected_host = route_host_key(url)
             await store.update(
                 ticket,
                 {
                     "input_protocol": protocol,
                     "connected_media_source": source,
-                    "connected_route_key": route_host_key(url),
+                    "connected_route_key": connected_host,
                     "media_opened_at": datetime.now(UTC).isoformat(),
                 },
             )
 
-        async def open_source(*, prefer_cache: bool) -> None:
+        async def open_source(*, prefer_cache: bool, fast: bool = False) -> None:
             """打开一条已核验媒体线路；同进程重连先复用本次已发布的候选。"""
             nonlocal \
                 reader, \
@@ -726,10 +830,23 @@ class BiliTrial:
                     yield item
 
             async def fresh_items() -> AsyncGenerator[tuple[str, str], None]:
-                nonlocal route_cache
+                nonlocal route_cache, prefetched_first, prefetched_routes
                 route_cache = []
                 # 每次新连接重新从官方 FLV 候选开始，旧运行的 HLS 意图仅作证据。
-                async with contextlib.aclosing(routes(check)) as candidates:
+                first, prepared = prefetched_first, prefetched_routes
+                prefetched_first = prefetched_routes = None
+                async with contextlib.aclosing(prepared or routes(check)) as candidates:
+                    if first is not None:
+                        try:
+                            item = await first
+                        except StopAsyncIteration:
+                            return
+                        except SessionBlocked as exc:
+                            if str(exc) == "STALE":
+                                raise PreflightBlocked("LEASE_STALE") from None
+                            raise
+                        route_cache.append(item)
+                        yield item
                     async for item in candidates:
                         assert route_cache is not None
                         route_cache.append(item)
@@ -748,6 +865,9 @@ class BiliTrial:
                 async with contextlib.aclosing(items):
                     async for source, url in items:
                         if url in rejected_urls or url in tried_urls:
+                            continue
+                        expiry = _expiry(url)
+                        if expiry is not None and expiry <= datetime.now(UTC):
                             continue
                         tried_urls.add(url)
                         await check()
@@ -793,18 +913,18 @@ class BiliTrial:
                                 if str(exc) == "ACCESS_UNAVAILABLE":
                                     raise MediaPermissionDenied("PERMISSION_DENIED") from None
                                 failure = "HLS_REFERENCE_REJECTED"
-                                await candidate_failed(source, "HLS", failure)
+                                await candidate_failed(source, "HLS", failure, url)
                                 continue
                             except (ConnectionError, TimeoutError, ValueError):
                                 failure = "NETWORK"
-                                await candidate_failed(source, "HLS", failure)
+                                await candidate_failed(source, "HLS", failure, url)
                                 continue
                             await check()
                             source_hls, input_format = candidate, fmt
                             await connected(source, url, "HLS")
                             return
                         try:
-                            async with asyncio.timeout(22):
+                            async with asyncio.timeout(FAST_CONNECT_SECONDS if fast else 22):
                                 reader, writer = await asyncio.open_unix_connection(self.socket)
                                 writer.write(f"{self.scope} {room} {url}\n".encode())
                                 await writer.drain()
@@ -816,7 +936,7 @@ class BiliTrial:
                             FileNotFoundError,
                         ):
                             failure = "NETWORK"
-                            await candidate_failed(source, "FLV", failure)
+                            await candidate_failed(source, "FLV", failure, url)
                             await discard_source()
                             if switch_bili or retry_douyin:
                                 continue
@@ -830,7 +950,7 @@ class BiliTrial:
                             raise Limited()
                         if status == MEDIA_REDIRECT_REJECTED:
                             failure = "REDIRECT_REJECTED"
-                            await candidate_failed(source, "FLV", failure)
+                            await candidate_failed(source, "FLV", failure, url)
                             rejected_urls.add(url)
                             await discard_source()
                             # 自动录制丢弃被拒线路后继续尝试本轮其他已核验候选；
@@ -840,7 +960,7 @@ class BiliTrial:
                             break
                         if status in (MEDIA_TEMPORARY, MEDIA_NOT_FOUND):
                             failure = "NETWORK" if status == MEDIA_TEMPORARY else "NOT_FOUND"
-                            await candidate_failed(source, "FLV", failure)
+                            await candidate_failed(source, "FLV", failure, url)
                             await discard_source()
                             if switch_bili or retry_douyin:
                                 continue
@@ -849,9 +969,9 @@ class BiliTrial:
                             await discard_source()
                             raise PreflightBlocked("FLV_HEADER")
                         await store.update(ticket, {})
-                        if not await _douyin_header(reader):
+                        if not await _douyin_header(reader, FAST_HEADER_SECONDS if fast else 8):
                             failure = "HEADER_INTERRUPTED"
-                            await candidate_failed(source, "FLV", failure)
+                            await candidate_failed(source, "FLV", failure, url)
                             await discard_source()
                             if switch_bili or retry_douyin:
                                 continue
@@ -873,8 +993,11 @@ class BiliTrial:
             # 对无终止结论的连接、租约和线路瞬时失败在本轮内快速复验，避免
             # 让一次短抖动先落成 FAILED，再靠新代重建而扩大首录空档。
             for retry in range(3):
+                fast_resume = (
+                    retry == 0 and self.auto_identity is not None and self.hls_previous is not None
+                )
                 try:
-                    await open_source(prefer_cache=False)
+                    await open_source(prefer_cache=False, fast=fast_resume)
                     source_locked = True
                     if retry:
                         await store.update(
@@ -895,7 +1018,9 @@ class BiliTrial:
                             "NOT_FOUND",
                         }
                     )
-                    transient_start = self.media_hint is not None and str(exc) in temporary
+                    transient_start = (self.media_hint is not None or fast_resume) and str(
+                        exc
+                    ) in temporary
                     if str(exc) in TRANSIENT_PREFLIGHT_STATUS:
                         await store.update(ticket, {"precheck_transient": str(exc)})
                     elif str(exc) not in temporary | TRANSIENT_CAPTURE_CODES:
@@ -1076,6 +1201,9 @@ class BiliTrial:
             continuity.begin(resumed=False, now=loop.time())
             first = True
             resume_at = loop.time()
+            interrupted_at: float | None = None
+            previous_media_at: float | None = None
+            last_actual_media_at: float | None = None
             stall_count = 0
             try:
                 while True:
@@ -1099,9 +1227,16 @@ class BiliTrial:
                     clean_eof_at = None
                     stalled = False
                     try:
-                        async for tag in flv_tags(reader, ongoing, continuous=True):
+                        async for tag in flv_tags(
+                            reader,
+                            ongoing,
+                            continuous=True,
+                            warn=warn_source,
+                            recovered=recovered_source,
+                        ):
+                            arrived = loop.time()
                             try:
-                                normalized = continuity.accept(tag, now=loop.time())
+                                normalized = continuity.accept(tag, now=arrived)
                             except FlvContinuityError as exc:
                                 log.warning("媒体上游续接失败 reason=%s", exc)
                                 await store.update(ticket, {"source_continuity_failure": str(exc)})
@@ -1109,7 +1244,33 @@ class BiliTrial:
                                     "FLV 同流续接失败", category="FLV_CONTINUITY"
                                 ) from exc
                             if normalized is not None:
+                                resumed_media = media_track(tag) != ""
+                                if resumed_media:
+                                    last_actual_media_at = arrived
+                                resumed_at = (
+                                    datetime.now(UTC)
+                                    if interrupted_at is not None and resumed_media
+                                    else None
+                                )
                                 yield normalized
+                                if interrupted_at is not None and resumed_at is not None:
+                                    await store.update(
+                                        ticket,
+                                        {
+                                            "stream_first_media_after_reconnect_at": (
+                                                resumed_at.isoformat()
+                                            ),
+                                            "last_stream_recovery_ms": round(
+                                                (arrived - interrupted_at) * 1000
+                                            ),
+                                            "last_stream_input_gap_ms": round(
+                                                (arrived - previous_media_at) * 1000
+                                            )
+                                            if previous_media_at is not None
+                                            else None,
+                                        },
+                                    )
+                                    interrupted_at = previous_media_at = None
                     except ManualStop:
                         return
                     except (
@@ -1119,6 +1280,9 @@ class BiliTrial:
                         SessionBlocked,
                         PreflightBlocked,
                     ) as exc:
+                        if interrupted_at is None:
+                            interrupted_at = loop.time()
+                            previous_media_at = last_actual_media_at
                         reason, _ = stop_reason(exc)
                         if isinstance(exc, MediaStalled):
                             stalled = True
@@ -1128,6 +1292,7 @@ class BiliTrial:
                                 {
                                     "media_stall_count": stall_count,
                                     "media_stall_at": datetime.now(UTC).isoformat(),
+                                    "media_prefetch_attempts": prefetch_attempts,
                                 },
                             )
                         # 完整标签边界 EOF 也可能是 CDN 换线；优先保持同一运行，
@@ -1144,11 +1309,19 @@ class BiliTrial:
                     # 录制进程。保留当前 FFmpeg 与已写标签，立即用内存候选换线；缓存
                     # 全部失效才重新查询授权，并把整个恢复时间如实写进 FLV 时间戳。
                     log.warning("媒体上游重连 reason=%s count=%d", reason, stream_reconnects + 1)
+                    if connected_host is not None:
+                        failed_hosts[connected_host] = loop.time()
                     await discard_source()
                     if clean_eof_at is not None:
+                        await cancel_prefetch(check_terminal=True)
                         # CDN 正常 EOF 与真实下播具有相同字节边界。不得用 EOF 前的
                         # LIVE 缓存重新打开刚结束的流，等待下一次独立同场观测。
                         deadline = loop.time() + EOF_RECHECK_SECONDS
+                        observation = (
+                            asyncio.ensure_future(self.recheck(a, session_id, clean_eof_at))
+                            if self.recheck is not None
+                            else None
+                        )
                         try:
                             while True:
                                 await ongoing(draining=False)
@@ -1164,14 +1337,25 @@ class BiliTrial:
                             next_reason, _ = stop_reason(exc)
                             await store.update(ticket, {"stop_reason": next_reason})
                             return
+                        finally:
+                            if observation is not None:
+                                if not observation.done():
+                                    observation.cancel()
+                                outcome = (
+                                    await asyncio.gather(observation, return_exceptions=True)
+                                )[0]
+                                if isinstance(outcome, Exception):
+                                    log.warning("主动复核结束 reason=%s", type(outcome).__name__)
                     delay = 0.25
+                    fast = True
                     while True:
                         try:
-                            if stalled:
+                            fresh = stalled or prefetched_first is not None
+                            if fresh:
                                 await refresh_guard()
                             else:
                                 await ongoing(draining=False)
-                            await open_source(prefer_cache=not stalled)
+                            await open_source(prefer_cache=not fresh, fast=fast)
                             stream_reconnects += 1
                             resume_at = loop.time()
                             break
@@ -1197,7 +1381,9 @@ class BiliTrial:
                             )
                             await asyncio.sleep(delay)
                             delay = min(2.0, delay * 2)
+                            fast = False
             finally:
+                await cancel_prefetch()
                 await discard_source()
 
         store = PgLeaseStore(

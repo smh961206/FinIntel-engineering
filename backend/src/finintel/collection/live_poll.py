@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from finintel.auth.platform_credentials import ActiveCredential, Platform
 from finintel.auth.platform_sessions import PlatformSessions, SessionBlocked, SessionLease
@@ -551,8 +551,11 @@ class LivePoll:
                     .where(
                         Account.platform == self.platform,
                         MonitorCursor.kind == "live",
-                        MonitorCursor.cursor_data["reason"].astext.in_(("LIMITED", "VERIFY")),
-                        MonitorCursor.next_poll_at > now,
+                        or_(
+                            MonitorCursor.cursor_data["reason"].astext == "VERIFY",
+                            (MonitorCursor.cursor_data["reason"].astext == "LIMITED")
+                            & (MonitorCursor.next_poll_at > now),
+                        ),
                     )
                     .limit(1)
                 )

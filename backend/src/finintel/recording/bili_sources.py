@@ -26,8 +26,14 @@ def route_host_key(url: str) -> str:
     return hashlib.sha256(host.encode()).hexdigest()
 
 
-def preferred_routes(urls: list[str], key: str | None) -> list[str]:
-    return sorted(urls, key=lambda url: route_host_key(url) != key) if key else urls
+def preferred_routes(
+    urls: list[str], key: str | None, discouraged: set[str] | None = None
+) -> list[str]:
+    def rank(url: str) -> tuple[bool, bool]:
+        host = route_host_key(url)
+        return discouraged is not None and host in discouraged, key is not None and host != key
+
+    return sorted(urls, key=rank) if key or discouraged else urls
 
 
 def _check_response(payload: dict[str, object]) -> None:
@@ -74,6 +80,7 @@ async def bili_routes(
     prefer_hls: bool = False,
     prefer_backup: bool = False,
     preferred_host: str | None = None,
+    discouraged_hosts: set[str] | None = None,
 ) -> AsyncIterator[tuple[str, str]]:
     _check_response(payload)
     if _parse(payload, mid, room).status != "LIVE":
@@ -122,10 +129,12 @@ async def bili_routes(
             # 参照 DouyinLiveRecorder 的优先 CDN 和末位备用顺序；不猜测地址。
             backup_urls = [url for url in reversed(backup_urls) if usable(url)]
             backup_urls.sort(key=lambda url: "d1--cn-gotcha" not in (urlsplit(url).hostname or ""))
-            for url in preferred_routes(backup_urls, preferred_host):
+            for url in preferred_routes(backup_urls, preferred_host, discouraged_hosts):
                 yield "PLAY_URL", url
     for url in preferred_routes(
-        [url for protocol, _, url in _entries(play) if protocol == "FLV"], preferred_host
+        [url for protocol, _, url in _entries(play) if protocol == "FLV"],
+        preferred_host,
+        discouraged_hosts,
     ):
         if usable(url):
             yield "PLAY_INFO", url
@@ -155,7 +164,7 @@ async def bili_routes(
         assert backup is not None
         try:
             urls = [url for url in _backup_urls(await backup(), mid, room) if usable(url)]
-            for url in preferred_routes(urls, preferred_host):
+            for url in preferred_routes(urls, preferred_host, discouraged_hosts):
                 yield "PLAY_URL", url
         except PollTemporary:
             if not hls_urls or prefer_hls:
