@@ -19,6 +19,7 @@ from finintel.ai.errors import (
     PromptNotPublished,
     PromptTemplateUnsafe,
     PromptVariableError,
+    ResultVersionConflict,
 )
 from finintel.ai.models import (
     CompiledMessage,
@@ -179,7 +180,15 @@ class PromptVersionService:
             _validate_output_schema(output_schema)
         async with UnitOfWork(self.database.session_factory) as uow:
             template, existing = await self._template_and_versions(uow.session, code, lock=True)
-            draft = next((item for item in existing if item.state == "draft"), None)
+            draft = max(
+                (
+                    item
+                    for item in existing
+                    if item.state == "draft" and "base_version_id" not in item.variables
+                ),
+                key=lambda item: item.revision,
+                default=None,
+            )
             if draft is not None:
                 draft.body = body
                 if output_schema is not None:
@@ -203,6 +212,43 @@ class PromptVersionService:
             await uow.flush()
             await uow.commit()
             return draft
+
+    async def create_review_draft(
+        self,
+        session: AsyncSession,
+        *,
+        code: str,
+        base_version_id: uuid.UUID,
+        body: str,
+        reason: str,
+    ) -> PromptVersion:
+        """Append an immutable review draft within the caller's receipt transaction."""
+        _reject_unsafe_template(body)
+        template, versions = await self._template_and_versions(session, code, lock=True)
+        latest = max(versions, key=lambda item: item.revision, default=None)
+        if latest is None or latest.id != base_version_id:
+            raise ResultVersionConflict("基线版本已更新，请刷新后重新编辑")
+        published = next((item for item in versions if item.state == "published"), latest)
+        schema = published.output_schema
+        if template.layer == "task":
+            spec = self.resources.manifest.template(code)
+            schema = schema or self.resources.schema(spec.output_schema)
+            _validate_output_schema(schema)
+        draft = PromptVersion(
+            template_id=template.id,
+            revision=latest.revision + 1,
+            body=body,
+            variables={
+                **published.variables,
+                "base_version_id": str(latest.id),
+                "change_reason": reason,
+            },
+            output_schema=schema,
+            state="draft",
+        )
+        session.add(draft)
+        await session.flush()
+        return draft
 
     async def publish(self, version_id: uuid.UUID) -> PromptVersion:
         async with UnitOfWork(self.database.session_factory) as uow:

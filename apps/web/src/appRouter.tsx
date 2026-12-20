@@ -19,6 +19,9 @@ const TasksPage = lazy(() =>
 const GlossaryPage = lazy(() =>
   import("./pages/GlossaryPage").then((module) => ({ default: module.GlossaryPage })),
 );
+const PromptsPage = lazy(() =>
+  import("./pages/PromptsPage").then((module) => ({ default: module.PromptsPage })),
+);
 const SettingsPage = lazy(() =>
   import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })),
 );
@@ -149,24 +152,8 @@ export function AppRouter() {
         <Route path="creators/:id" element={<CreatorsPage />} />
         <Route path="tasks" element={<TasksPage />} />
         <Route path="tasks/:taskId" element={<TasksPage />} />
-        <Route
-          path="prompts"
-          element={
-            <PlaceholderPage
-              module="提示词工程"
-              description="模板、版本、Schema 测试与发布回滚属于 M2，当前 API 尚未接入。"
-            />
-          }
-        />
-        <Route
-          path="prompts/:templateId"
-          element={
-            <DetailPlaceholder
-              module="提示词模板"
-              description="模板树、编辑器与发布历史尚未接入。"
-            />
-          }
-        />
+        <Route path="prompts" element={<PromptsPage />} />
+        <Route path="prompts/:templateId" element={<PromptsPage />} />
         <Route path="glossary" element={<GlossaryPage />} />
         <Route path="glossary/:creatorId" element={<GlossaryPage />} />
         <Route path="settings" element={<Navigate to="/settings/appearance" replace />} />

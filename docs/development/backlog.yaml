@@ -589,9 +589,18 @@ tasks:
   acceptance: [AVAT-01, AVAT-03, AVAT-04, AVAT-05, UI-036]
   approval: offline
   status: not_started
+- id: M3-00
+  title: 已接入 AI 场景的提示词集中管理
+  depends_on: [M0-06]
+  deliverable: 已注册任务模板与公共层目录、试用/离线/规划状态、版本历史、不可变审阅草稿、发布基线对比、Schema和本地编译预览
+  acceptance: [AI-04, AI-05, UI-019, UI-026]
+  scope: 提前交付现有场景 PT-001/002/003/010/020/025/026，供后续正式评测使用；完整测试、发布、回滚、运行日志与 A/B 仍由 M3-01 验收
+  approval: offline
+  status: passed
 - id: M3-01
   title: Prompt IDE及评测
   depends_on:
+  - M3-00
   - M0-06
   - M2-05
   deliverable: 模板树、测试、版本发布、rollback、schema、A/B评测

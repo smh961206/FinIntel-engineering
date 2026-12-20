@@ -80,6 +80,7 @@ class PromptTemplateSpec(BaseModel):
     allowed_modes: tuple[Literal["pipeline", "knowledge", "web", "deep"], ...]
     planning_tools: tuple[str, ...]
     thinking: str | bool
+    integration: Literal["pilot", "offline", "planned"] = "planned"
 
 
 class PromptManifest(BaseModel):

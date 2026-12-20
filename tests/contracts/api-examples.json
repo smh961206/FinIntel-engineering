@@ -156,5 +156,9 @@
   {"schema":"Glossary","valid":true,"data":{"id":null,"creator_id":null,"base_version_id":null,"revision":0,"state":"seed","created_at":null,"published_at":null,"terms":[]}},
   {"schema":"GlossaryHistory","valid":true,"data":{"items":[]}},
   {"schema":"ExternalServicePolicyWrite","valid":true,"data":{"base_revision":0,"policy":{"paused":false,"disabled_provider_ids":[],"scope":"authorized","scope_ids":[],"daily_limit":"0.5","monthly_limit":"2"}}},
-  {"schema":"ExternalServicePolicyWrite","valid":false,"data":{"base_revision":0,"policy":{"paused":false,"disabled_provider_ids":[],"scope":"all","scope_ids":[],"daily_limit":"-1","monthly_limit":null}}}
+  {"schema":"ExternalServicePolicyWrite","valid":false,"data":{"base_revision":0,"policy":{"paused":false,"disabled_provider_ids":[],"scope":"all","scope_ids":[],"daily_limit":"-1","monthly_limit":null}}},
+  {"schema":"PromptWrite","valid":true,"data":{"base_version_id":"00000000-0000-4000-8000-000000000125","body":"校对指令","model_role":"fast","schema_ref":"schemas/ai/transcript-term-proposals.schema.json","change_reason":"审阅"}},
+  {"schema":"PromptWrite","valid":false,"data":{"body":"校对指令","model_role":"fast","schema_ref":"schemas/ai/transcript-term-proposals.schema.json","change_reason":"审阅"}},
+  {"schema":"PromptPreviewWrite","valid":true,"data":{"version_id":"00000000-0000-4000-8000-000000000125","payload":{"segments":[],"context":{}}}},
+  {"schema":"PromptPreviewWrite","valid":false,"data":{"version_id":"00000000-0000-4000-8000-000000000125","payload":[]}}
 ]

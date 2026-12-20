@@ -97,7 +97,7 @@ export const navigationItems: NavigationItem[] = [
   {
     path: "/prompts",
     title: "提示词工程",
-    description: "模板、版本、测试与发布",
+    description: "AI 模板、审阅草稿、版本与编译预览",
     icon: BriefcaseBusiness,
     group: "管理中心",
   },
@@ -126,7 +126,6 @@ const plannedNavigationPaths = new Set([
   "/knowledge",
   "/views",
   "/reports",
-  "/prompts",
 ]);
 
 export function navigationAvailable(path: string): boolean {

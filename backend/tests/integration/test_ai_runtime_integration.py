@@ -204,7 +204,9 @@ def test_prompt_seed_upgrade_preserves_user_edits_publish_rollback_and_diff() ->
             resources = await seed_published(db)
             importer = PromptSeedImporter(db, resources)
             report = await importer.import_all(publish=True)
-            assert report.preserved_existing == 27
+            assert report.preserved_existing == len(resources.manifest.templates) + len(
+                resources.manifest.layers
+            )
             service = build_stack_service_prompts(db, resources)
             edited_body = "# PT-020 用户编辑版本\n只返回 JSON。"
             draft = await service.save_draft(
@@ -228,7 +230,9 @@ def test_prompt_seed_upgrade_preserves_user_edits_publish_rollback_and_diff() ->
             after_rollback = await service.published_snapshot("PT-020")
             assert after_rollback.task.body != edited_body
             second_import = await importer.import_all(publish=True)
-            assert second_import.preserved_existing == 27
+            assert second_import.preserved_existing == len(resources.manifest.templates) + len(
+                resources.manifest.layers
+            )
         finally:
             await db.dispose()
 

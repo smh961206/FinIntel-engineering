@@ -6,6 +6,7 @@ layers:
 input_schema: schemas/ai/prompt-input.schema.json
 templates:
 - code: PT-001
+  integration: offline
   name: 通用逐字稿校对
   version: 1.0.0
   path: prompts/tasks/pt-001.md
@@ -19,6 +20,7 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-002
+  integration: offline
   name: 财经专有名词校对
   version: 1.0.0
   path: prompts/tasks/pt-002.md
@@ -33,6 +35,7 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-003
+  integration: offline
   name: 直播增量时间轴
   version: 1.0.0
   path: prompts/tasks/pt-003.md
@@ -148,6 +151,7 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-010
+  integration: offline
   name: 直播完整总结
   version: 1.0.0
   path: prompts/tasks/pt-010.md
@@ -301,6 +305,7 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-020
+  integration: offline
   name: 知识库问答
   version: 1.0.0
   path: prompts/tasks/pt-020.md
@@ -412,6 +417,7 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-025
+  integration: pilot
   name: 实时财经逐字稿候选校对
   version: 1.0.1
   path: prompts/tasks/pt-025.md
@@ -426,6 +432,7 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-026
+  integration: pilot
   name: 逐字稿语义句子与段落断点
   version: 1.0.0
   path: prompts/tasks/pt-026.md

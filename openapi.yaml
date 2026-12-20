@@ -5788,6 +5788,55 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PromptWrite'
+  /prompts/{id}/preview:
+    post:
+      operationId: previewPrompt
+      tags: [prompts]
+      summary: 离线编译已保存模板和样本输入
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: X-CSRF-Token
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromptPreviewWrite'
+      responses:
+        '200':
+          description: 编译预览，无模型调用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromptPreview'
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /prompt-versions/{id}:
     get:
       operationId: getPromptVersion
@@ -9295,6 +9344,9 @@ components:
           type: string
         name:
           type: string
+        integration:
+          type: string
+          enum: [pilot, offline, planned, shared]
         published_version_id:
           anyOf:
           - type: string
@@ -9308,6 +9360,7 @@ components:
       - key
       - name
       - published_version_id
+      - integration
       - revision
     PromptVersion:
       type: object
@@ -9334,6 +9387,24 @@ components:
           type: string
         schema_ref:
           type: string
+        output_schema:
+          type: object
+          additionalProperties: true
+        required_payload_keys:
+          type: array
+          items:
+            type: string
+        allowed_modes:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        change_reason:
+          anyOf:
+          - type: string
+          - type: 'null'
       required:
       - id
       - template_id
@@ -9342,20 +9413,58 @@ components:
       - body
       - model_role
       - schema_ref
+      - output_schema
+      - required_payload_keys
+      - allowed_modes
+      - created_at
+      - change_reason
     PromptWrite:
       type: object
       additionalProperties: false
       properties:
+        base_version_id:
+          type: string
+          format: uuid
+        change_reason:
+          type: string
+          minLength: 1
+          maxLength: 500
         body:
           type: string
+          minLength: 1
+          maxLength: 100000
         model_role:
           type: string
         schema_ref:
           type: string
       required:
+      - base_version_id
+      - change_reason
       - body
       - model_role
       - schema_ref
+    PromptPreviewWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        version_id:
+          type: string
+          format: uuid
+        payload:
+          type: object
+          additionalProperties: true
+      required: [version_id, payload]
+    PromptPreview:
+      type: object
+      additionalProperties: false
+      properties:
+        system_message:
+          type: string
+        data_message:
+          type: string
+        schema_hash:
+          type: string
+      required: [system_message, data_message, schema_hash]
     PromptTest:
       type: object
       additionalProperties: false

@@ -6343,6 +6343,30 @@ tasks:
       - docs/product/PRD.md
       - docs/architecture/capture-media.md
       - docs/ai/ai-workflows.md
+  M3-00:
+    status: passed
+    scope: 已接入 AI 场景的模板目录、版本、审阅草稿、对比和离线编译预览。完整评测、发布及回滚由 M3-01 验收。
+    evidence:
+      - docs/adr/ADR-158.md
+      - docs/development/M3-00/report.md
+      - backend/tests/integration/test_prompt_admin.py
+      - backend/tests/integration/test_ai_runtime_integration.py
+      - apps/web/src/pages/PromptsPage.test.tsx
+      - apps/web/scripts/test_prompts_browser.py
+    acceptance:
+      AI-04: passed_offline_pg17_catalog_draft_concurrent_idempotency_frozen_version_and_existing_seed_rollback
+      AI-05: passed_offline_compiler_schema_and_contract_checks
+      UI-019: passed_phase_compile_validation_missing_variables_and_unsafe_template
+      UI-026: passed_isolated_chromium_desktop_mobile_and_msw
+    verification:
+      targeted_python: 5_passed
+      temporary_pg17: 2_passed
+      targeted_web: 35_passed
+      browser: 1440x900_and_390x844_passed_synthetic_responses
+      design_contract: passed_isolated_source_view_dependency_and_acceptance_mapping
+      production_deployment: not_run
+      paid_calls: 0
+      deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
     status: not_started
     evidence: []

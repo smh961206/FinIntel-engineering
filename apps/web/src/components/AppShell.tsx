@@ -1,7 +1,7 @@
 import { Skeleton } from "./ui/skeleton";
 import { ServiceDetails } from "./ServiceDetails";
 import { RealtimeStatus } from "./RealtimeStatus";
-import { queryOptions, useQueries, useQuery } from "@tanstack/react-query";
+import { queryOptions, useIsMutating, useQueries, useQuery } from "@tanstack/react-query";
 import {
   Bell,
   ListChecks,
@@ -68,7 +68,13 @@ import { PlatformAuthContext, type AuthPanel } from "./platformAuthContext";
 import { PlatformAuthStatus } from "./PlatformAuthStatus";
 import { TabContextMenu } from "./TabContextMenu";
 import { Button } from "./ui/button";
-import { Dialog, DialogDescription, DialogSheetContent, DialogTitle } from "./ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogSheetContent,
+  DialogTitle,
+} from "./ui/dialog";
 import { TabIdentityContext } from "../stores/tabState";
 
 type HealthState = "ok" | "degraded" | "pending" | "error";
@@ -250,6 +256,8 @@ function AppTabs() {
     x: number;
     y: number;
   } | null>(null);
+  const [pendingPromptClose, setPendingPromptClose] = useState<(() => void) | null>(null);
+  const savingPrompt = useIsMutating({ mutationKey: ["prompt-draft-save"] }) > 0;
   const [draggedTab, setDraggedTab] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ path: string; side: "before" | "after" } | null>(
     null,
@@ -367,7 +375,28 @@ function AppTabs() {
     }
   }
 
+  function confirmPromptClose(paths: string[], action: () => void) {
+    const state = useLayoutStore.getState();
+    const hasEdits = paths.some((path) => {
+      const saved = state.viewStates[tabIdentity(path)]?.values["prompt-editor"];
+      return saved !== undefined && saved !== "null";
+    });
+    if (!hasEdits) {
+      action();
+      return;
+    }
+    if (savingPrompt) return;
+    setTabMenu(null);
+    setPendingPromptClose(() => action);
+  }
+
   function closeSingleTab(index: number) {
+    const tab = tabs[index];
+    if (!tab || tab.path === "/") return;
+    confirmPromptClose([tab.path], () => closeSingleTabConfirmed(index));
+  }
+
+  function closeSingleTabConfirmed(index: number) {
     const tab = tabs[index];
     if (!tab || tab.path === "/") return;
     // 切换后立即关闭时，BrowserRouter 已更新网址，标签高亮可能还没更新。
@@ -390,6 +419,13 @@ function AppTabs() {
       return;
     }
     const targetPath = tabMenu.tab.path;
+    confirmPromptClose(
+      tabs.filter((tab) => tab.path !== targetPath).map((tab) => tab.path),
+      () => closeOthersConfirmed(targetPath),
+    );
+  }
+
+  function closeOthersConfirmed(targetPath: string) {
     const currentTabClosed = currentIdentity !== "/" && currentIdentity !== tabIdentity(targetPath);
     closeOtherTabs(targetPath);
     setTabMenu(null);
@@ -403,6 +439,13 @@ function AppTabs() {
     if (tabMenu === null) {
       return;
     }
+    confirmPromptClose(
+      tabs.map((tab) => tab.path),
+      closeAllConfirmed,
+    );
+  }
+
+  function closeAllConfirmed() {
     closeAllTabs();
     setTabMenu(null);
     if (currentIdentity !== "/") {
@@ -631,6 +674,40 @@ function AppTabs() {
           <Plus aria-hidden="true" />
         </Button>
       </div>
+
+      <Dialog
+        open={pendingPromptClose !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setPendingPromptClose(null);
+            focusCurrentTab();
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogTitle>关闭包含未保存提示词的标签？</DialogTitle>
+          <DialogDescription>可以取消关闭并保存草稿，或确认放弃这些修改。</DialogDescription>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button
+              onClick={() => {
+                setPendingPromptClose(null);
+                focusCurrentTab();
+              }}
+            >
+              取消关闭
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                pendingPromptClose?.();
+                setPendingPromptClose(null);
+              }}
+            >
+              放弃并关闭
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {tabMenu !== null ? (
         <TabContextMenu

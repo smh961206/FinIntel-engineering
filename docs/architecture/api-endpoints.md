@@ -112,6 +112,7 @@ Base `/api/v1`. `openapi.yaml` 为机器契约；DTO 为业务投影，不是表
 | POST | /tasks/{id}/rerun | rerunTask | tasks | Accepted | Rerun | 202 |
 | GET | /prompts/{id}/versions | listPromptVersions | prompts | PromptVersionPage | — | 200 |
 | POST | /prompts/{id}/versions | createPromptDraft | prompts | PromptVersion | PromptWrite | 200 |
+| POST | /prompts/{id}/preview | previewPrompt | prompts | PromptPreview | PromptPreviewWrite | 200 |
 | GET | /prompt-versions/{id} | getPromptVersion | prompts | PromptVersion | — | 200 |
 | POST | /prompt-versions/{id}/publish | publishPrompt | prompts | Ack | — | 200 |
 | POST | /prompts/{id}/test | testPrompt | prompts | Accepted | PromptTest | 202 |

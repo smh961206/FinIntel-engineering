@@ -32,8 +32,8 @@ CAP/DB/AI/FLOW 原验收条件保持不变，以下是任务追踪索引，详�
 | AI-01 | Provider能力/价格 | POC-04 | POC PASS（ADR-048）（日账单 176 笔 0.54333312 元，三项服务汇总均相符，模拟 429 已测，真实限流按 ADR-045 后续观察，上线前保留 Stage C 质量验收） |
 | AI-02 | ASR与校对 | M0-F08（离线样本专项）, POC-04, M1-03 | POC PASS（ADR-048）（真实整片 100/100，ADR-047 分为 60 段独立盲听和 40 段辅助复核，V2/V3 同样本实测 12 段，0 项采纳，离线回放标记 1 处跨片重复，人工确认 12 段 Codex 候选，仅 4 段与 V3 重合，独立真值、CER 与校对效果待测） |
 | AI-03 | OCR/Vision | M0-F08（离线样本专项）, POC-08（未开始）, POC-04, M2-03 | POC PASS（ADR-048）（12 图预读数字 OCR 14/32、Vision 30/32；第二批十图 OCR 两份截断、一份空文本均已离线拦截，Vision 小字有误读，4 图辅助抽检完成，独立双轮读图待做） |
-| AI-04 | Prompt编译发布 | M0-06, M3-01 | PASS（导入、编译、冻结、发布、回滚、diff 与并发发布防护通过；Prompt IDE、审核和 A/B UI 仍归 M3-01） |
-| AI-05 | Schema及语义验证 | M0-06, M3-01 | PASS（Runtime 强制 JSON Schema 2020-12、重复键、ref、截止时点、预测和逐字稿 edit 可重放；完整业务评测仍归 M3-01） |
+| AI-04 | Prompt编译发布 | M0-06, M3-00, M3-01 | PASS（导入、编译、冻结、发布、回滚、diff 与并发发布防护通过；Prompt IDE、审核和 A/B UI 仍归 M3-01） |
+| AI-05 | Schema及语义验证 | M0-06, M3-00, M3-01 | PASS（Runtime 强制 JSON Schema 2020-12、重复键、ref、截止时点、预测和逐字稿 edit 可重放；完整业务评测仍归 M3-01） |
 | AI-06 | 时间轴乱序 | M1-04, M3-02 | NOT_RUN |
 | AI-07 | 工具权限/注入 | POC-07, M3-03 | [POC_PASS](poc/POC-07/assessment.md)（网页正文与权限隔离、注入拒绝和地址检查，正式运行时安全验收留 M3-03） |
 | AI-08 | 核验时点 | POC-07, M3-03 | [POC_PASS](poc/POC-07/assessment.md)（真实披露字段抽样及历史时点冲突回归，真实核验质量留 M3-03） |

@@ -1795,6 +1795,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/prompts/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 离线编译已保存模板和样本输入 */
+        post: operations["previewPrompt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/prompt-versions/{id}": {
         parameters: {
             query?: never;
@@ -3108,6 +3125,8 @@ export interface components {
             id: string;
             key: string;
             name: string;
+            /** @enum {string} */
+            integration: "pilot" | "offline" | "planned" | "shared";
             published_version_id: string | null;
             revision: number;
         };
@@ -3122,11 +3141,34 @@ export interface components {
             body: string;
             model_role: string;
             schema_ref: string;
+            output_schema: {
+                [key: string]: unknown;
+            };
+            required_payload_keys: string[];
+            allowed_modes: string[];
+            /** Format: date-time */
+            created_at: string;
+            change_reason: string | null;
         };
         PromptWrite: {
+            /** Format: uuid */
+            base_version_id: string;
+            change_reason: string;
             body: string;
             model_role: string;
             schema_ref: string;
+        };
+        PromptPreviewWrite: {
+            /** Format: uuid */
+            version_id: string;
+            payload: {
+                [key: string]: unknown;
+            };
+        };
+        PromptPreview: {
+            system_message: string;
+            data_message: string;
+            schema_hash: string;
         };
         PromptTest: {
             /** Format: uuid */
@@ -7859,6 +7901,41 @@ export interface operations {
             412: components["responses"]["HTTP412"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    previewPrompt: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptPreviewWrite"];
+            };
+        };
+        responses: {
+            /** @description 编译预览，无模型调用 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptPreview"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            422: components["responses"]["HTTP422"];
             503: components["responses"]["HTTP503"];
         };
     };
