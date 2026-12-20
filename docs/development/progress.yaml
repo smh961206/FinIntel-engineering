@@ -2739,7 +2739,7 @@ tasks:
     platform_domains_145:
       status: mock_only
       evidence: [docs/adr/ADR-145.md, backend/tests/test_platform_domains.py, apps/web/src/pages/creatorConfig.test.ts]
-      result: 双平台域名专项及关联回归，后端 450 项与单独重跑的 Unix 套接字 1 项通过，前端 46 项通过。未部署，真实扫码、分享跳转、资源换域和录制待验。
+      result: 双平台域名专项及关联回归，后端 450 项与单独重跑的 Unix 套接字 1 项通过，前端 46 项通过。4ab760b 已部署至 finintel-demo，三服务健康、20 份源码与 15 份 Web 资源一致。真实扫码、分享跳转、资源换域和录制待验。
     status: passed
     retired_monitor_cleanup:
       status: mock_only
@@ -4478,7 +4478,7 @@ tasks:
     platform_domains_145:
       status: mock_only
       evidence: [docs/adr/ADR-145.md, backend/tests/test_platform_domains.py, apps/web/src/pages/creatorConfig.test.ts]
-      result: 双平台域名专项及关联回归，后端 450 项与单独重跑的 Unix 套接字 1 项通过，前端 46 项通过。未部署，真实扫码、分享跳转、资源换域和录制待验。
+      result: 双平台域名专项及关联回归，后端 450 项与单独重跑的 Unix 套接字 1 项通过，前端 46 项通过。4ab760b 已部署至 finintel-demo，三服务健康、20 份源码与 15 份 Web 资源一致。真实扫码、分享跳转、资源换域和录制待验。
     flv_trial_hosts_144:
       status: mock_only
       evidence: [docs/adr/ADR-144.md]
