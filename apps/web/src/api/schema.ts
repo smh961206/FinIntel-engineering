@@ -2637,6 +2637,16 @@ export interface components {
             /** @enum {string} */
             state: "STOPPING" | "STOPPED" | "FAILED";
         };
+        /** @description 最近录制运行已保存的停录异常诊断。仅固定阶段、异常类、系统错误号及 FFmpeg 分类，不含原始异常正文。 */
+        RecordingStopError: {
+            /** @enum {string|null} */
+            stage?: "PRECHECK" | "CAPTURE" | "FINALIZE" | "PUBLISH" | null;
+            exception_type?: string | null;
+            errno?: number | null;
+            errno_name?: string | null;
+            ffmpeg_error_code?: string | null;
+            ffmpeg_exit_code?: number | null;
+        };
         /**
          * @description 仅直播详情。DNS 按最终失败的 FLV 候选计数。媒体缺口只汇总已登记双轨 PTS 区间，跨运行和未核验部分不推算。
          * @example {
@@ -2649,7 +2659,14 @@ export interface components {
          *       "longest_receipt_interval_ms": 14164,
          *       "last_recovery_ms": 1642,
          *       "incomplete": true,
-         *       "last_protocol": "FLV"
+         *       "last_protocol": "FLV",
+         *       "stop_error": {
+         *         "stage": "CAPTURE",
+         *         "exception_type": "OSError",
+         *         "errno": 5,
+         *         "errno_name": "EIO"
+         *       },
+         *       "last_candidate_failure": "FLV:IPC_TIMEOUT"
          *     }
          */
         RecordingQuality: {
@@ -2664,6 +2681,9 @@ export interface components {
             incomplete: boolean;
             /** @enum {string|null} */
             last_protocol: "FLV" | "HLS" | null;
+            stop_error?: components["schemas"]["RecordingStopError"] | null;
+            /** @description 最近运行内最后一个取流候选的失败分类，格式为协议和固定错误码。独立于停录异常。 */
+            last_candidate_failure?: string | null;
         };
         LiveSession: {
             recording_quality?: components["schemas"]["RecordingQuality"] | null;

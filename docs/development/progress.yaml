@@ -4475,6 +4475,12 @@ tasks:
         - 按 ADR-062，AT-029 新增不自动回溯已验证。完整手动回溯留在 M2-01。
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
+    recording_diagnostics_stop_error:
+      status: mock_only
+      evidence: [apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, backend/src/finintel/recording/supervisor.py, backend/src/finintel/recording/input_journal.py, backend/src/finintel/recording/quality.py, backend/tests/test_recording_diagnostics.py, backend/tests/test_recording_read.py, openapi.yaml, apps/web/src/api/schema.ts, docs/adr/ADR-143.md, docs/design/ui-ux.md]
+      summary: 场次标题和短编号优化，复制完整编号，删除指标说明，简化核验范围文案。新运行持久化停录异常阶段、异常类型和 errno，沿用 FFmpeg 分类及退出码。详情返回终止异常和最近取流候选失败的受限字段，历史无终止异常详情时明确证据缺失，避免把 IPC_TIMEOUT 当作 OSError 直接原因。未改变录制状态和重试语义。
+      checks: 前端 pnpm exec vitest run src/pages/live/ src/pages/LivePage.test.tsx --maxWorkers=2 通过 190 项，typecheck、ESLint、Prettier、api:check 和临时目录 Vite 构建退出 0。后端 pytest -q tests/test_recording_diagnostics.py tests/test_recording_read.py tests/test_input_journal.py tests/test_recording_supervisor.py 通过 88 项，修改模块 Ruff 和 mypy 通过，OpenAPI 3.1.1 官方校验退出 0。隔离 Chrome 合成数据 960×850、390×844、320×568 复制完整场次编号、具体错误、候选错误分行、指标说明隐藏和横向溢出为零均通过。
+      limitations: 既有李大霄 bf681938 运行只有 IPC_TIMEOUT 候选失败记录，Collector 历史日志记录 OSError，终止异常详情没有持久化，不能从候选错误补造终止证据。无数据库迁移，未部署，待真实运行复验。
     recording_diagnostics_clarity:
       status: mock_only
       evidence: [docs/development/M1-02/douyin-bf681938-diagnostics.md, apps/web/src/pages/live/RecordingDiagnostics.tsx, apps/web/src/pages/live/RecordingNotice.test.tsx, apps/web/src/pages/LivePage.test.tsx, docs/design/ui-ux.md]

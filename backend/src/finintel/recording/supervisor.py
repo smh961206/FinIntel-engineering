@@ -408,6 +408,7 @@ class RecorderSupervisor:
                 },
             )
             folder = self.root / ticket.run_id.hex
+            failure_stage = "PRECHECK"
             try:
                 before_feed = None
                 if before_start is not None:
@@ -415,9 +416,11 @@ class RecorderSupervisor:
                     before_feed = await before_start(ticket)
                 folder.mkdir(mode=0o700)
                 index = RollingIndex(folder, ticket, start_ms)
+                failure_stage = "CAPTURE"
                 recorded_input = await self._record(
                     (fd, capacity.fileno()), folder, ticket, source, index, before_feed
                 )
+                failure_stage = "FINALIZE"
                 await asyncio.to_thread(self.policy.check, folder)
                 # 短片可能在首次周期心跳前结束，写最终清单前先复核并续租。
                 await self.store.update(ticket, {})
@@ -516,13 +519,20 @@ class RecorderSupervisor:
                     await asyncio.gather(finalizing, return_exceptions=True)
                 # 摘要计算和落盘同步可能跨过租约截止时间。旧代不能继续发布清单。
                 await self.store.update(ticket, {})
+                failure_stage = "PUBLISH"
                 manifest_hash = await asyncio.to_thread(
                     publish_manifest, folder / "manifest.json", manifest
                 )
             except MediaPermissionDenied:
                 with suppress(LeaseConflict):
                     await self.store.update(
-                        ticket, {"error_code": "PERMISSION_DENIED"}, terminal="PERMISSION_REVIEW"
+                        ticket,
+                        {
+                            "error_code": "PERMISSION_DENIED",
+                            "stop_error_stage": failure_stage,
+                            "stop_error_type": "MediaPermissionDenied",
+                        },
+                        terminal="PERMISSION_REVIEW",
                     )
                 raise
             except BaseException as exc:
@@ -540,6 +550,13 @@ class RecorderSupervisor:
                         else ("PRECHECK" if not folder.exists() else "FAILURE")
                     )
                     info: dict[str, object] = {"stop_reason": reason} if trial else {}
+                    if trial:
+                        # 仅保存类型和系统错误编号，不保存可能包含地址或凭证的异常正文。
+                        info.update(
+                            stop_error_stage=failure_stage,
+                            stop_error_type=type(exc).__name__,
+                            stop_error_errno=exc.errno if isinstance(exc, OSError) else None,
+                        )
                     if trial and isinstance(exc, (RecorderProcessFailed, SpoolTimelineError)):
                         info["recoverable_failure"] = type(exc).__name__
                     if isinstance(exc, RecorderProcessFailed):

@@ -512,9 +512,8 @@ it.each(["bilibili", "douyin"] as const)("%s 封存后详情和列表均排除�
   fireEvent.click(screen.getByRole("button", { name: "录制诊断" }));
   expect(screen.getByText("时间轴跨度")).toBeVisible();
   expect(screen.getByText("00:11:30.286")).toBeVisible();
-  expect(screen.getByRole("dialog")).toHaveTextContent(
-    /已录时长 00:11:21.953 不含这些间隔，无法据此判断实际漏录时长/,
-  );
+  expect(screen.getByRole("dialog")).toHaveTextContent("00:11:21.953");
+  expect(screen.queryByText("指标说明")).toBeNull();
   view.rerender(
     <QueryClientProvider client={new QueryClient()}>
       <SessionInfo session={session} name="博主" />
@@ -735,7 +734,7 @@ it("仅详情展示录制质量，跨运行接收间隔不折算成漏录", () =
   expect(screen.getByText("14.164 秒")).toBeInTheDocument();
   expect(screen.getByText("1.642 秒")).toBeInTheDocument();
   expect(screen.getByText("暂无已确认缺口")).toBeInTheDocument();
-  expect(screen.getByText(/整场缺失时长未知/)).toBeInTheDocument();
+  expect(screen.getByText(/整场直播是否有漏录/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "关闭" }));
   view.rerender(
     <SessionInfo
@@ -769,7 +768,7 @@ it("平台状态未知且录像中断时明确待确认，避免误认主播仍�
   expect(screen.getByText("直播状态待确认 · 录制中断")).toBeVisible();
 });
 
-it("诊断说明可按需展开，复制使用最新核验结果，Esc 返回入口", async () => {
+it("诊断复制使用完整场次编号和最新核验结果，Esc 返回入口", async () => {
   const user = userEvent.setup();
   const quality: ApiSchemas["RecordingQuality"] = {
     runs: 1,
@@ -790,18 +789,17 @@ it("诊断说明可按需展开，复制使用最新核验结果，Esc 返回入
   const trigger = screen.getByRole("button", { name: "录制诊断" });
   await user.click(trigger);
   expect(screen.getByText("已核验范围内未发现缺口")).toBeVisible();
-  const explanation = screen.getByText(/接收间隔不能用于推算/);
-  expect(explanation).not.toBeVisible();
-  await user.click(screen.getByText("指标说明"));
-  expect(explanation).toBeVisible();
+  expect(screen.queryByText("指标说明")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "复制场次编号" }));
+  expect(await navigator.clipboard.readText()).toBe(sample.id);
   view.rerender(
     detail({ ...quality, verified_gap_count: 2, verified_gap_ms: 3750, incomplete: true }),
   );
-  expect(explanation).toBeVisible();
+  expect(screen.queryByText("指标说明")).toBeNull();
   await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
   const copied = await navigator.clipboard.readText();
   expect(copied).toContain("已确认 2 处缺失 · 共 3.750 秒");
-  expect(copied).toContain("整场缺失时长未知");
+  expect(copied).toContain("整场直播的漏录总时长仍无法确定");
   expect(copied).toContain("最近一次恢复耗时 暂无记录");
   expect(screen.getByText("已复制")).toBeVisible();
   await user.keyboard("{Escape}");
@@ -826,14 +824,15 @@ it("仅有停录和分片复核信息时也能打开诊断并复制，页头不�
   await user.hover(screen.getByText("已结束 · 录制中断"));
   expect(screen.queryByText(/录制或封存失败|分片待复核|累计自动重试/)).toBeNull();
   await user.click(screen.getByRole("button", { name: "录制诊断" }));
-  expect(screen.getByText("录制流程异常结束（具体错误未提供）")).toBeVisible();
+  expect(screen.getByText("录制流程异常结束")).toBeVisible();
+  expect(screen.getByText("历史运行未保存终止异常详情")).toBeVisible();
   expect(screen.getByText("已独立核验")).toBeVisible();
   expect(screen.getByText("部分分片待复核")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
   const copied = await navigator.clipboard.readText();
   expect(copied).toContain("累计自动重试 2 次");
   expect(copied).toContain("临时直播分片 部分分片待复核");
-  expect(copied).toContain("录制流程异常结束（具体错误未提供）");
+  expect(copied).toContain("录制流程异常结束");
 });
 
 it("正式录像缺口扫描已完成时，临时分片待复核不覆盖已核验的缺口结论", async () => {
@@ -856,18 +855,37 @@ it("正式录像缺口扫描已完成时，临时分片待复核不覆盖已核�
       verified_gap_count: 0,
       verified_gap_ms: 0,
       incomplete: false,
+      last_candidate_failure: "FLV:IPC_TIMEOUT",
     },
   };
-  render(<SessionInfo name="博主" session={session} detail gapPending />);
+  const view = render(<SessionInfo name="博主" session={session} detail gapPending />);
   await user.click(screen.getByRole("button", { name: "录制诊断" }));
   expect(screen.getByText("已核验范围内未发现缺口")).toBeVisible();
   expect(screen.getByText("已独立核验")).toBeVisible();
   expect(screen.getByText("部分分片待复核")).toBeVisible();
-  expect(screen.getByText(/整场缺失时长未知/)).toBeVisible();
+  expect(screen.getByText("已保存的录像已完成缺口检查。未录到的直播内容无法核对。")).toBeVisible();
   expect(screen.queryByText("暂无已确认缺口")).toBeNull();
   await user.click(screen.getByRole("button", { name: "复制诊断信息" }));
   const copied = await navigator.clipboard.readText();
   expect(copied).toContain("已核验范围内未发现缺口");
   expect(copied).toContain("正式录像文件 已独立核验");
   expect(copied).toContain("临时直播分片 部分分片待复核");
+  expect(screen.getByText("FLV 本地媒体出口通信超时（IPC_TIMEOUT）")).toBeVisible();
+  expect(copied).toContain("最后一次取流失败 FLV 本地媒体出口通信超时（IPC_TIMEOUT）");
+  view.rerender(
+    <SessionInfo
+      name="博主"
+      session={{
+        ...session,
+        recording_quality: {
+          ...session.recording_quality,
+          stop_error: { stage: "CAPTURE", exception_type: "OSError", errno: 5, errno_name: "EIO" },
+        },
+      }}
+      detail
+      gapPending
+    />,
+  );
+  expect(screen.getByText("录制采集 · OSError · EIO / errno 5")).toBeVisible();
+  expect(screen.queryByText("历史运行未保存终止异常详情")).toBeNull();
 });

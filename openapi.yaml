@@ -7983,6 +7983,17 @@ components:
       required: [state]
       properties:
         state: {type: string, enum: [STOPPING, STOPPED, FAILED]}
+    RecordingStopError:
+      type: object
+      additionalProperties: false
+      description: 最近录制运行已保存的停录异常诊断。仅固定阶段、异常类、系统错误号及 FFmpeg 分类，不含原始异常正文。
+      properties:
+        stage: {type: [string, 'null'], enum: [PRECHECK, CAPTURE, FINALIZE, PUBLISH, null]}
+        exception_type: {type: [string, 'null']}
+        errno: {type: [integer, 'null']}
+        errno_name: {type: [string, 'null']}
+        ffmpeg_error_code: {type: [string, 'null']}
+        ffmpeg_exit_code: {type: [integer, 'null']}
     RecordingQuality:
       type: object
       additionalProperties: false
@@ -7999,6 +8010,13 @@ components:
         last_recovery_ms: {type: [integer, 'null'], minimum: 0}
         incomplete: {type: boolean}
         last_protocol: {type: [string, 'null'], enum: [FLV, HLS, null]}
+        stop_error:
+          anyOf:
+          - $ref: "#/components/schemas/RecordingStopError"
+          - type: 'null'
+        last_candidate_failure:
+          description: 最近运行内最后一个取流候选的失败分类，格式为协议和固定错误码。独立于停录异常。
+          type: [string, 'null']
       example:
         runs: 2
         dns_failed_candidates: 1
@@ -8010,6 +8028,8 @@ components:
         last_recovery_ms: 1642
         incomplete: true
         last_protocol: FLV
+        stop_error: {stage: CAPTURE, exception_type: OSError, errno: 5, errno_name: EIO}
+        last_candidate_failure: FLV:IPC_TIMEOUT
     LiveSession:
       type: object
       additionalProperties: false

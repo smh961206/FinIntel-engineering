@@ -598,6 +598,10 @@ def test_detail_quality_distinguishes_receipts_recovery_and_verified_media() -> 
             input_first_media_at=stamp(108164),
             input_protocol="FLV",
             candidate_failures={"BILI:FLV:DNS_TEMPORARY_FAILURE": 2},
+            stop_error_stage="CAPTURE",
+            stop_error_type="OSError",
+            stop_error_errno=5,
+            last_candidate_failure="BILI:FLV:IPC_TIMEOUT",
         ),
     ]
     db.execute.return_value.mappings.return_value = [
@@ -615,6 +619,15 @@ def test_detail_quality_distinguishes_receipts_recovery_and_verified_media() -> 
         hls_stalls=1,
         dns_failed_candidates=3,
         incomplete=True,
+        stop_error={
+            "stage": "CAPTURE",
+            "exception_type": "OSError",
+            "errno": 5,
+            "errno_name": "EIO",
+            "ffmpeg_error_code": None,
+            "ffmpeg_exit_code": None,
+        },
+        last_candidate_failure="FLV:IPC_TIMEOUT",
     )
     assert "MEDIA_DISCONTINUITY" in sql(db)
     assert "jsonb_agg" in sql(db)

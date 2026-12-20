@@ -1,5 +1,7 @@
 """M1-02 直播详情，仅汇总已有证据，不读取媒体或按墙钟推算漏录。"""
 
+import errno
+import re
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -14,6 +16,15 @@ from finintel.db.models import LiveSession, RecordingGap, RecordingRun
 from .media_discontinuity import MEDIA_DISCONTINUITY
 
 
+class RecordingStopError(BaseModel):
+    stage: Literal["PRECHECK", "CAPTURE", "FINALIZE", "PUBLISH"] | None = None
+    exception_type: str | None = None
+    errno: int | None = None
+    errno_name: str | None = None
+    ffmpeg_error_code: str | None = None
+    ffmpeg_exit_code: int | None = None
+
+
 class RecordingQuality(BaseModel):
     runs: int = 0
     dns_failed_candidates: int = 0
@@ -25,6 +36,104 @@ class RecordingQuality(BaseModel):
     last_recovery_ms: int | None = None
     incomplete: bool = False
     last_protocol: Literal["FLV", "HLS"] | None = None
+    stop_error: RecordingStopError | None = None
+    last_candidate_failure: str | None = None
+
+
+def _stop_error(info: Mapping[str, object]) -> RecordingStopError | None:
+    stage = info.get("stop_error_stage")
+    kind = info.get("stop_error_type") or info.get("recoverable_failure")
+    number = info.get("stop_error_errno")
+    ffmpeg_code = info.get("ffmpeg_error_code")
+    exit_code = info.get("ffmpeg_exit_code")
+    error = RecordingStopError(
+        stage=stage if stage in ("PRECHECK", "CAPTURE", "FINALIZE", "PUBLISH") else None,
+        exception_type=kind
+        if isinstance(kind, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", kind)
+        else None,
+        errno=number if type(number) is int else None,
+        errno_name=errno.errorcode.get(number) if type(number) is int else None,
+        ffmpeg_error_code=ffmpeg_code
+        if isinstance(ffmpeg_code, str)
+        and ffmpeg_code
+        in (
+            "STORAGE",
+            "OUTPUT_PERMISSION",
+            "TIMESTAMP",
+            "INPUT",
+            "FORMAT",
+            "EARLY_EXIT",
+            "SIGNAL",
+            "EXIT",
+            "UNKNOWN",
+        )
+        else None,
+        ffmpeg_exit_code=exit_code if type(exit_code) is int else None,
+    )
+    return error if any(value is not None for value in error.model_dump().values()) else None
+
+
+def _candidate_failure(info: Mapping[str, object]) -> str | None:
+    key = info.get("last_candidate_failure")
+    if not isinstance(key, str):
+        return None
+    parts = key.split(":")
+    if len(parts) != 3:
+        return None
+    _, protocol, code = parts
+    # API 与采集出口可独立发布。这里只接受诊断协议中的固定历史及当前分类，
+    # 不依赖 API 容器内的取流实现版本。
+    valid = {
+        "NETWORK",
+        "DNS_TIMEOUT",
+        "DNS_FAILED",
+        "DNS_TEMPORARY_FAILURE",
+        "DNS_NAME_NOT_FOUND",
+        "DNS_SYSTEM_ERROR",
+        "DNS_EMPTY_RESULT",
+        "TCP_REFUSED",
+        "TCP_RESET",
+        "TCP_TIMEOUT",
+        "TCP_FAILED",
+        "CONNECT_RESET",
+        "CONNECT_TIMEOUT",
+        "CONNECT_FAILED",
+        "TLS_CERTIFICATE",
+        "TLS_RESET",
+        "TLS_TIMEOUT",
+        "TLS_FAILED",
+        "HTTP_EOF",
+        "HTTP_TIMEOUT",
+        "HTTP_RESET",
+        "HTTP_PROTOCOL",
+        "HTTP_FAILED",
+        "HTTP_408",
+        "HTTP_500",
+        "HTTP_502",
+        "HTTP_503",
+        "HTTP_504",
+        "FIRST_BYTE_EOF",
+        "FIRST_BYTE_TIMEOUT",
+        "FIRST_BYTE_RESET",
+        "HLS_FIRST_BYTE_TIMEOUT",
+        "HLS_RESOURCE_TIMEOUT",
+        "HLS_PROTOCOL_ERROR",
+        "HLS_NETWORK_ERROR",
+        "HLS_HTTP_ERROR",
+        "IPC_UNAVAILABLE",
+        "IPC_EOF",
+        "IPC_TIMEOUT",
+        "REDIRECT_REJECTED",
+        "HLS_REFERENCE_REJECTED",
+        "FIRST_SEGMENT_STALLED",
+        "FIRST_SEGMENT_FAILED",
+        "PLAYLIST_FAILED",
+        "NOT_FOUND",
+        "HEADER_INTERRUPTED",
+    }
+    if protocol in ("FLV", "HLS") and code in valid:
+        return f"{protocol}:{code}"
+    return None
 
 
 def _stamp(value: object) -> datetime | None:
@@ -52,6 +161,9 @@ def summarize(
     intervals: list[int] = []
     for info in runs:
         result.runs += 1
+        # 只取最近运行的停录与候选失败信息，不沿用上一运行的旧异常。
+        result.stop_error = _stop_error(info)
+        result.last_candidate_failure = _candidate_failure(info)
         failures = info.get("candidate_failures")
         if isinstance(failures, dict):
             result.dns_failed_candidates += sum(
@@ -114,6 +226,13 @@ def quality_columns() -> tuple[ColumnElement[Any], ColumnElement[Any]]:
         "last_stream_recovery_ms",
         "max_stream_input_gap_ms",
         "last_stream_input_gap_ms",
+        "stop_error_stage",
+        "stop_error_type",
+        "stop_error_errno",
+        "recoverable_failure",
+        "ffmpeg_error_code",
+        "ffmpeg_exit_code",
+        "last_candidate_failure",
     )
     info = func.jsonb_build_object(
         *(part for k in keys for part in (k, RecordingRun.process_info[k]))

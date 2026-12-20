@@ -24,6 +24,14 @@ SYNC_BYTES = 1024 * 1024
 PART_BYTES = 256 * 1024**2
 
 
+class InputJournalWriteInterrupted(OSError):
+    """原始输入缓冲写入未返回字节。"""
+
+
+class InputJournalReadIncomplete(OSError):
+    """原始输入缓冲实际读取字节数不足。"""
+
+
 def input_name(media_format: str) -> str:
     suffix = {"flv": "flv", "mpegts": "ts", "mp4": "mp4"}[media_format]
     return f"capture-input.{suffix}"
@@ -191,7 +199,7 @@ class InputJournal:
                 self._open_part(index)
             written = os.write(self.fd, remaining[: self.part_bytes - offset])
             if not written:
-                raise OSError("原始直播缓冲写入中断")
+                raise InputJournalWriteInterrupted("原始直播缓冲写入中断")
             remaining = remaining[written:]
             position += written
         if sync:
@@ -282,7 +290,7 @@ class InputJournal:
                 size = min(READ_SIZE, self.size - position, self.part_bytes - offset)
                 data = await _disk(partial(self._read, index, offset, size))
                 if len(data) != size:
-                    raise OSError("原始直播缓冲读取不完整")
+                    raise InputJournalReadIncomplete("原始直播缓冲读取不完整")
                 position += len(data)
                 yield data
             elif self.finished:

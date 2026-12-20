@@ -1,4 +1,4 @@
-import { Activity, CircleAlert, CircleCheck, Info, ChevronDown } from "lucide-react";
+import { Activity, CircleAlert, CircleCheck, Info } from "lucide-react";
 import { useState } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
@@ -29,8 +29,55 @@ const reasons: Record<NonNullable<Session["recording_stop_reason"]>, string> = {
   PERMISSION_DENIED: "媒体服务器拒绝访问",
   PRECHECK: "录制启动检查未通过",
   STORAGE: "存储空间不足",
-  FAILURE: "录制流程异常结束（具体错误未提供）",
+  FAILURE: "录制流程异常结束",
 };
+
+function stopErrorLabel(error: ApiSchemas["RecordingStopError"]) {
+  const stages = {
+    PRECHECK: "启动检查",
+    CAPTURE: "录制采集",
+    FINALIZE: "录像封存",
+    PUBLISH: "清单发布",
+  };
+  const exceptionLabels: Record<string, string> = {
+    InputJournalReadIncomplete: "原始媒体缓冲读取不完整",
+    InputJournalWriteInterrupted: "原始媒体缓冲写入中断",
+    SpoolTimelineError: "媒体分片时间轴校验失败",
+    RecorderProcessFailed: "录制子进程异常退出",
+    MediaPermissionDenied: "媒体访问权限被拒绝",
+    StoragePressure: "录制存储空间不足",
+  };
+  const kind = error.exception_type;
+  const exception = kind && exceptionLabels[kind] ? `${exceptionLabels[kind]}（${kind}）` : kind;
+  return [
+    error.stage && stages[error.stage],
+    exception,
+    error.errno != null && [error.errno_name, `errno ${error.errno}`].filter(Boolean).join(" / "),
+    error.ffmpeg_error_code && `FFmpeg ${error.ffmpeg_error_code}`,
+    error.ffmpeg_exit_code != null && `退出码 ${error.ffmpeg_exit_code}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function candidateFailureLabel(value: string) {
+  const [protocol, code] = value.split(":");
+  const labels: Record<string, string> = {
+    IPC_TIMEOUT: "本地媒体出口通信超时",
+    IPC_EOF: "本地媒体出口连接提前关闭",
+    IPC_UNAVAILABLE: "本地媒体出口连接不可用",
+    DNS_NAME_NOT_FOUND: "DNS 域名解析失败",
+    DNS_TIMEOUT: "DNS 解析超时",
+    HEADER_INTERRUPTED: "读取 FLV 头部中断",
+    NOT_FOUND: "媒体资源不存在",
+    REDIRECT_REJECTED: "媒体重定向未通过校验",
+    HLS_REFERENCE_REJECTED: "HLS 资源引用未通过校验",
+    FIRST_SEGMENT_STALLED: "首个媒体分片接收停滞",
+    FIRST_SEGMENT_FAILED: "首个媒体分片获取失败",
+    PLAYLIST_FAILED: "媒体播放清单读取失败",
+  };
+  return `${protocol} ${labels[code ?? ""] ?? "取流失败"}（${code}）`;
+}
 
 function seconds(ms: number | null) {
   return ms === null ? "暂无记录" : `${(ms / 1000).toFixed(3)} 秒`;
@@ -43,7 +90,11 @@ export function RecordingDiagnostics({
   session: Session;
   gapPending: boolean;
 }) {
+  const [manual, setManual] = useState<string | null>(null);
+  const q = s.recording_quality;
   const reason = s.recording_stop_reason;
+  const stopped = !["RECORDING", "STARTING", "STOPPING"].includes(s.recording_state);
+  const stopError = q?.stop_error ? stopErrorLabel(q.stop_error) : "";
   const attempts = s.reconnect_attempt ?? 0;
   const rows = [
     ...(s.recording_validation_state === "PARTIAL"
@@ -57,13 +108,18 @@ export function RecordingDiagnostics({
       : gapPending && s.recording_validation_state !== "PARTIAL"
         ? [["回放索引", "存在待核验的媒体或归档记录"]]
         : []),
-    ...(reason && !["RECORDING", "STARTING", "STOPPING"].includes(s.recording_state)
+    ...(reason && stopped
       ? [[s.recording_state === "RETRY_WAIT" ? "上次尝试" : "停录原因", reasons[reason]]]
+      : []),
+    ...(reason && stopped && (stopError || reason === "FAILURE")
+      ? [["具体错误", stopError || "历史运行未保存终止异常详情"]]
+      : []),
+    ...(q?.last_candidate_failure
+      ? [["最后一次取流失败", candidateFailureLabel(q.last_candidate_failure)]]
       : []),
     ...(attempts > 0 ? [["累计自动重试", String(attempts) + " 次"]] : []),
   ];
 
-  const q = s.recording_quality;
   const span = s.recording_elapsed_ms;
   const input = s.recording_elapsed_estimate_ms;
   const raw =
@@ -88,11 +144,20 @@ export function RecordingDiagnostics({
               <Activity aria-hidden className="size-5 text-accent" />
               录制诊断
             </DialogTitle>
-            <DialogDescription className="flex gap-2 text-xs">
-              <span className="truncate" title={liveTitle(s)}>
+            <DialogDescription className="flex min-w-0 items-center gap-2 text-xs">
+              <span className="min-w-0 truncate font-medium text-secondary" title={liveTitle(s)}>
                 {liveTitle(s)}
               </span>
-              <span className="shrink-0 text-muted">#{s.id.slice(0, 8)}</span>
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-surface-muted px-1.5 text-muted">
+                <span title={s.id}>#{s.id.slice(0, 8)}</span>
+                <CopyValue
+                  label="场次编号"
+                  value={s.id}
+                  compact
+                  className="size-6 rounded-md [&_svg]:size-3.5"
+                  onBlocked={setManual}
+                />
+              </span>
             </DialogDescription>
           </header>
           <DiagnosticReport
@@ -101,9 +166,11 @@ export function RecordingDiagnostics({
             session={s}
             span={hasSpan ? shown : null}
             raw={raw}
+            onBlocked={setManual}
           />
         </DialogContent>
       </Dialog>
+      <ManualCopy text={manual} close={() => setManual(null)} />
     </>
   );
 }
@@ -114,14 +181,15 @@ function DiagnosticReport({
   pending,
   span,
   raw,
+  onBlocked,
 }: {
   session: Session;
   rows: string[][];
   pending: boolean;
   span: number | null;
   raw: boolean;
+  onBlocked: (text: string) => void;
 }) {
-  const [manual, setManual] = useState<string | null>(null);
   const q = s.recording_quality;
   const gap = q && q.verified_gap_count > 0;
   // 回放索引的待核验标记还涵盖临时分片和延期归档。
@@ -136,9 +204,11 @@ function DiagnosticReport({
         ? "暂无已确认缺口"
         : "已核验范围内未发现缺口";
   const note = incomplete
-    ? q && !q.incomplete
-      ? "已登记录像的双轨缺口核验已完成。仍有媒体或归档证据待复核，整场缺失时长未知。"
-      : "核验依据不足，整场缺失时长未知。"
+    ? gap
+      ? "上述缺失已确认。整场直播的漏录总时长仍无法确定。"
+      : q && !q.incomplete
+        ? "已保存的录像已完成缺口检查。未录到的直播内容无法核对。"
+        : "现有记录不足以确认整场直播是否有漏录。"
     : "";
   const run = q ? `${q.runs} 次运行${q.last_protocol ? " · 最近使用 " + q.last_protocol : ""}` : "";
   const spanLabel = raw
@@ -168,18 +238,6 @@ function DiagnosticReport({
       ]
     : [];
 
-  const spanNote =
-    span === null
-      ? ""
-      : raw
-        ? "采集跨度可能包含续录间隔，尚待核验。"
-        : `时间轴跨度包含续录间隔。已录时长 ${offset(s.recorded_ms, true)} 不含这些间隔，无法据此判断实际漏录时长。`;
-  const explanation = [
-    q && "缺失时长只统计已核验的音视频双轨缺口。接收间隔不能用于推算漏录时长。",
-    (s.reconnect_attempt ?? 0) > 0 && "累计自动重试包含启动预检和录制中断后的自动尝试。",
-  ]
-    .filter(Boolean)
-    .join("");
   function report() {
     return [
       `录制诊断 · ${liveTitle(s)} #${s.id}`,
@@ -190,8 +248,6 @@ function DiagnosticReport({
       spanValue && `${spanLabel} ${spanValue}`,
       ...rows.map((row) => row.join(" ")),
       ...groups.flatMap((group) => group.rows.map((row) => row.join(" "))),
-      spanNote,
-      explanation,
     ]
       .filter(Boolean)
       .join("\n");
@@ -271,33 +327,16 @@ function DiagnosticReport({
             ))}
           </div>
         )}
-        {(spanNote || explanation) && (
-          <details
-            onToggle={(event) => {
-              const panel = event.currentTarget;
-              if (panel.open) panel.scrollIntoView({ block: "nearest" });
-            }}
-            className="group text-xs leading-5 text-secondary"
-          >
-            <summary className="flex w-fit min-h-9 cursor-pointer list-none items-center gap-1 rounded py-1 hover:text-accent [&::-webkit-details-marker]:hidden">
-              <ChevronDown aria-hidden className="size-4 group-open:rotate-180" />
-              指标说明
-            </summary>
-            {spanNote && <p className="mt-1">{spanNote}</p>}
-            {explanation && <p className="mt-1">{explanation}</p>}
-          </details>
-        )}
       </div>
       <footer className="flex shrink-0 justify-end border-t px-4 py-2">
         <CopyValue
           label="诊断信息"
           value={report}
           showLabel
-          onBlocked={setManual}
+          onBlocked={onBlocked}
           className="min-h-9 gap-2 px-2 text-sm"
         />
       </footer>
-      <ManualCopy text={manual} close={() => setManual(null)} />
     </>
   );
 }
