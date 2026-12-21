@@ -23,7 +23,15 @@ from finintel.db.models import (
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
-from .delta import Batch, Entry, Evidence, Gap, consolidate_tail, reduce_delta
+from .delta import (
+    Batch,
+    Entry,
+    Evidence,
+    Gap,
+    TimelineOperationError,
+    consolidate_tail,
+    reduce_delta,
+)
 from .revision import covers, covers_entries, missing_entity_baselines, read_inputs
 
 
@@ -119,6 +127,7 @@ async def publish(
     *,
     agent_run_id: UUID | None = None,
     simulated: bool = True,
+    final_rebuild: bool = False,
 ) -> UUID:
     schema = "timeline-offline-v1" if simulated else "timeline-live-v1"
     await _lock_session(db, batch, content_id)
@@ -168,9 +177,27 @@ async def publish(
         closed = Gap(start_ms=gap.start_ms, end_ms=gap.end_ms, reason=gap.reason)
         if closed not in gaps:
             gaps.append(closed)
-    entries, mapping = reduce_delta(
-        base, batch.model_copy(update={"missing_ranges": tuple(gaps)}), evidence
-    )
+    if final_rebuild and (
+        simulated or not version or not agent_run_id or not set(ids).issubset(batch.anchor_ids)
+    ):
+        raise ValueError("整场重建必须保留全部历史证据")
+    try:
+        entries, mapping = reduce_delta(
+            () if final_rebuild else base,
+            batch.model_copy(update={"missing_ranges": tuple(gaps)}),
+            evidence,
+        )
+    except ValueError as exc:
+        if simulated or final_rebuild:
+            raise
+        reasons = {
+            "主题不在当前版本中": "UNKNOWN_ENTRY",
+            "不能延伸已关闭主题": "CLOSED_ENTRY",
+            "已关闭主题不能再打开": "REOPEN_ENTRY",
+            "重复 local_key": "DUPLICATE_KEY",
+            "主题跨越缺口，须拆分": "CROSSES_GAP",
+        }
+        raise TimelineOperationError(reasons.get(str(exc), "INVALID_DELTA")) from exc
     used = {a for entry in entries for a in entry.anchors}
     late = []
     if version:
@@ -186,7 +213,14 @@ async def publish(
         if late:
             # 模型可用 APPEND 补写过去的主题，按真实证据位置重新排序。
             entries.sort(key=lambda e: e.bounds(evidence, tuple(gaps))[:2])
-    if not simulated and not late:
+    if final_rebuild:
+        if used != set(batch.anchor_ids) or any(e.state != "closed" for e in entries):
+            raise ValueError("整场时间轴缺少闭合引用")
+        by_anchor = {a: str(e.key) for e in entries for a in e.anchors}
+        mapping = {
+            str(old.key): list(dict.fromkeys(by_anchor[a] for a in old.anchors)) for old in base
+        }
+    elif not simulated and not late:
         entries = consolidate_tail(
             base, entries, batch.model_copy(update={"missing_ranges": tuple(gaps)}), evidence
         )

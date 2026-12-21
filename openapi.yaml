@@ -8824,10 +8824,37 @@ components:
         last_protocol: FLV
         stop_error: {stage: CAPTURE, exception_type: OSError, errno: 5, errno_name: EIO}
         last_candidate_failure: FLV:IPC_TIMEOUT
+    LiveAnalysisProgress:
+      type: object
+      additionalProperties: false
+      description: 仅直播详情。按已登记媒体时长计算万分比，无分母时为空。任务提示不含供应商原始响应。
+      required: [audio_bps, transcript_bps, correction_bps, timeline_bps, summary_state, summary_message, task_id]
+      properties:
+        audio_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
+        transcript_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
+        correction_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
+        timeline_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
+        summary_state:
+          type: string
+          enum: [NONE, WAITING, PROCESSING, FAILED, READY, CANCELLED]
+        summary_message: {type: string}
+        task_id: {type: [string, 'null'], format: uuid}
+      example:
+        audio_bps: 9999
+        transcript_bps: 9999
+        correction_bps: 9999
+        timeline_bps: 7121
+        summary_state: FAILED
+        summary_message: 总结输出达到长度上限，未发布不完整内容。
+        task_id: 3fc1a950-5308-44cf-a9f2-e98a4189c411
     LiveSession:
       type: object
       additionalProperties: false
       properties:
+        analysis_progress:
+          anyOf:
+          - $ref: "#/components/schemas/LiveAnalysisProgress"
+          - type: 'null'
         recording_quality:
           anyOf:
           - $ref: "#/components/schemas/RecordingQuality"

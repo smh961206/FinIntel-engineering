@@ -241,7 +241,10 @@ class AgentRuntime:
                             f"provider finish_reason={chat.response.finish_reason}; "
                             "incomplete output is not publishable"
                         )
-                        if repairs < request.limits.max_repairs:
+                        if (
+                            rounds < request.limits.max_rounds
+                            and repairs < request.limits.max_repairs
+                        ):
                             repairs += 1
                             messages = _repair_messages(messages, chat.response.content, last_error)
                             continue

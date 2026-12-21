@@ -1,10 +1,15 @@
 """PT-003 已校验增量的纯归约，证据与时间均由宿主提供。"""
 
+import re
 from dataclasses import dataclass, replace
 from typing import Any, Self
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class TimelineOperationError(ValueError):
+    """仅含固定错误分类，不包含模型输出或数据库参数。"""
 
 
 class Gap(BaseModel):
@@ -130,6 +135,32 @@ def reduce_delta(
     return entries, mapping
 
 
+def shared_subject(left: Entry, right: Entry) -> bool:
+    """相邻标题忽略栏目名。只接受两段正文均出现的具体短语，不按公共前缀聚合。"""
+    if left.heading.strip() == right.heading.strip():
+        return True
+
+    def phrases(entry: Entry) -> set[str]:
+        title = re.split("[：:]", entry.heading, maxsplit=1)[-1]
+        return {
+            part
+            for part in re.split("[与和、，。；： ]", title)
+            if len(part) >= 4 and part in entry.summary
+        }
+
+    # 要求较短的完整分句同时出现在另一标题及摘要，避免单纯数字子串误合并。
+    for first, second in ((left, right), (right, left)):
+        for part in phrases(first):
+            pattern = r"(?<![0-9.])" + re.escape(part) + r"(?![0-9.])"
+            if (
+                not part.isdigit()
+                and re.search(pattern, second.heading)
+                and re.search(pattern, second.summary)
+            ):
+                return True
+    return False
+
+
 def consolidate_tail(
     base: tuple[Entry, ...], entries: list[Entry], batch: Batch, evidence: dict[UUID, Evidence]
 ) -> list[Entry]:
@@ -148,12 +179,14 @@ def consolidate_tail(
         if (part, start) < boundary:
             return entries
         boundary = (part, end)
-        if tail and tail[-1].state == "open":
+        if tail and (
+            tail[-1].state == "open" or (len(tail) > len(base) and item.state == "closed")
+        ):
             prev = tail[-1]
             prior_part, _, stop = prev.bounds(evidence, gaps)
             if (prior_part, stop) > (part, start):
                 return entries
-            if (prior_part, stop) == (part, start) and prev.heading.strip() == item.heading.strip():
+            if (prior_part, stop) == (part, start) and shared_subject(prev, item):
                 summary = prev.summary
                 if item.summary.strip() not in (s.strip() for s in summary.splitlines()):
                     summary += "\n" + item.summary

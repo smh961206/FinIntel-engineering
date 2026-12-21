@@ -46,6 +46,7 @@ from finintel.recording.live_hls import published_tail
 from finintel.recording.quality import RecordingQuality, quality_columns, summarize
 from finintel.recording.retry import automatic_retry
 from finintel.search import contains, label_selected, search_terms
+from finintel.timeline.progress import LiveAnalysisProgress, read_progress
 
 SESSION_STATE_LABELS = {
     "LIVE": "直播中",
@@ -261,6 +262,7 @@ class SessionView(BaseModel):
 
 
 class SessionDetail(SessionView):
+    analysis_progress: LiveAnalysisProgress | None = None
     recording_quality: RecordingQuality | None = None
     delete_blocker: str | None
 
@@ -627,7 +629,16 @@ def detail_query(session_id: UUID) -> Select[*tuple[Any, ...]]:
         select(func.array_agg(Task.state.distinct()))
         .where(
             Task.content_id == LiveSession.content_id,
-            Task.kind.in_(("live_segment.asr", "live_segment.correct", "timeline.delta")),
+            Task.kind.in_(
+                (
+                    "live_segment.asr",
+                    "live_segment.correct",
+                    "timeline.delta",
+                    "live.topics",
+                    "live.summary",
+                    "transcript.reading_layout",
+                )
+            ),
         )
         .correlate(LiveSession)
         .scalar_subquery()
@@ -983,7 +994,12 @@ def build_live_router(
                 view.detected_at, row.get("quality_runs") or [], row.get("quality_gaps") or []
             )
             return SessionDetail(
-                **view.model_dump(), delete_blocker=blocker, recording_quality=quality
+                **view.model_dump(),
+                delete_blocker=blocker,
+                recording_quality=quality,
+                analysis_progress=await read_progress(db, session_id, view.content_id)
+                if view.ended_at and view.session_state in ("FINALIZING", "CLOSED")
+                else None,
             )
 
     mount_documents(router, database)

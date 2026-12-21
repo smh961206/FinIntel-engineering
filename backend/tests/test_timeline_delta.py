@@ -145,3 +145,22 @@ def test_live_tail_deduplicates_closes_and_preserves_history() -> None:
         (SECOND,), [SECOND, FIRST], data.model_copy(update={"anchor_ids": (A,)}), refs
     ) == [SECOND, FIRST]
     assert FIRST.state == "open"
+
+
+def test_adjacent_shared_subject_requires_two_sources() -> None:
+    from finintel.timeline.delta import consolidate_tail, shared_subject
+
+    left = Entry(
+        uuid4(), "直播闲谈：被批卖35元书与收入正循环", "主播回应卖35元书。", "closed", (A,)
+    )
+    right = Entry(uuid4(), "直播闲谈：35元书与用券后价格", "35元书可以用券。", "closed", (B,))
+    other = Entry(uuid4(), "直播闲谈：135元书与用券后价格", "135元书可以用券。", "closed", (B,))
+    assert shared_subject(left, right)
+    assert not shared_subject(left, other)
+    refs = {**REFS, B: Evidence(uuid4(), 1, 600, 900)}
+    merged = consolidate_tail((), [left, right], batch({"op": "APPEND"}), refs)
+    assert len(merged) == 1
+    assert merged[0].anchors == (A, B)
+    assert merged[0].state == "closed"
+    assert left.summary in merged[0].summary
+    assert right.summary in merged[0].summary

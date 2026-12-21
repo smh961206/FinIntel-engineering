@@ -86,8 +86,10 @@ async def automatic_report(
     report: dict[str, Any],
     *,
     unknown: bool = False,
+    truncate: bool = False,
 ) -> None:
     calls = []
+    cut = False
     reject_once = len(finals) == 1
     reply: dict[str, Any] = {}
 
@@ -113,7 +115,7 @@ async def automatic_report(
                                 {"decision": "final", "output": reply}, ensure_ascii=False
                             )
                         },
-                        "finish_reason": "stop",
+                        "finish_reason": "length" if cut else "stop",
                     }
                 ],
                 "usage": {"prompt_tokens": 100, "completion_tokens": 50},
@@ -241,6 +243,9 @@ async def automatic_report(
                 status = await worker.task_worker.execute(
                     task_id=task, dispatch_generation=2, worker_id="offline-recovery"
                 )
+            if cut:
+                assert status == "failed:SUMMARY_TRUNCATED"
+                return
             assert status == ("completed:PARTIAL_SUCCESS" if partial else "completed:SUCCESS"), (
                 status,
                 len(calls),
@@ -295,6 +300,9 @@ async def automatic_report(
                     ],
                     "continuity_notes": [],
                 }
+                if truncate and not count:
+                    reply["operations"][0]["local_key"] = "duplicate"
+                    reply["operations"].append(reply["operations"][0])
                 await execute(True)
                 count += 1
             assert bool(count) == topics
@@ -305,6 +313,35 @@ async def automatic_report(
                 reply = page
                 await execute(False)
                 assert (await client.get(path)).status_code == 204
+            if truncate:
+                cut = True
+                await execute(False)
+                cut = False
+                for _ in range(3):
+                    recovery = await handler.plan(live=False, selected=session)
+                    assert recovery
+                    assert recovery.node
+                    refs = [str(line.anchor_id) for line in recovery.node.lines]
+                    reply = {
+                        **report,
+                        "brief_anchor_refs": refs,
+                        "sections": [{**report["sections"][0], "anchor_refs": refs}],
+                    }
+                    await execute(False, recovery.node.root and coverage.partial)
+                assert not await handler.scan(worker.runtime, live=False, selected=session)
+                assert len(calls) == count + len(finals) + 4
+                assert (await client.get(path)).status_code == 200
+                from finintel.timeline.progress import read_progress
+
+                async with database.session() as db:
+                    progress = await read_progress(db, session, coverage.content_id)
+                    assert progress.timeline_bps == 10000
+                    assert progress.transcript_bps == 10000
+                timeline = (await client.get(path.replace("live-summary", "timeline"))).json()
+                assert [e["heading"] for e in timeline["entries"]] == [
+                    e["heading"] for e in finals[0]["entries"]
+                ]
+                return
             saved: list[dict[str, Any]] = []
             while True:
                 node = next_node(coverage, tuple(finals), tuple(saved))
@@ -387,3 +424,52 @@ async def automatic_report(
         await pro.close()
         await provider.close()
         await audio.close()
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17")
+def test_resume_truncated_summary() -> None:
+    from test_coverage_db import seed_ended
+
+    async def scenario() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            session = await seed_ended(database, ((0, 35000, "前半段"), (35000, 52000, "后半段")))
+            from finintel.timeline.coverage import read_coverage
+
+            async with database.session() as db:
+                coverage = await read_coverage(db, session)
+            entries = [
+                {
+                    "heading": line.text,
+                    "summary": line.text,
+                    "state": "closed",
+                    "anchor_refs": [str(line.anchor_id)],
+                }
+                for line in coverage.lines
+            ]
+            report = {
+                "title": "分章重建",
+                "brief": "原话",
+                "sections": [
+                    {
+                        "heading": "原话",
+                        "text": "原话",
+                        "kind": "creator_statement",
+                        "evidence_refs": [],
+                    }
+                ],
+                "limitations": [],
+                "brief_evidence_refs": [],
+            }
+            await automatic_report(
+                database,
+                session,
+                [{"entries": entries, "coverage_notes": []}],
+                report,
+                truncate=True,
+            )
+        finally:
+            await database.dispose()
+
+    asyncio.run(scenario())

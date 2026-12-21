@@ -28,12 +28,13 @@ from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 
-from .delta import Batch
-from .final_store import current, publish_report
+from .delta import Batch, TimelineOperationError
+from .final_store import current, publish_report, rebuild_timeline
 from .generation import prepare
 from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
 from .persistence import active_session_content, publish
+from .summary_plan import Pending, resolve_node, settled_lengths
 from .transcript_final import (
     NO_TOOLS,
     WORKFLOW,
@@ -207,38 +208,42 @@ class AnalysisHandler:
             jobs.extend(
                 draft("PT-010", frozen.digest, i, base) for i in range(node_count(len(pages)))
             )
-            keys = [job.idempotency_key() for job in jobs]
-            rows = await db.execute(
-                select(Task.idempotency_key, Task.result_manifest).where(
-                    Task.content_id == content,
-                    Task.state == TaskState.SUCCESS,
-                    Task.idempotency_key.in_(keys),
+            records = list(
+                await db.scalars(
+                    select(Task).where(
+                        Task.content_id == content,
+                        Task.kind == jobs[0].kind,
+                        Task.input_manifest["semantic_inputs"]["digest"].astext == frozen.digest,
+                    )
                 )
             )
-            completed = {key: manifest for key, manifest in rows}
+            tasks = {t.idempotency_key: t for t in records}
+            truncated = await settled_lengths(db, records)
         saved: list[dict[str, Any]] = []
+        supplements: list[dict[str, Any]] = []
         for job in jobs:
-            result = completed.get(job.idempotency_key())
             if job.node_id == "PT-004":
-                if result is None:
+                prior = tasks.get(job.idempotency_key())
+                if not prior or prior.state != TaskState.SUCCESS:
                     return Plan(
                         job, frozen.rebuild, content, frozen=frozen, finals=tuple(finals), base=base
                     )
-                finals.append(result["output"])
-            elif result is None:
-                node = next_node(frozen.coverage, tuple(finals), tuple(saved))
+                finals.append(prior.result_manifest["output"])
+                continue
+            node = next_node(frozen.coverage, tuple(finals), tuple(saved))
+            result = resolve_node(frozen.coverage, job, node, tasks, truncated, supplements)
+            if isinstance(result, Pending):
                 return Plan(
-                    job,
+                    result.job,
                     frozen.summary,
                     content,
                     frozen=frozen,
                     finals=tuple(finals),
                     base=base,
-                    node=node,
-                    chapters=tuple(saved[: len(pages)]) if node.root else (),
+                    node=result.node,
+                    chapters=tuple(saved[: len(pages)] + supplements) if result.node.root else (),
                 )
-            else:
-                saved.append(result["output"])
+            saved.append(result)
         return None
 
     async def scan(
@@ -343,6 +348,17 @@ class AnalysisHandler:
                 or result.trace.simulated_cost
                 or result.trace.cost_unknown
             ):
+                if (
+                    request.task_code == "PT-010"
+                    and not result.trace.cost_unknown
+                    and "finish_reason=length" in (result.reason or "")
+                ):
+                    raise WorkerExecutionError(
+                        "SUMMARY_TRUNCATED",
+                        "总结输出达到上限，须核实结算后拆分",
+                        retryable=False,
+                        side_effect_state="none",
+                    )
                 raise WorkerExecutionError(
                     "ANALYSIS_FAILED",
                     "分析未通过校验或费用待核对",
@@ -400,12 +416,38 @@ class AnalysisHandler:
                 raise ValueError("发布范围已失效")
             if plan.batch:
                 batch = plan.batch.model_copy(update={"delta": output})
-                if not covers_increment(batch):
-                    raise ValueError("实时主题未覆盖输入")
-                version = await publish(db, batch, plan.content, agent_run_id=run, simulated=False)
-                return {"result_version_ids": [str(version)]}
+                try:
+                    if any(
+                        op["op"] not in request.envelope.payload["allowed_operations"]
+                        for op in output["operations"]
+                    ):
+                        raise TimelineOperationError("DISALLOWED_OPERATION")
+                    if not covers_increment(batch):
+                        raise TimelineOperationError("ANCHOR_COVERAGE")
+                    version = await publish(
+                        db, batch, plan.content, agent_run_id=run, simulated=False
+                    )
+                    return {"result_version_ids": [str(version)]}
+                except TimelineOperationError as error:
+                    # 仅操作无效时改用原文，仍核验权限、基线和缺口。
+                    fallback = excerpt_batch(batch, request, str(error))
+                    version = await publish(db, fallback, plan.content, simulated=False)
+                    return {
+                        "result_version_ids": [str(version)],
+                        "timeline_warning": str(error),
+                        "run_id": str(run),
+                    }
             if report:
-                return await publish_report(db, report, plan.base, task.id, run)
+                published = await publish_report(db, report, plan.base, task.id, run)
+                if await self.allowed(db, session, True, lock=True) == plan.content:
+                    try:
+                        async with db.begin_nested():
+                            rebuilt = await rebuild_timeline(db, report, run)
+                        if rebuilt:
+                            published["timeline_version_id"] = str(rebuilt)
+                    except ValueError:
+                        published["timeline_warning"] = "TIMELINE_REBUILD_CONFLICT"
+                return published
             if (
                 not plan.frozen
                 or await ready_coverage(db, session, lock=True) != plan.frozen.coverage
@@ -418,3 +460,28 @@ class AnalysisHandler:
             {},
             publish=promote,
         )
+
+
+def excerpt_batch(batch: Batch, request: AgentRequest, code: str) -> Batch:
+    text = {UUID(a.ref): a.text for a in request.envelope.anchors}
+    return batch.model_copy(
+        update={
+            "delta": {
+                "base_version_ref": batch.delta["base_version_ref"],
+                "operations": [
+                    {
+                        "op": "APPEND",
+                        "local_key": str(i),
+                        "entry": {
+                            "heading": "逐字稿摘录（主题待重建）",
+                            "summary": text[ref][:4000],
+                            "state": "closed",
+                            "anchor_refs": [str(ref)],
+                        },
+                    }
+                    for i, ref in enumerate(batch.anchor_ids)
+                ],
+                "continuity_notes": [code],
+            }
+        }
+    )

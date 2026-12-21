@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from finintel.db.models import (
     Document,
     DocumentVersion,
+    RecordingRun,
     Report,
     SearchChunk,
     VersionCitation,
@@ -16,7 +17,10 @@ from finintel.db.models import (
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
+from .delta import Batch
+from .persistence import publish
 from .report_index import segment
+from .revision import read_inputs
 from .summary_view import summary_view
 from .transcript_final import WORKFLOW, ReplayReport, ready_coverage
 
@@ -126,3 +130,52 @@ async def publish_report(
             payload={"resource_id": doc.id, "version_id": version.id, "revision": version.revision},
         )
     return {"result_version_ids": [str(version.id)], "partial": view.partial}
+
+
+async def rebuild_timeline(db: AsyncSession, result: ReplayReport, run_id: UUID) -> UUID | None:
+    """只替换活跃的机器时间轴。历史键通过相同原始锚点映射至闭合主题。"""
+    coverage = result.coverage
+    head = await db.scalar(
+        select(DocumentVersion)
+        .join(Document, Document.current_version_id == DocumentVersion.id)
+        .where(
+            Document.content_id == coverage.content_id,
+            Document.kind == "timeline",
+            Document.state == "active",
+            DocumentVersion.origin != "human",
+            DocumentVersion.schema_version == "timeline-live-v1",
+        )
+        .with_for_update()
+    )
+    if not head:
+        return None
+    fence = await db.scalar(
+        select(RecordingRun.fence)
+        .where(RecordingRun.session_id == coverage.session_id)
+        .order_by(RecordingRun.run_no.desc())
+        .limit(1)
+    )
+    ids = tuple(line.anchor_id for line in coverage.lines)
+    if not fence or [ref for e in result.timeline for ref in e["anchor_refs"]] != list(
+        map(str, ids)
+    ):
+        raise ValueError("整场时间轴输入不完整")
+    inputs = await read_inputs(db, coverage.content_id, set(ids))
+    batch = Batch(
+        session_id=coverage.session_id,
+        fence=fence,
+        anchor_ids=ids,
+        corrected=inputs.corrected,
+        entity_hash=inputs.entity_hash,
+        delta={
+            "base_version_ref": str(head.id),
+            "operations": [
+                {"op": "APPEND", "local_key": str(i), "entry": e}
+                for i, e in enumerate(result.timeline)
+            ],
+            "continuity_notes": ["下播后按冻结逐字稿重建全场主题"],
+        },
+    )
+    return await publish(
+        db, batch, coverage.content_id, simulated=False, agent_run_id=run_id, final_rebuild=True
+    )
