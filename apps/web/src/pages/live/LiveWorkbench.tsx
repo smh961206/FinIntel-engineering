@@ -1214,7 +1214,7 @@ export function LiveWorkbench({
                     <ReadingPlaceholder
                       icon={FileText}
                       title="暂无整场总结"
-                      description={aiHint ?? "总结发布后，可在这里查看本场要点和引用原文。"}
+                      description={aiHint ?? "生成后，可查看核心结论和专题详解。"}
                     >
                       {topics.length > 0 ? (
                         <Button size="compact" onClick={() => switchPanel("时间轴")}>

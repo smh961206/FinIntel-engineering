@@ -1588,6 +1588,7 @@ it("总结读取失败时保留错误，空结果仅提供已有内容的入口"
   const user = userEvent.setup();
   const closed: ApiSchemas["LiveSession"] = {
     ...session,
+    ai_state: "SUCCESS",
     platform_state: "OFFLINE",
     session_state: "CLOSED",
     ended_at: "2026-12-17T01:00:00Z",
@@ -1600,6 +1601,8 @@ it("总结读取失败时保留错误，空结果仅提供已有内容的入口"
   expect(panel.queryByText("暂无整场总结")).toBeNull();
   rerender(<LiveWorkbench {...props} />);
   expect(panel.getByRole("heading", { name: "暂无整场总结" })).toBeVisible();
+  expect(panel.getByText("生成后，可查看核心结论和专题详解。")).toBeVisible();
+  expect(panel.queryByText(/引用原文/)).toBeNull();
   expect(panel.queryByRole("button")).toBeNull();
   rerender(<LiveWorkbench {...props} timeline={timeline} segments={[first]} />);
   await user.click(panel.getByRole("button", { name: "查看时间轴" }));

@@ -7221,6 +7221,12 @@ tasks:
       release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
+    summary_detail_depth:
+      status: mock_only
+      scope: PT-010 v1.2.3 常规详述与截断精简分开，单小节不编号，空状态移除引用提示。未上线，未做真实新版本质量评测。
+      evidence:
+        - docs/adr/ADR-186.md
+        - 旧场第 4 版在隔离 Chrome 的 1440 和 390 像素回放，三个小节逐项比对页面和拦截复制结果。
     summary_edition:
       status: in_progress
       scope: ADR-186，PT-010 v1.2.2 按主题综合，独立于时间轴。旧场重生成与隔离回放完成，待新场端到端验收。

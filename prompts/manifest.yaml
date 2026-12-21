@@ -154,7 +154,7 @@ templates:
 - code: PT-010
   integration: offline
   name: 直播完整总结
-  version: 1.2.2
+  version: 1.2.3
   path: prompts/tasks/pt-010.md
   required_payload_keys:
   - content_meta

@@ -23,7 +23,8 @@ export function LiveSummary({ summary }: { summary: Summary }) {
         [
           sectionTitle(i, name),
           ...items.map(
-            (row, j) => (row.heading ? String(j + 1) + ". " + row.heading + "\n" : "") + row.text,
+            (row, j) =>
+              (row.heading ? subheading(row.heading, j, items.length) + "\n" : "") + row.text,
           ),
         ].join("\n"),
       ),
@@ -52,9 +53,7 @@ export function LiveSummary({ summary }: { summary: Summary }) {
               {items.map((row, j) => (
                 <div className="space-y-1" key={j}>
                   {row.heading && (
-                    <h4 className="font-semibold">
-                      {j + 1}. {row.heading}
-                    </h4>
+                    <h4 className="font-semibold">{subheading(row.heading, j, items.length)}</h4>
                   )}
                   <p className="whitespace-pre-wrap text-secondary">{row.text}</p>
                 </div>
@@ -82,6 +81,11 @@ function sectionTitle(index: number, heading: string) {
 }
 
 type Row = Pick<Summary["brief"], "heading" | "text">;
+
+function subheading(heading: string, index: number, count: number) {
+  return count === 1 ? heading : String(index + 1) + ". " + heading;
+}
+
 const groups = [
   ["结论", "核心结论"],
   ["专题", "重点专题"],

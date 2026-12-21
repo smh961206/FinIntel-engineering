@@ -123,6 +123,7 @@ it("专题版按语义归组，复制顺序一致，不输出协议前缀或发�
     "要点｜前提",
     "详述｜风险与收益｜期限",
     "专题｜估值",
+    "详述｜首本书往事｜从无人问津到首次售出",
   ].map((heading, i) => ({ heading, text: "内容" + String(i), anchor_ids: [] }));
   render(
     <LiveSummary
@@ -138,6 +139,8 @@ it("专题版按语义归组，复制顺序一致，不输出协议前缀或发�
   expect(copied).toMatch(
     /主题摘要.*核心结论.*重点专题.*补充要点.*互动与回应.*一、风险与收益.*2\. 期限/s,
   );
+  expect(screen.getByRole("heading", { name: "从无人问津到首次售出" })).toBeVisible();
+  expect(copied).toContain("二、首本书往事\n从无人问津到首次售出\n内容7");
   expect(copied).not.toMatch(/发言人|说话人|｜/);
   for (const { text } of sections) expect(copied.split(text)).toHaveLength(2);
 });

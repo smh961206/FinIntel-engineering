@@ -26,6 +26,23 @@ class Edition:
     runs: tuple[str, ...]
 
 
+def phase_requirements(phase: str, compact: bool, template: str) -> str:
+    # 新版详述由已冻结的 PT-010 管理篇幅，避免重试时通用字数上限覆盖编辑要求。
+    if phase == DETAIL and "详述策略：" in template:
+        mode = "精简详述" if compact else "常规详述"
+        return f"只写{mode}，按详述策略展开。仅引用直接支持各观点的短编号。"
+    instruction = {
+        OVERVIEW: "只写核心结论与专题，按重要性概括，禁止罗列章节。",
+        SUPPLEMENT: "只写补充要点与真实互动回应，每节一个问题，不重复outline。",
+        DETAIL: "只写详述，围绕outline按2至3个大主题组织，每个1至2个子节。",
+    }[phase]
+    return (
+        instruction
+        + ("精简为2至3节，每节40字以内。" if compact else "最多5节，每节约70字。")
+        + "仅引用直接支持各观点的短编号。"
+    )
+
+
 def plan_edition(
     frozen: FrozenInput,
     draft: TaskDraft,
@@ -81,16 +98,7 @@ def plan_edition(
                 "outline": brief,
                 "corrections": {str(x.anchor_id): x.text for x in lines if x.text != x.raw_text},
             }
-            instruction = {
-                OVERVIEW: "只写核心结论与专题，按重要性概括，禁止罗列章节。",
-                SUPPLEMENT: "只写补充要点与真实互动回应，每节一个问题，不重复outline。",
-                DETAIL: "只写详述，围绕outline按2至3个大主题组织，每个1至2个子节。",
-            }[phase]
-            payload["requirements"] = (
-                instruction
-                + ("精简为2至3节，每节40字以内。" if compact else "最多5节，每节约70字。")
-                + "仅引用直接支持各观点的短编号。"
-            )
+            payload["requirements"] = phase_requirements(phase, compact, frozen.summary.task.body)
             return Edition(Pending(job, SummaryNode(lines, payload, True)), overview, runs)
     raise ValueError("缺少综合节点")
 

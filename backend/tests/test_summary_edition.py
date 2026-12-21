@@ -1,10 +1,11 @@
 """整场综合只使用受证据支撑的主题块。"""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from finintel.timeline.edition import combined, validate_edition
+from finintel.timeline.edition import combined, phase_requirements, validate_edition
 from finintel.timeline.hierarchy import SummaryNode
 
 
@@ -63,3 +64,21 @@ def test_merge_distinct_sections() -> None:
     assert len(first["sections"]) == 2
     with pytest.raises(ValueError, match="章节重复"):
         combined(result, note)
+
+
+@pytest.mark.parametrize(("compact", "mode"), [(False, "常规详述"), (True, "精简详述")])
+def test_detail_depth_uses_published_template(compact: bool, mode: str) -> None:
+    template = (Path(__file__).resolve().parents[2] / "prompts/tasks/pt-010.md").read_text()
+    requirements = phase_requirements("详述", compact, template)
+    assert mode in requirements
+    assert mode in template
+    assert "40字" not in requirements
+    assert "70字" not in requirements
+    assert "原文" in template
+    assert "关键细节" in template
+    old = "专题版 v1.2.2"
+    assert ("40字" if compact else "70字") in phase_requirements("详述", compact, old)
+    for phase in ("综述", "补充"):
+        assert phase_requirements(phase, compact, template) == phase_requirements(
+            phase, compact, old
+        )
