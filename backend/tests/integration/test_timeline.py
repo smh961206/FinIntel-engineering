@@ -131,7 +131,9 @@ async def _publish() -> None:
             live.state = "FINALIZING"
             await db.flush()
             window = await next_window(db, session)
-            assert window and window.anchor_ids == (anchor,) and window.fence == 5
+            assert window is not None
+            assert window.anchor_ids == (anchor,)
+            assert window.fence == 5
             assert window.replay(batch.delta).anchor_ids == batch.anchor_ids
             with pytest.raises(ValueError, match="基线"):
                 window.replay({"base_version_ref": str(uuid4())})
