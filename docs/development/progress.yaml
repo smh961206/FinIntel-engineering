@@ -1,5 +1,13 @@
 version: '2.25'
 note: POC-00 through POC-03 completed within their documented POC scopes. POC-03 passed CAP-01, CAP-02, CAP-07, CAP-11 and AT-018 after final acceptance/evidence reconciliation; historical incremental states remain in the evidence record. CAP-01 的真实失效由独立测试身份在官方客户端下线后复验。未等待自然计时到期，正式 CAS 在临时 PG17 验证。 CAP-11 passes for the POC security scope; native amd64 performance, 72-hour operation, disk-full and long-term spool backpressure remain CAP-12/M5. M0-01 through M0-06 passed on linux/arm64. The M0-02 through M0-04 acceptance closeout adds ADR-034 DB-12 scope separation, SQL injection coverage, forced container recreation persistence, migrate/recover failure gating, and complete SSE slow-client/cursor/schema/Snapshot checks. M0-05/M0-06 add a real Compose browser-to-Fake-Agent E2E covering validated success, budget waiting and unknown external cost without supplier spend. POC-04 按 ADR-048 通过技术验收，独立质量评测保留至上线前。 POC-05 passed CAP-08, CAP-09, DB-03, AT-033 and AT-035 for its synthetic media and disposable PostgreSQL 17 transaction scope; approximate thresholds remain unapproved, Chromaprint and real-content quality remain untested. POC-06 passed EMBED-01 and the offline POC scope of DB-10/AI-10 using real CPU BGE weights, 10,000 real embeddings and 96 synthetic labeled finance queries; exact cosine remains the default, HNSW is deferred because filtered recall was only about 0.63, and the formal 80-real-question, citation and 100k-500k scale checks remain M4-01/M5. M1-01 按用户确认的授权和绑定范围通过，详见 acceptance_20261218。早期诊断的 historical_status 和各次命令结果仅描述当时环境。
+unified_release_68bdab9:
+  scope: 2026-12-21 M1-02、M1-06、M3-01、任务详情及 Web 分页与弹窗。仅覆盖 68bdab9，保留各服务既有运行差异，后续并行的 prompt_workspace_ui 未纳入。
+  checks:
+    - pnpm api:check、pnpm typecheck、pnpm exec vite build、pnpm exec vitest run --maxWorkers=2 退出 0，前端 373 项通过。
+    - python -m pytest -q -m "not integration" 定向录制、输入预留、回放、数据库元数据、监控清理与供应商测试 71 项通过。四角色断网入口导入通过。
+  deployment: 用户特批单次迁移。各次只读门禁无保护对象、无豁免。pg_dump 三表备份及 pg_restore -l 核验后停采，Compose migrate、recover 退出 0，m101_0005 升至 m102_0003，82 张表、权限、队列通过，4 条租约账号归属无偏差。独立更新 API、Scheduler、Worker、Web、Collector，七服务健康，首页与产物一致，健康接口 200，未登录博主接口 401。
+  rollback: data/releases/unified-5235f654 保留原配置引用、三表备份和发布产物。按 ADR-162 先核对多账号场次、租约和旧锁，禁止直接切回旧 Collector。
+  pending: 保留真实双平台同时录制、长时容量、登录后交互和供应商实测验收。
 status_legend:
   not_started: No implementation evidence.
   in_progress: Work exists but acceptance is incomplete.
