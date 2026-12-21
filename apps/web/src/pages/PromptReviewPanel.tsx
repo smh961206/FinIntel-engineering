@@ -1,3 +1,4 @@
+import { SummaryHistory } from "./SummaryHistory";
 import { PanelHeading } from "../components/PanelHeader";
 import { Pagination } from "../components/Pagination";
 import { usePagination } from "../lib/usePagination";
@@ -122,6 +123,7 @@ function ReviewList({
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span title={row.task_code}>{tasks.get(row.task_code)?.name ?? row.task_code}</span>
+                {row.summary_phase && <Badge>{row.summary_phase}</Badge>}
                 {version.state === "draft" && evidence.has(row.id) && (
                   <Badge className="text-accent">随发布提交</Badge>
                 )}
@@ -279,6 +281,7 @@ export function PromptReviewPanel({
   }
   return (
     <div className="p-4">
+      {template.key === "PT-010" && <SummaryHistory id={template.id} />}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
         <div className="min-w-0 flex-auto space-y-1">
           <PanelHeading as="h3" icon={published ? Tag : GitCompareArrows} className="text-sm">

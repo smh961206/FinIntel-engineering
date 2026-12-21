@@ -1,3 +1,5 @@
+import { SegmentedControl } from "../components/ui/segmented-control";
+import { summaryStage, stageOptions, splitLegacySummary } from "./summaryStages";
 import { SearchInput } from "../components/ui/search-input";
 import { ContentTab, ContentTabs } from "../components/ui/content-tabs";
 import { PanelLoading } from "../components/Loading";
@@ -77,6 +79,11 @@ const integrations = {
 const groups: PromptTemplate["integration"][] = ["pilot", "offline"];
 // M3-00 只展示业务流程调用的任务。离线登记还包括校验和 Fake 示例。
 const businessTemplates = new Set(["PT-025", "PT-026", "PT-003", "PT-004", "PT-010"]);
+const livePurpose: Record<string, string> = {
+  "PT-003": "直播中按新增逐字稿更新主题和时间位置。",
+  "PT-004": "下播后按时间顺序重建最终时间轴。",
+  "PT-010": "下播后按主题归纳整场观点、例子和互动，独立于时间轴。",
+};
 const releaseNotice =
   "草稿通过历史样本评测并经人工确认后方可发布。真实模型测试受授权和预算限制，回滚保留历史版本。";
 const panel = "surface-panel";
@@ -145,6 +152,7 @@ function PromptEditor({
   const { csrfToken } = useSession();
   const client = useQueryClient();
   const [sample, setSample] = useState<string | null>(null);
+  const [stage, setStage] = useState("全文");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [discarded, setDiscarded] = useState(false);
   const reasonInput = useRef<HTMLInputElement>(null);
@@ -291,6 +299,10 @@ function PromptEditor({
       </div>
     );
   }
+  const isSummary = template.key === "PT-010";
+  const segmented = isSummary && !!summaryStage(edited, "综述");
+  const selectedStage = segmented ? summaryStage(edited, stage) : null;
+  const converted = isSummary && !segmented ? splitLegacySummary(edited) : null;
   const canSave =
     !!working &&
     !stale &&
@@ -398,6 +410,9 @@ function PromptEditor({
             </div>
             <p className={cn("text-xs text-secondary", view === "compare" && "@max-md:hidden")}>
               {integrations[template.integration]}
+              {livePurpose[template.key] && (
+                <span className="ml-2">{livePurpose[template.key]}</span>
+              )}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -478,12 +493,38 @@ function PromptEditor({
             else if (working && !working.reason.trim()) reasonInput.current?.focus();
           }}
         >
+          {segmented && (
+            <div className="space-y-2">
+              <SegmentedControl
+                label="编辑总结阶段"
+                options={stageOptions}
+                value={stage}
+                onChange={setStage}
+              />
+              <p className="text-xs text-secondary">
+                每次生成只使用当前阶段和公共规则。保存时各阶段共用一个版本。
+              </p>
+            </div>
+          )}
+          {converted && (
+            <Button
+              size="compact"
+              disabled={save.isPending}
+              onClick={() => {
+                edit(converted, working?.reason ?? "");
+                setStage("综述");
+              }}
+            >
+              将当前正文拆为分阶段草稿
+            </Button>
+          )}
           <PromptTextEditor
-            title={template.name}
-            value={edited}
+            key={selectedStage ? stage : "全文"}
+            title={selectedStage ? template.name + " · " + stage : template.name}
+            value={selectedStage?.text ?? edited}
             focused={focused}
             disabled={save.isPending}
-            onChange={(text) => edit(text, working?.reason ?? "")}
+            onChange={(text) => edit(selectedStage?.replace(text) ?? text, working?.reason ?? "")}
             feedback={feedback}
           >
             <div className="prompt-save flex flex-wrap items-end gap-2 bg-surface">

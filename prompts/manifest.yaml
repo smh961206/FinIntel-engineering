@@ -35,7 +35,7 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-003
-  integration: offline
+  integration: pilot
   name: 直播增量时间轴
   version: 1.0.0
   path: prompts/tasks/pt-003.md
@@ -52,7 +52,7 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-004
-  integration: offline
+  integration: pilot
   name: 最终时间轴重建
   version: 1.0.0
   path: prompts/tasks/pt-004.md
@@ -152,9 +152,9 @@ templates:
   planning_tools: []
   thinking: disabled
 - code: PT-010
-  integration: offline
+  integration: pilot
   name: 直播完整总结
-  version: 1.2.3
+  version: 1.2.4
   path: prompts/tasks/pt-010.md
   required_payload_keys:
   - content_meta

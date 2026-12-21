@@ -1880,6 +1880,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/prompts/{id}/summary-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** listPromptSummaryHistory */
+        get: operations["listPromptSummaryHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/prompts/{id}/samples": {
         parameters: {
             query?: never;
@@ -3602,6 +3619,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             state: string;
+            summary_phase?: string | null;
             task_code: string;
             /** @enum {string} */
             mode: "replay" | "provider";
@@ -3616,6 +3634,28 @@ export interface components {
         };
         PromptReviewPage: {
             items: components["schemas"]["PromptReview"][];
+        };
+        PromptSummaryHistory: {
+            items: components["schemas"]["PromptSummarySnapshot"][];
+        };
+        PromptSummarySnapshot: {
+            revision: number;
+            prompt_revision: number;
+            /** Format: uuid */
+            version_id: string;
+            sample_hash: string;
+            model: string;
+            compact: boolean;
+            title: string;
+            brief: string;
+            sections: components["schemas"]["PromptSummarySection"][];
+        };
+        PromptSummarySection: {
+            phase: string;
+            heading: string;
+            text: string;
+            references: number;
+            timeline_copy: boolean;
         };
         PromptSample: {
             /** Format: uuid */
@@ -8788,6 +8828,35 @@ export interface operations {
             412: components["responses"]["HTTP412"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    listPromptSummaryHistory: {
+        parameters: {
+            query: {
+                content_id: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptSummaryHistory"];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            422: components["responses"]["HTTP422"];
             503: components["responses"]["HTTP503"];
         };
     };

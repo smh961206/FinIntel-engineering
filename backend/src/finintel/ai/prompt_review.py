@@ -266,6 +266,17 @@ async def build_spec(
 
 def validate_domain(template: str, envelope: PromptEnvelope, output: dict[str, Any]) -> None:
     """保留受控试用发布前的额外领域不变量。"""
+    if template == "PT-010" and "edition" in envelope.payload:
+        from finintel.timeline.edition import validate_edition
+        from finintel.timeline.hierarchy import SummaryNode
+
+        phase = envelope.payload["edition"]
+        if phase not in ("综述", "补充", "详述") or not output["sections"]:
+            raise ValueError("缺少有效阶段或章节")
+        validate_edition(output, SummaryNode((), envelope.payload, True))
+        originals = {a.text.strip() for a in envelope.anchors}
+        if any(section["text"].strip() in originals for section in output["sections"]):
+            raise ValueError("不可直接复述逐字稿")
     if template == "PT-025":
         segments = envelope.payload["segments"]
         if len(segments) != 1 or output["segment_ref"] != segments[0]["segment_ref"]:

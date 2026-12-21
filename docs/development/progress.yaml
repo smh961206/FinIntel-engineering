@@ -7587,6 +7587,12 @@ tasks:
       paid_calls: 0
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
+    live_prompt_history:
+      status: in_progress
+      scope: ADR-189，PT-003/004/010 受控试用，PT-010 v1.2.4 分阶段编辑、编译、导入评测与同稿历史回放。未上线，真实模型 A/B 与发布待验。
+      evidence:
+        - docs/development/M3-01/report.md
+        - 同稿 V5 与 V6 只读对照，详述分别为 392 和 70 字符，精简路径不同。
     status: in_progress
     scope: 用户批准提前实施现有场景历史样本 A/B、独立测试、发布回滚及执行记录；主要功能已通过离线回归，保留 M2-05 与真实质量验收。
     evidence:

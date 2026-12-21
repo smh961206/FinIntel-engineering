@@ -27,6 +27,7 @@ from finintel.ai.models import (
     PromptEnvelope,
 )
 from finintel.ai.resources import AIResources, PromptTemplateSpec, canonical_sha256, file_sha256
+from finintel.ai.summary_stages import stage_body
 from finintel.db.models import PromptTemplate, PromptVersion
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
@@ -224,6 +225,8 @@ class PromptVersionService:
     ) -> PromptVersion:
         """Append an immutable review draft within the caller's receipt transaction."""
         _reject_unsafe_template(body)
+        if code == "PT-010":
+            stage_body(body, None)
         template, versions = await self._template_and_versions(session, code, lock=True)
         latest = max(
             (item for item in versions if item.state != "discarded"),
@@ -490,12 +493,15 @@ class PromptCompiler:
             sort_keys=True,
         )
         _validate_output_schema(output_schema)
+        task_body = snapshot.task.body
+        if snapshot.template.code == "PT-010":
+            task_body = stage_body(task_body, envelope.payload.get("edition"))
         trusted = "\n\n".join(
             (
                 HOST_SAFETY_TEXT.strip(),
                 snapshot.global_layer.body.strip(),
                 snapshot.finance_layer.body.strip(),
-                snapshot.task.body.strip(),
+                task_body.strip(),
                 (
                     "宿主输出约束：只返回符合以下 JSON Schema 的一个 JSON 对象。"
                     "不得返回代码围栏、解释或额外字段。\n"

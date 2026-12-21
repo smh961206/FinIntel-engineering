@@ -73,3 +73,16 @@
 - `m301_0001` 仅扩展 `prompt_versions.state` 检查约束。正式数据库未迁移，未部署，未对实际草稿执行操作。正式更新涉及短时表锁且后端按角色校验数据库版本，须在获得正式迁移授权、重新通过录制保护门禁后协调版本。无已丢弃记录可退回旧约束。有记录时旧约束会拒绝降级，应保留新约束并向前修复。
 - 隔离测试前只读检查正式库的直播会话、监控、未结束录制及有效租约，均无保护对象，未使用申明辉豁免。未启动真实平台或付费调用。
 - 保留 M3-01 的 M2-05、AI-14、AT-011 和登录后真实环境验收。当前可独立继续 M1-02 主流程验证。
+
+## 直播提示词与历史回放（ADR-189）
+
+同一 B 站场次 `cf384e91-c578-4a1d-ad01-240a713ad96f`，通过只读 PostgreSQL 执行历史查询并运行结果投影。两版冻结 coverage 摘要前缀均为 `7d1a6a30`，模型均为 deepseek-flash。下表的字符数只统计详述正文。
+
+| 报告 | PT-010 | 综述节数 | 补充节数 | 详述 | 与时间轴整段相同 |
+| --- | --- | --- | --- | --- | --- |
+| 第 3 版 | V5 | 4 | 3 | 常规，5 节，392 字符 | 0 |
+| 第 4 版 | V6 | 5 | 5 | 精简，3 节，70 字符 | 0 |
+
+V5 详述保留首本书往事、定价与年关结算。V6 详述仅留下券后价、未拆封签名和互动，较难从正文读清主要观点。两者的精简路径不同，不能单独评价提示词的因果效果。后续按相同模型配置和精简方式评测背景与论据完整性、事实一致性、跨段归纳和措辞可靠性。未调用供应商，未替换历史版本，未验收新版真实生成效果。
+
+下列检查退出 0。前端运行 `pnpm api:check`、`pnpm typecheck`、`pnpm run build`、变更文件 ESLint 及 `pnpm exec vitest run --testTimeout=20000 --no-file-parallelism src/pages/SummaryHistory.test.tsx src/pages/Prompt*.test.tsx`，17 项通过。后端 Ruff、mypy 以及 `python -m pytest -q tests/test_{ai_prompts,scene_routing,summary_edition,summary_stages,openapi_contract}.py`，34 项通过。临时 PG17 使用 `python -m pytest -q --tb=short -m integration`，test_analysis_pipeline 和 test_transcript_final 共 6 项通过，首次未设置 M301_PROMPT_TEST_DSN 跳过的 test_prompt_admin 和 test_prompt_review 已另起临时库重跑，2 项通过。AI 契约、运行时静态检查和 OpenAPI 3.1.1 校验通过。未部署，未验证登录后线上页面、真实模型 A/B 或发布回滚。

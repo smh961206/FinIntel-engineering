@@ -66,9 +66,17 @@ async def scenario() -> None:
             assert by_code["PT-025"]["integration"] == "pilot"
             assert by_code["PT-026"]["integration"] == "pilot"
             for code in ("PT-003", "PT-004", "PT-010"):
-                assert by_code[code]["integration"] == "offline"
+                assert by_code[code]["integration"] == "pilot"
             assert by_code["PT-022"]["integration"] == "planned"
             assert by_code["G-001"]["integration"] == "shared"
+            for code, status in (("PT-010", 200), ("PT-003", 422)):
+                history = await client.get(
+                    f"/prompts/{by_code[code]['id']}/summary-history",
+                    params={"content_id": by_code[code]["id"]},
+                )
+                assert history.status_code == status
+                if status == 200:
+                    assert history.json() == {"items": []}
             template = by_code["PT-025"]
             path = f"/prompts/{template['id']}"
             versions = (await client.get(path + "/versions")).json()

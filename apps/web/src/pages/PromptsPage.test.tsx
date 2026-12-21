@@ -607,3 +607,71 @@ it("旧链接不能打开仅供模拟的问答模板", async () => {
   expect(screen.queryByText("知识库问答")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "直播完整总结" })).toBeVisible();
 });
+
+it("整场总结分阶段编辑并按需只读加载同稿回放", async () => {
+  const user = userEvent.setup();
+  const template: PromptTemplate = {
+    id: "00000000-0000-4000-8000-000000000010",
+    key: "PT-010",
+    name: "直播完整总结",
+    integration: "pilot",
+    revision: 6,
+    published_version_id: "00000000-0000-4000-8000-000000000016",
+  };
+  const version: PromptVersion = {
+    id: template.published_version_id ?? "",
+    template_id: template.id,
+    revision: 6,
+    state: "published",
+    body: "专题版 v1.2.4\n【综述】\n观点\n【补充】\n问答\n【详述】\n经历\n【分章】\n分章规则\n【输出】\n格式",
+    model_role: "fast",
+    schema_ref: "schemas/ai/report.schema.json",
+    output_schema: {},
+    required_payload_keys: [],
+    allowed_modes: ["pipeline"],
+    created_at: "2026-12-21T00:00:00Z",
+    change_reason: null,
+    etag: "fixture",
+  };
+  let reads = 0;
+  server.use(
+    http.get("*/api/v1/prompts", () => HttpResponse.json({ items: [template], next_cursor: null })),
+    http.get("*/api/v1/prompts/:id/versions", () =>
+      HttpResponse.json({ items: [version], next_cursor: null }),
+    ),
+    http.get("*/api/v1/prompt-versions/:id", () => HttpResponse.json(version)),
+    http.get("*/api/v1/prompts/:id/tests", () => HttpResponse.json({ items: [] })),
+    http.get("*/api/v1/prompts/:id/samples", () =>
+      HttpResponse.json({
+        items: [{ id: "sample", content_id: "session", content_title: "历史直播样本" }],
+      }),
+    ),
+    http.get("*/api/v1/prompts/:id/summary-history", ({ request }) => {
+      expect(new URL(request.url).searchParams.get("content_id")).toBe("session");
+      reads++;
+      return HttpResponse.json({ items: [] });
+    }),
+  );
+  window.history.replaceState({}, "", "/prompts");
+  render(<App />);
+  const group = within(await screen.findByRole("group", { name: "编辑总结阶段" }));
+  await user.click(group.getByRole("button", { name: "详述" }));
+  const editor = screen.getByRole("textbox", { name: "模板正文" });
+  expect(editor).toHaveValue("经历");
+  await user.type(editor, "和条件");
+  await user.click(group.getByRole("button", { name: "全文" }));
+  expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue(
+    version.body.replace("经历", "经历和条件"),
+  );
+  await user.click(group.getByRole("button", { name: "详述" }));
+  await user.click(screen.getByRole("textbox", { name: "模板正文" }));
+  await user.keyboard("{End}{Backspace}{Backspace}{Backspace}");
+  expect(screen.getByRole("textbox", { name: "模板正文" })).toHaveValue("经历");
+  await user.click(screen.getByRole("button", { name: "评测与发布" }));
+  await user.click(await screen.findByText("历史直播回放"));
+  await screen.findByRole("option", { name: /历史直播样本/ });
+  expect(reads).toBe(0);
+  await user.selectOptions(screen.getByLabelText("历史直播"), "session");
+  expect(await screen.findByText("本场暂无可回放的分阶段总结。")).toBeVisible();
+  expect(reads).toBe(1);
+});

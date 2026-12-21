@@ -28,7 +28,7 @@ class Edition:
 
 def phase_requirements(phase: str, compact: bool, template: str) -> str:
     # 新版详述由已冻结的 PT-010 管理篇幅，避免重试时通用字数上限覆盖编辑要求。
-    if phase == DETAIL and "详述策略：" in template:
+    if phase == DETAIL and ("详述策略：" in template or "【详述】" in template):
         mode = "精简详述" if compact else "常规详述"
         return f"只写{mode}，按详述策略展开。仅引用直接支持各观点的短编号。"
     instruction = {
@@ -142,7 +142,7 @@ def validate_edition(output: Output, node: SummaryNode) -> None:
     phase = node.payload["edition"]
     seen = set()
     kinds = set()
-    banned = {e["summary"].strip() for e in node.payload["timeline"]}
+    banned = {e.get("summary", "").strip() for e in node.payload["timeline"]}
     banned.update(x.text.strip() for x in node.lines)
     banned.update(x.raw_text.strip() for x in node.lines)
     headings = {e["heading"].strip() for e in node.payload["timeline"]}

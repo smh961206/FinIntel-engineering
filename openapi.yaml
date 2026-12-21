@@ -6104,6 +6104,41 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/PromptReleaseWrite'
+  /prompts/{id}/summary-history:
+    get:
+      operationId: listPromptSummaryHistory
+      tags: [prompts]
+      summary: listPromptSummaryHistory
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: content_id
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromptSummaryHistory'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '503':
+          $ref: '#/components/responses/HTTP503'
   /prompts/{id}/samples:
     get:
       operationId: listPromptSamples
@@ -10300,6 +10335,7 @@ components:
       properties:
         id: {type: string, format: uuid}
         state: {type: string}
+        summary_phase: {type: [string, 'null']}
         task_code: {type: string}
         mode: {type: string, enum: [replay, provider]}
         candidate_version_id: {type: string, format: uuid}
@@ -10319,6 +10355,40 @@ components:
           type: array
           items: {$ref: '#/components/schemas/PromptReview'}
       required: [items]
+    PromptSummaryHistory:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/PromptSummarySnapshot'}
+      required: [items]
+    PromptSummarySnapshot:
+      type: object
+      additionalProperties: false
+      properties:
+        revision: {type: integer}
+        prompt_revision: {type: integer}
+        version_id: {type: string, format: uuid}
+        sample_hash: {type: string}
+        model: {type: string}
+        compact: {type: boolean}
+        title: {type: string}
+        brief: {type: string}
+        sections:
+          type: array
+          items: {$ref: '#/components/schemas/PromptSummarySection'}
+      required: [revision, prompt_revision, version_id, sample_hash, model, compact, title, brief, sections]
+    PromptSummarySection:
+      type: object
+      additionalProperties: false
+      properties:
+        phase: {type: string}
+        heading: {type: string}
+        text: {type: string}
+        references: {type: integer}
+        timeline_copy: {type: boolean}
+      required: [phase, heading, text, references, timeline_copy]
     PromptSample:
       type: object
       additionalProperties: false

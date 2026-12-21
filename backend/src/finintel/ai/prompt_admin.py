@@ -29,6 +29,7 @@ from finintel.ai.prompt_review import (
 )
 from finintel.ai.prompts import PromptCompiler, PromptSnapshot, PromptVersionService, _version_hash
 from finintel.ai.resources import AIResources
+from finintel.ai.summary_history import SummaryHistory, read_history
 from finintel.db.models import (
     AgentPromptVersion,
     AgentRun,
@@ -141,6 +142,7 @@ class RollbackWrite(BaseModel):
 
 
 class ReviewView(BaseModel):
+    summary_phase: str | None = None
     id: UUID
     state: TaskState
     task_code: str
@@ -207,7 +209,13 @@ def version_etag(version: PromptVersion) -> str:
 def review_view(task: Task) -> ReviewView:
     spec = ReviewSpec.model_validate(task.input_manifest["semantic_inputs"])
     report = task.result_manifest.get("prompt_review")
+    phase = None
+    if spec.request.task_code == "PT-010" and spec.request.envelope:
+        value = spec.request.envelope.payload.get("edition")
+        if isinstance(value, str) and value in ("综述", "补充", "详述"):
+            phase = value
     return ReviewView(
+        summary_phase=phase,
         id=task.id,
         state=TaskState(task.state),
         task_code=spec.request.task_code,
@@ -570,6 +578,14 @@ def build_prompt_admin_router(
         return Preview(
             system_message=system.content, data_message=data.content, schema_hash=result.schema_hash
         )
+
+    @router.get("/prompts/{id}/summary-history", operation_id="listPromptSummaryHistory")
+    async def summary_history(id: UUID, content_id: UUID) -> SummaryHistory:
+        async with database.session() as db:
+            template = await get_template(db, id)
+            if template.code != "PT-010":
+                raise HTTPException(422, "仅整场总结支持历史报告对照")
+            return await read_history(db, id, content_id)
 
     @router.get("/prompts/{id}/samples", operation_id="listPromptSamples")
     async def list_samples(id: UUID, task_code: str) -> SamplePage:

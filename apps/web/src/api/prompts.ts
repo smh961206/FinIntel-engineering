@@ -201,3 +201,14 @@ export async function rollbackPrompt(
     ).data,
   );
 }
+
+export async function listSummaryHistory(id: string, contentId: string, signal: AbortSignal) {
+  return required(
+    (
+      await api.GET("/prompts/{id}/summary-history", {
+        params: { path: { id }, query: { content_id: contentId } },
+        signal,
+      })
+    ).data,
+  );
+}

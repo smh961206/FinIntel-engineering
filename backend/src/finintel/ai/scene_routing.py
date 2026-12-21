@@ -53,7 +53,7 @@ def model_scene(template: PromptTemplateSpec) -> ModelScene:
             or template.thinking in ("enabled", True)
             or template.code in {"PT-014", "PT-017"},
             max_tokens=2500,
-            timeout_seconds=45 if template.integration == "pilot" else 90,
+            timeout_seconds=45 if template.code in {"PT-025", "PT-026"} else 90,
             upgrade_chars=0,
             comparisons={},
         ),

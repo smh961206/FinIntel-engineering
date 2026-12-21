@@ -61,12 +61,15 @@ export function PromptTestDialog({
     template.integration === "shared" ? "PT-025" : template.key,
   );
   const [mode, setMode] = useState<"replay" | "provider">(
-    template.integration === "pilot" ? "provider" : "replay",
+    ["PT-025", "PT-026"].includes(taskCode) && template.integration === "pilot"
+      ? "provider"
+      : "replay",
   );
   const [reviewModel, setReviewModel] = useState<"flash" | "pro">("flash");
   const [sourceRun, setSourceRun] = useState("");
   const [maxCost, setMaxCost] = useState("");
   const [sampleIds, setSampleIds] = useState("");
+  const [phase, setPhase] = useState("综述");
   const [envelope, setEnvelope] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [baselineOutput, setBaselineOutput] = useState("");
@@ -102,7 +105,10 @@ export function PromptTestDialog({
       mode: version.allowed_modes[0] ?? "pipeline",
       as_of: new Date().toISOString(),
       knowledge_cutoff: null,
-      payload: Object.fromEntries(version.required_payload_keys.map((key) => [key, null])),
+      payload: {
+        ...Object.fromEntries(version.required_payload_keys.map((key) => [key, null])),
+        ...(taskCode === "PT-010" ? { edition: phase, timeline: [] } : {}),
+      },
     },
     null,
     2,
@@ -124,7 +130,18 @@ export function PromptTestDialog({
         data.max_cost_cny = maxCost;
       } else {
         data.sample_version_ids = sampleIds.split(/[\s,，]+/).filter(Boolean);
-        data.envelope = objectJson(envelope ?? starter);
+        const sample = objectJson(envelope ?? starter);
+        if (taskCode === "PT-010") {
+          const payload = sample.payload;
+          if (
+            !payload ||
+            typeof payload !== "object" ||
+            !("edition" in payload) ||
+            payload.edition !== phase
+          )
+            throw new Error("历史输入的 payload.edition 须与所选回放阶段一致");
+        }
+        data.envelope = sample;
         data.baseline_output = objectJson(baselineOutput);
         data.candidate_output = objectJson(candidateOutput);
         data.model_label = label;
@@ -301,7 +318,11 @@ export function PromptTestDialog({
                 <p className="text-xs leading-5 text-secondary">
                   导入同一样本、同一模型配置的两组输出，仅在本地校验。
                   {current?.integration === "pilot" && (
-                    <span className="text-warning">试用场景发布仍需真实模型评测。</span>
+                    <span className="text-warning">
+                      {canProvider
+                        ? "试用场景发布仍需真实模型评测。"
+                        : "此场景暂不支持在此发起真实模型评测，离线结果仅供审阅。"}
+                    </span>
                   )}
                 </p>
                 <label className="block space-y-1 text-sm">
@@ -325,6 +346,19 @@ export function PromptTestDialog({
                     placeholder="填写两组输出使用的同一模型和参数"
                   />
                 </label>
+                {taskCode === "PT-010" && (
+                  <Select
+                    aria-label="回放阶段"
+                    value={phase}
+                    onChange={(e) => setPhase(e.target.value)}
+                  >
+                    {["综述", "补充", "详述"].map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
                 <label className="block space-y-1 text-sm">
                   <span>历史输入 envelope</span>
                   <Textarea
