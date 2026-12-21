@@ -152,7 +152,14 @@ class BudgetService:
             if correction_content_cap
             else (kind, "prompt.test.reading")
             if reading_content_cap
-            else ("live.analysis", "live.topics", "live.summary")
+            else (
+                "live.analysis",
+                "live.topics",
+                "live.summary",
+                "prompt.test.topics",
+                "prompt.test.rebuild",
+                "prompt.test.summary",
+            )
             if analysis_content_cap
             else (kind,)
         )
@@ -174,9 +181,12 @@ class BudgetService:
                     )
                 ).one_or_none()
                 if owner and analysis_content_cap:
-                    if (owner[1] in ("live.topics", "live.summary")) != self.account_mode:
-                        raise ValueError("分析授权范围不匹配")
-                    kind = owner[1]
+                    if owner[1].startswith("prompt.test."):
+                        kind = "live.topics" if owner[1] == "prompt.test.topics" else "live.summary"
+                    else:
+                        if (owner[1] in ("live.topics", "live.summary")) != self.account_mode:
+                            raise ValueError("分析授权范围不匹配")
+                        kind = owner[1]
                 if not owner or owner[0] != content_id:
                     raise ValueError("场次试用预算与任务归属不一致")
                 await uow.session.execute(

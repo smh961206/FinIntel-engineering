@@ -7587,6 +7587,14 @@ tasks:
       paid_calls: 0
       deployment_gate: no_protected_objects_no_exempt_initial_check_and_three_test_rechecks_nonexempt_zero
   M3-01:
+    live_prompt_release:
+      status: in_progress
+      scope: ADR-190，PT-003/004/010 真实 A/B 入口、相同输入校验、发布证据及单场复算隔离。录制保护期间未部署。
+      evidence:
+        - docs/adr/ADR-190.md
+        - backend/tests/test_analysis_review.py
+        - backend/tests/integration/test_analysis_pipeline.py
+        - 前端提示词及总结组件 22 项、后端定向单元测试 32 项通过。真实评测与发布验收另记。
     live_prompt_history:
       status: in_progress
       scope: ADR-189，PT-003/004/010 受控试用，PT-010 v1.2.4 分阶段编辑、编译、导入评测与同稿历史回放。未上线，真实模型 A/B 与发布待验。

@@ -26,7 +26,7 @@ from finintel.ai.prompts import PromptSnapshot, _version_hash
 from finintel.ai.resources import AIResources, canonical_sha256
 from finintel.ai.runtime import AgentRuntime
 from finintel.ai.validation import SemanticContext
-from finintel.config.models import CorrectionPilot, ReadingLayoutPilot
+from finintel.config.models import AnalysisPilot, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import (
     AgentRun,
     DocumentVersion,
@@ -63,7 +63,13 @@ from finintel.transcription.real_correction import (
 )
 
 REVIEW_KIND = "prompt.test"
-REAL_KINDS = {"PT-025": "prompt.test.correction", "PT-026": "prompt.test.reading"}
+REAL_KINDS = {
+    "PT-003": "prompt.test.topics",
+    "PT-004": "prompt.test.rebuild",
+    "PT-010": "prompt.test.summary",
+    "PT-025": "prompt.test.correction",
+    "PT-026": "prompt.test.reading",
+}
 REVIEW_KINDS = (REVIEW_KIND, *REAL_KINDS.values())
 Mode = Literal["replay", "provider"]
 
@@ -127,6 +133,9 @@ class ReviewSpec(BaseModel):
     baseline_hashes: tuple[str, str, str]
     candidate_hashes: tuple[str, str, str]
     content_id: UUID | None = None
+    summary_phase: Literal["综述", "补充", "详述"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
 
 class ReviewSide(BaseModel):
@@ -234,9 +243,30 @@ async def build_spec(
     candidate_rows = list(baseline.versions)
     candidate_rows[index] = candidate
     content_id = None
+    phase = None
     if body.source_run_id:
         _, task = await source_task(db, body.source_run_id, body.task_code)
         content_id = task.content_id
+        if body.task_code in {"PT-003", "PT-004", "PT-010"}:
+            meta = task.input_manifest["semantic_inputs"]
+            if (
+                task.input_manifest.get("runtime_handler") != "live.analysis"
+                or meta.get("code") != body.task_code
+            ):
+                raise ValueError("不接受非正式分析样本")
+            if body.task_code == "PT-010" and meta.get("edition") not in ("综述", "补充", "详述"):
+                raise ValueError("请选择分阶段整场总结样本")
+            if body.task_code == "PT-010":
+                phase = meta["edition"]
+            live = await db.get(LiveSession, UUID(meta["session_id"]))
+            if (
+                not live
+                or live.content_id != content_id
+                or live.state != "CLOSED"
+                or not live.ended_at
+            ):
+                raise ValueError("只允许回放已关闭的直播")
+
     if body.sample_version_ids:
         found = set(
             (
@@ -250,6 +280,7 @@ async def build_spec(
         if found != set(body.sample_version_ids):
             raise ValueError("历史样本版本不存在")
     return ReviewSpec(
+        summary_phase=phase,
         template_id=template.id,
         request=body,
         baseline_ids=cast(tuple[UUID, UUID, UUID], tuple(v.id for v in baseline.versions)),
@@ -266,6 +297,22 @@ async def build_spec(
 
 def validate_domain(template: str, envelope: PromptEnvelope, output: dict[str, Any]) -> None:
     """保留受控试用发布前的额外领域不变量。"""
+    if template == "PT-004":
+        entries = output["entries"]
+        refs = [r for e in entries for r in e["anchor_refs"]]
+        if refs != [a.ref for a in envelope.anchors] or any(
+            e["state"] != "closed" for e in entries
+        ):
+            raise ValueError("最终时间轴缺少有序闭合的引用")
+    if template == "PT-003":
+        new_refs = {a.ref for a in envelope.anchors}
+        used: list[str] = []
+        for op in output["operations"]:
+            if op["op"] not in envelope.payload["allowed_operations"]:
+                raise ValueError("不允许的时间轴操作")
+            used.extend(r for r in op.get("entry", op).get("anchor_refs", []) if r in new_refs)
+        if set(used) != new_refs or len(used) != len(new_refs):
+            raise ValueError("增量时间轴未完整引用新增片段")
     if template == "PT-010" and "edition" in envelope.payload:
         from finintel.timeline.edition import validate_edition
         from finintel.timeline.hierarchy import SummaryNode
@@ -312,7 +359,10 @@ NO_TOOLS = ApprovalSet(
 
 
 class PromptReviewHandler:
-    def __init__(self, runtime: AgentRuntime, seed_path: Path) -> None:
+    def __init__(
+        self, runtime: AgentRuntime, seed_path: Path, analysis_pilot: AnalysisPilot | None = None
+    ) -> None:
+        self.analysis_pilot = analysis_pilot
         self.runtime = runtime
         self.seed_path = seed_path
 
@@ -442,6 +492,12 @@ class PromptReviewHandler:
     async def provider_request(self, spec: ReviewSpec) -> AgentRequest:
         body = spec.request
         assert body.source_run_id is not None
+        if body.task_code in ("PT-003", "PT-004", "PT-010"):
+            from finintel.timeline.review import analysis_request
+
+            if self.analysis_pilot is None:
+                raise ValueError("当前 Worker 未授权直播分析")
+            return await analysis_request(self.runtime, spec, self.analysis_pilot)
         role = "live_correction" if body.task_code == "PT-025" else "live_reading_layout"
         registration = self.runtime.providers.registration_for_role(role)
         if not isinstance(registration.provider, DeepSeekCorrectionProvider):

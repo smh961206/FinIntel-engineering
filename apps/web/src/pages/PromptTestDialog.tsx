@@ -31,6 +31,8 @@ import { InlineLoading } from "../components/ui/skeleton";
 import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 
+const realTasks = new Set(["PT-025", "PT-026", "PT-003", "PT-004", "PT-010"]);
+
 function objectJson(text: string): Record<string, unknown> {
   const parsed: unknown = JSON.parse(text);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
@@ -61,9 +63,7 @@ export function PromptTestDialog({
     template.integration === "shared" ? "PT-025" : template.key,
   );
   const [mode, setMode] = useState<"replay" | "provider">(
-    ["PT-025", "PT-026"].includes(taskCode) && template.integration === "pilot"
-      ? "provider"
-      : "replay",
+    realTasks.has(taskCode) && template.integration === "pilot" ? "provider" : "replay",
   );
   const [reviewModel, setReviewModel] = useState<"flash" | "pro">("flash");
   const [sourceRun, setSourceRun] = useState("");
@@ -98,7 +98,7 @@ export function PromptTestDialog({
     current && !taskPage.items.some((item) => item.key === current.key)
       ? [current, ...taskPage.items]
       : taskPage.items;
-  const canProvider = taskCode === "PT-025" || taskCode === "PT-026";
+  const canProvider = realTasks.has(taskCode);
   const starter = JSON.stringify(
     {
       task_code: taskCode,
@@ -207,7 +207,7 @@ export function PromptTestDialog({
                     setBaselineOutput("");
                     setCandidateOutput("");
                     launch.reset();
-                    if (!["PT-025", "PT-026"].includes(e.target.value)) setMode("replay");
+                    if (!realTasks.has(e.target.value)) setMode("replay");
                   }}
                 >
                   {taskPageOptions.map((item) => (
@@ -310,7 +310,7 @@ export function PromptTestDialog({
                   </label>
                 </div>
                 <p className="rounded-md bg-surface-muted px-3 py-2 text-xs leading-5 text-secondary">
-                  仅限已授权场次。基线和候选各调用一次，费用计入原场次和系统预算。超限或无法还原样本时停止。
+                  仅限已授权的结束场次。基线和候选各调用一次，按本次上限计费。超限或无法精确还原样本时停止。
                 </p>
               </>
             ) : (

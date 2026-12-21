@@ -19,18 +19,31 @@ from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
 from finintel.ai.budget import BudgetReservation, BudgetWaiting
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.deepseek_correction import DeepSeekCorrectionProvider
+from finintel.ai.prompt_admin import ReleaseWrite, check_release_evidence
+from finintel.ai.prompt_review import REAL_KINDS, ReviewWrite, build_spec
 from finintel.ai.service_runtime import (
     RuntimeServiceValues,
     SharedCredentialVersion,
     StoredRuntimeVersion,
 )
 from finintel.config.models import AnalysisPilot, CorrectionPilot, ReadingLayoutPilot
-from finintel.db.models import LiveSession, PlatformAccount, SearchChunk, Setting, VersionCitation
+from finintel.db.models import (
+    AgentRun,
+    LiveSession,
+    PlatformAccount,
+    PromptTemplate,
+    SearchChunk,
+    Setting,
+    Task,
+    TaskAttempt,
+    VersionCitation,
+)
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import mount_documents
 from finintel.live_policy import CREATOR_PREFIX
 from finintel.runtime.config import load_runtime_config
+from finintel.runtime.service import TaskDraft
 from finintel.timeline.analysis import AnalysisHandler
 from finintel.timeline.final_store import current
 from finintel.timeline.hierarchy import next_node, node_count
@@ -268,6 +281,7 @@ async def automatic_report(
                 return
             by_id = {str(line.anchor_id): line.text for line in coverage.lines}
             count = 0
+            delta: dict[str, Any] = {}
             while topics:
                 async with database.session() as db:
                     window = await next_window(db, session, simulated=False)
@@ -295,6 +309,7 @@ async def automatic_report(
                     reply["operations"][0]["local_key"] = "duplicate"
                     reply["operations"].append(reply["operations"][0])
                 await execute(True)
+                delta = reply
                 count += 1
             assert bool(count) == topics
             assert (await client.get(path.replace("live-summary", "timeline"))).status_code == (
@@ -331,24 +346,24 @@ async def automatic_report(
                     from finintel.timeline.transcript_final import ReplayReport
 
                     async with database.session_factory.begin() as db:
-                        doc, old = await current(db, session, coverage.content_id)
+                        doc, previous_head = await current(db, session, coverage.content_id)
                         assert doc
-                        assert old
-                        raw = {k: old.payload[k] for k in ReplayReport.model_fields}
-                        legacy = dict(old.payload)
+                        assert previous_head
+                        raw = {k: previous_head.payload[k] for k in ReplayReport.model_fields}
+                        legacy = dict(previous_head.payload)
                         legacy.pop("projection")
                         legacy["view"] = {**legacy["view"], "version": canonical_sha256(raw)}
                         from finintel.db.models import DocumentVersion
 
                         previous = DocumentVersion(
                             document_id=doc.id,
-                            parent_version_id=old.id,
-                            revision=old.revision + 1,
+                            parent_version_id=previous_head.id,
+                            revision=previous_head.revision + 1,
                             origin="ai",
-                            input_hash=old.input_hash,
-                            schema_version=old.schema_version,
+                            input_hash=previous_head.input_hash,
+                            schema_version=previous_head.schema_version,
                             payload=legacy,
-                            body=old.body,
+                            body=previous_head.body,
                         )
                         db.add(previous)
                         await db.flush()
@@ -474,6 +489,87 @@ async def automatic_report(
                 else:
                     assert isinstance(reservation, BudgetWaiting)
                     assert reservation.reason == "analysis_pilot_limit"
+            if not recurring:
+                async with database.session_factory.begin() as db:
+                    ended = await db.get(LiveSession, session)
+                    assert ended
+                    ended.state = "CLOSED"
+                for code, sample in (("PT-003", delta), ("PT-004", finals[-1]), ("PT-010", reply)):
+                    reply = sample
+                    original = await stack.prompts.published_snapshot(code)
+                    async with database.session_factory.begin() as db:
+                        source_id = await db.scalar(
+                            select(AgentRun.id)
+                            .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                            .join(Task, Task.id == TaskAttempt.task_id)
+                            .where(
+                                Task.content_id == coverage.content_id,
+                                AgentRun.agent_kind == code,
+                                AgentRun.state == "VALIDATED",
+                            )
+                            .order_by(AgentRun.created_at.desc())
+                            .limit(1)
+                        )
+                        assert source_id
+                        candidate = await stack.prompts.create_review_draft(
+                            db,
+                            code=code,
+                            base_version_id=original.task.id,
+                            body=original.task.body + "\n保留原文条件。",
+                            reason="临时库独立评测",
+                        )
+                        template = await db.get(PromptTemplate, original.task.template_id)
+                        assert template
+                        spec = await build_spec(
+                            db,
+                            stack.resources,
+                            template,
+                            ReviewWrite(
+                                task_code=code,
+                                mode="provider",
+                                source_run_id=source_id,
+                                baseline_version_id=original.task.id,
+                                candidate_version_id=candidate.id,
+                                max_cost_cny=Decimal("2"),
+                                review_model="flash",
+                            ),
+                        )
+                    job = TaskDraft(
+                        kind=REAL_KINDS[code],
+                        queue="batch_analysis",
+                        workflow_key="prompt.review",
+                        workflow_version="1",
+                        scope_key=str(uuid4()),
+                        node_id="compare_versions",
+                        semantic_inputs=spec.model_dump(mode="json"),
+                        config_signature="prompt-review-v1",
+                        handler="prompt.review",
+                        content_id=coverage.content_id,
+                        external_side_effects=True,
+                    )
+                    review_task = (await worker.runtime.create_task(job)).task
+                    state = await worker.task_worker.execute(
+                        task_id=review_task.id, dispatch_generation=1, worker_id="mock-review"
+                    )
+                    assert state == "completed:SUCCESS", (code, state)
+                    async with database.session() as db:
+                        await check_release_evidence(
+                            db,
+                            stack.resources,
+                            template,
+                            candidate,
+                            ReleaseWrite(
+                                expected_published_version_id=original.task.id,
+                                test_task_ids=(review_task.id,),
+                                review_note="离线验证",
+                            ),
+                        )
+                        _, after = await current(db, session, coverage.content_id)
+                        assert after
+                        assert after.id == head.id
+                    assert (
+                        await stack.prompts.published_snapshot(code)
+                    ).task.id == original.task.id
             async with database.session_factory.begin() as db:
                 live = await db.get(LiveSession, session)
                 assert live

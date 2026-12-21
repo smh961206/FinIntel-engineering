@@ -36,6 +36,7 @@ from finintel.db.models import (
     ApiIdempotency,
     AuditLog,
     Content,
+    LiveSession,
     PromptTemplate,
     PromptVersion,
     ProviderConfig,
@@ -209,7 +210,7 @@ def version_etag(version: PromptVersion) -> str:
 def review_view(task: Task) -> ReviewView:
     spec = ReviewSpec.model_validate(task.input_manifest["semantic_inputs"])
     report = task.result_manifest.get("prompt_review")
-    phase = None
+    phase: str | None = spec.summary_phase
     if spec.request.task_code == "PT-010" and spec.request.envelope:
         value = spec.request.envelope.payload.get("edition")
         if isinstance(value, str) and value in ("综述", "补充", "详述"):
@@ -328,6 +329,30 @@ async def check_release_evidence(
                 or old_run.model_snapshot.get("provider") != "deepseek"
                 or old_run.state != "VALIDATED"
                 or new_run.state != "VALIDATED"
+            ):
+                continue
+            # 真实分析评测必须由本次任务完成，不能借用其他草稿或其他场次的结果。
+            if spec.request.task_code in ("PT-003", "PT-004", "PT-010") and (
+                old_run.id == new_run.id
+                or not old_run.input_manifest.get("envelope_hash")
+                or old_run.input_manifest["envelope_hash"]
+                != new_run.input_manifest.get("envelope_hash")
+                or old_run.task_attempt_id != new_run.task_attempt_id
+                or not old_run.task_attempt_id
+                or await db.scalar(
+                    select(TaskAttempt.task_id).where(TaskAttempt.id == old_run.task_attempt_id)
+                )
+                != task.id
+                or any(
+                    run.agent_kind != spec.request.task_code
+                    or run.input_manifest.get("prompt_version_ids") != [str(v) for v in ids]
+                    or run.input_manifest.get("input_version_ids")
+                    != [str(v) for v in report.sample_version_ids]
+                    for run, ids in (
+                        (old_run, spec.baseline_ids),
+                        (new_run, spec.candidate_ids),
+                    )
+                )
             ):
                 continue
             provider = (
@@ -593,9 +618,33 @@ def build_prompt_admin_router(
             template = await get_template(db, id)
             if template.layer == "task" and template.code != task_code:
                 raise HTTPException(422, "历史样本场景不匹配")
+            filters = []
+            if task_code in ("PT-003", "PT-004", "PT-010"):
+                filters.extend(
+                    [
+                        Task.input_manifest["runtime_handler"].astext == "live.analysis",
+                        AgentRun.model_snapshot["provider"].astext == "deepseek",
+                        Task.content_id.in_(
+                            select(LiveSession.content_id).where(
+                                LiveSession.state == "CLOSED", LiveSession.ended_at.is_not(None)
+                            )
+                        ),
+                    ]
+                )
+            if task_code == "PT-010":
+                filters.append(
+                    Task.input_manifest["semantic_inputs"]["edition"].astext.in_(
+                        ("综述", "补充", "详述")
+                    )
+                )
             rows = (
                 await db.execute(
-                    select(AgentRun, Task.content_id, Content.title)
+                    select(
+                        AgentRun,
+                        Task.content_id,
+                        Content.title,
+                        Task.input_manifest["semantic_inputs"]["edition"].astext,
+                    )
                     .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
                     .join(Task, Task.id == TaskAttempt.task_id)
                     .join(Content, Content.id == Task.content_id)
@@ -605,6 +654,7 @@ def build_prompt_admin_router(
                         AgentRun.state == "VALIDATED",
                         Task.content_id.is_not(None),
                         ~Task.kind.in_(REVIEW_KINDS),
+                        *filters,
                     )
                     .order_by(AgentRun.created_at.desc())
                     .limit(50)
@@ -618,11 +668,12 @@ def build_prompt_admin_router(
                         content_id=owner,
                         created_at=run.created_at,
                         provider=str(run.model_snapshot.get("provider", "")),
-                        content_title=title,
+                        content_title=f"{title} · {phase}" if phase else title,
                         input_version_ids=tuple(run.input_manifest.get("input_version_ids", [])),
                     )
-                    for run, owner, title in rows
+                    for run, owner, title, phase in rows
                     if owner is not None
+                    and (task_code != "PT-010" or phase in ("综述", "补充", "详述"))
                 ]
             )
 

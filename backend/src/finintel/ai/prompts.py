@@ -246,7 +246,7 @@ class PromptVersionService:
             revision=max(item.revision for item in versions) + 1,
             body=body,
             variables={
-                **published.variables,
+                **{k: v for k, v in published.variables.items() if k != "regenerate_version_id"},
                 "base_version_id": str(latest.id),
                 "change_reason": reason,
             },
@@ -325,7 +325,7 @@ class PromptVersionService:
             revision=max(item.revision for item in versions) + 1,
             body=target.body,
             variables={
-                **target.variables,
+                **{k: v for k, v in target.variables.items() if k != "regenerate_version_id"},
                 "rollback_of_revision": target.revision,
                 "rollback_reason": reason,
                 "change_reason": "回滚：" + reason,

@@ -144,7 +144,18 @@ class AgentRuntime:
                 not manual and claim.input_manifest.get("runtime_handler") != handler
             ):
                 raise AgentLimitExceeded("真实模型角色与任务不匹配")
-            if base_role == "live_analysis" and (manual or not request.analysis_content_cap):
+            if base_role == "live_analysis" and (
+                not request.analysis_content_cap
+                or (
+                    manual
+                    and (
+                        authority_check is None
+                        or before_send is None
+                        or frozen_snapshot is None
+                        or not claim.input_manifest.get("external_side_effects")
+                    )
+                )
+            ):
                 raise AgentLimitExceeded("主题及整场报告缺少独立单场授权")
             if not manual and route.choose(chars) == "pro":
                 role += ".pro"
@@ -552,6 +563,27 @@ class AgentRuntime:
                 ],
             },
         }
+        # 仅保留还原所需的窗口水位与提纲，逐字稿仍从业务版本读取。
+        if claim.input_manifest.get("runtime_handler") == "live.analysis":
+            data = request.envelope.payload
+            if request.task_code == "PT-003":
+                input_manifest["analysis_watermark"] = data["watermark"]
+            if request.task_code == "PT-010" and "edition" in data:
+                refs = {a.ref: a.location["original_ref"] for a in request.envelope.anchors}
+                input_manifest["analysis_payload"] = {
+                    **{
+                        k: v
+                        for k, v in data.items()
+                        if k not in ("timeline", "coverage", "corrections")
+                    },
+                    "timeline": [
+                        {
+                            "heading": e["heading"],
+                            "anchor_refs": [refs[r] for r in e["anchor_refs"]],
+                        }
+                        for e in data["timeline"]
+                    ],
+                }
         raw_provider_config_id = provider_snapshot.get("provider_config_id")
         provider_config_id = (
             uuid.UUID(str(raw_provider_config_id)) if raw_provider_config_id is not None else None

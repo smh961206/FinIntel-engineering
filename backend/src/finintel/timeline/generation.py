@@ -43,6 +43,12 @@ async def prepare(
     content = task.task.content_id
     if content is None:
         raise ValueError("缺少内容")
+    return await window_request(runtime, content, batch, simulated=simulated)
+
+
+async def window_request(
+    runtime: AgentRuntime, content: UUID, batch: Batch, *, simulated: bool, historical: bool = False
+) -> AgentRequest:
     base = batch.delta["base_version_ref"]
     versions: set[UUID] = set()
     current = []
@@ -57,6 +63,8 @@ async def prepare(
         if document and document.state != "active":
             raise ValueError("时间轴已归档或不可用")
         head = document.current_version_id if document else None
+        if historical:
+            head = UUID(base) if base else None
         if base != (str(head) if head else None):
             raise ValueError("时间轴基线已变化")
         evidence = await _evidence(db, content, set(batch.anchor_ids))
@@ -65,6 +73,8 @@ async def prepare(
             baseline = await db.get(DocumentVersion, head)
             if (
                 not baseline
+                or document is None
+                or baseline.document_id != document.id
                 or baseline.origin == "human"
                 or baseline.schema_version
                 != ("timeline-offline-v1" if simulated else "timeline-live-v1")

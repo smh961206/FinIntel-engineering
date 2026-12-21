@@ -287,7 +287,7 @@ async def build_application_worker(
         handlers={
             "ai": stack.handler,
             "prompt.review": PromptReviewHandler(
-                stack.runtime, config_dir / "ai/correction-glossary.yaml"
+                stack.runtime, config_dir / "ai/correction-glossary.yaml", analysis_pilot
             ),
             INDEX_KIND: ReportIndexHandler(),
             ENTITY_KIND: EntityHandler(),
