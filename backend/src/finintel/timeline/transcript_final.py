@@ -15,7 +15,7 @@ from finintel.ai.models import ApprovalSet, PromptAnchor, PromptEnvelope, RunMod
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
 from finintel.ai.validation import SemanticContext
-from finintel.db.models import Task
+from finintel.db.models import RecordingRun, Task
 from finintel.runtime.states import TASK_TERMINAL_STATES
 
 from .coverage import Coverage, Line, read_coverage
@@ -47,6 +47,15 @@ async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fal
     now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
     if now < coverage.sealed_at + WAIT:
         raise ValueError("尾窗尚未结束")
+    if await db.scalar(
+        select(RecordingRun.id)
+        .where(
+            RecordingRun.session_id == session_id,
+            RecordingRun.process_info["deferred_archive"].astext.is_not(None),
+        )
+        .limit(1)
+    ):
+        raise ValueError("尾片仍待独立封存")
     pending = await db.scalar(
         select(Task.id)
         .where(

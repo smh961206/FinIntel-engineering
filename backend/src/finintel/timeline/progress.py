@@ -4,19 +4,22 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.db.models import (
     Document,
+    LiveSession,
     MediaSegment,
     RecordingRun,
     SourceAnchor,
     Task,
+    TaskAttempt,
     TranscriptSegment,
     VersionCitation,
 )
 from finintel.live_policy import authorized_session
+from finintel.runtime.service import UNKNOWN_SIDE_EFFECT_REASON
 
 from .coverage import _duration, _merge
 from .partial_report import WAIT
@@ -58,6 +61,68 @@ def summary_status(
         view.summary_message = (
             "正在重建整场主题…" if code == "PT-004" else "正在生成分章和整场总结…"
         )
+
+
+async def closeout_wait(
+    db: AsyncSession, session: UUID, content: UUID, view: LiveAnalysisProgress
+) -> None:
+    live = await db.get(LiveSession, session)
+    if not live or not live.ended_at:
+        return
+    now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+    if now < live.ended_at + WAIT:
+        return
+    stages = {
+        "live_segment.asr": "转写",
+        "live_segment.correct": "校对",
+        "transcript.reading_layout": "分段",
+        "live.summary": "总结",
+    }
+    blocked = (
+        await db.execute(
+            select(Task.id, Task.kind, Task.control_reason)
+            .where(
+                Task.content_id == content,
+                Task.kind.in_(stages.keys()),
+                (
+                    (Task.state == "RETRY_WAITING")
+                    & (Task.control_reason == UNKNOWN_SIDE_EFFECT_REASON)
+                )
+                | (
+                    (Task.state == "RUNNING")
+                    & select(TaskAttempt.id)
+                    .where(
+                        TaskAttempt.task_id == Task.id,
+                        TaskAttempt.state == "RUNNING",
+                        TaskAttempt.lease_expires_at <= now,
+                    )
+                    .exists()
+                ),
+            )
+            .order_by(Task.created_at)
+            .limit(1)
+        )
+    ).first()
+    if blocked:
+        view.task_id = blocked[0]
+        view.summary_state = "WAITING"
+        view.summary_message = stages[blocked[1]] + (
+            "调用结果待对账，暂不重发。"
+            if blocked[2] == UNKNOWN_SIDE_EFFECT_REASON
+            else "任务租约已过期，正在等待恢复检查。"
+        )
+    elif await db.scalar(
+        select(RecordingRun.id)
+        .where(
+            RecordingRun.session_id == session,
+            RecordingRun.process_info["deferred_archive"].astext.is_not(None),
+        )
+        .limit(1)
+    ):
+        view.summary_state = "WAITING"
+        view.summary_message = "尾片仍在核验封存，完成后再生成整场总结。"
+    elif not view.task_id:
+        view.summary_message = "已超过关场等待时间，正在等待转写、校对和分段收尾。"
 
 
 async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveAnalysisProgress:
@@ -137,4 +202,6 @@ async def read_progress(db: AsyncSession, session: UUID, content: UUID) -> LiveA
         view.summary_message = (
             f"关场后至少等待 {int(WAIT.total_seconds())} 秒，待尾段处理完成后自动生成总结。"
         )
+    if view.summary_state in ("WAITING", "PROCESSING"):
+        await closeout_wait(db, session, content, view)
     return view

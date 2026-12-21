@@ -1,6 +1,8 @@
 """仅为已关场、原件已关闭且最终核验超时的末次运行重新预约独立封存。"""
 
 import asyncio
+import logging
+import subprocess
 from pathlib import Path
 from uuid import UUID
 
@@ -13,6 +15,8 @@ from .deferred_archive import deferred_boundary
 from .input_journal import InputEvidence, verify_input
 from .lease import LeaseConflict
 from .supervisor import claim_existing, original_lock_scope
+
+logger = logging.getLogger(__name__)
 
 
 def timed_out(run: RecordingRun) -> bool:
@@ -39,6 +43,8 @@ def timed_out(run: RecordingRun) -> bool:
 
 
 def checked_boundary(folder: Path, run: RecordingRun) -> dict[str, object]:
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("封存目录不可用")
     proof = InputEvidence.from_metadata(run.process_info["input_capture"])
     verify_input(
         folder, run=str(run.id), session=str(run.session_id), fence=run.fence, evidence=proof
@@ -131,3 +137,39 @@ async def reserve_timeout(database: Database, root: Path, session_id: UUID, run_
                     changes={"run": str(run_id), "end_ms": value["end_ms"]},
                 )
             )
+
+
+async def scan_timeout(database: Database, root: Path, after: UUID | None) -> UUID | None:
+    """每轮仅检查一个已关闭场次，按运行 ID 翻页，避开在录账号和已换代租约。"""
+    async with database.session() as db:
+        run = RecordingRun
+        info = run.process_info
+        result = (
+            await db.execute(
+                select(run.session_id, run.id)
+                .join(LiveSession, LiveSession.id == run.session_id)
+                .join(RecordingLease, RecordingLease.account_id == LiveSession.account_id)
+                .where(
+                    LiveSession.state == "CLOSED",
+                    LiveSession.platform_state == "OFFLINE",
+                    RecordingLease.session_id == run.session_id,
+                    RecordingLease.fence == run.fence,
+                    RecordingLease.expires_at <= func.clock_timestamp(),
+                    run.state == "INTERRUPTED",
+                    run.ended_at.is_not(None),
+                    info["stop_error_stage"].astext == "FINALIZE",
+                    info["stop_error_type"].astext == "TimeoutExpired",
+                    *([run.id > after] if after else []),
+                )
+                .order_by(run.id)
+                .limit(1)
+            )
+        ).first()
+    if result is None:
+        return None
+    session_id, run_id = result
+    try:
+        await reserve_timeout(database, root, session_id, run_id)
+    except (LeaseConflict, ValueError, ArithmeticError, OSError, subprocess.SubprocessError) as exc:
+        logger.warning("超时尾片暂不能预约 run=%s type=%s", run_id, type(exc).__name__)
+    return run_id

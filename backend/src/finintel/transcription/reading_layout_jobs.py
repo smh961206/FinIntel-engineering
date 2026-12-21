@@ -3,6 +3,7 @@
 Real provider calls remain disabled until a separate budget/scope pilot is approved.
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -35,6 +36,7 @@ from finintel.db.models import (
     Task,
     TaskAttempt,
     TranscriptSegment,
+    UsageLedger,
     UsageReservation,
     VersionInput,
 )
@@ -215,6 +217,34 @@ async def audio_drained(db: AsyncSession, live: LiveSession, completed: dict[UUI
     return pending is None
 
 
+async def settled_layout_failure(db: AsyncSession, draft: TaskDraft) -> UUID | None:
+    rows = (
+        await db.execute(
+            select(Task.id, UsageReservation.state, UsageLedger.quality, AgentRun.state)
+            .join(TaskAttempt, TaskAttempt.task_id == Task.id)
+            .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+            .join(UsageReservation, UsageReservation.agent_run_id == AgentRun.id)
+            .outerjoin(UsageLedger, UsageLedger.reservation_id == UsageReservation.id)
+            .where(
+                Task.kind == KIND,
+                Task.content_id == draft.content_id,
+                Task.state == "FAILED",
+                Task.control_reason == "READING_LAYOUT_INVALID",
+                Task.idempotency_key == draft.idempotency_key(),
+                UsageReservation.state != "released",
+            )
+        )
+    ).all()
+    if (
+        len(rows) == 1
+        and rows[0][1] == "settled"
+        and rows[0][2] in ("reported", "reconciled")
+        and rows[0][3] == "VALIDATED"
+    ):
+        return rows[0][0]
+    return None
+
+
 async def scan_reading_layouts(
     runtime: TaskRuntime,
     pilot: ReadingLayoutPilot,
@@ -304,7 +334,14 @@ async def scan_reading_layouts(
             # 冻结刚核对过的窗口，避免二次读取混入尚未校对的新邻文。
             if not ready:
                 prompts = await prompt_versions(db)
-            ready.append(_layout_draft(content_id, part, window, lines, prompts, None, pilot))
+            draft = _layout_draft(content_id, part, window, lines, prompts, None, pilot)
+            if ended and (failed := await settled_layout_failure(db, draft)):
+                draft = replace(
+                    draft,
+                    external_side_effects=False,
+                    semantic_inputs={**draft.semantic_inputs, "boundary_after": str(failed)},
+                )
+            ready.append(draft)
     for draft in ready:
         await runtime.create_task(draft)
     return rows[23][0] if len(rows) > 24 else None
@@ -358,7 +395,12 @@ class ReadingLayoutHandler:
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         context.lease.check()
         try:
-            spec = Window.model_validate(context.manifest["semantic_inputs"])
+            raw_inputs = context.manifest["semantic_inputs"]
+            if not isinstance(raw_inputs, dict):
+                raise ValueError("分段任务缺少输入")
+            inputs = dict(raw_inputs)
+            boundary_after = inputs.pop("boundary_after", None)
+            spec = Window.model_validate(inputs)
             pilot = self.pilot if spec.pilot_hash else None
             if pilot and (self.next_live is not None or pilot.session_id == "account"):
                 async with self.runtime.database.session() as db:
@@ -406,6 +448,22 @@ class ReadingLayoutHandler:
                 lines = await read_window(db, spec.content_id, spec.part_no, spec.window)
             if input_digest(lines) != spec.digest:
                 raise ValueError("逐字稿窗口版本已变化")
+            if boundary_after is not None:
+                if not pilot:
+                    raise ValueError("须为已结算的真实分段")
+                draft = _layout_draft(
+                    spec.content_id,
+                    spec.part_no,
+                    spec.window,
+                    lines,
+                    spec.prompt_version_ids,
+                    None,
+                    pilot,
+                )
+                async with self.runtime.database.session() as db:
+                    failed_id = await settled_layout_failure(db, draft)
+                    if not failed_id or str(failed_id) != boundary_after:
+                        raise ValueError("分段费用或原任务状态变化")
             options = candidates(lines, spec.window)
             if not options:
                 return ExecutionOutcome(TaskState.SUCCESS, {"empty": True, "simulated": simulated})
@@ -466,46 +524,61 @@ class ReadingLayoutHandler:
         async def before_send() -> None:
             await context.runtime.record_side_effect_state(context.claim, "submitted")
 
-        result = await self.runtime.run(
-            request,
-            context.claim,
-            authority_check=check,
-            before_send=before_send if pilot else None,
-            frozen_snapshot=frozen,
-        )
-        if result.kind == AgentOutcomeKind.WAITING_BUDGET:
-            return ExecutionOutcome(
-                TaskState.WAITING_BUDGET,
-                {
-                    "wait_reason": result.reason
-                    if result.reason
-                    and result.reason.startswith(("account_", "creator_", "system_"))
-                    else "budget_waiting"
-                },
-            )
-        if (
-            result.kind != AgentOutcomeKind.VALIDATED
-            or not result.output
-            or result.trace.simulated_cost != simulated
-            or result.trace.prompt_version_ids != spec.prompt_version_ids
-        ):
-            raise WorkerExecutionError(
-                "READING_LAYOUT_FAILED",
-                "分段结果未通过验证",
-                retryable=False,
-                side_effect_state="unknown" if result.trace.cost_unknown else "none",
-            )
-        try:
+        run_id = None
+        if boundary_after is not None:
+            await check()
             annotations = compile_selection(
-                options, BoundarySelection.model_validate(result.output)
+                options,
+                BoundarySelection(
+                    sentence_end_refs=[
+                        c.boundary_ref for c in options if c.required or c.kind == "terminal"
+                    ],
+                    paragraph_end_refs=[c.boundary_ref for c in options if c.required],
+                ),
             )
-        except ValueError as exc:
-            raise WorkerExecutionError(
-                "READING_LAYOUT_INVALID",
-                "分段断点校验失败",
-                retryable=False,
-                side_effect_state="none",
-            ) from exc
+        else:
+            result = await self.runtime.run(
+                request,
+                context.claim,
+                authority_check=check,
+                before_send=before_send if pilot else None,
+                frozen_snapshot=frozen,
+            )
+            if result.kind == AgentOutcomeKind.WAITING_BUDGET:
+                return ExecutionOutcome(
+                    TaskState.WAITING_BUDGET,
+                    {
+                        "wait_reason": result.reason
+                        if result.reason
+                        and result.reason.startswith(("account_", "creator_", "system_"))
+                        else "budget_waiting"
+                    },
+                )
+            if (
+                result.kind != AgentOutcomeKind.VALIDATED
+                or not result.output
+                or result.trace.simulated_cost != simulated
+                or result.trace.prompt_version_ids != spec.prompt_version_ids
+            ):
+                raise WorkerExecutionError(
+                    "READING_LAYOUT_FAILED",
+                    "分段结果未通过验证",
+                    retryable=False,
+                    side_effect_state="unknown" if result.trace.cost_unknown else "none",
+                )
+            try:
+                annotations = compile_selection(
+                    options, BoundarySelection.model_validate(result.output)
+                )
+            except ValueError as exc:
+                raise WorkerExecutionError(
+                    "READING_LAYOUT_INVALID",
+                    "分段断点校验失败",
+                    retryable=False,
+                    side_effect_state="none",
+                ) from exc
+
+            run_id = result.trace.agent_run_id
 
         async def publish(db: AsyncSession, task: Task) -> dict[str, object]:
             # Scope and the lease are rechecked by the shared worker transaction.
@@ -566,15 +639,16 @@ class ReadingLayoutHandler:
                 document_id=doc.id,
                 revision=parent.revision + 1 if parent else 1,
                 parent_version_id=parent.id if parent else None,
-                origin="ai",
+                origin="system" if boundary_after else "ai",
                 input_hash=spec.digest,
                 schema_version=SCHEMA_VERSION,
                 payload={
+                    **({"boundary_after": boundary_after} if boundary_after else {}),
                     "annotations": annotations,
                     "simulated": simulated,
                     "prompt_version_ids": list(map(str, spec.prompt_version_ids)),
                 },
-                agent_run_id=result.trace.agent_run_id,
+                agent_run_id=run_id,
             )
             db.add(revision)
             await db.flush()

@@ -23,7 +23,7 @@ from finintel.transcription.candidates import load_seed
 from finintel.transcription.entity import EntitySample, scan_entities
 from finintel.transcription.holds import release_terminal_holds
 from finintel.transcription.pilot import bind_text_pilot, resolve_next_live
-from finintel.transcription.reading_layout_jobs import scan_reading_layouts
+from finintel.transcription.reading_layout_jobs import audio_drained, scan_reading_layouts
 from finintel.transcription.real_correction import scan_real_correction
 from finintel.transcription.schedule import CorrectionSample, scan_corrections
 
@@ -251,6 +251,19 @@ async def live_maintenance(
                 await analysis.scan(runtime, live=True, selected=session)
 
             async def summarize(session: UUID, _: UUID | None) -> None:
+                from finintel.db.models import LiveSession
+                from finintel.live_policy import authorized_session
+
+                # 最终清单刚替换时，末批语音任务可能还没有入队。
+                async with runtime.database.session() as db:
+                    live = await db.get(LiveSession, session)
+                    if (
+                        live
+                        and completed_manifests is not None
+                        and await authorized_session(db, live.content_id, "asr") == session
+                        and not await audio_drained(db, live, completed_manifests)
+                    ):
+                        return
                 await analysis.scan(runtime, live=False, selected=session)
 
             stages["topics"] = account_scanner(runtime, "timeline", topics)

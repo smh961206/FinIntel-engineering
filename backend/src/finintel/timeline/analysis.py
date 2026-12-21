@@ -34,6 +34,7 @@ from .final_store import current, publish_report, rebuild_timeline
 from .generation import prepare
 from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
+from .page_recovery import reusable_pages
 from .persistence import active_session_content, publish
 from .recovery import excerpt_draft, recoverable
 from .summary_plan import Pending, collect_entries, resolve_node, settled_failures
@@ -268,6 +269,17 @@ class AnalysisHandler:
             )
             tasks = {t.idempotency_key: t for t in records}
             truncated, invalid = await settled_failures(db, records)
+            recovered = (
+                await reusable_pages(db, self.stack, frozen)
+                if not head
+                and jobs[0].kind == "live.summary"
+                and any(
+                    j.idempotency_key() not in tasks
+                    or tasks[j.idempotency_key()].control_reason == "PUBLICATION_FAILED"
+                    for j in jobs[: len(pages)]
+                )
+                else {}
+            )
         structured = edition.MARKER in frozen.summary.task.body
 
         def synthesize(
@@ -316,6 +328,11 @@ class AnalysisHandler:
         for job in jobs:
             if job.node_id == "PT-004":
                 prior = tasks.get(job.idempotency_key())
+                cached = recovered.get(len(finals))
+                if cached and (not prior or prior.control_reason == "PUBLICATION_FAILED"):
+                    source_runs.append(cached["run_id"])
+                    finals.append(cached["output"])
+                    continue
                 if not prior or prior.state != TaskState.SUCCESS:
                     return Plan(
                         job, frozen.rebuild, content, frozen=frozen, finals=tuple(finals), base=base

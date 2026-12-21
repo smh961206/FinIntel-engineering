@@ -15,6 +15,12 @@ class FlvConfigurationChanged(FlvContinuityError):
         self.track = track
 
 
+class FlvClockRegression(FlvContinuityError):
+    def __init__(self, track: str):
+        super().__init__("FLV 重连续接时同轨时间戳回退")
+        self.track = track
+
+
 def timestamp(tag: bytes) -> int:
     return int.from_bytes(tag[7:8] + tag[4:7])
 
@@ -58,6 +64,7 @@ class FlvContinuity:
     """
 
     configurations: dict[str, set[bytes]] = field(default_factory=dict)
+    last_by_track: dict[str, int] = field(default_factory=dict)
     max_timestamp: int | None = None
     last_arrival: float | None = None
     resumed: bool = False
@@ -106,6 +113,7 @@ class FlvContinuity:
         if not self.resumed:
             self.last_arrival = now
             stamp = timestamp(tag)
+            self.last_by_track[track] = stamp
             self.max_timestamp = (
                 stamp if self.max_timestamp is None else max(self.max_timestamp, stamp)
             )
@@ -117,9 +125,12 @@ class FlvContinuity:
             self.original_start = stamp
         assert self.target_start is not None
         mapped = self.target_start + stamp - self.original_start
+        if track in self.last_by_track and mapped <= self.last_by_track[track]:
+            raise FlvClockRegression(track)
         if mapped < 0 or mapped > 0xFFFFFFFF:
             raise FlvContinuityError("FLV 重连时间戳无效")
         assert self.max_timestamp is not None
+        self.last_by_track[track] = mapped
         self.max_timestamp = max(self.max_timestamp, mapped)
         self.last_arrival = now
         return with_timestamp(tag, mapped)

@@ -53,7 +53,13 @@ from .bili_sources import (
 )
 from .candidates import _expiry
 from .douyin import douyin_flvs, douyin_reflow_as_enter
-from .flv_continuity import FlvConfigurationChanged, FlvContinuity, FlvContinuityError, media_track
+from .flv_continuity import (
+    FlvClockRegression,
+    FlvConfigurationChanged,
+    FlvContinuity,
+    FlvContinuityError,
+    media_track,
+)
 from .hls_input import HlsInput, HlsNetworkFailure, fetch_resource
 from .lease import LeaseConflict, PgLeaseStore, Ticket
 from .media_progress import MEDIA_IDLE_SECONDS, TRACK_IDLE_SECONDS, MediaProgress, MediaStalled
@@ -1498,7 +1504,7 @@ class BiliTrial:
                             arrived = loop.time()
                             try:
                                 normalized = continuity.accept(tag, now=arrived)
-                            except FlvConfigurationChanged as exc:
+                            except (FlvConfigurationChanged, FlvClockRegression) as exc:
                                 # 只接受已经核验过的同配置媒体。变化的连接不能拼入旧流，
                                 # 正常结束生成器以便封存旧原件，并等同场新观测后独立开录。
                                 disconnected = True
@@ -1507,13 +1513,17 @@ class BiliTrial:
                                     ticket,
                                     {
                                         "source_continuity_failure": str(exc),
-                                        "source_config_changed_track": exc.track,
+                                        (
+                                            "source_config_changed_track"
+                                            if isinstance(exc, FlvConfigurationChanged)
+                                            else "source_clock_regression_track"
+                                        ): exc.track,
                                         "stop_reason": reconnect_reason,
                                         "disconnected_at": self.disconnected_at.isoformat(),
                                         "next_input_protocol": "FLV",
                                     },
                                 )
-                                log.warning("重连解码配置变化，切换独立运行 track=%s", exc.track)
+                                log.warning("重连配置或时钟异常，切换独立运行 track=%s", exc.track)
                                 return
                             except FlvContinuityError as exc:
                                 log.warning("媒体上游续接失败 reason=%s", exc)

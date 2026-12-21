@@ -385,11 +385,18 @@ async def reconcile_deferred(
 
 
 async def watch_deferred(database: Database, root: Path) -> None:
+    from .timeout_tail import scan_timeout
+
+    timeout_cursor = None
+    next_scan = 0.0
     cursor = None
     retries: dict[UUID, tuple[int, float]] = {}
     while True:
         try:
             cursor = await reconcile_deferred(database, root, after=cursor, retries=retries)
+            if time.monotonic() >= next_scan:
+                next_scan = time.monotonic() + 60
+                timeout_cursor = await scan_timeout(database, root, timeout_cursor)
         except (SQLAlchemyError, OSError, TimeoutError) as exc:
             logger.warning("旧运行封存扫描暂不可用 type=%s", type(exc).__name__)
         await asyncio.sleep(5)
