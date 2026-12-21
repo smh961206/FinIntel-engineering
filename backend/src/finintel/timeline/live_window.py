@@ -1,4 +1,4 @@
-"""离线准备 PT-003 新增证据窗口。只读，不生成主题或推进消费进度。"""
+"""准备 PT-003 新增证据窗口。只读，不生成主题或推进消费进度。"""
 
 from dataclasses import dataclass
 from typing import Any
@@ -45,7 +45,9 @@ class LiveWindow:
         )
 
 
-async def next_window(db: AsyncSession, session_id: UUID, *, limit: int = 8) -> LiveWindow | None:
+async def next_window(
+    db: AsyncSession, session_id: UUID, *, limit: int = 8, simulated: bool = True
+) -> LiveWindow | None:
     """以已发布主题的引用为准，合并同一分部的相邻分片，下播时允许不足 30 秒的尾窗。"""
     if not 1 <= limit <= 64:
         raise ValueError("窗口大小无效")
@@ -71,7 +73,7 @@ async def next_window(db: AsyncSession, session_id: UUID, *, limit: int = 8) -> 
             doc.state != "active"
             or not head
             or head.origin == "human"
-            or head.schema_version != "timeline-offline-v1"
+            or head.schema_version != ("timeline-offline-v1" if simulated else "timeline-live-v1")
         ):
             return None
         used = {UUID(a) for refs in head.payload["entry_anchors"].values() for a in refs}

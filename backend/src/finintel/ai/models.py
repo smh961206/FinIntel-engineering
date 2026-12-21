@@ -444,6 +444,7 @@ class AgentRequest(FrozenModel):
     fake_chat_outputs: tuple[dict[str, Any] | str, ...] = ()
     extra_metadata: dict[str, Any] = Field(default_factory=dict)
     correction_content_cap: tuple[uuid.UUID, Decimal, int] | None = None
+    analysis_content_cap: tuple[uuid.UUID, Decimal, int] | None = None
     reading_content_cap: tuple[uuid.UUID, Decimal, int] | None = None
 
     @model_validator(mode="after")

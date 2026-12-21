@@ -122,16 +122,16 @@ interface Lookup {
 type PanelName = "总结" | "时间轴" | "逐字稿";
 
 interface Props {
-  summary?: ApiSchemas["LiveTranscriptSummary"];
+  summary?: ApiSchemas["LiveTranscriptSummary"] | undefined;
   session: ApiSchemas["LiveSession"];
   segments: readonly Segment[];
   timeline: ApiSchemas["Timeline"] | null | undefined;
   taskStart?: number | null;
   playback?: ApiSchemas["LivePlayback"] | undefined;
   hasMore?: boolean;
-  failures?: Partial<Record<"transcript" | "timeline" | "playback", React.ReactNode>>;
+  failures?: Partial<Record<"summary" | "transcript" | "timeline" | "playback", React.ReactNode>>;
   nextPageFailed?: boolean;
-  loading?: { transcript: boolean; timeline: boolean; playback: boolean };
+  loading?: { summary?: boolean; transcript: boolean; timeline: boolean; playback: boolean };
   pagination?: TranscriptPagination;
 }
 
@@ -1165,7 +1165,8 @@ export function LiveWorkbench({
                     <AudioLines aria-hidden />
                   )}
                   {name}
-                  {((name === "逐字稿" && failures?.transcript) ||
+                  {((name === "总结" && failures?.summary) ||
+                    (name === "逐字稿" && failures?.transcript) ||
                     (name === "时间轴" && failures?.timeline)) && (
                     <span className="size-1.5 rounded-full bg-warning">
                       <span className="sr-only">加载异常</span>
@@ -1183,8 +1184,15 @@ export function LiveWorkbench({
                     : "hidden"
                 }
               >
-                {!summary ? (
-                  <p className="p-5 text-sm text-muted">本场尚无可读取的整场总结。</p>
+                {failures?.summary && <div className="p-4">{failures.summary}</div>}
+                {loading?.summary ? (
+                  <p role="status" className="p-5 text-sm text-muted">
+                    正在读取整场总结…
+                  </p>
+                ) : !summary ? (
+                  failures?.summary ? null : (
+                    <p className="p-5 text-sm text-muted">本场尚无可读取的整场总结。</p>
+                  )
                 ) : summary.session_id !== session.id ||
                   summary.content_id !== session.content_id ? (
                   <p role="alert" className="p-5 text-sm text-warning">

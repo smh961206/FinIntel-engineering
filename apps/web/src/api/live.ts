@@ -59,6 +59,17 @@ export async function getTranscript(
   );
 }
 
+export async function getLiveSummary(content_id: string, signal: AbortSignal) {
+  const { data, response } = await api.GET("/contents/{content_id}/live-summary", {
+    params: { path: { content_id } },
+    signal,
+  });
+  if (response.status === 204) return null;
+  const summary = required(data);
+  if (summary.content_id !== content_id) throw new Error("总结内容不匹配");
+  return summary;
+}
+
 export async function getTimeline(content_id: string, signal: AbortSignal) {
   const { data, response } = await api.GET("/contents/{content_id}/timeline", {
     params: { path: { content_id } },

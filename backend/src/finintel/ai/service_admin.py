@@ -560,14 +560,15 @@ def build_service_admin_router(
                 ):
                     raise HTTPException(422, "场景未登记或模型不支持该场景")
                 if (
-                    scenes[code].integration == "pilot"
+                    (scenes[code].integration == "pilot" or code in {"PT-003", "PT-004", "PT-010"})
                     and route != current.policy.routes.get(code)
                     and (route.model == "pro" or route.upgrade_chars)
                     and not await loaded_revision(db, "deepseek.pro")
                 ):
                     raise HTTPException(409, "试用场景切换前请先完成 Pro 定价、授权及 Worker 加载")
             if any(
-                routes.get(code) != current.policy.routes.get(code) for code in ("PT-025", "PT-026")
+                routes.get(code) != current.policy.routes.get(code)
+                for code in ("PT-025", "PT-026", "PT-003", "PT-004", "PT-010")
             ) and await pending_tasks(db, "deepseek.flash"):
                 raise HTTPException(409, "存在待完成的真实文字处理任务，请稍后修改试用模型分配")
             policy = body.policy.model_copy(update={"a_share_provider": source, "routes": routes})

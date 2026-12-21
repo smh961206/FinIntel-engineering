@@ -113,6 +113,7 @@ class BudgetService:
         at: datetime | None = None,
         asr_content_cap: tuple[uuid.UUID, Decimal] | None = None,
         correction_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
+        analysis_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
         reading_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
     ) -> BudgetReservation | BudgetWaiting:
         if not request_key:
@@ -122,20 +123,29 @@ class BudgetService:
         moment = _aware(at)
         scopes = [
             scope
-            for scope in (asr_content_cap, correction_content_cap, reading_content_cap)
+            for scope in (
+                asr_content_cap,
+                correction_content_cap,
+                reading_content_cap,
+                analysis_content_cap,
+            )
             if scope is not None
         ]
         if len(scopes) > 1:
-            raise ValueError("不能混用识别、校对和语义分段试用额度")
-        scope = asr_content_cap or correction_content_cap or reading_content_cap
+            raise ValueError("不能混用不同阶段的试用额度")
+        scope = (
+            asr_content_cap or correction_content_cap or reading_content_cap or analysis_content_cap
+        )
         kind = (
-            "live_segment.asr"
+            "live.analysis"
+            if analysis_content_cap
+            else "live_segment.asr"
             if asr_content_cap
             else "transcript.reading_layout"
             if reading_content_cap
             else "live_segment.correct"
         )
-        call_cap = correction_content_cap or reading_content_cap
+        call_cap = correction_content_cap or reading_content_cap or analysis_content_cap
         # 提示词 A/B 的真实调用与原场次校对或排版共用授权额度。
         scope_kinds = (
             (kind, "prompt.test.correction")
@@ -239,7 +249,9 @@ class BudgetService:
                         max(Decimal(0), snapshot.month_available),
                         amount,
                         self.limits.currency,
-                        "asr_pilot_limit"
+                        "analysis_pilot_limit"
+                        if analysis_content_cap
+                        else "asr_pilot_limit"
                         if asr_content_cap
                         else "reading_layout_pilot_limit"
                         if reading_content_cap

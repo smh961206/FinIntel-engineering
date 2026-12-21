@@ -24,6 +24,7 @@ import {
   getLive,
   getPlayback,
   getTimeline,
+  getLiveSummary,
   getTranscript,
   liveDetailInterval,
   livePlaybackInterval,
@@ -161,8 +162,17 @@ function Documents({ session }: { session: Session }) {
   const timeline = useQuery({
     queryKey: ["documents", id, "timeline"],
     queryFn: ({ signal }) => getTimeline(id, signal),
-    refetchInterval: ({ state }) =>
-      state.data === null && (!session.ended_at || processing) ? 30000 : false,
+    refetchInterval: !session.ended_at || processing ? 30000 : false,
+  });
+  const ended =
+    !!session.ended_at &&
+    session.platform_state === "OFFLINE" &&
+    ["FINALIZING", "CLOSED"].includes(session.session_state);
+  const summary = useQuery({
+    queryKey: ["documents", id, "summary"],
+    queryFn: ({ signal }) => getLiveSummary(id, signal),
+    enabled: ended,
+    refetchInterval: ({ state }) => (state.data === null || processing ? 30000 : false),
   });
   const rows = useMemo(
     () => transcript.data?.pages.flatMap((p) => p.items) ?? [],
@@ -192,6 +202,14 @@ function Documents({ session }: { session: Session }) {
             }
           />
         ),
+        summary: ended && summary.isError && (
+          <ReadFailure
+            name="整场总结"
+            stale={summary.isRefetchError}
+            retrying={summary.isFetching}
+            retry={() => void summary.refetch()}
+          />
+        ),
         timeline: timeline.isError && (
           <ReadFailure
             name="时间轴"
@@ -215,9 +233,11 @@ function Documents({ session }: { session: Session }) {
       playback={playback.data}
       segments={rows}
       timeline={timeline.data}
+      summary={ended ? (summary.data ?? undefined) : undefined}
       hasMore={transcript.hasNextPage}
       loading={{
         transcript: transcript.isPending,
+        summary: ended && summary.isPending,
         timeline: timeline.isPending,
         playback: playback.isPending,
       }}

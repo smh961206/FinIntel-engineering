@@ -51,6 +51,7 @@ def test_local_replay() -> None:
     assert all(a[1] <= b[0] for a, b in itertools.pairwise(segments))
     annotation = Annotation.model_validate(sample["annotation"]) if "annotation" in sample else None
     output = asyncio.run(_run(segments, sample["gaps"], annotation))
+    asyncio.run(_run(segments, sample["gaps"], annotation, automatic=True))
     if path := os.getenv("LOCAL_TRANSCRIPT_OUTPUT"):
         with open(
             path, "x", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)
@@ -62,6 +63,8 @@ async def _run(
     segments: tuple[tuple[int, int, str], ...],
     gaps: list[dict[str, object]],
     annotation: Annotation | None,
+    *,
+    automatic: bool = False,
 ) -> str:
     database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
     try:
@@ -93,7 +96,7 @@ async def _run(
             }
         seen: list[UUID] = []
         count = 0
-        while True:
+        while not automatic:
             async with database.session() as db:
                 window = await next_window(db, session)
             if window is None:
@@ -127,7 +130,7 @@ async def _run(
             )
             assert status == "completed:SUCCESS"
             count += 1
-        assert seen == list(lines)
+        assert automatic or seen == list(lines)
         # 显式摘录用于检测错序与漏段，不能当作已通过模型质量验收。
         finals = []
         sections = []
@@ -181,6 +184,10 @@ async def _run(
                 else ["仅供结构验证，不是模型生成的总结。"],
             },
         )
+        if automatic:
+            from test_analysis_pipeline import automatic_report
+
+            await automatic_report(database, session, finals, result.report)
         assert len(result.timeline) == len(lines)
         print(
             "源分片",

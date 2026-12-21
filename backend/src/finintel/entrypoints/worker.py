@@ -39,6 +39,7 @@ from finintel.app_runtime import (
 )
 from finintel.auth.platform_sessions import installation_id
 from finintel.config.models import (
+    AnalysisPilot,
     ASRNextLive,
     CorrectionPilot,
     DeploymentSettings,
@@ -57,6 +58,7 @@ from finintel.runtime.config import RuntimeConfig
 from finintel.runtime.worker import RuntimeWorkerApp, build_runtime_worker
 from finintel.secret_store.crypto import CredentialCipher
 from finintel.timeline import TimelineHandler
+from finintel.timeline.analysis import AnalysisHandler
 from finintel.timeline.partial_report import PartialReportHandler
 from finintel.timeline.report_index import KIND as INDEX_KIND
 from finintel.timeline.report_index import ReportIndexHandler
@@ -81,6 +83,7 @@ async def build_application_worker(
     config_dir: Path,
     budget_limits: BudgetLimits,
     real_asr: DeepSeekASRProvider | None = None,
+    analysis_pilot: AnalysisPilot | None = None,
     real_sessions: tuple[UUID, ...] = (),
     next_live: ASRNextLive | None = None,
     account_mode: bool = False,
@@ -110,6 +113,10 @@ async def build_application_worker(
     if reading_pilot is not None and not isinstance(reading_pilot, ReadingLayoutPilot):
         raise ValueError("语义分段授权类型错误")
     chat_provider = real_correction or real_reading
+    if analysis_pilot and (
+        not chat_provider or real_sessions != (analysis_pilot.session_id,) or not real_asr
+    ):
+        raise ValueError("分析仅允许已授权的单场文字处理")
     managed_flash = runtime_configs.get("deepseek.flash") if runtime_configs else None
     managed_asr = runtime_configs.get("deepseek.asr") if runtime_configs else None
     if runtime_configs and shared_credential is None:
@@ -189,6 +196,10 @@ async def build_application_worker(
                     max_concurrency=1,
                 )
             )
+            if analysis_pilot:
+                stack.providers.route_role(
+                    "live_analysis" + suffix, provider_name="deepseek", model_id=provider.model_id
+                )
             if correction_pilot:
                 stack.providers.route_role(
                     CORRECTION_ROLE + suffix, provider_name="deepseek", model_id=provider.model_id
@@ -277,6 +288,7 @@ async def build_application_worker(
             ),
             INDEX_KIND: ReportIndexHandler(),
             ENTITY_KIND: EntityHandler(),
+            **({"live.analysis": AnalysisHandler(stack, analysis_pilot)} if analysis_pilot else {}),
             "live.partial_report": PartialReportHandler(stack.runtime),
             "live_correct": CorrectionHandler(stack.runtime),
             READING_LAYOUT_KIND: ReadingLayoutHandler(
@@ -439,6 +451,7 @@ async def run_worker() -> None:
         config_dir=context.settings.deployment.config_dir,
         budget_limits=budget_limits,
         real_asr=real_asr,
+        analysis_pilot=deployment.analysis_pilot,
         real_sessions=real_sessions,
         next_live=deployment.asr_next_live,
         account_mode=deployment.asr_accounts,
@@ -470,6 +483,9 @@ async def run_worker() -> None:
                 worker.runtime,
                 stack.providers,
                 context.settings.deployment.media_dir,
+                analysis=AnalysisHandler(stack, deployment.analysis_pilot)
+                if deployment.analysis_pilot
+                else None,
                 real_asr_sessions=real_sessions,
                 next_live=deployment.asr_next_live,
                 account_mode=deployment.asr_accounts,

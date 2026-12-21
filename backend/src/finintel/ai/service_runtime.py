@@ -406,7 +406,12 @@ async def pending_tasks(db: AsyncSession, key: RuntimeServiceKey) -> bool:
             & (Task.input_manifest["runtime_handler"].astext == "live_correct_real")
         ) | (
             Task.kind.in_(
-                ("transcript.reading_layout", "prompt.test.correction", "prompt.test.reading")
+                (
+                    "transcript.reading_layout",
+                    "prompt.test.correction",
+                    "prompt.test.reading",
+                    "live.analysis",
+                )
             )
             & Task.input_manifest["external_side_effects"].as_boolean().is_(True)
         )

@@ -116,7 +116,11 @@ class AgentRuntime:
         compiled = self.compiler.compile(snapshot, request.envelope)
         route_snapshot: dict[str, Any] = {}
         thinking = False
-        if request.model_role.removesuffix(".pro") in ("live_correction", "live_reading_layout"):
+        if request.model_role.removesuffix(".pro") in (
+            "live_correction",
+            "live_reading_layout",
+            "live_analysis",
+        ):
             async with self.database.session() as db:
                 version = await read_policy(db)
             route = version.policy.routes.get(
@@ -125,6 +129,9 @@ class AgentRuntime:
             chars = sum(len(message.content) for message in compiled.messages)
             manual = claim.input_manifest.get("runtime_handler") == "prompt.review"
             allowed = {
+                "PT-003": ("live_analysis", "live.analysis"),
+                "PT-004": ("live_analysis", "live.analysis"),
+                "PT-010": ("live_analysis", "live.analysis"),
                 "PT-025": ("live_correction", "live_correct_real"),
                 "PT-026": ("live_reading_layout", "transcript.reading_layout"),
             }
@@ -136,6 +143,8 @@ class AgentRuntime:
                 not manual and claim.input_manifest.get("runtime_handler") != handler
             ):
                 raise AgentLimitExceeded("真实模型角色与任务不匹配")
+            if base_role == "live_analysis" and (manual or not request.analysis_content_cap):
+                raise AgentLimitExceeded("主题及整场报告缺少独立单场授权")
             if not manual and route.choose(chars) == "pro":
                 role += ".pro"
             limits = request.limits.model_copy(
@@ -159,6 +168,11 @@ class AgentRuntime:
                 "input_chars": chars,
             }
         registration = self.providers.registration_for_role(request.model_role)
+        if (
+            request.model_role.removesuffix(".pro") == "live_analysis"
+            and registration.provider_name != "deepseek"
+        ):
+            raise AgentLimitExceeded("分析必须使用已登记的 DeepSeek 路由")
         run_id = await self._create_run(
             request=request,
             claim=claim,
@@ -625,6 +639,7 @@ class AgentRuntime:
             agent_run_id=run_id,
             correction_content_cap=request.correction_content_cap,
             reading_content_cap=request.reading_content_cap,
+            analysis_content_cap=request.analysis_content_cap,
         )
         if isinstance(reservation, BudgetWaiting):
             if reservation.reason.startswith("account_"):

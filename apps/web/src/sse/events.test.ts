@@ -150,3 +150,20 @@ it("博主更新后重读场次身份，保留录像索引缓存", () => {
   expect(client.getQueryState(playback)?.isInvalidated).toBe(false);
   bridge.dispose();
 });
+
+it("整场报告发布后重读工作台总结，保留已读版本直到查询成功", () => {
+  const client = new QueryClient();
+  const bridge = new QueryEventBridge(client);
+  const id = taskFixture.id;
+  const summary = ["documents", id, "summary"];
+  client.setQueryData(summary, "旧版");
+  bridge.apply({
+    ...taskUpdated,
+    topic: "report.updated",
+    payload: { resource_id: id, version_id: id, revision: 2 },
+  });
+  bridge.flushNow();
+  expect(client.getQueryState(summary)?.isInvalidated).toBe(true);
+  expect(client.getQueryData(summary)).toBe("旧版");
+  bridge.dispose();
+});

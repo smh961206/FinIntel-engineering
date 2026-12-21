@@ -12,11 +12,14 @@ from finintel.db.models import (
     Content,
     Document,
     DocumentVersion,
+    LiveSession,
     SourceAnchor,
     TimelineEntry,
     TranscriptSegment,
 )
 from finintel.db.session import Database
+from finintel.timeline.final_store import current
+from finintel.timeline.summary_view import LiveTranscriptSummary
 from finintel.transcription.reading_layout import (
     SCHEMA_VERSION,
     WINDOW_SIZE,
@@ -228,6 +231,46 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                     continue
                 line.reading_breaks = breaks
         return Lines(items=items, next_cursor=str(items[-1].id) if len(rows) > limit else None)
+
+    @router.get(
+        "/contents/{content_id}/live-summary",
+        operation_id="getLiveSummary",
+        response_model=LiveTranscriptSummary,
+        responses={204: {"description": "尚无整场总结"}},
+    )
+    async def live_summary(
+        content_id: UUID, response: Response
+    ) -> LiveTranscriptSummary | Response:
+        async with database.session() as db:
+            ids = (
+                await db.scalars(
+                    select(LiveSession.id)
+                    .join(Content, Content.id == LiveSession.content_id)
+                    .where(
+                        Content.id == content_id,
+                        Content.kind == "live",
+                        Content.archived_at.is_(None),
+                        Content.merged_into_id.is_(None),
+                    )
+                    .limit(2)
+                )
+            ).all()
+            if not ids:
+                raise HTTPException(404, "直播不存在")
+            if len(ids) != 1:
+                raise HTTPException(409, "直播场次不唯一")
+            try:
+                _, head = await current(db, ids[0], content_id)
+                if not head:
+                    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+                view = LiveTranscriptSummary.model_validate(head.payload["view"])
+                if view.simulated or view.session_id != ids[0] or view.content_id != content_id:
+                    raise ValueError
+                response.headers["ETag"] = f'"{view.version}"'
+                response.headers["Cache-Control"] = "no-store"
+                return view
+            except (ValueError, KeyError) as exc:
+                raise HTTPException(409, "总结版本不可用") from exc
 
     @router.get(
         "/contents/{content_id}/timeline",

@@ -1,4 +1,4 @@
-"""从本场已发布的分片和基准版本装配 PT-003。只允许 Fake 输出回放。"""
+"""从本场已发布的分片和基准版本装配 PT-003。区分离线回放与单场授权。"""
 
 from datetime import UTC, datetime
 from uuid import UUID
@@ -31,9 +31,13 @@ from .persistence import _evidence, active_session_content
 from .revision import WINDOW_SIZE, covers, read_inputs
 
 
-async def prepare(runtime: AgentRuntime, context: ExecutionContext, batch: Batch) -> AgentRequest:
+async def prepare(
+    runtime: AgentRuntime, context: ExecutionContext, batch: Batch, *, simulated: bool = True
+) -> AgentRequest:
     registration = runtime.providers.registration_for_role("fast")
-    if type(registration.provider) is not FakeProvider or registration.provider_name != "fake":
+    if simulated and (
+        type(registration.provider) is not FakeProvider or registration.provider_name != "fake"
+    ):
         raise ValueError("未启用真实时间轴生成")
     task = await context.runtime.get_task(context.claim.task_id)
     content = task.task.content_id
@@ -62,7 +66,8 @@ async def prepare(runtime: AgentRuntime, context: ExecutionContext, batch: Batch
             if (
                 not baseline
                 or baseline.origin == "human"
-                or baseline.schema_version != "timeline-offline-v1"
+                or baseline.schema_version
+                != ("timeline-offline-v1" if simulated else "timeline-live-v1")
             ):
                 raise ValueError("不能自动更新人工或不兼容时间轴")
             for raw in baseline.payload["missing_ranges"]:
@@ -182,5 +187,5 @@ async def prepare(runtime: AgentRuntime, context: ExecutionContext, batch: Batch
             user_authorized_tools=frozenset(),
             provider_capabilities=frozenset(),
         ),
-        fake_chat_outputs=({"decision": "final", "output": batch.delta},),
+        fake_chat_outputs=({"decision": "final", "output": batch.delta},) if simulated else (),
     )

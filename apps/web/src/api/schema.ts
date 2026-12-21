@@ -2197,6 +2197,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/contents/{content_id}/live-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** getLiveSummary */
+        get: operations["getLiveSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/contents/{content_id}/timeline": {
         parameters: {
             query?: never;
@@ -3814,7 +3831,7 @@ export interface components {
             end_ms: number | null;
             anchor_ids: string[];
         };
-        /** @description 逐字稿整场总结读取样本 v1，离线回放仅供契约验收。 */
+        /** @description 逐字稿整场总结 v1，正式读取只返回同场已发布结果。 */
         LiveTranscriptSummary: {
             /** Format: uuid */
             session_id: string;
@@ -9262,6 +9279,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TranscriptSegmentPage"];
                 };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getLiveSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                content_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    /** @description Strong revision token for mutable resource, immutable content hash for frozen resources. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveTranscriptSummary"];
+                };
+            };
+            /** @description 当前场次尚无已发布的逐字稿整场报告。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["HTTP400"];
             401: components["responses"]["HTTP401"];

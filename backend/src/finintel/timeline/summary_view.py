@@ -1,6 +1,5 @@
 """整场总结的冻结读取投影。引用、回放位置均来自本场登记证据。"""
 
-from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -24,7 +23,7 @@ class LiveTranscriptSummary(BaseModel):
     content_id: UUID
     version: str
     partial: bool
-    simulated: Literal[True] = True
+    simulated: bool = True
     title: str
     brief: SummaryBlock
     sections: tuple[SummaryBlock, ...]

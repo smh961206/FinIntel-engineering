@@ -151,9 +151,7 @@ async def _match(db: AsyncSession, batch: Batch) -> UUID | None:
     return content if changed == ids else None
 
 
-async def _match_increment(db: AsyncSession, batch: Batch) -> UUID | None:
-    if batch.rebuild_entities:
-        return None
+def covers_increment(batch: Batch) -> bool:
     # 增量入口以已引用锚点作为进度，遗漏时不能推进基线或重复创建空版本。
     cited: set[str] = set()
     for operation in batch.delta["operations"]:
@@ -165,8 +163,14 @@ async def _match_increment(db: AsyncSession, batch: Batch) -> UUID | None:
             for entry in operation["entries"]:
                 cited.update(entry["anchor_refs"])
         elif operation["op"] != "CLOSE":
-            return None
-    if cited != set(map(str, batch.anchor_ids)):
+            return False
+    return cited == set(map(str, batch.anchor_ids))
+
+
+async def _match_increment(db: AsyncSession, batch: Batch) -> UUID | None:
+    if batch.rebuild_entities:
+        return None
+    if not covers_increment(batch):
         return None
     window = await next_window(db, batch.session_id)
     if not window or window.anchor_ids != batch.anchor_ids:

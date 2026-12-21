@@ -7050,6 +7050,51 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TranscriptSegmentPage'
+  /contents/{content_id}/live-summary:
+    get:
+      operationId: getLiveSummary
+      tags:
+      - documents
+      summary: getLiveSummary
+      parameters:
+      - name: content_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: 当前场次尚无已发布的逐字稿整场报告。
+        '400':
+          $ref: '#/components/responses/HTTP400'
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '404':
+          $ref: '#/components/responses/HTTP404'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '412':
+          $ref: '#/components/responses/HTTP412'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '429':
+          $ref: '#/components/responses/HTTP429'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LiveTranscriptSummary'
+          headers:
+            ETag:
+              schema:
+                type: string
+              description: Strong revision token for mutable resource, immutable content hash for frozen resources.
   /contents/{content_id}/timeline:
     get:
       operationId: getTimeline
@@ -11121,7 +11166,7 @@ components:
       - end_ms
       - anchor_ids
     LiveTranscriptSummary:
-      description: 逐字稿整场总结读取样本 v1，离线回放仅供契约验收。
+      description: 逐字稿整场总结 v1，正式读取只返回同场已发布结果。
       type: object
       additionalProperties: false
       required: [session_id, content_id, version, partial, title, brief, sections, citations, gaps, transcribed_bps, limitations, simulated]

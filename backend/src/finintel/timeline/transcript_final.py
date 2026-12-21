@@ -1,4 +1,4 @@
-"""M1-07 逐字稿整场回放。只编译和校验显式样本，不发起调用、不发布。"""
+"""M1-07 逐字稿整场重建与回放共用的输入冻结和输出校验。"""
 
 from dataclasses import dataclass
 from itertools import pairwise
@@ -40,8 +40,8 @@ class ReplayReport(BaseModel):
     limitations: tuple[str, ...]
 
 
-async def ready_coverage(db: AsyncSession, session_id: UUID) -> Coverage:
-    coverage = await read_coverage(db, session_id)
+async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = False) -> Coverage:
+    coverage = await read_coverage(db, session_id, lock=lock)
     now = (await db.execute(select(func.clock_timestamp()))).scalar_one()
     if now < coverage.sealed_at + WAIT:
         raise ValueError("尾窗尚未结束")
@@ -73,14 +73,12 @@ def windows(coverage: Coverage) -> tuple[tuple[Line, ...], ...]:
     return tuple(lines[i : i + 32] for i in range(0, len(lines), 32))
 
 
-def _validate(
-    stack: AIStack,
+def analysis_envelope(
     snapshot: PromptSnapshot,
     coverage: Coverage,
     lines: tuple[Line, ...],
     payload: dict[str, Any],
-    output: dict[str, Any],
-) -> None:
+) -> PromptEnvelope:
     code = snapshot.template.code
     envelope = PromptEnvelope(
         task_code=code,
@@ -101,6 +99,19 @@ def _validate(
         ),
         payload={**payload, "coverage": coverage.model_dump(mode="json", exclude={"lines"})},
     )
+    return envelope
+
+
+def _validate(
+    stack: AIStack,
+    snapshot: PromptSnapshot,
+    coverage: Coverage,
+    lines: tuple[Line, ...],
+    payload: dict[str, Any],
+    output: dict[str, Any],
+) -> None:
+    envelope = analysis_envelope(snapshot, coverage, lines, payload)
+    code = snapshot.template.code
     compiled = stack.runtime.compiler.compile(snapshot, envelope)
     stack.validator.validate_output(output, schema=compiled.output_schema)
     stack.validator.semantic(
@@ -138,6 +149,57 @@ async def freeze_report(stack: AIStack, session_id: UUID) -> FrozenInput:
     return FrozenInput(coverage, rebuild, summary, digest)
 
 
+def page_payload(lines: tuple[Line, ...]) -> dict[str, Any]:
+    return {
+        "ordered_segments": [line.model_dump(mode="json") for line in lines],
+        "requirements": "按原始顺序逐个引用所有锚点且不重复，主题均为 closed，不能跨越时间缺口。",
+    }
+
+
+def validate_page(
+    stack: AIStack,
+    rebuild: PromptSnapshot,
+    coverage: Coverage,
+    lines: tuple[Line, ...],
+    result: dict[str, Any],
+) -> None:
+    _validate(
+        stack,
+        rebuild,
+        coverage,
+        lines,
+        page_payload(lines),
+        result,
+    )
+    refs = [ref for item in result["entries"] for ref in item["anchor_refs"]]
+    if refs != [str(line.anchor_id) for line in lines] or any(
+        item["state"] != "closed" for item in result["entries"]
+    ):
+        raise ValueError("主题未按原始顺序完整闭合")
+    by_ref = {str(line.anchor_id): line for line in lines}
+    for entry in result["entries"]:
+        cited_lines = [by_ref[ref] for ref in entry["anchor_refs"]]
+        if any(left.end_ms < right.start_ms for left, right in pairwise(cited_lines)):
+            raise ValueError("主题不能跨越缺失区间")
+
+
+def summary_payload(coverage: Coverage, finals: tuple[dict[str, Any], ...]) -> dict[str, Any]:
+    entries = [e for f in finals for e in f["entries"]]
+    notes = [n for f in finals for n in f["coverage_notes"]]
+    return {
+        "content_meta": {
+            "content_id": str(coverage.content_id),
+            "transcript_only": True,
+            "verified": False,
+            "visual_analysis": False,
+        },
+        "timeline": entries,
+        "intelligence": [],
+        "requirements": "摘要及每节须引原文，仅用 creator_statement，覆盖全部主题。",
+        "coverage_notes": notes,
+    }
+
+
 async def replay_report(
     stack: AIStack,
     frozen: FrozenInput,
@@ -154,24 +216,7 @@ async def replay_report(
     entries = []
     notes = []
     for lines, result in zip(pages, finals, strict=True):
-        _validate(
-            stack,
-            rebuild,
-            coverage,
-            lines,
-            {"ordered_segments": [line.model_dump(mode="json") for line in lines]},
-            result,
-        )
-        refs = [ref for item in result["entries"] for ref in item["anchor_refs"]]
-        if refs != [str(line.anchor_id) for line in lines] or any(
-            item["state"] != "closed" for item in result["entries"]
-        ):
-            raise ValueError("主题未按原始顺序完整闭合")
-        by_ref = {str(line.anchor_id): line for line in lines}
-        for entry in result["entries"]:
-            cited_lines = [by_ref[ref] for ref in entry["anchor_refs"]]
-            if any(left.end_ms < right.start_ms for left, right in pairwise(cited_lines)):
-                raise ValueError("主题不能跨越缺失区间")
+        validate_page(stack, rebuild, coverage, lines, result)
         entries.extend(result["entries"])
         notes.extend(result["coverage_notes"])
     _validate(
@@ -179,17 +224,7 @@ async def replay_report(
         summary,
         coverage,
         coverage.lines,
-        {
-            "content_meta": {
-                "content_id": str(coverage.content_id),
-                "transcript_only": True,
-                "verified": False,
-                "visual_analysis": False,
-            },
-            "timeline": entries,
-            "intelligence": [],
-            "coverage_notes": notes,
-        },
+        summary_payload(coverage, finals),
         report,
     )
     if not report["brief_anchor_refs"] or report["brief_evidence_refs"] or not report["sections"]:

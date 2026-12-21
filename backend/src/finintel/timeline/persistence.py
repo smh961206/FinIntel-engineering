@@ -113,8 +113,14 @@ async def _baseline(db: AsyncSession, version: DocumentVersion) -> tuple[Entry, 
 
 
 async def publish(
-    db: AsyncSession, batch: Batch, content_id: UUID, *, agent_run_id: UUID | None = None
+    db: AsyncSession,
+    batch: Batch,
+    content_id: UUID,
+    *,
+    agent_run_id: UUID | None = None,
+    simulated: bool = True,
 ) -> UUID:
+    schema = "timeline-offline-v1" if simulated else "timeline-live-v1"
     await _lock_session(db, batch, content_id)
     inputs = await read_inputs(db, content_id, set(batch.anchor_ids), lock=True)
     inputs.check(batch)
@@ -134,7 +140,7 @@ async def publish(
     parent = document.current_version_id
     version = await db.get(DocumentVersion, parent) if parent else None
     # 人工另存可能沿用相同输入摘要，不能把人工版本当作自动任务产物。
-    if version and (version.origin == "human" or version.schema_version != "timeline-offline-v1"):
+    if version and (version.origin == "human" or version.schema_version != schema):
         raise ValueError("禁止覆盖人工或不兼容版本")
     if version and version.input_hash == digest:
         return version.id
@@ -200,10 +206,10 @@ async def publish(
         parent_version_id=parent,
         origin="ai" if agent_run_id else "system",
         agent_run_id=agent_run_id,
-        schema_version="timeline-offline-v1",
+        schema_version=schema,
         input_hash=digest,
         payload={
-            "simulated": True,
+            "simulated": simulated,
             "corrected_versions": corrections,
             **({"rebuilt_entity_anchors": sorted(map(str, rebuilt))} if rebuilt else {}),
             "input_entity_hash": inputs.entity_hash,

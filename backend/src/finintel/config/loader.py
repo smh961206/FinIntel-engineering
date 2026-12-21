@@ -15,6 +15,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import text
 
 from finintel.config.models import (
+    AnalysisPilot,
     ASRNextLive,
     BusinessOverlay,
     CorrectionPilot,
@@ -103,6 +104,7 @@ class EnvironmentOverrides(BaseSettings):
     asr_price_version: str | None = None
     asr_preprocessing: str | None = None
     pro_authorized: bool = False
+    analysis_pilot: str | None = None
     correction_pilot: str | None = None
     reading_layout_pilot: str | None = None
 
@@ -195,6 +197,9 @@ def _environment_values(
         asr_next_live = (
             ASRNextLive.model_validate_json(env.asr_next_live) if env.asr_next_live else None
         )
+        analysis_pilot = (
+            AnalysisPilot.model_validate_json(env.analysis_pilot) if env.analysis_pilot else None
+        )
         correction_pilot = (
             CorrectionPilot.model_validate_json(env.correction_pilot)
             if env.correction_pilot
@@ -233,6 +238,7 @@ def _environment_values(
         "asr_price_version": env.asr_price_version,
         "asr_preprocessing": env.asr_preprocessing or "pcm16-v1",
         "pro_authorized": env.pro_authorized,
+        "analysis_pilot": analysis_pilot,
         "correction_pilot": correction_pilot,
         "reading_layout_pilot": reading_layout_pilot,
     }

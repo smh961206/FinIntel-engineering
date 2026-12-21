@@ -425,6 +425,27 @@ def test_live_asr_requires_explicit_worker_scope_and_budget(tmp_path: Path) -> N
     assert managed.deployment.asr_api_key_file is None
     assert managed.deployment.correction_pilot is not None
     assert managed.deployment.correction_pilot.price_version is None
+    assert managed.deployment.analysis_pilot is None
+    single = {
+        **managed_env,
+        "FININTEL_ASR_SESSIONS": armed["FININTEL_ASR_SESSIONS"],
+        "FININTEL_ANALYSIS_PILOT": managed_env["FININTEL_CORRECTION_PILOT"],
+    }
+    del single["FININTEL_ASR_NEXT_LIVE"]
+    configured = load_effective_settings(
+        role=Role.WORKER, config_dir=CONFIG_DIR, environment=single
+    )
+    analysis = configured.deployment.analysis_pilot
+    assert analysis
+    assert (analysis.session_id,) == configured.deployment.asr_sessions
+    for invalid in (
+        {**managed_env, "FININTEL_ANALYSIS_PILOT": single["FININTEL_ANALYSIS_PILOT"]},
+        {**single, "FININTEL_ASR_SESSIONS": "00000000-0000-0000-0000-000000000002"},
+        {**single, "FININTEL_ANALYSIS_PILOT": recurring},
+        {**single, "FININTEL_ANALYSIS_PILOT": follow},
+    ):
+        with pytest.raises(ConfigLoadError):
+            load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=invalid)
     with pytest.raises(ConfigLoadError):
         load_effective_settings(
             role=Role.API,

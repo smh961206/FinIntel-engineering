@@ -110,6 +110,7 @@ function topicInvalidationKeys(event: DomainEvent): readonly (readonly string[])
   if (
     event.topic.startsWith("transcript.") ||
     event.topic.startsWith("timeline.") ||
+    event.topic === "report.updated" ||
     event.topic === "document.updated"
   ) {
     return [["documents"], ["contents"]];

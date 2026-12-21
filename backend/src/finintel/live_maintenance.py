@@ -14,6 +14,7 @@ from finintel.recording.reconcile import reconcile_page
 from finintel.recording.recovery import recover_page
 from finintel.runtime.service import TaskRuntime
 from finintel.timeline import Batch
+from finintel.timeline.analysis import AnalysisHandler
 from finintel.timeline.report_index import index_page
 from finintel.timeline.schedule import schedule_page
 from finintel.timeline.trigger import scan_revisions
@@ -75,6 +76,7 @@ async def live_maintenance(
     providers: ProviderRegistry,
     root: Path,
     *,
+    analysis: AnalysisHandler | None = None,
     samples: tuple[Batch, ...] = (),
     corrections: tuple[CorrectionSample, ...] = (),
     entities: tuple[EntitySample, ...] = (),
@@ -222,10 +224,23 @@ async def live_maintenance(
         stages["entities"] = classify
     if samples:
         stages["timeline"] = revisions
+    if analysis:
+
+        async def incremental(_: UUID | None) -> None:
+            await analysis.scan(runtime, live=True)
+
+        async def final(_: UUID | None) -> None:
+            await analysis.scan(runtime, live=False)
+
+        stages.update({"topics": incremental, "summary": final})
     async with asyncio.TaskGroup() as group:
         tasks = [
             group.create_task(
-                _poll(name, scan, interval=10 if name == "reading-layout" else 1),
+                _poll(
+                    name,
+                    scan,
+                    interval={"topics": 15, "summary": 30, "reading-layout": 10}.get(name, 1),
+                ),
                 name=f"live-{name}",
             )
             for name, scan in stages.items()

@@ -328,6 +328,12 @@ class ReadingLayoutPilot(FlashPilotPricing):
     max_calls: int = Field(ge=1, le=1000)
 
 
+class AnalysisPilot(StrictModel):
+    session_id: UUID
+    limit_cny: Decimal = Field(gt=0, max_digits=24, decimal_places=8)
+    max_calls: int = Field(ge=1, le=1000)
+
+
 class DeploymentSettings(StrictModel):
     role: Role
     config_dir: Path
@@ -354,6 +360,7 @@ class DeploymentSettings(StrictModel):
     asr_price_version: str | None = None
     asr_preprocessing: Literal["pcm16-v1", "gain-v1"] = "pcm16-v1"
     pro_authorized: bool = False
+    analysis_pilot: AnalysisPilot | None = None
     correction_pilot: CorrectionPilot | None = None
     reading_layout_pilot: ReadingLayoutPilot | None = None
 
@@ -372,6 +379,12 @@ class DeploymentSettings(StrictModel):
             or self.reading_layout_pilot is not None
         ):
             raise ValueError("ASR 授权配置仅属于 Worker")
+        if self.analysis_pilot and (
+            self.role is not Role.WORKER
+            or self.asr_sessions != (self.analysis_pilot.session_id,)
+            or not (self.correction_pilot or self.reading_layout_pilot)
+        ):
+            raise ValueError("主题和报告需要独立的单场额度及同场文字路由")
         if self.asr_accounts and (self.asr_sessions or self.asr_next_live):
             raise ValueError("长期处理与单场授权不可混用")
         for stage in (self.correction_pilot, self.reading_layout_pilot):
