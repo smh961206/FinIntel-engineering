@@ -221,6 +221,17 @@ async def automatic_report(
             runtime_configs={"deepseek.pro": config},
             shared_credential=shared,
         )
+        if truncate:
+            # 旧版汇编的冻结任务必须仍能续算和只读重投影。
+            old = await stack.prompts.published_snapshot("PT-010")
+            draft = await stack.prompts.save_draft(
+                code="PT-010",
+                body="旧版 PT-010 分章汇编回归样本",
+                output_schema=old.task.output_schema,
+                variables=old.task.variables,
+                change_reason="旧协议兼容性回归",
+            )
+            await stack.prompts.publish(draft.id)
         coverage = (await freeze_report(stack, session)).coverage
         handler = AnalysisHandler(stack, pilot)
         router = APIRouter()
@@ -404,26 +415,58 @@ async def automatic_report(
                     }
                 else:
                     reply = report
-                await execute(False, node.root and coverage.partial)
                 if node.root:
+                    keys = [f"s{i}" for i in range(1, len(node.lines) + 1)]
+
+                    def section(name: str, text: str, refs: list[str] = keys) -> dict[str, Any]:
+                        return {
+                            "heading": name,
+                            "text": text,
+                            "anchor_refs": refs,
+                            "kind": "creator_statement",
+                            "evidence_refs": [],
+                        }
+
+                    reply = {
+                        **report,
+                        "title": "两段谈话的要点",
+                        "brief": "谈话内容概括",
+                        "brief_anchor_refs": keys[:1],
+                        "sections": [
+                            section("结论｜主要观点", "概括观点"),
+                            section("专题｜谈话", "专题例子"),
+                        ],
+                    }
+                    await execute(False)
+                    assert (await client.get(path)).status_code == 204
+                    if len(coverage.lines) > 3:
+                        reply = {**reply, "sections": [section("要点｜要点说明", "额外提示")]}
+                        await execute(False)
+                    reply = {**reply, "sections": [section("详述｜谈话｜条件", "条件分析")]}
+                    await execute(False, coverage.partial)
                     break
+                await execute(False)
                 saved.append(reply)
                 assert (await client.get(path)).status_code == 204
             assert not await handler.scan(worker.runtime, live=False, selected=session)
             response = await client.get(path)
             view = response.json()
             assert response.headers["etag"] == f'"{view["version"]}"'
-            assert view["title"] == report["title"]
+            assert view["title"] == "两段谈话的要点"
+            assert view["brief"]["heading"] == "主题摘要"
             assert not view["simulated"]
             assert view["partial"] == coverage.partial
             assert len(view["citations"]) == len(by_id)
-            summaries = node_count(len(finals))
+            summaries = node_count(len(finals)) + 1 + int(len(coverage.lines) > 3)
             assert len(calls) == count + len(windows(coverage)) + summaries
             assert set(calls[-summaries:]) == {"deepseek-v4-pro"}
             assert set(calls[:-summaries]) == {"deepseek-flash"}
-            assert len(view["sections"]) == (
-                len(finals) + 1 if recurring else len(report["sections"])
-            )
+            assert [s["heading"] for s in view["sections"]] == [
+                "结论｜主要观点",
+                "专题｜谈话",
+                *(["要点｜要点说明"] if len(coverage.lines) > 3 else []),
+                "详述｜谈话｜条件",
+            ]
             async with database.session() as db:
                 doc, head = await current(db, session, coverage.content_id)
                 assert doc

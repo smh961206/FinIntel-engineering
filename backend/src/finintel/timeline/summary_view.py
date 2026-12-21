@@ -89,7 +89,27 @@ def summary_view(
 
     data = result.report
     assembled = ASSEMBLY_NOTE in data["limitations"] and bool(result.timeline)
-    if assembled:
+    if (
+        data["sections"]
+        and any(s["heading"].startswith(("结论｜", "结论|")) for s in data["sections"])
+        and any(s["heading"].startswith(("详述｜", "详述|")) for s in data["sections"])
+    ):
+        # 继承已复核分章的来源，仅用于版本追溯，不扩大具体结论的引用。
+        for chapter in result.chapters:
+            refs = set(chapter["brief_anchor_refs"])
+            for part in chapter["sections"]:
+                refs.update(part["anchor_refs"])
+            if not refs.issubset(index):
+                raise ValueError("分章来源不属于冻结逐字稿")
+            cited.update(refs)
+        brief = block("主题摘要", data["brief"], data["brief_anchor_refs"])
+        sections = tuple(
+            block(s["heading"].replace("|", "｜"), s["text"], s["anchor_refs"])
+            for s in data["sections"]
+        )
+        if any(b.text == unmatched or b.heading == "待核对主题" for b in (brief, *sections)):
+            raise ValueError("专题数字或标题缺少依据")
+    elif assembled:
         chapter_notes = {note for ch in result.chapters for note in ch["limitations"]}
         warnings = [w for w in warnings if w not in chapter_notes or w in data["limitations"]]
         topics = []

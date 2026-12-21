@@ -305,7 +305,10 @@ def validate_summary(
         ):
             raise ValueError("逐字稿仅支持有原文依据的博主陈述")
         cited.update(section["anchor_refs"])
-    if any(cited.isdisjoint(entry["anchor_refs"]) for entry in payload["timeline"]):
+    # 专题综合按实际观点引用原文，只有分章和旧协议要求时间轴逐项覆盖。
+    if "edition" not in payload and any(
+        cited.isdisjoint(entry["anchor_refs"]) for entry in payload["timeline"]
+    ):
         raise ValueError("存在未回查的主题")
 
 

@@ -2,21 +2,31 @@ import { useState } from "react";
 
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
-
 import { summaryTitle } from "./summaryTitle";
 
 type Summary = ApiSchemas["LiveTranscriptSummary"];
 
 export function LiveSummary({ summary }: { summary: Summary }) {
   const [manual, setManual] = useState<string | null>(null);
-  const { brief, sections } = summary;
+  const { brief } = summary;
   const title = summaryTitle(summary);
+  const body = organize(summary);
 
   function copyText() {
     return [
       title,
       brief.heading + "\n" + brief.text,
-      ...sections.map((block, i) => sectionTitle(i, block.heading) + "\n" + block.text),
+      ...body.groups.map(({ label, items }) =>
+        [label, ...items.map((row) => "- " + row.heading + "：" + row.text)].join("\n"),
+      ),
+      ...body.chapters.map(([name, items], i) =>
+        [
+          sectionTitle(i, name),
+          ...items.map(
+            (row, j) => (row.heading ? String(j + 1) + ". " + row.heading + "\n" : "") + row.text,
+          ),
+        ].join("\n"),
+      ),
     ].join("\n\n");
   }
 
@@ -27,26 +37,28 @@ export function LiveSummary({ summary }: { summary: Summary }) {
         <CopyValue compact label="整场总结" value={copyText} onBlocked={setManual} />
       </header>
       <ManualCopy text={manual} close={() => setManual(null)} />
-      <section className="border-t-2 border-accent bg-accent-soft px-4 py-3">
-        <h3 className="mb-2 border-b border-dotted border-accent/40 pb-2 font-semibold text-accent">
-          {brief.heading}
-        </h3>
-        <ul className="list-disc space-y-1 pl-4 text-secondary marker:text-accent">
-          {brief.text
-            .split(/\n+/)
-            .filter(Boolean)
-            .map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-        </ul>
-      </section>
-      {sections.length > 0 && <Overview sections={sections} />}
-      {sections.length > 0 && (
-        <div className="space-y-5 border-t border-border pt-5">
-          {sections.map((block, i) => (
-            <section key={i} className="space-y-2">
-              <h3 className="text-base font-semibold">{sectionTitle(i, block.heading)}</h3>
-              <p className="whitespace-pre-wrap text-secondary">{block.text}</p>
+      <p className="whitespace-pre-wrap text-secondary">
+        <strong className="font-semibold text-ink">{brief.heading}：</strong>
+        {brief.text}
+      </p>
+      {body.groups.map((group) => (
+        <SummaryGroup key={group.label} {...group} />
+      ))}
+      {body.chapters.length > 0 && (
+        <div className="space-y-6 border-t border-border pt-5">
+          {body.chapters.map(([name, items], i) => (
+            <section key={name} className="space-y-3">
+              <h3 className="text-base font-semibold leading-7">{sectionTitle(i, name)}</h3>
+              {items.map((row, j) => (
+                <div className="space-y-1" key={j}>
+                  {row.heading && (
+                    <h4 className="font-semibold">
+                      {j + 1}. {row.heading}
+                    </h4>
+                  )}
+                  <p className="whitespace-pre-wrap text-secondary">{row.text}</p>
+                </div>
+              ))}
             </section>
           ))}
         </div>
@@ -69,79 +81,118 @@ function sectionTitle(index: number, heading: string) {
   return label + "、" + heading;
 }
 
-// 概览只取已有正文首句，不按字数截断数字、引语或观点。
-function lead(text: string) {
-  return text.trim().split(/(?<=[。！？])(?=[^”’」』）])|\n/u, 1)[0];
+type Row = Pick<Summary["brief"], "heading" | "text">;
+const groups = [
+  ["结论", "核心结论"],
+  ["专题", "重点专题"],
+  ["要点", "补充要点"],
+  ["回应", "互动与回应"],
+] as const;
+type Group = { label: (typeof groups)[number][1]; items: Row[] };
+
+function organize(summary: Summary) {
+  const chapters = new Map<string, Row[]>();
+  const overview = new Map<string, Row[]>();
+  for (const block of summary.sections) {
+    const [kind, topic, sub] = block.heading.split("｜");
+    const structured = summary.brief.heading === "主题摘要" && topic && kind;
+    if (structured && groups.some(([tag]) => kind === tag)) {
+      const list = overview.get(kind) ?? [];
+      list.push({ heading: topic, text: block.text });
+      overview.set(kind, list);
+    } else {
+      const detail = structured && kind === "详述" && sub;
+      const name = detail ? topic : block.heading;
+      const list = chapters.get(name) ?? [];
+      list.push({ heading: detail ? sub : "", text: block.text });
+      chapters.set(name, list);
+    }
+  }
+  return {
+    groups: groups.flatMap(([key, label]) => {
+      const items = overview.get(key);
+      return items ? [{ label, items }] : [];
+    }),
+    chapters: [...chapters],
+  };
 }
 
-function Overview({ sections }: { sections: Summary["sections"] }) {
-  if (sections.length < 2) return null;
-  const third = sections[2];
-  return (
-    <div className="space-y-5 text-[13px] leading-6">
-      <section>
-        <h3 className="mb-2.5 text-sm font-semibold">重点话题</h3>
-        <div className="grid gap-2 @min-[24rem]:grid-cols-2">
-          {sections.slice(0, 2).map((block, i) => (
+function SummaryGroup({ label, items }: Group) {
+  if (label === "重点专题")
+    return (
+      <section className="space-y-2.5">
+        <h3 className="text-base font-semibold">{label}</h3>
+        <div className={items.length > 1 ? "grid gap-3 @min-[26rem]:grid-cols-2" : ""}>
+          {items.map((row, i) => (
             <div
               key={i}
               className={
-                i === 0
+                i % 2 === 0
                   ? "border-t-2 border-emerald-500/60 bg-emerald-500/5 px-4 py-3 text-emerald-800 dark:text-emerald-300"
                   : "border-t-2 border-orange-500/60 bg-orange-500/5 px-4 py-3 text-orange-800 dark:text-orange-300"
               }
             >
               <h4 className="mb-2 flex items-baseline gap-2 border-b border-dotted border-current/30 pb-2 font-semibold">
-                <span className="shrink-0 rounded-xs bg-current whitespace-nowrap px-1 text-[11px] leading-4">
-                  <span className="text-surface">0{i + 1}</span>
+                <span className="shrink-0 rounded-xs bg-current px-1 text-[11px] leading-4 tabular-nums">
+                  <span className="text-surface">{String(i + 1).padStart(2, "0")}</span>
                 </span>
-                {block.heading}
+                {row.heading}
               </h4>
-              <ul className="list-disc pl-4">
-                <li>{lead(block.text)}</li>
-              </ul>
+              <p className="whitespace-pre-wrap text-[13px]">{row.text}</p>
             </div>
           ))}
         </div>
       </section>
-      {third && (
-        <section>
-          <h3 className="mb-2.5 text-sm font-semibold">{third.heading}</h3>
-          <ul className="list-disc bg-surface-muted py-3 pr-4 pl-8 text-secondary">
-            <li>{lead(third.text)}</li>
-          </ul>
-        </section>
-      )}
-      {sections.length > 3 && (
-        <section>
-          <h3 className="mb-2.5 text-sm font-semibold">其他话题</h3>
-          <table
-            aria-label="其他话题"
-            className="data-table w-full table-fixed border-y border-t-secondary border-b-border text-left"
-          >
-            <thead>
-              <tr>
-                <th scope="col" className="w-1/3 p-2 font-semibold">
-                  话题
+    );
+  if (label === "互动与回应")
+    return (
+      <section className="space-y-2.5">
+        <h3 className="text-base font-semibold">{label}</h3>
+        <table
+          aria-label={label}
+          className="data-table w-full table-fixed border-y border-t-secondary border-b-border text-left"
+        >
+          <thead>
+            <tr>
+              <th scope="col" className="w-1/3 p-2 font-semibold">
+                互动主题
+              </th>
+              <th scope="col" className="p-2 font-semibold">
+                具体回应
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((row, i) => (
+              <tr key={i} className="border-t border-dotted border-border align-top">
+                <th scope="row" className="p-2 font-medium">
+                  {row.heading}
                 </th>
-                <th scope="col" className="p-2 font-semibold">
-                  内容摘录
-                </th>
+                <td className="p-2 text-secondary">{row.text}</td>
               </tr>
-            </thead>
-            <tbody>
-              {sections.slice(3).map((block, i) => (
-                <tr key={i} className="border-t border-dotted border-border align-top">
-                  <th scope="row" className="p-2 font-medium">
-                    {block.heading}
-                  </th>
-                  <td className="p-2 text-secondary">{lead(block.text)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-    </div>
+            ))}
+          </tbody>
+        </table>
+      </section>
+    );
+  const core = label === "核心结论";
+  return (
+    <section
+      className={
+        core
+          ? "border-t-2 border-accent bg-accent-soft px-4 py-3 text-accent"
+          : "bg-surface-muted px-4 py-3"
+      }
+    >
+      <h3 className="mb-2 border-b border-dotted border-current/30 pb-2 font-semibold">{label}</h3>
+      <ul className="list-disc space-y-1.5 pl-4 text-secondary marker:text-accent">
+        {items.map((row, i) => (
+          <li key={i}>
+            <strong className="font-medium text-ink">{row.heading}：</strong>
+            {row.text}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

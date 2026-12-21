@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 
@@ -24,15 +24,14 @@ const report: ApiSchemas["LiveTranscriptSummary"] = {
   transcribed_bps: 10000,
 };
 
-it("图文概览保留分段，复制完整章节且不重复概览", async () => {
+it("历史章节不按位置虚构专题和互动，保留完整复制", async () => {
   const user = userEvent.setup();
   render(<LiveSummary summary={report} />);
   expect(screen.getByRole("heading", { name: report.title })).toBeVisible();
   expect(screen.queryByText("图文总结")).toBeNull();
   expect(screen.queryByText("已完成")).toBeNull();
-  expect(screen.getByText("第二点")).toBeVisible();
-  const table = screen.getByRole("table", { name: "其他话题" });
-  expect(within(table).getByText("收尾的内容。")).toBeVisible();
+  expect(screen.getByText(/第二点/)).toBeVisible();
+  expect(screen.queryByRole("table")).toBeNull();
   await user.click(screen.getByRole("button", { name: "复制整场总结" }));
   const text = await navigator.clipboard.readText();
   expect(text).toContain("四、收尾\n收尾的内容。补充说明。");
@@ -46,7 +45,7 @@ it("短总结隐藏空概览，剪贴板被拒绝时提供手动复制", async (
     .mockRejectedValueOnce(new Error("denied"));
   try {
     render(<LiveSummary summary={{ ...report, sections: report.sections.slice(0, 1) }} />);
-    expect(screen.queryByText("重点话题")).toBeNull();
+    expect(screen.queryByText("重点专题")).toBeNull();
     await user.click(screen.getByRole("button", { name: "复制整场总结" }));
     expect(await screen.findByLabelText("待复制内容")).toHaveValue(write.mock.calls[0]?.[0]);
   } finally {
@@ -112,4 +111,33 @@ it("在同一工作台切换不同直播时按内容提炼标题，复制首行�
   expect((await navigator.clipboard.readText()).split("\n")[0]).toBe(heading.textContent);
   rerender(show("直播总结", ["春季茶园管理"]));
   expect(heading).toHaveTextContent("春季茶园管理");
+});
+
+it("专题版按语义归组，复制顺序一致，不输出协议前缀或发言人", async () => {
+  const user = userEvent.setup();
+  const sections = [
+    "回应｜网友问题",
+    "详述｜风险与收益｜波动",
+    "专题｜仓位",
+    "结论｜风险",
+    "要点｜前提",
+    "详述｜风险与收益｜期限",
+    "专题｜估值",
+  ].map((heading, i) => ({ heading, text: "内容" + String(i), anchor_ids: [] }));
+  render(
+    <LiveSummary
+      summary={{ ...report, brief: { ...report.brief, heading: "主题摘要" }, sections }}
+    />,
+  );
+  expect(screen.getByRole("heading", { name: "核心结论" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "一、风险与收益" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "2. 期限" })).toBeVisible();
+  expect(screen.getByRole("table", { name: "互动与回应" })).toHaveTextContent("网友问题内容0");
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  const copied = await navigator.clipboard.readText();
+  expect(copied).toMatch(
+    /主题摘要.*核心结论.*重点专题.*补充要点.*互动与回应.*一、风险与收益.*2\. 期限/s,
+  );
+  expect(copied).not.toMatch(/发言人|说话人|｜/);
+  for (const { text } of sections) expect(copied.split(text)).toHaveLength(2);
 });

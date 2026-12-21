@@ -28,6 +28,7 @@ from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
 
+from . import edition
 from .delta import Batch, TimelineOperationError
 from .final_store import current, publish_report, rebuild_timeline
 from .generation import prepare
@@ -46,6 +47,7 @@ from .transcript_final import (
     freeze_report,
     page_payload,
     ready_coverage,
+    summary_payload,
     validate_page,
     validate_summary,
     windows,
@@ -88,6 +90,7 @@ class Plan:
 
     source_runs: tuple[str, ...] = ()
     reproject: ReplayReport | None = None
+    overview: dict[str, Any] | None = None
 
     async def request(
         self, stack: AIStack, ctx: ExecutionContext, pilot: AnalysisPilot
@@ -114,12 +117,19 @@ class Plan:
         versions = {
             key for line in lines for key in (line.raw_version_id, line.corrected_version_id) if key
         }
+        envelope = analysis_envelope(self.snapshot, coverage, lines, payload)
+        if "edition" in payload:
+            envelope = edition.compact_envelope(envelope)
         return AgentRequest(
             task_code=code,
             model_role="live_analysis",
             mode=RunMode.PIPELINE,
-            envelope=analysis_envelope(self.snapshot, coverage, lines, payload),
-            limits=AgentLimits(max_rounds=1, max_input_tokens=46000, max_output_tokens=2500),
+            envelope=envelope,
+            limits=AgentLimits(
+                max_rounds=2 if "edition" in payload else 1,
+                max_input_tokens=46000,
+                max_output_tokens=2500,
+            ),
             approvals=NO_TOOLS,
             input_version_ids=tuple(sorted(versions)),
             analysis_content_cap=cap,
@@ -253,7 +263,49 @@ class AnalysisHandler:
             )
             tasks = {t.idempotency_key: t for t in records}
             truncated = await settled_lengths(db, records)
+        structured = edition.MARKER in frozen.summary.task.body
+
+        def synthesize(
+            job: TaskDraft, node: SummaryNode, chapters: tuple[dict[str, Any], ...]
+        ) -> Plan:
+            step = edition.plan_edition(frozen, job, node, chapters, tasks, truncated)
+            return Plan(
+                step.pending.job,
+                frozen.summary,
+                content,
+                frozen=frozen,
+                finals=tuple(finals),
+                base=base,
+                node=step.pending.node,
+                source_runs=tuple(source_runs) + step.runs,
+                chapters=chapters,
+                overview=step.overview,
+            )
+
         source_runs: list[str] = []
+        if structured and head:
+            prior_report = ReplayReport.model_validate(
+                {k: head.payload[k] for k in ReplayReport.model_fields}
+            )
+            if prior_report.coverage == frozen.coverage:
+                # 模板更新本身不触发其他历史场次付费。只接受发布时明确授权的报告基线。
+                if frozen.summary.task.variables.get("regenerate_version_id") != str(head.id):
+                    return None
+                if prior_report.prompt_versions["PT-004"] != tuple(
+                    v.id for v in frozen.rebuild.versions
+                ):
+                    raise ValueError("重建版本已变更")
+                finals.append(
+                    {
+                        "entries": list(prior_report.timeline),
+                        "coverage_notes": list(prior_report.coverage_notes),
+                    }
+                )
+                node = SummaryNode(
+                    frozen.coverage.lines, summary_payload(frozen.coverage, tuple(finals)), True
+                )
+                return synthesize(jobs[-1], node, prior_report.chapters)
+
         saved: list[dict[str, Any]] = []
         supplements: list[dict[str, Any]] = []
         for job in jobs:
@@ -267,6 +319,8 @@ class AnalysisHandler:
                 finals.append(prior.result_manifest["output"])
                 continue
             node = next_node(frozen.coverage, tuple(finals), tuple(saved))
+            if node.root and structured:
+                return synthesize(job, node, tuple(saved[: len(pages)] + supplements))
             result = resolve_node(
                 frozen.coverage,
                 job,
@@ -459,6 +513,9 @@ class AnalysisHandler:
                     )
                 else:
                     assert plan.node
+                    if "edition" in plan.node.payload:
+                        output = edition.restore(output, request.envelope)
+                        edition.validate_edition(output, plan.node)
                     validate_summary(
                         self.stack,
                         plan.snapshot,
@@ -467,7 +524,12 @@ class AnalysisHandler:
                         plan.node.payload,
                         output,
                     )
-                    if plan.node.root:
+                    if plan.node.root and plan.node.payload.get("edition") in (
+                        None,
+                        edition.DETAIL,
+                    ):
+                        if plan.overview is not None:
+                            output = edition.combined(plan.overview, output)
                         report = await assemble_report(
                             self.stack, plan.frozen, plan.finals, output, plan.chapters
                         )
@@ -517,9 +579,12 @@ class AnalysisHandler:
                     }
             if report:
                 published = await publish_report(db, report, plan.base, task.id, run)
-                if not run:
+                if not run or plan.overview is not None:
                     published["source_runs"] = list(plan.source_runs)
-                if await self.allowed(db, session, True, lock=True) == plan.content:
+                if (
+                    not (plan.overview and plan.base)
+                    and await self.allowed(db, session, True, lock=True) == plan.content
+                ):
                     try:
                         async with db.begin_nested():
                             rebuilt = await rebuild_timeline(
