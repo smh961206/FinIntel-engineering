@@ -11,19 +11,20 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from live_fixture import create_live
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS
 from finintel.ai.models import ProviderCapability
 from finintel.ai.service_admin import build_service_admin_router
 from finintel.ai.service_policy import external_admission
 from finintel.ai.service_runtime import runtime_state
+from finintel.auth.platform_sessions import installation_id
 from finintel.config.models import CorrectionPilot, DeploymentSettings, Role
 from finintel.db.models import AgentRun, AuditLog, ProviderConfig, Setting, Task, TaskAttempt
 from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker, load_managed_providers
 from finintel.runtime.config import load_runtime_config
-from finintel.secret_store.crypto import CredentialCipher
+from finintel.secret_store.crypto import AADContext, CredentialCipher
 from finintel.secret_store.keys import KeyMaterial, KeyRing, KeyRingDocument
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -95,7 +96,9 @@ async def scenario(tmp_path: Path) -> None:
     )
 
     async def start(settings: DeploymentSettings, *, build: bool = True):
-        asr, flash, reading, versions = await load_managed_providers(database, cipher, settings)
+        asr, flash, reading, versions, shared = await load_managed_providers(
+            database, cipher, settings
+        )
         assert flash is not None
         assert reading is None
         try:
@@ -110,6 +113,7 @@ async def scenario(tmp_path: Path) -> None:
                     real_sessions=(session,),
                     real_correction=flash,
                     runtime_configs=versions,
+                    shared_credential=shared,
                 )
                 assert stack.providers.registration(ProviderCapability.ASR).provider is asr
                 assert stack.providers.registration_for_role("live_correction").provider is flash
@@ -154,6 +158,56 @@ async def scenario(tmp_path: Path) -> None:
             assert "fixture-old-key" not in json.dumps(rows, default=str)
             assert len(await runtime_state(db)) == 2
 
+        # Recreate a pre-upgrade database with separate encrypted service envelopes.
+        install = await installation_id(database)
+        async with database.session_factory.begin() as db:
+            await db.execute(
+                delete(Setting).where(
+                    Setting.key.startswith("external_services.credentials.deepseek.")
+                )
+            )
+            old_rows = list(
+                await db.scalars(
+                    select(Setting).where(
+                        Setting.key.endswith(".published"),
+                        Setting.key.startswith("external_services.runtime."),
+                    )
+                )
+            )
+            for row in old_rows:
+                service_key = row.value["key"]
+                ref = uuid4()
+                key = b"fixture-old-key" if service_key == "deepseek.asr" else b"fixture-other-key"
+                envelope = (
+                    cipher.seal(
+                        key, AADContext(install, str(ref), f"external-service:{service_key}")
+                    )
+                    .to_storage()
+                    .decode()
+                )
+                row.value = {**row.value, "credential_ref": str(ref), "envelope": envelope}
+        with pytest.raises(ValueError, match="旧服务密钥不一致"):
+            await start(deployment, build=False)
+        async with database.session_factory.begin() as db:
+            row = await db.scalar(
+                select(Setting).where(
+                    Setting.key == "external_services.runtime.deepseek.flash.published"
+                )
+            )
+            assert row is not None
+            ref = uuid4()
+            envelope = (
+                cipher.seal(
+                    b"fixture-old-key",
+                    AADContext(install, str(ref), "external-service:deepseek.flash"),
+                )
+                .to_storage()
+                .decode()
+            )
+            row.value = {**row.value, "credential_ref": str(ref), "envelope": envelope}
+        migrated = await start(deployment)
+        assert migrated == initial
+
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
@@ -181,13 +235,12 @@ async def scenario(tmp_path: Path) -> None:
                     "price_version": "asr-v2",
                     "preprocessing": "pcm16-v1",
                 },
-                "api_key": "fixture-new-asr",
             }
             idem = str(uuid4())
             result = await publish("deepseek.asr", rotated, idem)
             assert result.status_code == 200, result.text
             assert result.json()["revision"] == 2
-            assert "fixture-new-asr" not in result.text
+            assert "envelope" not in result.text
             assert (await publish("deepseek.asr", rotated, idem)).json() == result.json()
             assert (
                 await publish("deepseek.asr", {**rotated, "api_key": "another-fixture"}, idem)
@@ -200,9 +253,31 @@ async def scenario(tmp_path: Path) -> None:
                     "input_per_million": "3",
                     "price_version": "flash-v2",
                 },
-                "api_key": "fixture-new-flash",
             }
+            assert (
+                await publish("deepseek.flash", {**flash_body, "api_key": "fixture-per-service"})
+            ).status_code == 409
             assert (await publish("deepseek.flash", flash_body)).status_code == 200
+            shared_path = "/external-services/deepseek-credential"
+            shared_before = (await client.get(shared_path)).json()
+            assert shared_before["published_revision"] == shared_before["loaded_revision"] == 1
+            key_body = {"base_revision": 1, "api_key": "fixture-new-shared"}
+            shared_idem = str(uuid4())
+            headers = {"Idempotency-Key": shared_idem}
+            key_result = await client.post(shared_path, json=key_body, headers=headers)
+            assert key_result.status_code == 200
+            assert key_result.json()["published_revision"] == 2
+            assert key_result.json()["loaded_revision"] == 1
+            assert "fixture-new-shared" not in key_result.text
+            assert (
+                await client.post(shared_path, json=key_body, headers=headers)
+            ).json() == key_result.json()
+            assert (
+                await client.post(
+                    shared_path, json={**key_body, "api_key": "other-fixture"}, headers=headers
+                )
+            ).status_code == 409
+
             bad = {
                 **rotated,
                 "base_revision": 2,
@@ -252,16 +327,35 @@ async def scenario(tmp_path: Path) -> None:
             )
             selected = await start(no_legacy)
             assert selected[:2] == (1, 2)
-            assert selected[4:7] == ("3", "Bearer fixture-old-key", "Bearer fixture-new-flash")
+            assert selected[4:7] == ("3", "Bearer fixture-old-key", "Bearer fixture-old-key")
             async with database.session_factory.begin() as db:
                 task = await db.get(Task, waiting)
+                assert task is not None
+                task.state = "CANCELLED"
+            review = uuid4()
+            async with database.session_factory.begin() as db:
+                db.add(
+                    Task(
+                        id=review,
+                        kind="prompt.test.correction",
+                        content_id=content,
+                        state="WAITING_BUDGET",
+                        idempotency_key=str(review),
+                        input_manifest={"external_side_effects": True},
+                    )
+                )
+            deferred = await start(no_legacy)
+            assert deferred[:2] == (2, 2)
+            assert deferred[5:7] == ("Bearer fixture-old-key", "Bearer fixture-old-key")
+            async with database.session_factory.begin() as db:
+                task = await db.get(Task, review)
                 assert task is not None
                 task.state = "CANCELLED"
             selected = await start(no_legacy)
             assert selected[:5] == (2, 2, "0.7", "pcm16-v1", "3")
             assert selected[5:] == (
-                "Bearer fixture-new-asr",
-                "Bearer fixture-new-flash",
+                "Bearer fixture-new-shared",
+                "Bearer fixture-new-shared",
                 4,
                 session,
             )
@@ -277,7 +371,7 @@ async def scenario(tmp_path: Path) -> None:
             assert rollback.json()["revision"] == 3
             rolled_back = await start(no_legacy)
             assert rolled_back[:5] == (3, 2, "0.50", "gain-v1", "3")
-            assert rolled_back[5] == "Bearer fixture-new-asr"
+            assert rolled_back[5:7] == ("Bearer fixture-new-shared", "Bearer fixture-new-shared")
             async with database.session_factory.begin() as db:
                 registry = await db.scalar(
                     select(ProviderConfig).where(
@@ -288,6 +382,16 @@ async def scenario(tmp_path: Path) -> None:
                 )
                 assert registry is not None
                 assert registry.config["runtime_revision"] == "3"
+                refs = list(
+                    await db.scalars(
+                        select(ProviderConfig.secret_ref).where(
+                            ProviderConfig.provider == "deepseek",
+                        )
+                    )
+                )
+                assert len(refs) == 2
+                assert refs[0] == refs[1]
+                assert refs[0] is not None
                 attempt_id = uuid4()
                 db.add(
                     TaskAttempt(
@@ -321,17 +425,33 @@ async def scenario(tmp_path: Path) -> None:
                 admission = await external_admission(db, run_id)
                 assert admission is not None
                 assert admission.blocked_reason == "external_runtime_config_stale"
+                run = await db.get(AgentRun, run_id)
+                assert run is not None
+                run.model_snapshot = {
+                    **run.model_snapshot,
+                    "runtime_revision": 3,
+                    "credential_revision": 1,
+                }
+                await db.flush()
+                admission = await external_admission(db, run_id)
+                assert admission is not None
+                assert admission.blocked_reason == "external_credential_stale"
 
                 audit = list(
                     await db.scalars(
                         select(AuditLog.changes).where(
-                            AuditLog.operation == "external_services.runtime_published",
+                            AuditLog.operation.in_(
+                                (
+                                    "external_services.runtime_published",
+                                    "external_services.deepseek_credential_published",
+                                )
+                            ),
                         )
                     )
                 )
                 serialized = json.dumps(audit, default=str)
-                assert "fixture-new-asr" not in serialized
-                assert "fixture-new-flash" not in serialized
+                assert "fixture-new-shared" not in serialized
+                assert "fixture-per-service" not in serialized
                 assert "envelope" not in serialized
     finally:
         await database.dispose()

@@ -7218,6 +7218,62 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ExternalServicePolicyWrite'
+  /external-services/deepseek-credential:
+    get:
+      operationId: getDeepSeekCredential
+      tags: [settings]
+      summary: 读取 DeepSeek 供应商共享凭据状态
+      responses:
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalSharedCredentialState'
+    post:
+      operationId: publishDeepSeekCredential
+      tags: [settings]
+      summary: 发布 DeepSeek 供应商共享 API Key
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: X-CSRF-Token
+          in: header
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExternalSharedCredentialWrite'
+      responses:
+        '401':
+          $ref: '#/components/responses/HTTP401'
+        '403':
+          $ref: '#/components/responses/HTTP403'
+        '409':
+          $ref: '#/components/responses/HTTP409'
+        '422':
+          $ref: '#/components/responses/HTTP422'
+        '503':
+          $ref: '#/components/responses/HTTP503'
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExternalSharedCredentialState'
   /external-services/runtime-config:
     get:
       operationId: getExternalRuntimeConfig
@@ -10912,6 +10968,35 @@ components:
       - content_id
       - entries
       - missing_ranges
+    ExternalSharedCredentialState:
+      type: object
+      additionalProperties: false
+      properties:
+        published_revision:
+          type: [integer, 'null']
+          minimum: 1
+        loaded_revision:
+          type: [integer, 'null']
+          minimum: 1
+        published_at:
+          type: [string, 'null']
+          format: date-time
+        credential_configured:
+          type: boolean
+      required: [published_revision, loaded_revision, published_at, credential_configured]
+    ExternalSharedCredentialWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        base_revision:
+          type: integer
+          minimum: 0
+        api_key:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+      required: [base_revision, api_key]
     ExternalRuntimeServiceKey:
       type: string
       enum: [deepseek.asr, deepseek.flash]
@@ -10987,6 +11072,8 @@ components:
           minLength: 1
           maxLength: 4096
           writeOnly: true
+          deprecated: true
+          description: 请使用 DeepSeek 供应商统一凭据接口；单服务密钥修改会被拒绝。
       required: [base_revision, values]
     ExternalServicePolicy:
       type: object

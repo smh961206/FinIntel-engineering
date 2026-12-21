@@ -59,3 +59,24 @@ export async function publishRuntimeConfig(
     ).data,
   );
 }
+
+export type SharedCredentialState = ApiSchemas["ExternalSharedCredentialState"];
+
+export async function loadDeepSeekCredential(signal: AbortSignal) {
+  return required((await api.GET("/external-services/deepseek-credential", { signal })).data);
+}
+
+export async function publishDeepSeekCredential(
+  body: ApiSchemas["ExternalSharedCredentialWrite"],
+  csrf: string,
+  key: string,
+) {
+  return required(
+    (
+      await api.POST("/external-services/deepseek-credential", {
+        params: { header: writeHeaders(csrf, key) },
+        body,
+      })
+    ).data,
+  );
+}

@@ -1,0 +1,148 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { KeyRound } from "lucide-react";
+import { useState } from "react";
+import {
+  loadDeepSeekCredential,
+  publishDeepSeekCredential,
+  type SharedCredentialState,
+} from "../../api/externalServices";
+import { ReadFailure } from "../../components/ReadFailure";
+import { Badge, StatusBadge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
+import { InlineLoading } from "../../components/ui/skeleton";
+import { newIdempotencyKey } from "../../lib/utils";
+import { useSession } from "../../session/SessionProvider";
+
+const queryKey = ["external-services", "deepseek-credential"] as const;
+
+function CredentialEditor({ state, finish }: { state: SharedCredentialState; finish: () => void }) {
+  const { csrfToken } = useSession();
+  const client = useQueryClient();
+  const [base] = useState(state.published_revision ?? 0);
+  const [apiKey, setApiKey] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const stale = base !== (state.published_revision ?? 0);
+  const valid = !!apiKey && !/\s/.test(apiKey);
+  const mutation = useMutation({
+    mutationFn: (key: string) =>
+      publishDeepSeekCredential({ base_revision: base, api_key: apiKey }, csrfToken, key),
+    onSuccess: (updated) => {
+      setApiKey("");
+      client.setQueryData(queryKey, updated);
+      finish();
+      void client.invalidateQueries({ queryKey: ["external-services"] });
+    },
+  });
+  return (
+    <>
+      <DialogTitle>DeepSeek 统一凭据</DialogTitle>
+      <DialogDescription>
+        ASR、Flash、Search、Fetch、OCR、Pro 共用一个 API Key。发布后在安全窗口统一加载。
+      </DialogDescription>
+      <label className="mt-5 block space-y-1.5 text-sm font-medium">
+        新 API Key
+        <Input
+          aria-label="DeepSeek API Key"
+          type="password"
+          autoComplete="new-password"
+          maxLength={4096}
+          value={apiKey}
+          placeholder="输入完整 API Key"
+          onChange={(event) => {
+            setApiKey(event.target.value);
+            setConfirm(false);
+            mutation.reset();
+          }}
+        />
+      </label>
+      {stale && (
+        <p role="alert" className="mt-3 text-sm text-warning">
+          凭据版本已变化，请重新打开。
+        </p>
+      )}
+      {mutation.error && (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {mutation.error.message}
+        </p>
+      )}
+      {confirm && (
+        <p className="mt-3 text-sm text-secondary">
+          确认更换全部 DeepSeek 服务共用的密钥？原授权和预算限制继续生效。
+        </p>
+      )}
+      <div className="mt-5 flex justify-end gap-2">
+        <DialogClose asChild>
+          <Button disabled={mutation.isPending}>取消</Button>
+        </DialogClose>
+        <Button
+          variant="primary"
+          loading={mutation.isPending}
+          disabled={!valid || stale || mutation.isPending}
+          onClick={() => (confirm ? mutation.mutate(newIdempotencyKey()) : setConfirm(true))}
+        >
+          {confirm ? "确认发布共享密钥" : "发布共享密钥"}
+        </Button>
+      </div>
+    </>
+  );
+}
+
+export function DeepSeekCredentialCard() {
+  const [open, setOpen] = useState(false);
+  const query = useQuery({ queryKey, queryFn: ({ signal }) => loadDeepSeekCredential(signal) });
+  const state = query.data;
+  return (
+    <section className="surface-panel flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
+      <div className="min-w-0 space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <KeyRound aria-hidden className="size-4 text-accent" />
+          <h3 className="font-semibold">DeepSeek 统一凭据</h3>
+          {state?.credential_configured && <Badge>已加密托管 V{state.published_revision}</Badge>}
+          {state && (
+            <StatusBadge
+              tone={
+                state.credential_configured && state.loaded_revision === state.published_revision
+                  ? "success"
+                  : "warning"
+              }
+            >
+              {state.credential_configured
+                ? state.loaded_revision === state.published_revision
+                  ? `Worker 已加载 V${state.loaded_revision}`
+                  : "待统一加载"
+                : "待配置"}
+            </StatusBadge>
+          )}
+        </div>
+        <p className="text-xs text-secondary">ASR、Flash、Search、Fetch、OCR、Pro 共用 API Key。</p>
+        {query.isPending && <InlineLoading label="读取凭据状态" />}
+        {query.isError && (
+          <ReadFailure
+            name="DeepSeek 凭据"
+            retry={() => {
+              void query.refetch();
+            }}
+          />
+        )}
+      </div>
+      <Button disabled={!state} onClick={() => setOpen(true)}>
+        {state?.credential_configured ? "更换共享密钥" : "配置共享密钥"}
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        {state && (
+          <DialogContent>
+            <CredentialEditor state={state} finish={() => setOpen(false)} />
+          </DialogContent>
+        )}
+      </Dialog>
+    </section>
+  );
+}

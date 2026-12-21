@@ -2266,6 +2266,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/external-services/deepseek-credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取 DeepSeek 供应商共享凭据状态 */
+        get: operations["getDeepSeekCredential"];
+        put?: never;
+        /** 发布 DeepSeek 供应商共享 API Key */
+        post: operations["publishDeepSeekCredential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/external-services/runtime-config": {
         parameters: {
             query?: never;
@@ -3736,6 +3754,17 @@ export interface components {
                 reason: string;
             }[];
         };
+        ExternalSharedCredentialState: {
+            published_revision: number | null;
+            loaded_revision: number | null;
+            /** Format: date-time */
+            published_at: string | null;
+            credential_configured: boolean;
+        };
+        ExternalSharedCredentialWrite: {
+            base_revision: number;
+            api_key: string;
+        };
         /** @enum {string} */
         ExternalRuntimeServiceKey: "deepseek.asr" | "deepseek.flash";
         ExternalRuntimeServiceValues: {
@@ -3767,6 +3796,10 @@ export interface components {
         ExternalRuntimeServiceWrite: {
             base_revision: number;
             values: components["schemas"]["ExternalRuntimeServiceValues"];
+            /**
+             * @deprecated
+             * @description 请使用 DeepSeek 供应商统一凭据接口；单服务密钥修改会被拒绝。
+             */
             api_key?: string | null;
         };
         ExternalServicePolicy: {
@@ -9223,6 +9256,60 @@ export interface operations {
             412: components["responses"]["HTTP412"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getDeepSeekCredential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalSharedCredentialState"];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+        };
+    };
+    publishDeepSeekCredential: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "X-CSRF-Token": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalSharedCredentialWrite"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalSharedCredentialState"];
+                };
+            };
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            409: components["responses"]["HTTP409"];
+            422: components["responses"]["HTTP422"];
             503: components["responses"]["HTTP503"];
         };
     };

@@ -127,6 +127,11 @@ class AgentRuntime:
                     if registration.runtime_revision is not None
                     else {}
                 ),
+                **(
+                    {"credential_revision": registration.credential_revision}
+                    if registration.credential_revision is not None
+                    else {}
+                ),
                 "role": request.model_role,
             },
         )

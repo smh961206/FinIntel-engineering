@@ -16,6 +16,7 @@ ServiceKey = Literal[
     "longbridge.financial",
 ]
 AShareProvider = Literal["hithink", "tushare"]
+DEEPSEEK_CREDENTIAL_LOADED_KEY = "external_services.credentials.deepseek.loaded"
 
 
 class ServiceDefinition(BaseModel):

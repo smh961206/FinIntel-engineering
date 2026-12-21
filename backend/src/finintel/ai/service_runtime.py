@@ -3,14 +3,16 @@
 from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
+from hmac import compare_digest
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from finintel.ai.service_catalog import DEEPSEEK_CREDENTIAL_LOADED_KEY
 from finintel.ai.service_policy import MoneyText, policies_lock
 from finintel.auth.platform_sessions import installation_id
 from finintel.config.models import DeploymentSettings
@@ -22,6 +24,7 @@ from finintel.secret_store.files import read_private_text
 RuntimeServiceKey = Literal["deepseek.asr", "deepseek.flash"]
 SERVICE_KEYS: tuple[RuntimeServiceKey, ...] = ("deepseek.asr", "deepseek.flash")
 _PREFIX = "external_services.runtime."
+_CREDENTIAL_PREFIX = "external_services.credentials.deepseek."
 PositiveMoney = Annotated[MoneyText, Field(gt=0, max_digits=24, decimal_places=8)]
 
 
@@ -79,8 +82,30 @@ class RuntimeServiceVersion(BaseModel):
 
 
 class StoredRuntimeVersion(RuntimeServiceVersion):
+    # Legacy v1–vN per-service envelopes stay readable as historical records.
+    credential_ref: UUID | None = None
+    envelope: str | None = Field(default=None, repr=False)
+
+
+class SharedCredentialVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    revision: int = Field(ge=1)
+    published_at: datetime
     credential_ref: UUID
     envelope: str = Field(repr=False)
+
+
+class SharedCredentialState(BaseModel):
+    published_revision: int | None = None
+    loaded_revision: int | None = None
+    published_at: datetime | None = None
+    credential_configured: bool = False
+
+
+class SharedCredentialWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+    base_revision: int = Field(ge=0)
+    api_key: SecretStr = Field(min_length=1, max_length=4096)
 
 
 class RuntimeServiceState(BaseModel):
@@ -158,40 +183,118 @@ async def runtime_state(db: AsyncSession) -> list[RuntimeServiceState]:
     return result
 
 
-def _context(installation: str, key: RuntimeServiceKey, ref: UUID) -> AADContext:
+def _legacy_context(installation: str, key: RuntimeServiceKey, ref: UUID) -> AADContext:
     return AADContext(installation, str(ref), f"external-service:{key}")
 
 
-def _make_version(
-    values: RuntimeServiceValues,
-    revision: int,
-    cipher: CredentialCipher,
-    installation: str,
-    credential: SecretStr | None,
-    previous: StoredRuntimeVersion | None = None,
-) -> StoredRuntimeVersion:
-    if credential is None:
-        if previous is None:
-            raise ValueError("缺少外部服务初始凭据")
-        ref, envelope = previous.credential_ref, previous.envelope
-    else:
-        raw = credential.get_secret_value()
-        if not raw.strip() or any(ch.isspace() for ch in raw):
-            raise ValueError("API Key 格式无效")
-        ref = uuid4()
-        envelope = (
-            cipher.seal(raw.encode(), _context(installation, values.service_key, ref))
-            .to_storage()
-            .decode()
-        )
+def _shared_context(installation: str, ref: UUID) -> AADContext:
+    return AADContext(installation, str(ref), "external-provider:deepseek")
+
+
+def _make_version(values: RuntimeServiceValues, revision: int) -> StoredRuntimeVersion:
     return StoredRuntimeVersion(
         key=values.service_key,
         revision=revision,
         published_at=datetime.now(UTC),
         values=values,
+    )
+
+
+async def _latest_shared(db: AsyncSession) -> SharedCredentialVersion | None:
+    row = await _setting(db, _CREDENTIAL_PREFIX + "published")
+    return SharedCredentialVersion.model_validate(row) if row is not None else None
+
+
+async def _loaded_shared_revision(db: AsyncSession) -> int | None:
+    row = await _setting(db, DEEPSEEK_CREDENTIAL_LOADED_KEY)
+    return int(str(row["revision"])) if row is not None else None
+
+
+async def shared_credential_state(db: AsyncSession) -> SharedCredentialState:
+    version = await _latest_shared(db)
+    return SharedCredentialState(
+        published_revision=version.revision if version else None,
+        loaded_revision=await _loaded_shared_revision(db),
+        published_at=version.published_at if version else None,
+        credential_configured=version is not None,
+    )
+
+
+def open_shared_credential(
+    version: SharedCredentialVersion,
+    cipher: CredentialCipher,
+    installation: str,
+) -> SecretStr:
+    envelope = EncryptedSecret.from_storage(version.envelope.encode())
+    return SecretStr(
+        cipher.open(envelope, _shared_context(installation, version.credential_ref)).decode()
+    )
+
+
+def _new_shared(
+    raw: SecretStr,
+    revision: int,
+    cipher: CredentialCipher,
+    installation: str,
+) -> SharedCredentialVersion:
+    key = raw.get_secret_value()
+    if not key.strip() or any(ch.isspace() for ch in key):
+        raise ValueError("API Key 格式无效")
+    ref = uuid4()
+    envelope = cipher.seal(key.encode(), _shared_context(installation, ref)).to_storage().decode()
+    return SharedCredentialVersion(
+        revision=revision,
+        published_at=datetime.now(UTC),
         credential_ref=ref,
         envelope=envelope,
     )
+
+
+async def _save_shared(db: AsyncSession, version: SharedCredentialVersion) -> None:
+    value = version.model_dump(mode="json")
+    db.add(Setting(key=_CREDENTIAL_PREFIX + f"version.{version.revision}", value=value))
+    await _set(db, _CREDENTIAL_PREFIX + "published", value)
+    db.add(
+        AuditLog(
+            actor="local",
+            operation="external_services.deepseek_credential_published",
+            changes={"revision": version.revision, "provider": "deepseek"},
+        )
+    )
+
+
+async def publish_shared_credential(
+    db: AsyncSession,
+    request: SharedCredentialWrite,
+    cipher: CredentialCipher,
+    installation: str,
+) -> SharedCredentialState:
+    await policies_lock(db, publish=True)
+    previous = await _latest_shared(db)
+    if (previous.revision if previous else 0) != request.base_revision:
+        raise ValueError("DeepSeek 凭据版本已变化")
+    if previous is None:
+        for key in SERVICE_KEYS:
+            if await pending_tasks(db, key):
+                raise ValueError("存在待完成的 DeepSeek 任务，暂不能初始化新的统一凭据")
+    version = _new_shared(request.api_key, request.base_revision + 1, cipher, installation)
+    await _save_shared(db, version)
+    return SharedCredentialState(
+        published_revision=version.revision,
+        loaded_revision=await _loaded_shared_revision(db),
+        published_at=version.published_at,
+        credential_configured=True,
+    )
+
+
+async def mark_shared_loaded(db: AsyncSession, version: SharedCredentialVersion) -> None:
+    await policies_lock(db, publish=True)
+    await db.execute(
+        update(ProviderConfig)
+        .where(ProviderConfig.provider == "deepseek")
+        .values(secret_ref=str(version.credential_ref))
+    )
+    await _set(db, DEEPSEEK_CREDENTIAL_LOADED_KEY, {"revision": version.revision})
 
 
 async def save_version(db: AsyncSession, version: StoredRuntimeVersion) -> None:
@@ -207,14 +310,18 @@ async def save_version(db: AsyncSession, version: StoredRuntimeVersion) -> None:
     )
 
 
-def open_credential(
+def _open_legacy_credential(
     version: StoredRuntimeVersion,
     cipher: CredentialCipher,
     installation: str,
 ) -> SecretStr:
+    if version.envelope is None or version.credential_ref is None:
+        raise ValueError("旧运行配置凭据缺失")
     envelope = EncryptedSecret.from_storage(version.envelope.encode())
     return SecretStr(
-        cipher.open(envelope, _context(installation, version.key, version.credential_ref)).decode()
+        cipher.open(
+            envelope, _legacy_context(installation, version.key, version.credential_ref)
+        ).decode()
     )
 
 
@@ -291,7 +398,9 @@ async def pending_tasks(db: AsyncSession, key: RuntimeServiceKey) -> bool:
             (Task.kind == "live_segment.correct")
             & (Task.input_manifest["runtime_handler"].astext == "live_correct_real")
         ) | (
-            (Task.kind == "transcript.reading_layout")
+            Task.kind.in_(
+                ("transcript.reading_layout", "prompt.test.correction", "prompt.test.reading")
+            )
             & Task.input_manifest["external_side_effects"].as_boolean().is_(True)
         )
     return bool(
@@ -312,8 +421,8 @@ async def prepare_runtime(
     deployment: DeploymentSettings,
     *,
     legacy_secret: Callable[[], SecretStr] | None = None,
-) -> tuple[str, dict[RuntimeServiceKey, StoredRuntimeVersion]]:
-    """Seed once; choose the published version only at a safe worker startup."""
+) -> tuple[str, dict[RuntimeServiceKey, StoredRuntimeVersion], SharedCredentialVersion]:
+    """Import legacy prices and credential once, then load the shared key atomically."""
     install = await installation_id(database)
 
     def read_legacy() -> SecretStr:
@@ -324,8 +433,10 @@ async def prepare_runtime(
         return SecretStr(read_private_text(deployment.asr_api_key_file))
 
     selected = {}
+    legacy_versions: list[StoredRuntimeVersion] = []
     async with database.session_factory.begin() as db:
         await policies_lock(db, publish=True)
+        pending = {key: await pending_tasks(db, key) for key in SERVICE_KEYS}
         for key in SERVICE_KEYS:
             version = await latest(db, key)
             if version is None:
@@ -336,7 +447,6 @@ async def prepare_runtime(
                 )
                 if values is None:
                     continue
-                # A pre-existing registration is immutable evidence of the legacy tariff.
                 row = await db.scalar(
                     select(ProviderConfig).where(
                         ProviderConfig.provider == "deepseek",
@@ -354,16 +464,42 @@ async def prepare_runtime(
                         val = getattr(values, field)
                         if val is not None and str(row.config.get(field)) != str(val):
                             raise ValueError("首次迁移配置与历史适配器登记不一致")
-                version = _make_version(values, 1, cipher, install, read_legacy())
+                version = _make_version(values, 1)
                 await save_version(db, version)
+            else:
+                legacy_versions.append(version)
             applied = await loaded_revision(db, key) or 1
-            if applied != version.revision and await pending_tasks(db, key):
+            if applied != version.revision and pending[key]:
                 previous = await _setting(db, _key(key, f"version.{applied}"))
                 if previous is None:
                     raise ValueError("已加载配置版本缺失")
                 version = StoredRuntimeVersion.model_validate(previous)
+                legacy_versions.append(version)
             selected[key] = version
-    return install, selected
+
+        shared = await _latest_shared(db)
+        if shared is None:
+            # Prior per-service credentials must agree; no arbitrary winner during migration.
+            credentials = [
+                _open_legacy_credential(version, cipher, install) for version in legacy_versions
+            ]
+            initial = credentials[0] if credentials else read_legacy()
+            if any(
+                not compare_digest(
+                    initial.get_secret_value().encode(), item.get_secret_value().encode()
+                )
+                for item in credentials[1:]
+            ):
+                raise ValueError("DeepSeek 旧服务密钥不一致，请先在管理中心确认统一凭据")
+            shared = _new_shared(initial, 1, cipher, install)
+            await _save_shared(db, shared)
+        applied_key = await _loaded_shared_revision(db) or 1
+        if applied_key != shared.revision and any(pending.values()):
+            previous_key = await _setting(db, _CREDENTIAL_PREFIX + f"version.{applied_key}")
+            if previous_key is None:
+                raise ValueError("已加载 DeepSeek 凭据版本缺失")
+            shared = SharedCredentialVersion.model_validate(previous_key)
+    return install, selected, shared
 
 
 async def mark_loaded(db: AsyncSession, version: StoredRuntimeVersion) -> None:
@@ -374,8 +510,6 @@ async def publish_runtime(
     db: AsyncSession,
     key: RuntimeServiceKey,
     request: RuntimeServiceWrite,
-    cipher: CredentialCipher,
-    installation: str,
 ) -> RuntimeServiceVersion:
     await policies_lock(db, publish=True)
     previous = await latest(db, key)
@@ -383,13 +517,10 @@ async def publish_runtime(
         raise ValueError("配置版本已变化或尚未导入")
     if request.values.service_key != key:
         raise ValueError("服务标识与配置不一致")
-    version = _make_version(
-        request.values,
-        previous.revision + 1,
-        cipher,
-        installation,
-        request.api_key,
-        previous,
-    )
+    if request.api_key is not None:
+        raise ValueError("请在 DeepSeek 统一凭据中更换 API Key")
+    if await _latest_shared(db) is None:
+        raise ValueError("请先完成 DeepSeek 统一凭据迁移")
+    version = _make_version(request.values, previous.revision + 1)
     await save_version(db, version)
     return public(version)

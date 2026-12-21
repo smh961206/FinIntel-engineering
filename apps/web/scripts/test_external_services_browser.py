@@ -114,6 +114,12 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/live-monitors": {"items": []},
         "/api/v1/external-services": state,
+        "/api/v1/external-services/deepseek-credential": {
+            "published_revision": 1,
+            "loaded_revision": 1,
+            "published_at": "2026-12-21T00:00:00Z",
+            "credential_configured": True,
+        },
         "/api/v1/external-services/runtime-config": [
             {
                 "key": "deepseek.asr",
@@ -167,12 +173,15 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_role("group", name="外部服务管理分区")).to_have_count(0)
     page.get_by_role("button", name="DeepSeek ASR", exact=False).click()
     expect(page.get_by_role("heading", name="运行配置")).to_be_visible()
-    expect(page.get_by_text("Worker 已加载 V1")).to_be_visible()
-    expect(page.get_by_label("更换 API Key")).to_have_attribute("type", "password")
-    expect(page.get_by_label("更换 API Key")).to_have_value("")
+    expect(page.get_by_role("dialog").get_by_text("Worker 已加载 V1")).to_be_visible()
+    expect(page.get_by_label("更换 API Key")).to_have_count(0)
     dialog = page.get_by_role("dialog")
     assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
     dialog.get_by_role("button", name="关闭").click()
+    page.get_by_role("button", name="更换共享密钥").click()
+    expect(page.get_by_label("DeepSeek API Key")).to_have_attribute("type", "password")
+    expect(page.get_by_label("DeepSeek API Key")).to_have_value("")
+    page.get_by_role("dialog").get_by_role("button", name="取消").click()
 
     page.get_by_role("switch", name="DeepSeek ASR 调用准入").click()
     expect(page.get_by_text("未发布草稿")).to_be_visible()

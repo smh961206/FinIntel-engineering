@@ -10,7 +10,7 @@ from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from finintel.ai.service_catalog import ServiceKey, service_key_for
+from finintel.ai.service_catalog import DEEPSEEK_CREDENTIAL_LOADED_KEY, ServiceKey, service_key_for
 from finintel.db.models import (
     AgentRun,
     Content,
@@ -116,6 +116,9 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
                 ProviderConfig.active,
                 ProviderConfig.config["runtime_revision"].astext.label("current_runtime_revision"),
                 AgentRun.model_snapshot["runtime_revision"].astext.label("run_runtime_revision"),
+                AgentRun.model_snapshot["credential_revision"].astext.label(
+                    "run_credential_revision"
+                ),
                 AgentRun.model_snapshot["provider"].astext.label("snapshot_provider"),
                 AgentRun.model_snapshot["simulated"].as_boolean().label("snapshot_simulated"),
                 Content.creator_id,
@@ -138,6 +141,13 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
     await policies_lock(db)
     version = await read_policy(db)
     policy = version.policy
+    shared_revision = None
+    if row.provider == "deepseek":
+        shared_revision = await db.scalar(
+            select(Setting.value["revision"].astext).where(
+                Setting.key == DEEPSEEK_CREDENTIAL_LOADED_KEY
+            )
+        )
     reason = None
     if row.provider in (None, "fake"):
         reason = "external_provider_unregistered"
@@ -146,6 +156,12 @@ async def external_admission(db: AsyncSession, agent_run_id: UUID | None) -> Adm
         and not (row.current_runtime_revision == "1" and row.run_runtime_revision is None)
     ):
         reason = "external_runtime_config_stale"
+    elif (
+        shared_revision
+        and row.run_credential_revision != shared_revision
+        and not (shared_revision == "1" and row.run_credential_revision is None)
+    ):
+        reason = "external_credential_stale"
     elif policy.paused:
         reason = "external_services_paused"
     elif (

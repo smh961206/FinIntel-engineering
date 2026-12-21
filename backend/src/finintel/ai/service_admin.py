@@ -31,8 +31,12 @@ from finintel.ai.service_runtime import (
     RuntimeServiceState,
     RuntimeServiceVersion,
     RuntimeServiceWrite,
+    SharedCredentialState,
+    SharedCredentialWrite,
     publish_runtime,
+    publish_shared_credential,
     runtime_state,
+    shared_credential_state,
 )
 from finintel.auth.platform_sessions import installation_id
 from finintel.db.models import (
@@ -263,6 +267,57 @@ def build_service_admin_router(
                 recent_usage=await recent_usage(db),
             )
 
+    @router.get("/external-services/deepseek-credential", operation_id="getDeepSeekCredential")
+    async def get_deepseek_credential() -> SharedCredentialState:
+        async with database.session() as db:
+            return await shared_credential_state(db)
+
+    @router.post(
+        "/external-services/deepseek-credential",
+        operation_id="publishDeepSeekCredential",
+        dependencies=[Depends(require_csrf)],
+    )
+    async def write_deepseek_credential(
+        body: SharedCredentialWrite, key: Key
+    ) -> SharedCredentialState:
+        if provider_cipher is None:
+            raise HTTPException(503, "凭据加密服务不可用")
+        install = await installation_id(database)
+        identity = (
+            "local",
+            "publishDeepSeekCredential",
+            digest(f"deepseek-credential:{key}".encode()),
+        )
+        request_digest = digest(
+            str(body.base_revision).encode()
+            + b":"
+            + digest(body.api_key.get_secret_value().encode()).encode()
+        )
+        async with database.session_factory.begin() as db:
+            await db.execute(
+                insert(ApiIdempotency)
+                .values(
+                    actor_scope=identity[0],
+                    operation_id=identity[1],
+                    idempotency_key=identity[2],
+                    request_digest=request_digest,
+                    expires_at=datetime.now(UTC) + timedelta(days=7),
+                )
+                .on_conflict_do_nothing()
+            )
+            receipt = await db.get(ApiIdempotency, identity, with_for_update=True)
+            if receipt is None or receipt.request_digest != request_digest:
+                raise HTTPException(409, "幂等键已用于其他请求")
+            if receipt.response_body is not None:
+                return SharedCredentialState.model_validate(receipt.response_body)
+            try:
+                state = await publish_shared_credential(db, body, provider_cipher, install)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from None
+            receipt.response_status = 200
+            receipt.response_body = state.model_dump(mode="json")
+            return state
+
     @router.get("/external-services/runtime-config", operation_id="getExternalRuntimeConfig")
     async def get_runtime_config() -> list[RuntimeServiceState]:
         async with database.session() as db:
@@ -278,9 +333,6 @@ def build_service_admin_router(
         body: RuntimeServiceWrite,
         key: Key,
     ) -> RuntimeServiceVersion:
-        if provider_cipher is None:
-            raise HTTPException(503, "凭据加密服务不可用")
-        install = await installation_id(database)
         identity = (
             "local",
             "publishExternalRuntimeConfig",
@@ -308,7 +360,7 @@ def build_service_admin_router(
             if receipt.response_body is not None:
                 return RuntimeServiceVersion.model_validate(receipt.response_body)
             try:
-                version = await publish_runtime(db, service_key, body, provider_cipher, install)
+                version = await publish_runtime(db, service_key, body)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from None
             receipt.response_status = 200

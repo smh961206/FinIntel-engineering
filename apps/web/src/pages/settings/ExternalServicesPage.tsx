@@ -40,6 +40,7 @@ import { cn, formatBeijingTime, newIdempotencyKey } from "../../lib/utils";
 import { useSession } from "../../session/SessionProvider";
 import { useTabState } from "../../stores/tabState";
 import { ServiceRuntimeConfig } from "./ServiceRuntimeConfig";
+import { DeepSeekCredentialCard } from "./DeepSeekCredentialCard";
 
 const root = ["external-services"] as const;
 const capabilityNames: Record<string, string> = {
@@ -161,7 +162,11 @@ function ServiceRow({
           {service.endpoint ?? "接口由适配器管理"}
         </p>
         <p className="mt-1 text-xs text-muted">
-          {service.credential_managed ? "凭据由部署安全管理" : "尚未登记凭据引用"}
+          {service.provider === "deepseek"
+            ? "DeepSeek 统一凭据"
+            : service.credential_managed
+              ? "凭据由部署安全管理"
+              : "尚未登记凭据引用"}
         </p>
       </div>
       <div className="space-y-1 text-xs text-secondary">
@@ -314,7 +319,10 @@ function ServiceDetail({
         <dt className="text-secondary">接口地址</dt>
         <dd className="break-all">{service.endpoint}</dd>
         <dt className="text-secondary">凭据类型</dt>
-        <dd>{service.credential_fields.join("、")}</dd>
+        <dd>
+          {service.credential_fields.join("、")}
+          {service.provider === "deepseek" && " · DeepSeek 统一凭据"}
+        </dd>
         {service.model_ids.length > 0 && (
           <>
             <dt className="text-secondary">模型</dt>
@@ -762,6 +770,7 @@ function PolicyWorkspace({
           </p>
         )}
       </div>
+      <DeepSeekCredentialCard />
       <ServiceInventory data={data} policy={policy} update={update} openDetail={setDetailKey} />
       <Dialog
         open={!!detail}

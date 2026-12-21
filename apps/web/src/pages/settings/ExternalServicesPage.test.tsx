@@ -133,7 +133,23 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
     credential_configured: true,
   };
   let runtimePublished = runtimeVersion;
+  let sharedState = {
+    published_revision: 1,
+    loaded_revision: 1,
+    published_at: "2026-12-21T00:00:00Z",
+    credential_configured: true,
+  };
   server.use(
+    http.get("*/api/v1/external-services/deepseek-credential", () =>
+      HttpResponse.json(sharedState),
+    ),
+    http.post("*/api/v1/external-services/deepseek-credential", async ({ request }) => {
+      const body = (await request.json()) as ApiSchemas["ExternalSharedCredentialWrite"];
+      expect(body.base_revision).toBe(1);
+      expect(body.api_key).toBe("fixture-replacement");
+      sharedState = { ...sharedState, published_revision: 2 };
+      return HttpResponse.json(sharedState);
+    }),
     http.get("*/api/v1/external-services/runtime-config", () =>
       HttpResponse.json([
         {
@@ -149,7 +165,7 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
       const body = (await request.json()) as ApiSchemas["ExternalRuntimeServiceWrite"];
       expect(body.base_revision).toBe(1);
       expect(body.values.rate_per_hour).toBe("1.2");
-      expect(body.api_key).toBe("fixture-replacement");
+      expect(body).not.toHaveProperty("api_key");
       runtimePublished = { ...runtimeVersion, revision: 2, values: body.values };
       return HttpResponse.json(runtimePublished);
     }),
@@ -194,15 +210,20 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   const rate = await screen.findByRole("textbox", { name: "每小时价格（元）" });
   await user.clear(rate);
   await user.type(rate, "1.2");
-  const secret = screen.getByLabelText("更换 API Key");
-  expect(secret).toHaveValue("");
-  await user.type(secret, "fixture-replacement");
+  expect(screen.queryByLabelText("更换 API Key")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "发布运行配置" }));
   await user.click(screen.getByRole("button", { name: "确认发布运行配置" }));
   await screen.findByText("V2 已发布，等待 Worker 在安全窗口加载。");
-  expect(secret).toHaveValue("");
   expect(await screen.findByText("已加载 V1 · 待生效")).toBeVisible();
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
+  await user.click(await screen.findByRole("button", { name: "更换共享密钥" }));
+  const secret = screen.getByLabelText("DeepSeek API Key");
+  expect(secret).toHaveValue("");
+  await user.type(secret, "fixture-replacement");
+  await user.click(screen.getByRole("button", { name: "发布共享密钥" }));
+  await user.click(screen.getByRole("button", { name: "确认发布共享密钥" }));
+  await screen.findByText("待统一加载");
+  expect(screen.queryByLabelText("DeepSeek API Key")).not.toBeInTheDocument();
   const toggle = screen.getByRole("switch", { name: "DeepSeek ASR 调用准入" });
   expect(toggle).toHaveAttribute("aria-checked", "true");
   await user.click(toggle);

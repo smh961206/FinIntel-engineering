@@ -24,9 +24,11 @@ from finintel.ai.prompts import PromptSeedImporter
 from finintel.ai.providers import FakeProvider, FakeProviderSettings, ProviderRegistration
 from finintel.ai.service_runtime import (
     RuntimeServiceKey,
+    SharedCredentialVersion,
     StoredRuntimeVersion,
     mark_loaded,
-    open_credential,
+    mark_shared_loaded,
+    open_shared_credential,
     prepare_runtime,
 )
 from finintel.app_runtime import (
@@ -83,6 +85,7 @@ async def build_application_worker(
     real_correction: DeepSeekCorrectionProvider | None = None,
     real_reading: DeepSeekCorrectionProvider | None = None,
     runtime_configs: dict[RuntimeServiceKey, StoredRuntimeVersion] | None = None,
+    shared_credential: SharedCredentialVersion | None = None,
 ) -> tuple[RuntimeWorkerApp, AIStack]:
     """Compose the offline AI handler into the production worker entrypoint."""
     stack = await build_fake_ai_stack(
@@ -101,6 +104,9 @@ async def build_application_worker(
     chat_provider = real_correction or real_reading
     managed_flash = runtime_configs.get("deepseek.flash") if runtime_configs else None
     managed_asr = runtime_configs.get("deepseek.asr") if runtime_configs else None
+    if runtime_configs and shared_credential is None:
+        raise ValueError("缺少 DeepSeek 统一凭据")
+    credential_revision = shared_credential.revision if shared_credential else None
     if chat_provider is not None:
         authorized = real_sessions
         if next_live is not None:
@@ -144,7 +150,6 @@ async def build_application_worker(
                 raise ValueError("文字处理适配器登记未启用")
             if managed_flash:
                 chat_row.config = chat_snapshot
-                chat_row.secret_ref = str(managed_flash.credential_ref)
                 await mark_loaded(db, managed_flash)
             elif chat_row.config != chat_snapshot:
                 raise ValueError("文字处理配置与登记价格快照不一致")
@@ -156,6 +161,7 @@ async def build_application_worker(
                 model_id=chat_provider.model_id,
                 config_version=chat_version,
                 runtime_revision=managed_flash.revision if managed_flash else None,
+                credential_revision=credential_revision,
                 provider=chat_provider,
                 provider_config_id=chat_id,
                 max_concurrency=1,
@@ -209,7 +215,6 @@ async def build_application_worker(
                 raise ValueError("ASR 适配器登记未启用")
             if managed_asr:
                 row.config = snapshot
-                row.secret_ref = str(managed_asr.credential_ref)
                 await mark_loaded(db, managed_asr)
             elif row.config != snapshot:
                 raise ValueError("真实 ASR 配置与已登记价格快照不一致")
@@ -221,6 +226,7 @@ async def build_application_worker(
                 model_id=model_id,
                 config_version=config_version,
                 runtime_revision=managed_asr.revision if managed_asr else None,
+                credential_revision=credential_revision,
                 provider=real_asr,
                 provider_config_id=registration_id,
                 max_concurrency=config.queues.queues["realtime_asr"].concurrency,
@@ -269,6 +275,9 @@ async def build_application_worker(
             "ai_unknown": unknown.handler,
         },
     )
+    if shared_credential is not None:
+        async with database.session_factory.begin() as db:
+            await mark_shared_loaded(db, shared_credential)
     return worker, stack
 
 
@@ -281,19 +290,23 @@ async def load_managed_providers(
     DeepSeekCorrectionProvider | None,
     DeepSeekCorrectionProvider | None,
     dict[RuntimeServiceKey, StoredRuntimeVersion],
+    SharedCredentialVersion,
 ]:
     correction_pilot = deployment.correction_pilot
     reading_pilot = deployment.reading_layout_pilot
     real_correction = None
     real_reading = None
-    installation, runtime_configs = await prepare_runtime(database, cipher, deployment)
+    installation, runtime_configs, shared_credential = await prepare_runtime(
+        database, cipher, deployment
+    )
+    key = open_shared_credential(shared_credential, cipher, installation)
     asr = runtime_configs["deepseek.asr"]
     values = asr.values
     assert values.rate_per_hour is not None
     assert values.preprocessing is not None
     real_asr = DeepSeekASRProvider(
         deployment.media_dir,
-        open_credential(asr, cipher, installation),
+        key,
         rate_per_hour=values.rate_per_hour,
         price_version=values.price_version,
         preprocessing=values.preprocessing,
@@ -307,7 +320,6 @@ async def load_managed_providers(
             "input_per_million": flash.values.input_per_million,
             "output_per_million": flash.values.output_per_million,
         }
-        key = open_credential(flash, cipher, installation)
         if correction_pilot is not None:
             correction_pilot = correction_pilot.model_copy(update=prices)
             real_correction = DeepSeekCorrectionProvider(
@@ -324,7 +336,7 @@ async def load_managed_providers(
                 endpoint=flash.values.endpoint,
                 model_id=flash.values.model_id,
             )
-    return real_asr, real_correction, real_reading, runtime_configs
+    return real_asr, real_correction, real_reading, runtime_configs, shared_credential
 
 
 async def run_worker() -> None:
@@ -349,13 +361,18 @@ async def run_worker() -> None:
     real_correction = None
     real_reading = None
     runtime_configs = None
+    shared_credential = None
     correction_pilot = deployment.correction_pilot
     reading_pilot = deployment.reading_layout_pilot
     if context.settings.runtime.mode == "live_asr":
         assert context.provider_cipher is not None
-        real_asr, real_correction, real_reading, runtime_configs = await load_managed_providers(
-            context.database, context.provider_cipher, deployment
-        )
+        (
+            real_asr,
+            real_correction,
+            real_reading,
+            runtime_configs,
+            shared_credential,
+        ) = await load_managed_providers(context.database, context.provider_cipher, deployment)
         if real_correction:
             assert isinstance(real_correction.pilot, CorrectionPilot)
             correction_pilot = real_correction.pilot
@@ -375,6 +392,7 @@ async def run_worker() -> None:
         real_correction=real_correction,
         real_reading=real_reading,
         runtime_configs=runtime_configs,
+        shared_credential=shared_credential,
     )
     heartbeat_path = context.settings.deployment.heartbeat_file
 

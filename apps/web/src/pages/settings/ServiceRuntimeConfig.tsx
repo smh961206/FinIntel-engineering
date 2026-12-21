@@ -23,22 +23,15 @@ function RuntimeForm({ state }: { state: RuntimeServiceState }) {
   const { csrfToken } = useSession();
   const [base, setBase] = useState(state.published.revision);
   const [values, setValues] = useState(state.published.values);
-  const [apiKey, setApiKey] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [history, setHistory] = useState("");
   const [notice, setNotice] = useState("");
   const mutation = useMutation({
     mutationFn: (key: string) =>
-      publishRuntimeConfig(
-        state.key,
-        { base_revision: base, values, ...(apiKey ? { api_key: apiKey } : {}) },
-        csrfToken,
-        key,
-      ),
+      publishRuntimeConfig(state.key, { base_revision: base, values }, csrfToken, key),
     onSuccess: async (version) => {
       setBase(version.revision);
       setValues(version.values);
-      setApiKey("");
       setConfirm(false);
       setHistory("");
       setNotice(`V${version.revision} 已发布，等待 Worker 在安全窗口加载。`);
@@ -50,10 +43,8 @@ function RuntimeForm({ state }: { state: RuntimeServiceState }) {
     /^[^:\s]{1,128}$/.test(values.price_version) &&
     (asr
       ? priceValid(values.rate_per_hour ?? "")
-      : priceValid(values.input_per_million ?? "") &&
-        priceValid(values.output_per_million ?? "")) &&
-    (!apiKey || !/\s/.test(apiKey));
-  const dirty = JSON.stringify(values) !== JSON.stringify(state.published.values) || !!apiKey;
+      : priceValid(values.input_per_million ?? "") && priceValid(values.output_per_million ?? ""));
+  const dirty = JSON.stringify(values) !== JSON.stringify(state.published.values);
   const stale = base !== state.published.revision;
   const change = () => {
     setConfirm(false);
@@ -157,21 +148,9 @@ function RuntimeForm({ state }: { state: RuntimeServiceState }) {
             </label>
           </>
         )}
-        <label className="space-y-1 text-xs text-secondary sm:col-span-2">
-          <span>API Key · {state.published.credential_configured ? "已加密托管" : "待配置"}</span>
-          <Input
-            aria-label="更换 API Key"
-            type="password"
-            autoComplete="new-password"
-            maxLength={4096}
-            placeholder="输入新密钥以更换，留空沿用当前密钥"
-            value={apiKey}
-            onChange={(e) => {
-              change();
-              setApiKey(e.target.value);
-            }}
-          />
-        </label>
+        <p className="text-xs text-secondary sm:col-span-2">
+          API Key 由页面上的 DeepSeek 统一凭据管理，价格及运行参数独立发布。
+        </p>
       </div>
       <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
         <label className="min-w-[200px] space-y-1 text-xs text-secondary">
@@ -187,7 +166,6 @@ function RuntimeForm({ state }: { state: RuntimeServiceState }) {
                 change();
                 setBase(state.published.revision);
                 setValues(version.values);
-                setApiKey("");
               }
             }}
           >
