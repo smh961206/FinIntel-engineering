@@ -21,7 +21,7 @@ from .delta import Batch
 from .persistence import publish
 from .report_index import segment
 from .revision import read_inputs
-from .summary_view import summary_view
+from .summary_view import PROJECTION, summary_view
 from .transcript_final import WORKFLOW, ReplayReport, ready_coverage
 
 
@@ -94,6 +94,7 @@ async def publish_report(
             **result.model_dump(mode="json"),
             "view": view.model_dump(mode="json"),
             "task_id": str(task_id),
+            "projection": PROJECTION,
             "partial": view.partial,
             "simulated": False,
         },

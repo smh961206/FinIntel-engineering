@@ -142,6 +142,33 @@ async def _run() -> None:
         assert "未匹配" in checked.brief.text
         assert "未匹配" in checked.sections[-1].text
         assert combined.report["brief"] == "涨幅15%"
+        from finintel.timeline.summary_view import ASSEMBLY_NOTE
+
+        assembly = combined.model_copy(
+            update={
+                "report": {**report, "limitations": [ASSEMBLY_NOTE]},
+                "timeline": (
+                    entry,
+                    {**entry, "summary": "无依据的涨幅5%", "anchor_refs": extra_refs},
+                ),
+                "chapters": (
+                    {
+                        **chapter,
+                        "sections": [
+                            {
+                                **section,
+                                "text": "当天涨幅15%。另称涨幅5%。",
+                                "anchor_refs": extra_refs,
+                            }
+                        ],
+                    },
+                ),
+            }
+        )
+        local = summary_view(assembly, session_id=session, content_id=coverage.content_id)
+        assert local.sections[0].text == "样本原文"
+        assert local.sections[1].text == "当天涨幅15%。"
+        assert local.sections[1].anchor_ids == (extra.anchor_id,)
         assert "核对" in checked.limitations[-1]
         assert view.sections[0].anchor_ids == (line.anchor_id,)
         with pytest.raises(ValueError, match="场次"):

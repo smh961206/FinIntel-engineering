@@ -333,7 +333,42 @@ async def automatic_report(
                 if repeat_cut:
                     cut = False
                     await execute(False, coverage.partial)
-                    assert (await client.get(path)).json()["title"] == "整场总结 · 分章汇编"
+                    first = (await client.get(path)).json()
+                    assert first["title"] == "整场总结 · 分章汇编"
+                    assert first["brief"]["text"] == "本场依次谈到前半段、后半段。"
+                    # 仅在临时库模拟上一版的冻结结果，验证幂等升级不重新外呼。
+                    from finintel.ai.resources import canonical_sha256
+                    from finintel.timeline.transcript_final import ReplayReport
+
+                    async with database.session_factory.begin() as db:
+                        doc, old = await current(db, session, coverage.content_id)
+                        assert doc
+                        assert old
+                        raw = {k: old.payload[k] for k in ReplayReport.model_fields}
+                        legacy = dict(old.payload)
+                        legacy.pop("projection")
+                        legacy["view"] = {**legacy["view"], "version": canonical_sha256(raw)}
+                        from finintel.db.models import DocumentVersion
+
+                        previous = DocumentVersion(
+                            document_id=doc.id,
+                            parent_version_id=old.id,
+                            revision=old.revision + 1,
+                            origin="ai",
+                            input_hash=old.input_hash,
+                            schema_version=old.schema_version,
+                            payload=legacy,
+                            body=old.body,
+                        )
+                        db.add(previous)
+                        await db.flush()
+                        doc.current_version_id = old_id = previous.id
+                    await execute(False, coverage.partial)
+                    async with database.session() as db:
+                        _, updated = await current(db, session, coverage.content_id)
+                        assert updated
+                        assert updated.parent_version_id == old_id
+                        assert updated.payload["view"] == first
                 assert not await handler.scan(worker.runtime, live=False, selected=session)
                 assert len(calls) == count + len(finals) + 4
                 assert (await client.get(path)).status_code == 200

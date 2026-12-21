@@ -42,6 +42,10 @@ def numbers(text: str) -> set[str]:
     return set(_NUMBER.findall(text.replace("％", "%")))
 
 
+ASSEMBLY_NOTE = "整场综合输出截断，按已校验分章汇编，未再次调用模型。"
+PROJECTION = "topic-brief-v2"
+
+
 def summary_view(
     result: ReplayReport, *, session_id: UUID, content_id: UUID
 ) -> LiveTranscriptSummary:
@@ -61,8 +65,16 @@ def summary_view(
             warnings.append(
                 "部分数字或单位无法在对应引用中逐字匹配，已隐藏相关内容，请展开原文核对。"
             )
-            return fallback
+            # 仅保留完整且数字可回查的句子，不能删除单位或改写原始数值。
+            safe = [
+                sentence.strip()
+                for sentence in re.split(r"(?<=[。！？])", text)
+                if sentence.strip() and not numbers(sentence) - supported
+            ]
+            return " ".join(safe) or fallback
         return text
+
+    unmatched = "此段含未匹配的数字，请查看下方引用。"
 
     def block(heading: str, text: str, refs: list[str]) -> SummaryBlock:
         if not refs or not set(refs).issubset(index):
@@ -71,32 +83,62 @@ def summary_view(
         ids = sorted(dict.fromkeys(refs), key=lambda ref: index[ref].start_ms)
         return SummaryBlock(
             heading=checked(heading, refs, "待核对主题"),
-            text=checked(text, refs, "此段含未匹配的数字，请查看下方引用。"),
+            text=checked(text, refs, unmatched),
             anchor_ids=tuple(index[k].anchor_id for k in ids),
         )
 
     data = result.report
-    brief = block("核心摘要", data["brief"], data["brief_anchor_refs"])
-    # 不把未引用章节的证据强行挂到核心摘要，另列可独立回查的分章摘要。
-    supplements = tuple(
-        block("分章补充 · " + ch["title"], ch["brief"], ch["brief_anchor_refs"])
-        for ch in result.chapters
-        if set(data["brief_anchor_refs"]).isdisjoint(ch["brief_anchor_refs"])
-        and not any(
-            s["text"].strip() == ch["brief"].strip()
-            and set(ch["brief_anchor_refs"]).issubset(s["anchor_refs"])
-            for s in ch["sections"]
+    assembled = ASSEMBLY_NOTE in data["limitations"] and bool(result.timeline)
+    if assembled:
+        chapter_notes = {note for ch in result.chapters for note in ch["limitations"]}
+        warnings = [w for w in warnings if w not in chapter_notes or w in data["limitations"]]
+        topics = []
+        for entry in result.timeline:
+            refs = entry["anchor_refs"]
+            topic = block(entry["heading"], entry["summary"], refs)
+            if topic.text == unmatched:
+                # 分章只能回填到原始引用完全落在本主题的条目，逐节独立复核。
+                parts = [
+                    checked(section["text"], section["anchor_refs"], "")
+                    for chapter in result.chapters
+                    for section in chapter["sections"]
+                    if section["anchor_refs"] and set(section["anchor_refs"]).issubset(refs)
+                ]
+                detail = " ".join(dict.fromkeys(filter(None, parts)))
+                topic = topic.model_copy(
+                    update={"text": detail or "逐字稿摘录 · " + index[refs[0]].text}
+                )
+            topics.append(topic)
+        sections = tuple(topics)
+        brief = SummaryBlock(
+            heading="核心摘要",
+            text="本场依次谈到" + "、".join(t.heading for t in topics) + "。",
+            anchor_ids=tuple(dict.fromkeys(a for topic in topics for a in topic.anchor_ids)),
         )
-    )
-    sections = supplements + tuple(
-        block(s["heading"], s["text"], s["anchor_refs"])
-        for item in (data, *result.chapters)
-        for s in item["sections"]
-    )
+    else:
+        brief = block("核心摘要", data["brief"], data["brief_anchor_refs"])
+        # 不把未引用章节的证据强行挂到核心摘要，另列可独立回查的分章摘要。
+        supplements = tuple(
+            block("分章补充 · " + ch["title"], ch["brief"], ch["brief_anchor_refs"])
+            for ch in result.chapters
+            if set(data["brief_anchor_refs"]).isdisjoint(ch["brief_anchor_refs"])
+            and not any(
+                s["text"].strip() == ch["brief"].strip()
+                and set(ch["brief_anchor_refs"]).issubset(s["anchor_refs"])
+                for s in ch["sections"]
+            )
+        )
+        sections = supplements + tuple(
+            block(s["heading"], s["text"], s["anchor_refs"])
+            for item in (data, *result.chapters)
+            for s in item["sections"]
+        )
     return LiveTranscriptSummary(
         session_id=session_id,
         content_id=content_id,
-        version=canonical_sha256(result.model_dump(mode="json")),
+        version=canonical_sha256(
+            {"projection": PROJECTION, "result": result.model_dump(mode="json")}
+        ),
         partial=coverage.partial,
         title=checked(data["title"], list(cited), "直播总结"),
         brief=brief,

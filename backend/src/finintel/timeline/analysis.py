@@ -1,6 +1,6 @@
 """单场授权的实时增量与独立下播重建，扫描和执行都从本场重新装配输入。"""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID
 
@@ -35,10 +35,12 @@ from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
 from .persistence import active_session_content, publish
 from .summary_plan import Pending, collect_entries, resolve_node, settled_lengths
+from .summary_view import ASSEMBLY_NOTE
 from .transcript_final import (
     NO_TOOLS,
     WORKFLOW,
     FrozenInput,
+    ReplayReport,
     analysis_envelope,
     assemble_report,
     freeze_report,
@@ -85,6 +87,7 @@ class Plan:
     chapters: tuple[dict[str, Any], ...] = ()
 
     source_runs: tuple[str, ...] = ()
+    reproject: ReplayReport | None = None
 
     async def request(
         self, stack: AIStack, ctx: ExecutionContext, pilot: AnalysisPilot
@@ -203,7 +206,36 @@ class AnalysisHandler:
         async with self.stack.runtime.database.session() as db:
             _, head = await current(db, session, content)
             if head and head.input_hash == frozen.digest:
-                return None
+                payload = head.payload
+                if (
+                    head.agent_run_id
+                    or "projection" in payload
+                    or payload.get("simulated") is not False
+                    or ASSEMBLY_NOTE not in payload["report"]["limitations"]
+                ):
+                    return None
+                prior_report = ReplayReport.model_validate(
+                    {k: payload[k] for k in ReplayReport.model_fields}
+                )
+                if (
+                    prior_report.coverage != frozen.coverage
+                    or prior_report.input_hash != frozen.digest
+                    or canonical_sha256(prior_report.model_dump(mode="json"))
+                    != payload["view"]["version"]
+                ):
+                    return None
+                local = draft("PT-010", frozen.digest, 0, head.id)
+                return Plan(
+                    replace(
+                        local,
+                        external_side_effects=False,
+                        semantic_inputs={**local.semantic_inputs, "reproject": str(head.id)},
+                    ),
+                    frozen.summary,
+                    content,
+                    base=head.id,
+                    reproject=prior_report,
+                )
             base = head.id if head else None
             pages = windows(frozen.coverage)
             jobs = [draft("PT-004", frozen.digest, i, base) for i in range(len(pages))]
@@ -286,6 +318,27 @@ class AnalysisHandler:
                 return None
         return (await runtime.create_task(plan.draft)).task.id
 
+    def republish(self, plan: Plan, context: ExecutionContext) -> ExecutionOutcome:
+        report = plan.reproject
+        assert report
+
+        async def promote(db: AsyncSession, task: Task) -> dict[str, object]:
+            if (
+                task.content_id != plan.content
+                or task.input_manifest != context.manifest
+                or await self.allowed(db, report.coverage.session_id, False, lock=True)
+                != plan.content
+            ):
+                raise ValueError("汇编版本已失效")
+            result = await publish_report(db, report, plan.base, task.id, None)
+            return {**result, "source_version_id": str(plan.base)}
+
+        return ExecutionOutcome(
+            TaskState.PARTIAL_SUCCESS if report.coverage.partial else TaskState.SUCCESS,
+            {},
+            publish=promote,
+        )
+
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         spec = context.manifest["semantic_inputs"]
 
@@ -337,6 +390,8 @@ class AnalysisHandler:
                         retryable=False,
                         side_effect_state="unknown",
                     )
+            if plan.reproject:
+                return self.republish(plan, context)
             request = await plan.request(self.stack, context, self.pilot)
             run: UUID | None = None
             if "assemble_from" in plan.draft.semantic_inputs:
@@ -346,7 +401,7 @@ class AnalysisHandler:
                 assert plan.source_runs
                 output = collect_entries(plan.node.payload["timeline"])
                 output["title"] = "整场总结 · 分章汇编"
-                output["limitations"].append("整场综合输出截断，按已校验分章汇编，未再次调用模型。")
+                output["limitations"].append(ASSEMBLY_NOTE)
             else:
                 result = await self.stack.runtime.run(
                     request,
