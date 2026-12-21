@@ -1,4 +1,9 @@
 version: '2.25'
+live_closeout_195:
+  scope: M1-02、M1-03、M1-04、M1-07，见 M1-03/closeout-20261221.md。
+  status: partial_success
+  evidence: 68 个非空片段全部校对、分段和时间轴引用，报告 READY。断网前 8 个音频输入未通过，旧输入主题已结算 0.077800 元。最后的防重复策略已部署，下一场实播待验。
+  checks: 92 项专项、6 项临时 PG17 集成、2 项 Web 测试通过。录制自然结束后更新，无豁免，无数据库迁移。
 workspace_release_sR1cvP:
   scope: M1-02、M1-03。2026-12-21 门禁放行后统一提交 7671bf7，六个应用服务使用同一 Git 树。提交后的并行编辑不在发布范围。
   checks: 改动 Python 文件 Ruff、pytest 的 test_deepseek_asr、test_recording_mapping、test_transcription_recording、test_live_maintenance、test_input_recovery、test_spool_tail_recovery、test_recording_rolling 共 53 项，scripts/validate_runtime_contracts.py 离线检查、tsc --noEmit 和 vite build 均退出 0。未验收真实付费调用与历史场次修复。
@@ -5199,6 +5204,10 @@ tasks:
         - 按 ADR-062，AT-029 新增不自动回溯已验证。完整手动回溯留在 M2-01。
         - AT-018 真实业务中途本人验证由 M1-02 和 M2-01 分别验收，未主动触发平台风控。
   M1-02:
+    backlog_recovery_20261221:
+      status: passed
+      evidence: [docs/adr/ADR-196.md]
+      result: 申明辉 B 站末次录制 10 片 411026739 字节双轨解码、摘要、大小与回放索引全匹配。Chrome 跳转至 11 分 34 秒确认解码。原始断流仍保留。
     overview_search_184:
       status: mock_only
       scope: ADR-184 移除 Web 总览独立搜索、关键词查询及吸顶占位。近期直播的平台与日期筛选不影响正在直播，保留全局搜索及查看全部后的直播记录检索。
@@ -6313,10 +6322,14 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    backlog_recovery_20261221:
+      status: passed
+      evidence: [docs/adr/ADR-196.md]
+      result: 李大霄抖音本场 472 片转写成功，序号连续。389 片非空全部有校对，83 片空识别。监控保持关闭，本次四阶段限时授权提前结束。
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]
-      result: Chrome 实测逐字稿跳转，抽查音视频包时间戳。未验收口型同步。已独立发布，李大霄第 176 批音频时间重叠待处理。
+      result: Chrome 实测逐字稿跳转，抽查音视频包时间戳。未验收口型同步。已独立发布，李大霄第 176 批音频时间重叠后续已处理，见 ADR-196。
     replay_e6733a43_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-192.md, docs/development/M1-03/replay-20261221.md]
@@ -6472,6 +6485,10 @@ tasks:
     recovery: 已登记合成批次缺任务补投、场内与全局配额、离线校对版本发布与人工修改保护、等价原稿与费用核验后释放终态保护、Fake 未知费用对账后单次批准重发、LOST 尝试按发送与结算状态恢复、已结算 Fake 响应核验后本地重放、按页只读核查费用与检查点及媒体保护、按任务关联尝试与对账证据、对账到单次批准再到领取的账本归属核查、按指定离线样本匹配合成原稿后幂等补投校对、合成校对版本关联指定已知实体并交给时间轴读取、按实体变化定位局部修订并复核归档状态、失联恢复和立即入队使用数据库时钟、人工另存或原稿归档后拒绝迟到实体关联
     remaining: 缺少可信检查点时的人工核查、人工对账界面、跨场自动校对真实验收与实体任务编排、多进程压测和常态真实识别（已有单场试用）
   M1-04:
+    backlog_recovery_20261221:
+      status: passed
+      evidence: [docs/adr/ADR-196.md]
+      result: 79 窗中 2 窗全空，77 窗匹配当前版本。时间轴第 93 版 108 条，含 9 个摘录，引用 389/389 个非空锚点。8 个缺口均保留，跨缺口 0 条。未执行第 5 项。
     stage_recovery_20261221:
       status: in_progress
       evidence: [docs/adr/ADR-193.md]
