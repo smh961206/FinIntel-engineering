@@ -1797,6 +1797,26 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    navigation_groups_20261221:
+      status: mock_only
+      scope: 用户确认四分组。工作台前移博主管理和任务中心，内容与情报、财经研究默认折叠，系统管理保留词库、提示词和设置。桌面与窄屏共享展开偏好，图标模式保留全部入口。
+      evidence:
+        - docs/design/ui-ux.md
+        - apps/web/src/components/navigation.tsx
+        - apps/web/src/components/AppShell.tsx
+        - apps/web/src/stores/layoutStore.ts
+        - apps/web/src/pages/SettingsPage.test.tsx
+        - apps/web/src/App.test.tsx
+        - apps/web/src/test/setup.ts
+        - apps/web/scripts/test_web_optimizations.py
+      verification:
+        - apps/web 内 pnpm typecheck、pnpm lint、pnpm exec prettier --check 本轮六个 TS/TSX 文件，均退出 0。
+        - pnpm test 覆盖 App、SettingsPage、layoutStore、PageHeader 四套测试，70 项通过，退出 0。
+        - bash apps/web/scripts/check_ui.sh 首轮退出 1，12 组中 11 组通过，含窄屏导航刷新及跳转。外部服务页并行修改期间临时包缺少系统总预算标题。重新执行 pnpm exec vite build 后以 FININTEL_UI_BUNDLE 指向新包，backend/.venv/bin/python apps/web/scripts/test_external_services_browser.py 四种宽度复测退出 0。均使用模拟数据。
+      rollback: 回退导航与布局偏好变更，旧版忽略 finintel-layout-v1 的 expandedGroups 字段。无数据库迁移、接口或路由变更。
+        - 统一预算与导航的同一暂存快照执行 bash scripts/ci_contracts.sh、pnpm api:check、pnpm build、pnpm lint、pnpm test --maxWorkers=2，32 套 412 项通过；沙箱 Chrome 的 test_web_optimizations.py、test_external_services_browser.py、test_live_ai_browser.py 均退出 0。
+      release: 本机 data/releases/unified-nav-budget-20261221 保留构建、门禁与发布记录。仅切换 Web 静态入口，后端源码与接口已和运行版本比对一致，回退保留前一入口。
+      remaining: 合成响应测试未覆盖真实登录后的个人导航偏好。六个规划入口仍仅展示说明。
     web_consistency_20261221:
       status: mock_only
       scope: M0-05 八阶段。Web 基础样式、共享组件、列表表格与筛选、表单与草稿保护、详情弹窗、直播工作台及提示词专业视图、浏览器回归、开发规范与静态检查。

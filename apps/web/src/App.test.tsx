@@ -577,6 +577,7 @@ describe("application shell", () => {
     ]);
     const settings = tabs.getByRole("tab", { name: "系统设置" });
     expect(settings).toHaveAttribute("aria-selected", "true");
+    await user.click(nav.getByRole("button", { name: "内容与情报" }));
     await user.click(nav.getByRole("button", { name: "内容中心" }));
     await user.click(nav.getByRole("button", { name: "系统设置" }));
     expect(tabs.getAllByRole("tab")).toHaveLength(3);

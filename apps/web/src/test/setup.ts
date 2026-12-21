@@ -61,6 +61,7 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
   useLayoutStore.setState({
     sidebarCollapsed: false,
+    expandedGroups: {},
     mobileNavigationOpen: false,
     theme: "system",
     tabs: [{ path: "/", title: "总览" }],

@@ -15,12 +15,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+export const navigationGroups = ["工作台", "内容与情报", "财经研究", "系统管理"] as const;
+export type NavigationGroup = (typeof navigationGroups)[number];
+
 export interface NavigationItem {
   path: string;
   title: string;
   description: string;
   icon: LucideIcon;
-  group: "工作台" | "财经研究" | "管理中心";
+  group: NavigationGroup;
 }
 
 export const navigationItems: NavigationItem[] = [
@@ -39,10 +42,17 @@ export const navigationItems: NavigationItem[] = [
     group: "工作台",
   },
   {
-    path: "/intelligence",
-    title: "情报中心",
-    description: "事件、观点与证据核验",
-    icon: Sparkles,
+    path: "/creators",
+    title: "博主管理",
+    description: "账号绑定与监控配置",
+    icon: UsersRound,
+    group: "工作台",
+  },
+  {
+    path: "/tasks",
+    title: "任务中心",
+    description: "任务、Attempt 与错误详情",
+    icon: ListChecks,
     group: "工作台",
   },
   {
@@ -50,7 +60,14 @@ export const navigationItems: NavigationItem[] = [
     title: "内容中心",
     description: "作品、发布记录与逐字稿",
     icon: FolderKanban,
-    group: "工作台",
+    group: "内容与情报",
+  },
+  {
+    path: "/intelligence",
+    title: "情报中心",
+    description: "事件、观点与证据核验",
+    icon: Sparkles,
+    group: "内容与情报",
   },
   {
     path: "/research",
@@ -81,43 +98,27 @@ export const navigationItems: NavigationItem[] = [
     group: "财经研究",
   },
   {
-    path: "/creators",
-    title: "博主管理",
-    description: "账号绑定与监控配置",
-    icon: UsersRound,
-    group: "管理中心",
-  },
-  {
-    path: "/tasks",
-    title: "任务中心",
-    description: "任务、Attempt 与错误详情",
-    icon: ListChecks,
-    group: "管理中心",
+    path: "/glossary",
+    title: "财经词库",
+    description: "全局与博主专用词库、校对映射和版本发布",
+    icon: BookOpenText,
+    group: "系统管理",
   },
   {
     path: "/prompts",
     title: "提示词工程",
     description: "AI 模板、审阅草稿、版本与编译预览",
     icon: BriefcaseBusiness,
-    group: "管理中心",
-  },
-  {
-    path: "/glossary",
-    title: "财经词库",
-    description: "全局与博主专用词库、校对映射和版本发布",
-    icon: BookOpenText,
-    group: "管理中心",
+    group: "系统管理",
   },
   {
     path: "/settings",
     title: "系统设置",
     description: "外部服务、授权、预算与安全",
     icon: Settings,
-    group: "管理中心",
+    group: "系统管理",
   },
 ];
-
-export const navigationGroups = ["工作台", "财经研究", "管理中心"] as const;
 
 const plannedNavigationPaths = new Set([
   "/intelligence",

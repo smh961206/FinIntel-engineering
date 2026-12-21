@@ -39,9 +39,40 @@ it("主导航区分已接入与尚未接入功能", async () => {
     "data-availability",
     "available",
   );
+  const user = userEvent.setup();
+  expect(
+    nav
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent),
+  ).toEqual([
+    "工作台",
+    "总览",
+    "实时直播",
+    "博主管理",
+    "任务中心",
+    "内容与情报",
+    "财经研究",
+    "系统管理",
+    "财经词库",
+    "提示词工程",
+    "系统设置",
+  ]);
+  expect(nav.queryByRole("button", { name: "情报中心" })).toBeNull();
+  await user.click(nav.getByRole("button", { name: "内容与情报", expanded: false }));
   const planned = nav.getByRole("button", { name: "情报中心" });
   expect(planned).toHaveAttribute("data-availability", "planned");
-  expect(within(planned).getByText("未接入")).toBeVisible();
+  expect(within(planned).getByText("规划中")).toBeVisible();
+  expect(planned).toHaveAccessibleDescription("尚未接入");
+  await user.click(nav.getByRole("button", { name: "工作台" }));
+  expect(nav.queryByRole("button", { name: "任务中心" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "折叠侧栏" }));
+  expect(nav.getAllByRole("button")).toHaveLength(13);
+  await user.click(screen.getByRole("button", { name: "打开导航" }));
+  const mobile = within(await screen.findByRole("dialog", { name: "FinIntel 导航" }));
+  expect(mobile.getByRole("button", { name: "内容与情报", expanded: true })).toBeVisible();
+  expect(mobile.getByRole("button", { name: "工作台", expanded: false })).toBeVisible();
+  await user.click(mobile.getByRole("button", { name: "情报中心" }));
+  await waitFor(() => expect(window.location.pathname).toBe("/intelligence"));
 });
 
 it("专用全局设置校验金额与阶段依赖，单独保存默认值", async () => {

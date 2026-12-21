@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import type { NavigationGroup } from "../components/navigation";
+
 export type ThemePreference = "light" | "dark" | "system";
 
 export interface AppTab {
@@ -15,6 +17,8 @@ export interface TabViewState {
 
 interface LayoutState {
   sidebarCollapsed: boolean;
+  expandedGroups: Partial<Record<NavigationGroup, boolean>>;
+  setGroupExpanded: (group: NavigationGroup, expanded: boolean) => void;
   mobileNavigationOpen: boolean;
   theme: ThemePreference;
   tabs: AppTab[];
@@ -110,6 +114,9 @@ export const useLayoutStore = create<LayoutState>()(
   persist(
     (set) => ({
       sidebarCollapsed: false,
+      expandedGroups: {},
+      setGroupExpanded: (group, expanded) =>
+        set((state) => ({ expandedGroups: { ...state.expandedGroups, [group]: expanded } })),
       mobileNavigationOpen: false,
       theme: "system",
       tabs: [homeTab],
@@ -195,11 +202,17 @@ export const useLayoutStore = create<LayoutState>()(
         const persisted = (persistedState ?? {}) as Partial<
           Pick<
             LayoutState,
-            "sidebarCollapsed" | "theme" | "taskStateFilter" | "tabs" | "viewStates"
+            | "expandedGroups"
+            | "sidebarCollapsed"
+            | "theme"
+            | "taskStateFilter"
+            | "tabs"
+            | "viewStates"
           >
         >;
         return {
           ...currentState,
+          expandedGroups: persisted.expandedGroups ?? {},
           ...(persisted.sidebarCollapsed === undefined
             ? {}
             : { sidebarCollapsed: persisted.sidebarCollapsed }),
@@ -213,6 +226,7 @@ export const useLayoutStore = create<LayoutState>()(
       },
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
+        expandedGroups: state.expandedGroups,
         theme: state.theme,
         taskStateFilter: state.taskStateFilter,
         tabs: normalizeTabs(state.tabs),

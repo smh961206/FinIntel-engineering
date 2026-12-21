@@ -139,6 +139,8 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
   const navigate = useNavigate();
   const collapsed = useLayoutStore((state) => state.sidebarCollapsed);
   const setMobileNavigationOpen = useLayoutStore((state) => state.setMobileNavigationOpen);
+  const expandedGroups = useLayoutStore((state) => state.expandedGroups);
+  const setGroupExpanded = useLayoutStore((state) => state.setGroupExpanded);
   const isCollapsed = mobile ? false : collapsed;
 
   return (
@@ -146,30 +148,51 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
       aria-label="主导航"
       className={cn("app-scrollbar px-2 py-3", !mobile && "h-full overflow-y-auto")}
     >
-      {navigationGroups.map((group) => (
-        <div key={group} className="mb-3">
-          {!isCollapsed ? (
-            <div className="px-2 pb-1 text-[11px] font-medium tracking-[0.08em] text-muted">
-              {group}
-            </div>
-          ) : null}
-          <ul className="space-y-0.5">
-            {navigationItems
-              .filter((item) => item.group === group)
-              .map((item) => {
+      {navigationGroups.map((group) => {
+        const items = navigationItems.filter((item) => item.group === group);
+        const activeItem = items.find(
+          (item) => pathname === item.path || pathname.startsWith(item.path + "/"),
+        );
+        const expanded =
+          expandedGroups[group] ??
+          (Boolean(activeItem) || items.some((item) => navigationAvailable(item.path)));
+        return (
+          <div key={group} className="mb-3">
+            {!isCollapsed ? (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setGroupExpanded(group, !expanded)}
+                className={cn(
+                  "mb-1 flex h-7 w-full items-center justify-between rounded-[6px] px-2 text-xs font-medium tracking-[0.08em] transition-colors hover:bg-surface-muted hover:text-ink",
+                  !expanded && activeItem ? "text-accent" : "text-muted",
+                )}
+              >
+                {group}
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn("size-3.5 transition-transform", expanded && "rotate-90")}
+                />
+              </button>
+            ) : null}
+            <ul hidden={!isCollapsed && !expanded} className="space-y-0.5">
+              {items.map((item) => {
                 const Icon = item.icon;
                 const available = navigationAvailable(item.path);
-                const active =
-                  item.path === "/"
-                    ? pathname === "/"
-                    : pathname === item.path || pathname.startsWith(`${item.path}/`);
+                const active = item === activeItem;
                 return (
                   <li key={item.path}>
                     <button
                       type="button"
                       title={
-                        isCollapsed ? item.title + (available ? "" : "（尚未接入）") : undefined
+                        !available
+                          ? item.title + "（尚未接入）"
+                          : isCollapsed
+                            ? item.title
+                            : undefined
                       }
+                      aria-label={item.title}
+                      aria-description={available ? undefined : "尚未接入"}
                       data-availability={available ? "available" : "planned"}
                       aria-current={active ? "page" : undefined}
                       onClick={() => {
@@ -193,9 +216,9 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
                           {!available ? (
                             <span
                               aria-hidden="true"
-                              className="ml-auto shrink-0 rounded-full border border-border bg-surface px-1.5 text-[10px] leading-4 text-muted"
+                              className="ml-auto shrink-0 text-[11px] text-muted"
                             >
-                              未接入
+                              规划中
                             </span>
                           ) : null}
                         </>
@@ -204,9 +227,10 @@ function SidebarNavigation({ mobile = false }: { mobile?: boolean }) {
                   </li>
                 );
               })}
-          </ul>
-        </div>
-      ))}
+            </ul>
+          </div>
+        );
+      })}
     </nav>
   );
 }
@@ -1185,7 +1209,7 @@ function ShellContent() {
             <DialogTitle icon={Menu}>FinIntel 导航</DialogTitle>
           </DialogHeader>
           <DialogDescription className="sr-only">
-            选择工作台、财经研究或管理中心页面。
+            选择工作台、内容与情报、财经研究或系统管理页面。
           </DialogDescription>
           <DialogBody className="p-0">
             <SidebarNavigation mobile />
