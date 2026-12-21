@@ -9,7 +9,7 @@ const report: ApiSchemas["LiveTranscriptSummary"] = {
   session_id: "session",
   content_id: "content",
   version: "a".repeat(64),
-  title: "整场回顾",
+  title: "市场情绪与资产配置",
   brief: { heading: "核心摘要", text: "第一点\n第二点", anchor_ids: [] },
   sections: ["开场", "近况", "问答", "收尾"].map((heading) => ({
     heading,
@@ -27,6 +27,7 @@ const report: ApiSchemas["LiveTranscriptSummary"] = {
 it("图文概览保留分段，复制完整章节且不重复概览", async () => {
   const user = userEvent.setup();
   render(<LiveSummary summary={report} />);
+  expect(screen.getByRole("heading", { name: report.title })).toBeVisible();
   expect(screen.queryByText("图文总结")).toBeNull();
   expect(screen.queryByText("已完成")).toBeNull();
   expect(screen.getByText("第二点")).toBeVisible();
@@ -69,12 +70,46 @@ it("分章汇编标题在阅读和复制时保持一致，隐藏状态、缺失�
       }}
     />,
   );
-  expect(screen.getByRole("heading", { name: "总结标题" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "第一点" })).toBeVisible();
   expect(screen.getByRole("article")).not.toHaveTextContent(
     /分章汇编|部分完成|转写覆盖|版本|核验提示|缺失范围|原文引用/,
   );
   await user.click(screen.getByRole("button", { name: "复制整场总结" }));
   expect(await navigator.clipboard.readText()).toBe(
-    "总结标题\n\n核心摘要\n第一点\n第二点\n\n一、核心摘要\n第一点\n第二点",
+    "第一点\n\n核心摘要\n第一点\n第二点\n\n一、核心摘要\n第一点\n第二点",
   );
+});
+
+it("在同一工作台切换不同直播时按内容提炼标题，复制首行与页面同步", async () => {
+  const user = userEvent.setup();
+  function show(title: string, topics: string[]) {
+    return (
+      <LiveSummary
+        summary={{
+          ...report,
+          title,
+          sections: topics.map((heading) => ({ ...report.brief, heading })),
+        }}
+      />
+    );
+  }
+  const { rerender } = render(
+    show("整场总结 · 分章汇编", [
+      "开场",
+      "基金定投与风险控制",
+      "基金费率",
+      "风险控制与组合配置",
+      "资产配置",
+    ]),
+  );
+  const heading = screen.getByRole("heading", { level: 2 });
+  expect(heading).toHaveTextContent(/基金|风险控制|配置/);
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  expect((await navigator.clipboard.readText()).split("\n")[0]).toBe(heading.textContent);
+  rerender(show("总结标题", ["新能源汽车供应链", "动力电池价格"]));
+  expect(heading).toHaveTextContent("新能源汽车供应链、动力电池价格");
+  await user.click(screen.getByRole("button", { name: "复制整场总结" }));
+  expect((await navigator.clipboard.readText()).split("\n")[0]).toBe(heading.textContent);
+  rerender(show("直播总结", ["春季茶园管理"]));
+  expect(heading).toHaveTextContent("春季茶园管理");
 });

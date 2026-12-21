@@ -7217,6 +7217,14 @@ tasks:
       release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
+    summary_content_title:
+      status: mock_only
+      scope: 总结页和复制首行共用本场内容标题，复用已有具体标题，通用标题由已发布主题或摘要自动提炼。无额外模型调用或历史报告改写。
+      evidence:
+        - apps/web/src/pages/live/summaryTitle.ts
+        - apps/web/src/pages/live/LiveSummary.test.tsx
+        - 发布基线 pnpm run build 与 pnpm exec vitest run --config wait.config.ts --no-file-parallelism src/pages/live src/pages/LivePage.test.tsx（214 项通过，退出码 0，元素等待 8 秒，用例上限 20 秒）
+        - 本场冻结总结 Chrome 隔离回放，1440 和 390 像素下标题均为「从吆喝卖书到价值投资」，拦截复制验证首行相同及正文完整。未写入系统剪贴板。
     summary_clean_view:
       status: mock_only
       scope: 按 ADR-156 补充修订精简总结页签与复制文本，覆盖此前 summary_layout 的诊断及引用展示规则。保留底层证据及录制诊断。

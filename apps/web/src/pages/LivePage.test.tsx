@@ -1623,7 +1623,7 @@ it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离"
     session_id: session.id,
     content_id: session.content_id,
     version: "a".repeat(64),
-    title: "整场回顾",
+    title: "市场情绪回顾",
     brief: { ...block, heading: "核心摘要" },
     sections: [block],
     citations: [{ ...first, raw_text: "原稿中的检索词" }],
@@ -1642,7 +1642,7 @@ it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离"
   const tab = screen.getByRole("button", { name: "总结" });
   expect(tab).toHaveAttribute("aria-pressed", "false");
   await user.click(tab);
-  expect(screen.getByText("整场回顾")).toBeVisible();
+  expect(screen.getByText("市场情绪回顾")).toBeVisible();
   await user.keyboard("{ArrowRight}");
   expect(
     screen.getByRole("group", { name: "切换工作区" }).querySelector('[aria-pressed="true"]'),
@@ -1652,7 +1652,7 @@ it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离"
   expect(reportPanel.queryByRole("searchbox")).toBeNull();
   await user.click(reportPanel.getByRole("button", { name: "复制整场总结" }));
   const copied = await navigator.clipboard.readText();
-  expect(copied).toContain("整场回顾");
+  expect(copied).toContain("市场情绪回顾");
   expect(copied).not.toContain("转写覆盖");
   expect(copied).not.toContain("尾段待核验");
   expect(copied).toContain("情绪好转");
@@ -1660,7 +1660,7 @@ it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离"
   expect(reportPanel.queryByText(/原文 00:00:00|原稿中的检索词|转写覆盖|未核验/)).toBeNull();
   rerender(view(closed, { ...summary, session_id: "other" }));
   expect(screen.getByText("总结与当前场次不匹配。")).toBeVisible();
-  expect(screen.queryByText("整场回顾")).toBeNull();
+  expect(screen.queryByText("市场情绪回顾")).toBeNull();
 });
 
 it("事件静默时定时重读逐字稿，已跟到末页时自动接上新增分页", async () => {

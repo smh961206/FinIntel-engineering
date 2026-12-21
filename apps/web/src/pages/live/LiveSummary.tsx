@@ -3,12 +3,14 @@ import { useState } from "react";
 import type { ApiSchemas } from "../../api/client";
 import { CopyValue, ManualCopy } from "../../components/CopyValue";
 
+import { summaryTitle } from "./summaryTitle";
+
 type Summary = ApiSchemas["LiveTranscriptSummary"];
 
 export function LiveSummary({ summary }: { summary: Summary }) {
   const [manual, setManual] = useState<string | null>(null);
   const { brief, sections } = summary;
-  const title = summary.title.trim() === "整场总结 · 分章汇编" ? "总结标题" : summary.title;
+  const title = summaryTitle(summary);
 
   function copyText() {
     return [
