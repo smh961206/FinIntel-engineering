@@ -120,6 +120,29 @@ async def _run() -> None:
         result = await replay_report(stack, frozen, finals=(final,), report=report)
         view = summary_view(result, session_id=session, content_id=coverage.content_id)
         assert view.citations == (line,)
+        extra = lines[1].model_copy(update={"text": "5月8日涨幅15％"})
+        extra_refs = [str(extra.anchor_id)]
+        chapter = {
+            **report,
+            "brief": "5月8日涨幅15%",
+            "brief_anchor_refs": extra_refs,
+            "sections": [{**section, "text": "涨幅5%", "anchor_refs": extra_refs}],
+        }
+        combined = result.model_copy(
+            update={
+                "coverage": coverage.model_copy(update={"lines": (line, extra)}),
+                "chapters": (chapter,),
+                "report": {**report, "brief": "涨幅15%"},
+            }
+        )
+        checked = summary_view(combined, session_id=session, content_id=coverage.content_id)
+        assert checked.citations == (line, extra)
+        assert checked.sections[0].text == chapter["brief"]
+        assert checked.sections[0].anchor_ids == (extra.anchor_id,)
+        assert "未匹配" in checked.brief.text
+        assert "未匹配" in checked.sections[-1].text
+        assert combined.report["brief"] == "涨幅15%"
+        assert "核对" in checked.limitations[-1]
         assert view.sections[0].anchor_ids == (line.anchor_id,)
         with pytest.raises(ValueError, match="场次"):
             summary_view(result, session_id=uuid4(), content_id=coverage.content_id)

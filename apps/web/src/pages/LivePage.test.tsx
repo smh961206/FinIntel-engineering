@@ -1637,3 +1637,39 @@ it("仅下播后出现总结，支持键盘切换、冻结原稿搜索和场次�
   expect(screen.getByText("总结与当前场次不匹配。")).toBeVisible();
   expect(screen.queryByText("整场回顾")).toBeNull();
 });
+
+it("事件静默时定时重读逐字稿，已跟到末页时自动接上新增分页", async () => {
+  let changed = false;
+  const added = {
+    ...first,
+    id: "27b6f3b4-c2ea-4008-b444-6cde2caae37b",
+    anchor_id: "1878071c-46e3-49ae-9016-0adb74322d84",
+    sequence_no: 1,
+    start_ms: 30100,
+    end_ms: 60200,
+    text: "静默期间新增的分片",
+  };
+  server.use(
+    detail,
+    http.get(content + "/transcript", ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.get("cursor") === "tail"
+          ? { items: [added], next_cursor: null }
+          : { items: [first], next_cursor: changed ? "tail" : null },
+      ),
+    ),
+    http.get(content + "/timeline", () => HttpResponse.json(timeline)),
+  );
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    window.history.replaceState({}, "", "/live/" + session.id);
+    render(<App />);
+    await screen.findByText(first.text);
+    changed = true;
+    await act(async () => vi.advanceTimersByTimeAsync(30000));
+    await screen.findByText(added.text, { exact: false });
+    expect(screen.queryByRole("button", { name: "加载更多逐字稿" })).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});

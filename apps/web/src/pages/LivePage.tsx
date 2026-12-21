@@ -141,13 +141,14 @@ function Documents({ session }: { session: Session }) {
       : null;
   const id = session.content_id;
   const processing = ["PENDING", "RUNNING"].includes(session.ai_state);
-  const wasProcessing = useRef(processing);
+  const refreshing = !session.ended_at || processing || session.session_state === "FINALIZING";
+  const wasProcessing = useRef(refreshing);
   const client = useQueryClient();
   useEffect(() => {
-    if (wasProcessing.current && !processing)
+    if (wasProcessing.current && !refreshing)
       void client.invalidateQueries({ queryKey: ["documents", id] });
-    wasProcessing.current = processing;
-  }, [client, id, processing]);
+    wasProcessing.current = refreshing;
+  }, [client, id, refreshing]);
   const playback = useQuery({
     queryKey: ["live", session.id, "playback"],
     queryFn: ({ signal }) => getPlayback(session.id, signal),
@@ -158,11 +159,12 @@ function Documents({ session }: { session: Session }) {
     initialPageParam: null as string | null,
     queryFn: ({ pageParam, signal }) => getTranscript(id, pageParam, signal),
     getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: refreshing ? 30000 : false,
   });
   const timeline = useQuery({
     queryKey: ["documents", id, "timeline"],
     queryFn: ({ signal }) => getTimeline(id, signal),
-    refetchInterval: !session.ended_at || processing ? 30000 : false,
+    refetchInterval: refreshing ? 30000 : false,
   });
   const ended =
     !!session.ended_at &&
@@ -181,6 +183,16 @@ function Documents({ session }: { session: Session }) {
   const cursor = transcript.data?.pages.at(-1)?.next_cursor ?? null;
   const repeated = cursor !== null && transcript.data?.pageParams.includes(cursor);
   const transcriptFailed = transcript.isError || !!repeated;
+  // 已经读到末页时，新增文字可能刚好滚入下一页。首次打开长场仍按需翻页。
+  const caughtUp = useRef<string | null>(null);
+  useEffect(() => {
+    if (!transcript.data || transcript.isFetching || transcriptFailed) return;
+    if (cursor === null) caughtUp.current = id;
+    else if (caughtUp.current === id) {
+      caughtUp.current = null;
+      void transcript.fetchNextPage({ cancelRefetch: false });
+    }
+  }, [cursor, id, transcript, transcriptFailed]);
   return (
     <LiveWorkbench
       taskStart={taskStart}

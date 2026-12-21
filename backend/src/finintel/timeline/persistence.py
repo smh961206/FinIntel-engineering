@@ -23,7 +23,7 @@ from finintel.db.models import (
 from finintel.runtime.events import DomainEventWriter
 from finintel.runtime.models import EventTopic
 
-from .delta import Batch, Entry, Evidence, Gap, reduce_delta
+from .delta import Batch, Entry, Evidence, Gap, consolidate_tail, reduce_delta
 from .revision import covers, covers_entries, missing_entity_baselines, read_inputs
 
 
@@ -186,6 +186,10 @@ async def publish(
         if late:
             # 模型可用 APPEND 补写过去的主题，按真实证据位置重新排序。
             entries.sort(key=lambda e: e.bounds(evidence, tuple(gaps))[:2])
+    if not simulated and not late:
+        entries = consolidate_tail(
+            base, entries, batch.model_copy(update={"missing_ranges": tuple(gaps)}), evidence
+        )
     corrections = dict(version.payload.get("corrected_versions", {})) if version else {}
     hashes = dict(version.payload.get("anchor_entity_hashes", {})) if version else {}
     for key in used.intersection(batch.anchor_ids):

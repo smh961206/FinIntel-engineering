@@ -128,3 +128,40 @@ def reduce_delta(
     for entry in entries:
         entry.bounds(evidence, batch.missing_ranges)
     return entries, mapping
+
+
+def consolidate_tail(
+    base: tuple[Entry, ...], entries: list[Entry], batch: Batch, evidence: dict[UUID, Evidence]
+) -> list[Entry]:
+    """仅整理向前追加的实时主题。已发布的键和旧版本保持稳定。"""
+    if not entries or any(
+        op["op"] not in {"APPEND", "CLOSE", "UPDATE", "EXTEND"} for op in batch.delta["operations"]
+    ):
+        return entries
+    gaps = batch.missing_ranges
+    tail = entries[: len(base)]
+    boundary = max((e.bounds(evidence, gaps)[::2] for e in base), default=(0, 0))
+    if any((evidence[a].part_no, evidence[a].start_ms) < boundary for a in batch.anchor_ids):
+        return entries
+    for item in entries[len(base) :]:
+        part, start, end = item.bounds(evidence, gaps)
+        if (part, start) < boundary:
+            return entries
+        boundary = (part, end)
+        if tail and tail[-1].state == "open":
+            prev = tail[-1]
+            prior_part, _, stop = prev.bounds(evidence, gaps)
+            if (prior_part, stop) > (part, start):
+                return entries
+            if (prior_part, stop) == (part, start) and prev.heading.strip() == item.heading.strip():
+                summary = prev.summary
+                if item.summary.strip() not in (s.strip() for s in summary.splitlines()):
+                    summary += "\n" + item.summary
+                if len(summary) <= 4000:
+                    tail[-1] = replace(
+                        prev, summary=summary, state=item.state, anchors=prev.anchors + item.anchors
+                    )
+                    continue
+            tail[-1] = replace(prev, state="closed")
+        tail.append(item)
+    return tail

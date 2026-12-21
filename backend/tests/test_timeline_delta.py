@@ -117,3 +117,31 @@ def test_no_implicit_fill_across_hole() -> None:
     waiting = Gap(start_ms=0, end_ms=900, reason="等待识别")
     assert not covers(waiting, [REFS[A], REFS[B]])
     assert covers(waiting, [REFS[B], Evidence(uuid4(), 1, 600, 700), REFS[A]])
+
+
+def test_live_tail_deduplicates_closes_and_preserves_history() -> None:
+    from finintel.timeline.delta import consolidate_tail
+
+    data = batch({"op": "APPEND", "local_key": "b", "entry": entry(B)}).model_copy(
+        update={"anchor_ids": (B,)}
+    )
+    refs = {**REFS, B: Evidence(uuid4(), 1, 600, 900)}
+    same = Entry(uuid4(), FIRST.heading, FIRST.summary, "open", (B,))
+    merged = consolidate_tail((FIRST,), [FIRST, same], data, refs)
+    assert merged == [Entry(FIRST.key, FIRST.heading, FIRST.summary, "open", (A, B))]
+    more = Entry(uuid4(), FIRST.heading, "补充", "closed", (B,))
+    assert consolidate_tail((FIRST,), [FIRST, more], data, refs) == [
+        Entry(FIRST.key, FIRST.heading, "摘要\n补充", "closed", (A, B))
+    ]
+    for row, sources in (
+        (SECOND, refs),
+        (same, REFS),
+        (same, {**refs, B: Evidence(uuid4(), 2, 600, 900)}),
+    ):
+        closed, new = consolidate_tail((FIRST,), [FIRST, row], data, sources)
+        assert closed.state == "closed"
+        assert new == row
+    assert consolidate_tail(
+        (SECOND,), [SECOND, FIRST], data.model_copy(update={"anchor_ids": (A,)}), refs
+    ) == [SECOND, FIRST]
+    assert FIRST.state == "open"
