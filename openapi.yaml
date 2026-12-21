@@ -1016,8 +1016,7 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AccountPatch'
-      description: Changing live platform should use atomic creator live-platform route; enabling second live account
-        returns 409.
+      description: 直播监控和作品监控按账号独立修改，关闭直播监控须保护该账号当前场次。
   /accounts/{account_id}/backfill:
     post:
       operationId: backfillAccount
@@ -6884,6 +6883,7 @@ paths:
       tags:
       - creators
       summary: setLivePlatform
+      description: 兼容既有单平台选择和全部关闭操作。独立开关使用 AccountPatch。
       parameters:
       - name: creator_id
         in: path
@@ -7803,6 +7803,7 @@ components:
           - {$ref: '#/components/schemas/AfterLive'}
           - {type: 'null'}
         live_platform:
+          description: 兼容字段，多个平台开启时按平台标识排序取首个平台；完整配置以账号列表为准。
           anyOf:
           - type: string
             enum:
@@ -7875,6 +7876,8 @@ components:
           - type: 'null'
         platform_user_id: {type: [string, 'null'], readOnly: true}
         platform_nickname: {type: [string, 'null'], maxLength: 120, readOnly: true, description: 绑定账号的公开昵称}
+        active_session_id: {type: [string, 'null'], format: uuid, readOnly: true, description: 当前账号正在跟踪的场次}
+        closing_session_id: {type: [string, 'null'], format: uuid, readOnly: true, description: 当前账号正在等待下播确认或封存的场次}
         recording_session_id: {type: [string, 'null'], format: uuid, readOnly: true, description: 需要先停录的当前场次}
         douyin_handle: {type: [string, 'null'], readOnly: true, description: 公开抖音号，仅用于展示与搜索}
         web_rid: {type: [string, 'null'], readOnly: true}

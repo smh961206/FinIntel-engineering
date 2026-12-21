@@ -111,15 +111,19 @@ def test_live_platform_publication_and_cross_creator_constraints(
         content_a = create_content(app_conn, creator_a)
         content_b = create_content(app_conn, creator_b)
 
+    with app_conn.transaction():
+        create_account(app_conn, creator_a, platform="douyin", live_enabled=True)
+        enabled = app_conn.execute(
+            "SELECT count(*) FROM finintel.platform_accounts WHERE creator_id=%s AND live_enabled",
+            (creator_a,),
+        ).fetchone()
+        assert enabled == (2,)
     assert (
         expect_sqlstate(
             app_conn,
-            """
-            INSERT INTO finintel.platform_accounts(
-                creator_id, platform, external_uid, live_enabled
-            )
-            VALUES (%s, 'douyin', %s, true)
-            """,
+            "INSERT INTO finintel.platform_accounts "
+            "(creator_id, platform, external_uid, live_enabled) "
+            "VALUES (%s, 'douyin', %s, true)",
             (creator_a, f"uid-{uuid.uuid4()}"),
         )
         == "23505"

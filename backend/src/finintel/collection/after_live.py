@@ -89,14 +89,28 @@ async def target_account(db: AsyncSession, owner: UUID, target: UUID) -> Platfor
 async def discard(db: AsyncSession, owner: UUID, account_id: UUID | None = None) -> None:
     """立即操作优先。调用方负责递增博主版本。"""
     row = await pending(db, owner)
-    if row and (not account_id or row.value.get("target_id") == str(account_id)):
+    source = None
+    if row and account_id:
+        source = await db.scalar(
+            select(LiveSession.account_id).where(
+                LiveSession.id == UUID(str(row.value["session_id"]))
+            )
+        )
+    if row and (
+        not account_id or source == account_id or row.value.get("target_id") == str(account_id)
+    ):
+        target_unavailable = account_id is not None and row.value.get("target_id") == str(
+            account_id
+        )
         db.add(
             AuditLog(
                 created_at=datetime.now(UTC),
                 actor="local",
-                operation="after_live.expired" if account_id else "after_live.cancelled",
+                operation="after_live.expired" if target_unavailable else "after_live.cancelled",
                 object_id=owner,
-                changes={**row.value, "reason": "target_unavailable"} if account_id else row.value,
+                changes={**row.value, "reason": "target_unavailable"}
+                if target_unavailable
+                else row.value,
             )
         )
         await db.delete(row)
@@ -155,8 +169,6 @@ async def apply_after_live(
         else:
             source.live_enabled = False
             if target:
-                # 唯一直播平台约束要求先释放原账号。
-                await db.flush()
                 target.live_enabled = True
                 target.room_binding_revision += 1
     db.add(

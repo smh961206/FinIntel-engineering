@@ -690,6 +690,37 @@ def test_account_binding() -> None:
                 assert views[0].revision == 1
                 assert views[0].title == "抖音直播 111"
                 assert views[0].platform_nickname == "海风"
+            # 双平台独立监听：抖音在直播时仍能轮询 B 站并展示真实状态。
+            from finintel.collection.accounts import set_account_live
+
+            async with context.database.session_factory.begin() as db:
+                await db.get(Creator, creator, with_for_update=True)
+                other_account = await db.get(PlatformAccount, bili, with_for_update=True)
+                assert other_account
+                await set_account_live(db, other_account, True)
+            other_poll = LivePoll(context.database, sessions, profiles, "bilibili")
+            await other_poll.poll(other_account)
+            async with context.database.session() as db:
+                states = {item.account_id: item.state for item in (await monitor_page(db)).items}
+                assert states == {dy: "LIVE", bili: "OFFLINE"}
+            lease = await sessions.acquire("bilibili")
+            credential = await sessions.store.active("bilibili")
+            assert credential
+            await other_poll.save(
+                other_account,
+                Observation("LIVE", binding="333"),
+                None,
+                None,
+                verified=(lease, credential),
+            )
+            async with context.database.session_factory.begin() as db:
+                states = {item.account_id: item.state for item in (await monitor_page(db)).items}
+                assert states == {dy: "LIVE", bili: "LIVE"}
+                await db.get(Creator, creator, with_for_update=True)
+                other_account = await db.get(PlatformAccount, bili, with_for_update=True)
+                assert other_account
+                await set_account_live(db, other_account, False)
+                assert (await db.scalars(live_rows)).one().state == "ACTIVE"
             async with context.database.session() as db:
                 await release_monitor(db, creator, bili)
                 assert (await db.scalars(live_rows)).one().state == "ACTIVE"
@@ -1631,6 +1662,35 @@ def test_creator_management(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
                         account_path, headers=account_headers, json={"publication_enabled": False}
                     )
                     assert updated.status_code == status
+                # 通过账号接口开启另一平台，两个开关独立，列表和快照仍一博主一行。
+                fresh = (await client.get(path + "/accounts")).json()["items"]
+                dy = next(row for row in fresh if row["platform"] == "douyin")
+                dy_headers = {**headers, "If-Match": f'"account-revision-{dy["revision"]}"'}
+                both = await client.patch(
+                    account_path, headers=dy_headers, json={"live_enabled": True}
+                )
+                assert both.status_code == 200
+                assert both.json()["live_enabled"]
+                listing = (await client.get(path + "/accounts")).json()["items"]
+                assert all(row["live_enabled"] for row in listing)
+                page = (await client.get("creators", params={"q": creator})).json()
+                assert [row["id"] for row in page["items"]] == [creator]
+                assert len(page["accounts"]) == 2
+                assert (
+                    sum(
+                        row["id"] == creator
+                        for row in (await client.get("snapshot")).json()["creators"]
+                    )
+                    == 1
+                )
+                dy_headers["If-Match"] = both.headers["etag"]
+                disabled = await client.patch(
+                    account_path, headers=dy_headers, json={"live_enabled": False}
+                )
+                assert disabled.status_code == 200
+                listing = (await client.get(path + "/accounts")).json()["items"]
+                assert [row["platform"] for row in listing if row["live_enabled"]] == ["bilibili"]
+                headers["If-Match"] = (await client.get(path)).headers["etag"]
                 await verify_after_live(
                     client, path, headers, str(accounts[1][0]), str(accounts[0][0])
                 )

@@ -2830,6 +2830,24 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression, exit_code: 0, result: 100 段音频、12 段校对、12 份 OCR、166 条历史用量记录匹配}
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
+    independent_live_monitors_161:
+      status: mock_only
+      scope: 2026-12-21 用户批准取消直播监控平台唯一限制。独立账号版本校验、双平台轮询和列表投影、关停单个平台时保护其他平台、旧单选接口及批量全部关闭兼容。现行单博主场次与录制租约容量保留。
+      evidence:
+        - docs/adr/ADR-161.md
+        - backend/alembic/versions/m101_0005_independent_live_monitors.py
+        - backend/tests/integration/test_collector_credentials.py
+        - backend/tests/integration/test_postgres_invariants.py
+        - backend/tests/integration/test_manual_recording_stop.py
+        - apps/web/src/pages/CreatorsPage.test.tsx
+      checks:
+        - {command: '临时 PG17.12：alembic upgrade head；alembic check；python -m finintel.db.maintenance verify', exit_code: 0, result: m101_0005 迁移成功、无漂移、82 张业务表及运行角色权限核验通过}
+        - {command: 'pytest -q --tb=short tests/integration/test_collector_credentials.py tests/integration/test_postgres_invariants.py::test_live_platform_publication_and_cross_creator_constraints tests/integration/test_manual_recording_stop.py', exit_code: 0, result: 24 passed，双平台 Fake 状态、真实 DB 约束、下播安排和停录保护}
+        - {command: 'pytest -q -m "not integration" tests/test_monitor_archive_cleanup.py tests/test_search_filters.py tests/test_recording_bili.py', exit_code: 0, result: 26 passed}
+        - {command: 'pnpm --dir apps/web exec vitest run src/pages/CreatorsPage.test.tsx', exit_code: 0, result: 35 passed}
+        - {command: '定向 Ruff、mypy、前端 typecheck、ESLint、api:check；validate_openapi_official.py、validate_runtime_contracts.py、无本地密钥的临时目录 validate_final_design.py', exit_code: 0, result: 通过}
+      deployment_gate: 隔离测试启动前只读检查正式部署，无受保护对象，未使用申明辉豁免。未部署、未迁移真实库、未启停任何正式监控或录制。
+      limitations: 双平台真实开播与录制资源容量尚未验收。已有开启配置保留；双平台同时启用后回滚旧唯一索引会被数据库拒绝，需先明确调整配置。
     platform_domains_145:
       status: mock_only
       evidence: [docs/adr/ADR-145.md, backend/tests/test_platform_domains.py, apps/web/src/pages/creatorConfig.test.ts]

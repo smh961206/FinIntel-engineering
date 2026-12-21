@@ -19,7 +19,7 @@
 - 同源 session cookie（HttpOnly/SameSite Strict，HTTPS Secure）；默认宿主机 loopback、检查 Host/Origin 防 DNS rebinding；非 loopback 须显式启用私有局域网访问及密码，默认 HTTPS 和 Secure Cookie。ADR-035 于 2026-12-18 获批指定私有 IPv4 与精确 Origin 的 HTTP 例外，须同时启用 `lan_enabled`、`lan_http_enabled`、`password_required`；例外仅适用于可信局域网，公网远程仍拒绝。`GET /session` 发短 pre-auth session 和 CSRF token；loopback无密码模式仍建立 local session。登录需要 CSRF、限流，成功轮换 session；所有变更检查 CSRF 与 origin，SSE 同样校验 session，媒体访问也授权。不能把 Cookie/API Key/密钥、signed media URL、任意路径或未脱敏堆栈返回 UI。API key 仅写入，配置返回 secret_configured。二维码短时授权图片不得公开缓存。登录授权与被监控账号分离。
 - `POST` 长任务返回202 + Location + `{task_id,state,status_url,resource_id,resource_url}`；state 只代表持久登记后的真实任务状态。用户点击取消返回已接收控制请求，非即时终态。任务查询包含结果版本/资源 URL、缺失信息与可取消性。服务端控制研究暂停/恢复，页面关闭不取消。短读请求 GET 或只读复杂检索 POST 同步返回；登录、搜索不是异步任务。下载大文件不阻塞 API 业务事件循环。
 - 所有有副作用的 POST（除登录特殊流程）要求 `Idempotency-Key`；相同 actor scope + operationId + key + 同规范化请求 HMAC digest 返回相同已持久回执（含 Location），不同请求返回409；数据库同事务记录命令及回执，不能先登记 key 再独立创建任务。API ledger 初始保留7天候选；长期 task idempotency 保留；过期不保证客户端命令去重。客户端重试必须沿用同 key；不把随机 key 用作领域唯一性。敏感请求 digest 使用 server secret HMAC，不保存密码/API key/plaintext；敏感响应不进通用回执缓存。登录/logout 有专门 session 轮换处理，logout 幂等 no-op。
-- PATCH/版本 publish/merge 等使用 `If-Match` 强 ETag，格式服务端生成并与资源版本同事务比较，冲突412；同一 idempotency key 重放先核对已记录命令（包括原 If-Match），再处理当前版本。`resource_revisions` 提案支持原 DDL 缺少 revision 的资源；只读不可变 version 用 hash ETag。没有 If-Match 返回400，过期 version 返回412；版本写入需要 base_version_id 及业务约束，不覆盖原始 ASR/OCR、文章、证据。atomic creator/live-platform route 同事务 disable 旧账号、enable 新账号；进行中录制先显式受控封存，不因设置变更重复启动。
+- PATCH/版本 publish/merge 等使用 `If-Match` 强 ETag，格式服务端生成并与资源版本同事务比较，冲突412；同一 idempotency key 重放先核对已记录命令（包括原 If-Match），再处理当前版本。`resource_revisions` 提案支持原 DDL 缺少 revision 的资源；只读不可变 version 用 hash ETag。没有 If-Match 返回400，过期 version 返回412；版本写入需要 base_version_id 及业务约束，不覆盖原始 ASR/OCR、文章、证据。`PATCH /accounts/{account_id}` 按账号版本独立启停直播监控；兼容 `creator/live-platform` 原单选及全部关闭操作。关闭涉及的进行中录制先显式受控封存，不因设置变更重复启动。
 - 错误格式 `application/problem+json`，字段 type/title/status/detail/code/request_id/retryable/field_errors。HTTP 400 参数/协议、401 无认证、403 权限/CSRF、404 不存在、409 状态/幂等冲突、410 媒体已清理、412 ETag冲突、422 Schema/业务验证、429 限流、503 服务未就绪；429/503 Retry-After。业务任务执行失败通过 Task 状态展示，不用 HTTP 500 代表已登记任务后续失败。安全日志只记 request_id、operationId、脱敏错误码。
 
 ## 关键 API 模块
@@ -27,7 +27,7 @@
 | 域 | 交互 |
 |---|---|
 | auth/session | 本地会话、密码登录、平台二维码会话和撤销 |
-| creators/accounts | 博主、账号绑定、唯一直播平台切换、历史回溯 |
+| creators/accounts | 博主、账号绑定、各平台直播监控独立开关、历史回溯 |
 | live/contents/publications | 直播状态、作品/发布、链接导入、重复审核/解除归并 |
 | documents/anchors/media | 逐字稿分片、时间轴、不可变版本、人工修订、原文定位、播放/清理 |
 | intelligence/events/claims | 事件、情报、证据、核验、历史时点 |

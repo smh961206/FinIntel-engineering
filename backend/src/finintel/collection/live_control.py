@@ -47,7 +47,7 @@ async def release_monitor(
     if run and not run.process_info.get("manual_stop"):
         mark_stop(db, run)
         await db.flush()
-    await discard(db, creator_id)
+    await discard(db, creator_id, account_id)
     now = datetime.now(UTC)
     live.state = "INTERRUPTED"
     live.platform_state = "UNKNOWN"

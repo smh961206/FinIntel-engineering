@@ -122,7 +122,7 @@ function AccountHeadings() {
 function AccountLine({ creator, account }: { creator: Creator; account: Account }) {
   const id = accountIdentifier(account);
   const displayId = id ? id.label + " · " + id.value : account.external_id;
-  const live = creator.live_platform === account.platform;
+  const live = account.live_enabled;
   const issue = ["INVALID", "CONFLICT"].includes(account.room_binding_state)
     ? "绑定需检查"
     : account.room_binding_state !== "VERIFIED" &&
@@ -181,10 +181,10 @@ function AccountLine({ creator, account }: { creator: Creator; account: Account 
             )}
           >
             <Radio aria-hidden className="size-3.5" />
-            已选用
+            {creator.active ? "已开启" : "已配置"}
           </span>
         ) : (
-          <span className="text-muted">{creator.live_platform ? "未选用" : "未开启"}</span>
+          <span className="text-muted">未开启</span>
         )}
       </span>
     </div>

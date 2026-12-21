@@ -75,6 +75,17 @@ export async function selectLive(creator: Creator, csrf: string, account_id: str
   return required(data);
 }
 
+export async function setLiveMonitor(account: Account, csrf: string) {
+  const { data } = await api.PATCH("/accounts/{account_id}", {
+    params: {
+      path: { account_id: account.id },
+      header: version(csrf, "account", account.revision),
+    },
+    body: { live_enabled: !account.live_enabled },
+  });
+  return required(data);
+}
+
 export async function saveManualRoom(account: Account, csrf: string, room: string) {
   const { data } = await api.PATCH("/accounts/{account_id}", {
     params: {

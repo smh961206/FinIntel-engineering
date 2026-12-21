@@ -153,7 +153,7 @@ ADR-043、ADR-044 于 2026-12-17 获用户接受。同一有效会话多页面�
 | ARCH-28 | 已确认 / 保留相关 POC | 平台、录制、ASR、去重、清理和安全 POC/验收门槛 |
 
 | ARCH-29 | 已确认 / 保留相关 POC | 单库 finintel schema；UUID、UTC timestamptz、numeric；Alembic 管理 |
-| ARCH-30 | 已确认 / 保留相关 POC | Creator/PlatformAccount/Publication/Content 独立；复合FK及唯一直播平台 |
+| ARCH-30 | 已确认 / 保留相关 POC | Creator/PlatformAccount/Publication/Content 独立；复合FK及账号独立直播监控（ADR-161 修订） |
 | ARCH-31 | 已确认 / 保留相关 POC | 物理 Blob + 逻辑 Artifact + 分片/依赖/墓碑 |
 | ARCH-32 | 已确认 / 保留相关 POC | 可逆归并，冻结原始发布快照与旧ID；阶段复用 |
 | ARCH-33 | 已确认 / 保留相关 POC | 稳定 Document + 不可变 Version + 当前指针；人工修改追加版本 |
@@ -448,3 +448,5 @@ ADR-043、ADR-044 于 2026-12-17 获用户接受。同一有效会话多页面�
 [ADR-159](../adr/ADR-159.md) M1-06 正式外部服务目录、稳定服务准入限制及两层设置导航；用户补充确认后续业务模块同步接入对应正式外部服务及新增供应商能力，作为模块验收要求。
 
 [ADR-160](../adr/ADR-160.md) 用户批准管理中心成为正式外部服务运行配置来源，先迁移 ASR 和 Flash 的审核价格、接口、模型、预处理和加密凭据，已发布与 Worker 已加载版本分开确认；后续模块同步接入。
+
+[ADR-161](../adr/ADR-161.md) 用户批准取消唯一直播监控平台设置，B 站和抖音的监控按账号独立启停，保留现行录制容量与防重复开录规则。

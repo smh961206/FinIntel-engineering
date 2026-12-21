@@ -107,7 +107,7 @@ async def reject_old_session(db: AsyncSession, account: PlatformAccount, key: st
         return True
     newer = await db.scalar(
         select(LiveSession.id).where(
-            LiveSession.creator_id == account.creator_id,
+            LiveSession.account_id == account.id,
             LiveSession.id != prior.id,
             (LiveSession.detected_at >= prior.detected_at)
             | LiveSession.state.in_(("ACTIVE", "SUSPECT_END", "FINALIZING")),

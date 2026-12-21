@@ -97,15 +97,16 @@ it("直播平台和作品独立设置，房间标识只读", async () => {
   server.use(
     http.get(profile, () => HttpResponse.json(item)),
     http.get(profile + "/accounts", () => HttpResponse.json({ items: [row], next_cursor: null })),
-    http.patch(profile + "/live-platform", async ({ request }) => {
-      expect(await request.json()).toEqual({ account_id: account.id });
-      item = { ...item, live_platform: "douyin", revision: 1 };
-      row = { ...row, live_enabled: true, revision: 4 };
-      return HttpResponse.json(item);
-    }),
     http.patch("*/api/v1/accounts/" + account.id, async ({ request }) => {
+      const body = await request.json();
+      if (body && typeof body === "object" && "live_enabled" in body) {
+        expect(body).toEqual({ live_enabled: true });
+        item = { ...item, live_platform: "douyin", revision: 1 };
+        row = { ...row, live_enabled: true, revision: 4 };
+        return HttpResponse.json(row);
+      }
       expect(request.headers.get("If-Match")).toBe('"account-revision-4"');
-      expect(await request.json()).toEqual({ publication_enabled: false });
+      expect(body).toEqual({ publication_enabled: false });
       row = { ...row, publication_enabled: false, revision: 5 };
       return HttpResponse.json(row);
     }),
@@ -116,7 +117,7 @@ it("直播平台和作品独立设置，房间标识只读", async () => {
   expect(screen.queryByText("暂未检查")).toBeNull();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   const settings = within(screen.getByRole("group", { name: "抖音监控设置" }));
-  const live = settings.getByRole("button", { name: "选为直播平台" });
+  const live = settings.getByRole("button", { name: "开启直播监控" });
   expect(live).toHaveAttribute("aria-pressed", "false");
   await user.click(live);
   expect(await settings.findByRole("button", { name: "关闭直播监控" })).toHaveAttribute(
@@ -131,6 +132,56 @@ it("直播平台和作品独立设置，房间标识只读", async () => {
   await user.click(checkbox);
   await waitFor(() => expect(checkbox).not.toBeChecked());
   expect(row.live_enabled).toBe(true);
+});
+
+it("另一平台正在录制时可独立开启并关闭本平台监控", async () => {
+  const user = userEvent.setup();
+  const sid = "00000000-0000-4000-8000-000000000088";
+  const bili: Account = {
+    ...account,
+    id: "00000000-0000-4000-8000-000000000032",
+    platform: "bilibili",
+    live_enabled: true,
+    active_session_id: sid,
+    recording_session_id: sid,
+  };
+  let dy = account;
+  const calls: boolean[] = [];
+  server.use(
+    http.get(profile, () =>
+      HttpResponse.json({ ...creator, live_platform: "bilibili", active_session_id: sid }),
+    ),
+    http.get(profile + "/accounts", () =>
+      HttpResponse.json({ items: [bili, dy], next_cursor: null }),
+    ),
+    http.patch("*/api/v1/accounts/" + dy.id, async ({ request }) => {
+      const body = (await request.json()) as { live_enabled: boolean };
+      expect(request.headers.get("If-Match")).toBe(`"account-revision-${dy.revision}"`);
+      calls.push(body.live_enabled);
+      dy = { ...dy, live_enabled: body.live_enabled, revision: dy.revision + 1 };
+      return HttpResponse.json(dy);
+    }),
+    http.put("*/api/v1/live-sessions/:id/recording-stop", () => {
+      throw new Error("独立开关不得停止其他平台录制");
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  const dySettings = within(await screen.findByRole("group", { name: "抖音监控设置" }));
+  const biliSettings = within(screen.getByRole("group", { name: "B站监控设置" }));
+  await user.click(dySettings.getByRole("button", { name: "开启直播监控" }));
+  const enabled = await dySettings.findByRole("button", { name: "关闭直播监控" });
+  expect(enabled).toHaveAttribute("aria-pressed", "true");
+  expect(biliSettings.getByRole("button", { name: "关闭直播监控" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await waitFor(() => expect(enabled).toBeEnabled());
+  await user.click(enabled);
+  expect(await dySettings.findByRole("button", { name: "开启直播监控" })).toBeVisible();
+  expect(biliSettings.getByRole("button", { name: "关闭直播监控" })).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(calls).toEqual([true, false]);
 });
 
 it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位到档案卡片", async () => {
@@ -162,12 +213,12 @@ it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位�
   const bili = record.getByRole("group", { name: /B站/ });
   const dy = record.getByRole("group", { name: /抖音/ });
   expect(bili).toHaveTextContent("UID · 12345678");
-  expect(bili).toHaveTextContent("已选用");
+  expect(bili).toHaveTextContent("已开启");
   expect(bili).not.toHaveTextContent("检查异常");
   expect(bili).not.toHaveTextContent("2026/12/17 09:00:00");
   expect(screen.queryByText(/最近检查|最近检测/)).toBeNull();
   expect(dy).toHaveTextContent("抖音号 · sea.77");
-  expect(dy).toHaveTextContent("未选用");
+  expect(dy).toHaveTextContent("未开启");
   expect(dy).not.toHaveTextContent("检查异常");
   expect(dy).not.toHaveTextContent("暂未检查");
   for (const row of [bili, dy]) {
@@ -211,7 +262,7 @@ it("按平台对齐监控设置并隐藏检测时间，点击对应账号定位�
   expect(screen.queryByRole("tooltip")).toBeNull();
   await user.hover(tip);
   expect(screen.getByRole("tooltip")).toHaveTextContent(
-    "作品监控可按平台分别开启，直播监控只能选择一个平台。",
+    "作品监控和直播监控均可按平台独立开启或关闭。",
   );
   await user.unhover(tip);
   expect(screen.queryByRole("tooltip")).toBeNull();
@@ -851,10 +902,10 @@ it("未开播时直接关闭监控，不等待封存或提示下播后操作", a
       calls.push("stop");
       return HttpResponse.json({ state: "STOPPING" });
     }),
-    http.patch(profile + "/live-platform", async ({ request }) => {
-      expect(await request.json()).toEqual({ account_id: null });
+    http.patch("*/api/v1/accounts/" + row.id, async ({ request }) => {
+      expect(await request.json()).toEqual({ live_enabled: false });
       calls.push("disable");
-      return HttpResponse.json(creator);
+      return HttpResponse.json({ ...row, live_enabled: false });
     }),
   );
   window.history.replaceState({}, "", "/creators/" + creator.id);
@@ -885,10 +936,10 @@ it.each(["STOPPED", "FAILED"])(
           return HttpResponse.json({ state });
         },
       ),
-      http.patch(profile + "/live-platform", async ({ request }) => {
+      http.patch("*/api/v1/accounts/" + row.id, async ({ request }) => {
         calls.push("switch");
-        expect(await request.json()).toEqual({ account_id: null });
-        return HttpResponse.json(creator);
+        expect(await request.json()).toEqual({ live_enabled: false });
+        return HttpResponse.json({ ...row, live_enabled: false });
       }),
     );
     window.history.replaceState({}, "", "/creators/" + creator.id);
@@ -910,7 +961,6 @@ it.each(["STOPPED", "FAILED"])(
 it.each([
   ["关闭直播监控", "本场结束后关闭", "disable", "关闭直播监控"],
   ["停用博主", "本场结束后停用", "deactivate", "停用博主"],
-  ["选为直播平台", "本场结束后切换", "switch", "切换直播平台至B站"],
 ])("从%s安排本场结束后执行，重开页面可撤销", async (trigger, label, action, description) => {
   const user = userEvent.setup();
   const sid = "12345678-0000-4000-8000-000000000001";
@@ -921,7 +971,10 @@ it.each([
     http.get(profile, () => HttpResponse.json(item)),
     http.get(profile + "/accounts", () =>
       HttpResponse.json({
-        items: [{ ...account, live_enabled: true, recording_session_id: sid }, target],
+        items: [
+          { ...account, live_enabled: true, active_session_id: sid, recording_session_id: sid },
+          target,
+        ],
         next_cursor: null,
       }),
     ),
@@ -958,47 +1011,53 @@ it.each([
   );
 });
 
-it.each([
-  ["关闭直播监控", "本场结束后关闭", "disable"],
-  ["选为直播平台", "本场结束后切换", "switch"],
-])("下播确认期间%s只能安排自然关场后执行", async (trigger, label, action) => {
-  const user = userEvent.setup();
-  const sid = "12345678-0000-4000-8000-000000000001";
-  const target = { ...account, id: "12345678-0000-4000-8000-000000000002", platform: "bilibili" };
-  let item: Creator = {
-    ...creator,
-    active_session_id: sid,
-    closing_session_id: sid,
-    live_platform: "douyin",
-  };
-  const calls: string[] = [];
-  server.use(
-    http.get(profile, () => HttpResponse.json(item)),
-    http.get(profile + "/accounts", () =>
-      HttpResponse.json({ items: [{ ...account, live_enabled: true }, target], next_cursor: null }),
-    ),
-    http.patch(profile + "/live-platform", () => {
-      calls.push("immediate");
-      return HttpResponse.error();
-    }),
-    http.put(profile + "/after-live", async ({ request }) => {
-      const body = (await request.json()) as NonNullable<Creator["after_live"]>;
-      expect(body.session_id).toBe(sid);
-      expect(body.action).toBe(action);
-      calls.push(action);
-      item = { ...item, revision: item.revision + 1, after_live: body };
-      return HttpResponse.json(item);
-    }),
-  );
-  window.history.replaceState({}, "", "/creators/" + creator.id);
-  render(<App />);
-  await user.click(await screen.findByRole("button", { name: trigger }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("等待下播确认或封存");
-  expect(screen.queryByRole("button", { name: /立即切换|立即关闭|停止录制并/ })).toBeNull();
-  await user.click(screen.getByRole("button", { name: label }));
-  expect(await screen.findByRole("region", { name: "待执行操作" })).toBeVisible();
-  expect(calls).toEqual([action]);
-});
+it.each([["关闭直播监控", "本场结束后关闭", "disable"]])(
+  "下播确认期间%s只能安排自然关场后执行",
+  async (trigger, label, action) => {
+    const user = userEvent.setup();
+    const sid = "12345678-0000-4000-8000-000000000001";
+    const target = { ...account, id: "12345678-0000-4000-8000-000000000002", platform: "bilibili" };
+    let item: Creator = {
+      ...creator,
+      active_session_id: sid,
+      closing_session_id: sid,
+      live_platform: "douyin",
+    };
+    const calls: string[] = [];
+    server.use(
+      http.get(profile, () => HttpResponse.json(item)),
+      http.get(profile + "/accounts", () =>
+        HttpResponse.json({
+          items: [
+            { ...account, live_enabled: true, active_session_id: sid, closing_session_id: sid },
+            target,
+          ],
+          next_cursor: null,
+        }),
+      ),
+      http.patch(profile + "/live-platform", () => {
+        calls.push("immediate");
+        return HttpResponse.error();
+      }),
+      http.put(profile + "/after-live", async ({ request }) => {
+        const body = (await request.json()) as NonNullable<Creator["after_live"]>;
+        expect(body.session_id).toBe(sid);
+        expect(body.action).toBe(action);
+        calls.push(action);
+        item = { ...item, revision: item.revision + 1, after_live: body };
+        return HttpResponse.json(item);
+      }),
+    );
+    window.history.replaceState({}, "", "/creators/" + creator.id);
+    render(<App />);
+    await user.click(await screen.findByRole("button", { name: trigger }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("等待下播确认或封存");
+    expect(screen.queryByRole("button", { name: /立即切换|立即关闭|停止录制并/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: label }));
+    expect(await screen.findByRole("region", { name: "待执行操作" })).toBeVisible();
+    expect(calls).toEqual([action]);
+  },
+);
 
 it.each(["关闭直播监控", "停用博主"])("批量%s先预览，跳过录制并独立报告失败", async (label) => {
   const user = userEvent.setup();

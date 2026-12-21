@@ -42,7 +42,7 @@
 | `room_checked_at` | `timestamptz` | 最近检查时间 |
 | `room_error_code` | `text` | 脱敏错误码 |
 | `room_binding_revision` | `bigint NOT NULL DEFAULT 0` | 防止旧结果覆盖新版本 |
-| `live_enabled` | `boolean NOT NULL DEFAULT false` | 指定直播监控平台 |
+| `live_enabled` | `boolean NOT NULL DEFAULT false` | 当前账号直播监控开关 |
 | `publication_enabled` | `boolean NOT NULL DEFAULT true` | 作品监控 |
 | `profile` | `jsonb NOT NULL DEFAULT '{}'` | 脱敏平台资料 |
 | `created_at` | `timestamptz NOT NULL DEFAULT now()` | 创建时间 UTC |
@@ -1134,7 +1134,7 @@ Task INSERT/UPDATE 触发器自动登记新代次。
 ```sql
 ALTER TABLE documents ADD CONSTRAINT fk_document_current_version FOREIGN KEY (current_version_id,id) REFERENCES document_versions(id,document_id);
 CREATE UNIQUE INDEX uq_active_credential ON platform_credentials(platform) WHERE revoked_at IS NULL;
-CREATE UNIQUE INDEX uq_creator_live_platform ON platform_accounts(creator_id) WHERE live_enabled;
+-- 历史基线索引 uq_creator_live_platform 于 ADR-161 的 m101_0005 迁移移除。
 CREATE UNIQUE INDEX uq_open_live_session ON live_sessions(creator_id) WHERE state IN ('ACTIVE','SUSPECT_END','FINALIZING');
 CREATE UNIQUE INDEX uq_external_session ON live_sessions(account_id,external_session_key) WHERE external_session_key IS NOT NULL;
 CREATE UNIQUE INDEX uq_ready_blob_hash ON media_blobs(sha256) WHERE state='ready';

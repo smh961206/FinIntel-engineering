@@ -109,12 +109,6 @@ class PlatformAccount(Base):
         UniqueConstraint("id", "creator_id"),
         UniqueConstraint("id", "platform"),
         CheckConstraint("platform IN ('bilibili','douyin')", name="ck_platform"),
-        Index(
-            "uq_creator_live_platform",
-            "creator_id",
-            unique=True,
-            postgresql_where=text("live_enabled"),
-        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_primary_key()

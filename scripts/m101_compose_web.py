@@ -41,7 +41,7 @@ async def verify_accounts(page: Page) -> None:
         await expect(card.get_by_text("开播状态")).to_have_count(0)
         await expect(card.get_by_role("checkbox")).to_be_checked()
         await expect(card.get_by_role("button", name="关闭直播监控")).to_have_count(
-            int(platform == "douyin")
+            1
         )
     await expect(page.get_by_label("博主主页地址")).to_have_count(0)
 
@@ -109,16 +109,16 @@ async def exercise(page: Page, *, phase: str) -> None:
             await submit.click()
         await expect(card.get_by_text("已绑定", exact=True)).to_be_visible(timeout=15000)
         if not reuse:
-            await card.get_by_role("button", name="选为直播平台").click()
+            await card.get_by_role("button", name="开启直播监控").click()
             await expect(card.get_by_role("button", name="关闭直播监控")).to_be_visible()
         print(
             f"通过：{platform} "
-            + ("重启后复用授权、刷新直播间" if reuse else "合成授权、主页核验、直播平台选择"),
+            + ("重启后复用授权、刷新直播间" if reuse else "合成授权、主页核验、直播监控开启"),
             flush=True,
         )
     await page.reload()
     await verify_accounts(page)
-    print("通过：两条账号记录、唯一直播平台、作品监控及直播间绑定回读", flush=True)
+    print("通过：两条账号记录、双平台直播监控、作品监控及直播间绑定回读", flush=True)
 
 
 async def main() -> None:

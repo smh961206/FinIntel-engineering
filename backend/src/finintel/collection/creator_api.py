@@ -20,6 +20,7 @@ from finintel.collection.accounts import (
     can_edit_room,
     change_live,
     notify_creator,
+    set_account_live,
 )
 from finintel.collection.after_live import configure, tracked
 from finintel.collection.binding import Bind, Refresh, Replacement
@@ -283,7 +284,7 @@ def build_creator_router(
         query = creator_query().order_by(Creator.id).limit(limit + 1)
         if cursor:
             query = query.where(Creator.id > cursor)
-        if search := creator_search_filter(q):
+        if (search := creator_search_filter(q)) is not None:
             query = query.where(search)
         # 先按博主分页，再连接本页账号，避免双平台账号拆页或逐行读取。
         page = query.subquery()
@@ -471,9 +472,13 @@ def build_creator_router(
                 await notify_creator(db, owner)
             switching = body.live_enabled is not None and body.live_enabled != row.live_enabled
             if switching:
-                if body.live_enabled and (await detail(db, owner)).live_platform:
-                    raise HTTPException(409, "请使用博主直播平台切换操作")
-                await switch(db, creator, account_id if body.live_enabled else None)
+                if body.live_enabled and not creator.active:
+                    raise HTTPException(409, "请先启用博主")
+                assert body.live_enabled is not None
+                try:
+                    await set_account_live(db, row, body.live_enabled)
+                except ValueError as exc:
+                    raise HTTPException(409, str(exc)) from exc
             if body.publication_enabled is not None:
                 row.publication_enabled = body.publication_enabled
                 row.room_binding_revision += 1

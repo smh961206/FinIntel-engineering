@@ -70,7 +70,7 @@ export function OperationHistory({ creator, accounts }: { creator: Creator; acco
 type Item = { row: Creator; accounts: Account[] | undefined };
 type Mode = "disable" | "deactivate";
 function skip({ row, accounts }: Item, mode: Mode) {
-  if (mode === "disable" && !row.live_platform) return "监控已关闭";
+  if (mode === "disable" && accounts && !accounts.some((a) => a.live_enabled)) return "监控已关闭";
   if (mode === "deactivate" && !row.active) return "博主已停用";
   if (!accounts || (row.live_platform && !accounts.some((a) => a.platform === row.live_platform)))
     return "账号信息不完整";
@@ -191,7 +191,7 @@ export function BatchManagement({ items }: { items: Item[] }) {
                 </label>
               )}
               {(preview ?? items).map((item) => {
-                const { row } = item;
+                const { row, accounts } = item;
                 const issue = skip(item, mode);
                 return (
                   <label key={row.id} className="flex items-center gap-2 py-2">
@@ -212,7 +212,12 @@ export function BatchManagement({ items }: { items: Item[] }) {
                     )}
                     <span className="min-w-0 flex-1 break-all">{row.name}</span>
                     <span className="text-xs text-secondary">
-                      {issue ?? (row.live_platform ? platform[row.live_platform] : "未选直播平台")}
+                      {issue ??
+                        (accounts
+                          ?.filter((a) => a.live_enabled)
+                          .map((a) => platform[a.platform])
+                          .join("、") ||
+                          "直播监控未开启")}
                     </span>
                     {!issue && row.after_live && (
                       <span className="text-xs text-warning">将取消下播安排</span>

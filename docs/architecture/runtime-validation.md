@@ -15,7 +15,7 @@
 | FLOW-07 | cancel/pause/rerun | 控制与写入竞态，历史保留，已发费用结算，录制不受影响 |
 | FLOW-08 | occurrence | 双 Scheduler、重启、错过日报周报、改时区/配置，唯一 occurrence |
 | FLOW-09 | REST contract | OpenAPI正式校验、代码生成、前端 mock、实际 FastAPI schema/DTO 兼容 |
-| FLOW-10 | 幂等与版本冲突 | 同键重放同响应、异请求409、并发人工修订412、唯一直播切换 |
+| FLOW-10 | 幂等与版本冲突 | 同键重放同响应、异请求409、并发人工修订412、按账号独立启停直播监控及兼容切换 |
 | FLOW-11 | SSE commit ordering | 两事务反序提交、rollback、多个事件同事务；无跳过已提交事件 |
 | FLOW-12 | SSE replay/reset | 断网、慢客户端、prune、恢复 epoch、unknown schema，快照一致 |
 | FLOW-13 | 媒体访问与清理 | Range/HLS、reader hold、共享引用、路径校验、410 |

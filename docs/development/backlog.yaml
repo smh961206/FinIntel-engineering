@@ -268,7 +268,7 @@ tasks:
   - M0-03
   - M0-05
   - POC-03
-  deliverable: Creator/PlatformAccount、唯一直播平台、授权状态、App Shell 右下角状态栏全局展示B站/抖音授权状态与脱敏详情抽屉、扫码与直播间自动绑定与手填 UI；加密登录态启动复用、缺失/过期单次扫码、数据库CAS与失败回滚；绑定平台账号、解析只读直播间及该平台其他访问均以对应平台 VALID 凭证/Lease 为前置；按 ADR-058 未解析时可手填和重查、未命中保留、核验成功后替换锁定、B站标准room_id/UID校验、抖音持久化sec_uid与数字UID并按UID查询状态、结构完整且目标缺失映射OFFLINE且异常保持UNKNOWN、开播后由room_id经reflow解析长期web_rid、会话级provider_room_id、CAS版本、审计及Fake/契约测试
+  deliverable: Creator/PlatformAccount、按账号独立直播监控（ADR-161）、授权状态、App Shell 右下角状态栏全局展示B站/抖音授权状态与脱敏详情抽屉、扫码与直播间自动绑定与手填 UI；加密登录态启动复用、缺失/过期单次扫码、数据库CAS与失败回滚；绑定平台账号、解析只读直播间及该平台其他访问均以对应平台 VALID 凭证/Lease 为前置；按 ADR-058 未解析时可手填和重查、未命中保留、核验成功后替换锁定、B站标准room_id/UID校验、抖音持久化sec_uid与数字UID并按UID查询状态、结构完整且目标缺失映射OFFLINE且异常保持UNKNOWN、开播后由room_id经reflow解析长期web_rid、会话级provider_room_id、CAS版本、审计及Fake/契约测试
   acceptance:
   - DB-02
   - CAP-01
@@ -287,6 +287,8 @@ tasks:
   acceptance_checks:
     AT-029:
       - 按 ADR-062 验证新增博主和首次绑定平台账号不自动回溯，开启作品监控也不自动投递历史任务。手动回溯在 M2-01 验收。
+    AT-031:
+      - 按 ADR-161 验证双平台直播与作品独立开关，两个平台同时监听，博主列表与快照仅一行，关闭一方不影响另一方录制；保留现行单博主录制容量。
     AT-039:
       - B站无号时从空间解析候选并查房间，已有标准号直接查房间并核对 UID。无候选时保留账号和补录入口。
     AT-040:

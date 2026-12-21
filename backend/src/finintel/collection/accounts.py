@@ -159,14 +159,6 @@ class AccountStore:
                 await archive_account(db, old)
                 await db.flush()
                 live = publications = False
-            elif live:
-                if await db.scalar(
-                    select(PlatformAccount.id).where(
-                        PlatformAccount.creator_id == creator_id, PlatformAccount.live_enabled
-                    )
-                ):
-                    raise ValueError("已有直播平台，请通过切换直播平台操作")
-                await release_monitor(db, creator_id)
             account = PlatformAccount(
                 creator_id=creator_id,
                 platform=platform,
@@ -357,18 +349,33 @@ async def change_live(db: AsyncSession, creator_id: UUID, account_id: UUID | Non
         )
         if not row:
             raise LookupError("账号不属于当前博主")
-        if row.live_enabled:
+    if row is None:
+        await release_monitor(db, creator_id, preserve_closing=True)
+    else:
+        others = (
+            await db.scalars(
+                select(PlatformAccount)
+                .where(
+                    PlatformAccount.creator_id == creator_id,
+                    PlatformAccount.live_enabled,
+                    PlatformAccount.id != row.id,
+                )
+                .with_for_update()
+            )
+        ).all()
+        for other in others:
+            await release_monitor(db, creator_id, other.id, preserve_closing=True)
+        if row.live_enabled and not others:
             return
-    await release_monitor(db, creator_id, preserve_closing=True)
+    filters = [PlatformAccount.creator_id == creator_id, PlatformAccount.live_enabled]
+    if row is not None:
+        filters.append(PlatformAccount.id != row.id)
     await db.execute(
         update(PlatformAccount)
-        .where(PlatformAccount.creator_id == creator_id, PlatformAccount.live_enabled)
-        .values(
-            live_enabled=False,
-            room_binding_revision=PlatformAccount.room_binding_revision + 1,
-        )
+        .where(*filters)
+        .values(live_enabled=False, room_binding_revision=PlatformAccount.room_binding_revision + 1)
     )
-    if row is not None:
+    if row is not None and not row.live_enabled:
         row.live_enabled = True
         row.room_binding_revision += 1
     await bump_creator(db, creator_id)
@@ -378,5 +385,24 @@ async def change_live(db: AsyncSession, creator_id: UUID, account_id: UUID | Non
             operation="creator.live_platform",
             object_id=creator_id,
             changes={"account_id": str(account_id) if account_id else None},
+        )
+    )
+
+
+async def set_account_live(db: AsyncSession, row: PlatformAccount, enabled: bool) -> None:
+    """持有博主和账号锁，独立修改一个平台的直播监控。"""
+    if row.live_enabled == enabled:
+        return
+    if not enabled:
+        await release_monitor(db, row.creator_id, row.id, preserve_closing=True)
+    row.live_enabled = enabled
+    row.room_binding_revision += 1
+    await bump_creator(db, row.creator_id)
+    db.add(
+        AuditLog(
+            actor="local",
+            operation="account.live_monitor",
+            object_id=row.id,
+            changes={"creator_id": str(row.creator_id), "live_enabled": enabled},
         )
     )

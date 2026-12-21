@@ -18,6 +18,7 @@ from finintel.db.models import (
     AuditLog,
     Creator,
     LiveSession,
+    MonitorCursor,
     PlatformAccount,
     RecordingRun,
     ResourceRevision,
@@ -32,7 +33,11 @@ def creator_query() -> Select[UUID, str, bool, datetime, str, int, JsonObject, U
             Creator.name,
             Creator.active,
             Creator.created_at,
-            PlatformAccount.platform.label("live_platform"),
+            select(func.min(PlatformAccount.platform))
+            .where(PlatformAccount.creator_id == Creator.id, PlatformAccount.live_enabled)
+            .correlate(Creator)
+            .scalar_subquery()
+            .label("live_platform"),
             func.coalesce(ResourceRevision.revision, 0).label("revision"),
             Setting.value.label("after_live"),
             select(LiveSession.id)
@@ -42,10 +47,6 @@ def creator_query() -> Select[UUID, str, bool, datetime, str, int, JsonObject, U
             .correlate(Creator)
             .scalar_subquery()
             .label("closing_session_id"),
-        )
-        .outerjoin(
-            PlatformAccount,
-            and_(PlatformAccount.creator_id == Creator.id, PlatformAccount.live_enabled),
         )
         .outerjoin(
             ResourceRevision,
@@ -91,9 +92,28 @@ async def account_views(db: AsyncSession, rows: Sequence[PlatformAccount]) -> li
         )
     )
     active = {key: session_id for key, session_id in pairs}
+    tracked = await db.execute(
+        select(LiveSession.account_id, LiveSession.id, closing_monitor())
+        .outerjoin(
+            MonitorCursor,
+            and_(MonitorCursor.account_id == LiveSession.account_id, MonitorCursor.kind == "live"),
+        )
+        .where(
+            LiveSession.account_id.in_([row.id for row in rows]),
+            LiveSession.state.in_(OPEN),
+            LiveSession.ended_at.is_(None),
+            closing_monitor()
+            | (MonitorCursor.cursor_data["session_id"].astext == cast(LiveSession.id, Text)),
+        )
+    )
+    sessions = {account_id: (session_id, closing) for account_id, session_id, closing in tracked}
     views = [account_view(row, statuses.get(row.id, "UNKNOWN")) for row in rows]
     for view in views:
         view.recording_session_id = active.get(view.id)
+        if view.live_enabled and view.id in sessions:
+            session_id, closing = sessions[view.id]
+            view.active_session_id = session_id
+            view.closing_session_id = session_id if closing else None
     return views
 
 

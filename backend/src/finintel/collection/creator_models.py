@@ -91,6 +91,8 @@ class RecordingStop(BaseModel):
 
 
 class AccountView(BaseModel):
+    active_session_id: UUID | None = None
+    closing_session_id: UUID | None = None
     recording_session_id: UUID | None = None
     id: UUID
     creator_id: UUID

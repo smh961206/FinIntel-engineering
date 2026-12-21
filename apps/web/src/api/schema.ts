@@ -297,7 +297,7 @@ export interface paths {
         head?: never;
         /**
          * updateAccount
-         * @description Changing live platform should use atomic creator live-platform route; enabling second live account returns 409.
+         * @description 直播监控和作品监控按账号独立修改，关闭直播监控须保护该账号当前场次。
          */
         patch: operations["updateAccount"];
         trace?: never;
@@ -2173,7 +2173,10 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** setLivePlatform */
+        /**
+         * setLivePlatform
+         * @description 兼容既有单平台选择和全部关闭操作。独立开关使用 AccountPatch。
+         */
         patch: operations["setLivePlatform"];
         trace?: never;
     };
@@ -2476,6 +2479,7 @@ export interface components {
             /** @description 下播安排最新记录，列表最多一条，详情最多二十条 */
             readonly after_live_history?: components["schemas"]["AfterLiveEvent"][];
             readonly after_live?: components["schemas"]["AfterLive"] | null;
+            /** @description 兼容字段，多个平台开启时按平台标识排序取首个平台；完整配置以账号列表为准。 */
             live_platform: ("bilibili" | "douyin") | null;
             /** Format: date-time */
             created_at: string;
@@ -2506,6 +2510,16 @@ export interface components {
             readonly platform_user_id: string | null;
             /** @description 绑定账号的公开昵称 */
             readonly platform_nickname?: string | null;
+            /**
+             * Format: uuid
+             * @description 当前账号正在跟踪的场次
+             */
+            readonly active_session_id?: string | null;
+            /**
+             * Format: uuid
+             * @description 当前账号正在等待下播确认或封存的场次
+             */
+            readonly closing_session_id?: string | null;
             /**
              * Format: uuid
              * @description 需要先停录的当前场次
