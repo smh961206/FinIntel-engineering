@@ -7217,6 +7217,14 @@ tasks:
       release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
+    summary_clean_view:
+      status: mock_only
+      scope: 按 ADR-156 补充修订精简总结页签与复制文本，覆盖此前 summary_layout 的诊断及引用展示规则。保留底层证据及录制诊断。
+      evidence:
+        - apps/web/src/pages/live/LiveSummary.test.tsx
+        - apps/web/src/pages/LivePage.test.tsx
+        - 隔离基线 pnpm run build 和 pnpm exec vitest run --no-file-parallelism --config wait.config.ts src/pages/live src/pages/LivePage.test.tsx（元素等待 8 秒，用例上限 20 秒，213 项通过，退出码 0）
+        - Chrome 隔离回放本场冻结总结，1440 与 390 像素均通过标题、隐藏项、编号及复制内容检查。拦截写入 1013 字符，未操作系统剪贴板。
     summary_layout:
       status: mock_only
       scope: 下播图文总结取消搜索，按章节展示重点话题、摘录表与编号正文，右上复制全文并支持手动复制。保留原文引用、覆盖率、限制及缺失范围。

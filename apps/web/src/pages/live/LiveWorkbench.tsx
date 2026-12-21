@@ -1233,13 +1233,7 @@ export function LiveWorkbench({
                     总结与当前场次不匹配。
                   </p>
                 ) : (
-                  <LiveSummary
-                    key={summary.version}
-                    summary={summary}
-                    sources={byAnchor}
-                    canSeek={canSeekLine}
-                    onSeek={showPlayback}
-                  />
+                  <LiveSummary key={summary.version} summary={summary} />
                 )}
               </section>
             )}

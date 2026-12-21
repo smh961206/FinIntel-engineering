@@ -1610,7 +1610,7 @@ it("总结读取失败时保留错误，空结果仅提供已有内容的入口"
   expect(screen.getByRole("region", { name: "逐字稿" })).toBeVisible();
 });
 
-it("仅下播后出现总结，支持键盘切换、整场复制与冻结原稿回查和场次隔离", async () => {
+it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离", async () => {
   const user = userEvent.setup();
   const closed: ApiSchemas["LiveSession"] = {
     ...session,
@@ -1643,7 +1643,6 @@ it("仅下播后出现总结，支持键盘切换、整场复制与冻结原稿�
   expect(tab).toHaveAttribute("aria-pressed", "false");
   await user.click(tab);
   expect(screen.getByText("整场回顾")).toBeVisible();
-  expect(screen.getByText("转写覆盖 0.00%")).toBeVisible();
   await user.keyboard("{ArrowRight}");
   expect(
     screen.getByRole("group", { name: "切换工作区" }).querySelector('[aria-pressed="true"]'),
@@ -1654,15 +1653,11 @@ it("仅下播后出现总结，支持键盘切换、整场复制与冻结原稿�
   await user.click(reportPanel.getByRole("button", { name: "复制整场总结" }));
   const copied = await navigator.clipboard.readText();
   expect(copied).toContain("整场回顾");
-  expect(copied).toContain("转写覆盖 0.00%");
-  expect(copied).toContain("尾段待核验");
+  expect(copied).not.toContain("转写覆盖");
+  expect(copied).not.toContain("尾段待核验");
   expect(copied).toContain("情绪好转");
   expect(copied).not.toContain("原稿中的检索词");
-  const [citation] = screen.getAllByText(/原文 00:00:00/);
-  if (!citation) throw new Error("缺少引用");
-  await user.click(citation);
-  expect(screen.getAllByText("原稿中的检索词")[0]).toBeVisible();
-  expect(screen.queryByRole("button", { name: "定位录像" })).toBeNull();
+  expect(reportPanel.queryByText(/原文 00:00:00|原稿中的检索词|转写覆盖|未核验/)).toBeNull();
   rerender(view(closed, { ...summary, session_id: "other" }));
   expect(screen.getByText("总结与当前场次不匹配。")).toBeVisible();
   expect(screen.queryByText("整场回顾")).toBeNull();
