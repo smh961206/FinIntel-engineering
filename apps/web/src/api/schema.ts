@@ -3814,6 +3814,45 @@ export interface components {
             end_ms: number | null;
             anchor_ids: string[];
         };
+        /** @description 逐字稿整场总结读取样本 v1，离线回放仅供契约验收。 */
+        LiveTranscriptSummary: {
+            /** Format: uuid */
+            session_id: string;
+            /** Format: uuid */
+            content_id: string;
+            version: string;
+            partial: boolean;
+            simulated: boolean;
+            title: string;
+            brief: components["schemas"]["LiveSummaryBlock"];
+            sections: components["schemas"]["LiveSummaryBlock"][];
+            citations: {
+                /** Format: uuid */
+                anchor_id: string;
+                /** Format: uuid */
+                raw_version_id: string;
+                /** Format: uuid */
+                corrected_version_id: string | null;
+                start_ms: number;
+                end_ms: number;
+                raw_text: string;
+                text: string;
+                precision: string;
+            }[];
+            gaps: {
+                start_ms: number;
+                end_ms: number | null;
+                reason: string;
+                precision: string;
+            }[];
+            transcribed_bps: number | null;
+            limitations: string[];
+        };
+        LiveSummaryBlock: {
+            heading: string;
+            text: string;
+            anchor_ids: string[];
+        };
         Timeline: {
             /** Format: uuid */
             version_id: string;

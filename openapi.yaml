@@ -11120,6 +11120,68 @@ components:
       - start_ms
       - end_ms
       - anchor_ids
+    LiveTranscriptSummary:
+      description: 逐字稿整场总结读取样本 v1，离线回放仅供契约验收。
+      type: object
+      additionalProperties: false
+      required: [session_id, content_id, version, partial, title, brief, sections, citations, gaps, transcribed_bps, limitations, simulated]
+      properties:
+        session_id: {type: string, format: uuid}
+        content_id: {type: string, format: uuid}
+        version: {type: string, pattern: '^[a-f0-9]{64}$'}
+        partial: {type: boolean}
+        simulated: {type: boolean}
+        title: {type: string, minLength: 1}
+        brief:
+          $ref: '#/components/schemas/LiveSummaryBlock'
+        sections:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/LiveSummaryBlock'
+        citations:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [anchor_id, raw_version_id, corrected_version_id, start_ms, end_ms, raw_text, text, precision]
+            properties:
+              anchor_id: {type: string, format: uuid}
+              raw_version_id: {type: string, format: uuid}
+              corrected_version_id: {type: [string, 'null'], format: uuid}
+              start_ms: {type: integer, minimum: 0}
+              end_ms: {type: integer, minimum: 1}
+              raw_text: {type: string}
+              text: {type: string}
+              precision: {type: string}
+        gaps:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [start_ms, end_ms, reason, precision]
+            properties:
+              start_ms: {type: integer, minimum: 0}
+              end_ms: {type: [integer, 'null']}
+              reason: {type: string}
+              precision: {type: string}
+        transcribed_bps: {type: [integer, 'null'], minimum: 0, maximum: 10000}
+        limitations:
+          type: array
+          items: {type: string}
+    LiveSummaryBlock:
+      type: object
+      additionalProperties: false
+      required: [heading, text, anchor_ids]
+      properties:
+        heading: {type: string}
+        text: {type: string}
+        anchor_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {type: string, format: uuid}
     Timeline:
       type: object
       additionalProperties: false

@@ -13,6 +13,7 @@ from finintel.ai.errors import SemanticValidationError
 from finintel.ai.prompts import PromptSeedImporter
 from finintel.db.models import RecordingGap
 from finintel.db.session import Database, DatabaseSettings
+from finintel.timeline.summary_view import summary_view
 from finintel.timeline.transcript_final import freeze_report, replay_report, windows
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -70,6 +71,19 @@ async def _run() -> None:
             "limitations": [],
         }
         result = await replay_report(stack, frozen, finals=(final,), report=report)
+        view = summary_view(result, session_id=session, content_id=coverage.content_id)
+        assert view.citations == (line,)
+        assert view.sections[0].anchor_ids == (line.anchor_id,)
+        with pytest.raises(ValueError, match="场次"):
+            summary_view(result, session_id=uuid4(), content_id=coverage.content_id)
+        with pytest.raises(ValueError, match="未登记"):
+            summary_view(
+                result.model_copy(
+                    update={"report": {**report, "brief_anchor_refs": [str(uuid4())]}}
+                ),
+                session_id=session,
+                content_id=coverage.content_id,
+            )
         assert result.coverage.partial
         assert result.coverage.transcribed_bps == 3333
         assert "未核验" in result.limitations[0]
