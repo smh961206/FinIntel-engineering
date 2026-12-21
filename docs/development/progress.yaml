@@ -6433,7 +6433,11 @@ tasks:
       evidence: [docs/adr/ADR-163.md, backend/src/finintel/ai/service_runtime.py, backend/src/finintel/entrypoints/worker.py, backend/tests/integration/test_managed_service_runtime.py, apps/web/src/pages/settings/DeepSeekCredentialCard.tsx]
       checks: 独立临时PG17专项通过，覆盖首次导入、旧独立密钥一致迁移及不一致拒绝、零明文输出、统一轮换、任务/真实评测等待、Fake隔离、旧版本费用准入和价目回滚；Vitest专项、TypeScript/Vite、Ruff、mypy、ESLint、OpenAPI与运行时契约通过；沙箱Chrome桌面及手机布局与唯一共享凭据入口通过。
       predeployment: 正式 Worker 内仅比较现有 ASR/Flash 密钥，两者一致，适合等价迁移；李大霄抖音监控状态一度触发保护门禁，未执行部署，随后复查门禁为空。
-      remaining: 正式共享凭据等价发布及页面验收另记；本轮无真实付费请求。后续 DeepSeek 服务随业务模块接入。
+      deployment: 2026-12-21 10:20–10:22 正式发布 8cd267f；仅独立更新 Worker/API/Web，共享凭据V1发布并加载，ASR/Flash两项登记同一凭据引用，原服务版本、价目、费用预留及数据库 m101_0005 前后一致。
+      production_checks: 正式 Chrome 登录验证唯一共享密钥入口、无明文回显和ASR/Flash独立价目；未轮换实际密钥，新增真实付费调用0。
+      protected: 李大霄抖音监控一度受保护，等待自然恢复后各次更新前及最终门禁0受保护、0豁免；七服务健康，Collector/Scheduler/DB/auth-egress原实例。
+      release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
+      remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M2-01:
     status: not_started
     evidence: []
