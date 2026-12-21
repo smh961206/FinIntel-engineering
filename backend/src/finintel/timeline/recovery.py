@@ -60,5 +60,9 @@ def excerpt_draft(draft: TaskDraft, failed: UUID) -> TaskDraft:
     return replace(
         draft,
         external_side_effects=False,
-        semantic_inputs={**draft.semantic_inputs, "excerpt_after": str(failed)},
+        semantic_inputs={
+            **draft.semantic_inputs,
+            "excerpt_after": str(failed),
+            "excerpt_revision": "packet-gap-v2",
+        },
     )

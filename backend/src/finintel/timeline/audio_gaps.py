@@ -1,5 +1,6 @@
 """逐字稿只使用有音频影响的缺口。原始录制与视频回放仍保留全部缺口。"""
 
+from fractions import Fraction
 from uuid import UUID
 
 from sqlalchemy import select
@@ -33,6 +34,43 @@ def video_boundary(
     )
 
 
+def packet_gap(gap: RecordingGap, left: MediaSegment, right: MediaSegment) -> bool:
+    """仅匹配同次运行中可用相邻包时钟和样本数独立证明的长缺口。"""
+    if (
+        gap.reason not in ("MEDIA_GAP", "MEDIA_DISCONTINUITY")
+        or gap.precision != "PTS"
+        or gap.end_ms is None
+        or gap.end_ms - gap.start_ms < 1000
+        or left.track != "audio"
+        or right.track != "audio"
+        or left.run_id != right.run_id
+        or left.sequence_no + 1 != right.sequence_no
+        or abs(gap.start_ms - left.end_ms) > 500
+        or abs(gap.end_ms - right.start_ms) > 500
+        or min(gap.end_ms, right.start_ms) <= max(gap.start_ms, left.end_ms)
+    ):
+        return False
+    ends = []
+    for piece in (left, right):
+        pts = piece.source_pts
+        count = pts.get("sample_count")
+        end = pts.get("audio_packet_end")
+        if (
+            pts.get("sample_rate") != 16000
+            or type(count) is not int
+            or count <= 0
+            or abs(count - (piece.end_ms - piece.start_ms) * 16) >= 16
+            or not isinstance(end, str)
+        ):
+            return False
+        try:
+            ends.append(Fraction(end))
+        except (ValueError, ZeroDivisionError):
+            return False
+    measured = (ends[1] - ends[0]) * 1000 - Fraction(right.source_pts["sample_count"], 16)
+    return measured > 0 and abs(measured - (right.start_ms - left.end_ms)) <= 5
+
+
 async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> list[RecordingGap]:
     query = (
         select(RecordingGap)
@@ -48,15 +86,24 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
         and g.end_ms is not None
         and 0 < g.end_ms - g.start_ms <= 5
     ]
-    if not small:
+    large = [
+        g
+        for g in gaps
+        if g.end_ms is not None
+        and g.end_ms - g.start_ms >= 1000
+        and g.reason in ("MEDIA_GAP", "MEDIA_DISCONTINUITY")
+        and g.precision == "PTS"
+    ]
+    targets = small + large
+    if not targets:
         return gaps
     parts = await db.scalars(
         select(MediaSegment)
         .join(RecordingRun, RecordingRun.id == MediaSegment.run_id)
         .where(
             RecordingRun.session_id == session,
-            MediaSegment.start_ms <= max(g.start_ms for g in small) + 5,
-            MediaSegment.end_ms >= min(g.start_ms for g in small),
+            MediaSegment.start_ms <= max(g.end_ms or 0 for g in targets) + 500,
+            MediaSegment.end_ms >= min(g.start_ms for g in targets) - 500,
         )
     )
     video = {}
@@ -77,4 +124,24 @@ async def audio_gaps(db: AsyncSession, session: UUID, *, lock: bool = False) -> 
         if g.start_ms in boundaries
         and any(video_boundary(g, *boundaries[g.start_ms], piece) for piece in audio)
     }
-    return [g for g in gaps if g.id not in ignored]
+    by_seq = {(p.run_id, p.sequence_no): p for p in audio}
+    adjacent = [
+        (p, q)
+        for (run, seq), p in by_seq.items()
+        if (q := by_seq.get((run, seq + 1))) and q.start_ms > p.end_ms
+    ]
+    projected = {}
+    for gap in large:
+        matches = [(a, b) for a, b in adjacent if packet_gap(gap, a, b)]
+        if len(matches) == 1:
+            a, b = matches[0]
+            # 不修改 ORM 原行。录像、封存和回放仍使用原始记录。
+            projected[gap.id] = RecordingGap(
+                id=gap.id,
+                session_id=session,
+                start_ms=a.end_ms,
+                end_ms=b.start_ms,
+                reason=gap.reason,
+                precision=gap.precision,
+            )
+    return [projected.get(g.id, g) for g in gaps if g.id not in ignored]
