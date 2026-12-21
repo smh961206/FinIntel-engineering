@@ -26,7 +26,7 @@ from finintel.db.models import (
 )
 from finintel.db.session import Database
 from finintel.db.unit_of_work import UnitOfWork
-from finintel.live_policy import check_account_budget
+from finintel.live_policy import check_creator_budget
 
 BUSINESS_TIMEZONE = ZoneInfo("Asia/Shanghai")
 
@@ -152,6 +152,8 @@ class BudgetService:
             if correction_content_cap
             else (kind, "prompt.test.reading")
             if reading_content_cap
+            else ("live.analysis", "live.topics", "live.summary")
+            if analysis_content_cap
             else (kind,)
         )
         async with UnitOfWork(self.database.session_factory) as uow:
@@ -159,13 +161,19 @@ class BudgetService:
                 content_id, cap = scope[:2]
                 if not cap.is_finite() or cap <= 0 or agent_run_id is None:
                     raise ValueError("场次试用预算无效")
-                owner = await uow.session.scalar(
-                    select(Task.content_id)
-                    .join(TaskAttempt, TaskAttempt.task_id == Task.id)
-                    .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
-                    .where(AgentRun.id == agent_run_id, Task.kind.in_(scope_kinds))
-                )
-                if owner != content_id:
+                owner = (
+                    await uow.session.execute(
+                        select(Task.content_id, Task.kind)
+                        .join(TaskAttempt, TaskAttempt.task_id == Task.id)
+                        .join(AgentRun, AgentRun.task_attempt_id == TaskAttempt.id)
+                        .where(AgentRun.id == agent_run_id, Task.kind.in_(scope_kinds))
+                    )
+                ).one_or_none()
+                if owner and analysis_content_cap:
+                    if (owner[1] in ("live.topics", "live.summary")) != self.account_mode:
+                        raise ValueError("分析授权范围不匹配")
+                    kind = owner[1]
+                if not owner or owner[0] != content_id:
                     raise ValueError("场次试用预算与任务归属不一致")
                 await uow.session.execute(
                     select(func.pg_advisory_xact_lock(func.hashtextextended(str(content_id), 0)))
@@ -199,11 +207,11 @@ class BudgetService:
                         self.limits.currency,
                         reason,
                     )
-            account_snapshot = None
+            creator_snapshot = None
             if scope is not None:
                 content_id, cap = scope[:2]
                 if self.account_mode:
-                    decision = await check_account_budget(
+                    decision = await check_creator_budget(
                         uow.session, content_id, kind, amount, day.id, month.id
                     )
                     if isinstance(decision, str):
@@ -216,7 +224,7 @@ class BudgetService:
                             self.limits.currency,
                             decision,
                         )
-                    account_snapshot = decision.model_dump(mode="json")
+                    creator_snapshot = decision.model_dump(mode="json")
                 # 按整场次累计预留上界，跨日/月与未知费用均不能增加授权额度。
                 total, calls = (
                     await uow.session.execute(
@@ -293,13 +301,13 @@ class BudgetService:
             reservation.agent_run_id = agent_run_id
             reservation.tool_call_id = tool_call_id
             await uow.flush()
-            if account_snapshot is not None:
+            if creator_snapshot is not None:
                 uow.session.add(
                     AuditLog(
                         actor="worker",
-                        operation="account.live_ai_admitted",
+                        operation="creator.live_ai_admitted",
                         object_id=reservation.id,
-                        changes=account_snapshot,
+                        changes=creator_snapshot,
                     )
                 )
             if admission is not None:

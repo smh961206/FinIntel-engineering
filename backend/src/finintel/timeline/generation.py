@@ -106,6 +106,8 @@ async def prepare(
                     "heading": e.heading,
                     "summary": e.summary,
                     "state": e.state,
+                    "start_ms": e.start_ms,
+                    "end_ms": e.end_ms,
                 }
                 for e in sorted(entries, key=lambda e: e.position)
             ]
@@ -148,6 +150,12 @@ async def prepare(
                 )
             ).select_from(numbered)
         )
+    contiguous = any(
+        e["end_ms"] == anchors[0].location["start_ms"] and e["state"] == "open" for e in current
+    )
+    allowed = ["APPEND", "CLOSE"]
+    if contiguous or late_ranges:
+        allowed.extend(["UPDATE", "EXTEND"])
     envelope = PromptEnvelope(
         task_code="PT-003",
         mode=RunMode.PIPELINE,
@@ -158,6 +166,13 @@ async def prepare(
         missing_ranges=tuple(gaps),
         payload={
             "base_version_ref": base,
+            "allowed_operations": allowed,
+            "requirements": (
+                "仅生成主题。严格限制为 allowed_operations，禁止 ADD_CLAIM、预测及核验提案。"
+                "每个新段的 anchor_refs 均须引用，base_version_ref 原样返回。"
+                "不连续的片段必须 APPEND 独立主题，不连接历史。只允许延伸相邻的 open 主题。"
+                "只概括原文，不推断证券代码、价格单位或建议。"
+            ),
             "current_entries": current,
             "watermark": watermark,
             "late_ranges": late_ranges,

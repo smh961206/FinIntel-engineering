@@ -1,55 +1,108 @@
-import { Plug, ShieldCheck, WalletCards, HardDrive, Bell, DatabaseBackup } from "lucide-react";
+import { ChevronDown, Plug, Settings, Workflow } from "lucide-react";
+import { useId, useRef, useState } from "react";
 import { NavLink, useParams } from "react-router-dom";
 
 import { PageHeader } from "../components/PageHeader";
 import { cn } from "../lib/utils";
 import { PlaceholderPage } from "./PlaceholderPage";
 import { ExternalServicesPage } from "./settings/ExternalServicesPage";
+import { LiveAISettings } from "./settings/LiveAISettings";
 
 const sections = [
-  { key: "providers", title: "外部服务", icon: Plug, available: true },
-  { key: "platforms", title: "平台授权", icon: ShieldCheck, available: false },
-  { key: "budget", title: "预算", icon: WalletCards, available: false },
-  { key: "storage", title: "存储", icon: HardDrive, available: false },
-  { key: "backup", title: "备份恢复", icon: DatabaseBackup, available: false },
-  { key: "notifications", title: "通知", icon: Bell, available: false },
-  { key: "security", title: "安全", icon: ShieldCheck, available: false },
-] as const;
+  {
+    key: "providers",
+    title: "外部服务",
+    icon: Plug,
+    description: "管理自动任务使用的外部服务和费用上限。",
+    page: ExternalServicesPage,
+  },
+  {
+    key: "live-ai",
+    title: "直播自动处理",
+    icon: Workflow,
+    description: "设置每位博主的默认处理阶段和预算。独立配置的博主不受全局修改影响。",
+    page: LiveAISettings,
+  },
+];
+
+const pendingSections = new Map([
+  ["platforms", "平台授权"],
+  ["budget", "预算"],
+  ["storage", "存储"],
+  ["backup", "备份恢复"],
+  ["notifications", "通知"],
+  ["security", "安全"],
+]);
+
+function SettingsNavigation({ current }: { current: (typeof sections)[number] | undefined }) {
+  const [expanded, setExpanded] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const CurrentIcon = expanded ? Settings : (current?.icon ?? Settings);
+  return (
+    <nav
+      aria-label="设置分区"
+      className="surface-panel min-w-0 self-start p-1.5 @4xl:sticky @4xl:top-4 @4xl:p-2"
+      onKeyDown={(event) => {
+        if (expanded && event.key === "Escape") {
+          setExpanded(false);
+          toggle.current?.focus();
+        }
+      }}
+    >
+      <button
+        ref={toggle}
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={listId}
+        className="flex min-h-9 w-full items-center gap-2 rounded-md px-2.5 text-sm font-medium focus-visible:outline-accent @4xl:hidden"
+        onClick={() => setExpanded(!expanded)}
+      >
+        <CurrentIcon aria-hidden className="size-4 shrink-0 text-accent" />
+        {expanded ? "切换设置分区" : (current?.title ?? "选择设置分区")}
+        <ChevronDown
+          aria-hidden
+          className={cn("ml-auto size-4 text-secondary", expanded && "rotate-180")}
+        />
+      </button>
+      <div
+        id={listId}
+        className={cn(
+          "app-scrollbar max-h-[45dvh] flex-col gap-1 overflow-y-auto overscroll-contain @4xl:flex @4xl:max-h-[calc(100dvh-12rem)]",
+          expanded ? "flex" : "hidden",
+        )}
+      >
+        {sections.map(({ key, title, icon: Icon }) => (
+          <NavLink
+            key={key}
+            to={`/settings/${key}`}
+            onClick={() => setExpanded(false)}
+            className="flex min-h-10 shrink-0 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm text-secondary transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-accent aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent"
+          >
+            <Icon aria-hidden className="size-4 shrink-0" />
+            {title}
+          </NavLink>
+        ))}
+      </div>
+    </nav>
+  );
+}
 
 export function SettingsPage() {
   const { section } = useParams();
+  const current = sections.find(({ key }) => key === section);
+  const Section = current?.page;
   return (
-    <div className="@container space-y-5">
-      <PageHeader description="管理外部服务和系统运行配置" />
-      <div className="grid min-w-0 gap-4 @4xl:grid-cols-[10.5rem_minmax(0,1fr)]">
-        <nav aria-label="设置分区" className="surface-panel h-fit p-2">
-          <div className="flex flex-wrap gap-1 @4xl:flex-col">
-            {sections.map(({ key, title, icon: Icon, available }) => (
-              <NavLink
-                key={key}
-                to={`/settings/${key}`}
-                className={({ isActive }) =>
-                  cn(
-                    "flex min-h-9 items-center gap-2 rounded-md px-2.5 py-1.5 text-sm focus-visible:outline-accent",
-                    isActive
-                      ? "bg-accent-soft font-medium text-accent"
-                      : "text-secondary hover:bg-surface-muted hover:text-ink",
-                  )
-                }
-              >
-                <Icon className="size-4 shrink-0" aria-hidden />
-                <span className="min-w-0 flex-1">{title}</span>
-                {!available && <span className="text-[10px] text-muted">未接入</span>}
-              </NavLink>
-            ))}
-          </div>
-        </nav>
+    <div className="@container mx-auto max-w-6xl space-y-5">
+      <PageHeader description={current?.description ?? "管理系统运行配置。"} />
+      <div className="grid min-w-0 gap-4 @4xl:grid-cols-[12rem_minmax(0,1fr)] @4xl:gap-5">
+        <SettingsNavigation key={section} current={current} />
         <div className="min-w-0">
-          {section === "providers" ? (
-            <ExternalServicesPage />
+          {Section ? (
+            <Section />
           ) : (
             <PlaceholderPage
-              module={sections.find((item) => item.key === section)?.title ?? "系统设置"}
+              module={pendingSections.get(section ?? "") ?? "系统设置"}
               description="此设置分区尚未接入。"
               detail
             />

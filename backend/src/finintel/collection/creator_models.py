@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from finintel.auth.platform_credentials import Platform
 from finintel.collection.rooms import Live
-from finintel.live_policy import AccountLiveAI
 
 Name = Annotated[str, Field(min_length=1, max_length=120, pattern=r"\S")]
 
@@ -36,13 +35,10 @@ class CreatorPatch(Patch):
 
 
 class AccountPatch(Patch):
-    live_ai: AccountLiveAI | None = None
     manual_room_id: str | None = Field(None, pattern=r"^[1-9][0-9]{0,31}$", strict=True)
 
     @model_validator(mode="after")
     def separate_room(self) -> Self:
-        if self.live_ai is not None and len(self.model_fields_set) != 1:
-            raise ValueError("请单独保存自动处理设置")
         if self.manual_room_id is not None and len(self.model_fields_set) != 1:
             raise ValueError("请单独保存手填直播间")
         return self
@@ -95,17 +91,6 @@ class RecordingStop(BaseModel):
 
 
 class AccountView(BaseModel):
-    live_ai: AccountLiveAI = Field(
-        default_factory=lambda: AccountLiveAI(
-            revision=0,
-            asr=False,
-            correction=False,
-            reading=False,
-            session_cny="0",
-            day_cny="0",
-            month_cny="0",
-        )
-    )
     active_session_id: UUID | None = None
     closing_session_id: UUID | None = None
     recording_session_id: UUID | None = None

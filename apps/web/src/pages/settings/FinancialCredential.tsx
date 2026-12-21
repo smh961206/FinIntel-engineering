@@ -114,7 +114,7 @@ function Editor({
         {confirm && (
           <p className="mt-3 rounded-md bg-surface-muted p-3 text-sm text-secondary">
             确认{base ? "替换" : "保存"} {service.name}{" "}
-            的全部凭据？凭据独立保存，放弃策略草稿不会撤销此次修改。
+            的全部凭据？凭据独立保存，放弃其他修改不会撤销此次修改。
           </p>
         )}
       </DialogBody>

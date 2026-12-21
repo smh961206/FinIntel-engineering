@@ -35,6 +35,7 @@ class ReplayReport(BaseModel):
     prompt_versions: dict[str, tuple[UUID, ...]]
     coverage: Coverage
     timeline: tuple[dict[str, Any], ...]
+    chapters: tuple[dict[str, Any], ...] = ()
     coverage_notes: tuple[str, ...]
     report: dict[str, Any]
     limitations: tuple[str, ...]
@@ -67,10 +68,17 @@ def windows(coverage: Coverage) -> tuple[tuple[Line, ...], ...]:
         raise ValueError("缺少可信逐字稿")
     if len({line.anchor_id for line in lines}) != len(lines):
         raise ValueError("原始锚点重复")
-    # v1 汇总仍需逐条回查，不能突破统一输入 Schema 的锚点数量上限。
-    if len(lines) > 500:
-        raise ValueError("超过单次汇总锚点上限，需要分层归并")
-    return tuple(lines[i : i + 32] for i in range(0, len(lines), 32))
+    # 断流多时每个区间至少需要一个条目，按独立区间数控制输出长度。
+    pages: list[tuple[Line, ...]] = []
+    start = 0
+    runs = 1
+    for i in range(1, len(lines)):
+        runs += int(lines[i - 1].end_ms < lines[i].start_ms)
+        if runs > 12 or i - start >= 32:
+            pages.append(lines[start:i])
+            start = i
+            runs = 1
+    return (*pages, lines[start:])
 
 
 def analysis_envelope(
@@ -80,6 +88,16 @@ def analysis_envelope(
     payload: dict[str, Any],
 ) -> PromptEnvelope:
     code = snapshot.template.code
+    metadata = coverage.model_dump(mode="json", exclude={"lines", "gaps"})
+    metadata["gap_count"] = len(coverage.gaps)
+    metadata["gaps"] = [
+        gap.model_dump(mode="json")
+        for gap in coverage.gaps
+        if any(
+            gap.start_ms < line.end_ms and (gap.end_ms is None or gap.end_ms > line.start_ms)
+            for line in lines
+        )
+    ]
     envelope = PromptEnvelope(
         task_code=code,
         mode=RunMode.PIPELINE,
@@ -97,7 +115,7 @@ def analysis_envelope(
             )
             for line in lines
         ),
-        payload={**payload, "coverage": coverage.model_dump(mode="json", exclude={"lines"})},
+        payload={**payload, "coverage": metadata},
     )
     return envelope
 
@@ -142,6 +160,7 @@ async def freeze_report(stack: AIStack, session_id: UUID) -> FrozenInput:
     digest = canonical_sha256(
         {
             "workflow": WORKFLOW,
+            "window_policy": "runs12-lines32-v2",
             "coverage": coverage.model_dump(mode="json"),
             "versions": {k: list(map(str, v)) for k, v in versions.items()},
         }
@@ -150,9 +169,18 @@ async def freeze_report(stack: AIStack, session_id: UUID) -> FrozenInput:
 
 
 def page_payload(lines: tuple[Line, ...]) -> dict[str, Any]:
+    groups: list[list[str]] = []
+    for i, line in enumerate(lines):
+        if not i or lines[i - 1].end_ms < line.start_ms:
+            groups.append([])
+        groups[-1].append(str(line.anchor_id))
     return {
+        "continuous_groups": groups,
         "ordered_segments": [line.model_dump(mode="json") for line in lines],
-        "requirements": "按原始顺序逐个引用所有锚点且不重复，主题均为 closed，不能跨越时间缺口。",
+        "requirements": (
+            "每个 continuous_groups 子数组是独立区间，必须分别输出至少一条 entry，"
+            "严禁跨组。按顺序完整引用各锚点一次，state 为 closed，摘要精简。"
+        ),
     }
 
 
@@ -212,19 +240,28 @@ async def replay_report(
     if len(pages) != len(finals):
         raise ValueError("重建窗口不完整")
     rebuild, summary = frozen.rebuild, frozen.summary
-    versions = {s.template.code: tuple(v.id for v in s.versions) for s in (rebuild, summary)}
-    entries = []
-    notes = []
     for lines, result in zip(pages, finals, strict=True):
         validate_page(stack, rebuild, coverage, lines, result)
-        entries.extend(result["entries"])
-        notes.extend(result["coverage_notes"])
+    validate_summary(
+        stack, summary, coverage, coverage.lines, summary_payload(coverage, finals), report
+    )
+    return await assemble_report(stack, frozen, finals, report)
+
+
+def validate_summary(
+    stack: AIStack,
+    summary: PromptSnapshot,
+    coverage: Coverage,
+    lines: tuple[Line, ...],
+    payload: dict[str, Any],
+    report: dict[str, Any],
+) -> None:
     _validate(
         stack,
         summary,
         coverage,
-        coverage.lines,
-        summary_payload(coverage, finals),
+        lines,
+        payload,
         report,
     )
     if not report["brief_anchor_refs"] or report["brief_evidence_refs"] or not report["sections"]:
@@ -238,8 +275,23 @@ async def replay_report(
         ):
             raise ValueError("逐字稿仅支持有原文依据的博主陈述")
         cited.update(section["anchor_refs"])
-    if any(cited.isdisjoint(entry["anchor_refs"]) for entry in entries):
+    if any(cited.isdisjoint(entry["anchor_refs"]) for entry in payload["timeline"]):
         raise ValueError("存在未回查的主题")
+
+
+async def assemble_report(
+    stack: AIStack,
+    frozen: FrozenInput,
+    finals: tuple[dict[str, Any], ...],
+    report: dict[str, Any],
+    chapters: tuple[dict[str, Any], ...] = (),
+) -> ReplayReport:
+    coverage = frozen.coverage
+    versions = {
+        s.template.code: tuple(v.id for v in s.versions) for s in (frozen.rebuild, frozen.summary)
+    }
+    entries = [entry for page in finals for entry in page["entries"]]
+    notes = [note for page in finals for note in page["coverage_notes"]]
     limits = ["仅据逐字稿整理，未核验博主陈述，未分析画面。"]
     if coverage.partial:
         limits.append("部分完成，缺失范围见冻结覆盖清单。")
@@ -253,5 +305,12 @@ async def replay_report(
         timeline=tuple(entries),
         coverage_notes=tuple(notes),
         report=report,
-        limitations=tuple(limits + report["limitations"]),
+        chapters=chapters,
+        limitations=tuple(
+            dict.fromkeys(
+                limits
+                + report["limitations"]
+                + [note for ch in chapters for note in ch["limitations"]]
+            )
+        ),
     )

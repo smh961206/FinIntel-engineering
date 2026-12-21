@@ -16,6 +16,7 @@ from finintel.auth.fake_api import (
     build_fake_platform_auth_router,
 )
 from finintel.auth.scan_failure import ScanFailure, public_failure
+from finintel.collection.creator_api import build_creator_router
 from finintel.db.session import Database, DatabaseSettings
 from finintel.main import Ack, Health, Login, Session, create_app
 from finintel.runtime.api import build_event_router, build_task_router
@@ -46,6 +47,12 @@ def _runtime_openapi() -> dict[str, Any]:
     )
     runtime = TaskRuntime(database, limits=config.queues.limits, config=config)
     app = FastAPI()
+    app.include_router(
+        build_creator_router(
+            database, lambda _: "fixture", require_session=_allow, require_csrf=_allow
+        ),
+        prefix="/api/v1",
+    )
     app.include_router(
         build_task_router(runtime, require_session=_allow, require_csrf=_allow),
         prefix="/api/v1",
@@ -87,6 +94,10 @@ def test_formal_openapi_311_is_valid_and_matches_implemented_operations() -> Non
     formal = _formal_openapi()
     runtime = _runtime_openapi()
     expected = {
+        ("/settings/live-ai", "get"): ("getGlobalLiveAI", "200"),
+        ("/settings/live-ai", "put"): ("putGlobalLiveAI", "200"),
+        ("/creators/{creator_id}/live-ai", "get"): ("getCreatorLiveAI", "200"),
+        ("/creators/{creator_id}/live-ai", "put"): ("putCreatorLiveAI", "200"),
         ("/tasks", "get"): ("listTasks", "200"),
         ("/tasks/{id}", "get"): ("getTasksItem", "200"),
         ("/tasks/{id}", "delete"): ("deleteTaskRecord", "204"),

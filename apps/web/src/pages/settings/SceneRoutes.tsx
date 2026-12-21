@@ -68,8 +68,7 @@ function Comparison({ route, change }: { route: Route; change: (next: Route) => 
         </span>
       </div>
       <p className="text-xs text-secondary">
-        粘贴同一提示词与输入的两份输出。原文只在本页对照，发布时保存样本编号摘要及判定。最多 100
-        组。
+        粘贴同一提示词与输入的两份输出。原文只在本页对照，仅保存样本编号摘要及判定。最多 100 组。
       </p>
       <Input
         aria-label="样本编号"
@@ -115,17 +114,14 @@ function Comparison({ route, change }: { route: Route; change: (next: Route) => 
 }
 
 export function SceneRoutes({
-  advanced = false,
   data,
   policy,
   update,
 }: {
-  advanced?: boolean;
   data: ExternalServicesState;
   policy: ServicePolicy;
   update: (policy: ServicePolicy) => void;
 }) {
-  const title = advanced ? "模型参数" : "模型分配";
   const [filter, setFilter] = useState("");
   const [query, setQuery] = useState("");
   const [code, setCode] = useState("");
@@ -137,12 +133,7 @@ export function SceneRoutes({
     )
     .filter((s) => (s.code + " " + s.name).toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => Number(b.integration === "pilot") - Number(a.integration === "pilot"));
-  const page = usePagination(
-    filtered,
-    advanced ? "services.parameters.page" : "services.scenes.page",
-    JSON.stringify([filter, query]),
-    6,
-  );
+  const page = usePagination(filtered, "services.scenes.page", JSON.stringify([filter, query]), 6);
   const scene = scenes.find((s) => s.code === code);
   const route = scene && (policy.routes?.[scene.code] ?? scene.defaults);
   const change = (next: Route) => update({ ...policy, routes: { ...policy.routes, [code]: next } });
@@ -155,15 +146,13 @@ export function SceneRoutes({
     <Dialog onOpenChange={() => setCode("")}>
       <DialogTrigger asChild>
         <Button>
-          {advanced ? <SlidersHorizontal aria-hidden /> : <Workflow aria-hidden />}
-          {title}
+          <Workflow aria-hidden />
+          模型设置
         </Button>
       </DialogTrigger>
       <DialogContent variant="large">
         <DialogHeader>
-          <DialogTitle icon={advanced ? SlidersHorizontal : Workflow}>
-            {scene ? scene.name : title}
-          </DialogTitle>
+          <DialogTitle icon={Workflow}>{scene ? scene.name : "模型设置"}</DialogTitle>
           {(!scene || !route) && (
             <div className="mt-3 grid min-w-0 gap-2 sm:flex [&_select]:min-w-0 [&_select]:w-full">
               <ServiceSearch
@@ -191,24 +180,21 @@ export function SceneRoutes({
         <DialogBody key={code}>
           <DialogDescription>
             {scene
-              ? "修改保留在策略草稿中，返回外部服务后统一发布。"
-              : advanced
-                ? "选择要调整的场景。模型和深度思考可在常用设置的“模型分配”里修改。"
-                : "选择每项任务使用的模型。受控试用只处理已授权的内容，离线接入和规划中的场景可提前设置，不会调用真实模型。"}
+              ? "修改后请返回外部服务页保存。"
+              : "选择要调整的任务。离线和规划中的场景不会调用真实模型。"}
           </DialogDescription>
           {!scene || !route ? (
             <div className="mt-4 space-y-3">
-              {!advanced &&
-                spend
-                  .filter((x) => x.code === "asr")
-                  .map((x) => (
-                    <div
-                      key={x.model + x.currency}
-                      className="rounded-md border border-border p-3 text-sm"
-                    >
-                      直播转写 · ASR 专用 · {x.calls} 次 · {x.amount} {x.currency}
-                    </div>
-                  ))}
+              {spend
+                .filter((x) => x.code === "asr")
+                .map((x) => (
+                  <div
+                    key={x.model + x.currency}
+                    className="rounded-md border border-border p-3 text-sm"
+                  >
+                    直播转写 · ASR 专用 · {x.calls} 次 · {x.amount} {x.currency}
+                  </div>
+                ))}
               <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
                 {page.items.map((s) => {
                   const r = policy.routes?.[s.code] ?? s.defaults;
@@ -229,26 +215,24 @@ export function SceneRoutes({
                         <Badge>
                           {r.upgrade_chars ? "Flash → Pro" : r.model === "pro" ? "Pro" : "Flash"}
                         </Badge>
-                        {advanced && (
-                          <span className="text-xs text-secondary">
-                            {r.max_tokens} Token · {r.timeout_seconds} 秒
-                          </span>
-                        )}
                         {r.thinking && <Badge>深度思考</Badge>}
-                        {policy.routes?.[s.code] && <Badge>已自定义</Badge>}
+                        {invalidRoute(r) ? (
+                          <StatusBadge tone="warning">请修正参数</StatusBadge>
+                        ) : (
+                          policy.routes?.[s.code] && <Badge>已自定义</Badge>
+                        )}
                         <ChevronRight aria-hidden className="size-4 text-muted" />
                       </div>
-                      {!advanced &&
-                        spend
-                          .filter((x) => x.code === s.code)
-                          .map((x) => (
-                            <span
-                              key={x.model + x.currency}
-                              className="w-full text-xs text-secondary"
-                            >
-                              {x.model} · {x.calls} 次 · {x.tokens} Token · {x.amount} {x.currency}
-                            </span>
-                          ))}
+                      {spend
+                        .filter((x) => x.code === s.code)
+                        .map((x) => (
+                          <span
+                            key={x.model + x.currency}
+                            className="w-full text-xs text-secondary"
+                          >
+                            {x.model} · {x.calls} 次 · {x.tokens} Token · {x.amount} {x.currency}
+                          </span>
+                        ))}
                     </button>
                   );
                 })}
@@ -264,129 +248,129 @@ export function SceneRoutes({
                 <StatusBadge tone="neutral">{status[scene.integration]}</StatusBadge>
                 {scene.vision && "视觉场景仅支持 Flash"}
               </div>
-              {advanced ? (
-                <p className="text-sm text-secondary">
-                  当前选择 {route.model === "pro" ? "Pro" : "Flash"} · 深度思考
-                  {route.thinking ? "开启" : "关闭"}。修改以下参数后随策略发布。
-                </p>
-              ) : (
-                <p className="text-sm text-secondary">
-                  {scene.vision
-                    ? "该场景需要识别图片，目前只可选择 Flash。"
-                    : "日常校对建议使用 Flash。复杂分析可选 Pro，需要先配置单价、获得授权并等待后台启用。"}
-                  {scene.integration !== "pilot" && " 该场景暂时不会发起真实调用。"}
-                </p>
-              )}
+              <p className="text-sm text-secondary">
+                {scene.vision
+                  ? "该场景需要识别图片，目前只可选择 Flash。"
+                  : "日常校对建议使用 Flash。复杂分析可选 Pro，需要先配置单价、获得授权并等待后台启用。"}
+                {scene.integration !== "pilot" && " 该场景暂时不会发起真实调用。"}
+              </p>
               <div className="grid gap-4 rounded-lg border border-border p-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium [&_select]:w-full [&_select]:min-w-0">
-                {!advanced && (
-                  <>
-                    <label>
-                      默认模型
-                      <Select
-                        aria-label="默认模型"
-                        value={route.model}
-                        onChange={(e) =>
-                          change({
-                            ...route,
-                            model: e.target.value === "pro" ? "pro" : "flash",
-                            upgrade_chars: 0,
-                          })
-                        }
-                      >
-                        <option value="flash">DeepSeek Flash</option>
-                        {!scene.vision && <option value="pro">DeepSeek Pro</option>}
-                      </Select>
-                    </label>
-                    <label>
-                      深度思考
-                      <Select
-                        aria-label="深度思考"
-                        value={String(route.thinking)}
-                        onChange={(e) => change({ ...route, thinking: e.target.value === "true" })}
-                      >
-                        <option value="false">关闭</option>
-                        <option value="true">开启</option>
-                      </Select>
-                    </label>
-                  </>
-                )}
-                {advanced &&
-                  (
-                    [
-                      ["max_tokens", "输出上限（Token）", 2500],
-                      ["timeout_seconds", "超时（秒）", 600],
-                    ] as const
-                  ).map(([k, label, max]) => (
-                    <label key={k}>
-                      {label}
-                      <Input
-                        type="number"
-                        min={1}
-                        max={max}
-                        value={route[k] || ""}
-                        onChange={(e) => change({ ...route, [k]: Number(e.target.value) })}
-                      />
-                    </label>
-                  ))}
+                <label>
+                  默认模型
+                  <Select
+                    aria-label="默认模型"
+                    value={route.model}
+                    onChange={(e) =>
+                      change({
+                        ...route,
+                        model: e.target.value === "pro" ? "pro" : "flash",
+                        upgrade_chars: 0,
+                      })
+                    }
+                  >
+                    <option value="flash">DeepSeek Flash</option>
+                    {!scene.vision && <option value="pro">DeepSeek Pro</option>}
+                  </Select>
+                </label>
+                <label>
+                  深度思考
+                  <Select
+                    aria-label="深度思考"
+                    value={String(route.thinking)}
+                    onChange={(e) => change({ ...route, thinking: e.target.value === "true" })}
+                  >
+                    <option value="false">关闭</option>
+                    <option value="true">开启</option>
+                  </Select>
+                </label>
               </div>
               <p className="text-xs text-secondary">
-                {advanced
-                  ? "输出上限控制回答长度，Token 是计量文本的单位。超时是单次请求最多等待的秒数。任务本身的限制更低时按较低值执行。"
-                  : "开启深度思考可能增加等待时间和费用。"}
-                {!advanced &&
-                  route.upgrade_chars > 0 &&
-                  " 当前已启用自动升级，切换到 Pro 会关闭自动升级。"}
+                开启深度思考可能增加等待时间和费用。
+                {route.upgrade_chars > 0 && " 当前已启用自动升级，切换到 Pro 会关闭自动升级。"}
               </p>
               {policy.disabled_service_keys?.includes(
                 route.model === "flash" ? "deepseek.flash" : "deepseek.pro",
               ) && <p className="text-warning">当前所选模型已限制调用。</p>}
-              {advanced && !scene.vision && (
-                <section className="space-y-3 text-sm">
+              <details className="rounded-lg border border-border px-4">
+                <summary className="cursor-pointer py-3 font-medium">
+                  <PanelHeading
+                    icon={SlidersHorizontal}
+                    as="span"
+                    className="inline-flex align-middle"
+                  >
+                    参数与评测
+                  </PanelHeading>
+                </summary>
+                <div className="space-y-3 pb-4">
+                  <div className="grid gap-4 sm:grid-cols-2 [&_label]:grid [&_label]:min-w-0 [&_label]:gap-1.5 [&_label]:font-medium">
+                    {(
+                      [
+                        ["max_tokens", "输出上限（Token）", 2500],
+                        ["timeout_seconds", "超时（秒）", 600],
+                      ] as const
+                    ).map(([k, label, max]) => (
+                      <label key={k}>
+                        {label}
+                        <Input
+                          type="number"
+                          min={1}
+                          max={max}
+                          value={route[k] || ""}
+                          onChange={(e) => change({ ...route, [k]: Number(e.target.value) })}
+                        />
+                      </label>
+                    ))}
+                  </div>
                   <p className="text-xs text-secondary">
-                    先比较两份已有回答，再决定是否让长内容使用 Pro。这里不会自动请求模型。
+                    超时是单次请求最多等待的秒数。任务本身的限制更低时按较低值执行。
                   </p>
-                  <Comparison key={code} route={route} change={change} />
-                  {route.model === "flash" && (
-                    <label className="grid gap-1.5 font-medium">
-                      自动升级至 Pro 的最少输入字符数
-                      <Input
-                        type="number"
-                        min={0}
-                        max={1000000}
-                        disabled={!better && !route.upgrade_chars}
-                        value={route.upgrade_chars}
-                        onChange={(e) =>
-                          change({ ...route, upgrade_chars: Number(e.target.value) })
-                        }
-                      />
-                      <span className="text-xs text-secondary">
-                        填 0 始终用 Flash。Pro 胜场更多时才能设置其他值。例如填
-                        5000，提示词和输入内容合计达到 5000 个字符时直接使用 Pro。
-                      </span>
-                    </label>
+                  {!scene.vision && (
+                    <section className="space-y-3 text-sm">
+                      <p className="text-xs text-secondary">
+                        先比较两份已有回答，再决定是否让长内容使用 Pro。这里不会自动请求模型。
+                      </p>
+                      <Comparison key={code} route={route} change={change} />
+                      {route.model === "flash" && (
+                        <label className="grid gap-1.5 font-medium">
+                          自动升级至 Pro 的最少输入字符数
+                          <Input
+                            type="number"
+                            min={0}
+                            max={1000000}
+                            disabled={!better && !route.upgrade_chars}
+                            value={route.upgrade_chars}
+                            onChange={(e) =>
+                              change({ ...route, upgrade_chars: Number(e.target.value) })
+                            }
+                          />
+                          <span className="text-xs text-secondary">
+                            填 0 始终用 Flash。Pro 胜场更多时才能设置其他值。例如填
+                            5000，提示词和输入内容合计达到 5000 个字符时直接使用 Pro。
+                          </span>
+                        </label>
+                      )}
+                    </section>
                   )}
-                </section>
-              )}
-              {advanced && invalidRoute(route) && (
-                <p role="alert" className="text-danger">
-                  输出上限为 1～2500，超时为 1～600 秒。升级阈值须为 0～1000000 的整数，启用时 Pro
-                  胜场须更多。
-                </p>
-              )}
-              {advanced && (
-                <Button
-                  size="compact"
-                  disabled={!policy.routes?.[code]}
-                  onClick={() => {
-                    const routes = Object.fromEntries(
-                      Object.entries(policy.routes ?? {}).filter(([key]) => key !== code),
-                    );
-                    update({ ...policy, routes });
-                  }}
-                >
-                  重置整个场景（含模型和评测）
-                </Button>
-              )}
+                  {invalidRoute(route) && (
+                    <p role="alert" className="text-danger">
+                      输出上限为 1～2500，超时为 1～600 秒。升级阈值须为 0～1000000 的整数，启用时
+                      Pro 胜场须更多。
+                    </p>
+                  )}
+                  <Button
+                    size="compact"
+                    disabled={!policy.routes?.[code]}
+                    onClick={() => {
+                      const routes = Object.fromEntries(
+                        Object.entries(policy.routes ?? {}).filter(([key]) => key !== code),
+                      );
+                      update({ ...policy, routes });
+                    }}
+                  >
+                    重置整个场景（含模型和评测）
+                  </Button>
+                </div>
+              </details>
             </div>
           )}
         </DialogBody>
@@ -398,7 +382,7 @@ export function SceneRoutes({
             <span className="mr-auto text-xs text-secondary">共 {filtered.length} 个场景</span>
           )}
           <DialogClose asChild>
-            <Button variant="primary">完成编辑</Button>
+            <Button variant="primary">返回设置</Button>
           </DialogClose>
         </DialogFooter>
       </DialogContent>

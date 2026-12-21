@@ -7,7 +7,7 @@ import {
   type SharedCredentialState,
 } from "../../api/externalServices";
 import { ReadFailure } from "../../components/ReadFailure";
-import { Badge, StatusBadge } from "../../components/ui/badge";
+import { StatusBadge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
@@ -48,13 +48,18 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
   return (
     <>
       <DialogHeader>
-        <DialogTitle icon={KeyRound}>DeepSeek 共享密钥</DialogTitle>
+        <DialogTitle icon={KeyRound}>设置 DeepSeek 密钥</DialogTitle>
       </DialogHeader>
       <DialogBody>
         <DialogDescription>
-          ASR、Flash、Search、Fetch、OCR、Pro 共用一个 API
-          Key。发布后，后台切换版本时才会使用新密钥。
+          所有 DeepSeek 服务共用一个密钥。密钥单独保存，后台加载后生效。
         </DialogDescription>
+        {state.credential_configured && (
+          <p className="mt-2 text-xs text-secondary">
+            已加密保存 V{state.published_revision} ·{" "}
+            {state.loaded_revision ? `后台使用 V${state.loaded_revision}` : "等待后台加载"}
+          </p>
+        )}
         <label className="mt-5 block space-y-1.5 text-sm font-medium">
           新 API Key
           <Input
@@ -92,7 +97,7 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
         )}
         {confirm && (
           <p className="mt-3 rounded-md bg-surface-muted p-3 text-sm text-secondary">
-            确认更换全部 DeepSeek 服务共用的密钥？原授权和预算限制继续生效。
+            确认{base ? "更换" : "保存"}所有 DeepSeek 服务共用的密钥？原授权和预算限制继续生效。
           </p>
         )}
       </DialogBody>
@@ -106,7 +111,7 @@ function CredentialEditor({ state, finish }: { state: SharedCredentialState; fin
           disabled={!valid || stale || mutation.isPending}
           onClick={() => (confirm ? mutation.mutate(key) : setConfirm(true))}
         >
-          {confirm ? "确认发布共享密钥" : "发布共享密钥"}
+          {confirm ? "确认保存密钥" : "保存密钥"}
         </Button>
       </DialogFooter>
     </>
@@ -117,32 +122,27 @@ export function DeepSeekCredentialCard() {
   const [open, setOpen] = useState(false);
   const query = useQuery({ queryKey, queryFn: ({ signal }) => loadDeepSeekCredential(signal) });
   const state = query.data;
+  const loaded =
+    state?.credential_configured &&
+    !!state.loaded_revision &&
+    state.loaded_revision === state.published_revision;
   return (
-    <section className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-muted/50 px-4 py-3.5 sm:px-5">
+    <section className="flex items-center justify-between gap-3 py-4">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <KeyRound aria-hidden className="size-4 text-accent" />
-          <h4 className="text-sm font-medium">DeepSeek 共享密钥</h4>
-          {state?.credential_configured && <Badge>已加密保存 V{state.published_revision}</Badge>}
+          <h2 className="text-sm font-semibold">DeepSeek 密钥</h2>
           {state && (
-            <StatusBadge
-              tone={
-                state.credential_configured && state.loaded_revision === state.published_revision
-                  ? "success"
-                  : "warning"
-              }
-            >
-              {state.credential_configured
-                ? state.loaded_revision === state.published_revision
-                  ? `后台已使用 V${state.loaded_revision}`
-                  : "新密钥待生效"
-                : "待配置"}
+            <StatusBadge tone={loaded ? "success" : "warning"}>
+              {!state.credential_configured
+                ? "未配置"
+                : loaded
+                  ? "后台已加载"
+                  : "已保存，等待后台加载"}
             </StatusBadge>
           )}
         </div>
-        <p className="text-xs text-secondary">
-          所有 DeepSeek 服务共用一个 API Key。只在首次配置或更换密钥时填写。
-        </p>
+        <p className="text-xs leading-5 text-secondary">所有 DeepSeek 服务共用一个 API Key。</p>
         {query.isPending && <InlineLoading label="读取凭据状态" />}
         {query.isError && (
           <ReadFailure
@@ -153,8 +153,13 @@ export function DeepSeekCredentialCard() {
           />
         )}
       </div>
-      <Button size="compact" disabled={!state} onClick={() => setOpen(true)}>
-        {state?.credential_configured ? "更换共享密钥" : "配置共享密钥"}
+      <Button
+        size="compact"
+        variant={state?.credential_configured ? "secondary" : "primary"}
+        disabled={!state}
+        onClick={() => setOpen(true)}
+      >
+        {state?.credential_configured ? "更换密钥" : "配置密钥"}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         {state && open && (

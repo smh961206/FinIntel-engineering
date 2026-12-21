@@ -5,6 +5,7 @@ import {
   CircleCheck,
   CircleMinus,
   Link2,
+  Plus,
   Pencil,
   RefreshCw,
   ShieldCheck,
@@ -112,7 +113,10 @@ export function BindForm({
       role="group"
       className="surface-panel @container/bind min-w-0 space-y-3 p-3 @[740px]:p-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        {!accounts.length && mode !== "auth" && (
+          <p className="text-sm font-medium">尚未绑定平台账号</p>
+        )}
         {mode === "auth" ? (
           <h3 className="flex items-center gap-2 text-sm font-semibold">
             {single ? (
@@ -124,6 +128,7 @@ export function BindForm({
           </h3>
         ) : (
           <Button size="compact" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {!expanded && <Plus aria-hidden />}
             {expanded ? "收起绑定表单" : "添加平台账号"}
           </Button>
         )}
@@ -139,6 +144,9 @@ export function BindForm({
           </Button>
         ) : null}
       </div>
+      {!accounts.length && mode === "auth" && (
+        <p className="text-sm text-secondary">尚未绑定平台账号</p>
+      )}
       <p id="binding-guidance" role="status" className="text-xs leading-5 text-secondary">
         {(mode === undefined || (mode === "auth" && credentials.isPending)) && (
           <Spinner className="mr-1.5 inline size-3.5 text-accent" />

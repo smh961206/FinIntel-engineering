@@ -9,7 +9,7 @@ import { PageHeader } from "../components/PageHeader";
 import { PanelHeader, PanelTitle } from "../components/PanelHeader";
 import { EmptyState } from "../components/states";
 import { Input } from "../components/ui/input";
-import { Button } from "../components/ui/button";
+import { DateRangePicker } from "../components/ui/date-range-picker";
 import { RowSkeletons } from "../components/Loading";
 import { ReadFailure } from "../components/ReadFailure";
 import { RefreshLine } from "../components/ui/skeleton";
@@ -220,46 +220,13 @@ export function OverviewPage() {
           value={site}
           onChange={setSite}
           tools={
-            <div className="flex flex-wrap items-center gap-2" aria-label="日期范围筛选">
-              <label className="flex items-center gap-1.5 text-xs text-secondary">
-                开始日期
-                <Input
-                  type="date"
-                  aria-label="开始日期"
-                  value={fromDate}
-                  max={toDate || undefined}
-                  className="h-9 w-36 text-xs"
-                  onChange={(event) => setFromDate(event.target.value)}
-                />
-              </label>
-              <span aria-hidden className="text-xs text-muted">
-                至
-              </span>
-              <label className="flex items-center gap-1.5 text-xs text-secondary">
-                结束日期
-                <Input
-                  type="date"
-                  aria-label="结束日期"
-                  value={toDate}
-                  min={fromDate || undefined}
-                  className="h-9 w-36 text-xs"
-                  onChange={(event) => setToDate(event.target.value)}
-                />
-              </label>
-              {dateFilterActive && (
-                <Button
-                  size="iconCompact"
-                  variant="ghost"
-                  aria-label="清空日期范围"
-                  onClick={() => {
-                    setFromDate("");
-                    setToDate("");
-                  }}
-                >
-                  <X aria-hidden />
-                </Button>
-              )}
-            </div>
+            <DateRangePicker
+              value={{ from: fromDate, to: toDate }}
+              onChange={({ from, to }) => {
+                setFromDate(from);
+                setToDate(to);
+              }}
+            />
           }
         />
         {invalidRange && (

@@ -1,23 +1,47 @@
-# M1-03、M1-04 平台账号长期自动处理
+# M1-03 直播自动处理的全局设置和博主配置
 
-2026-12-21，依 [ADR-170](../../adr/ADR-170.md) 离线实现，复用 M1-01 博主管理、M1-06 已发布的服务配置和 M3-00 已有提示词。未部署、未购买服务、未给任何实际账号打开开关。
+2026-12-21，按 [ADR-173](../../adr/ADR-173.md) 修订 ADR-170。复用 M1-01 博主管理、M1-04 分段处理、M1-06 已发布服务配置及已有提示词。仅离线验证，未部署、未付费、未启用任何实际账号。
 
-## 配置及行为
+## 操作与生效范围
 
-博主详情的每张平台账号卡片都有「直播自动处理」。转写、校对、语义分段分别保存，校对和分段均需要转写，可以只用原稿分段。保存前不改变后台。每个新开启的阶段从启用后的新场次生效，关停阻止后续付费请求，已经发出的调用仍需结算。预算调整不重置启用时间。监控及录制独立，关闭 AI 不停录。
+- 「系统设置 → 直播自动处理」维护全局默认值，初始关闭。这里的金额是每位博主各自的额度，服务管理中心的系统总额仍同时生效。
+- 「博主管理 → 博主详情 → 直播自动处理」默认继承全局设置。独立配置对该博主全部平台生效。保存恢复继承时清除独立配置，后续全局修改直接生效。平台卡片只保留账号管理和独立监控。
+- 每阶段从最近开始连续启用时算起。仅调额或切换来源且该阶段连续开启，既有场次可以继续。关停后重新开启的阶段仅处理新的场次。关闭阻止后续调用，已发请求照常结算。各平台直播监控和录制不受影响。
+- 无账号也可保存博主配置。仅启用的博主、未归档且已核验房间并打开直播监控的当前账号可在匹配场次执行。
 
-账号 PATCH 单独提交 live_ai，沿用会话、CSRF、账号 If-Match 并检查独立策略 revision。返回旧版本冲突时重新加载。通过 settings 保存版本、账号归属、平台身份、长期房间和各阶段生效时间。账号没有启用直播监控、已归档、博主停用、房间未核验或绑定不一致时不准入。不会把原账号的策略复制到替换账号。
+## 接口及兼容
+
+全局使用 `GET/PUT /settings/live-ai`，博主使用 `GET/PUT /creators/{creator_id}/live-ai`。均要求已登录，写入要求 CSRF 和对应策略的 If-Match，初始版本为 0。博主写入显式提交 `custom` 和 `global_revision`。空值表示继承，独立配置整体替换。涉及继承时同时核对读取时的全局版本，冲突返回 412。
+
+通过 settings 独立记录 `live.ai.global.v1` 与 `live.ai.creator.v1.<博主 ID>`，保留各阶段启用时间。全局变更不逐个覆盖博主。旧账号策略保留供核对，新 Worker 忽略旧键，账号 PATCH 拒绝 live_ai。上线与回退均先关闭长期模式并核对未决费用和授权，不能混跑两版长期 Worker。无需新增表、修改录制或重写历史账本。
 
 ## 运行前提
 
 - 默认禁用。仅正式 Worker 支持 FININTEL_ASR_ACCOUNTS=true，要求 live_asr、明确付费启用、人民币系统日月限额和服务中心已发布配置及凭据。与 FININTEL_ASR_SESSIONS、FININTEL_ASR_NEXT_LIVE 互斥。
-- FININTEL_CORRECTION_PILOT 和 FININTEL_READING_LAYOUT_PILOT 均使用 session_id 为 account 的配置，各自需要授权的 limit_cny 和 max_calls，实际是否处理由账号阶段开关决定。词库自动采纳沿用原 auto_apply 限制。长期模式不授权人工提示词评测。
-- 三阶段共享本平台账号的单场、上海自然日和自然月额度。各上限均须为正，人民币十进制字符串，最多八位小数。预留按账号配置行串行检查，未释放的预留按估算与已入账金额较高值计算，实际账单可能低于占用。已释放的预留不占用。系统、供应商及单阶段限制仍同时有效。每笔成功预留关联当时的开关、限额及策略版本。
-- 预算不足进入 WAITING_BUDGET，现有调度器到期复核。跨日只释放当日范围的限制，单场额度不会随日期刷新。已提交或未知费用优先对账。保存更高账号上限不会突破更严格的全局或运营授权。
-- 活动场次每轮优先处理，已结束场次分页补偿。三阶段按场次维护游标，一个场次异常保留原进度并继续其余场次。重启依靠业务 Task 与版本恢复，尾窗沿用 ADR-169。
+- FININTEL_CORRECTION_PILOT 和 FININTEL_READING_LAYOUT_PILOT 均使用 session_id 为 account 的配置，各自需要授权的 limit_cny 和 max_calls，实际是否处理由博主生效的阶段开关决定。词库自动采纳沿用原 auto_apply 限制。长期模式不授权人工提示词评测。
+- 按 ADR-174，实时主题时间轴和下播整场总结默认关闭，均依赖转写，可独立选择。长期分析另需 Worker 的 FININTEL_ANALYSIS_PILOT 明确指定 account、单场金额和次数，PT-003/004/010 合计受限。默认 PT-010 还需独立加载已授权的 Pro 路由。
+- 各阶段共享单场额度，同一博主跨平台共享上海自然日和自然月额度。各上限均须为正，人民币十进制字符串，最多八位小数。预留在全局共享锁下按博主串行检查，未释放的预留按估算与已入账金额较高值计算，实际账单可能低于占用。已释放的预留不占用。系统、供应商及单阶段限制仍同时有效。每笔成功预留关联当时的开关、限额及策略版本。
+- 预算不足进入 WAITING_BUDGET，现有调度器到期复核。跨日只释放当日范围的限制，单场额度不会随日期刷新。已提交或未知费用优先对账。保存更高博主上限不会突破更严格的全局或运营授权。
+- 活动场次每轮优先处理，已结束场次分页补偿。各阶段按场次维护游标，一个场次异常保留原进度并继续其余场次。重启依靠业务 Task 与版本恢复，尾窗沿用 ADR-169。
 - 无正式数据库迁移。回退先核对在途和未决费用，移除新增长期模式及对应账号路由配置，再恢复旧 Worker 和界面。保留设置、审计、账本及证据。
 
-## 验证记录
+## ADR-173 验证记录
+
+本轮覆盖 FR-01 的设置范围，以及 M1-03、M1-04 中的阶段准入、费用等待、恢复和跨场隔离。未将 AT-004、AT-005、真实服务质量或正式发布标为通过。
+
+| 范围 | 实际命令与结果 |
+|---|---|
+| 后端 | 在 backend 运行 `.venv/bin/python -m pytest -q tests/test_{live_policy,config,live_reading_schedule,reading_layout,live_maintenance,real_correction,deepseek_asr,correction_inputs}.py --tb=short`，85 项通过。另运行 `.venv/bin/python -m pytest -q tests/test_openapi_contract.py --tb=short`，6 项通过。相关文件 `.venv/bin/ruff check`、`.venv/bin/ruff format --check` 和 `MYPYPATH=tests/integration .venv/bin/mypy` 通过。首次 mypy 发现单场查询返回类型不明确，Ruff 发现组合断言，修正后均退出 0 |
+| 临时库 | `bash scripts/test_m1_pipeline.sh --next-live-text`，PG 17.12 首轮 15 项、补充跨平台月额度、预留审计、恢复继承版本冲突及并行增量后 16 项通过，均退出 0。覆盖全局变更、双博主隔离、阶段重启不追溯、旧接口拒绝、双平台共享日月预算、房间异常、单场等待后调额恢复。账号接口使用会话和 CSRF 依赖替身，供应商为 HTTP Mock |
+| 接口 | 根目录 `backend/.venv/bin/python scripts/validate_runtime_contracts.py` 与 `backend/.venv/bin/python scripts/validate_openapi_official.py`，apps/web 下 `pnpm api:generate` 和 `pnpm api:check`，退出 0 |
+| Web | 在 apps/web 运行 `pnpm exec vitest run --maxWorkers=1 src/pages/CreatorsPage.test.tsx src/pages/SettingsPage.test.tsx src/pages/settings/ExternalServicesPage.test.tsx`，43 项通过。相关文件 `pnpm exec eslint`、`pnpm exec prettier --check`、`pnpm exec tsc --noEmit`、`pnpm exec vite build --outDir "$D/build"` 均退出 0，构建保留大包警告。D 为本次临时目录 |
+| 浏览器 | 根目录 `FININTEL_UI_BUNDLE="$D/build" backend/.venv/bin/python apps/web/scripts/test_live_ai_browser.py`，退出 0。Chrome 开启沙箱并拦截页面请求，1440、768、390、320 像素宽度验证布局、独立预算保存、修改全局后独立预算不变和恢复继承 |
+
+静态设计在无密钥、仅含已登记 ADR 的临时目录运行 `backend/.venv/bin/python "$D/scripts/validate_final_design.py"`。首次缺少已有 CI 证据路径，退出 1。补齐临时目录的 .github 链接后退出 0，59 个任务依赖无环，195 项验收及 POC 映射，173 份已登记 ADR。未覆盖并行编写中的 ADR-174。
+
+两次临时库联调前均只读检查 finintel-demo 实际目标。受保护直播会话、直播监控、录制运行及有效租约均为零，未使用申明辉豁免。未改动在用服务或生产数据。下一步可离线验证多 Worker 并发预留及跨日边界。
+
+## ADR-170 历史验证记录
 
 | 范围 | 命令与结果 |
 |---|---|

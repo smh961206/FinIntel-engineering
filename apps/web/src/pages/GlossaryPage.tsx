@@ -1,8 +1,8 @@
 import { PanelHeading, PanelTitle } from "../components/PanelHeader";
 import { measureToolbar } from "../lib/stickyOffset";
 import { Pagination } from "../components/Pagination";
-import { useCursorPagination, usePagination } from "../lib/usePagination";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { usePagination } from "../lib/usePagination";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   TriangleAlert,
   Send,
@@ -17,8 +17,7 @@ import {
   Check,
 } from "lucide-react";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { listCreators } from "../api/creators";
+import { useParams } from "react-router-dom";
 import {
   listGlossaryVersions,
   publishGlossary,
@@ -33,7 +32,6 @@ import { PageHeader } from "../components/PageHeader";
 import { ReadFailure } from "../components/ReadFailure";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import { Select } from "../components/ui/select";
 import { StatusBadge } from "../components/ui/badge";
 import {
   Dialog,
@@ -50,6 +48,7 @@ import { PanelLoading } from "../components/Loading";
 import { formatBeijingTime, newIdempotencyKey } from "../lib/utils";
 import { useSession } from "../session/SessionProvider";
 import { useTabState } from "../stores/tabState";
+import { GlossaryScope } from "./GlossaryScope";
 
 const versionsKey = (owner: string | null) => ["glossary", owner, "versions"] as const;
 const currentKey = (owner: string | null) => ["glossary", owner, "current"] as const;
@@ -746,54 +745,10 @@ function GlossaryEditor({ owner }: { owner: string | null }) {
 export function GlossaryPage() {
   const { creatorId } = useParams();
   const owner = creatorId ?? null;
-  const navigate = useNavigate();
-  const creators = useInfiniteQuery({
-    queryKey: ["glossary", "creators"],
-    initialPageParam: null as string | null,
-    queryFn: ({ signal, pageParam }) => listCreators(pageParam, signal, undefined, 25),
-    getNextPageParam: (page) => page.next_cursor,
-  });
-  const pagination = useCursorPagination("glossary.creators.page", "", creators);
-  const options = creators.data?.pages[pagination.page]?.items ?? [];
-  const selected = creators.data?.pages
-    .flatMap((page) => page.items)
-    .find((item) => item.id === owner);
   return (
     <div className="@container space-y-4">
       <PageHeader description="维护财经术语、博主专用词和自动校对错词映射。" />
-      <div className="flex flex-wrap items-center gap-3">
-        <label htmlFor="glossary-scope" className="text-sm font-medium">
-          词库范围
-        </label>
-        <Select
-          id="glossary-scope"
-          className="max-w-[min(22rem,70vw)]"
-          value={owner ?? ""}
-          onChange={(event) => {
-            void navigate(event.target.value ? `/glossary/${event.target.value}` : "/glossary");
-          }}
-        >
-          <option value="">全局词库</option>
-          {owner && !options.some((item) => item.id === owner) && (
-            <option value={owner}>{selected ? `${selected.name} · 专用词库` : "当前博主"}</option>
-          )}
-          {options.map((creator) => (
-            <option key={creator.id} value={creator.id}>
-              {creator.name} · 专用词库
-            </option>
-          ))}
-        </Select>
-        <Pagination {...pagination.controls} />
-        {creators.isPending && <InlineLoading label="正在读取博主" />}
-        {creators.isError && !creators.isFetchNextPageError && (
-          <ReadFailure
-            name="博主列表"
-            retry={() => {
-              void creators.refetch();
-            }}
-          />
-        )}
-      </div>
+      <GlossaryScope owner={owner} />
       <GlossaryEditor key={owner ?? "global"} owner={owner} />
     </div>
   );

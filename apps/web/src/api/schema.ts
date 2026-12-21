@@ -2088,6 +2088,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/live-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取直播自动处理全局默认配置 */
+        get: operations["getGlobalLiveAI"];
+        /** 保存直播自动处理全局默认配置 */
+        put: operations["putGlobalLiveAI"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/creators/{creator_id}/live-ai": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取直播自动处理博主配置与继承来源 */
+        get: operations["getCreatorLiveAI"];
+        /** 保存直播自动处理博主配置与继承来源 */
+        put: operations["putCreatorLiveAI"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/settings/{key}": {
         parameters: {
             query?: never;
@@ -2566,18 +2602,35 @@ export interface components {
             /** @default true */
             active: boolean;
         };
-        /** @description 账号三个阶段合计的人民币上限。启用转写须设置三个正数，校对和分段均依赖转写，修改时提交读取到的版本。 */
-        AccountLiveAI: {
-            revision: number;
+        /** @description 每位博主的五阶段合计上限。单场分别计算，日月跨平台共享。启用转写须设置三个正数，校对、分段、实时主题和下播总结均依赖转写。 */
+        LiveAISettings: {
             asr: boolean;
             correction: boolean;
             reading: boolean;
+            /** @default false */
+            timeline: boolean;
+            /** @default false */
+            summary: boolean;
             session_cny: string;
             day_cny: string;
             month_cny: string;
         };
+        GlobalLiveAI: {
+            revision: number;
+            settings: components["schemas"]["LiveAISettings"];
+        };
+        CreatorLiveAI: {
+            revision: number;
+            global_policy: components["schemas"]["GlobalLiveAI"];
+            /** @description null 表示继承全局，否则完整覆盖此博主的直播处理配置。 */
+            custom: components["schemas"]["LiveAISettings"] | null;
+        };
+        CreatorLiveAIWrite: {
+            global_revision: number;
+            /** @description null 表示继承全局，否则完整覆盖此博主的直播处理配置。 */
+            custom: components["schemas"]["LiveAISettings"] | null;
+        };
         Account: {
-            live_ai?: components["schemas"]["AccountLiveAI"];
             /** @description 博主账号列表，限定当前绑定。非空文本说明当前阻止删除的原因，null 表示可确认，提交时重新检查。 */
             delete_blocker?: string | null;
             /** Format: uuid */
@@ -2653,7 +2706,6 @@ export interface components {
             profile_url?: unknown;
         });
         AccountPatch: {
-            live_ai?: components["schemas"]["AccountLiveAI"];
             live_enabled?: boolean;
             publication_enabled?: boolean;
             /**
@@ -9058,6 +9110,142 @@ export interface operations {
             403: components["responses"]["HTTP403"];
             404: components["responses"]["HTTP404"];
             409: components["responses"]["HTTP409"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getGlobalLiveAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前直播自动处理配置 */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlobalLiveAI"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    putGlobalLiveAI: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+                /** @description 当前作用域的 live-ai-revision-N 强标签 */
+                "If-Match": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveAISettings"];
+            };
+        };
+        responses: {
+            /** @description 当前直播自动处理配置 */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlobalLiveAI"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    getCreatorLiveAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                creator_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前直播自动处理配置 */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorLiveAI"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
+            412: components["responses"]["HTTP412"];
+            422: components["responses"]["HTTP422"];
+            429: components["responses"]["HTTP429"];
+            503: components["responses"]["HTTP503"];
+        };
+    };
+    putCreatorLiveAI: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+                /** @description 当前作用域的 live-ai-revision-N 强标签 */
+                "If-Match": string;
+            };
+            path: {
+                creator_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatorLiveAIWrite"];
+            };
+        };
+        responses: {
+            /** @description 当前直播自动处理配置 */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatorLiveAI"];
+                };
+            };
+            400: components["responses"]["HTTP400"];
+            401: components["responses"]["HTTP401"];
+            403: components["responses"]["HTTP403"];
+            404: components["responses"]["HTTP404"];
             412: components["responses"]["HTTP412"];
             422: components["responses"]["HTTP422"];
             429: components["responses"]["HTTP429"];

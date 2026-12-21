@@ -263,7 +263,7 @@ tasks:
   approval: offline
   status: passed
 - id: M1-01
-  account_live_ai: ADR-170，账号卡片提供三个阶段开关和人民币预算，独立版本防止旧页面覆盖。
+  creator_live_ai: ADR-173，系统设置提供专用全局入口，博主详情选择继承或独立配置。各平台保留独立监控，版本校验防止旧页面覆盖。
   platform_domains_145: ADR-145，扫码及资料资源换域、匿名头像和同平台主页分享链接。
   title: 博主与双平台授权
   creator_entry_points: ADR-166。暂时收起批量管理入口，博主详情页头保留唯一专用词库入口，账号卡保留平台操作。
@@ -406,7 +406,7 @@ tasks:
   offline_depends_on: [POC-01, M0-04]
   status: in_progress
 - id: M1-03
-  account_live_ai: ADR-170，按账号长期授权、单场及日月额度、等待恢复、跨场隔离。
+  creator_live_ai: ADR-173，全局默认与博主独立策略、单场限额、同博主跨平台共享日月额度、等待恢复、跨场隔离。
   next_live_text: ADR-169，下一场校对跟随显式 ASR 授权，按实际 UUID 与已提交任务恢复。
   priority: P0
   title: 实时ASR及校对
@@ -432,7 +432,7 @@ tasks:
   offline_depends_on: [M0-06, POC-04]
   status: in_progress
 - id: M1-04
-  account_live_ai: ADR-170，逐账号控制语义分段，按同场校对开关协调处理及关场收尾。
+  creator_live_ai: ADR-173，按博主有效策略控制语义分段，按同场校对开关协调处理及关场收尾。
   next_live_text: ADR-169，下一场语义分段跟随授权，在播滚动更新，下播等待最终音频派发及 ASR 终态后补尾窗。
   priority: P0
   title: 实时增量时间轴与工作台
@@ -500,6 +500,7 @@ tasks:
   acceptance: [AT-005]
   acceptance_checks:
     AT-005:
+    - 按 ADR-174 验证独立开关、继承与五阶段合计预算，关闭 PT-003 后仍可从逐字稿重建。超过 500 条原文应分层汇总，验证断点复用、拒绝重试与未知费用阻断。
     - 验证 M1-06 实际路由及已加载版本、凭据隔离、预算拒绝和费用记录，确认 PT-004/010 目录及版本快照。
     - 正常下播可读整场总结并回查原文和录像，报告版本与索引一致。
     - 缺口、未核验和未分析画面明确可见，无依据不发布，迟到修订保留历史及人工版本。

@@ -24,7 +24,6 @@ from finintel.db.models import (
     ResourceRevision,
     Setting,
 )
-from finintel.live_policy import policies
 
 
 def creator_query() -> Select[UUID, str, bool, datetime, str, int, JsonObject, UUID]:
@@ -111,10 +110,7 @@ async def account_views(db: AsyncSession, rows: Sequence[PlatformAccount]) -> li
     )
     sessions = {account_id: (session_id, closing) for account_id, session_id, closing in tracked}
     views = [account_view(row, statuses.get(row.id, "UNKNOWN")) for row in rows]
-    saved = await policies(db, list(rows))
     for view in views:
-        if view.id in saved:
-            view.live_ai = saved[view.id]
         view.recording_session_id = active.get(view.id)
         if view.live_enabled and view.id in sessions:
             session_id, closing = sessions[view.id]

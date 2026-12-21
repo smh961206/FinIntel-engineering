@@ -167,27 +167,24 @@ async def _run(
                 }
                 for chapter in annotation.sections
             ]
-        result = await replay_report(
-            stack,
-            frozen,
-            finals=tuple(finals),
-            report={
-                "title": annotation.title if annotation else "离线逐段回查样本",
-                "brief": annotation.brief if annotation else sections[0]["text"],
-                "brief_anchor_refs": [refs_by_segment[i] for i in annotation.brief_segments]
-                if annotation
-                else sections[0]["anchor_refs"],
-                "brief_evidence_refs": [],
-                "sections": sections,
-                "limitations": ["按离线识别稿整理的标注样本，部分语句可能识别有误。"]
-                if annotation
-                else ["仅供结构验证，不是模型生成的总结。"],
-            },
-        )
+        report: dict[str, object] = {
+            "title": annotation.title if annotation else "离线逐段回查样本",
+            "brief": annotation.brief if annotation else sections[0]["text"],
+            "brief_anchor_refs": [refs_by_segment[i] for i in annotation.brief_segments]
+            if annotation
+            else sections[0]["anchor_refs"],
+            "brief_evidence_refs": [],
+            "sections": sections,
+            "limitations": ["按离线识别稿整理的标注样本，部分语句可能识别有误。"]
+            if annotation
+            else ["仅供结构验证，不是模型生成的总结。"],
+        }
         if automatic:
             from test_analysis_pipeline import automatic_report
 
-            await automatic_report(database, session, finals, result.report)
+            await automatic_report(database, session, finals, report)
+            return ""
+        result = await replay_report(stack, frozen, finals=tuple(finals), report=report)
         assert len(result.timeline) == len(lines)
         print(
             "源分片",

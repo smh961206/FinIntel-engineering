@@ -2,6 +2,9 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 
+import { http, HttpResponse } from "msw";
+import { sessionFixture } from "../test/fixtures";
+import { server } from "../test/server";
 import { App } from "../App";
 import { useLayoutStore } from "../stores/layoutStore";
 
@@ -39,4 +42,61 @@ it("主导航区分已接入与尚未接入功能", async () => {
   const planned = nav.getByRole("button", { name: "情报中心" });
   expect(planned).toHaveAttribute("data-availability", "planned");
   expect(within(planned).getByText("未接入")).toBeVisible();
+});
+
+it("专用全局设置校验金额与阶段依赖，单独保存默认值", async () => {
+  const user = userEvent.setup();
+  const url = "*/api/v1/settings/live-ai";
+  const settings = {
+    asr: false,
+    correction: false,
+    reading: false,
+    timeline: false,
+    summary: false,
+    session_cny: "0",
+    day_cny: "0",
+    month_cny: "0",
+  };
+  const changed = {
+    ...settings,
+    asr: true,
+    reading: true,
+    timeline: false,
+    summary: false,
+    session_cny: "1.25",
+    day_cny: "5",
+    month_cny: "50",
+  };
+  server.use(
+    http.get(url, () => HttpResponse.json({ revision: 3, settings })),
+    http.put(url, async ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe('"live-ai-revision-3"');
+      expect(request.headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
+      expect(await request.json()).toEqual(changed);
+      return HttpResponse.json({ revision: 4, settings: changed });
+    }),
+  );
+  window.history.replaceState({}, "", "/settings/providers");
+  render(<App />);
+  await user.click(await screen.findByRole("link", { name: "直播自动处理" }));
+  const card = within(await screen.findByRole("region", { name: "直播自动处理" }));
+  const save = card.getByRole("button", { name: "保存全局设置" });
+  expect(card.queryByText("继承全局")).toBeNull();
+  expect(card.getByRole("switch", { name: "自动校对" })).toBeDisabled();
+  await user.click(card.getByRole("switch", { name: "自动转写" }));
+  await user.click(card.getByRole("switch", { name: "自动语义分段" }));
+  expect(save).toBeDisabled();
+  for (const [period, amount] of [
+    ["单场", "1.25"],
+    ["单日", "5"],
+    ["单月", "50"],
+  ] as const) {
+    const field = card.getByLabelText(period + "预算");
+    await user.clear(field);
+    await user.type(field, amount);
+  }
+  await user.click(save);
+  expect(await card.findByText("设置已保存")).toBeVisible();
+  expect(save).toBeDisabled();
+  expect(card.getByLabelText("单场预算")).toHaveValue("1.25");
 });

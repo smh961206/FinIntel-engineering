@@ -8,11 +8,22 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.bootstrap import AIStack
+from finintel.ai.errors import ProviderNotFound
 from finintel.ai.models import AgentLimits, AgentOutcomeKind, AgentRequest, RunMode
 from finintel.ai.prompts import PromptSnapshot
 from finintel.ai.resources import canonical_sha256
 from finintel.config.models import AnalysisPilot
-from finintel.db.models import Content, Creator, LiveSession, PlatformAccount, Task
+from finintel.db.models import (
+    AgentRun,
+    Content,
+    Creator,
+    LiveSession,
+    PlatformAccount,
+    Task,
+    TaskAttempt,
+    UsageReservation,
+)
+from finintel.live_policy import authorized_session
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
@@ -20,6 +31,7 @@ from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerEx
 from .delta import Batch
 from .final_store import current, publish_report
 from .generation import prepare
+from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
 from .persistence import active_session_content, publish
 from .transcript_final import (
@@ -27,12 +39,12 @@ from .transcript_final import (
     WORKFLOW,
     FrozenInput,
     analysis_envelope,
+    assemble_report,
     freeze_report,
     page_payload,
     ready_coverage,
-    replay_report,
-    summary_payload,
     validate_page,
+    validate_summary,
     windows,
 )
 from .trigger import covers_increment
@@ -68,6 +80,8 @@ class Plan:
     frozen: FrozenInput | None = None
     finals: tuple[dict[str, Any], ...] = ()
     base: UUID | None = None
+    node: SummaryNode | None = None
+    chapters: tuple[dict[str, Any], ...] = ()
 
     async def request(
         self, stack: AIStack, ctx: ExecutionContext, pilot: AnalysisPilot
@@ -89,8 +103,8 @@ class Plan:
             lines = windows(coverage)[len(self.finals)]
             payload = page_payload(lines)
         else:
-            lines = coverage.lines
-            payload = summary_payload(coverage, self.finals)
+            assert self.node
+            lines, payload = self.node.lines, self.node.payload
         versions = {
             key for line in lines for key in (line.raw_version_id, line.corrected_version_id) if key
         }
@@ -111,10 +125,31 @@ class AnalysisHandler:
         self.stack = stack
         self.pilot = pilot
 
-    async def plan(self, *, live: bool) -> Plan | None:
-        session = self.pilot.session_id
+    def session(self, selected: UUID | None) -> UUID:
+        if self.pilot.session_id == "account":
+            if not selected:
+                raise ValueError("长期分析需要指定场次")
+            return selected
+        if selected and selected != self.pilot.session_id:
+            raise ValueError("超出单场授权")
+        return self.pilot.session_id
+
+    async def allowed(
+        self, db: AsyncSession, session: UUID, live: bool, *, lock: bool = False
+    ) -> UUID | None:
+        content = await eligible(db, session, lock=lock)
+        if (
+            content
+            and self.pilot.session_id == "account"
+            and await authorized_session(db, content, "timeline" if live else "summary") != session
+        ):
+            return None
+        return content
+
+    async def plan(self, *, live: bool, selected: UUID | None = None) -> Plan | None:
+        session = self.session(selected)
         async with self.stack.runtime.database.session() as db:
-            content = await eligible(db, session)
+            content = await self.allowed(db, session, live)
             if not content:
                 return None
             window = await next_window(db, session, simulated=False) if live else None
@@ -125,7 +160,9 @@ class AnalysisHandler:
 
         def draft(code: str, digest: str, page: int, base: UUID | None) -> TaskDraft:
             return TaskDraft(
-                kind=KIND,
+                kind=KIND
+                if self.pilot.session_id != "account"
+                else ("live.topics" if live else "live.summary"),
                 handler=KIND,
                 queue="realtime_analysis" if live else "batch_analysis",
                 workflow_key="live_timeline" if live else WORKFLOW,
@@ -140,7 +177,7 @@ class AnalysisHandler:
                     "page": page,
                     "base": str(base) if base else None,
                 },
-                config_signature="live-analysis-v1",
+                config_signature="live-analysis-v2" if live else "live-analysis-tree-v3",
                 external_side_effects=True,
             )
 
@@ -165,38 +202,87 @@ class AnalysisHandler:
             if head and head.input_hash == frozen.digest:
                 return None
             base = head.id if head else None
-            for i, _ in enumerate(windows(frozen.coverage)):
-                job = draft("PT-004", frozen.digest, i, base)
-                task = await db.scalar(
-                    select(Task).where(Task.idempotency_key == job.idempotency_key())
+            pages = windows(frozen.coverage)
+            jobs = [draft("PT-004", frozen.digest, i, base) for i in range(len(pages))]
+            jobs.extend(
+                draft("PT-010", frozen.digest, i, base) for i in range(node_count(len(pages)))
+            )
+            keys = [job.idempotency_key() for job in jobs]
+            rows = await db.execute(
+                select(Task.idempotency_key, Task.result_manifest).where(
+                    Task.content_id == content,
+                    Task.state == TaskState.SUCCESS,
+                    Task.idempotency_key.in_(keys),
                 )
-                if not task or task.state != TaskState.SUCCESS:
+            )
+            completed = {key: manifest for key, manifest in rows}
+        saved: list[dict[str, Any]] = []
+        for job in jobs:
+            result = completed.get(job.idempotency_key())
+            if job.node_id == "PT-004":
+                if result is None:
                     return Plan(
                         job, frozen.rebuild, content, frozen=frozen, finals=tuple(finals), base=base
                     )
-                finals.append(task.result_manifest["output"])
-        return Plan(
-            draft("PT-010", frozen.digest, len(finals), base),
-            frozen.summary,
-            content,
-            frozen=frozen,
-            finals=tuple(finals),
-            base=base,
-        )
+                finals.append(result["output"])
+            elif result is None:
+                node = next_node(frozen.coverage, tuple(finals), tuple(saved))
+                return Plan(
+                    job,
+                    frozen.summary,
+                    content,
+                    frozen=frozen,
+                    finals=tuple(finals),
+                    base=base,
+                    node=node,
+                    chapters=tuple(saved[: len(pages)]) if node.root else (),
+                )
+            else:
+                saved.append(result["output"])
+        return None
 
-    async def scan(self, runtime: TaskRuntime, *, live: bool) -> UUID | None:
-        plan = await self.plan(live=live)
-        return (await runtime.create_task(plan.draft)).task.id if plan else None
+    async def scan(
+        self, runtime: TaskRuntime, *, live: bool, selected: UUID | None = None
+    ) -> UUID | None:
+        plan = await self.plan(live=live, selected=selected)
+        if not plan:
+            return None
+        # 输入版本变化也不能绕过同场同阶段尚未对账的调用。
+        async with runtime.database.session() as db:
+            pending = await db.scalar(
+                select(UsageReservation.id)
+                .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                .join(Task, Task.id == TaskAttempt.task_id)
+                .where(
+                    Task.content_id == plan.content,
+                    Task.kind.in_((KIND, "live.topics", "live.summary")),
+                    Task.input_manifest["semantic_inputs"]["code"].astext.in_(
+                        ("PT-003",) if live else ("PT-004", "PT-010")
+                    ),
+                    UsageReservation.state.in_(("submitted", "unknown")),
+                )
+                .limit(1)
+            )
+            if pending:
+                return None
+        return (await runtime.create_task(plan.draft)).task.id
 
     async def execute(self, context: ExecutionContext) -> ExecutionOutcome:
         spec = context.manifest["semantic_inputs"]
 
         async def resolve() -> Plan:
             context.lease.check()
-            if context.task_kind != KIND or not isinstance(spec, dict):
+            if not isinstance(spec, dict):
                 raise ValueError("任务类型错误")
-            plan = await self.plan(live=spec.get("code") == "PT-003")
-            if not plan or plan.draft.semantic_inputs != spec:
+            plan = await self.plan(
+                live=spec.get("code") == "PT-003", selected=UUID(str(spec.get("session_id")))
+            )
+            if (
+                not plan
+                or context.task_kind != plan.draft.kind
+                or plan.draft.semantic_inputs != spec
+            ):
                 raise ValueError("场次输入已变化")
             task = (await context.runtime.get_task(context.claim.task_id)).task
             if (
@@ -211,9 +297,28 @@ class AnalysisHandler:
 
         async def before_send() -> None:
             await resolve()
+            await context.runtime.record_side_effect_state(context.claim, "submitted")
 
         try:
             plan = await resolve()
+            async with self.stack.runtime.database.session() as db:
+                prior = await db.scalar(
+                    select(UsageReservation.id)
+                    .join(AgentRun, AgentRun.id == UsageReservation.agent_run_id)
+                    .join(TaskAttempt, TaskAttempt.id == AgentRun.task_attempt_id)
+                    .where(
+                        TaskAttempt.task_id == context.claim.task_id,
+                        UsageReservation.state.in_(("reserved", "submitted", "unknown", "settled")),
+                    )
+                    .limit(1)
+                )
+                if prior:
+                    raise WorkerExecutionError(
+                        "ANALYSIS_PRIOR_USAGE",
+                        "已有费用或预留，请先核对",
+                        retryable=False,
+                        side_effect_state="unknown",
+                    )
             request = await plan.request(self.stack, context, self.pilot)
             result = await self.stack.runtime.run(
                 request,
@@ -233,7 +338,8 @@ class AnalysisHandler:
                 raise WorkerExecutionError(
                     "ANALYSIS_FAILED",
                     "分析未通过校验或费用待核对",
-                    retryable=False,
+                    retryable=result.kind == AgentOutcomeKind.RETRYABLE_FAILURE
+                    and not result.trace.cost_unknown,
                     side_effect_state="unknown" if result.trace.cost_unknown else "none",
                 )
             output = result.output
@@ -249,9 +355,23 @@ class AnalysisHandler:
                         output,
                     )
                 else:
-                    report = await replay_report(
-                        self.stack, plan.frozen, finals=plan.finals, report=output
+                    assert plan.node
+                    validate_summary(
+                        self.stack,
+                        plan.snapshot,
+                        plan.frozen.coverage,
+                        plan.node.lines,
+                        plan.node.payload,
+                        output,
                     )
+                    if plan.node.root:
+                        report = await assemble_report(
+                            self.stack, plan.frozen, plan.finals, output, plan.chapters
+                        )
+        except ProviderNotFound:
+            return ExecutionOutcome(
+                TaskState.WAITING_AUTH, {"wait_reason": "analysis_model_unavailable"}
+            )
         except (ValueError, KeyError) as exc:
             raise WorkerExecutionError(
                 "INVALID_ANALYSIS",
@@ -259,13 +379,15 @@ class AnalysisHandler:
                 retryable=False,
                 side_effect_state="none",
             ) from exc
+        session = UUID(plan.draft.scope_key)
         run = result.trace.agent_run_id
 
         async def promote(db: AsyncSession, task: Task) -> dict[str, object]:
             if (
                 task.content_id != plan.content
                 or task.input_manifest != context.manifest
-                or await eligible(db, self.pilot.session_id, lock=True) != plan.content
+                or await self.allowed(db, session, plan.batch is not None, lock=True)
+                != plan.content
             ):
                 raise ValueError("发布范围已失效")
             if plan.batch:
@@ -278,8 +400,7 @@ class AnalysisHandler:
                 return await publish_report(db, report, plan.base, task.id, run)
             if (
                 not plan.frozen
-                or await ready_coverage(db, self.pilot.session_id, lock=True)
-                != plan.frozen.coverage
+                or await ready_coverage(db, session, lock=True) != plan.frozen.coverage
             ):
                 raise ValueError("重建窗口已失效")
             return {"output": output, "run_id": str(run)}

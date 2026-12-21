@@ -361,6 +361,13 @@ def test_live_asr_requires_explicit_worker_scope_and_budget(tmp_path: Path) -> N
     assert load_effective_settings(
         role=Role.WORKER, config_dir=CONFIG_DIR, environment=account_env
     ).deployment.asr_accounts
+    configured_account = load_effective_settings(
+        role=Role.WORKER,
+        config_dir=CONFIG_DIR,
+        environment={**account_env, "FININTEL_ANALYSIS_PILOT": recurring},
+    )
+    assert configured_account.deployment.analysis_pilot
+    assert configured_account.deployment.analysis_pilot.session_id == "account"
     del account_env["FININTEL_READING_LAYOUT_PILOT"]
     with pytest.raises(ConfigLoadError):
         load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=account_env)

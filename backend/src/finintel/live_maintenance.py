@@ -232,7 +232,18 @@ async def live_maintenance(
         async def final(_: UUID | None) -> None:
             await analysis.scan(runtime, live=False)
 
-        stages.update({"topics": incremental, "summary": final})
+        if account_mode:
+
+            async def topics(session: UUID, _: UUID | None) -> None:
+                await analysis.scan(runtime, live=True, selected=session)
+
+            async def summarize(session: UUID, _: UUID | None) -> None:
+                await analysis.scan(runtime, live=False, selected=session)
+
+            stages["topics"] = account_scanner(runtime, "timeline", topics)
+            stages["summary"] = account_scanner(runtime, "summary", summarize)
+        else:
+            stages.update({"topics": incremental, "summary": final})
     async with asyncio.TaskGroup() as group:
         tasks = [
             group.create_task(

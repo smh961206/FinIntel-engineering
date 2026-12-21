@@ -1,14 +1,18 @@
-"""按平台账号保存长期 AI 授权。录制和平台监控不读取该设置。"""
+"""直播自动处理的全局默认值、博主覆盖及长期 Worker 准入。"""
 
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import DateTime, Select, Text, cast, func, select
+from sqlalchemy import DateTime, Select, Text, case, cast, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
+from finintel.db.base import JsonObject
 from finintel.db.models import (
     AgentRun,
     AuditLog,
@@ -23,30 +27,34 @@ from finintel.db.models import (
     UsageReservation,
 )
 
-type Stage = Literal["asr", "correction", "reading"]
+type Stage = Literal["asr", "correction", "reading", "timeline", "summary"]
 Amount = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$")]
-PREFIX = "live.ai.account.v1."
+GLOBAL_KEY = "live.ai.global.v1"
+CREATOR_PREFIX = "live.ai.creator.v1."
 STAGES: dict[str, Stage] = {
     "live_segment.asr": "asr",
     "live_segment.correct": "correction",
     "transcript.reading_layout": "reading",
+    "live.topics": "timeline",
+    "live.summary": "summary",
 }
 
 
-class AccountLiveAI(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    revision: int = Field(ge=0)
+class LiveAISettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     asr: bool
     correction: bool
     reading: bool
+    timeline: bool = False
+    summary: bool = False
     session_cny: Amount
     day_cny: Amount
     month_cny: Amount
 
     @model_validator(mode="after")
     def validate_settings(self) -> Self:
-        if not self.asr and (self.correction or self.reading):
-            raise ValueError("校对与分段需要先开启转写")
+        if not self.asr and (self.correction or self.reading or self.timeline or self.summary):
+            raise ValueError("校对、分段、实时主题和总结需要先开启转写")
         if (
             self.asr
             and min(Decimal(self.session_cny), Decimal(self.day_cny), Decimal(self.month_cny)) <= 0
@@ -55,99 +63,163 @@ class AccountLiveAI(BaseModel):
         return self
 
 
+OFF = LiveAISettings(
+    asr=False, correction=False, reading=False, session_cny="0", day_cny="0", month_cny="0"
+)
+
+
+class GlobalLiveAI(BaseModel):
+    revision: int
+    settings: LiveAISettings
+
+
+class CreatorLiveAI(BaseModel):
+    revision: int
+    global_policy: GlobalLiveAI
+    custom: LiveAISettings | None
+
+
+class CreatorLiveAIWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    global_revision: int = Field(ge=0)
+    custom: LiveAISettings | None
+
+
 class Policy(BaseModel):
-    settings: AccountLiveAI
-    creator_id: UUID
-    platform: str
-    external_uid: str
-    platform_user_id: str | None
-    room: str | None
+    revision: int = Field(ge=0)
+    settings: LiveAISettings | None
     since: dict[Stage, AwareDatetime]
 
-    def matches(self, account: PlatformAccount) -> bool:
-        return (
-            account.creator_id,
-            account.platform,
-            account.external_uid,
-            account.platform_user_id,
-            room_id(account),
-        ) == (
-            self.creator_id,
-            self.platform,
-            self.external_uid,
-            self.platform_user_id,
-            self.room,
+
+@dataclass(frozen=True)
+class Policies:
+    base: Policy
+    local: Policy
+    local_updated_at: datetime | None
+
+    def global_view(self) -> GlobalLiveAI:
+        return GlobalLiveAI(revision=self.base.revision, settings=self.base.settings or OFF)
+
+    def creator_view(self) -> CreatorLiveAI:
+        return CreatorLiveAI(
+            revision=self.local.revision,
+            global_policy=self.global_view(),
+            custom=self.local.settings,
+        )
+
+    def next_policy(
+        self, settings: LiveAISettings | None, now: datetime, *, is_global: bool
+    ) -> Policy:
+        prior = self.base if is_global else self.local
+        previous = prior.since
+        if not is_global and prior.settings is None:
+            # 恢复继承时的连续阶段保留原起点。全局此后重新启用的阶段以新起点为准。
+            previous = {
+                stage: prior.since.get(stage, start)
+                if self.local_updated_at and start <= self.local_updated_at
+                else start
+                for stage, start in self.base.since.items()
+            }
+        effective = settings or self.base.settings or OFF
+        return Policy(
+            revision=prior.revision + 1,
+            settings=settings,
+            since={
+                stage: previous.get(stage, now)
+                for stage in STAGES.values()
+                if getattr(effective, stage)
+            },
         )
 
 
-def room_id(account: PlatformAccount) -> str | None:
-    return account.web_rid if account.platform == "douyin" else account.room_id
+async def lock_policy(db: AsyncSession, creator_id: UUID | None) -> None:
+    """全局写独占，博主写和预留共享全局锁，再按博主串行，包括首次写入。"""
+    key = func.hashtextextended(GLOBAL_KEY, 0)
+    if creator_id is None:
+        await db.execute(select(func.pg_advisory_xact_lock(key)))
+        return
+    await db.execute(select(func.pg_advisory_xact_lock_shared(key)))
+    owner = func.hashtextextended(CREATOR_PREFIX + str(creator_id), 0)
+    await db.execute(select(func.pg_advisory_xact_lock(owner)))
 
 
-async def save_policy(db: AsyncSession, account: PlatformAccount, value: AccountLiveAI) -> None:
-    # 调用方已锁定账号。预算修改不修改房间核验版本，另用策略版本防止旧页面覆盖。
-    key = PREFIX + str(account.id)
-    row = await db.scalar(select(Setting).where(Setting.key == key).with_for_update())
-    prior = Policy.model_validate(row.value) if row else None
-    if value.revision != (prior.settings.revision if prior else 0):
-        raise ValueError("自动处理设置已更新，请刷新后重试")
-    if value.asr and (account.room_binding_state != "VERIFIED" or not room_id(account)):
-        raise ValueError("请先核验直播间")
+async def read_policies(db: AsyncSession, creator_id: UUID | None = None) -> Policies:
+    base = Policy(revision=0, settings=OFF, since={})
+    local = Policy(revision=0, settings=None, since={})
+    updated = None
+    keys = [GLOBAL_KEY]
+    if creator_id is not None:
+        keys.append(CREATOR_PREFIX + str(creator_id))
+    for key, value, at in await db.execute(
+        select(Setting.key, Setting.value, Setting.updated_at).where(Setting.key.in_(keys))
+    ):
+        if key == GLOBAL_KEY:
+            base = Policy.model_validate(value)
+        else:
+            local = Policy.model_validate(value)
+            updated = at
+    return Policies(base, local, updated)
+
+
+async def save_policy(
+    db: AsyncSession,
+    creator_id: UUID | None,
+    prior: Policies,
+    settings: LiveAISettings | None,
+) -> Policies:
+    """调用方已按作用域加锁并核对版本。继承时仅保留切换时间、各阶段起点和版本。"""
     now = await db.scalar(select(func.clock_timestamp()))
     assert isinstance(now, datetime)
-    previous = prior.since if prior and prior.matches(account) else {}
-    policy = Policy(
-        settings=value.model_copy(update={"revision": value.revision + 1}),
-        creator_id=account.creator_id,
-        platform=account.platform,
-        external_uid=account.external_uid,
-        platform_user_id=account.platform_user_id,
-        room=room_id(account),
-        since={
-            stage: previous.get(stage, now) for stage in STAGES.values() if getattr(value, stage)
-        },
+    policy = prior.next_policy(settings, now, is_global=creator_id is None)
+    key = GLOBAL_KEY if creator_id is None else CREATOR_PREFIX + str(creator_id)
+    values = {"value": policy.model_dump(mode="json"), "updated_at": now}
+    await db.execute(
+        insert(Setting)
+        .values(key=key, **values)
+        .on_conflict_do_update(index_elements=[Setting.key], set_=values)
     )
-    if row is None:
-        row = Setting(key=key)
-        db.add(row)
-    row.value = policy.model_dump(mode="json")
-    row.updated_at = now
     db.add(
         AuditLog(
             actor="local",
-            operation="account.live_ai",
-            object_id=account.id,
-            changes=policy.settings.model_dump(mode="json"),
+            operation="global.live_ai" if creator_id is None else "creator.live_ai",
+            object_id=creator_id,
+            changes={
+                **policy.model_dump(mode="json"),
+                "global_revision": policy.revision if creator_id is None else prior.base.revision,
+            },
         )
     )
     await db.flush()
+    if creator_id is None:
+        return Policies(policy, prior.local, prior.local_updated_at)
+    return Policies(prior.base, policy, now)
 
 
-async def policies(db: AsyncSession, accounts: list[PlatformAccount]) -> dict[UUID, AccountLiveAI]:
-    by_key = {PREFIX + str(a.id): a for a in accounts}
-    if not by_key:
-        return {}
-    result = {}
-    for row in await db.scalars(select(Setting).where(Setting.key.in_(by_key))):
-        account = by_key[row.key]
-        policy = Policy.model_validate(row.value)
-        result[account.id] = (
-            policy.settings
-            if policy.matches(account)
-            else policy.settings.model_copy(
-                update={"asr": False, "correction": False, "reading": False}
-            )
-        )
-    return result
-
-
-def _eligible() -> Select[LiveSession, PlatformAccount, Setting]:
+def _eligible(stage: Stage) -> Select[UUID, str, JsonObject, int]:
+    """扫描、单场核验和预留共用筛选条件，先排除未授权历史场次再分页。"""
+    local = aliased(Setting)
+    custom = local.value["settings"].astext.is_not(None)
+    start = cast(Setting.value["since"][stage].astext, DateTime(timezone=True))
+    # 上次切回继承之后如果全局重新启用，不能用博主原有起点回溯旧场次。
+    since = case(
+        (
+            start <= local.updated_at,
+            cast(local.value["since"][stage].astext, DateTime(timezone=True)),
+        ),
+        else_=start,
+    )
     return (
-        select(LiveSession, PlatformAccount, Setting)
+        select(
+            LiveSession.id,
+            Setting.key,
+            Setting.value,
+            func.coalesce(local.value["revision"].as_integer(), 0),
+        )
         .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
         .join(Creator, Creator.id == PlatformAccount.creator_id)
         .join(Content, Content.id == LiveSession.content_id)
-        .join(Setting, Setting.key == PREFIX + cast(PlatformAccount.id, Text))
+        .outerjoin(local, local.key == CREATOR_PREFIX + cast(Creator.id, Text))
+        .join(Setting, Setting.key == case((custom, local.key), else_=GLOBAL_KEY))
         .where(
             Creator.active,
             Creator.archived_at.is_(None),
@@ -158,61 +230,78 @@ def _eligible() -> Select[LiveSession, PlatformAccount, Setting]:
             Content.merged_into_id.is_(None),
             PlatformAccount.room_binding_state == "VERIFIED",
             PlatformAccount.live_enabled,
+            LiveSession.room_id
+            == case(
+                (PlatformAccount.platform == "douyin", PlatformAccount.web_rid),
+                else_=PlatformAccount.room_id,
+            ),
+            Setting.value["settings"][stage].as_boolean().is_(True),
+            LiveSession.created_at >= since,
         )
     )
 
 
-def permitted(
-    live: LiveSession, account: PlatformAccount, setting: Setting, stage: Stage
-) -> AccountLiveAI | None:
-    policy = Policy.model_validate(setting.value)
-    since = policy.since.get(stage)
-    if (
-        since is None
-        or live.created_at < since
-        or not policy.matches(account)
-        or live.room_id != policy.room
-        or not getattr(policy.settings, stage)
-    ):
-        return None
-    return policy.settings
-
-
 async def authorized_session(db: AsyncSession, content_id: UUID, stage: Stage) -> UUID | None:
-    row = (await db.execute(_eligible().where(LiveSession.content_id == content_id))).one_or_none()
-    if row and permitted(row[0], row[1], row[2], stage):
-        return row[0].id
-    return None
+    row = (
+        await db.execute(_eligible(stage).where(LiveSession.content_id == content_id))
+    ).one_or_none()
+    return row[0] if row else None
 
 
 async def eligible_page(
     db: AsyncSession, stage: Stage, after: UUID | None
 ) -> tuple[list[UUID], UUID | None]:
-    # 活动场次每轮优先处理。历史补偿独立翻页，避免历史库膨胀拖慢新直播。
-    query = _eligible().where(
-        Setting.value["settings"][stage].as_boolean().is_(True),
-        LiveSession.created_at
-        >= cast(Setting.value["since"][stage].astext, DateTime(timezone=True)),
-    )
-    active = (await db.execute(query.where(LiveSession.ended_at.is_(None)))).all()
+    query = _eligible(stage).with_only_columns(LiveSession.id)
+    active = (await db.scalars(query.where(LiveSession.ended_at.is_(None)))).all()
     closed = query.where(LiveSession.ended_at.is_not(None))
     if after:
         closed = closed.where(LiveSession.id > after)
-    rows = (await db.execute(closed.order_by(LiveSession.id).limit(4))).all()
-    sessions = {r[0].id: None for r in (*active, *rows) if permitted(r[0], r[1], r[2], stage)}
-    return list(sessions), rows[-1][0].id if len(rows) == 4 else None
+    rows = (await db.scalars(closed.order_by(LiveSession.id).limit(4))).all()
+    return list(dict.fromkeys((*active, *rows))), rows[-1] if len(rows) == 4 else None
 
 
-async def check_account_budget(
+class Admission(BaseModel):
+    creator_id: UUID
+    creator_revision: int
+    source: Literal["global", "creator"]
+    revision: int
+    settings: LiveAISettings
+
+
+def budget_limit(
+    settings: LiveAISettings, used: tuple[Decimal | None, ...], amount: Decimal
+) -> str | None:
+    for label, spent, cap in zip(
+        ("session", "day", "month"),
+        used,
+        (settings.session_cny, settings.day_cny, settings.month_cny),
+        strict=True,
+    ):
+        if (spent or 0) + amount > Decimal(cap):
+            return f"creator_{label}_limit"
+    return None
+
+
+async def check_creator_budget(
     db: AsyncSession, content_id: UUID, kind: str, amount: Decimal, day: UUID, month: UUID
-) -> str | AccountLiveAI:
+) -> str | Admission:
+    creator_id = await db.scalar(
+        select(LiveSession.creator_id).where(LiveSession.content_id == content_id)
+    )
+    if creator_id is None:
+        return "creator_ai_disabled"
+    await lock_policy(db, creator_id)
     row = (
         await db.execute(
-            _eligible().where(LiveSession.content_id == content_id).with_for_update(of=Setting)
+            _eligible(STAGES[kind]).where(
+                LiveSession.content_id == content_id, LiveSession.creator_id == creator_id
+            )
         )
     ).one_or_none()
-    if not row or not (policy := permitted(row[0], row[1], row[2], STAGES[kind])):
-        return "account_ai_disabled"
+    if not row:
+        return "creator_ai_disabled"
+    policy = Policy.model_validate(row[2])
+    assert policy.settings is not None
     reservation = UsageReservation
     actual = (
         select(func.sum(UsageLedger.budget_amount))
@@ -234,8 +323,8 @@ async def check_account_budget(
             .join(Task, Task.id == TaskAttempt.task_id)
             .join(LiveSession, LiveSession.content_id == Task.content_id)
             .where(
-                LiveSession.account_id == row[0].account_id,
-                Task.kind.in_(STAGES),
+                LiveSession.creator_id == creator_id,
+                Task.kind.in_((*STAGES, "live.analysis")),
                 reservation.state != "released",
                 (Task.content_id == content_id)
                 | (reservation.day_budget_id == day)
@@ -243,12 +332,12 @@ async def check_account_budget(
             )
         )
     ).one()
-    for label, spent, cap in zip(
-        ("session", "day", "month"),
-        used,
-        (policy.session_cny, policy.day_cny, policy.month_cny),
-        strict=True,
-    ):
-        if (spent or 0) + amount > Decimal(cap):
-            return f"account_{label}_limit"
-    return policy
+    if reason := budget_limit(policy.settings, tuple(used), amount):
+        return reason
+    return Admission(
+        creator_id=creator_id,
+        creator_revision=row[3],
+        source="global" if row[1] == GLOBAL_KEY else "creator",
+        revision=policy.revision,
+        settings=policy.settings,
+    )

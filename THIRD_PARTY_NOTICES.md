@@ -67,3 +67,11 @@ and verify the file hashes recorded in
 
 - [Bilibili flv.js 1.6.2](https://github.com/bilibili/flv.js/tree/42343088f22619cf014a057b3878fe3d320016a6)，提交 `42343088f22619cf014a057b3878fe3d320016a6`，Copyright (C) 2016 Bilibili。使用 npm 发行文件 `dist/flv.js` 的 NativePlayer 播放 MP4，保留原实现。[Apache-2.0 许可证](licenses/flv.js-Apache-2.0.txt)。
 - [hls.js 1.7.5](https://github.com/video-dev/hls.js/tree/b6ecd9bc340d1f16d86aa284918e1509f4e69e58)，提交 `b6ecd9bc340d1f16d86aa284918e1509f4e69e58`，Copyright (c) 2017 Dailymotion。使用 npm 发行文件 `dist/hls.mjs` 播放本地 HLS，保留原实现。[Apache-2.0 许可证](licenses/hls.js-Apache-2.0.txt)。
+
+## Web 公共日期范围选择器
+
+参照 shadcn/ui 注册表的 `date-picker-with-range` 组合方式，在 `apps/web/src/components/ui/` 中使用项目的 Button、Input 和主题令牌实现。以下依赖使用 npm 发行包，版本与完整性见 `apps/web/pnpm-lock.yaml`，传递依赖见 [Web SBOM](docs/development/supply-chain/reports/web.cdx.json)。
+
+- [React DayPicker 9.14.0](https://github.com/gpbl/react-day-picker/tree/a5b0c43c0aec821d24d58ed7e274db54a9a38b11)，提交 `a5b0c43c0aec821d24d58ed7e274db54a9a38b11`，使用 `dist/esm/index.js` 中的日历和时区日期。[MIT 许可证](licenses/react-day-picker-MIT.txt)。
+- [Radix Popover 1.4.1](https://github.com/radix-ui/primitives/tree/d1f355f1fbe75639f733d64c6667a8bddf18aee1/packages/react/popover)，npm 构建来源指向提交 `d1f355f1fbe75639f733d64c6667a8bddf18aee1`，使用 `dist/index.mjs` 管理浮层定位与焦点。[MIT 许可证](licenses/radix-react-popover-MIT.txt)。
+- [date-fns 4.4.0](https://github.com/date-fns/date-fns/tree/cd53d2538cfa318404eff7ade6449b49bf34562e)，版本标签提交 `cd53d2538cfa318404eff7ade6449b49bf34562e`，使用 `index.js` 和 `locale/zh-CN.js` 格式化日期和中文日历。[MIT 许可证](licenses/date-fns-MIT.txt)。

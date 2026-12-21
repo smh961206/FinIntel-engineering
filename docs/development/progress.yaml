@@ -1797,6 +1797,28 @@ tasks:
       - OpenAPI official validation and generated TS client were subsequently completed by M0-05; M0-04 verified FastAPI route operation IDs, paths and HTTP behavior.
   M0-05:
     status: passed
+    date_range_picker_20261221:
+      status: mock_only
+      scope: UI-001、UI-028、UI-032 部分场景及 BR-13。总览近期直播改用公共 DateRangePicker，沿用 shadcn/ui 的 Popover、Calendar 组合，复用主题和按钮。支持单边、同日、跨月、手输、键盘、清空和取消，确认才应用。保留标签状态和北京时间半开区间查询。
+      evidence:
+        - apps/web/src/components/ui/date-range-picker.tsx
+        - apps/web/src/components/ui/date-range-editor.tsx
+        - apps/web/src/components/ui/calendar.tsx
+        - apps/web/src/components/ui/popover.tsx
+        - apps/web/src/pages/OverviewPage.tsx
+        - apps/web/src/components/ui/date-range-picker.test.tsx
+        - apps/web/src/App.test.tsx
+        - apps/web/scripts/test_web_optimizations.py
+        - docs/design/ui-ux.md
+        - THIRD_PARTY_NOTICES.md
+        - docs/development/supply-chain/reports/web.cdx.json
+        - docs/development/supply-chain/reports/node-licenses.json
+      checks:
+        - 在 apps/web 运行 pnpm test src/App.test.tsx src/components/ui/date-range-picker.test.tsx --maxWorkers=1。首次两项总览加载超时，日历编辑区改为按需加载后两次复验均 39 项通过，退出 0。
+        - pnpm build --outDir 临时目录（含 tsc --noEmit）最终退出 0，已修正首次编译中日期类型和拆分文件后的类型引用，保留大包警告。定向 pnpm exec eslint、prettier --check、backend/.venv/bin/ruff check 及 format --check 均退出 0。
+        - backend/.venv/bin/python apps/web/scripts/test_web_optimizations.py 临时构建目录 --date-range 退出 0。Chrome 沙箱与合成响应，1440、768、390、320px 验证范围高亮、深浅主题、月底可选、取消与焦点、应用、清空、刷新恢复、搜索联动和 UTC 参数。跨日测试初用模拟 Date 构造器时未通过，保留原生构造器仅固定 Date.now 后，在洛杉矶时区验证北京时间今天及同日筛选通过。
+        - pnpm licenses list --json 指向当前依赖缓存，使用 finintel.supply_chain 的 normalize_node_licenses、check_licenses、pnpm_sbom 更新清单并校验许可，均退出 0。
+      limits: 测试前只读门禁四类对象均为空，无豁免。未部署，未登录真实服务，未验真机或运行全站回归。未改 API、数据库及录制服务。回退仅需还原总览筛选、公共组件及前端依赖锁。可继续离线验证多语言输入法和移动软键盘场景。
     global_loading_20261221:
       status: mock_only
       scope: UI-001、UI-002、UI-028、UI-031、UI-032 部分场景。静态启动与会话验证共用标识布局，页面模块加载延迟 120 毫秒淡入，沿用 600 毫秒慢刷新门槛。词库、提示词和外部服务复用面板骨架，搜索、录像索引与按钮共用环形图标。
@@ -3287,7 +3309,23 @@ tasks:
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression, exit_code: 0, result: 100 段音频、12 段校对、12 份 OCR、166 条历史用量记录匹配}
       - {command: cd poc/POC-04 && .venv/bin/python -m finintel_poc04.finance_regression --require-labels, exit_code: 2, result: 两轮各 0/100，人工评分阻塞，未输出质量分数}
   M1-01:
+    creator_live_ai_style_20261221:
+      status: mock_only
+      scope: 统一博主详情分区标题、帮助入口和未绑定账号卡片。全局与博主自动处理表单共用阶段和预算布局，沿用 ADR-173 的配置规则。
+      evidence: [apps/web/src/pages/CreatorSectionHeading.tsx, apps/web/src/pages/CreatorsPage.tsx, apps/web/src/pages/CreatorBinding.tsx, apps/web/src/pages/settings/LiveAISettings.tsx, apps/web/scripts/test_live_ai_browser.py, docs/design/ui-ux.md]
+      checks:
+        - Web 目录 pnpm exec prettier --check、eslint --max-warnings 0、tsc --noEmit 和 vite build --outDir 临时目录均退出 0，构建仍有大包提醒。
+        - Web 目录 pnpm exec vitest run --maxWorkers=1 src/pages/CreatorsPage.test.tsx src/pages/SettingsPage.test.tsx src/pages/settings/ExternalServicesPage.test.tsx 通过 43 项，退出 0。
+        - backend/.venv/bin/ruff check apps/web/scripts/test_live_ai_browser.py 与指定临时构建目录的 backend/.venv/bin/python apps/web/scripts/test_live_ai_browser.py 均退出 0。沙箱 Chrome 合成响应覆盖浅色 1440、768、390、320 和深色 1190 像素，检查标题对齐、溢出、帮助交互、独立与全局保存、恢复继承。
+      remaining: 录制门禁四类对象均为空，无豁免。未部署、未访问真实平台，无数据库迁移，回退仅涉及本次界面改动。可继续用多账号样例检查长昵称布局，真机未测。
+    creator_live_ai_173:
+      status: mock_only
+      scope: 系统设置新增直播自动处理分区，博主详情统一继承或独立配置，账号卡片保留各自监控。
+      evidence: [docs/adr/ADR-173.md, docs/development/M1-03/account-live-ai.md, backend/src/finintel/live_policy.py, backend/tests/integration/test_real_correction_pipeline.py, apps/web/src/pages/settings/LiveAISettings.tsx, apps/web/scripts/test_live_ai_browser.py]
+      checks: 2026-12-21 后端专项 85 项、OpenAPI 6 项、Web 43 项、临时 PG17 与 HTTP Mock 复测 16 项通过。沙箱 Chrome 四种宽度合成响应验证继承、独立配置和恢复继承，均退出 0。
+      remaining: 未部署、未访问真实平台或付费模型，正式上线前核对历史授权与未决费用。两次联调前实际目标四类录制保护对象均为空，未使用豁免。
     account_live_ai_170:
+      superseded_by: creator_live_ai_173
       status: mock_only
       scope: 账号卡片提供三个阶段开关和人民币预算，独立版本防止旧页面覆盖。
       evidence: [docs/adr/ADR-170.md, docs/development/M1-03/account-live-ai.md, backend/src/finintel/live_policy.py, backend/tests/test_live_policy.py, backend/tests/integration/test_real_correction_pipeline.py, apps/web/src/pages/CreatorsPage.test.tsx]
@@ -6179,7 +6217,14 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    creator_live_ai_173:
+      status: mock_only
+      scope: 按全局和博主两个版本保存，扫描与费用预留共用准入条件。单场单独核算，同博主跨平台共享日月额度。
+      evidence: [docs/adr/ADR-173.md, docs/development/M1-03/account-live-ai.md, backend/src/finintel/live_policy.py, backend/tests/integration/test_real_correction_pipeline.py, apps/web/src/pages/settings/LiveAISettings.tsx, apps/web/scripts/test_live_ai_browser.py]
+      checks: 2026-12-21 后端专项 85 项、OpenAPI 6 项、Web 43 项、临时 PG17 与 HTTP Mock 复测 16 项通过。沙箱 Chrome 四种宽度合成响应验证继承、独立配置和恢复继承，均退出 0。
+      remaining: 未部署、未访问真实平台或付费模型，正式上线前核对历史授权与未决费用。两次联调前实际目标四类录制保护对象均为空，未使用豁免。
     account_live_ai_170:
+      superseded_by: creator_live_ai_173
       status: mock_only
       scope: 按账号长期授权、单场及日月额度、等待恢复、跨场隔离。
       evidence: [docs/adr/ADR-170.md, docs/development/M1-03/account-live-ai.md, backend/src/finintel/live_policy.py, backend/tests/test_live_policy.py, backend/tests/integration/test_real_correction_pipeline.py, apps/web/src/pages/CreatorsPage.test.tsx]
@@ -6197,6 +6242,21 @@ tasks:
       evidence: [docs/adr/ADR-168.md, backend/src/finintel/live_maintenance.py, backend/src/finintel/transcription/real_correction.py, backend/src/finintel/transcription/reading_layout_jobs.py, backend/tests/test_live_reading_schedule.py]
       checks: 2026-12-21 在 backend 以 .venv/bin/ruff format --check、ruff check、mypy 检查上述四个 Python 文件，退出 0。定向 .venv/bin/python -m pytest -q tests/test_{live_reading_schedule,reading_layout,live_maintenance,real_correction,deepseek_asr,correction_inputs}.py --tb=short 共 47 项通过，退出 0。无密钥临时目录运行 scripts/validate_final_design.py 退出 0，59 项任务无环、195 项验收映射、168 项 ADR。另核对 M1-07 无 M2/M3 或 POC-08 传递依赖，M3-04 仍依赖音画与核验。
       limits: 只读门禁发现李大霄抖音活动会话、监控、录制及租约，无豁免。未启动共享 Docker 联调、未部署或付费。待隔离 PG17、同场连续处理与实际浏览器验证。常态跨场自动授权与额度尚未实现，AT-004/005 未整体通过。
+    glossary_scope_filter_20261221:
+      status: mock_only
+      scope: ADR-154、ADR-166、ADR-171。全局词库与博主专用并排切换，打开选择器再按名称或平台账号搜索，分页按博主计数。专用词库直达按 ID 读取名称，词条搜索及未保存草稿按原标签隔离。
+      evidence:
+        - apps/web/src/pages/GlossaryScope.tsx
+        - apps/web/src/pages/GlossaryPage.tsx
+        - apps/web/src/api/creators.ts
+        - apps/web/src/pages/GlossaryPage.test.tsx
+        - apps/web/scripts/test_glossary_browser.py
+        - docs/design/ui-ux.md
+      checks:
+        - 在 apps/web 运行 pnpm typecheck 和 pnpm test src/pages/GlossaryPage.test.tsx src/pages/CreatorsPage.test.tsx --maxWorkers=1，最终均退出 0，43 项通过。包含博主直达、按账号搜索、空结果、取消、续页重试、新搜索回首页和切回草稿。并行修改期间首次类型检查退出 2，首次联合测试因直播自动处理缺少模拟响应退出 1。
+        - 在 788eced 的 Web 临时快照仅叠加本次改动及原有手动接管类型依赖，pnpm build、同一组 Vitest（42 项）、pnpm exec eslint 和 pnpm exec prettier --check 定向检查均退出 0。保留原有大包警告。
+        - backend/.venv/bin/ruff check 及 format --check 检查词库浏览器脚本均退出 0。用 FININTEL_UI_BUNDLE 指向独立构建运行 backend/.venv/bin/python apps/web/scripts/test_glossary_browser.py，退出 0。Chrome 合成响应在 1440、768、390、320px 验证搜索、长名称、切换、键盘焦点、编辑和弹窗，宽屏校验吸顶表头。首次浏览器启动受限，获准保留 Chrome 沙箱复测，切回页面的表头断言改为等待实际工具栏高度生效后通过。
+      limits: 测试前只读门禁四类对象均为空，无豁免。未部署、未访问真实平台或修改词库数据，未验登录后实际页面。无迁移，回退仅需恢复词库筛选和对应 Web 读取适配器。下一步可离线验证多博主同名及双平台标识检索。
     glossary_management_154:
       status: passed
       global_v2:
@@ -6288,7 +6348,14 @@ tasks:
       scope: 显式 PT-003 样本可由直播维护扫描器创建首窗、后续增量和修订任务，使用冻结基线、原始引用、校对和实体输入，比对录制代次，重扫沿用任务幂等键。
       evidence: [backend/src/finintel/timeline/trigger.py, backend/tests/integration/test_timeline_trigger.py, docs/development/M1-07.md]
       remaining: 尚未启用真实供应商和无样本自动生成，待验证实时延迟、断线恢复和录像跳转。
+    creator_live_ai_173:
+      status: mock_only
+      scope: 语义分段使用博主有效配置和连续启用时间，保持场次和关场处理独立。
+      evidence: [docs/adr/ADR-173.md, docs/development/M1-03/account-live-ai.md, backend/src/finintel/live_policy.py, backend/tests/integration/test_real_correction_pipeline.py, apps/web/src/pages/settings/LiveAISettings.tsx, apps/web/scripts/test_live_ai_browser.py]
+      checks: 2026-12-21 后端专项 85 项、OpenAPI 6 项、Web 43 项、临时 PG17 与 HTTP Mock 复测 16 项通过。沙箱 Chrome 四种宽度合成响应验证继承、独立配置和恢复继承，均退出 0。
+      remaining: 未部署、未访问真实平台或付费模型，正式上线前核对历史授权与未决费用。两次联调前实际目标四类录制保护对象均为空，未使用豁免。
     account_live_ai_170:
+      superseded_by: creator_live_ai_173
       status: mock_only
       scope: 逐账号控制语义分段，按同场校对开关协调处理及关场收尾。
       evidence: [docs/adr/ADR-170.md, docs/development/M1-03/account-live-ai.md, backend/src/finintel/live_policy.py, backend/tests/test_live_policy.py, backend/tests/integration/test_real_correction_pipeline.py, apps/web/src/pages/CreatorsPage.test.tsx]
@@ -6960,6 +7027,24 @@ tasks:
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M1-06:
     status: in_progress
+    settings_navigation:
+      status: mock_only
+      scope: 系统设置按可用宽度使用左侧纵向分区导航或窄屏折叠菜单。导航和正文复用同一模块清单。保留外部服务及直播自动处理入口、旧链接说明与统一应用标签。
+      evidence: [apps/web/src/pages/SettingsPage.tsx, apps/web/scripts/test_external_services_browser.py, docs/design/ui-ux.md, docs/adr/ADR-159.md]
+      verification:
+        - apps/web 下 pnpm exec vitest run --maxWorkers=1 src/pages/settings/ExternalServicesPage.test.tsx src/pages/SettingsPage.test.tsx src/App.test.tsx 通过 40 项。pnpm exec tsc --noEmit、定向 ESLint 与 Prettier、脚本 Ruff check 与 format --check 均退出 0。
+        - pnpm exec vite build --outDir 临时目录和 FININTEL_UI_BUNDLE 指向构建产物的 backend/.venv/bin/python apps/web/scripts/test_external_services_browser.py 均退出 0。保留既有大分包提示。Chrome 沙箱模拟响应验证 1440、768、390、320 像素宽度，含分区往返、选中态、窄屏收起与 Esc 返回焦点、临时增加 30 项后的滚动可达性。
+      protection: 只读检查受保护 0、豁免 0。无部署、无真实调用、无迁移。可单独回退导航布局，保留两个已有分区。下一步可在后续模块接入时复用清单和导航回归。
+    automatic_service_settings:
+      status: mock_only
+      scope: 按用户要求精简系统设置。外部服务首页直接编辑付费开关和日月上限，单独配置 DeepSeek 共享密钥并显示后台加载状态。保留直播自动处理分区。调用范围、模型及评测、服务明细、财经数据和版本历史默认折叠。确认只列改动项，修改预算保留旧范围、服务限制、选源和模型。
+      evidence: [docs/adr/ADR-159.md, docs/design/ui-ux.md, apps/web/src/pages/SettingsPage.tsx, apps/web/src/pages/settings/ExternalServicesPage.tsx, apps/web/src/pages/settings/DeepSeekCredentialCard.tsx, apps/web/src/pages/settings/FinancialCredential.tsx, apps/web/src/pages/settings/SceneRoutes.tsx, apps/web/src/pages/settings/ExternalServicesPage.test.tsx, apps/web/scripts/test_external_services_browser.py]
+      verification:
+        - apps/web 下 pnpm exec vitest run --maxWorkers=1 src/pages/settings/ExternalServicesPage.test.tsx src/pages/SettingsPage.test.tsx src/App.test.tsx 共 40 项通过，退出 0。覆盖直接保存、恢复、未配置预算、空范围、折叠校验、历史载入和设置导航。
+        - 并行接口改动期间全量类型检查曾失败。更新后的工作区 pnpm exec tsc --noEmit 退出 0。改动文件 ESLint、Prettier、Ruff check 及 Ruff format --check 均退出 0。
+        - pnpm exec vite build --outDir 临时目录退出 0，保留大于 500 kB 的分包警告。FININTEL_UI_BUNDLE 指向临时产物，backend/.venv/bin/python apps/web/scripts/test_external_services_browser.py 退出 0。Chrome 保留沙箱，合成响应下 1440×900、768×1024、390×844、320×640 验证开关、预算、折叠、详情、确认与放弃，无横向溢出。
+      protection: 验证前只读核对实际部署目标的直播会话、监控、录制运行和租约，受保护对象 0，豁免 0。未部署或更改运行配置，未调用真实供应商。
+      remaining: 仅 Web 展示与交互，无数据库迁移。回退本次界面改动须保留并行的直播自动处理入口。下一步可继续做设置页与真实接口的离线联调。AT-015、DB-09、AI-12 沿用原证据和门槛，未新增正式验收。
     settings_groups:
       status: mock_only
       scope: 常用设置提供服务开关、密钥、财经数据源、模型和深度思考、预算及记录。高级设置默认折叠，集中管理接口与单价、音频处理、模型参数、对照评测、自动升级与策略历史。折叠保留策略草稿，无效参数阻止发布并提示修改入口。
@@ -7065,9 +7150,15 @@ tasks:
     status: in_progress
     requirement_documents: [docs/adr/ADR-168.md, docs/adr/ADR-156.md, docs/product/PRD.md]
     evidence: [docs/development/M1-07.md, backend/src/finintel/timeline/transcript_final.py, backend/tests/integration/test_transcript_final.py, backend/tests/integration/test_local_transcript.py]
-    scope: 逐字稿整场工作流、单场任务和工作台联调。自动生成及发布处于 HTTP 替身验证阶段，未部署。
-    checks: 临时 PG17 第一阶段和主题、报告回归共 14 项通过。李大霄最近一场离线样本单独 1 项通过。详见 analysis_20261221。
-    remaining: ADR-172 评审、长场分层归并、真实模型额度及质量验收、正式部署、工作台实播定位和 AT-005。
+    scope: 逐字稿整场工作流、长场分层归并、单场及长期任务和工作台联调。自动生成及发布处于 HTTP 替身验证阶段，未部署。
+    checks: 临时 PG17 回归共 17 项通过。李大霄最近一场离线样本单独 1 项通过。详见 long_analysis_20261221。
+    remaining: ADR-172/174 上线复核、真实模型额度及质量验收、正式部署、工作台实播定位和 AT-005。
+    long_analysis_20261221:
+      status: mock_only
+      evidence: [docs/adr/ADR-174.md, backend/src/finintel/timeline/hierarchy.py, backend/src/finintel/timeline/analysis.py, backend/src/finintel/live_policy.py, backend/tests/integration/test_analysis_pipeline.py, apps/web/src/pages/settings/LiveAISettings.tsx, apps/web/scripts/test_live_ai_browser.py]
+      scope: PT-003、下播总结独立开关及按博主五阶段共享预算。长期分析需 Worker 另行启用。PT-010 分章与逐级汇总，重扫复用业务任务，拒绝请求可重试，未知费用阻止同阶段重发。
+      checks: 临时 PG17 回归 17 项通过，含 513 行关闭主题后 17 页重建和 25 次分层汇总、429 及 503。李大霄离线样本 1 项通过，51 次增量、2 页重建、3 次汇总、53 条引用。定向后端 54 项，前端 41 项，Chrome 四种宽度通过，均退出 0。
+      protection: 仅 HTTP 替身和本地样本，未发送原稿，未启用付费、未部署。录制门禁为空，无豁免。
     analysis_20261221:
       status: mock_only
       evidence: [docs/adr/ADR-172.md, backend/src/finintel/timeline/analysis.py, backend/src/finintel/timeline/final_store.py, backend/tests/integration/test_analysis_pipeline.py, backend/src/finintel/live_documents.py, apps/web/src/pages/LivePage.tsx]

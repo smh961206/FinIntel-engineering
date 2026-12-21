@@ -411,6 +411,8 @@ async def pending_tasks(db: AsyncSession, key: RuntimeServiceKey) -> bool:
                     "prompt.test.correction",
                     "prompt.test.reading",
                     "live.analysis",
+                    "live.topics",
+                    "live.summary",
                 )
             )
             & Task.input_manifest["external_side_effects"].as_boolean().is_(True)

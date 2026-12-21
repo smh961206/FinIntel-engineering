@@ -55,7 +55,11 @@ def summary_view(
 
     data = result.report
     brief = block("核心摘要", data["brief"], data["brief_anchor_refs"])
-    sections = tuple(block(s["heading"], s["text"], s["anchor_refs"]) for s in data["sections"])
+    sections = tuple(
+        block(s["heading"], s["text"], s["anchor_refs"])
+        for item in (data, *result.chapters)
+        for s in item["sections"]
+    )
     return LiveTranscriptSummary(
         session_id=session_id,
         content_id=content_id,

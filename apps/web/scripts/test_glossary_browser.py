@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 from sticky_checks import check_columns
@@ -48,6 +48,43 @@ initial = {
         },
     ],
 }
+creator = {
+    "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "name": "海风财经研究室与长期市场观察" * 3,
+    "active": True,
+    "live_platform": None,
+    "created_at": "2026-12-21T00:00:00Z",
+    "revision": 1,
+}
+
+
+def check_scope(page) -> None:
+    scope = page.get_by_role("group", name="词库范围")
+    dedicated = scope.get_by_role("button", name="博主专用")
+    expect(scope).to_be_in_viewport()
+    expect(scope.get_by_role("button", name="全局词库")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    dedicated.click()
+    dialog = page.get_by_role("dialog", name="选择博主")
+    search = dialog.get_by_role("textbox", name="搜索博主")
+    expect(search).to_be_focused()
+    search.fill("海风")
+    row = dialog.get_by_role("button", name=creator["name"])
+    expect(row).to_be_in_viewport()
+    assert dialog.evaluate("el => el.scrollWidth <= el.clientWidth")
+    row.click()
+    expect(page.get_by_text("博主词条", exact=True)).to_be_visible()
+    expect(dedicated).to_have_attribute("aria-pressed", "true")
+    expect(dedicated).to_contain_text(creator["name"])
+    assert scope.evaluate("el => el.scrollWidth <= el.clientWidth")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    dedicated.click()
+    expect(row).to_have_attribute("aria-current", "true")
+    page.keyboard.press("Escape")
+    expect(dedicated).to_be_focused()
+    scope.get_by_role("button", name="全局词库").click()
+    expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
 
 
 def check_dialog_title(dialog, name: str) -> None:
@@ -80,6 +117,7 @@ def verify(browser, width: int, height: int) -> None:
             "total_count": 0,
             "next_cursor": None,
         },
+        f"/api/v1/creators/{creator['id']}": creator,
         "/api/v1/live-sessions": {"items": [], "total_count": 0, "next_cursor": None},
         "/api/v1/tasks": {"items": [], "total_count": 0, "next_cursor": None},
         "/api/v1/glossary": initial,
@@ -89,8 +127,10 @@ def verify(browser, width: int, height: int) -> None:
     errors = []
 
     def intercept(route):
-        path = urlsplit(route.request.url).path
-        if urlsplit(route.request.url).netloc != "glossary.invalid":
+        url = urlsplit(route.request.url)
+        path = url.path
+        query = parse_qs(url.query)
+        if url.netloc != "glossary.invalid":
             route.abort()
             return
         if path == "/glossary":
@@ -99,6 +139,16 @@ def verify(browser, width: int, height: int) -> None:
             bundle / path[1:]
         ).resolve().is_relative_to(bundle):
             route.fulfill(path=bundle / path[1:])
+        elif path == "/api/v1/creators" and query.get("q", [""])[0] in ("", "海风"):
+            route.fulfill(json={**api[path], "items": [creator], "total_count": 1})
+        elif path == "/api/v1/glossary" and query.get("creator_id") == [creator["id"]]:
+            route.fulfill(
+                json={
+                    **initial,
+                    "creator_id": creator["id"],
+                    "terms": [{"term": "博主词条", "cues": [], "approved_aliases": []}],
+                }
+            )
         elif path in api:
             route.fulfill(json=api[path])
         elif path == "/api/v1/stream":
@@ -116,7 +166,11 @@ def verify(browser, width: int, height: int) -> None:
     page.goto("https://glossary.invalid/glossary")
     expect(page.get_by_role("heading", name="财经词库", exact=True)).to_be_visible()
     expect(page.get_by_text("融资融券", exact=True)).to_be_visible()
+    check_scope(page)
     if width >= 1440:
+        # 切回全局词库后，等待新表头应用实测的工具栏高度再检查滚动位置。
+        toolbar_height = page.locator(".list-toolbar").evaluate("el => el.offsetHeight")
+        expect(page.locator("thead")).to_have_css("top", f"{toolbar_height}px")
         check_columns(page.locator("thead"))
     dims = page.evaluate("""() => [innerWidth,document.documentElement.scrollWidth]""")
     assert dims[1] <= dims[0], dims
@@ -202,7 +256,7 @@ def verify(browser, width: int, height: int) -> None:
     assert body.evaluate("el => el.scrollTop === 0")
     assert abs(search.bounding_box()["y"] - before) < 1
     assert not errors, errors
-    print(f"{width}×{height}：页面、编辑交互、自适应弹窗及内部滚动通过")
+    print(f"{width}×{height}：词库切换、博主检索、编辑交互、自适应弹窗及内部滚动通过")
     context.close()
 
 

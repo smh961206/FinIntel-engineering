@@ -24,14 +24,22 @@ from finintel.ai.service_runtime import (
     SharedCredentialVersion,
     StoredRuntimeVersion,
 )
-from finintel.config.models import AnalysisPilot, CorrectionPilot
+from finintel.config.models import AnalysisPilot, CorrectionPilot, ReadingLayoutPilot
 from finintel.db.models import LiveSession, PlatformAccount, SearchChunk, VersionCitation
-from finintel.db.session import Database
+from finintel.db.session import Database, DatabaseSettings
 from finintel.entrypoints.worker import build_application_worker
 from finintel.live_documents import mount_documents
+from finintel.live_policy import (
+    LiveAISettings,
+    authorized_session,
+    lock_policy,
+    read_policies,
+    save_policy,
+)
 from finintel.runtime.config import load_runtime_config
 from finintel.timeline.analysis import AnalysisHandler
 from finintel.timeline.final_store import current
+from finintel.timeline.hierarchy import next_node, node_count
 from finintel.timeline.live_window import next_window
 from finintel.timeline.transcript_final import freeze_report, windows
 
@@ -46,14 +54,52 @@ def test_analysis_pipeline() -> None:
     asyncio.run(_run(((0, 35000, "原始语句"), (35000, 41000, "第二句")), [], None, automatic=True))
 
 
+@pytest.mark.integration
+@pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17")
+def test_long_summary_without_topics() -> None:
+    from test_local_transcript import _run
+
+    segments = tuple((i * 1000, i * 1000 + 1000, f"第{i}段") for i in range(513))
+    asyncio.run(_run(segments, [], None, automatic=True))
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17")
+def test_unknown_analysis_stops_resend() -> None:
+    from test_coverage_db import seed_ended
+
+    async def scenario() -> None:
+        database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+        try:
+            session = await seed_ended(database)
+            await automatic_report(database, session, [{}], {}, unknown=True)
+        finally:
+            await database.dispose()
+
+    asyncio.run(scenario())
+
+
 async def automatic_report(
-    database: Database, session: UUID, finals: list[dict[str, Any]], report: dict[str, Any]
+    database: Database,
+    session: UUID,
+    finals: list[dict[str, Any]],
+    report: dict[str, Any],
+    *,
+    unknown: bool = False,
 ) -> None:
     calls = []
+    reject_once = len(finals) == 1
     reply: dict[str, Any] = {}
 
     def chat(req: httpx.Request) -> httpx.Response:
+        nonlocal reject_once
         assert req.url.path.endswith("chat/completions")
+        if unknown:
+            calls.append("unknown")
+            return httpx.Response(503)
+        if reject_once:
+            reject_once = False
+            return httpx.Response(429)
         calls.append(json.loads(req.content)["model"])
         return httpx.Response(
             200,
@@ -74,9 +120,37 @@ async def automatic_report(
             },
         )
 
-    pilot = AnalysisPilot(session_id=session, limit_cny=Decimal("5"), max_calls=100)
+    recurring = len(finals) > 1
+    topics = len(finals) <= 8
+    if recurring:
+        async with database.session_factory.begin() as db:
+            fixture = await db.get(LiveSession, session)
+            assert fixture
+            await lock_policy(db, fixture.creator_id)
+            config_before = await read_policies(db, fixture.creator_id)
+            await save_policy(
+                db,
+                fixture.creator_id,
+                config_before,
+                LiveAISettings(
+                    asr=True,
+                    correction=False,
+                    reading=False,
+                    timeline=topics,
+                    summary=True,
+                    session_cny="10",
+                    day_cny="11",
+                    month_cny="12",
+                ),
+            )
+            # 既有场次不会被补扣。仅在临时库把样本创建时间推进到授权之后。
+            assert await authorized_session(db, fixture.content_id, "summary") is None
+            fixture.created_at = (await db.execute(select(func.clock_timestamp()))).scalar_one()
+    pilot = AnalysisPilot(
+        session_id="account" if recurring else session, limit_cny=Decimal("5"), max_calls=100
+    )
     pricing = CorrectionPilot(
-        session_id=session,
+        session_id="account" if recurring else session,
         limit_cny=Decimal("1"),
         max_calls=2,
         price_version="correction-fixture",
@@ -108,6 +182,15 @@ async def automatic_report(
     shared = SharedCredentialVersion(
         revision=1, published_at=now, credential_ref=uuid4(), envelope="fixture"
     )
+    reading = (
+        DeepSeekCorrectionProvider(
+            SecretStr("fixture"),
+            ReadingLayoutPilot.model_validate(pricing.model_dump(exclude={"auto_apply"})),
+            transport=httpx.MockTransport(chat),
+        )
+        if recurring
+        else None
+    )
     audio = DeepSeekASRProvider(
         ROOT,
         SecretStr("fixture"),
@@ -123,7 +206,9 @@ async def automatic_report(
             config_dir=ROOT / "config",
             budget_limits=FAKE_BUDGET_LIMITS,
             real_asr=audio,
-            real_sessions=(session,),
+            real_sessions=() if recurring else (session,),
+            account_mode=recurring,
+            real_reading=reading,
             real_correction=provider,
             analysis_pilot=pilot,
             real_pro=pro,
@@ -139,12 +224,20 @@ async def automatic_report(
         path = f"/contents/{coverage.content_id}/live-summary"
 
         async def execute(live: bool, partial: bool = False) -> None:
-            task = await handler.scan(worker.runtime, live=live)
+            task = await handler.scan(worker.runtime, live=live, selected=session)
             assert task
-            assert task == await handler.scan(worker.runtime, live=live)
+            assert task == await AnalysisHandler(stack, pilot).scan(
+                worker.runtime, live=live, selected=session
+            )
             status = await worker.task_worker.execute(
                 task_id=task, dispatch_generation=1, worker_id="offline-analysis"
             )
+            if status == "failed:ANALYSIS_FAILED" and not recurring and not calls:
+                retry = await worker.runtime.retry_now(task)
+                assert retry.task.dispatch_generation == 2
+                status = await worker.task_worker.execute(
+                    task_id=task, dispatch_generation=2, worker_id="offline-recovery"
+                )
             assert status == ("completed:PARTIAL_SUCCESS" if partial else "completed:SUCCESS"), (
                 status,
                 len(calls),
@@ -155,9 +248,28 @@ async def automatic_report(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
             assert (await client.get(path)).status_code == 204
+            if unknown:
+                task = await handler.scan(worker.runtime, live=True)
+                assert task
+                assert (
+                    await worker.task_worker.execute(
+                        task_id=task, dispatch_generation=1, worker_id="fault"
+                    )
+                    == "failed:ANALYSIS_FAILED"
+                )
+                async with database.session() as db:
+                    assert await worker.runtime.reconciliation_required(
+                        db, (await worker.runtime.get_task(task)).task
+                    )
+                assert not await handler.scan(worker.runtime, live=True)
+                assert await handler.scan(worker.runtime, live=False)
+                assert calls == ["unknown"]
+                return
             by_id = {str(line.anchor_id): line.text for line in coverage.lines}
             count = 0
-            while True:
+            if not topics:
+                assert not await handler.scan(worker.runtime, live=True, selected=session)
+            while topics:
                 async with database.session() as db:
                     window = await next_window(db, session, simulated=False)
                 if not window:
@@ -182,15 +294,41 @@ async def automatic_report(
                 }
                 await execute(True)
                 count += 1
-            assert count
-            assert (await client.get(path.replace("live-summary", "timeline"))).status_code == 200
+            assert bool(count) == topics
+            assert (await client.get(path.replace("live-summary", "timeline"))).status_code == (
+                200 if topics else 204
+            )
             for page in finals:
                 reply = page
                 await execute(False)
                 assert (await client.get(path)).status_code == 204
-            reply = report
-            await execute(False, coverage.partial)
-            assert not await handler.scan(worker.runtime, live=False)
+            saved: list[dict[str, Any]] = []
+            while True:
+                node = next_node(coverage, tuple(finals), tuple(saved))
+                if recurring:
+                    refs = [str(line.anchor_id) for line in node.lines]
+                    reply = {
+                        **report,
+                        "brief": node.lines[0].text[:120],
+                        "brief_anchor_refs": refs[:1],
+                        "sections": [
+                            {
+                                "heading": "回查",
+                                "text": node.lines[0].text[:120],
+                                "kind": "creator_statement",
+                                "anchor_refs": refs,
+                                "evidence_refs": [],
+                            }
+                        ],
+                    }
+                else:
+                    reply = report
+                await execute(False, node.root and coverage.partial)
+                if node.root:
+                    break
+                saved.append(reply)
+                assert (await client.get(path)).status_code == 204
+            assert not await handler.scan(worker.runtime, live=False, selected=session)
             response = await client.get(path)
             view = response.json()
             assert response.headers["etag"] == f'"{view["version"]}"'
@@ -198,9 +336,13 @@ async def automatic_report(
             assert not view["simulated"]
             assert view["partial"] == coverage.partial
             assert len(view["citations"]) == len(by_id)
-            assert len(calls) == count + len(windows(coverage)) + 1
-            assert calls[-1] == "deepseek-v4-pro"
-            assert set(calls[:-1]) == {"deepseek-flash"}
+            summaries = node_count(len(finals))
+            assert len(calls) == count + len(windows(coverage)) + summaries
+            assert set(calls[-summaries:]) == {"deepseek-v4-pro"}
+            assert set(calls[:-summaries]) == {"deepseek-flash"}
+            assert len(view["sections"]) == (
+                len(finals) + 1 if recurring else len(report["sections"])
+            )
             async with database.session() as db:
                 doc, head = await current(db, session, coverage.content_id)
                 assert doc
@@ -210,7 +352,7 @@ async def automatic_report(
                     select(func.count())
                     .select_from(SearchChunk)
                     .where(SearchChunk.version_id == head.id)
-                ) == 1 + len(report["sections"])
+                ) == 1 + len(view["sections"])
                 assert await db.scalar(
                     select(func.count())
                     .select_from(VersionCitation)
@@ -235,8 +377,10 @@ async def automatic_report(
 
             async with database.session() as db:
                 assert not await eligible(db, session)
-            print("HTTP 替身增量、重建、总结、引用", count, len(finals), 1, len(by_id))
+            print("HTTP 替身增量、重建、总结、引用", count, len(finals), summaries, len(by_id))
     finally:
+        if reading:
+            await reading.close()
         await pro.close()
         await provider.close()
         await audio.close()

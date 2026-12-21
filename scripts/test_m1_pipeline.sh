@@ -62,6 +62,7 @@ if [[ "${1:-}" == "--next-live-text" ]]; then
     tests/integration/test_real_correction_pipeline.py::test_authorized_prompt_review_pipeline \
     tests/integration/test_reading_layout_pipeline.py::test_reading_prompt_review \
     tests/integration/test_real_correction_pipeline.py::test_real_correction_pipeline \
+    tests/integration/test_real_correction_pipeline.py::test_creator_inheritance \
     tests/integration/test_real_correction_pipeline.py::test_account_live_pipeline \
     tests/integration/test_real_correction_pipeline.py::test_automatic_next_live_pipeline \
     tests/integration/test_reading_layout_pipeline.py::test_reading_layout_publication_and_stale_version \

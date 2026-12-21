@@ -5,16 +5,15 @@ import { InlineLoading, RefreshLine } from "../components/ui/skeleton";
 import { DetailNotFound } from "../components/DetailNotFound";
 import { stopRecording } from "../api/recordingStop";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { RadioTower, Pencil, Power, Layers3, CircleHelp, Workflow } from "lucide-react";
-import { PanelHeading } from "../components/PanelHeader";
-import { useEffect, useId, useState } from "react";
+import { RadioTower, Pencil, Power, Layers3 } from "lucide-react";
+import { CreatorSectionHeading } from "./CreatorSectionHeading";
+import { useEffect, useState } from "react";
 import { DetailPageHeader } from "../components/DetailPageHeader";
 import { Link, useLocation, useParams } from "react-router-dom";
 import {
   creatorDetail,
   editCreator,
   setLiveMonitor,
-  saveLiveAI,
   setAfterLive,
   setPublications,
   type Account,
@@ -24,6 +23,8 @@ import { getHealth, runtimeMode } from "../api/session";
 import { queryKeys } from "../api/queryKeys";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { SwitchTrack } from "../components/ui/switch-track";
+import { LiveAISettings } from "./settings/LiveAISettings";
 import { PlatformHeader } from "./CreatorPlatform";
 import { useTabState } from "../stores/tabState";
 import {
@@ -54,193 +55,6 @@ const binding = {
   INVALID: "标识无效",
   CONFLICT: "归属冲突",
 };
-function PlatformHeading({ updating }: { updating: boolean }) {
-  const tipId = useId();
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative flex items-center gap-1">
-      <PanelHeading icon={Layers3} className="text-sm">
-        平台账号
-      </PanelHeading>
-      <div onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
-        <button
-          type="button"
-          className="grid size-7 cursor-help place-items-center rounded-md text-muted hover:bg-surface-muted hover:text-accent focus-visible:text-accent"
-          aria-label="监控设置说明"
-          aria-describedby={tipId}
-          onFocus={() => setOpen(true)}
-          onBlur={() => setOpen(false)}
-          onClick={(event) => {
-            event.currentTarget.focus();
-            setOpen(true);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setOpen(false);
-          }}
-        >
-          <CircleHelp aria-hidden className="size-4" />
-        </button>
-        <div
-          id={tipId}
-          role="tooltip"
-          hidden={!open}
-          className="absolute left-0 top-full z-20 w-max max-w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs leading-5 text-ink shadow-lg"
-        >
-          作品监控和直播监控均可按平台独立开启或关闭。
-        </div>
-      </div>
-      {updating && <InlineLoading className="ml-auto text-xs" label="正在更新设置" />}
-    </div>
-  );
-}
-
-type LiveAI = NonNullable<Account["live_ai"]>;
-const initialAI: LiveAI = {
-  revision: 0,
-  asr: false,
-  correction: false,
-  reading: false,
-  session_cny: "0",
-  day_cny: "0",
-  month_cny: "0",
-};
-const stages = [
-  ["asr", "转写"],
-  ["correction", "校对"],
-  ["reading", "语义分段"],
-] as const;
-const periods = [
-  ["session_cny", "单场"],
-  ["day_cny", "单日"],
-  ["month_cny", "单月"],
-] as const;
-
-function LiveAISettings({
-  account,
-  disabled,
-  onSave,
-}: {
-  account: Account;
-  disabled: boolean;
-  onSave: (settings: LiveAI) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const current = account.live_ai ?? initialAI;
-  const [draft, setDraft] = useState<LiveAI | null>(null);
-  const value = draft ?? current;
-  const verified = account.room_binding_state === "VERIFIED";
-  const invalid = periods.some(
-    ([key]) =>
-      !/^(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$/.test(value[key]) ||
-      (value.asr && !/[1-9]/.test(value[key])),
-  );
-  const label = platform[account.platform];
-  return (
-    <details
-      onToggle={(event) => setExpanded(event.currentTarget.open)}
-      className="mx-3 mb-3 border-t border-border text-sm @[360px]/account:mx-5"
-    >
-      <summary className="cursor-pointer py-3 font-medium">
-        <PanelHeading as="span" icon={Workflow} className="inline-flex align-middle">
-          直播自动处理
-        </PanelHeading>
-        <span className="ml-2 text-xs font-normal text-secondary">
-          {stages
-            .filter(([key]) => current[key])
-            .map(([, name]) => name)
-            .join(" · ") || "未开启"}
-        </span>
-      </summary>
-      {expanded && (
-        <fieldset className="min-w-0 space-y-3 pb-2" disabled={disabled}>
-          <legend className="sr-only">{label}直播自动处理</legend>
-          <div className="flex flex-wrap gap-x-4 gap-y-2">
-            {stages.map(([key, name]) => (
-              <button
-                type="button"
-                key={key}
-                role="switch"
-                aria-label={label + "自动" + name}
-                aria-checked={value[key]}
-                disabled={key === "asr" ? !verified && !value.asr : !value.asr}
-                className="flex min-h-9 items-center gap-2 disabled:opacity-50"
-                onClick={() =>
-                  setDraft(
-                    key === "asr" && value.asr
-                      ? { ...value, asr: false, correction: false, reading: false }
-                      : { ...value, [key]: !value[key] },
-                  )
-                }
-              >
-                <SwitchTrack checked={value[key]} />
-                {name}
-              </button>
-            ))}
-          </div>
-          <div className="rounded-md bg-surface-muted/65 p-3">
-            <p className="mb-2 text-xs font-medium">账号预算上限（元）</p>
-            <div className="grid gap-2 @[295px]/account:grid-cols-3">
-              {periods.map(([key, name]) => (
-                <label key={key} className="min-w-0 text-xs text-secondary">
-                  {name}
-                  <Input
-                    className="mt-1 px-2 tabular-nums"
-                    aria-label={label + name + "预算"}
-                    inputMode="decimal"
-                    value={value[key]}
-                    onChange={(event) => setDraft({ ...value, [key]: event.target.value })}
-                  />
-                </label>
-              ))}
-            </div>
-            {invalid && (
-              <p className="mt-2 text-xs text-warning">请填写三个正数，最多 8 位整数、8 位小数。</p>
-            )}
-          </div>
-          <p className="text-xs leading-5 text-secondary">
-            {!verified ? "请先核验直播间。" : !account.live_enabled ? "直播监控未开启。" : ""}
-            仅处理开启后的新直播，需已授权的后台服务。三个阶段共享预算，按北京时间结算。关闭转写也会关闭校对和分段，录制不受影响。
-          </p>
-          <div className="flex flex-wrap justify-end gap-2">
-            {draft && (
-              <Button type="button" size="compact" onClick={() => setDraft(null)}>
-                取消
-              </Button>
-            )}
-            <Button
-              variant="primary"
-              type="button"
-              size="compact"
-              disabled={!draft || invalid || (value.asr && !verified)}
-              onClick={() => onSave(value)}
-            >
-              保存自动处理
-            </Button>
-          </div>
-        </fieldset>
-      )}
-    </details>
-  );
-}
-
-function SwitchTrack({ checked }: { checked: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "order-last inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2",
-        checked ? "bg-accent" : "bg-muted/50",
-      )}
-    >
-      <span
-        className={cn(
-          "size-4 rounded-full bg-white shadow-sm transition-transform",
-          checked && "translate-x-4",
-        )}
-      />
-    </span>
-  );
-}
 
 function Profile({ id }: { id: string }) {
   const { csrfToken } = useSession();
@@ -619,10 +433,17 @@ function Profile({ id }: { id: string }) {
         </section>
       )}
       <OperationHistory creator={creator} accounts={accounts} />
-      <section className="relative space-y-3">
-        <PlatformHeading updating={change.isPending && !draft} />
+      <LiveAISettings key={id} profile={{ creator, accounts }} disabled={disabled} />
+      <section aria-label="平台账号" className="relative space-y-2">
+        <CreatorSectionHeading
+          icon={Layers3}
+          title="平台账号"
+          helpLabel="监控设置说明"
+          description="作品监控和直播监控均可按平台独立开启或关闭。"
+        >
+          {change.isPending && !draft && <InlineLoading className="text-xs" label="正在更新设置" />}
+        </CreatorSectionHeading>
         <RefreshLine active={detail.isRefetching && !change.isPending} />
-        {!accounts.length ? <p className="text-sm text-secondary">尚未绑定平台账号</p> : null}
         <div
           className={cn(
             "grid items-start gap-3 @[800px]:gap-4",
@@ -701,12 +522,6 @@ function Profile({ id }: { id: string }) {
                   直播监控
                 </button>
               </div>
-              <LiveAISettings
-                key={account.id + "-" + String(account.live_ai?.revision ?? 0)}
-                account={account}
-                disabled={disabled}
-                onSave={(value) => change.mutate(() => saveLiveAI(account, csrfToken, value))}
-              />
             </article>
           ))}
           {creator.active && (
@@ -719,8 +534,18 @@ function Profile({ id }: { id: string }) {
             />
           )}
         </div>
+        {!creator.active && (
+          <div
+            className={cn(
+              "text-sm text-secondary",
+              !accounts.length && "surface-panel space-y-1 p-4",
+            )}
+          >
+            {!accounts.length && <p className="font-medium text-ink">尚未绑定平台账号</p>}
+            <p className="text-xs">启用博主后可添加平台账号。</p>
+          </div>
+        )}
       </section>
-      {!creator.active && <p className="text-sm text-secondary">启用博主后可添加平台账号。</p>}
     </div>
   );
 }

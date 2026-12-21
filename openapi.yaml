@@ -6695,6 +6695,107 @@ paths:
           $ref: '#/components/responses/HTTP429'
         '503':
           $ref: '#/components/responses/HTTP503'
+  /settings/live-ai:
+    get:
+      operationId: getGlobalLiveAI
+      tags: [settings]
+      summary: 读取直播自动处理全局默认配置
+      responses:
+        '200':
+          description: 当前直播自动处理配置
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GlobalLiveAI'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '404': {$ref: '#/components/responses/HTTP404'}
+        '412': {$ref: '#/components/responses/HTTP412'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
+    put:
+      operationId: putGlobalLiveAI
+      tags: [settings]
+      summary: 保存直播自动处理全局默认配置
+      parameters:
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      - {name: If-Match, in: header, required: true, description: 当前作用域的 live-ai-revision-N 强标签, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LiveAISettings'}
+      responses:
+        '200':
+          description: 当前直播自动处理配置
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GlobalLiveAI'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '404': {$ref: '#/components/responses/HTTP404'}
+        '412': {$ref: '#/components/responses/HTTP412'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
+  /creators/{creator_id}/live-ai:
+    get:
+      operationId: getCreatorLiveAI
+      tags: [creators]
+      summary: 读取直播自动处理博主配置与继承来源
+      parameters:
+      - {name: creator_id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: 当前直播自动处理配置
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatorLiveAI'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '404': {$ref: '#/components/responses/HTTP404'}
+        '412': {$ref: '#/components/responses/HTTP412'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
+    put:
+      operationId: putCreatorLiveAI
+      tags: [creators]
+      summary: 保存直播自动处理博主配置与继承来源
+      parameters:
+      - {name: creator_id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: X-CSRF-Token, in: header, required: true, schema: {type: string}}
+      - {name: If-Match, in: header, required: true, description: 当前作用域的 live-ai-revision-N 强标签, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreatorLiveAIWrite'}
+      responses:
+        '200':
+          description: 当前直播自动处理配置
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatorLiveAI'}
+        '400': {$ref: '#/components/responses/HTTP400'}
+        '401': {$ref: '#/components/responses/HTTP401'}
+        '403': {$ref: '#/components/responses/HTTP403'}
+        '404': {$ref: '#/components/responses/HTTP404'}
+        '412': {$ref: '#/components/responses/HTTP412'}
+        '422': {$ref: '#/components/responses/HTTP422'}
+        '429': {$ref: '#/components/responses/HTTP429'}
+        '503': {$ref: '#/components/responses/HTTP503'}
   /settings/{key}:
     get:
       operationId: getSetting
@@ -8102,27 +8203,52 @@ components:
           default: true
       required:
       - name
-    AccountLiveAI:
+    LiveAISettings:
       type: object
       additionalProperties: false
-      required: [revision, asr, correction, reading, session_cny, day_cny, month_cny]
+      required: [asr, correction, reading, session_cny, day_cny, month_cny]
       properties:
-        revision: {type: integer, minimum: 0}
         asr: {type: boolean}
         correction: {type: boolean}
         reading: {type: boolean}
+        timeline: {type: boolean, default: false}
+        summary: {type: boolean, default: false}
         session_cny: &liveAmount
           type: string
           pattern: '^(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$'
         day_cny: *liveAmount
         month_cny: *liveAmount
-      description: 账号三个阶段合计的人民币上限。启用转写须设置三个正数，校对和分段均依赖转写，修改时提交读取到的版本。
+      description: 每位博主的五阶段合计上限。单场分别计算，日月跨平台共享。启用转写须设置三个正数，校对、分段、实时主题和下播总结均依赖转写。
+    GlobalLiveAI:
+      type: object
+      additionalProperties: false
+      required: [revision, settings]
+      properties:
+        revision: {type: integer, minimum: 0}
+        settings: {$ref: '#/components/schemas/LiveAISettings'}
+    CreatorLiveAI:
+      type: object
+      additionalProperties: false
+      required: [revision, global_policy, custom]
+      properties:
+        revision: {type: integer, minimum: 0}
+        global_policy: {$ref: '#/components/schemas/GlobalLiveAI'}
+        custom: &liveOverride
+          description: null 表示继承全局，否则完整覆盖此博主的直播处理配置。
+          anyOf:
+          - {$ref: '#/components/schemas/LiveAISettings'}
+          - {type: 'null'}
+    CreatorLiveAIWrite:
+      type: object
+      additionalProperties: false
+      required: [global_revision, custom]
+      properties:
+        global_revision: {type: integer, minimum: 0}
+        custom: *liveOverride
     Account:
       type: object
       additionalProperties: false
       properties:
-        live_ai:
-          $ref: '#/components/schemas/AccountLiveAI'
         delete_blocker:
           description: 博主账号列表，限定当前绑定。非空文本说明当前阻止删除的原因，null 表示可确认，提交时重新检查。
           anyOf:
@@ -8238,8 +8364,6 @@ components:
       type: object
       additionalProperties: false
       properties:
-        live_ai:
-          $ref: '#/components/schemas/AccountLiveAI'
         live_enabled:
           type: boolean
         publication_enabled:
@@ -8250,8 +8374,6 @@ components:
           description: 单独提交未自动解析的 B站标准房间号或抖音长期 web_rid
           example: '123456'
       dependentSchemas:
-        live_ai:
-          maxProperties: 1
         manual_room_id:
           maxProperties: 1
       required: []

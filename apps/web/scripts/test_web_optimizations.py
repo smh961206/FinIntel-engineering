@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import (
     Browser,
+    Page,
     Route,
     expect,
     sync_playwright,
@@ -263,12 +264,57 @@ def contains_query(item: dict[str, object], query: str) -> bool:
     return all(term.lower() in haystack for term in query.split())
 
 
-def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
+def check_calendar(page: Page, bundle: Path) -> None:
+    trigger = page.get_by_role("button", name="日期范围筛选")
+    popup = page.get_by_role("dialog", name="日期范围筛选")
+    trigger.click()
+    popup.get_by_role("button", name="今天", exact=True).click()
+    expect(popup.get_by_label("开始日期")).to_have_value("2026-12-21")
+    page.get_by_role("heading", name="总览", exact=True).click()
+    expect(trigger).to_contain_text("开始日期")
+    for width, height in [(1440, 900), (768, 900), (390, 844), (320, 640)]:
+        page.set_viewport_size({"width": width, "height": height})
+        page.emulate_media(color_scheme="dark" if width == 768 else "light")
+        trigger.click()
+        expect(popup.get_by_role("grid")).to_be_visible()
+        expect(popup.locator("input[type=date]")).to_have_count(0)
+        popup.get_by_label("开始日期").fill("2026-12-17")
+        popup.get_by_label("结束日期").click()
+        popup.get_by_role("button", name="2026年12月21日").click()
+        expect(popup.get_by_label("结束日期")).to_have_value("2026-12-21")
+        expect(popup.locator('[role="gridcell"][aria-selected=true]')).to_have_count(5)
+        expect(popup).to_be_in_viewport(ratio=1)
+        assert popup.evaluate("el => el.scrollWidth <= el.clientWidth")
+        page.screenshot(path=bundle.parent / f"date-range-{width}.png")
+        popup.get_by_label("结束日期").click()
+        popup.get_by_role("button", name="2026年12月31日").click()
+        expect(popup.get_by_label("结束日期")).to_have_value("2026-12-31")
+        page.keyboard.press("Escape")
+        expect(trigger).to_be_focused()
+        expect(trigger).to_contain_text("开始日期")
+        trigger.click()
+        popup.get_by_label("开始日期").fill("2026-12-17")
+        popup.get_by_label("结束日期").fill("2026-12-21")
+        popup.get_by_role("button", name="应用").click()
+        if width == 1440:
+            page.reload()
+        expect(trigger).to_contain_text("2026-12-21")
+        assert trigger.evaluate("el => el.scrollWidth <= el.clientWidth")
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        page.get_by_role("button", name="清空日期范围").click()
+        expect(trigger).to_contain_text("开始日期")
+
+
+def run_checks(
+    browser: Browser, bundle: Path, dates_only: bool = False
+) -> dict[str, object]:
     state = fixture_state()
     fixtures = state["fixtures"]
     assert isinstance(fixtures, dict)
     context = browser.new_context(
-        viewport={"width": 1440, "height": 700}, service_workers="block"
+        viewport={"width": 1440, "height": 700},
+        service_workers="block",
+        timezone_id="America/Los_Angeles" if dates_only else None,
     )
     errors: list[str] = []
     page = context.new_page()
@@ -309,8 +355,11 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
                 errors.append("缺少资源 " + path)
                 route.fulfill(status=404)
             return
-        if path in {"/favicon.ico", "/api/v1/stream"}:
+        if path in {"/favicon.ico", "/favicon.svg", "/api/v1/stream"}:
             route.fulfill(status=204)
+            return
+        if path == "/api/v1/auth-sessions/verification":
+            route.fulfill(body="null", content_type="application/json")
             return
         if path == "/api/v1/session":
             route.fulfill(json=fixtures["sessionFixture"])
@@ -403,27 +452,34 @@ def run_checks(browser: Browser, bundle: Path) -> dict[str, object]:
     context.route("**/*", intercept)
     metrics: dict[str, object] = {}
 
+    if dates_only:
+        # 保留 TZDate 依赖的原生 Date 构造器，只固定当前时间。洛杉矶仍是 20 日。
+        page.add_init_script("Date.now = () => Date.parse('2026-12-20T16:30:00Z')")
     page.goto(ORIGIN + "/")
     overview = page.get_by_test_id("overview-page")
     expect(overview).to_be_visible()
     expect(overview.get_by_role("link").first).to_be_visible()
+    overview.get_by_role("button", name="日期范围筛选").click()
     page.get_by_label("开始日期").fill("2026-12-17")
     page.get_by_label("结束日期").fill("2026-12-17")
-    page.wait_for_function(
-        """() => performance.getEntriesByType('resource').length > 0"""
-    )
-    page.wait_for_timeout(150)
-    assert any(
-        "from=2026-12-16T16%3A00%3A00.000Z" in q
-        and "to=2026-12-17T16%3A00%3A00.000Z" in q
-        for q in state["live_queries"]
-    ), state["live_queries"]
+    with page.expect_request("**/api/v1/live-sessions?*from=*") as request:
+        page.get_by_role("dialog", name="日期范围筛选").get_by_role(
+            "button", name="应用"
+        ).click()
+    dates = parse_qs(urlsplit(request.value.url).query)
+    assert dates["from"] == ["2026-12-16T16:00:00.000Z"]
+    assert dates["to"] == ["2026-12-17T16:00:00.000Z"]
 
     overview.get_by_role("searchbox", name="搜索总览").fill("远端年度")
     expect(overview.get_by_role("link", name="远端年度复盘")).to_be_visible()
     expect(overview.get_by_text("远端账号")).to_be_visible()
     page.get_by_role("button", name="清空日期范围").click()
     page.get_by_role("button", name="清空搜索").click()
+    if dates_only:
+        check_calendar(page, bundle)
+        assert not errors, errors
+        context.close()
+        return {"日期筛选": "1440、768、390、320px 通过"}
     overview.get_by_role("group", name="筛选直播平台").get_by_role(
         "button", name="B站"
     ).click()
@@ -756,7 +812,7 @@ if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome", chromium_sandbox=True)
         try:
-            result = run_checks(browser, bundle)
+            result = run_checks(browser, bundle, "--date-range" in sys.argv[2:])
             print(json.dumps(result, ensure_ascii=False, indent=2))
         finally:
             browser.close()

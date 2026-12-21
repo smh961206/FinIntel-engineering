@@ -1,71 +1,59 @@
-"""账号预算、授权启用时间和身份核验，无数据库或平台调用。"""
+"""博主继承、按阶段生效时间与跨平台共享预算，不访问平台。"""
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from unittest.mock import Mock
-from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from finintel.db.models import LiveSession, PlatformAccount, Setting
-from finintel.live_policy import AccountLiveAI, Policy, check_account_budget, permitted
+from finintel.collection.creator_models import AccountPatch
+from finintel.live_policy import (
+    OFF,
+    CreatorLiveAIWrite,
+    LiveAISettings,
+    Policies,
+    Policy,
+    budget_limit,
+)
+
+START = datetime(2026, 12, 21, tzinfo=UTC)
+ON = LiveAISettings(
+    asr=True, correction=False, reading=True, session_cny="1.25", day_cny="3", month_cny="20"
+)
 
 
-def policy_fixture() -> tuple[LiveSession, PlatformAccount, Setting]:
-    account = PlatformAccount(
-        id=uuid4(),
-        creator_id=uuid4(),
-        platform="douyin",
-        external_uid="fixture",
-        platform_user_id="456",
-        web_rid="123",
-        live_enabled=True,
-        room_binding_state="VERIFIED",
+def test_inheritance_and_continuous_stages() -> None:
+    local = Policy(revision=0, settings=None, since={})
+    empty = Policies(Policy(revision=0, settings=OFF, since={}), local, None)
+    assert empty.creator_view().custom is None
+    assert not empty.global_view().settings.asr
+    base = empty.next_policy(ON, START, is_global=True)
+    switch = START + timedelta(seconds=1)
+    independent = Policies(base, local, None).next_policy(
+        ON.model_copy(update={"correction": True, "reading": False}), switch, is_global=False
     )
-    now = datetime.now(UTC)
-    live = LiveSession(
-        id=uuid4(),
-        account_id=account.id,
-        creator_id=account.creator_id,
-        content_id=uuid4(),
-        room_id="123",
-        created_at=now,
+    assert independent.since == {"asr": START, "correction": switch}
+    state = Policies(base, independent, switch)
+    later = switch + timedelta(seconds=5)
+    assert (
+        state.next_policy(ON.model_copy(update={"day_cny": "4"}), later, is_global=True).since
+        == base.since
     )
-    policy = Policy(
-        settings=AccountLiveAI(
-            revision=3,
-            asr=True,
-            correction=True,
-            reading=True,
-            session_cny="1.25",
-            day_cny="3",
-            month_cny="20",
-        ),
-        creator_id=account.creator_id,
-        platform=account.platform,
-        external_uid=account.external_uid,
-        platform_user_id=account.platform_user_id,
-        room=account.web_rid,
-        since={"asr": now, "reading": now, "correction": now + timedelta(seconds=1)},
+    inherited = state.next_policy(None, later, is_global=False)
+    assert inherited.settings is None
+    assert inherited.since == {"asr": START, "reading": later}
+    current = Policies(base, inherited, later)
+    assert (
+        current.next_policy(ON, later + timedelta(seconds=2), is_global=False).since
+        == inherited.since
     )
-    return live, account, Setting(value=policy.model_dump(mode="json"))
-
-
-def test_independent_start_and_rebinding() -> None:
-    live, account, row = policy_fixture()
-    assert permitted(live, account, row, "asr")
-    assert permitted(live, account, row, "reading")
-    assert not permitted(live, account, row, "correction")
-    live.created_at += timedelta(seconds=2)
-    assert permitted(live, account, row, "correction")
-    account.platform_user_id = "999"
-    assert not permitted(live, account, row, "correction")
-    account.platform_user_id = "456"
-    account.web_rid = "999"
-    assert not permitted(live, account, row, "asr")
+    disabled = current.next_policy(OFF, later, is_global=True)
+    assert not disabled.since
+    next_start = later + timedelta(seconds=3)
+    enabled = Policies(disabled, inherited, later).next_policy(ON, next_start, is_global=True)
+    assert Policies(enabled, inherited, later).next_policy(
+        ON, next_start + timedelta(seconds=1), is_global=False
+    ).since == {"asr": next_start, "reading": next_start}
 
 
 @pytest.mark.parametrize(
@@ -76,42 +64,46 @@ def test_independent_start_and_rebinding() -> None:
         {"month_cny": "1e3"},
         {"session_cny": "0.000000001"},
         {"revision": -1},
+        {"asr": 1},
     ],
 )
 def test_invalid_settings(changes: dict[str, object]) -> None:
-    _, _, setting = policy_fixture()
     with pytest.raises(ValidationError):
-        AccountLiveAI.model_validate(
-            {**Policy.model_validate(setting.value).settings.model_dump(), **changes}
-        )
+        LiveAISettings.model_validate({**ON.model_dump(), **changes})
+
+
+def test_only_explicit_null_restores_inheritance_and_account_write_is_retired() -> None:
+    assert CreatorLiveAIWrite(global_revision=1, custom=None).custom is None
+    with pytest.raises(ValidationError):
+        CreatorLiveAIWrite.model_validate({"global_revision": 1})
+    with pytest.raises(ValidationError):
+        AccountPatch.model_validate({"live_ai": {**ON.model_dump(), "revision": 0}})
 
 
 @pytest.mark.parametrize(
     ("spent", "expected"),
     [
         (("1.24", "2.99", "19.99"), None),
-        (("1.24000001", "0", "0"), "account_session_limit"),
-        (("0", "3", "0"), "account_day_limit"),
-        (("0", "0", "20"), "account_month_limit"),
+        (("1.24000001", "0", "0"), "creator_session_limit"),
+        (("0", "3", "0"), "creator_day_limit"),
+        (("0", "0", "20"), "creator_month_limit"),
     ],
 )
-def test_exact_budget_and_authorized_snapshot(
-    spent: tuple[str, str, str], expected: str | None
-) -> None:
-    live, account, setting = policy_fixture()
-    db = Mock(spec=AsyncSession)
-    selection, usage = Mock(), Mock()
-    selection.one_or_none.return_value = (live, account, setting)
-    usage.one.return_value = tuple(map(Decimal, spent))
-    db.execute.side_effect = [selection, usage]
-    decision = asyncio.run(
-        check_account_budget(
-            db, live.content_id, "transcript.reading_layout", Decimal("0.01"), uuid4(), uuid4()
-        )
-    )
-    if expected:
-        assert decision == expected
-    else:
-        assert isinstance(decision, AccountLiveAI)
-        assert decision.revision == 3
-        assert decision.session_cny == "1.25"
+def test_exact_budget(spent: tuple[str, str, str], expected: str | None) -> None:
+    assert budget_limit(ON, tuple(map(Decimal, spent)), Decimal("0.01")) == expected
+
+
+@pytest.mark.parametrize("flag", ["timeline", "summary"])
+def test_analysis_switch_is_independent_and_not_retroactive(flag: str) -> None:
+    legacy = ON.model_dump(exclude={"timeline", "summary"})
+    settings = LiveAISettings.model_validate(legacy)
+    assert not settings.timeline
+    assert not settings.summary
+    with pytest.raises(ValidationError):
+        LiveAISettings.model_validate({**legacy, "asr": False, "reading": False, flag: True})
+    local = Policy(revision=0, settings=None, since={})
+    enabled = LiveAISettings.model_validate({**legacy, flag: True})
+    base = Policy(revision=1, settings=settings, since={"asr": START, "reading": START})
+    now = START + timedelta(days=1)
+    policy = Policies(base, local, None).next_policy(enabled, now, is_global=False)
+    assert dict(policy.since) == {"asr": START, "reading": START, flag: now}

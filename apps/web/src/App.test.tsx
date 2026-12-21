@@ -855,9 +855,14 @@ describe("application shell", () => {
       }),
     );
     render(<App />);
-    const from = await screen.findByLabelText("开始日期");
+    const user = userEvent.setup();
+    const trigger = await screen.findByRole("button", { name: /日期范围筛选/ });
+    await user.click(trigger);
+    const from = await screen.findByLabelText("开始日期", {}, { timeout: 4000 });
     fireEvent.change(from, { target: { value: "2026-12-17" } });
     fireEvent.change(screen.getByLabelText("结束日期"), { target: { value: "2026-12-17" } });
+    expect(requests.some((url) => url.searchParams.has("from"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "应用" }));
     await waitFor(() => {
       expect(
         requests.some(
@@ -868,8 +873,15 @@ describe("application shell", () => {
       ).toBe(true);
     });
     expect(await screen.findByRole("link", { name: /范围内复盘/ })).toBeVisible();
-    fireEvent.change(from, { target: { value: "2026-12-18" } });
+    await user.click(trigger);
+    fireEvent.change(screen.getByLabelText("开始日期"), { target: { value: "2026-12-18" } });
     expect(screen.getByRole("alert")).toHaveTextContent("开始日期晚于结束日期");
+    expect(screen.getByRole("button", { name: "应用" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveTextContent("2026-12-17");
+    expect(trigger).not.toHaveTextContent("2026-12-18");
+    await user.click(screen.getByRole("button", { name: "清空日期范围" }));
+    expect(trigger).toHaveTextContent("开始日期");
   });
 
   it("总览搜索向服务端发出全量关键词并展示未加载前页的远端命中", async () => {

@@ -1310,68 +1310,143 @@ it("解绑确认时新增未结费用，自动刷新并阻止重复删除", asyn
   expect(writes).toBe(1);
 });
 
-it("平台账号独立保存自动处理，校对可跳过，关闭转写联动关闭分段", async () => {
+it("同一博主的双平台共用自动处理，默认继承，独立配置可取消或恢复继承", async () => {
   const user = userEvent.setup();
-  let saved: Account = {
-    ...account,
-    live_enabled: true,
-    room_binding_state: "VERIFIED",
-    web_rid: "123",
+  const other = { ...account, id: account.id + "2", platform: "bilibili" };
+  const global_policy = {
+    revision: 7,
+    settings: {
+      asr: true,
+      reading: true,
+      timeline: false,
+      summary: false,
+      correction: false,
+      session_cny: "1.2",
+      day_cny: "3",
+      month_cny: "30",
+    },
   };
+  const custom = {
+    ...global_policy.settings,
+    correction: true,
+    timeline: true,
+    summary: true,
+    day_cny: "8",
+  };
+  let writes = 0;
   server.use(
     http.get(profile, () => HttpResponse.json(creator)),
-    http.get(profile + "/accounts", () => HttpResponse.json({ items: [saved], next_cursor: null })),
-    http.patch("*/api/v1/accounts/" + account.id, async ({ request }) => {
-      expect(request.headers.get("If-Match")).toBe('"account-revision-3"');
+    http.get(profile + "/accounts", () =>
+      HttpResponse.json({ items: [account, other], next_cursor: null }),
+    ),
+    http.get(profile + "/live-ai", () =>
+      HttpResponse.json({ revision: 0, custom: null, global_policy }),
+    ),
+    http.put(profile + "/live-ai", async ({ request }) => {
+      expect(request.headers.get("If-Match")).toBe('"live-ai-revision-' + String(writes) + '"');
       expect(request.headers.get("X-CSRF-Token")).toBe(sessionFixture.csrf_token);
-      const update = await request.json();
-      expect(update).toEqual({
-        live_ai: {
-          revision: 0,
-          asr: true,
-          correction: false,
-          reading: true,
-          session_cny: "1.2",
-          day_cny: "3",
-          month_cny: "30",
-        },
-      });
-      saved = {
-        ...saved,
-        live_ai: {
-          revision: 1,
-          asr: true,
-          correction: false,
-          reading: true,
-          session_cny: "1.2",
-          day_cny: "3",
-          month_cny: "30",
-        },
-      };
-      return HttpResponse.json(saved);
+      const value = writes === 0 ? custom : null;
+      expect(await request.json()).toEqual({ global_revision: 7, custom: value });
+      return HttpResponse.json({ revision: ++writes, custom: value, global_policy });
     }),
   );
   window.history.replaceState({}, "", "/creators/" + creator.id);
   render(<App />);
-  await user.click(await screen.findByText("直播自动处理"));
-  const toggle = (name: string) => screen.getByRole("switch", { name: "抖音自动" + name });
-  expect(toggle("校对")).toBeDisabled();
-  await user.click(toggle("转写"));
-  await user.click(toggle("语义分段"));
-  const save = screen.getByRole("button", { name: "保存自动处理" });
-  expect(save).toBeDisabled();
-  for (const [period, amount] of [
-    ["单场", "1.2"],
-    ["单日", "3"],
-    ["单月", "30"],
-  ] as const) {
-    const field = screen.getByLabelText("抖音" + period + "预算");
-    await user.clear(field);
-    await user.type(field, amount);
-  }
+  const card = within(await screen.findByRole("region", { name: "直播自动处理" }));
+  expect(screen.getAllByRole("button", { name: "开启直播监控" })).toHaveLength(2);
+  expect(card.getByRole("link", { name: "全局设置" })).toHaveAttribute("href", "/settings/live-ai");
+  const independent = card.getByRole("button", { name: "独立配置" });
+  const inherit = card.getByRole("button", { name: "继承全局" });
+  expect(inherit).toHaveAttribute("aria-pressed", "true");
+  expect(card.getByText("转写 · 语义分段")).toBeVisible();
+  expect(card.queryByRole("switch")).toBeNull();
+  await user.click(independent);
+  expect(card.getByLabelText("单场预算")).toHaveValue("1.2");
+  const topics = card.getByRole("switch", { name: "自动实时主题时间轴" });
+  const summary = card.getByRole("switch", { name: "自动下播整场总结" });
+  await user.click(summary);
+  expect(topics).not.toBeChecked();
+  await user.click(topics);
+  await user.click(card.getByRole("switch", { name: "自动转写" }));
+  expect(topics).toBeDisabled();
+  expect(topics).not.toBeChecked();
+  expect(summary).toBeDisabled();
+  expect(summary).not.toBeChecked();
+  expect(card.getByRole("switch", { name: "自动语义分段" })).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+  await user.click(card.getByRole("button", { name: "取消" }));
+  expect(writes).toBe(0);
+  expect(inherit).toHaveAttribute("aria-pressed", "true");
+  await user.click(independent);
+  await user.click(card.getByRole("switch", { name: "自动实时主题时间轴" }));
+  await user.click(card.getByRole("switch", { name: "自动下播整场总结" }));
+  await user.click(card.getByRole("switch", { name: "自动校对" }));
+  const day = card.getByLabelText("单日预算");
+  await user.clear(day);
+  await user.type(day, "8");
+  const save = card.getByRole("button", { name: "保存自动处理" });
   await user.click(save);
-  expect(await screen.findByText("转写 · 语义分段")).toBeVisible();
-  await user.click(screen.getByText("直播自动处理"));
-  await user.click(toggle("转写"));
-  expect(toggle("语义分段")).toHaveAttribute("aria-checked", "false");
+  expect(await card.findByText("设置已保存")).toBeVisible();
+  expect(independent).toHaveAttribute("aria-pressed", "true");
+  await user.click(inherit);
+  expect(card.getByText("单日 ¥3")).toBeVisible();
+  expect(writes).toBe(1);
+  await user.click(save);
+  expect(await card.findByText("设置已保存")).toBeVisible();
+  expect(writes).toBe(2);
+  expect(card.queryByRole("switch")).toBeNull();
+});
+
+it("没有平台账号的博主也可配置，版本冲突保留草稿，重新加载显示最新全局值", async () => {
+  const user = userEvent.setup();
+  let revision = 1;
+  server.use(
+    http.get(profile, () => HttpResponse.json(creator)),
+    http.get(profile + "/accounts", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.get(profile + "/live-ai", () =>
+      HttpResponse.json({
+        revision: 0,
+        custom: null,
+        global_policy: {
+          revision,
+          settings: {
+            asr: false,
+            correction: false,
+            reading: false,
+            timeline: false,
+            summary: false,
+            session_cny: String(revision),
+            day_cny: "2",
+            month_cny: "6",
+          },
+        },
+      }),
+    ),
+    http.put(profile + "/live-ai", () => {
+      revision = 2;
+      return HttpResponse.json(
+        {
+          status: 412,
+          title: "全局设置已更新",
+          type: "about:blank",
+          code: "PRECONDITION_FAILED",
+          request_id: "test",
+          retryable: false,
+        },
+        { status: 412 },
+      );
+    }),
+  );
+  window.history.replaceState({}, "", "/creators/" + creator.id);
+  render(<App />);
+  const card = within(await screen.findByRole("region", { name: "直播自动处理" }));
+  await user.click(card.getByRole("button", { name: "独立配置" }));
+  await user.click(card.getByRole("switch", { name: "自动转写" }));
+  await user.click(card.getByRole("button", { name: "保存自动处理" }));
+  await card.findByRole("alert");
+  expect(card.getByLabelText("单场预算")).toHaveValue("1");
+  await user.click(card.getByRole("button", { name: "重新加载" }));
+  expect(await card.findByText("单场 ¥2")).toBeVisible();
 });

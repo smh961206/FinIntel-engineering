@@ -30,13 +30,18 @@ export async function listCreators(
   return required(data);
 }
 
+export async function readCreator(creator_id: string, signal: AbortSignal) {
+  const params = { path: { creator_id } };
+  return required((await api.GET("/creators/{creator_id}", { params, signal })).data);
+}
+
 export async function creatorDetail(creator_id: string, signal: AbortSignal) {
   const params = { path: { creator_id } };
   const [creator, accounts] = await Promise.all([
-    api.GET("/creators/{creator_id}", { params, signal }),
+    readCreator(creator_id, signal),
     api.GET("/creators/{creator_id}/accounts", { params, signal }),
   ]);
-  return { creator: required(creator.data), accounts: required(accounts.data).items };
+  return { creator, accounts: required(accounts.data).items };
 }
 
 export async function createCreator(name: string, csrf: string, key: string) {
@@ -182,21 +187,6 @@ export async function setAfterLive(creator: Creator, csrf: string, body: ApiSche
       header: version(csrf, "creator", creator.revision),
     },
     body,
-  });
-  return required(data);
-}
-
-export async function saveLiveAI(
-  account: Account,
-  csrf: string,
-  live_ai: ApiSchemas["AccountLiveAI"],
-) {
-  const { data } = await api.PATCH("/accounts/{account_id}", {
-    params: {
-      path: { account_id: account.id },
-      header: version(csrf, "account", account.revision),
-    },
-    body: { live_ai },
   });
   return required(data);
 }

@@ -114,9 +114,12 @@ async def build_application_worker(
         raise ValueError("语义分段授权类型错误")
     chat_provider = real_correction or real_reading
     if analysis_pilot and (
-        not chat_provider or real_sessions != (analysis_pilot.session_id,) or not real_asr
+        not chat_provider
+        or not real_asr
+        or account_mode != (analysis_pilot.session_id == "account")
+        or (not account_mode and real_sessions != (analysis_pilot.session_id,))
     ):
-        raise ValueError("分析仅允许已授权的单场文字处理")
+        raise ValueError("分析范围必须匹配文字处理授权")
     managed_flash = runtime_configs.get("deepseek.flash") if runtime_configs else None
     managed_asr = runtime_configs.get("deepseek.asr") if runtime_configs else None
     if runtime_configs and shared_credential is None:

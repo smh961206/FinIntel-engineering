@@ -111,6 +111,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "published": initial,
         "budget": {
             **fixtures["snapshotFixture"]["budget"],
+            "revision": 1,
             "daily_limit": "2.00",
             "monthly_limit": "10.00",
         },
@@ -163,9 +164,22 @@ def verify(browser: Browser, width: int, height: int) -> None:
     responses = {
         "/api/v1/session": fixtures["sessionFixture"],
         "/api/v1/health": fixtures["healthFixture"],
-        "/api/v1/snapshot": fixtures["snapshotFixture"],
+        "/api/v1/snapshot": {**fixtures["snapshotFixture"], "budget": state["budget"]},
         "/api/v1/fake/credentials": fixtures["credentialPageFixture"],
         "/api/v1/live-monitors": {"items": []},
+        "/api/v1/settings/live-ai": {
+            "revision": 1,
+            "settings": {
+                "asr": False,
+                "correction": False,
+                "reading": False,
+                "timeline": False,
+                "summary": False,
+                "session_cny": "0",
+                "day_cny": "0",
+                "month_cny": "0",
+            },
+        },
         "/api/v1/external-services": state,
         "/api/v1/external-services/financial-credentials": [
             {"provider": name, "revision": 0, "published_at": None}
@@ -236,30 +250,100 @@ def verify(browser: Browser, width: int, height: int) -> None:
         "aria-pressed", "true"
     )
     assert page.locator("html").get_attribute("data-density") is None
-    expect(
-        page.get_by_role("navigation", name="设置分区").get_by_role(
-            "link", name="外部服务"
-        )
-    ).to_have_attribute("aria-current", "page")
-    expect(
-        page.get_by_role("navigation", name="设置分区").get_by_role("link", name="外观")
-    ).to_have_count(0)
-    expect(page.get_by_role("heading", name="外部服务管理", exact=True)).to_be_visible()
-    expect(page.get_by_text("Longbridge（长桥）", exact=True)).to_be_visible()
-    expect(page.get_by_role("group", name="外部服务管理分区")).to_have_count(0)
-    expect(page.get_by_role("heading", name="常用设置")).to_be_visible()
-    advanced = page.get_by_role("button", name="高级设置", exact=True)
+    nav = page.get_by_role("navigation", name="设置分区")
+    external = nav.get_by_role("link", name="外部服务")
+    live = nav.get_by_role("link", name="直播自动处理")
+    toggle = nav.get_by_role("button")
+    expect(page.get_by_role("heading", name="费用上限")).to_be_visible()
+    if width < 900:
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(live).not_to_be_visible()
+        toggle.click()
+        live.focus()
+        page.keyboard.press("Escape")
+        expect(toggle).to_be_focused()
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        toggle.click()
+        if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+            page.screenshot(
+                path=Path(output) / f"sections-{width}.png", animations="disabled"
+            )
+    else:
+        expect(toggle).not_to_be_visible()
+        menu = nav.bounding_box()
+        panel = page.get_by_role("region", name="自动调用").bounding_box()
+        assert menu and panel and menu["x"] + menu["width"] < panel["x"]
+    expect(external).to_have_attribute("aria-current", "page")
+    expect(nav.get_by_role("link", name="外观")).to_have_count(0)
+    expect(live).to_have_attribute("href", "/settings/live-ai")
+    first, second = external.bounding_box(), live.bounding_box()
+    assert first and second and first["y"] + first["height"] <= second["y"]
+    # 仅扩充测试页面中的导航列表，检查模块增多后末项仍可滚动到达。
+    assert live.evaluate("""link => {
+      const list = link.parentElement;
+      const extra = Array.from({ length: 30 }, () => link.cloneNode(true));
+      list.append(...extra);
+      list.scrollTop = list.scrollHeight;
+      const fits = list.scrollTop > 0 && list.scrollWidth <= list.clientWidth + 1 &&
+        list.lastElementChild.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom + 1;
+      extra.forEach(node => node.remove());
+      list.scrollTop = 0;
+      return fits;
+    }""")
+    live.click()
+    expect(page.get_by_role("region", name="直播自动处理")).to_be_visible()
+    if width < 900:
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(toggle).to_have_text("直播自动处理")
+        toggle.click()
+    expect(live).to_have_attribute("aria-current", "page")
+    external.click()
+    if width < 900:
+        expect(toggle).to_have_attribute("aria-expanded", "false")
+        expect(toggle).to_have_text("外部服务")
+    expect(page.get_by_role("heading", name="费用上限")).to_be_visible()
+    expect(page.get_by_text("后台已加载", exact=True)).to_be_visible()
+    expect(page.get_by_text("Longbridge（长桥）", exact=True)).not_to_be_visible()
+    expect(page.get_by_role("link", name="博主管理", exact=True)).to_have_attribute(
+        "href", "/creators"
+    )
+    advanced = page.get_by_role("button", name="更多设置", exact=True)
     expect(advanced).to_have_attribute("aria-expanded", "false")
     expect(page.get_by_role("button", name="版本历史")).not_to_be_visible()
+    expect(page.get_by_role("button", name="模型设置")).not_to_be_visible()
+    allow = page.get_by_role("switch", name="允许付费调用")
+    expect(allow).to_be_checked()
+    day = page.get_by_role("textbox", name="每日上限（元）")
+    expect(day).to_have_attribute("placeholder", "系统上限 ¥2.00")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert page.locator("#app-workspace").evaluate(
+        "el => el.scrollWidth <= el.clientWidth + 1"
+    )
+    if output := os.environ.get("FININTEL_UI_SCREENSHOTS"):
+        page.screenshot(
+            path=Path(output) / f"settings-{width}-dark.png", animations="disabled"
+        )
+        theme.get_by_role("button", name="浅色主题").click()
+        page.screenshot(
+            path=Path(output) / f"settings-{width}.png", animations="disabled"
+        )
+    day.fill("1.25")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    page.get_by_role("button", name="保存设置").click()
+    preview = page.get_by_role("dialog")
+    expect(preview.get_by_text("每日上限 · ¥1.25")).to_be_visible()
+    expect(preview.get_by_text("A 股数据源", exact=False)).to_have_count(0)
+    preview.get_by_role("button", name="取消", exact=True).click()
+    day.clear()
+    expect(page.get_by_role("button", name="保存设置")).not_to_be_visible()
     advanced.click()
     expect(advanced).to_have_attribute("aria-expanded", "true")
-    page.get_by_label("选择外部服务").select_option("tushare.financial")
-    page.get_by_role("button", name="查看配置").click()
+    expect(page.get_by_text("Longbridge（长桥）", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Tushare 详情").click()
     expect(page.get_by_role("dialog", name="Tushare")).to_be_visible()
     page.get_by_role("dialog").get_by_role("button", name="完成").click()
-    page.get_by_label("选择外部服务").select_option("deepseek.asr")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    page.get_by_role("button", name="查看配置").click()
+    page.get_by_role("button", name="DeepSeek ASR 详情").click()
     expect(page.get_by_role("heading", name="运行配置")).to_be_visible()
     expect(page.get_by_role("dialog").get_by_text("后台已使用 V1")).to_be_visible()
     expect(page.get_by_label("更换 API Key")).to_have_count(0)
@@ -278,8 +362,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     check_size(1000, True)
     assert dialog.evaluate("(el) => el.scrollWidth <= el.clientWidth + 1")
     dialog.get_by_role("button", name="关闭").click()
-    advanced.click()
-    page.get_by_role("button", name="模型分配").click()
+    page.get_by_role("button", name="模型设置").click()
     check_size(840, True)
     assert dialog.evaluate("""el => {
       const body = el.querySelector('[data-dialog-section="body"]');
@@ -302,14 +385,10 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(dialog.get_by_label("默认模型")).to_have_value("flash")
     expect(dialog.get_by_text("人工对照评测")).not_to_be_visible()
     check_size(840, True)
-    dialog.get_by_role("button", name="完成编辑").click()
-    advanced.click()
-    page.get_by_role("button", name="模型参数").click()
-    dialog.get_by_role("button", name="实时财经逐字稿候选校对").click()
+    dialog.get_by_text("参数与评测", exact=True).click()
     expect(dialog.get_by_text("人工对照评测")).to_be_visible()
     check_size(840, True)
-    dialog.get_by_role("button", name="完成编辑").click()
-    advanced.click()
+    dialog.get_by_role("button", name="返回设置").click()
     page.get_by_role("button", name="调用记录").click()
     expect(dialog.get_by_text("0.008 CNY", exact=False)).to_be_visible()
     check_size(1000, True)
@@ -318,7 +397,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     dialog.get_by_label("结算状态").select_option("unknown")
     expect(dialog.get_by_text("没有匹配的调用记录")).to_be_visible()
     dialog.get_by_role("button", name="关闭").click()
-    page.get_by_role("button", name="更换共享密钥").click()
+    page.get_by_role("button", name="更换密钥").click()
     expect(page.get_by_label("DeepSeek API Key")).to_have_attribute("type", "password")
     expect(page.get_by_label("DeepSeek API Key")).to_have_value("")
     check_size(480)
@@ -331,7 +410,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(source.locator('svg[aria-hidden="true"]')).to_be_visible()
     for name in ("DeepSeek ASR", "Longbridge（长桥）"):
         service = page.get_by_text(name, exact=True).locator("../..")
-        expect(service.locator('svg[aria-hidden="true"]')).to_be_visible()
+        expect(service.locator('svg[aria-hidden="true"]').first).to_be_visible()
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).to_be_checked()
     page.get_by_role("button", name="Longbridge（长桥） 配置凭据").click()
     for field in ("App Key", "App Secret", "Access Token"):
@@ -345,9 +424,9 @@ def verify(browser: Browser, width: int, height: int) -> None:
     expect(page.get_by_role("radio", name="同花顺 Financial-API")).not_to_be_checked()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("switch", name="DeepSeek ASR 允许调用").click()
-    expect(page.get_by_text("未发布草稿")).to_be_visible()
-    expect(page.get_by_role("button", name="发布策略")).to_be_in_viewport()
-    draft = page.get_by_role("region", name="策略草稿")
+    expect(page.get_by_text("有未保存的修改")).to_be_visible()
+    expect(page.get_by_role("button", name="保存设置")).to_be_in_viewport()
+    draft = page.get_by_role("region", name="设置修改")
     assert draft.evaluate("""bar => {
       const ws = document.getElementById('app-workspace');
       const spacer = document.createElement('div');
@@ -360,22 +439,24 @@ def verify(browser: Browser, width: int, height: int) -> None:
       ws.scrollTop = start;
       return Math.abs(delta) < 1 && bar.scrollWidth <= bar.clientWidth + 1;
     }""")
-    page.get_by_role("button", name="调用策略与预算").click()
-    expect(page.get_by_role("switch", name="暂停全部外部调用")).to_be_visible()
-    check_size(840, True)
-    page.get_by_role("textbox", name="每日花费上限（元）", exact=False).fill("1.25")
-    page.get_by_role("button", name="完成编辑").click()
-    page.get_by_role("button", name="发布策略").click()
+    advanced.click()
+    expect(page.get_by_text("已限制 DeepSeek ASR", exact=False)).to_be_visible()
+    allow.click()
+    expect(allow).not_to_be_checked()
+    day.fill("1.25")
+    page.get_by_role("button", name="保存设置").click()
     expect(page.get_by_role("dialog")).to_be_visible()
     check_size(400)
     dims = page.evaluate("() => [innerWidth, document.documentElement.scrollWidth]")
     assert dims[1] <= dims[0], dims
     page.get_by_role("dialog").get_by_role("button", name="取消", exact=True).click()
-    page.get_by_role("button", name="放弃草稿").click()
-    page.get_by_role("dialog").get_by_role("button", name="放弃草稿").click()
-    expect(page.get_by_text("未发布草稿")).not_to_be_visible()
+    page.get_by_role("button", name="放弃修改").click()
+    page.get_by_role("dialog").get_by_role("button", name="放弃修改").click()
+    expect(page.get_by_text("有未保存的修改")).not_to_be_visible()
+    expect(allow).to_be_checked()
+    expect(day).to_have_value("")
     assert not errors, errors
-    print(f"{width}×{height} 设置导航、策略编辑、发布确认、布局通过")
+    print(f"{width}×{height} 分区导航、自动调用、预算、更多设置、保存确认及布局通过")
     context.close()
 
 

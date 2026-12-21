@@ -789,6 +789,16 @@
       ]
     },
     {
+      "author": "Sasha Koss",
+      "description": "date-fns timezone utils",
+      "homepage": "https://github.com/date-fns/date-fns#readme",
+      "license": "MIT",
+      "name": "@date-fns/tz",
+      "versions": [
+        "1.5.0"
+      ]
+    },
+    {
       "author": "Toru Nagashima",
       "description": "Utilities for ESLint plugins.",
       "homepage": "https://github.com/eslint-community/eslint-utils#readme",
@@ -825,6 +835,46 @@
       "name": "@exodus/bytes",
       "versions": [
         "1.16.0"
+      ]
+    },
+    {
+      "author": "atomiks",
+      "description": "Positioning library for floating elements: tooltips, popovers, dropdowns, and more",
+      "homepage": "https://floating-ui.com",
+      "license": "MIT",
+      "name": "@floating-ui/core",
+      "versions": [
+        "1.8.1"
+      ]
+    },
+    {
+      "author": "atomiks",
+      "description": "Floating UI for the web",
+      "homepage": "https://floating-ui.com",
+      "license": "MIT",
+      "name": "@floating-ui/dom",
+      "versions": [
+        "1.8.1"
+      ]
+    },
+    {
+      "author": "atomiks",
+      "description": "Floating UI for React DOM",
+      "homepage": "https://floating-ui.com/docs/react-dom",
+      "license": "MIT",
+      "name": "@floating-ui/react-dom",
+      "versions": [
+        "2.1.10"
+      ]
+    },
+    {
+      "author": "atomiks",
+      "description": "Utilities for Floating UI",
+      "homepage": "https://floating-ui.com",
+      "license": "MIT",
+      "name": "@floating-ui/utils",
+      "versions": [
+        "0.2.13"
       ]
     },
     {
@@ -989,6 +1039,14 @@
     {
       "homepage": "https://radix-ui.com/primitives",
       "license": "MIT",
+      "name": "@radix-ui/react-arrow",
+      "versions": [
+        "1.1.21"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
       "name": "@radix-ui/react-compose-refs",
       "versions": [
         "1.1.7"
@@ -1015,7 +1073,8 @@
       "license": "MIT",
       "name": "@radix-ui/react-dismissable-layer",
       "versions": [
-        "1.2.4"
+        "1.2.4",
+        "1.2.5"
       ]
     },
     {
@@ -1031,7 +1090,8 @@
       "license": "MIT",
       "name": "@radix-ui/react-focus-scope",
       "versions": [
-        "1.3.4"
+        "1.3.4",
+        "1.3.5"
       ]
     },
     {
@@ -1039,7 +1099,24 @@
       "license": "MIT",
       "name": "@radix-ui/react-id",
       "versions": [
-        "1.1.6"
+        "1.1.6",
+        "1.1.7"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-popover",
+      "versions": [
+        "1.4.1"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
+      "name": "@radix-ui/react-popper",
+      "versions": [
+        "1.5.1"
       ]
     },
     {
@@ -1047,7 +1124,8 @@
       "license": "MIT",
       "name": "@radix-ui/react-portal",
       "versions": [
-        "1.2.3"
+        "1.2.3",
+        "1.3.1"
       ]
     },
     {
@@ -1055,7 +1133,8 @@
       "license": "MIT",
       "name": "@radix-ui/react-presence",
       "versions": [
-        "1.1.13"
+        "1.1.13",
+        "1.1.15"
       ]
     },
     {
@@ -1063,7 +1142,8 @@
       "license": "MIT",
       "name": "@radix-ui/react-primitive",
       "versions": [
-        "2.2.3"
+        "2.2.3",
+        "2.2.4"
       ]
     },
     {
@@ -1071,7 +1151,8 @@
       "license": "MIT",
       "name": "@radix-ui/react-slot",
       "versions": [
-        "1.5.3"
+        "1.5.3",
+        "1.5.4"
       ]
     },
     {
@@ -1087,7 +1168,8 @@
       "license": "MIT",
       "name": "@radix-ui/react-use-controllable-state",
       "versions": [
-        "1.3.3"
+        "1.3.3",
+        "1.3.4"
       ]
     },
     {
@@ -1109,9 +1191,18 @@
     {
       "homepage": "https://radix-ui.com/primitives",
       "license": "MIT",
+      "name": "@radix-ui/react-use-size",
+      "versions": [
+        "1.1.8"
+      ]
+    },
+    {
+      "homepage": "https://radix-ui.com/primitives",
+      "license": "MIT",
       "name": "@radix-ui/utils",
       "versions": [
-        "0.0.5"
+        "0.0.5",
+        "0.0.6"
       ]
     },
     {
@@ -1259,6 +1350,14 @@
       "name": "@rolldown/pluginutils",
       "versions": [
         "1.1.2"
+      ]
+    },
+    {
+      "description": "Typescript port of an accurate python Hijri-Gregorian dates converter based on the Umm al-Qura calendar: https://github.com/mhalshehri/hijri-converter",
+      "license": "MIT",
+      "name": "@tabby_ai/hijri-converter",
+      "versions": [
+        "1.0.5"
       ]
     },
     {
@@ -1908,6 +2007,24 @@
       "name": "data-urls",
       "versions": [
         "8.0.0"
+      ]
+    },
+    {
+      "description": "Modern JavaScript date utility library",
+      "homepage": "https://github.com/date-fns/date-fns#readme",
+      "license": "MIT",
+      "name": "date-fns",
+      "versions": [
+        "4.4.0"
+      ]
+    },
+    {
+      "description": "Modern JavaScript date utility library for jalali calendar",
+      "homepage": "https://github.com/date-fns-jalali/date-fns-jalali#readme",
+      "license": "MIT",
+      "name": "date-fns-jalali",
+      "versions": [
+        "4.1.0-0"
       ]
     },
     {
@@ -2817,6 +2934,16 @@
       "name": "react",
       "versions": [
         "19.3.1"
+      ]
+    },
+    {
+      "author": "Giampaolo Bellavite",
+      "description": "Customizable Date Picker for React",
+      "homepage": "https://daypicker.dev",
+      "license": "MIT",
+      "name": "react-day-picker",
+      "versions": [
+        "9.14.0"
       ]
     },
     {
