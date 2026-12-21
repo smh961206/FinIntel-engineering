@@ -1594,6 +1594,14 @@ it("总结读取失败时保留错误，空结果仅提供已有内容的入口"
   const panel = within(screen.getByRole("region", { name: "整场总结" }));
   expect(panel.getByText("读取失败")).toBeVisible();
   expect(panel.queryByText("暂无整场总结")).toBeNull();
+  rerender(
+    <LiveWorkbench
+      {...props}
+      loading={{ summary: true, transcript: false, timeline: false, playback: false }}
+    />,
+  );
+  expect(panel.getByRole("status")).toHaveTextContent("正在读取整场总结");
+  expect(panel.getByRole("status").querySelector("svg")).toBeVisible();
   rerender(<LiveWorkbench {...props} />);
   expect(panel.getByRole("heading", { name: "暂无整场总结" })).toBeVisible();
   expect(panel.getByText("生成后，可查看核心结论和专题详解。")).toBeVisible();
@@ -1656,6 +1664,22 @@ it("仅下播后出现总结，支持键盘切换、整场复制和场次隔离"
   expect(copied).toContain("情绪好转");
   expect(copied).not.toContain("原稿中的检索词");
   expect(reportPanel.queryByText(/原文 00:00:00|原稿中的检索词|转写覆盖|未核验/)).toBeNull();
+  rerender(
+    view({
+      ...closed,
+      analysis_progress: {
+        audio_bps: null,
+        transcript_bps: null,
+        correction_bps: null,
+        timeline_bps: null,
+        summary_state: "PROCESSING",
+        summary_message: "正在生成",
+        task_id: null,
+      },
+    }),
+  );
+  expect(reportPanel.getByText("正在生成新版总结，当前显示上一版")).toBeVisible();
+  expect(reportPanel.getByText("市场情绪回顾")).toBeVisible();
   rerender(view(closed, { ...summary, session_id: "other" }));
   expect(screen.getByText("总结与当前场次不匹配。")).toBeVisible();
   expect(screen.queryByText("市场情绪回顾")).toBeNull();

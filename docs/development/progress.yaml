@@ -7366,6 +7366,11 @@ tasks:
       release_evidence: docs/development/M1-06/shared-deepseek-credential-release-20261221.md
       remaining: 后续 DeepSeek 服务随业务模块接入，真实连接及付费验收沿用授权。
   M1-07:
+    summary_loading_20261221:
+      status: mock_only
+      result: AT-005 总结页签首次读取、等待及生成显示加载动画，生成新版时保留旧正文。未部署，未验证真实场次。
+      evidence: [apps/web/src/pages/LivePage.test.tsx, apps/web/src/pages/live/SummaryStatus.test.tsx]
+      verification: "apps/web 下 pnpm typecheck、改动文件 ESLint 和 Prettier、pnpm exec vitest run src/pages/live/SummaryStatus.test.tsx src/pages/LivePage.test.tsx 均退出 0，57 项通过。"
     closed_summary_e7bef37b_20261221:
       status: passed
       scope: 李大霄本场下播后补算及尾段验收，未覆盖下一场自动触发

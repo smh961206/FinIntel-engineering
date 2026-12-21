@@ -62,3 +62,15 @@ it("关场后补读任务状态，诊断区分已登记媒体和主题覆盖", a
   expect(screen.getByRole("dialog")).toHaveTextContent("时间轴引用覆盖71.21%");
   expect(screen.getAllByText("99.99%")).toHaveLength(3);
 });
+
+it.each(["WAITING", "PROCESSING", "READY", "FAILED", "CANCELLED", "NONE"] as const)(
+  "总结状态 %s 仅在等待、生成或读取时显示动画",
+  (summary_state) => {
+    const { container } = render(
+      <SummaryStatus progress={{ ...progress, summary_state }} open={vi.fn()} />,
+    );
+    expect(!!container.querySelector("svg.motion-safe\\:animate-spin")).toBe(
+      ["WAITING", "PROCESSING", "READY"].includes(summary_state),
+    );
+  },
+);

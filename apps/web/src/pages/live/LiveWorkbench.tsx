@@ -1,5 +1,5 @@
 import { ReadingStatus } from "./ReadingStatus";
-import { SummaryStatus } from "./SummaryStatus";
+import { SummaryStatus, SummaryUpdate } from "./SummaryStatus";
 import { ContentTab, ContentTabs } from "../../components/ui/content-tabs";
 import { measurePlayer } from "../../lib/stickyOffset";
 import { PanelHeading } from "../../components/PanelHeader";
@@ -1019,9 +1019,7 @@ export function LiveWorkbench({
               >
                 {failures?.summary && <div className="p-4">{failures.summary}</div>}
                 {loading?.summary ? (
-                  <p role="status" className="p-5 text-sm text-muted">
-                    正在读取整场总结…
-                  </p>
+                  <InlineLoading className="p-5" label="正在读取整场总结…" />
                 ) : !summary &&
                   !failures?.summary &&
                   session.analysis_progress &&
@@ -1054,7 +1052,10 @@ export function LiveWorkbench({
                     总结与当前场次不匹配。
                   </p>
                 ) : (
-                  <LiveSummary key={summary.version} summary={summary} />
+                  <>
+                    <SummaryUpdate state={session.analysis_progress?.summary_state} />
+                    <LiveSummary key={summary.version} summary={summary} />
+                  </>
                 )}
               </section>
             )}
