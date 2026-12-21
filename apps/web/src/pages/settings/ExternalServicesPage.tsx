@@ -917,36 +917,85 @@ function scopeLabel(policy: ServicePolicy) {
 
 function Limits({
   policy,
-  budget,
+  data,
   update,
 }: {
   policy: ServicePolicy;
-  budget: ExternalServicesState["budget"];
+  data: ExternalServicesState;
   update: (next: ServicePolicy) => void;
 }) {
+  const { budget, published } = data;
   return (
     <div className="grid gap-4 @lg:grid-cols-2">
       {(
         [
-          ["daily_limit", "每日", budget.day_spent, budget.day_reserved],
-          ["monthly_limit", "每月", budget.month_spent, budget.month_reserved],
+          [
+            "daily_limit",
+            "每日",
+            "今日",
+            budget.day_spent,
+            budget.day_reserved,
+            budget.day_available,
+          ],
+          [
+            "monthly_limit",
+            "每月",
+            "本月",
+            budget.month_spent,
+            budget.month_reserved,
+            budget.month_available,
+          ],
         ] as const
-      ).map(([key, period, spent, reserved]) => (
-        <label key={key} className="grid min-w-0 gap-1.5 text-sm font-medium">
-          {period}上限（元）
-          <Input
-            aria-label={period + "上限（元）"}
-            inputMode="decimal"
-            placeholder={budget.revision ? `系统上限 ¥${budget[key]}` : "留空沿用系统上限"}
-            value={policy[key] ?? ""}
-            onChange={(e) => update({ ...policy, [key]: e.target.value || null })}
-          />
-          <span className="text-xs font-normal leading-5 text-secondary tabular">
-            {budget.revision > 0 && policy[key] !== null && `系统上限 ¥${budget[key]} · `}已用 ¥
-            {spent} · 已预留 ¥{reserved}
-          </span>
-        </label>
-      ))}
+      ).map(([key, period, scope, spent, reserved, available]) => {
+        const active = published.policy[key];
+        const changed = active !== policy[key];
+        const empty = active == null || Number(active) === 0;
+        const exhausted = empty || (available !== undefined && Number(available) <= 0);
+        const ratio =
+          empty || available === undefined
+            ? 0
+            : Math.max(0, Math.min(100, (1 - Number(available) / Number(active)) * 100));
+        return (
+          <div key={key} className="min-w-0 space-y-3 rounded-lg border border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-secondary">
+              <span>{scope}可用</span>
+              <span>{active == null ? "尚未设置" : "生效上限 ¥" + active}</span>
+            </div>
+            <div className="break-all text-xl font-semibold tabular-nums">
+              {empty
+                ? "¥0.00"
+                : available === undefined
+                  ? "待更新"
+                  : "¥" + available.replace(/(\.\d{2}\d*?)0+$/, "$1")}
+            </div>
+            <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-surface-muted">
+              <div
+                className="h-full rounded-full bg-accent"
+                style={{ width: String(ratio) + "%" }}
+              />
+            </div>
+            <div className="flex flex-wrap justify-between gap-1 text-xs text-secondary tabular-nums">
+              <span>已用 ¥{spent}</span>
+              <span>调用中已预留 ¥{reserved}</span>
+            </div>
+            <label className="grid gap-1.5 text-sm font-medium">
+              <span>
+                {period}上限（元） {changed && <span className="text-xs text-warning">未保存</span>}
+              </span>
+              <Input
+                aria-label={period + "上限（元）"}
+                inputMode="decimal"
+                placeholder="未设置时暂停付费"
+                value={policy[key] ?? ""}
+                onChange={(e) => update({ ...policy, [key]: e.target.value || null })}
+              />
+            </label>
+            {exhausted && (
+              <p className="text-xs text-warning">{scope}暂无可用预算，新的付费请求等待。</p>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -973,11 +1022,14 @@ function PolicyChanges({ data, policy }: { data: ExternalServicesState; policy: 
         <p>{policy.paused ? "暂停新付费调用，直播照常录制。" : "允许已授权的任务发起付费调用。"}</p>
       )}
       {previous.daily_limit !== policy.daily_limit && (
-        <p>每日上限 · {policy.daily_limit === null ? "沿用系统上限" : "¥" + policy.daily_limit}</p>
+        <p>
+          每日上限 · {policy.daily_limit === null ? "未设置，暂停付费" : "¥" + policy.daily_limit}
+        </p>
       )}
       {previous.monthly_limit !== policy.monthly_limit && (
         <p>
-          每月上限 · {policy.monthly_limit === null ? "沿用系统上限" : "¥" + policy.monthly_limit}
+          每月上限 ·{" "}
+          {policy.monthly_limit === null ? "未设置，暂停付费" : "¥" + policy.monthly_limit}
         </p>
       )}
       {changedScope && <p>调用范围 · {scopeLabel(policy)}</p>}
@@ -1180,20 +1232,23 @@ function PolicyWorkspace({
       <section className="surface-panel space-y-3 px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <PanelHeading icon={Wallet} className="text-sm">
-            费用上限
+            系统总预算
           </PanelHeading>
           <Button size="compact" onClick={() => setUsageOpen(true)}>
             <Activity aria-hidden />
             调用记录
           </Button>
         </div>
-        <Limits policy={policy} budget={data.budget} update={update} />
-        <p className="text-xs leading-5 text-secondary">
-          {data.budget.revision
-            ? "留空沿用系统上限，填写后取较低值。"
-            : "本期系统预算不完整，这里只能限制花费，不能增加预算。"}
-          用量含模拟任务。
+        <p className="text-sm text-secondary">
+          所有博主和付费任务共享。保存后立即用于新请求，任一额度不足时暂停付费，录制继续。
         </p>
+        <Limits policy={policy} data={data} update={update} />
+        <div className="flex flex-wrap justify-between gap-2 text-xs leading-5 text-secondary">
+          <span>按北京时间统计，含模拟任务。留空或填 0 将暂停付费。已发出的请求照常结算。</span>
+          <Link className="text-accent hover:underline" to="/settings/live-ai">
+            设置每位博主的直播预算 →
+          </Link>
+        </div>
       </section>
       {notice && (
         <p role="status" className="feedback-success">
@@ -1416,7 +1471,9 @@ function PolicyWorkspace({
             <DialogTitle icon={Save}>保存这些修改？</DialogTitle>
           </DialogHeader>
           <DialogBody>
-            <DialogDescription>仅影响新请求，原有授权和系统预算仍然有效。</DialogDescription>
+            <DialogDescription>
+              保存后新请求使用新设置，已用和调用中已预留的金额不清零。
+            </DialogDescription>
             <PolicyChanges data={data} policy={policy} />
             {mutation.error && (
               <p role="alert" className="mt-3 text-sm text-danger">
@@ -1446,7 +1503,11 @@ function PolicyWorkspace({
 }
 
 export function ExternalServicesPage() {
-  const query = useQuery({ queryKey: root, queryFn: ({ signal }) => loadExternalServices(signal) });
+  const query = useQuery({
+    queryKey: root,
+    queryFn: ({ signal }) => loadExternalServices(signal),
+    refetchInterval: 30000,
+  });
   if (query.isPending) return <PanelLoading label="读取外部服务" />;
   if (!query.data)
     return (

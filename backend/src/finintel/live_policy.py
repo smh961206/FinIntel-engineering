@@ -48,11 +48,15 @@ class LiveAISettings(BaseModel):
     timeline: bool = False
     summary: bool = False
     session_cny: Amount
+    summary_reserve_cny: Amount = "0"
     day_cny: Amount
     month_cny: Amount
 
     @model_validator(mode="after")
     def validate_settings(self) -> Self:
+        reserve = Decimal(self.summary_reserve_cny)
+        if reserve and (not self.summary or reserve >= Decimal(self.session_cny)):
+            raise ValueError("下播预留需要开启下播总结，且须小于单场预算")
         if not self.asr and (self.correction or self.reading or self.timeline or self.summary):
             raise ValueError("校对、分段、实时主题和总结需要先开启转写")
         if (
@@ -269,7 +273,11 @@ class Admission(BaseModel):
 
 
 def budget_limit(
-    settings: LiveAISettings, used: tuple[Decimal | None, ...], amount: Decimal
+    settings: LiveAISettings,
+    used: tuple[Decimal | None, ...],
+    amount: Decimal,
+    *,
+    other_stages: Decimal | None = None,
 ) -> str | None:
     for label, spent, cap in zip(
         ("session", "day", "month"),
@@ -279,6 +287,10 @@ def budget_limit(
     ):
         if (spent or 0) + amount > Decimal(cap):
             return f"creator_{label}_limit"
+    if other_stages is not None and other_stages + amount > (
+        Decimal(settings.session_cny) - Decimal(settings.summary_reserve_cny)
+    ):
+        return "creator_summary_reserve"
     return None
 
 
@@ -316,6 +328,7 @@ async def check_creator_budget(
                 total.filter(Task.content_id == content_id),
                 total.filter(reservation.day_budget_id == day),
                 total.filter(reservation.month_budget_id == month),
+                total.filter(Task.content_id == content_id, Task.kind != "live.summary"),
             )
             .select_from(reservation)
             .join(AgentRun, AgentRun.id == reservation.agent_run_id)
@@ -332,7 +345,9 @@ async def check_creator_budget(
             )
         )
     ).one()
-    if reason := budget_limit(policy.settings, tuple(used), amount):
+    # 重建与总结共用 live.summary。已用于总结的部分不再重复扣作预留。
+    other_stages = None if kind == "live.summary" else used[3] or Decimal(0)
+    if reason := budget_limit(policy.settings, tuple(used[:3]), amount, other_stages=other_stages):
         return reason
     return Admission(
         creator_id=creator_id,

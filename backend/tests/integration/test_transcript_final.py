@@ -11,13 +11,14 @@ from test_coverage_db import seed_ended
 from finintel.ai.bootstrap import FAKE_BUDGET_LIMITS, build_fake_ai_stack
 from finintel.ai.errors import SemanticValidationError
 from finintel.ai.prompts import PromptSeedImporter
-from finintel.db.models import RecordingGap
+from finintel.db.models import RecordingGap, Task
 from finintel.db.session import Database, DatabaseSettings
 from finintel.timeline.summary_view import summary_view
 from finintel.timeline.transcript_final import (
     analysis_envelope,
     freeze_report,
     page_payload,
+    ready_coverage,
     replay_report,
     windows,
 )
@@ -45,6 +46,29 @@ async def _run() -> None:
         await PromptSeedImporter(database, stack.resources).import_all(publish=True)
         frozen = await freeze_report(stack, session)
         coverage = frozen.coverage
+        async with database.session() as db:
+            waiting = Task(
+                kind="live_segment.asr",
+                content_id=coverage.content_id,
+                state="WAITING_BUDGET",
+                idempotency_key=str(uuid4()),
+                input_manifest={},
+                result_manifest={},
+                control_reason="creator_summary_reserve",
+            )
+            db.add(waiting)
+            await db.flush()
+            assert await ready_coverage(db, session) == coverage
+            waiting.result_manifest = {"side_effect_state": "unknown"}
+            await db.flush()
+            with pytest.raises(ValueError, match="在途"):
+                await ready_coverage(db, session)
+            waiting.result_manifest = {}
+            waiting.control_reason = "system_day_limit"
+            await db.flush()
+            with pytest.raises(ValueError, match="在途"):
+                await ready_coverage(db, session)
+            await db.rollback()
         (line,) = coverage.lines
         lines = tuple(
             line.model_copy(

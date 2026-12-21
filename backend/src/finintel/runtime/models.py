@@ -302,6 +302,8 @@ class BudgetDTO(BaseModel):
     currency: str
     daily_limit: str
     monthly_limit: str
+    day_available: str = "0.00"
+    month_available: str = "0.00"
     day_spent: str
     month_spent: str
     day_reserved: str

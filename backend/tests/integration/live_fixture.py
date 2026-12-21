@@ -4,6 +4,8 @@ import subprocess
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from sqlalchemy import select
+
 from finintel.db.models import Content, Creator, LiveSession, PlatformAccount
 from finintel.db.session import Database
 
@@ -78,3 +80,17 @@ def synthetic(seconds: int, *, timeout: int = 20, frequency: int = 440) -> bytes
         capture_output=True,
         timeout=timeout,
     ).stdout
+
+
+async def seed_system_budget(database: Database) -> None:
+    from finintel.ai.service_policy import POLICY_KEY, PolicyVersion, ServicePolicy
+    from finintel.db.models import Setting
+
+    async with database.session_factory.begin() as db:
+        published = PolicyVersion(
+            revision=1,
+            published_at=datetime.now(UTC),
+            policy=ServicePolicy.model_validate({"daily_limit": "5", "monthly_limit": "20"}),
+        )
+        if not await db.scalar(select(Setting).where(Setting.key == POLICY_KEY)):
+            db.add(Setting(key=POLICY_KEY, value=published.model_dump(mode="json")))

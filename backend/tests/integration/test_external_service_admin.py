@@ -340,6 +340,27 @@ async def scenario() -> None:
                     is not None
                 )
                 assert await db.get(LiveSession, other_live) is not None
+            # 同一长期 Worker 无需重启。新预算可超过旧部署值，调低保留已预留费用。
+            budgets.account_mode = budgets2.account_mode = True
+            missing = await reserve(real_run)
+            assert isinstance(missing, BudgetWaiting)
+            higher = {**policy, "daily_limit": "15", "monthly_limit": "300"}
+            assert (await publish(8, higher)).status_code == 200
+            current = (await client.get("/external-services")).json()["budget"]
+            assert current["daily_limit"] == "15.00"
+            assert Decimal(current["day_available"]) == 15
+            large = await reserve(real_run, "6")
+            assert isinstance(large, BudgetReservation)
+            before = await budgets.snapshot(at=moment)
+            assert before.day_limit == 15
+            assert before.month_limit == 300
+            assert (await publish(9, {**higher, "daily_limit": "1"})).status_code == 200
+            assert isinstance(await reserve(real_run, "0.01", budgets2), BudgetWaiting)
+            after = await budgets2.snapshot(at=moment)
+            assert after.day_reserved == before.day_reserved
+            assert after.day_limit == 1
+            assert (await publish(10, higher)).status_code == 200
+            assert isinstance(await reserve(real_run, "0.01"), BudgetReservation)
     finally:
         await database.dispose()
         await second.dispose()

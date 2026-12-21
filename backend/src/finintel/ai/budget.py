@@ -13,7 +13,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.errors import AIError
-from finintel.ai.service_policy import external_admission
+from finintel.ai.service_policy import external_admission, policies_lock, read_policy
 from finintel.db.invariants import release_unsubmitted_reservation, reserve_budget
 from finintel.db.models import (
     AgentRun,
@@ -111,7 +111,7 @@ class BudgetService:
         agent_run_id: uuid.UUID | None = None,
         tool_call_id: uuid.UUID | None = None,
         at: datetime | None = None,
-        asr_content_cap: tuple[uuid.UUID, Decimal] | None = None,
+        asr_content_cap: tuple[uuid.UUID, Decimal | None] | None = None,
         correction_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
         analysis_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
         reading_content_cap: tuple[uuid.UUID, Decimal, int] | None = None,
@@ -159,7 +159,11 @@ class BudgetService:
         async with UnitOfWork(self.database.session_factory) as uow:
             if scope is not None:
                 content_id, cap = scope[:2]
-                if not cap.is_finite() or cap <= 0 or agent_run_id is None:
+                if (
+                    agent_run_id is None
+                    or (cap is None and not (self.account_mode and asr_content_cap))
+                    or (cap is not None and (not cap.is_finite() or cap <= 0))
+                ):
                     raise ValueError("场次试用预算无效")
                 owner = (
                     await uow.session.execute(
@@ -249,7 +253,9 @@ class BudgetService:
                     )
                 ).one()
                 assert total is not None
-                if total + amount > cap or (call_cap is not None and calls >= call_cap[2]):
+                if (cap is not None and total + amount > cap) or (
+                    call_cap is not None and calls >= call_cap[2]
+                ):
                     snapshot = _snapshot(day, month)
                     await uow.commit()
                     return BudgetWaiting(
@@ -294,7 +300,9 @@ class BudgetService:
                     month_available=max(Decimal("0"), month_available),
                     requested_amount=amount,
                     currency=self.limits.currency,
-                    reason="daily_or_monthly_limit",
+                    reason=("system_day_limit" if day_available < amount else "system_month_limit")
+                    if self.account_mode
+                    else "daily_or_monthly_limit",
                 )
                 await uow.commit()
                 return awaiting
@@ -550,9 +558,16 @@ class BudgetService:
     ) -> tuple[BudgetPeriod, BudgetPeriod]:
         day_start, day_end = _day_bounds(at)
         month_start, month_end = _month_bounds(at)
+        daily, monthly = self.limits.daily_limit, self.limits.monthly_limit
+        if self.account_mode:
+            # 与策略发布串行，跨账期和重启也只使用已发布的系统总额。
+            await policies_lock(session)
+            policy = (await read_policy(session)).policy
+            daily = policy.daily_limit or Decimal(0)
+            monthly = policy.monthly_limit or Decimal(0)
         rows = (
-            ("day", day_start, day_end, self.limits.daily_limit),
-            ("month", month_start, month_end, self.limits.monthly_limit),
+            ("day", day_start, day_end, daily),
+            ("month", month_start, month_end, monthly),
         )
         for kind, start, end, limit in rows:
             statement = (
@@ -587,11 +602,11 @@ class BudgetService:
         if day is None or month is None:
             raise BudgetError("unable to resolve current budget periods")
         changed = False
-        if day.limit_amount != self.limits.daily_limit:
-            day.limit_amount = self.limits.daily_limit
+        if day.limit_amount != daily:
+            day.limit_amount = daily
             changed = True
-        if month.limit_amount != self.limits.monthly_limit:
-            month.limit_amount = self.limits.monthly_limit
+        if month.limit_amount != monthly:
+            month.limit_amount = monthly
             changed = True
         if changed:
             await session.flush()

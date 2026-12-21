@@ -328,7 +328,15 @@ class AnalysisHandler:
                 frozen_snapshot=plan.snapshot,
             )
             if result.kind == AgentOutcomeKind.WAITING_BUDGET:
-                return ExecutionOutcome(TaskState.WAITING_BUDGET, {"wait_reason": "budget_waiting"})
+                reason = result.reason or ""
+                return ExecutionOutcome(
+                    TaskState.WAITING_BUDGET,
+                    {
+                        "wait_reason": reason
+                        if reason.startswith(("creator_", "system_"))
+                        else "budget_waiting"
+                    },
+                )
             if (
                 result.kind != AgentOutcomeKind.VALIDATED
                 or not result.output

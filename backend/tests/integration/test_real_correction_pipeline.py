@@ -261,6 +261,9 @@ async def _scenario(
     creator, content, session = await create_live(database)
     scope = None
     if account_mode:
+        from live_fixture import seed_system_budget
+
+        await seed_system_budget(database)
         content, session = await _account_session(database, creator, session)
     elif automatic:
         async with database.session() as db:

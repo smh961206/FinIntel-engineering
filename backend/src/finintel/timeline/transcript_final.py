@@ -7,7 +7,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from finintel.ai.bootstrap import AIStack
@@ -55,6 +55,14 @@ async def ready_coverage(db: AsyncSession, session_id: UUID, *, lock: bool = Fal
                 ("live_segment.asr", "live_segment.correct", "transcript.reading_layout")
             ),
             Task.state.not_in(TASK_TERMINAL_STATES),
+            # 因下播预留而暂停的文字任务不能反过来阻塞下播处理。
+            ~and_(
+                Task.state == "WAITING_BUDGET",
+                Task.control_reason.is_not_distinct_from("creator_summary_reserve"),
+                func.coalesce(Task.result_manifest["side_effect_state"].astext, "").not_in(
+                    ("submitted", "unknown")
+                ),
+            ),
         )
         .limit(1)
     )

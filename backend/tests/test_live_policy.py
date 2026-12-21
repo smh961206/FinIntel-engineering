@@ -107,3 +107,23 @@ def test_analysis_switch_is_independent_and_not_retroactive(flag: str) -> None:
     now = START + timedelta(days=1)
     policy = Policies(base, local, None).next_policy(enabled, now, is_global=False)
     assert dict(policy.since) == {"asr": START, "reading": START, flag: now}
+
+
+def test_summary_reserve_only_limits_other_stages() -> None:
+    fields = {**ON.model_dump(), "summary": True, "summary_reserve_cny": "0.25"}
+    policy = LiveAISettings.model_validate(fields)
+    used = (Decimal("1"), Decimal("1"), Decimal("1"))
+    assert (
+        budget_limit(policy, used, Decimal("0.01"), other_stages=Decimal("1"))
+        == "creator_summary_reserve"
+    )
+    assert budget_limit(policy, used, Decimal("0.25")) is None
+    assert budget_limit(policy, used, Decimal("0.26")) == "creator_session_limit"
+    assert budget_limit(policy, used, Decimal("0.1"), other_stages=Decimal("0.9")) is None
+    for patch in (
+        {"summary": False},
+        {"summary_reserve_cny": "1.25"},
+        {"summary_reserve_cny": "-1"},
+    ):
+        with pytest.raises(ValidationError):
+            LiveAISettings.model_validate({**fields, **patch})

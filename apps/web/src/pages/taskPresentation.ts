@@ -140,6 +140,13 @@ export const terminalTaskStates: readonly Task["state"][] = [
 ];
 
 const reasonLabels = new Map([
+  ["creator_summary_reserve", "本场余额已为下播总结保留，可调整单场预算或下播预留。"],
+  ["creator_session_limit", "本场预算不足，请检查该博主的单场预算。"],
+  ["creator_day_limit", "该博主今日预算不足，跨平台合计。"],
+  ["creator_month_limit", "该博主本月预算不足，跨平台合计。"],
+  ["system_day_limit", "今日系统总预算不足，请查看外部服务设置。"],
+  ["system_month_limit", "本月系统总预算不足，请查看外部服务设置。"],
+  ["daily_or_monthly_limit", "系统日或月预算不足。"],
   ["task_created", "任务已创建"],
   ["worker_running", "正在执行任务"],
   ["pause_requested", "已请求暂停"],

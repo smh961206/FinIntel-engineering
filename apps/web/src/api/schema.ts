@@ -2602,7 +2602,7 @@ export interface components {
             /** @default true */
             active: boolean;
         };
-        /** @description 每位博主的五阶段合计上限。单场分别计算，日月跨平台共享。启用转写须设置三个正数，校对、分段、实时主题和下播总结均依赖转写。 */
+        /** @description 每位博主的五阶段合计上限。summary_reserve_cny 缺省为 0，仅在下播总结开启时可为正，必须小于单场金额，供下播重建与总结共用。单场分别计算，日月跨平台共享。启用转写须设置三个正数，校对、分段、实时主题和下播总结均依赖转写。 */
         LiveAISettings: {
             asr: boolean;
             correction: boolean;
@@ -2614,6 +2614,7 @@ export interface components {
             session_cny: string;
             day_cny: string;
             month_cny: string;
+            summary_reserve_cny?: string;
         };
         GlobalLiveAI: {
             revision: number;
@@ -3591,6 +3592,10 @@ export interface components {
             currency: string;
             daily_limit: string;
             monthly_limit: string;
+            /** @description 当日系统剩余额度，最低为零 */
+            day_available?: string;
+            /** @description 当月系统剩余额度，最低为零 */
+            month_available?: string;
             day_spent: string;
             month_spent: string;
             day_reserved: string;

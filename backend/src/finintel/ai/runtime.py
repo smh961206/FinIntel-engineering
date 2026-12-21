@@ -642,7 +642,7 @@ class AgentRuntime:
             analysis_content_cap=request.analysis_content_cap,
         )
         if isinstance(reservation, BudgetWaiting):
-            if reservation.reason.startswith("account_"):
+            if reservation.reason.startswith(("account_", "creator_", "system_")):
                 raise BudgetAdmissionRejected(reservation.reason)
             raise BudgetAdmissionRejected(
                 f"budget waiting: day={reservation.day_available}, "

@@ -123,6 +123,9 @@ async def automatic_report(
     recurring = len(finals) > 1
     topics = len(finals) <= 8
     if recurring:
+        from live_fixture import seed_system_budget
+
+        await seed_system_budget(database)
         async with database.session_factory.begin() as db:
             fixture = await db.get(LiveSession, session)
             assert fixture

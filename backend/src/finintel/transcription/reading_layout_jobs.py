@@ -477,7 +477,8 @@ class ReadingLayoutHandler:
                 TaskState.WAITING_BUDGET,
                 {
                     "wait_reason": result.reason
-                    if result.reason and result.reason.startswith("account_")
+                    if result.reason
+                    and result.reason.startswith(("account_", "creator_", "system_"))
                     else "budget_waiting"
                 },
             )

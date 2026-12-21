@@ -364,8 +364,10 @@ def load_effective_settings(
         or not (deployment.asr_sessions or deployment.asr_next_live or deployment.asr_accounts)
         or (any(legacy_asr) and not all(legacy_asr))
         or effective.budget.currency != "CNY"
-        or effective.budget.daily_limit <= 0
-        or effective.budget.monthly_limit <= 0
+        or (
+            not deployment.asr_accounts
+            and (effective.budget.daily_limit <= 0 or effective.budget.monthly_limit <= 0)
+        )
     ):
         raise ConfigLoadError("真实 ASR 必须显式配置 Worker、场次、价格、凭据与预算")
     if effective.runtime.mode != "live_asr" and (

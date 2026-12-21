@@ -269,7 +269,7 @@ it("系统设置统一导航，外部服务策略限制调用且确认发布，�
   );
   window.history.replaceState({}, "", "/settings/appearance");
   render(<App />);
-  await screen.findByRole("heading", { name: "费用上限" });
+  await screen.findByRole("heading", { name: "系统总预算" });
   const settings = screen.getByRole("navigation", { name: "设置分区" });
   expect(within(settings).getByRole("link", { name: "外部服务" })).toHaveAttribute(
     "aria-current",
@@ -493,9 +493,9 @@ it("首页可单独调整预算和暂停付费调用，确认前不写入，保�
   expect(screen.getByText(/仅限 1 个场次/)).toBeVisible();
   expect(screen.getByText(/已限制 deepseek.search/)).toBeVisible();
   const daily = screen.getByLabelText("每日上限（元）");
-  expect(screen.getByText(/本期系统预算不完整/)).toBeVisible();
+  expect(screen.getByText(/所有博主和付费任务共享/)).toBeVisible();
   expect(screen.getByText(/暂无已接入的外部服务/)).toBeVisible();
-  expect(daily).toHaveAttribute("placeholder", "留空沿用系统上限");
+  expect(daily).toHaveAttribute("placeholder", "未设置时暂停付费");
   await user.type(daily, "-1");
   expect(screen.getByRole("button", { name: "保存设置" })).toBeDisabled();
   await user.clear(daily);

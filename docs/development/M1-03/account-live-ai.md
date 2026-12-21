@@ -54,3 +54,17 @@
 前两次门禁为空，仅使用隔离容器。补充平台用户 ID 校验和预留审计后，门禁先发现奇点财情、后发现奇点财情和李大霄的 B 站监控对象。两次均暂停 Docker 操作，未使用豁免。其后两次联调前复查均为空。第三次运行 5 项通过、2 项失败（退出 1），合成流在首段处理完成前结束，另有账号预算测试误用保存前版本号。改为验证保存后的第 3 版，保留在播断言，第四次完整复测 7 项通过。
 
 早期离线专项未部署、未变更生产数据、未使用真实平台账号或付费模型。移动端真机、多小时多博主并发、真实模型质量、跨日实时时钟和实际费用未验收。上轮提示词评测发布 409 不在本专项验收范围。
+
+## 2026-12-21 长期系统预算改版（ADR-176）
+
+本节更新前文长期模式的系统总额来源。外部服务页保存的日月金额统一生效，长期 Worker 已移除 FININTEL_DAILY_LIMIT 和 FININTEL_MONTHLY_LIMIT。系统账期余额按上限减已用和调用预留计算，低于零显示零。博主预算沿用逐笔保守估算，可能先于系统实际用量耗尽。仍须满足付费授权、场次、模型和次数等限制。单场试用与模拟模式保留各自约束。
+
+下播预留是单场内的分配规则。例如单场 3 元，预留 0.5 元，转写至实时主题四阶段累计最多占用 2.5 元。下播重建与汇总可以使用本场全部剩余预算，不能突破系统及博主的日月限制。预留值默认 0，单独配置博主时也可修改。因预留等待的文字任务保留，尾窗后可按有效原文生成带缺口的报告。已提交或费用未知的任务仍需核对。
+
+### 验证记录
+
+- 在 backend 运行 `.venv/bin/python -m pytest -q tests/test_live_policy.py tests/test_config.py tests/test_live_maintenance.py tests/test_timeline_delta.py tests/test_timeline_trigger_inputs.py`，50 项通过。变更文件 Ruff 与 `MYPYPATH=tests:tests/integration:../scripts .venv/bin/mypy src/finintel` 241 个源文件通过。
+- `bash scripts/test_m1_pipeline.sh --system-budget` 1 项和 `bash scripts/test_m1_pipeline.sh --next-live-text` 17 项通过。临时 PG17 及模拟供应商，含调高超过部署旧值、调低保留已占用金额、再调高、尾窗等待及未知副作用保护。
+- 独立副本执行 `bash scripts/ci_contracts.sh`、`python scripts/validate_openapi_official.py`，91 个 DTO 样本及 OAS 3.1.1 通过。工作目录含本机部署目录，静态检查要求隔离副本；未移动部署目录。
+- 隔离前端执行 `pnpm api:check`、`pnpm build`、设置页定向 ESLint、`pnpm test --maxWorkers=2 src/pages/SettingsPage.test.tsx src/pages/settings/ExternalServicesPage.test.tsx src/pages/CreatorsPage.test.tsx`，44 项通过。Chrome 沙箱 `test_live_ai_browser.py` 和 `test_external_services_browser.py` 验证 320、390、768、1440 宽布局及交互。以上最终命令退出码 0。
+- 发布目录 data/releases/page-budget-20261221。Worker 和 API 分别使用 --no-deps，Web 保留旧资源，切换后首次探测 404，复查首页、直播、两个设置入口及博主管理全部 200 且哈希与新入口相同。七容器健康。录制门禁四类均零，未用豁免。账本已结算记录仍为 126。无数据库迁移。回退先停新付费并复核门禁，旧版无法解析新增的预留字段，须先经兼容处理再切旧策略读取器，保留账本和历史版本。

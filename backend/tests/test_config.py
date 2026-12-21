@@ -358,6 +358,8 @@ def test_live_asr_requires_explicit_worker_scope_and_budget(tmp_path: Path) -> N
     with pytest.raises(ConfigLoadError):
         load_effective_settings(role=Role.WORKER, config_dir=CONFIG_DIR, environment=account_env)
     del account_env["FININTEL_ASR_SESSIONS"]
+    del account_env["FININTEL_DAILY_LIMIT"]
+    del account_env["FININTEL_MONTHLY_LIMIT"]
     assert load_effective_settings(
         role=Role.WORKER, config_dir=CONFIG_DIR, environment=account_env
     ).deployment.asr_accounts

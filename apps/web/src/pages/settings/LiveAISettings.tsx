@@ -44,12 +44,28 @@ function initial(base: LiveAIPolicy): Draft {
   };
 }
 
+function units(input: string) {
+  const [integer, fraction = ""] = input.split(".");
+  return BigInt((integer ?? "0") + fraction.padEnd(8, "0"));
+}
+
+function invalidReserve(value: LiveAI) {
+  if (invalidBudget(value, "session_cny")) return false;
+  const reserve = value.summary_reserve_cny ?? "0";
+  return (
+    !/^(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$/.test(reserve) ||
+    (Number(reserve) > 0 && (!value.summary || units(reserve) >= units(value.session_cny)))
+  );
+}
+
 function hasChanges(edit: Draft) {
   const original = initial(edit.base);
   return (
     edit.inherit !== original.inherit ||
     (!edit.inherit &&
-      [...stages, ...periods].some(([key]) => edit.settings[key] !== original.settings[key]))
+      ((edit.settings.summary_reserve_cny ?? "0") !==
+        (original.settings.summary_reserve_cny ?? "0") ||
+        [...stages, ...periods].some(([key]) => edit.settings[key] !== original.settings[key])))
   );
 }
 
@@ -72,6 +88,7 @@ function InheritedSummary({ value }: { value: LiveAI }) {
             {name} ¥{value[key]}
           </span>
         ))}
+        {value.summary && <span>其中下播预留 ¥{value.summary_reserve_cny ?? "0"}</span>}
       </div>
     </div>
   );
@@ -118,8 +135,11 @@ function ProcessingFields({
                         reading: false,
                         timeline: false,
                         summary: false,
+                        summary_reserve_cny: "0",
                       }
-                    : { ...value, [key]: !value[key] },
+                    : key === "summary" && value.summary
+                      ? { ...value, summary: false, summary_reserve_cny: "0" }
+                      : { ...value, [key]: !value[key] },
                 )
               }
             >
@@ -129,7 +149,7 @@ function ProcessingFields({
         </div>
       </div>
       <div className={row}>
-        <span className="self-start font-medium">预算上限（元）</span>
+        <span className="self-start font-medium">每位博主（元）</span>
         <div className="min-w-0 space-y-2">
           <div className="grid gap-3 @[370px]/policy:grid-cols-3">
             {periods.map(([key, name]) => (
@@ -155,10 +175,40 @@ function ProcessingFields({
             </p>
           )}
           <p className="text-xs leading-5 text-secondary">
-            各阶段共用预算。每场分别计算，同一博主的日、月用量按北京时间跨平台累计。
+            五阶段共享单场额度。每位博主单独计算，日、月用量按北京时间跨平台累计，仍受系统总预算限制。
           </p>
         </div>
       </div>
+      {value.summary && (
+        <div className={row}>
+          <label className="grid gap-1 text-sm font-medium">
+            下播预留（元）
+            <Input
+              aria-label="下播预留（元）"
+              inputMode="decimal"
+              value={value.summary_reserve_cny ?? "0"}
+              aria-invalid={invalidReserve(value)}
+              onChange={(e) => update({ ...value, summary_reserve_cny: e.target.value })}
+            />
+          </label>
+          <div className="space-y-1 text-xs leading-5 text-secondary">
+            {invalidReserve(value) ? (
+              <p role="alert" className="text-warning">
+                请输入小于单场预算的非负金额，最多 8 位小数。
+              </p>
+            ) : (
+              <p className="font-medium text-ink">
+                {Number(value.summary_reserve_cny ?? 0) > 0
+                  ? "下播重建和总结优先使用预留部分，也可使用本场其他余额。"
+                  : "当前不预留，下播总结使用本场剩余额度。"}
+              </p>
+            )}
+            <p>
+              预留包含在单场预算内，不增加总额，也不占用系统或博主的日月额度。关闭下播总结会清零。
+            </p>
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -226,10 +276,15 @@ export function LiveAISettings({ profile, disabled }: { profile?: Profile; disab
     <section aria-label="直播自动处理" className="@container/policy space-y-2 text-sm">
       <SectionHeading
         icon={Workflow}
-        title={profile ? "直播自动处理" : "全局默认设置"}
+        title={profile ? "直播自动处理" : "每位博主的默认直播处理设置"}
         helpLabel="直播自动处理说明"
         description="仅处理开启后的新直播，需后台授权、直播间核验和直播监控。关闭转写会关闭其余阶段，录制不受影响。"
       >
+        {!profile && (
+          <Button asChild size="compact">
+            <Link to="/settings/providers">系统总预算</Link>
+          </Button>
+        )}
         {profile && (
           <Button asChild size="compact">
             <Link to="/settings/live-ai">
@@ -330,7 +385,9 @@ export function LiveAISettings({ profile, disabled }: { profile?: Profile; disab
                   size="compact"
                   loading={save.isPending}
                   ref={saveButton}
-                  disabled={!dirty || invalid || query.isError}
+                  disabled={
+                    !dirty || invalid || (!inherit && invalidReserve(value)) || query.isError
+                  }
                   onClick={() => save.mutate(edit)}
                 >
                   <Save aria-hidden />

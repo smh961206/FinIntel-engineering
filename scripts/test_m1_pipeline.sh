@@ -50,6 +50,10 @@ if [[ "${1:-}" == "--offline-transcript" ]]; then
   LOCAL_TRANSCRIPT_OUTPUT="${3:-}" LOCAL_TRANSCRIPT_SAMPLE="$2" python -m pytest -q -s --tb=line -m integration tests/integration/test_local_transcript.py
   exit 0
 fi
+if [[ "${1:-}" == "--system-budget" ]]; then
+  python -m pytest -q --tb=short -m integration tests/integration/test_external_service_admin.py
+  exit 0
+fi
 if [[ "${1:-}" == "--next-live-text" ]]; then
   export M301_PROMPT_TEST_DSN="$M004_APP_ASYNC_DSN"
   python -m pytest -q --tb=short -m integration \

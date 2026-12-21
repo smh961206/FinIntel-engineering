@@ -7054,6 +7054,13 @@ tasks:
     entry_gate: M1-02 passed 后按 ADR-168 安排 P1，不等待 M2-01/M2-02；M1-03/M1-04 的现有实施依赖保持。真实转写与使用依赖未证明释放的文件禁止自动清理。
     scope: 直播关场后冗余录制文件自动回收专项，所有运行时验证及实际节省空间尚未执行。
   M1-06:
+    system_budget_176:
+      status: in_progress
+      scope: M1-06、M1-03、M1-04、M1-07，按已发布策略准入，支持单场下播预留和费用等待提示。BR-09、UI-014、AT-014/015。
+      evidence: [docs/adr/ADR-176.md, docs/development/M1-03/account-live-ai.md, backend/tests/integration/test_external_service_admin.py, apps/web/scripts/test_live_ai_browser.py]
+      checks: 2026-12-21 后端 50 项、PG17 临时库 17+1 项、Web 44 项、Chrome 合成布局两套通过；Ruff、mypy、隔离契约检查、OpenAPI 3.1.1、前端生成物和构建通过。
+      deployment: Worker 与 API 单独更新，Web 静态入口已切换。部署前后四类保护对象为空，无豁免，Collector 实例不变。正式登录页面确认系统 20/500，默认单场 3、日 5、月 100、下播预留 0 元，未新增费用请求。
+      remaining: 实际多场跨日和下播预留耗尽后的供应商结果待验收，本轮未发付费请求。
     status: in_progress
     settings_navigation:
       status: mock_only

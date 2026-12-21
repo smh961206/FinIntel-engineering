@@ -8218,7 +8218,8 @@ components:
           pattern: '^(0|[1-9][0-9]{0,7})(\.[0-9]{1,8})?$'
         day_cny: *liveAmount
         month_cny: *liveAmount
-      description: 每位博主的五阶段合计上限。单场分别计算，日月跨平台共享。启用转写须设置三个正数，校对、分段、实时主题和下播总结均依赖转写。
+        summary_reserve_cny: *liveAmount
+      description: 每位博主的五阶段合计上限。summary_reserve_cny 缺省为 0，仅在下播总结开启时可为正，必须小于单场金额，供下播重建与总结共用。单场分别计算，日月跨平台共享。启用转写须设置三个正数，校对、分段、实时主题和下播总结均依赖转写。
     GlobalLiveAI:
       type: object
       additionalProperties: false
@@ -10345,6 +10346,8 @@ components:
         monthly_limit:
           type: string
           pattern: ^-?\d+(\.\d+)?$
+        day_available: {type: string, description: 当日系统剩余额度，最低为零}
+        month_available: {type: string, description: 当月系统剩余额度，最低为零}
         day_spent:
           type: string
           pattern: ^-?\d+(\.\d+)?$

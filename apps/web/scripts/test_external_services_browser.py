@@ -254,7 +254,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     external = nav.get_by_role("link", name="外部服务")
     live = nav.get_by_role("link", name="直播自动处理")
     toggle = nav.get_by_role("button")
-    expect(page.get_by_role("heading", name="费用上限")).to_be_visible()
+    expect(page.get_by_role("heading", name="系统总预算")).to_be_visible()
     if width < 900:
         expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(live).not_to_be_visible()
@@ -301,7 +301,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     if width < 900:
         expect(toggle).to_have_attribute("aria-expanded", "false")
         expect(toggle).to_have_text("外部服务")
-    expect(page.get_by_role("heading", name="费用上限")).to_be_visible()
+    expect(page.get_by_role("heading", name="系统总预算")).to_be_visible()
     expect(page.get_by_text("后台已加载", exact=True)).to_be_visible()
     expect(page.get_by_text("Longbridge（长桥）", exact=True)).not_to_be_visible()
     expect(page.get_by_role("link", name="博主管理", exact=True)).to_have_attribute(
@@ -314,7 +314,7 @@ def verify(browser: Browser, width: int, height: int) -> None:
     allow = page.get_by_role("switch", name="允许付费调用")
     expect(allow).to_be_checked()
     day = page.get_by_role("textbox", name="每日上限（元）")
-    expect(day).to_have_attribute("placeholder", "系统上限 ¥2.00")
+    expect(day).to_have_attribute("placeholder", "未设置时暂停付费")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert page.locator("#app-workspace").evaluate(
         "el => el.scrollWidth <= el.clientWidth + 1"

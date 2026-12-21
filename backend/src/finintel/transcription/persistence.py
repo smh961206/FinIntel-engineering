@@ -432,9 +432,7 @@ class ASRHandler:
                 agent_run_id=run.id,
                 asr_content_cap=(
                     spec.content_id,
-                    self.next_live.limit_cny
-                    if self.next_live
-                    else self.budgets.limits.monthly_limit,
+                    self.next_live.limit_cny if self.next_live else None,
                 )
                 if not simulated and (self.next_live or self.budgets.account_mode)
                 else None,
