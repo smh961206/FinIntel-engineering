@@ -54,6 +54,7 @@ from finintel.live_maintenance import Page, live_maintenance
 from finintel.live_media import seal_audio
 from finintel.live_policy import (
     CREATOR_PREFIX,
+    RECOVERY_PREFIX,
     STAGES,
     STANDARD_KEY,
     Admission,
@@ -118,6 +119,61 @@ async def _standard_processing() -> None:
             live.ended_at = cutoff - timedelta(seconds=1)
             await db.flush()
             assert await authorized_session(db, content, "summary") is None
+    finally:
+        await database.dispose()
+
+
+def test_closed_backlog() -> None:
+    asyncio.run(_closed_backlog())
+
+
+async def _closed_backlog() -> None:
+    from sqlalchemy import func
+
+    from finintel.timeline.analysis import eligible
+
+    database = Database(DatabaseSettings(os.environ["M004_APP_ASYNC_DSN"]))
+    try:
+        _, content, session = await create_live(database)
+        async with database.session_factory.begin() as db:
+            await enable_standard_processing(db)
+            live = await db.get(LiveSession, session)
+            assert live
+            account = await db.get(PlatformAccount, live.account_id)
+            assert account
+            account.live_enabled = False
+            live.state = "CLOSED"
+            live.platform_state = "OFFLINE"
+            live.ended_at = await db.scalar(
+                select(Setting.updated_at).where(Setting.key == STANDARD_KEY)
+            )
+            await db.flush()
+            assert await authorized_session(db, content, "asr") is None
+            grant = Setting(
+                key=RECOVERY_PREFIX + str(session),
+                value={
+                    "account": str(account.id),
+                    "revision": account.room_binding_revision,
+                    "content": str(content),
+                },
+            )
+            grant.updated_at = func.clock_timestamp()
+            db.add(grant)
+            await db.flush()
+            await db.refresh(grant)
+            for stage in STAGES.values():
+                assert await authorized_session(db, content, stage) == (
+                    None if stage == "summary" else session
+                )
+            assert await eligible(db, session) is None
+            assert await eligible(db, session, backlog=True) == content
+            account.room_binding_revision += 1
+            await db.flush()
+            assert await authorized_session(db, content, "asr") is None
+            account.room_binding_revision -= 1
+            grant.updated_at -= timedelta(days=2)
+            await db.flush()
+            assert await authorized_session(db, content, "timeline") is None
     finally:
         await database.dispose()
 

@@ -23,7 +23,7 @@ from finintel.db.models import (
     TaskAttempt,
     UsageReservation,
 )
-from finintel.live_policy import authorized_session
+from finintel.live_policy import authorized_session, monitoring_or_recovery
 from finintel.runtime.service import TaskDraft, TaskRuntime
 from finintel.runtime.states import TaskState
 from finintel.runtime.worker import ExecutionContext, ExecutionOutcome, WorkerExecutionError
@@ -58,7 +58,9 @@ from .trigger import covers_increment
 KIND = "live.analysis"
 
 
-async def eligible(db: AsyncSession, session: UUID, *, lock: bool = False) -> UUID | None:
+async def eligible(
+    db: AsyncSession, session: UUID, *, lock: bool = False, backlog: bool = False
+) -> UUID | None:
     q = (
         active_session_content(session)
         .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
@@ -67,7 +69,7 @@ async def eligible(db: AsyncSession, session: UUID, *, lock: bool = False) -> UU
             Creator.active,
             Creator.archived_at.is_(None),
             PlatformAccount.archived_at.is_(None),
-            PlatformAccount.live_enabled,
+            monitoring_or_recovery() if backlog else PlatformAccount.live_enabled,
             LiveSession.room_id == func.coalesce(PlatformAccount.room_id, PlatformAccount.web_rid),
             PlatformAccount.room_binding_state == "VERIFIED",
             LiveSession.creator_id == Creator.id,
@@ -154,7 +156,9 @@ class AnalysisHandler:
     async def allowed(
         self, db: AsyncSession, session: UUID, live: bool, *, lock: bool = False
     ) -> UUID | None:
-        content = await eligible(db, session, lock=lock)
+        content = await eligible(
+            db, session, lock=lock, backlog=live and self.pilot.session_id == "account"
+        )
         if (
             content
             and self.pilot.session_id == "account"

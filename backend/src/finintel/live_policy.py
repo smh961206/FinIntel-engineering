@@ -1,5 +1,6 @@
 """直播五阶段统一准入，保留升级前已授权场次的处理范围。"""
 
+from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from sqlalchemy import DateTime, Select, Text, and_, case, cast, func, or_, sele
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import ColumnElement
 
 from finintel.db.models import (
     Content,
@@ -37,6 +39,40 @@ async def enable_standard_processing(db: AsyncSession) -> None:
         insert(Setting)
         .values(key=STANDARD_KEY, value={"version": 1}, updated_at=func.clock_timestamp())
         .on_conflict_do_nothing(index_elements=[Setting.key])
+    )
+
+
+RECOVERY_PREFIX = "live.ai.backlog.v1."
+
+
+def monitoring_or_recovery() -> ColumnElement[bool]:
+    """限定已关场的四阶段补算授权，绑定当前账号和房间修订号，最多一天。"""
+    grant = aliased(Setting)
+    return or_(
+        PlatformAccount.live_enabled,
+        and_(
+            LiveSession.state == "CLOSED",
+            LiveSession.platform_state == "OFFLINE",
+            LiveSession.ended_at.is_not(None),
+            select(grant.id)
+            .where(
+                grant.key == RECOVERY_PREFIX + cast(LiveSession.id, Text),
+                grant.updated_at >= LiveSession.ended_at,
+                grant.updated_at <= func.clock_timestamp(),
+                grant.updated_at > func.now() - timedelta(days=1),
+                grant.value
+                == func.jsonb_build_object(
+                    "account",
+                    cast(PlatformAccount.id, Text),
+                    "revision",
+                    PlatformAccount.room_binding_revision,
+                    "content",
+                    cast(LiveSession.content_id, Text),
+                ),
+            )
+            .correlate(LiveSession, PlatformAccount)
+            .exists(),
+        ),
     )
 
 
@@ -76,7 +112,7 @@ def _eligible(stage: Stage) -> Select[UUID]:
             Content.archived_at.is_(None),
             Content.merged_into_id.is_(None),
             PlatformAccount.room_binding_state == "VERIFIED",
-            PlatformAccount.live_enabled,
+            PlatformAccount.live_enabled if stage == "summary" else monitoring_or_recovery(),
             LiveSession.room_id
             == case(
                 (PlatformAccount.platform == "douyin", PlatformAccount.web_rid),
