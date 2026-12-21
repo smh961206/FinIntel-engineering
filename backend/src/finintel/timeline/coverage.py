@@ -204,10 +204,18 @@ async def _lines(
             or not (row.end_ms == segment.end_ms == anchor.end_ms)
             or row.precision != anchor.precision
             or anchor.quote_text != version.body
-            or not version.body
-            or not inputs.text.get(anchor.id, version.body)
         ):
             raise ValueError("逐字稿、原始证据与音频映射不一致")
+        if (
+            not (version.body or "").strip()
+            and version.payload.get("text") == ""
+            and version.body == ""
+            and anchor.id not in inputs.text
+        ):
+            # 真实空响应保留原证据，但不能作为语句或已转写区间。
+            continue
+        if not (version.body or "").strip() or not inputs.text.get(anchor.id, version.body):
+            raise ValueError("逐字稿正文不可用")
         result.append(
             Line(
                 anchor_id=anchor.id,

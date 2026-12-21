@@ -11324,7 +11324,7 @@ components:
         text:
           type: string
         word_times:
-          description: 本地强制对齐估计。Unicode 码点左闭右开，毫秒为会话坐标。空数组表示仅有分片时间。
+          description: 停顿检测所得的语音区间估计，非逐字时间戳。Unicode 码点左闭右开，毫秒为会话坐标。空数组表示仅有分片时间。
           type: array
           items:
             $ref: '#/components/schemas/TranscriptWordTime'

@@ -6265,6 +6265,10 @@ tasks:
       - docs/adr/ADR-029.md
       - docs/architecture/live-room-binding-v2.md
   M1-03:
+    pause_replay_cf384e91:
+      status: in_progress
+      evidence: [docs/development/M1-03/pause-replay-20261221.md]
+      result: 211 片真实云端识别已结算，新增 0.26260075 元。193 句回放，抽检 56 点中位误差 0.278 秒，P95 2.930 秒。新场待验。
     local_whisper_replay_cf384e91:
       status: in_progress
       evidence: [docs/development/M1-03/whisper-replay-20261221.md]

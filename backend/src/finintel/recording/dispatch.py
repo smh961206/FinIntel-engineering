@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import stat
 import subprocess
@@ -15,7 +16,16 @@ from sqlalchemy import ColumnElement, String, and_, cast, func, or_, select
 from finintel.ai.deepseek_asr import DeepSeekASRProvider
 from finintel.ai.models import ProviderCapability
 from finintel.ai.providers import ProviderRegistry
-from finintel.db.models import MediaHold, MediaSegment, RecordingLease, RecordingRun, Task
+from finintel.db.models import (
+    Creator,
+    LiveSession,
+    MediaHold,
+    MediaSegment,
+    PlatformAccount,
+    RecordingLease,
+    RecordingRun,
+    Task,
+)
 from finintel.live_media import seal_audio
 from finintel.runtime.service import TaskRuntime, TaskView
 from finintel.transcription import AudioSegment
@@ -23,6 +33,7 @@ from finintel.transcription.persistence import enqueue_asr
 
 from .audio import decode_spools
 from .diagnostics import _folder
+from .speech import VERSION, divide, pauses, speech_edges, split_points
 
 
 def _sealed_bytes(folder: Path, name: str, limit: int) -> bytes:
@@ -265,6 +276,50 @@ async def dispatch_audio(
         ):
             raise ValueError("前序录制尚未完成封存")
         first = sum(p.process_info.get("audio_batches", 0) for p in previous) if not real else 0
+        # 只为获准试播的两个绑定房间启用。已有批次沿用原计划，不能按新阈值重切。
+        pilot = real and bool(
+            await db.scalar(
+                select(LiveSession.id)
+                .join(PlatformAccount, PlatformAccount.id == LiveSession.account_id)
+                .join(Creator, Creator.id == PlatformAccount.creator_id)
+                .where(
+                    LiveSession.id == run.session_id,
+                    LiveSession.creator_id == Creator.id,
+                    Creator.name == "申明辉",
+                    or_(
+                        and_(
+                            PlatformAccount.platform == "bilibili",
+                            PlatformAccount.room_id == "8877477",
+                            LiveSession.room_id == "8877477",
+                        ),
+                        and_(
+                            PlatformAccount.platform == "douyin",
+                            PlatformAccount.web_rid == "15600057606",
+                        ),
+                    ),
+                )
+            )
+        )
+        frozen: dict[int, dict[str, object]] = {}
+        counts: dict[UUID, int] = {}
+        if real:
+            pieces = await db.scalars(
+                select(MediaSegment).where(
+                    MediaSegment.run_id.in_([run.id, *(p.id for p in previous)]),
+                    MediaSegment.track == "audio",
+                )
+            )
+            for segment in pieces:
+                plan = segment.source_pts.get("speech")
+                if segment.run_id == run.id:
+                    if not plan:
+                        pilot = False
+                    elif isinstance(plan, dict) and plan.get("index") == 0:
+                        frozen[int(plan["batch"])] = plan
+                elif plan:
+                    counts[segment.run_id] = max(
+                        counts.get(segment.run_id, 0), segment.sequence_no + 1
+                    )
         done: dict[int, MediaSegment] = {}
         if missing_only:
             existing = await db.scalars(
@@ -288,17 +343,32 @@ async def dispatch_audio(
                 prior_records = await asyncio.to_thread(
                     _manifest, root / prior.id.hex, prior, real=True
                 )
-                first += len(_batches(prior_records))
+                first += counts.get(prior.id, len(_batches(prior_records)))
     tasks = []
     origin = None
     packet_end: Fraction | None = None
     samples = 0
     previous_end = records[0][0]
-    for sequence, (index, end) in enumerate(_batches(records)):
+    next_seq = 0
+    for batch_id, (index, end) in enumerate(_batches(records)):
+        sequence = next_seq
+        saved = frozen.get(batch_id)
+        points = saved.get("points") if saved else None
+        if saved and (
+            saved.get("version") != VERSION
+            or not isinstance(points, list)
+            or not 2 <= len(points) <= 8
+            or any(type(n) is not int for n in points)
+        ):
+            raise ValueError("已封存的切分计划不合法")
+        width = len(points) - 1 if isinstance(points, list) else 1
         batch = records[index:end]
-        if sequence in done:
-            prior_piece = done[sequence]
-            samples += int(prior_piece.source_pts["sample_count"])
+        if all(i in done for i in range(sequence, sequence + width)):
+            next_seq += width
+            prior_piece = done[next_seq - 1]
+            samples += sum(
+                int(done[i].source_pts["sample_count"]) for i in range(sequence, next_seq)
+            )
             previous_end = prior_piece.end_ms
             if real:
                 stored = prior_piece.source_pts.get("audio_packet_end")
@@ -336,22 +406,54 @@ async def dispatch_audio(
             raise ValueError("真实音轨包时长与 PCM 样本数不符")
         samples += sealed.sample_count
         previous_end = sealed.end_ms
-        artifact = await seal_audio(runtime.database, root, sealed, packet_end=next_packet_end)
-        packet_end = next_packet_end
-        audio = AudioSegment.from_wav(
-            sealed.wav,
-            run_id=run.id,
-            seq=sealed.seq,
-            start_ms=sealed.start_ms,
-            sample_count=sealed.sample_count,
-        )
-        tasks.append(
-            await enqueue_asr(
-                runtime,
-                providers,
-                artifact_id=artifact,
-                audio=audio,
-                sequence_no=first + sealed.seq,
+        use_plan = pilot or bool(saved)
+        if isinstance(points, list):
+            cuts = points
+        else:
+            cuts = [0, sealed.sample_count]
+            if use_plan:
+                try:
+                    quiet = await asyncio.to_thread(pauses, sealed.wav[44:])
+                    cuts = split_points(sealed.sample_count, quiet)
+                except (OSError, subprocess.SubprocessError, ValueError):
+                    logging.getLogger(__name__).warning("停顿检测不可用，保留完整批次 %s", batch_id)
+        chunks = divide(sealed, cuts, sequence) if use_plan else [sealed]
+        next_seq += len(chunks)
+        for pos, chunk in enumerate(chunks):
+            if chunk.seq in done:
+                continue
+            meta: dict[str, object] | None = (
+                {
+                    "version": VERSION,
+                    "points": cuts,
+                    "index": pos,
+                    "batch": batch_id,
+                    "onsets": await asyncio.to_thread(speech_edges, chunk.wav[44:]),
+                }
+                if use_plan
+                else None
             )
-        )
+            artifact = await seal_audio(
+                runtime.database,
+                root,
+                chunk,
+                packet_end=next_packet_end if pos == len(chunks) - 1 else None,
+                speech_plan=meta,
+            )
+            audio = AudioSegment.from_wav(
+                chunk.wav,
+                run_id=run.id,
+                seq=chunk.seq,
+                start_ms=chunk.start_ms,
+                sample_count=chunk.sample_count,
+            )
+            tasks.append(
+                await enqueue_asr(
+                    runtime,
+                    providers,
+                    artifact_id=artifact,
+                    audio=audio,
+                    sequence_no=first + chunk.seq,
+                )
+            )
     return tasks

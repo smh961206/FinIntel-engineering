@@ -14,6 +14,7 @@ from finintel.db.models import (
     Document,
     DocumentVersion,
     LiveSession,
+    MediaSegment,
     SourceAnchor,
     TimelineEntry,
     TranscriptSegment,
@@ -22,6 +23,7 @@ from finintel.db.session import Database
 from finintel.timeline.final_store import current
 from finintel.timeline.summary_view import LiveTranscriptSummary
 from finintel.transcription.alignment import TranscriptWordTime, read_alignment
+from finintel.transcription.pause_alignment import speech_times
 from finintel.transcription.reading_layout import (
     SCHEMA_VERSION,
     WINDOW_SIZE,
@@ -180,6 +182,23 @@ def mount_documents(router: APIRouter, database: Database) -> None:
                 items = [Line.model_validate(row) for row in rows[:limit]]
             except ValidationError as exc:
                 raise HTTPException(503, "原始稿或证据锚点缺失") from exc
+            timings: dict[UUID, object] = dict(
+                (
+                    await db.execute(
+                        select(segment.id, MediaSegment.source_pts["speech"]["onsets"])
+                        .join(MediaSegment, MediaSegment.artifact_id == segment.artifact_id)
+                        .where(
+                            segment.content_id == content_id,
+                            segment.id.in_([item.id for item in items]),
+                            MediaSegment.start_ms == segment.start_ms,
+                            MediaSegment.end_ms == segment.end_ms,
+                            MediaSegment.source_pts["speech"]["version"].astext == "pause-v1",
+                        )
+                    )
+                )
+                .tuples()
+                .all()
+            )
             # A derived layout can become stale after corrections or late neighbours.
             # Validate the full frozen target/context window before exposing any annotation.
             from finintel.transcription.reading_layout_jobs import read_window
@@ -236,6 +255,11 @@ def mount_documents(router: APIRouter, database: Database) -> None:
 
         def attach_times() -> None:
             for item in items:
+                if item.id in timings:
+                    item.word_times = speech_times(
+                        item.text, item.start_ms, item.end_ms, timings[item.id]
+                    )
+                    continue
                 item.word_times = read_alignment(
                     content_id,
                     item.id,

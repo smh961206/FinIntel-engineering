@@ -68,33 +68,28 @@ function validatedBreaks(line: Segment, size: number) {
 function wordStart(line: Segment, from: number, until: number) {
   const words = line.word_times;
   if (!words?.length) return undefined;
-  const index = words.findIndex((w) => w.offset >= from && w.offset < until);
-  const word = words[index];
+  const valid = words.filter(
+    (word) =>
+      word.offset >= 0 &&
+      word.offset < word.until &&
+      word.start_ms >= line.start_ms &&
+      word.start_ms < word.end_ms &&
+      word.end_ms <= line.end_ms,
+  );
+  const word = valid.find((point) => point.offset >= from && point.offset < until);
+  if (word && word.offset === from && word.until <= until)
+    return { start_ms: word.start_ms, timing: "sentence" as const };
+  const previous = valid.filter((point) => point.until <= from).at(-1);
+  // 没有句首证据时只能回到最近的已知语音区间，不按文本长度算时间。
   if (
-    !word ||
-    word.until > until ||
-    word.start_ms < line.start_ms ||
-    word.end_ms > line.end_ms ||
-    word.end_ms <= word.start_ms
+    word &&
+    word.offset === from + 1 &&
+    word.until <= until &&
+    word.start_ms >= (previous?.end_ms ?? line.start_ms) &&
+    word.start_ms - (previous?.end_ms ?? line.start_ms) <= 900
   )
-    return undefined;
-  if (word.offset === from) return { start_ms: word.start_ms, timing: "sentence" as const };
-  const prior = words[index - 1]?.end_ms ?? line.start_ms;
-  if (word.offset === from + 1 && word.start_ms >= prior && word.start_ms - prior <= 900)
     return { start_ms: word.start_ms, timing: "nearby" as const };
-  // 句首被噪声或叠音吞掉时，只允许回看紧邻标点前的已对齐词尾。
-  const previous = words[index - 1];
-  if (
-    previous &&
-    word.offset - from <= 2 &&
-    previous.until <= from &&
-    from - previous.until <= 2 &&
-    previous.end_ms <= word.start_ms &&
-    previous.end_ms > line.start_ms &&
-    previous.end_ms < line.end_ms &&
-    /^[，。！？、,.!?\s]*$/u.test(Array.from(line.text).slice(previous.until, from).join(""))
-  )
-    return { start_ms: previous.end_ms, timing: "nearby" as const };
+  if (previous) return { start_ms: previous.start_ms, timing: "nearby" as const };
   return undefined;
 }
 
@@ -110,7 +105,8 @@ export function playingSentence(
 ) {
   const candidates = sentences.filter((sentence) => sentence.sourceIds.includes(source.id));
   const aligned = candidates.filter((s) => s.timing && s.start_ms <= ms && ms < s.end_ms);
-  if (aligned.length) return aligned.at(-1);
+  if (preferred && aligned.includes(preferred)) return preferred;
+  if (aligned.length) return aligned.find((s) => s.start_ms === aligned.at(-1)?.start_ms);
   if (preferred && !preferred.timing && preferred.sourceIds.includes(source.id)) return preferred;
   return candidates[0]?.timing ? undefined : candidates[0];
 }
@@ -183,8 +179,12 @@ export function transcriptSentences(lines: readonly Segment[], gaps: readonly Ga
   }
   finish(false, false, false);
   // 相邻句首只划分跟随高亮区间，不能将其作为发音结束证据。
-  for (const [index, sentence] of sentences.entries()) {
-    const next = sentences[index + 1];
+  let next: ReadingSentence | undefined;
+  for (let i = sentences.length - 1; i >= 0; i--) {
+    const sentence = sentences[i];
+    if (!sentence) continue;
+    const after = sentences[i + 1];
+    if (after && after.start_ms > sentence.start_ms) next = after;
     if (
       sentence.timing &&
       next?.timing &&

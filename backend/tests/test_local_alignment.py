@@ -23,7 +23,7 @@ def test_alignment_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     path = tmp_path / (key + ".json")
 
     def cache(words: list[list[int]]) -> None:
-        path.write_text(json.dumps({"revision": alignment.MODEL_REV, "key": key, "words": words}))
+        path.write_text(json.dumps({"revision": alignment.REVISION, "key": key, "words": words}))
 
     assert not alignment.read_alignment(*args)
     cache([[0, 1, 40, 260], [2, 3, 300, 510]])

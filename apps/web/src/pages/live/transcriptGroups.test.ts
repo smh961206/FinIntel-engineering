@@ -136,7 +136,7 @@ it("仅邻词可用时标注回看，未对齐则降回分片，跨片保留首�
   const parts = transcriptSentences([line, next], []);
   expect(parts[1]).toMatchObject({
     text: "后来结束。",
-    start_ms: 1600,
+    start_ms: 500,
     end_ms: 35800,
     timing: "nearby",
   });
@@ -144,4 +144,17 @@ it("仅邻词可用时标注回看，未对齐则降回分片，跨片保留首�
   expect(playingSentence(parts, next, 36000)).toBe(parts[2]);
   expect(anchorTime(next)).toBe(30000);
   expect(transcriptSentences([line, next], [{ start_ms: 29900, end_ms: 30100 }])).toHaveLength(4);
+});
+
+it("同一个语音区间的句子保持点击选择，直到下一个可靠停顿", () => {
+  const source = segment(0, ["甲乙。", "丙丁。", "小结。"]);
+  source.word_times = [
+    { offset: 0, until: 1, start_ms: 1200, end_ms: 4800 },
+    { offset: 6, until: 7, start_ms: 5800, end_ms: 7500 },
+  ];
+  const parts = transcriptSentences([source], []);
+  expect(parts.map((s) => s.start_ms)).toEqual([1200, 1200, 5800]);
+  expect(parts[1]?.timing).toBe("nearby");
+  expect(playingSentence(parts, source, 3100, parts[1])).toBe(parts[1]);
+  expect(playingSentence(parts, source, 5800, parts[1])).toBe(parts[2]);
 });

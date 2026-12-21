@@ -30,7 +30,7 @@ function selectManualText(node: HTMLTextAreaElement | null) {
 
 function copyStamp(line: Segment, origin: number) {
   const kind = "timing" in line ? line.timing : undefined;
-  const label = kind === "sentence" ? "≈" : kind === "nearby" ? "邻词 ≈" : "";
+  const label = kind === "sentence" ? "≈" : kind === "nearby" ? "片段 ≈" : "";
   return `[${label}${offset(line.start_ms - origin, true)}] ${line.text}`;
 }
 
@@ -147,7 +147,7 @@ function ReadingTime({
   if (start === null) return <span className="text-xs leading-6 text-muted">时间未知</span>;
   const estimated = "timing" in item && !!item.timing;
   const time =
-    (estimated ? ("timing" in item && item.timing === "nearby" ? "邻词 ≈" : "≈") : "") +
+    (estimated ? ("timing" in item && item.timing === "nearby" ? "片段 ≈" : "≈") : "") +
     offset(start - origin, estimated).replace(/^00:/, "");
   const range =
     offset(start - origin, true) + (end === null ? "" : " – " + offset(end - origin, true));
@@ -155,7 +155,7 @@ function ReadingTime({
   return onSeek ? (
     <button
       type="button"
-      title={`定位录像 · ${estimated ? "估计起点 " + offset(start - origin, true) : range}`}
+      title={`定位录像 · ${estimated ? "语音定位 " + offset(start - origin, true) : range}`}
       aria-label={`${topic ? "定位主题录像" : "定位录像"} ${offset(start - origin)}`}
       onClick={() => onSeek(start)}
       className={cn(
@@ -298,7 +298,7 @@ export const TranscriptParagraph = memo(function TranscriptParagraph({
                 data-source={line.start_ms}
                 data-display-source={line.start_ms - origin}
                 data-playing-transcript={playing ? "true" : undefined}
-                title={`${line.timing === "sentence" ? "句首估计" : line.timing === "nearby" ? "邻词定位" : "分片级时间"} ${offset(line.start_ms - origin, true)}${line.timing ? "" : " – " + offset(line.end_ms - origin, true)}${line.complete ? "" : " · 句末待确认"}${canSeek(line.start_ms) ? " · 定位录像" : " · 录像不可用"}`}
+                title={`${line.timing === "sentence" ? "句首估计" : line.timing === "nearby" ? "语音片段起点" : "分片级时间"} ${offset(line.start_ms - origin, true)}${line.timing ? "" : " – " + offset(line.end_ms - origin, true)}${line.complete ? "" : " · 句末待确认"}${canSeek(line.start_ms) ? " · 定位录像" : " · 录像不可用"}`}
                 aria-pressed={current || playing}
                 className={cn(
                   "cursor-pointer select-text scroll-my-2 rounded-sm box-decoration-clone focus-visible:outline-2 focus-visible:outline-accent",

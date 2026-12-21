@@ -7,8 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-CACHE = Path("/data/exports/align-v2")
-MODEL_REV = "a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb"
+CACHE = Path("/data/exports/speech-v1")
+REVISION = "pause-v1"
 
 
 class TranscriptWordTime(BaseModel):
@@ -36,11 +36,7 @@ def read_alignment(
         if not path.is_file() or path.is_symlink() or path.stat().st_size > 65536:
             return []
         data = json.loads(path.read_bytes())
-        if (
-            not isinstance(data, dict)
-            or data.get("key") != key
-            or data.get("revision") != MODEL_REV
-        ):
+        if not isinstance(data, dict) or data.get("key") != key or data.get("revision") != REVISION:
             return []
         spans = data.get("words")
         if not isinstance(spans, list) or len(spans) > 430:
@@ -59,7 +55,7 @@ def read_alignment(
             if not (
                 cursor <= offset < until <= len(text)
                 and previous <= a < b <= end
-                and 40 <= b - a <= 2400
+                and 40 <= b - a <= 60000
             ):
                 return []
             result.append(TranscriptWordTime(offset=offset, until=until, start_ms=a, end_ms=b))
