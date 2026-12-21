@@ -55,7 +55,7 @@ async def current(
 
 
 async def publish_report(
-    db: AsyncSession, result: ReplayReport, base: UUID | None, task_id: UUID, run_id: UUID
+    db: AsyncSession, result: ReplayReport, base: UUID | None, task_id: UUID, run_id: UUID | None
 ) -> dict[str, object]:
     coverage = result.coverage
     session, content = coverage.session_id, coverage.content_id

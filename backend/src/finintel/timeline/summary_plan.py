@@ -61,6 +61,32 @@ class Pending:
     node: SummaryNode
 
 
+def collect_entries(entries: list[Output]) -> Output:
+    """汇编时只复用原有文字和引用，明细始终保留。"""
+    refs = list(dict.fromkeys(ref for e in entries for ref in e["anchor_refs"]))
+    brief = " ".join(e["summary"] for e in entries)
+    if len(refs) > 50 or len(brief) > 4000:
+        refs = [e["anchor_refs"][0] for e in entries]
+        brief = "、".join(e["heading"] for e in entries)
+    return {
+        "title": "分章汇编",
+        "brief": brief,
+        "brief_anchor_refs": refs,
+        "brief_evidence_refs": [],
+        "sections": [
+            {
+                "heading": e["heading"][:160],
+                "text": e["summary"],
+                "kind": "creator_statement",
+                "anchor_refs": e["anchor_refs"],
+                "evidence_refs": [],
+            }
+            for e in entries
+        ],
+        "limitations": ["部分分章按顺序汇编已校验的主题与原文引用。"],
+    }
+
+
 def subnode(
     coverage: Coverage, parent: SummaryNode, entries: list[Output], *, root: bool
 ) -> SummaryNode:
@@ -83,6 +109,8 @@ def resolve_node(
     truncated: set[str],
     supplements: list[Output],
     depth: int = 0,
+    *,
+    merged_input: bool = False,
 ) -> Pending | Output:
     key = job.idempotency_key()
     previous = tasks.get(key)
@@ -91,7 +119,19 @@ def resolve_node(
     entries = node.payload["timeline"]
     # 保留已创建的等待/取消/在途节点，不因布局升级换键重发。
     large = len(entries) > 3 and sum(len(line.text) for line in node.lines) > 300
-    if depth >= 3 or len(entries) < 2 or (key not in truncated and (previous or not large)):
+    terminal = depth >= 3 or len(entries) < 2 or merged_input
+    if terminal and key in truncated:
+        if not node.root:
+            return collect_entries(entries)
+        return Pending(
+            replace(
+                job,
+                semantic_inputs={**job.semantic_inputs, "assemble_from": key},
+                external_side_effects=False,
+            ),
+            node,
+        )
+    if terminal or (key not in truncated and (previous or not large)):
         return Pending(job, node)
     width = min(3, (len(entries) + 1) // 2)
     children = []
@@ -115,7 +155,6 @@ def resolve_node(
         if isinstance(result, Pending):
             return result
         children.append(result)
-    supplements.extend(children)
     merged = subnode(
         coverage,
         node,
@@ -130,6 +169,16 @@ def resolve_node(
         ],
         root=node.root,
     )
+    merge_job = child_job(-1, merged)
+    merge_key = merge_job.idempotency_key()
+    if not node.root and (merge_key not in tasks or merge_key in truncated):
+        combined = collect_entries(merged.payload["timeline"])
+        combined["sections"] = [s for child in children for s in child["sections"]]
+        combined["limitations"].extend(
+            dict.fromkeys(note for child in children for note in child["limitations"])
+        )
+        return combined
+    supplements.extend(children)
     return resolve_node(
-        coverage, child_job(-1, merged), merged, tasks, truncated, supplements, depth + 1
+        coverage, merge_job, merged, tasks, truncated, supplements, depth + 1, merged_input=True
     )

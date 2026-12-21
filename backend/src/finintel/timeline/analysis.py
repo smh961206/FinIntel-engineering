@@ -34,7 +34,7 @@ from .generation import prepare
 from .hierarchy import SummaryNode, next_node, node_count
 from .live_window import next_window
 from .persistence import active_session_content, publish
-from .summary_plan import Pending, resolve_node, settled_lengths
+from .summary_plan import Pending, collect_entries, resolve_node, settled_lengths
 from .transcript_final import (
     NO_TOOLS,
     WORKFLOW,
@@ -83,6 +83,8 @@ class Plan:
     base: UUID | None = None
     node: SummaryNode | None = None
     chapters: tuple[dict[str, Any], ...] = ()
+
+    source_runs: tuple[str, ...] = ()
 
     async def request(
         self, stack: AIStack, ctx: ExecutionContext, pilot: AnalysisPilot
@@ -219,6 +221,7 @@ class AnalysisHandler:
             )
             tasks = {t.idempotency_key: t for t in records}
             truncated = await settled_lengths(db, records)
+        source_runs: list[str] = []
         saved: list[dict[str, Any]] = []
         supplements: list[dict[str, Any]] = []
         for job in jobs:
@@ -228,10 +231,19 @@ class AnalysisHandler:
                     return Plan(
                         job, frozen.rebuild, content, frozen=frozen, finals=tuple(finals), base=base
                     )
+                source_runs.append(prior.result_manifest["run_id"])
                 finals.append(prior.result_manifest["output"])
                 continue
             node = next_node(frozen.coverage, tuple(finals), tuple(saved))
-            result = resolve_node(frozen.coverage, job, node, tasks, truncated, supplements)
+            result = resolve_node(
+                frozen.coverage,
+                job,
+                node,
+                tasks,
+                truncated,
+                supplements,
+                merged_input=len(saved) >= len(pages),
+            )
             if isinstance(result, Pending):
                 return Plan(
                     result.job,
@@ -241,6 +253,7 @@ class AnalysisHandler:
                     finals=tuple(finals),
                     base=base,
                     node=result.node,
+                    source_runs=tuple(source_runs),
                     chapters=tuple(saved[: len(pages)] + supplements) if result.node.root else (),
                 )
             saved.append(result)
@@ -325,48 +338,59 @@ class AnalysisHandler:
                         side_effect_state="unknown",
                     )
             request = await plan.request(self.stack, context, self.pilot)
-            result = await self.stack.runtime.run(
-                request,
-                context.claim,
-                authority_check=check,
-                before_send=before_send,
-                frozen_snapshot=plan.snapshot,
-            )
-            if result.kind == AgentOutcomeKind.WAITING_BUDGET:
-                reason = result.reason or ""
-                return ExecutionOutcome(
-                    TaskState.WAITING_BUDGET,
-                    {
-                        "wait_reason": reason
-                        if reason.startswith(("creator_", "system_"))
-                        else "budget_waiting"
-                    },
+            run: UUID | None = None
+            if "assemble_from" in plan.draft.semantic_inputs:
+                assert plan.frozen
+                assert plan.node
+                assert plan.node.root
+                assert plan.source_runs
+                output = collect_entries(plan.node.payload["timeline"])
+                output["title"] = "整场总结 · 分章汇编"
+                output["limitations"].append("整场综合输出截断，按已校验分章汇编，未再次调用模型。")
+            else:
+                result = await self.stack.runtime.run(
+                    request,
+                    context.claim,
+                    authority_check=check,
+                    before_send=before_send,
+                    frozen_snapshot=plan.snapshot,
                 )
-            if (
-                result.kind != AgentOutcomeKind.VALIDATED
-                or not result.output
-                or result.trace.simulated_cost
-                or result.trace.cost_unknown
-            ):
-                if (
-                    request.task_code == "PT-010"
-                    and not result.trace.cost_unknown
-                    and "finish_reason=length" in (result.reason or "")
-                ):
-                    raise WorkerExecutionError(
-                        "SUMMARY_TRUNCATED",
-                        "总结输出达到上限，须核实结算后拆分",
-                        retryable=False,
-                        side_effect_state="none",
+                if result.kind == AgentOutcomeKind.WAITING_BUDGET:
+                    reason = result.reason or ""
+                    return ExecutionOutcome(
+                        TaskState.WAITING_BUDGET,
+                        {
+                            "wait_reason": reason
+                            if reason.startswith(("creator_", "system_"))
+                            else "budget_waiting"
+                        },
                     )
-                raise WorkerExecutionError(
-                    "ANALYSIS_FAILED",
-                    "分析未通过校验或费用待核对",
-                    retryable=result.kind == AgentOutcomeKind.RETRYABLE_FAILURE
-                    and not result.trace.cost_unknown,
-                    side_effect_state="unknown" if result.trace.cost_unknown else "none",
-                )
-            output = result.output
+                if (
+                    result.kind != AgentOutcomeKind.VALIDATED
+                    or not result.output
+                    or result.trace.simulated_cost
+                    or result.trace.cost_unknown
+                ):
+                    if (
+                        request.task_code == "PT-010"
+                        and not result.trace.cost_unknown
+                        and "finish_reason=length" in (result.reason or "")
+                    ):
+                        raise WorkerExecutionError(
+                            "SUMMARY_TRUNCATED",
+                            "总结输出达到上限，须核实结算后拆分",
+                            retryable=False,
+                            side_effect_state="none",
+                        )
+                    raise WorkerExecutionError(
+                        "ANALYSIS_FAILED",
+                        "分析未通过校验或费用待核对",
+                        retryable=result.kind == AgentOutcomeKind.RETRYABLE_FAILURE
+                        and not result.trace.cost_unknown,
+                        side_effect_state="unknown" if result.trace.cost_unknown else "none",
+                    )
+                output = result.output
+                run = result.trace.agent_run_id
             report = None
             if plan.frozen:
                 if request.task_code == "PT-004":
@@ -404,7 +428,6 @@ class AnalysisHandler:
                 side_effect_state="none",
             ) from exc
         session = UUID(plan.draft.scope_key)
-        run = result.trace.agent_run_id
 
         async def promote(db: AsyncSession, task: Task) -> dict[str, object]:
             if (
@@ -439,10 +462,14 @@ class AnalysisHandler:
                     }
             if report:
                 published = await publish_report(db, report, plan.base, task.id, run)
+                if not run:
+                    published["source_runs"] = list(plan.source_runs)
                 if await self.allowed(db, session, True, lock=True) == plan.content:
                     try:
                         async with db.begin_nested():
-                            rebuilt = await rebuild_timeline(db, report, run)
+                            rebuilt = await rebuild_timeline(
+                                db, report, run or UUID(plan.source_runs[-1])
+                            )
                         if rebuilt:
                             published["timeline_version_id"] = str(rebuilt)
                     except ValueError:

@@ -87,6 +87,7 @@ async def automatic_report(
     *,
     unknown: bool = False,
     truncate: bool = False,
+    repeat_cut: bool = False,
 ) -> None:
     calls = []
     cut = False
@@ -317,7 +318,8 @@ async def automatic_report(
                 cut = True
                 await execute(False)
                 cut = False
-                for _ in range(3):
+                for index in range(3):
+                    cut = repeat_cut and index in (0, 2)
                     recovery = await handler.plan(live=False, selected=session)
                     assert recovery
                     assert recovery.node
@@ -328,6 +330,10 @@ async def automatic_report(
                         "sections": [{**report["sections"][0], "anchor_refs": refs}],
                     }
                     await execute(False, recovery.node.root and coverage.partial)
+                if repeat_cut:
+                    cut = False
+                    await execute(False, coverage.partial)
+                    assert (await client.get(path)).json()["title"] == "整场总结 · 分章汇编"
                 assert not await handler.scan(worker.runtime, live=False, selected=session)
                 assert len(calls) == count + len(finals) + 4
                 assert (await client.get(path)).status_code == 200
@@ -428,7 +434,8 @@ async def automatic_report(
 
 @pytest.mark.integration
 @pytest.mark.skipif(not os.getenv("M004_APP_ASYNC_DSN"), reason="需要临时 PG17")
-def test_resume_truncated_summary() -> None:
+@pytest.mark.parametrize("repeat_cut", [False, True])
+def test_resume_truncated_summary(repeat_cut: bool) -> None:
     from test_coverage_db import seed_ended
 
     async def scenario() -> None:
@@ -468,6 +475,7 @@ def test_resume_truncated_summary() -> None:
                 [{"entries": entries, "coverage_notes": []}],
                 report,
                 truncate=True,
+                repeat_cut=repeat_cut,
             )
         finally:
             await database.dispose()
